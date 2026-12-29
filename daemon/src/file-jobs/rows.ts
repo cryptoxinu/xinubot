@@ -1,4 +1,5 @@
 import type { JsonObject, Labels, RunState } from '@xinu/proto';
+import { ownerStopped } from '../engine/links.ts';
 import { type Reader, isActive } from '../engine/rows.ts';
 import type { Store, Tx } from '../store/index.ts';
 import {
@@ -15,6 +16,9 @@ import {
 
 /** How long a job that is over is known. The files that came of it lie with their cards for as long as those do. */
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Some system holds need the owner to resume them. Only the device or host actually asked to stop work. */
+export const ownerPause = (by: string): boolean => by === 'owner' || by === 'host' || by.startsWith('dev_');
 
 /** Everything that a job has given, in one column: a report belongs to a result as its files do. */
 export interface Given {
@@ -140,8 +144,21 @@ export class JobRows {
   }
   /** Whether the owner has stopped the run that wanted it. */
   static isStoppedIn(r: Reader, { runId }: Pick<JobRow, 'runId'>): boolean {
-    const row = r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]);
-    return row?.['state'] === ('cancelled' satisfies RunState);
+    const read = r.prepare('SELECT state, state_reason, parent_id FROM runs WHERE id = ?');
+    const seen = new Set<string>();
+    while (!seen.has(runId)) {
+      seen.add(runId);
+      const row = read.get([runId]);
+      if (row === undefined) return false;
+      const state = row['state'];
+      const reason = row['state_reason'];
+      if (state !== 'cancelled' && state !== 'outcome_unknown') return false;
+      if (reason !== 'parent')
+        return reason === 'undo' || reason === 'host' || ownerStopped({ state, reason });
+      if (typeof row['parent_id'] !== 'string') return false;
+      runId = row['parent_id'];
+    }
+    return false;
   }
   /** The jobs that are over without anybody having heard of it, and no run is left that would say so. */
   static untold(r: Reader): JobRow[] {

@@ -17,7 +17,14 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export async function started(
   t: TestContext,
   turns: Turn[],
-  o: { kinds?: JobParts['kinds']; without?: string[]; root?: string; desk?: Desk; lookMs?: number } = {},
+  o: {
+    kinds?: JobParts['kinds'];
+    without?: string[];
+    root?: string;
+    desk?: Desk;
+    lookMs?: number;
+    holdMs?: number;
+  } = {},
 ): Promise<WholeDaemon> {
   const { desk = new Desk() } = o;
   const session = (): Json => ({
@@ -36,6 +43,7 @@ export async function started(
         return fileJobsModule({
           folder,
           version: '27.3.0',
+          ...(o.holdMs === undefined ? {} : { holdMs: { start: o.holdMs } }),
           ...(o.kinds === undefined ? {} : { kinds: o.kinds }),
           ...(o.lookMs === undefined ? {} : { lookMs: o.lookMs }),
         });

@@ -13,7 +13,7 @@ import { SOURCES } from '../documents/request.ts';
 import type { Change, Work } from '../documents/work.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import { putNotice } from '../engine/health.ts';
-import { isPaused } from '../engine/rows.ts';
+import { holdsOf, isPaused } from '../engine/rows.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
@@ -44,7 +44,7 @@ import { DRAFT_NOTE, toWord } from './kinds/to-word.ts';
 import { toWorkbook } from './kinds/to-workbook.ts';
 import { closeCard, isWhole, reviewOf } from './review.ts';
 import { type RouteRow, SAME_BYTES } from './routes.ts';
-import { type Given, JobRows } from './rows.ts';
+import { type Given, JobRows, ownerPause } from './rows.ts';
 import { askAlone, tellEnd } from './told.ts';
 import {
   type Check,
@@ -261,6 +261,7 @@ export class FileJobs {
     if (this.#isClosed) throw new XinuError('tool_failed', 'the daemon is ending');
     const row = this.rows.read(id);
     if (row === null || !isResting(row) || this.#open.has(id)) return 'going';
+    if (this.#p.store().readTx(isPaused)) return 'later';
     if (row.state === 'review' && !isAnswered(row))
       throw new XinuError('conflict', 'the owner has not said yes to it');
     this.#requireRoom();
@@ -297,6 +298,7 @@ export class FileJobs {
     // An earlier daemon may have been at it.
     await onlyInputs(folder, inputs);
     // While the files were read somebody may have stopped it, or asked for the same.
+    if (this.#p.store().readTx(isPaused)) return 'later';
     if (this.#isClosed || this.#open.has(id) || !this.rows.move(id, 'queued')) return 'going';
     const { threadId, runId, labels } = row;
     const job = running(id, { threadId, runId, options, row: way.row }, { inputs, labels });
@@ -410,7 +412,10 @@ export class FileJobs {
    * has stopped the run, they end with it.
    */
   endedRun(runId: string, state: RunState): void {
-    if (state !== 'cancelled') {
+    if (
+      (state !== 'cancelled' && state !== 'outcome_unknown') ||
+      !this.#p.store().readTx((r) => JobRows.isStoppedIn(r, { runId }))
+    ) {
       this.#tellLeft();
       void this.look();
       return;
@@ -436,7 +441,7 @@ export class FileJobs {
     for (const { id } of asking) each(id, askAlone);
   }
   /** Nobody waits any more for the word of the owner on it: its card takes no answer, and what it had goes. */
-  async letGo(id: string, card: 'expired' | 'superseded' = 'superseded'): Promise<void> {
+  async letGo(id: string, card?: 'expired' | 'superseded'): Promise<void> {
     const row = this.rows.read(id);
     if (row !== null && isResting(row) && !this.#open.has(id))
       await this.#letGo(row, { state: 'cancelled' }, card);
@@ -444,14 +449,15 @@ export class FileJobs {
   async #letGo(
     row: JobRow,
     { state, fault }: { state: 'cancelled' | 'failed'; fault?: JobFault },
-    card: 'expired' | 'superseded' = 'superseded',
+    card?: 'expired' | 'superseded',
   ): Promise<void> {
     const own = row.review?.card ?? row.handoff?.card;
     const end = { at: this.#p.clock.now(), ...(fault === undefined ? {} : { fault }) };
     const isEnded = this.rows.end(row.id, state, end, undefined, (t) => {
-      closeCard(t, own, card);
+      closeCard(t, own, card ?? 'superseded');
       if (row.handoff?.returned !== undefined) markChecked(t, own, [], true);
-      tellEnd(t, row.id);
+      if (state === 'cancelled' && card === undefined) JobRows.heard(t, row.id);
+      else tellEnd(t, row.id);
     });
     if (!isEnded) return;
     this.#logged(row.id, row.args.options.kind, row.route, state, []);
@@ -460,10 +466,17 @@ export class FileJobs {
   /** Of the owner's Stop for everything: what only waits for the owner does nothing, and stays. */
   stopAll(): void {
     for (const job of [...this.#open.values()]) this.#halt(job, 'stopped');
+    for (const { id } of this.#ready())
+      void this.letGo(id).catch((e: unknown) => this.#p.log().error('filejob.folder', e));
+  }
+
+  /** A system hold leaves the inputs in place. The last resume takes the jobs up again. */
+  park(): void {
+    for (const job of [...this.#open.values()]) this.#halt(job, 'ending');
   }
 
   #halt(job: Running, why: Halt): void {
-    if (job.why !== null) return;
+    if (job.why !== null && !(job.why === 'ending' && why === 'stopped')) return;
     job.why = why;
     job.halt.abort();
     if (!job.hasBegun && why === 'ending' && this.#putBack(job)) return;
@@ -495,7 +508,8 @@ export class FileJobs {
     const isEnded = this.rows.end(job.id, state, { at: this.#p.clock.now(), checks, ...rest }, may, (t) => {
       if (state === 'unknown') unknown(t, job.asked.threadId);
       if (job.handoff !== undefined) markChecked(t, job.handoff.card, checks, state !== 'declined');
-      tellEnd(t, job.id);
+      if (state === 'cancelled') JobRows.heard(t, job.id);
+      else tellEnd(t, job.id);
     });
     if (!isEnded) return false;
     this.#logged(
@@ -648,6 +662,8 @@ export class FileJobs {
       this.#over(job, { state: 'failed', fault: { code: 'timeout', message } });
     } else if (job.why === 'ending') {
       if (!this.#putBack(job)) this.#over(job, { state: 'failed', fault: ENDED });
+      // The last hold may have ended while the worker was stopping.
+      else void this.look();
     } else {
       const { code, message } = faultFrom(e);
       if (code === 'tool_failed' && (await this.#isLockedOut(job)) && this.#putBack(job)) {
@@ -848,7 +864,7 @@ export class FileJobs {
       this.#p.store().tx((t) => JobRows.change(t, row, { handoff: { ...handoff, wasEnded: true } }));
       return this.rows.move(id, 'review');
     }
-    if (!there.includes(id) || this.#p.store().readTx((r) => JobRows.isStoppedIn(r, row))) return false;
+    if (!there.includes(id)) return false;
     return isResting(row) || this.rows.again(id) <= MOST_TRIES;
   }
 
@@ -857,11 +873,28 @@ export class FileJobs {
     const all = this.rows.left();
     const at = this.#p.clock.now();
     const there = await readdir(placeOf(this.#p.data)).catch((): string[] => []);
-    const kept = new Set(all.flatMap((r) => (this.#isKeptFor(r, there) ? [r.id] : [])));
+    const stopped = this.#p.store().readTx((r) => {
+      const paused = holdsOf(r).some(({ by }) => ownerPause(by));
+      return new Set(
+        all
+          .filter(
+            (row) =>
+              row.state === 'stopping' ||
+              JobRows.isStoppedIn(r, row) ||
+              (paused && (row.state !== 'review' || isAnswered(row))),
+          )
+          .map((row) => row.id),
+      );
+    });
+    const kept = new Set(all.flatMap((r) => (!stopped.has(r.id) && this.#isKeptFor(r, there) ? [r.id] : [])));
     this.#tellLeft();
     const [left, folders] = [all.filter((r) => !kept.has(r.id)), there.filter((id) => !kept.has(id))];
     for (const row of left)
-      if (row.state === 'stopping') this.rows.end(row.id, 'cancelled', { at });
+      if (stopped.has(row.id))
+        this.rows.end(row.id, 'cancelled', { at }, undefined, (t) => {
+          closeCard(t, row.review?.card ?? row.handoff?.card, 'superseded');
+          JobRows.heard(t, row.id);
+        });
       else if (row.isGiving && row.handoff?.returned !== undefined)
         this.rows.end(row.id, 'unknown', { at }, undefined, (t) => unknown(t, row.threadId));
       else
@@ -891,7 +924,7 @@ export class FileJobs {
   async close(): Promise<void> {
     this.#isClosed = true;
     this.#timer?.cancel();
-    for (const job of [...this.#open.values()]) this.#halt(job, 'ending');
+    this.park();
     await this.#last;
   }
 }

@@ -634,7 +634,31 @@ describe('stop.fence', () => {
     assert.equal(c['state'], 'cancelled');
     await until('the first is done', () => x.jobs.rows.read(a['jobId'] as string)?.state === 'done');
   });
-  it('the end of its run and the pause stop it as well', async (t) => {
+  for (const by of ['power', 'restart', 'update'])
+    for (const ended of [false, true])
+      it(`file hold: ${by} while the run is ${ended ? 'over' : 'open'}`, async (t) => {
+        const x = await jobLab(t, { holdMs: { start: 20 } });
+        x.desk.isStuck = true;
+        const w = await x.p.atWork();
+        const id = answerOf(await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST)))['jobId'] as string;
+        await until('the worker starts', () => x.desk.of('docs.start').length === 1);
+        if (ended) await w.end();
+        x.p.tx((tx) => {
+          tx.prepare("UPDATE meta SET value = '1' WHERE key = 'paused'").run([]);
+          tx.append({ type: 'system.paused', payload: { by } });
+        });
+        await until('the worker stops', () => !x.jobs.isOpen(id));
+        assert.equal(x.jobs.rows.read(id)?.state, 'queued');
+        if (!ended) await w.end();
+        x.desk.isStuck = false;
+        x.p.tx((tx) => {
+          tx.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run([]);
+          tx.append({ type: 'system.resumed', payload: { by } });
+        });
+        await until('the file comes back', () => x.shown().length === 1);
+        assert.equal(x.jobs.rows.read(id)?.state, 'done');
+      });
+  it('the owner can stop it by pausing or by stopping its run', async (t) => {
     const x = await jobLab(t, { holdMs: { start: 20 } });
     x.desk.isStuck = true;
     const w = await x.p.atWork();
@@ -643,9 +667,13 @@ describe('stop.fence', () => {
     x.p.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'owner' } }));
     await until('it is over', () => x.jobs.rows.read(first)?.state === 'cancelled');
     const second = answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId'] as string;
-    const { id: runId, threadId } = w.run;
-    x.p.tx((tx) => tx.append({ type: 'run.state', threadId, payload: { runId, state: 'cancelled' } }));
+    x.p.port('engine').cancel(w.run.id, x.p.phone.deviceId);
+    await w.end();
     await until('it is over', () => x.jobs.rows.read(second)?.state === 'cancelled');
+    assert.deepEqual(
+      x.p.cards('notice').filter((c) => c.body['code'] === 'file_job_ended'),
+      [],
+    );
   });
 });
 
