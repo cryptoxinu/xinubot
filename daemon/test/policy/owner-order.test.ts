@@ -48,7 +48,7 @@ const PEOPLE = {
 const reasonsOf = (payload: Uint8Array): string[] =>
   (JSON.parse(new TextDecoder().decode(payload)) as { reasons?: string[] }).reasons ?? [];
 
-async function lab(t: TestContext) {
+async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
   const model: { says: Say; asked: number; last: OwnerAsked | null } = {
     says: () => null,
     asked: 0,
@@ -63,6 +63,7 @@ async function lab(t: TestContext) {
       return Promise.resolve(model.says(q));
     },
     wire() {
+      if (gated !== undefined) registerHelperGated(gated, 'call', null);
       registerFacts('calendar', '*', []);
       registerFacts('picture', '*', []);
       registerNames('slack', () => [
@@ -820,8 +821,7 @@ test('policy.owner: a group of texts is known by its name, and one that was rena
 });
 
 test('policy.owner: what Xinu Host checks once more is marked as ordered on its card, and no other', async (t) => {
-  const { p, model } = await lab(t);
-  registerHelperGated('mcp:tickets:create', 'call', null);
+  const { p, model } = await lab(t, { gated: 'mcp:tickets:create' });
   const w = await p.atWork({ words: 'Make a ticket for the lamp', mode: 'ask', proof: OPEN });
   const ticket = (about: string): Call => mcp(p.server, { about });
   model.says = yes();
@@ -841,20 +841,23 @@ test('policy.owner: what Xinu Host checks once more is marked as ordered on its 
 });
 
 test('policy.owner: a message that goes on their order waits for the undo time, and a stop takes it back', async (t) => {
-  const { p, model, to } = await lab(t);
+  const { p, model } = await lab(t);
   const undo = DEFAULT_UNDO_SECONDS * 1000;
-  const mailTo = (): Call => ({ ...to('anna@example.com'), tool: 'fixture_card_send' });
-  const order = async () => {
+  const mailTo = (text: string): Call => ({
+    ...send(mail(p.mail, { to: ['anna@example.com'] }), text),
+    tool: 'fixture_card_send',
+  });
+  const order = async (text: string) => {
     const w = await p.atWork({ words: 'Send Anna the times', mode: 'ask', proof: OPEN });
     model.says = yes('Anna');
-    const { action } = await p.propose(w.ctx, mailTo());
+    const { action } = await p.propose(w.ctx, mailTo(text));
     assert.deepEqual([action?.state, action?.undoUntil], ['approved', p.clock.now() + undo]);
     return { w, id: action?.id ?? '' };
   };
-  const one = await order();
+  const one = await order('At six');
   await assert.rejects(p.send(one.w.ctx, one.id), 'no run sends it');
-  const more = { ...send(mail(p.mail, { to: ['anna@example.com'] }), 'And more'), tool: 'fixture_card_send' };
-  assert.equal((await p.judge(one.w.ctx, more)).answer, 'ask', 'one order, also while it can be taken back');
+  const more = await p.judge(one.w.ctx, mailTo('And more'));
+  assert.equal(more.answer, 'ask', 'one order, also while it can be taken back');
   await one.w.end();
   assert.equal(p.action(one.id).state, 'approved', 'the end of the work leaves it');
   assert.equal(p.service.done.length, 0);
@@ -862,7 +865,7 @@ test('policy.owner: a message that goes on their order waits for the undo time, 
   await until('it has gone', () => p.action(one.id).state === 'confirmed');
   assert.equal(p.service.done.length, 1);
 
-  const two = await order();
+  const two = await order('At seven');
   p.port('engine').cancel(two.w.run.id, 'owner');
   await two.w.end();
   assert.equal(p.action(two.id).state, 'superseded');

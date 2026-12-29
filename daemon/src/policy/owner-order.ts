@@ -9,6 +9,7 @@ import { type Case, handleOf, recipientsOf, sameJson, sendTargetOf } from './cas
 import { WHILE_CLOSED } from './closed-app.ts';
 import { isOwn } from './kinds.ts';
 import { isWithin } from './ordered-sum.ts';
+import { insideQuotes, outsideName } from './outside-name.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { BACK_MS, MOST_SAID, type Said, botSaidBefore, ownerSaid } from './owner-said.ts';
@@ -365,10 +366,10 @@ export const WHICH_ASKER =
 export const whichWords = ({ said, people, places }: Which): string =>
   places === undefined ? whoWords(said, people) : placeWords(places);
 const placeWords = (places: readonly string[]): string =>
-  `the owner did not say where, and more than one place can be meant: ${places.join(' or ')}. Ask them in one short sentence which one they mean, and do not do it before they have said so`;
+  `the owner did not say where, and more than one place can be meant: ${places.map((x) => outsideName(x)).join(' or ')}. Ask them in one short sentence which one they mean, and do not do it before they have said so`;
 const whoWords = (said: string, people: Which['people']): string => {
-  const all = people.map(({ name, handles }) => `${name} (${handles.join(', ')})`).join(' or ');
+  const all = people.map(({ name, handles }) => `${outsideName(name)} (${handles.join(', ')})`).join(' or ');
   return people.length === 1
-    ? `the owner said "${said}", and they know nobody of that name. The nearest is ${all}. Ask them in one short sentence whether they mean that one, and do not do it before they have said so`
-    : `the owner said "${said}", and more than one whom they know can be meant: ${all}. Ask them in one short sentence which one they mean, and do not do it before they have said so`;
+    ? `the owner said "${insideQuotes(said)}", and they know nobody of that name. The nearest is ${all}. Ask them in one short sentence whether they mean that one, and do not do it before they have said so`
+    : `the owner said "${insideQuotes(said)}", and more than one whom they know can be meant: ${all}. Ask them in one short sentence which one they mean, and do not do it before they have said so`;
 };
