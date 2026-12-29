@@ -8989,7 +8989,7 @@ export interface VmJobStartParams {
   argv: string[];
   way?: VmProxy;
   talks?: boolean;
-  agent?: "codex";
+  agent?: "codex" | "claude";
   seconds: number;
   diskBytes: number;
 }

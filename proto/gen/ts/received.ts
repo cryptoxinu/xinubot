@@ -8132,7 +8132,7 @@ export interface VmJobStartParams {
   argv: string[];
   way?: VmProxy;
   talks?: boolean;
-  agent?: "codex" | "unknown";
+  agent?: "codex" | "claude" | "unknown";
   seconds: number;
   diskBytes: number;
 }

@@ -170757,7 +170757,7 @@ return errors === 0;
 }
 
 const checkVmJobStartParams = validate4041;
-const schema1474 = {"type":"object","additionalProperties":false,"required":["attempt","job","project","argv","seconds","diskBytes"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"job":{"$ref":"#/$defs/DeskJobId"},"project":{"$ref":"#/$defs/VmWorkFolder"},"argv":{"type":"array","items":{"type":"string","maxLength":65536},"maxItems":64},"way":{"$ref":"#/$defs/VmProxy"},"talks":{"type":"boolean"},"agent":{"type":"string","enum":["codex"]},"seconds":{"type":"integer","minimum":1,"maximum":86400},"diskBytes":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
+const schema1474 = {"type":"object","additionalProperties":false,"required":["attempt","job","project","argv","seconds","diskBytes"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"job":{"$ref":"#/$defs/DeskJobId"},"project":{"$ref":"#/$defs/VmWorkFolder"},"argv":{"type":"array","items":{"type":"string","maxLength":65536},"maxItems":64},"way":{"$ref":"#/$defs/VmProxy"},"talks":{"type":"boolean"},"agent":{"type":"string","enum":["codex","claude"]},"seconds":{"type":"integer","minimum":1,"maximum":86400},"diskBytes":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
 
 function validate4041(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -170906,7 +170906,7 @@ if(typeof data7 !== "string"){
 validate4041.errors = [{instancePath:instancePath+"/agent",schemaPath:"#/properties/agent/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(data7 === "codex")){
+if(!((data7 === "codex") || (data7 === "claude"))){
 validate4041.errors = [{instancePath:instancePath+"/agent",schemaPath:"#/properties/agent/enum",keyword:"enum",params:{allowedValues: schema1474.properties.agent.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

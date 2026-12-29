@@ -2236,7 +2236,7 @@
         "agent": {
           "description": "The program of this vendor is started, as it was laid there, and it alone may open the folder in which it keeps its own sign-in.",
           "type": "string",
-          "enum": ["codex"]
+          "enum": ["codex", "claude"]
         },
         "seconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
         "diskBytes": { "type": "integer", "minimum": 1 }

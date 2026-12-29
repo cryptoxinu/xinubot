@@ -2638,7 +2638,7 @@
   { "type": "VmWorkReady", "value": {"closed":false,"jobs":["djb_01JZ0000000000000000000000"]} },
   { "type": "VmWorkReady", "value": {"closed":true,"jobs":[]} },
   { "type": "VmWorkFolder", "value": "dpr_01JZ0000000000000000000000" },
-  { "type": "VmJobStartParams", "value": {"attempt":1800051957,"job":"djb_01JZ0000000000000000000000","project":"dpr_01JZ0000000000000000000000","argv":["日本語"],"way":{"username":"A plain word","password":"Größe 5 µm"},"talks":true,"agent":"codex","seconds":86400,"diskBytes":1800051971} },
+  { "type": "VmJobStartParams", "value": {"attempt":1800051957,"job":"djb_01JZ0000000000000000000000","project":"dpr_01JZ0000000000000000000000","argv":["日本語"],"way":{"username":"A plain word","password":"Größe 5 µm"},"talks":true,"agent":"claude","seconds":86400,"diskBytes":1800051971} },
   { "type": "VmJobStartParams", "value": {"attempt":0,"job":"djb_01JZ0000000000000000000000","project":"dpr_01JZ0000000000000000000000","argv":[],"seconds":1,"diskBytes":1} },
   { "type": "VmJobParams", "value": {"attempt":1800051982,"job":"djb_01JZ0000000000000000000000"} },
   { "type": "VmJobParams", "value": {"attempt":0,"job":"djb_01JZ0000000000000000000000"} },

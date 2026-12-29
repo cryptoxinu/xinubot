@@ -3669,13 +3669,15 @@ public struct VmJobStartParams: Codable, Sendable, Equatable {
 
   public enum Agent: OpenEnum {
     case codex
+    case claude
     case unknown(String)
 
-    public static let known: [Self] = [.codex]
+    public static let known: [Self] = [.codex, .claude]
 
     public init(rawValue: String) {
       switch rawValue {
       case "codex": self = .codex
+      case "claude": self = .claude
       default: self = .unknown(rawValue)
       }
     }
@@ -3683,6 +3685,7 @@ public struct VmJobStartParams: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .codex: "codex"
+      case .claude: "claude"
       case .unknown(let value): value
       }
     }
