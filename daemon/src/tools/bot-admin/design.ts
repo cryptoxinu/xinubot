@@ -125,13 +125,13 @@ export function designing(o: { store: () => Store; clock: Clock }) {
     }));
     return {
       ...{ origin: 'system', content: facts({ interview: id, cardId, status: 'waiting' }) },
-      wait: forAnswer(ctx),
+      wait: forAnswer(ctx, cardId),
     };
   }
 
   /** The answer belongs to the interview, and the model reads out of it what it says. */
-  function resume(args: DesignArgs, ctx: ToolContext, end: WaitEnd): ToolResult {
-    const { answer, told } = questionEnded(o.store(), ctx, end);
+  function resume(args: DesignArgs, end: WaitEnd): ToolResult {
+    const { answer, told } = questionEnded(o.store(), end);
     const interview = args.interview ?? end.stepId;
     if (answer === null) return { origin: 'system', content: facts({ interview, ...told }) };
     const note = `Fill in what this says with its exact words, for this interview. If nothing is open then: ${DRAFT}.`;

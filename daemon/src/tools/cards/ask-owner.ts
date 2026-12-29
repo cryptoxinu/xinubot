@@ -3,6 +3,7 @@ import { IS_ASKED } from '../../engine/after-break.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
+import { cardOf } from '../outcome.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { forAnswer } from './for-answer.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
@@ -84,12 +85,12 @@ export function askOwnerTool(o: {
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: forAnswer(ctx),
+        wait: forAnswer(ctx, cardId),
       });
     },
     async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {
-      if (op === 'screen_help') return afterHelp(o.store(), ctx, end);
-      const { answer, told } = questionEnded(o.store(), ctx, end);
+      if (op === 'screen_help') return afterHelp(o.store(), end);
+      const { answer, told } = questionEnded(o.store(), end);
       if (answer === null) return { origin: 'system', content: facts(told) };
       const task = (await o.tasks?.()?.answered(ctx, answer)) ?? null;
       return { origin: 'owner', content: facts({ ...told, ...(task === null ? {} : { task }) }) };
@@ -99,20 +100,15 @@ export function askOwnerTool(o: {
   };
 }
 
-/** How the wait for the question of this run ended, and what the model is told of it. Without an answer `answer` is null. */
+/** How the wait for that question ended, and what the model is told of it. Without an answer `answer` is null. */
 export function questionEnded(
   store: Store,
-  ctx: Pick<ToolContext, 'runId' | 'threadId'>,
-  { by }: Pick<WaitEnd, 'by'>,
+  { by, wait }: Pick<WaitEnd, 'by' | 'wait'>,
 ): { answer: string | null; told: JsonObject } {
   const card = store.tx((t) => {
-    // A run asks one question at a time, so it is the last one.
     const row = t
-      .prepare(
-        `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
-         AND created_by = 'bot' ORDER BY rowid DESC LIMIT 1`,
-      )
-      .get([ctx.runId, ctx.threadId]);
+      .prepare("SELECT id, state, body FROM cards WHERE id = ? AND kind = 'question'")
+      .get([cardOf(wait) ?? '']);
     if (row === undefined) return null;
     const open = row['state'] === 'open';
     // Nobody waits for an answer any more, so the card takes none.

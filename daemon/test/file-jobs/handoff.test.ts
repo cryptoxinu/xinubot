@@ -58,7 +58,8 @@ describe('apps.said', () => {
       const x = await jobLab(t);
       const w = await x.p.atWork();
       const c = await asksFor(x, w, app, BLACKOUT);
-      assert.equal(c.wait?.needs, 'question', words(c));
+      assert.ok(c.wait?.needs === 'question', words(c));
+      assert.equal(c.wait.card, x.asked('file_handoff').id);
       assert.equal(answerOf(c)['why'], `${why}.`);
       const card = cardOf(x);
       assert.deepEqual([card.why, card.app, card.name, card.opens], [`${why}.`, app, 'a.pdf', true]);

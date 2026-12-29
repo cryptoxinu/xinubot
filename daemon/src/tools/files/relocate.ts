@@ -116,7 +116,7 @@ interface Quiet {
 const AS_IT_IS: Quiet = { removed: 0, unread: [] };
 
 export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): Promise<Move> {
-  const found = journalPlace(p, args.to, ctx.runId);
+  const found = journalPlace(p, args.to, ctx);
   const isCopy =
     found.inWorkspace !== undefined && readable(p, args.from, ctx.runId).inWorkspace === undefined;
   const from = isCopy ? takeable(p, args.from, ctx) : movable(p, args.from, ctx);

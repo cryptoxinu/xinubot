@@ -39,7 +39,7 @@ final class MacAccessTests: MacCase {
       [
         "bot.poppy", "bot.poppy+computer", "bot.poppy+computer.full", "bot.poppy+search",
         "bot.mara+sign", "bot.ledger+sign", "inbox", "vault", "page.poppy", "access.poppy",
-        "memory", "new_bot",
+        "memory", "ways", "new_bot",
       ])
   }
 

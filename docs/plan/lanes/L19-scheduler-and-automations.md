@@ -170,7 +170,8 @@ interface GateInput { v: 1; bot: string; automation: string; occurrenceId: strin
   state: JsonValue | null; events: JsonObject[];
   recorded?: { url: string; blob: string }[] }                           // test only: blobs of this run's `web_fetch`
 interface GateOutput { wake: boolean; context?: string; state?: JsonValue             // 8,000 characters; 64 KB
-  isAll?: true }                         // of a check of ours: the run gets `context` and nothing of the events (R-635)
+  isAll?: true;                          // of a check of ours: the run gets `context` and nothing of the events (R-635)
+  forRun?: JsonValue }                   // of a check of ours: kept for its run alone and gone with it, 1 MB
 function registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
 type JobOutput = { result: 'nothing' | 'report'; text?: string; card?: CardDraft; state?: JsonValue;
   wake?: { context: string } };          // a job with a judgement asks the scheduler for one model run, rule 16
@@ -296,7 +297,7 @@ state route without opening the app (L09b's notification category `reminder`).
 | 30 | `stopAfterResults` disables the automation after that many delivered results; `expiresAt` disables it silently. |
 | 31 | **Silence limit.** When the newest `devices.last_owner_act_at` of a paired device is older than the limit of section 11, L06's `setUnattendedGate` refuses every external effect of an unattended run, grants included, at `evaluate` and again at dispatch. Reads and drafts go on. A message, a card answer, a `seen` report or a decision resets it. A background sync, a delivered push, a node or a webhook does not. The first refusal of a silence raises one `notice` with code `silence_limit`; later ones add to its count. For a run bound to a mandate the limit is that mandate's `away_days`. |
 | 32 | System jobs stay on L03's `registerSystemJob` with their `system_jobs` rows. They run while automations are paused, make no model call unless their lane says so, and have no occurrence. |
-| 32a | **For whom it is** (R-127, 1344). An automation, a watch and a reminder have the audience of the talk that asked for them. When a private talk changes what one reads or does, it is of that talk from the same transaction on, with its page, its card and its reports; another time alone moves nothing. From private to shared it goes only by the owner's signature in the shared talk, on a sheet that says so. A report goes to that talk or one with the same audience, and never into a new shared one. Every other device gets no row, no name, no count, no file, no notice and no push of it. Set to `brief`, it reports in its own talk. When its device is removed it is held with `device_removed`, and one card without names offers to end it (1391). |
+| 32a | **For whom it is** (R-127, 1344). An automation, a watch and a reminder have the audience of the talk that asked for them. When a private talk changes what one reads or does, it is of that talk from the same transaction on, with its page, its card and its reports; another time alone moves nothing. From private to shared it goes only by the owner's signature in the shared talk, on a sheet that says so. A report goes to that talk or one with the same audience, and never into a new shared one. Every other device gets no row, no name, no count, no file, no notice and no push of it. Set to `brief`, it reports in its own talk. When its device is removed what is at work or waits ends, it is held with `device_removed`, and one card without names offers to end it (1391, 1412). |
 
 ### L19a: the morning card, the next delivery, changed bots
 

@@ -131,9 +131,23 @@ export interface ContextPolicy {
   spaces: string[];
   dataClass: DataClass;
   private: boolean;
+  /** A number of the owner's from Apple Health is in it, or something made with one: for models on this host alone (R-642). */
+  health: boolean;
 }
 
-export type UnitName = 'search_call' | 'x_post' | 'image' | 'second' | 'call_minute' | 'number_lookup';
+/** What X's own interface bills, one by one (contracts, section 13.27). */
+export type XUnit =
+  | 'x_own_read'
+  | 'x_read'
+  | 'x_user_read'
+  | 'x_post_create'
+  | 'x_post_create_link'
+  | 'x_reply_called'
+  | 'x_media'
+  | 'x_media_note'
+  | 'x_delete';
+export type UnitName =
+  'search_call' | 'x_post' | 'image' | 'second' | 'call_minute' | 'number_lookup' | XUnit;
 /** `input` is fresh input only. */
 export interface TokenUsage {
   input: number;

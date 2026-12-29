@@ -205,6 +205,22 @@ good(
 good('approval, empty list', 'ApprovalBody', approval({ despite: [] }));
 good('approval, largest safe integer', 'ApprovalBody', approval({ expiresAt: Number.MAX_SAFE_INTEGER }));
 
+const series = (extra: JsonObject = {}): JsonObject => ({
+  v: 1,
+  kind: 'approval_series',
+  seriesId: 'series-1',
+  members: [1, 2, 3].map((n) => ({ actionId: id('act', n), digest: digest(`action ${n}`) })),
+  decision: 'once',
+  expiresAt: NOW + 600,
+  epoch: NOW,
+  policyVersion: 7,
+  deviceId: id('dev'),
+  nonce: NONCE,
+  ...extra,
+});
+good('series, three in their order', 'SeriesApprovalBody', series());
+good('series, despite an earlier send', 'SeriesApprovalBody', series({ despite: [id('act', 9)] }));
+
 const grant = (extra: JsonObject = {}): JsonObject => ({
   v: 1,
   kind: 'grant',
@@ -331,6 +347,17 @@ good(
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
+good(
+  'owner, two numbers of Health',
+  'OwnerBody',
+  owner('health_kinds', { revision: 1, kinds: ['steps', 'sleep'] }),
+);
+good(
+  'owner, numbers of Health from an older day',
+  'OwnerBody',
+  owner('health_kinds', { revision: 4, kinds: ['pulse'], from: '2027-01-19' }),
+);
+good('owner, where the phone is, for one question', 'OwnerBody', owner('owner_place'));
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',
@@ -820,6 +847,18 @@ bad('refused, null for an absent field', 'ApprovalBody', approval({ despite: nul
 bad('refused, a grant for an approval', 'ApprovalBody', grant(), 'another kind of body');
 bad('refused, an owner body for a grant', 'GrantBody', owner('resume'), 'another kind of body');
 bad('refused, an approval for an owner body', 'OwnerBody', approval(), 'another kind of body');
+bad('refused, a series for an approval', 'ApprovalBody', series(), 'another kind of body');
+bad('refused, an approval for a series', 'SeriesApprovalBody', approval(), 'another kind of body');
+bad('refused, a series from now on', 'SeriesApprovalBody', series({ decision: 'always' }), 'not a decision');
+bad(
+  'refused, a series in another order',
+  'SeriesApprovalBody',
+  series({ members: [2, 1].map((n) => ({ actionId: id('act', n), digest: digest(`action ${n}`) })) }),
+  'not what was signed',
+  canonicalJson(
+    series({ members: [1, 2].map((n) => ({ actionId: id('act', n), digest: digest(`action ${n}`) })) }),
+  ),
+);
 bad(
   'refused, a folder whose choice about the search is no yes or no',
   'OwnerBody',

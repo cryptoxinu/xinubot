@@ -1,5 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import { putNotice } from '../../engine/health.ts';
+import type { Reader } from '../../engine/rows.ts';
 import type { Clock } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
 import type { SystemId } from '../../systems/rows.ts';
@@ -25,6 +26,26 @@ export function behind(t: Tx, cardId: string): (SystemId & { kept: string }) | n
   return bot === undefined || slug === undefined ? null : { bot, slug, kept: String(row?.['position']) };
 }
 
+/** The draft that a talk has tried last, so that its next word is about that one and not about a newer one of another talk. */
+const tried = (threadId: string): string => `tried:${threadId}`;
+export function rememberTried(
+  t: Tx,
+  clock: Clock,
+  { bot, slug }: SystemId,
+  threadId: string,
+  digest: string,
+): void {
+  t.prepare(
+    'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
+  ).run([`sys:${bot}/${slug}`, tried(threadId), digest, clock.now()]);
+}
+export function lastTried(r: Reader, { bot, slug }: SystemId, threadId: string): string | null {
+  const row = r
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([`sys:${bot}/${slug}`, tried(threadId)]);
+  return row === undefined ? null : String(row['position']);
+}
+
 interface About {
   id: SystemId;
   ctx: Pick<ToolContext, 'threadId' | 'runId'>;
@@ -48,6 +69,10 @@ export function offerKeep(t: Tx, clock: Clock, o: About & { digest: string; text
   });
   if (card !== null) remember(t, clock, o.id, card, o.digest);
 }
+
+/** What the button that lets a system go on needs: with which version. */
+export const rememberOffer = (t: Tx, clock: Clock, s: SystemId & { digest: string }, cardId: string): void =>
+  remember(t, clock, s, cardId, s.digest);
 
 export type Did = 'installed' | 'paused' | 'rolled_back' | 'removed';
 const WORDS: Readonly<Record<Did, string>> = {

@@ -157,6 +157,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'docs'));
       return answer(other({ operation: 'steer_app', target: { path: '/apps' } }));
     },
+    // A folder on the Mac must be picked and signed even when this space has full access.
+    async files({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'files'));
+      return answer(other({ operation: 'choose_folder', target: { path: '/folder' } }));
+    },
     // Nor does one reach the copies that models see.
     async media({ answer }) {
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'media'));
@@ -238,7 +243,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   };
   // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`,
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
-  // `leave.asks` in `test/mail/leave.test.ts`.
+  // `leave.asks` in `test/mail/leave.test.ts`, `x.delete_own` in `test/x/correct.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   // `system.full_access` in `test/systems/daemon.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable', 'system.propose'];
@@ -251,6 +256,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     'browser.act',
     'calendar.respond',
     'mail.leave_list',
+    'x.delete_own',
     ...planning,
   ];
   assert.deepEqual(

@@ -6,6 +6,7 @@ import { basename } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { BrowserAct } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
+import { type WatchedPress, pressGateFor } from '../../browser/press-gate.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import { ELSEWHERE, refusalText } from '../../browser/page/refusals.ts';
@@ -264,7 +265,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       'the site asks for a person; the owner has a card for it, and this goes on by itself after that';
     return {
       ...result(browser.labelsOf(o), { ...facts, tab: o.id, waits: 'challenge', note }),
-      wait: { needs: 'challenge', expiresAt: until },
+      wait: { needs: 'challenge', card: cardId, expiresAt: until },
     };
   };
   /** A page as the model reads it, or the wait for whoever has to pass its check. */
@@ -315,6 +316,15 @@ export function browserTool(p: BrowserToolParts): Tool {
     }
   };
 
+  /** What a page shows after a press. It has been pressed by now, so a page that cannot be looked at only says nothing. */
+  const outlineOf = async (o: OpenTab, seen: Snapshot | undefined, ctx: ToolContext): Promise<string> => {
+    if (seen !== undefined) return seen.outline;
+    try {
+      return (await browser.look(o, { signal: ctx.signal })).outline;
+    } catch {
+      return '';
+    }
+  };
   const act = async (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const { tab, id: snapshotId, act: a } = actOf(op, args);
     const at = { touched: false, origin: '' };
@@ -332,11 +342,23 @@ export function browserTool(p: BrowserToolParts): Tool {
         check: (now: Judged, where: { url: string }) => {
           requireGoing(ctx);
           first(now, where);
+          // Last, so that nothing else can still say no to what is written down as on its way.
+          pressGateFor(where.url)?.before(watched(o, a, now, where.url, ctx));
           at.touched = true;
         },
       };
+      const was = o.page?.url ?? o.address;
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
+      const key = ctx.key ?? '';
+      const gate = pressGateFor(was);
+      if (
+        gate?.waits(key) === true &&
+        gate.after(key, was, done, await outlineOf(o, seen, ctx)) === 'unknown'
+      ) {
+        const why = 'it was pressed, and the page does not show whether the post stands there';
+        throw new XinuError('tool_failed', why, { applied: 'unknown', because: why });
+      }
       const { sent, ...shown } = done;
       // A page that has changed says nothing of a request whose answer nobody saw.
       const isUnseen = ctx.approved !== undefined && (sent?.is === 'unseen' || sent?.is === 'lost');
@@ -534,6 +556,34 @@ const WORDS: Readonly<Record<string, string>> = {
   ...{ scroll: 'Scrolling', upload: 'Uploading a file' },
 };
 const tooMuch = (): XinuError => new XinuError('invalid_argument', 'at most 50 MB are uploaded at once');
+/** One act as a site that is watched has to know it (`PressGate`). */
+export const watched = (
+  o: Pick<OpenTab, 'id'>,
+  a: BrowserAct,
+  now: Pick<Judged, 'class' | 'facts' | 'raw'>,
+  url: string,
+  ctx: Pick<ToolContext, 'runId' | 'key' | 'stepId'>,
+): WatchedPress => ({
+  ...{ runId: ctx.runId, tab: o.id, actionId: ctx.key, url },
+  ...{ kind: a.kind, control: now.facts?.name ?? '', opensFileChooser: now.facts?.opensFileChooser === true },
+  ...(a.kind === 'type'
+    ? {
+        typed: {
+          ...{ text: a.text, replace: a.replace === true, stepId: ctx.stepId },
+          field: now.raw?.name || now.facts?.name || a.ref,
+          search:
+            now.facts?.role === 'searchbox' ||
+            now.raw?.inputType === 'search' ||
+            now.raw?.form?.isSearch === true,
+        },
+      }
+    : {}),
+  isHarmless: now.class === 'read' || now.class === 'lookup' || a.kind === 'hover' || a.kind === 'scroll',
+  fields: (now.raw?.form?.fields ?? []).flatMap((f) =>
+    f.value === null || /^(?:search|query)$/i.test(f.label) ? [] : [f.value],
+  ),
+});
+
 /** Why an approved press has no page to show for it, although the site answered. */
 const noPage = (seen: Snapshot | undefined): string =>
   seen?.refusal === undefined

@@ -34,6 +34,7 @@ import { calledIn, changeRulesOf, folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { itemWords } from './item-words.ts';
 import { requireHost } from './keys.ts';
+import type { StoredMandates } from './mandates/index.ts';
 import { noteRule } from './rule-log.ts';
 import {
   findItem,
@@ -61,6 +62,7 @@ export interface RouteParts {
   authority: OwnerAuthority;
   changes: PolicyChanges;
   grants: Grants;
+  mandates: Pick<StoredMandates, 'stop'>;
   states: () => ActionStates;
   signals: () => EngineSignals;
   /** After a confirmed change is stored: the files, and the keys that no longer count, and Xinu Host. */
@@ -78,7 +80,7 @@ export function mountPolicy(o: RouteParts): void {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
       return ok({
-        ...policyOf(t, o.changes, o.clock.now(), seen),
+        ...policyOf(t, o.changes, o.clock.now(), seen, c.deviceId),
         fullAccess: accessNow(t, o.changes.bots(t)),
       });
     },
@@ -132,9 +134,16 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mount<RouteInput<Operation>, Answer>('POST /grants/{id}/revoke', {
-    handle(t, { params }) {
-      o.grants.revoke(t, renewedSince(t, params['id'] ?? ''), 'owner');
-      return ok({ grantId: params['id'] ?? '' });
+    handle(t, { params }, c) {
+      const grantId = params['id'] ?? '';
+      const mandateId = hiddenMandateOf(t, new Visibility(t, c.deviceId), grantId);
+      if (mandateId === null) o.grants.revoke(t, renewedSince(t, grantId), 'owner');
+      else {
+        // This device was told of one permission, which is all of it.
+        ownerActed(t, c.deviceId, o.clock.now());
+        o.mandates.stop(t, mandateId, c.deviceId);
+      }
+      return ok({ grantId });
     },
     after: () => o.confirmed(),
   });
@@ -310,9 +319,51 @@ function withPlace(r: Reader, body: Partial<GrantBody>): { body: Json; place?: s
       : account !== null && r.prepare('SELECT label FROM accounts WHERE id = ?').get([account]);
   return { body: body as unknown as Json, ...(row ? { place: String(row['label']) } : {}) };
 }
-const ELSEWHERE = 'A permission for work of a talk that is only on another device.';
+/** The mandate of this grant, where this device is told only that there is one. */
+function hiddenMandateOf(r: Reader, seen: Visibility, grantId: string): string | null {
+  const id = r.prepare('SELECT mandate_id AS id FROM grants WHERE id = ?').get([grantId])?.['id'];
+  return typeof id !== 'string' || seen.mandate(id) ? null : id;
+}
+/**
+ * What is allowed to a talk that is private to another device: that there is something, so that it can be ended here too.
+ * Not how much, until when, how often it was used or why it rests. A mandate is one of these, however many terms it has.
+ */
+const elsewhere = (grantId: string): Json => ({
+  ...{ id: grantId, state: 'in_force', counts: true },
+  words: 'A permission for work of a talk that is only on another device.',
+});
+function grantsFor(r: Reader, now: number, seen: Visibility): Json[] {
+  const rows = r.prepare("SELECT * FROM grants WHERE state <> 'revoked' ORDER BY created_at, id").all();
+  const hidden = new Map<string, string>();
+  const shown = rows.flatMap((g): Json[] => {
+    const id = String(g['id']);
+    if (!seen.grant(id)) {
+      const what = hiddenMandateOf(r, seen, id) ?? id;
+      if (!hidden.has(what)) hidden.set(what, id);
+      return [];
+    }
+    const body = JSON.parse(String(g['body'])) as Partial<GrantBody>;
+    const folder = closedFolderOf(r, body);
+    return [
+      {
+        ...{ id, state: String(g['state']), uses: Number(g['uses']), notAfter: Number(g['not_after']) },
+        ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
+        ...(folder === null ? countsNow(r, g, now) : { counts: false, why: 'folder_closed', folder }),
+        ...withPlace(r, body),
+      },
+    ];
+  });
+  return [...shown, ...[...hidden.values()].map(elsewhere)];
+}
+
 /** What is in force and what waits, for the screen "Rules and grants". */
-function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibility): JsonObject {
+function policyOf(
+  r: Reader,
+  changes: PolicyChanges,
+  now: number,
+  seen: Visibility,
+  deviceId: string,
+): JsonObject {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
     const why = i.waits === true ? 'not_confirmed' : (WHY[String(trust)] ?? 'signer_or_restore');
@@ -325,31 +376,14 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
       ...(isBroken(r, i) ? { counts: false, why } : { counts: true }),
     };
   });
-  const grants = r
-    .prepare("SELECT * FROM grants WHERE state <> 'revoked' ORDER BY created_at, id")
-    .all()
-    .map((g): Json => {
-      // One for a task, or of a mandate, of a talk that is private to another device can be seen and ended here, and says nothing of it.
-      const isShown =
-        (g['run_id'] === null || seen.shows('runId', String(g['run_id']))) &&
-        (g['mandate_id'] === null || seen.mandate(String(g['mandate_id'])));
-      const body: unknown = JSON.parse(String(g['body']));
-      const folder = isShown ? closedFolderOf(r, body as Partial<GrantBody>) : null;
-      return {
-        ...{
-          id: String(g['id']),
-          state: String(g['state']),
-          uses: Number(g['uses']),
-          notAfter: Number(g['not_after']),
-        },
-        ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
-        ...(folder === null ? countsNow(r, g, now) : { counts: false, why: 'folder_closed', folder }),
-        ...(isShown ? withPlace(r, body as Partial<GrantBody>) : { words: ELSEWHERE }),
-      };
-    });
   const denials = r
-    .prepare('SELECT id, tool, operation, subject, bot, created_at FROM denials ORDER BY created_at, id')
+    .prepare(
+      `SELECT d.id, d.tool, d.operation, d.subject, d.bot, d.created_at, a.run_id
+       FROM denials d LEFT JOIN actions a ON a.id = d.id ORDER BY d.created_at, d.id`,
+    )
     .all()
+    // A refusal in a talk that is private to another device goes on everywhere, and is told of there.
+    .filter((d) => typeof d['run_id'] !== 'string' || seen.run(d['run_id']))
     .map((d) => ({
       ...{ id: String(d['id']), tool: String(d['tool']), operation: String(d['operation']) },
       ...{ bot: d['bot'] === null ? null : String(d['bot']), since: Number(d['created_at']) },
@@ -368,8 +402,8 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
     }));
   const all = {
     ...{ policyVersion: policyVersion(r), epoch: epochOf(r), hostApproval: hostMayApprove(r) },
-    ...{ items, grants, denials, folders },
-    pending: changes.waiting(r, (id) => seen.shows('proposalId', id)),
+    ...{ items, grants: grantsFor(r, now, seen), denials, folders },
+    pending: changes.waiting(r, (id) => seen.shows('proposalId', id), deviceId),
   };
   return JSON.parse(canonicalJson(all)) as JsonObject;
 }

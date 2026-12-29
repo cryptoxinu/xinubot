@@ -70,7 +70,10 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   const thread = g.thread();
   const text = (s: string): JsonObject => ({ blocks: [{ type: 'text', text: s, inputKind: 'typed' }] });
   const run = async (): Promise<string> => (await phone.send(g.thread(), 'go'))['runId'] as string;
-  const own = (d: ScriptedDevice, body: JsonObject & { kind: 'resume' | 'link_relay' }): JsonObject => ({
+  const own = (
+    d: ScriptedDevice,
+    body: JsonObject & { kind: 'resume' | 'link_relay' | 'owner_place' },
+  ): JsonObject => ({
     authority: d.own(body) as unknown as JsonObject,
   });
   /** The page "Connection" as it stands, with this Mac on both relays. */
@@ -102,6 +105,8 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     'POST /resume': () => Promise.resolve(['/resume', own(phone, { kind: 'resume' })]),
     'PUT /link/relay': () =>
       Promise.resolve(['/link/relay', own(phone, { kind: 'link_relay', url: 'https://relay.example/' })]),
+    'PUT /owner-place': () => Promise.resolve(['/owner-place', own(phone, { kind: 'owner_place' })]),
+    'DELETE /owner-place': () => Promise.resolve(['/owner-place', {}]),
     'PUT /link/choice': async () => ['/link/choice', { choice: 'free', rev: await rev() }],
     'POST /link/more': async () => {
       const month = new Date(g.clock.now()).toISOString().slice(0, 7);
@@ -146,6 +151,11 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       await x.say(g.thread(), 'my password for https://point.me is marmaladejar7');
       const { messageId } = await x.say(g.thread(), '> my password for https://point.me is kettledrum55');
       return [`/vault/items/${x.items().find((i) => i.kind === 'login')?.id}/use`, { messageId }];
+    },
+    'POST /vault/items/{id}/edge': async () => {
+      const { messageId } = await x.say(g.thread(), 'the hulu password is salt and pepper');
+      const item = x.items().find((i) => i.title === 'Hulu');
+      return [`/vault/items/${item?.id}/edge`, { messageId, reads: 'longer' }];
     },
     'POST /vault/items/{id}/forget': async () => {
       await x.say(g.thread(), 'the alarm code is 9082');

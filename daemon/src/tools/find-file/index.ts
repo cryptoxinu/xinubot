@@ -30,6 +30,7 @@ import type { Drafts } from '../../voices/drafts.ts';
 import { forAnswer } from '../cards/for-answer.ts';
 import { placedName } from '../files/attachments.ts';
 import { NONE } from '../labels.ts';
+import { cardOf as waitedFor } from '../outcome.ts';
 import type { MadeBody, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 
 export const FIND_TOOL = 'find_file';
@@ -159,15 +160,15 @@ export function findFileTool(p: FindToolParts): Tool {
         then: (id) => p.picks().shownOn(t, row.id, id),
       };
     };
-    const cardId = before?.cardId ?? null;
-    if (cardId === null) ctx.cards.create('files', body, labels);
-    else ctx.cards.update(cardId, body, labels);
+    const existing = before?.cardId ?? null;
+    if (existing !== null) ctx.cards.update(existing, body, labels);
+    const cardId = existing ?? ctx.cards.create('files', body, labels);
     return {
       content: [{ type: 'text', text: JSON.stringify(told(found, looked, zone, goal)) }],
       // A name is a text of whoever gave it.
       origin: labels.untrusted ? 'untrusted' : 'system',
       labels,
-      ...(isAwaited(goal, candidates) ? { wait: forAnswer(ctx) } : {}),
+      ...(isAwaited(goal, candidates) ? { wait: forAnswer(ctx, cardId) } : {}),
     };
   }
 
@@ -185,7 +186,8 @@ export function findFileTool(p: FindToolParts): Tool {
       const isPath = typeof at === 'string';
       const where: JsonObject = at === undefined ? {} : isPath ? { path: at } : { source: { ...at } };
       const said = { handedOver: false, why: e.message, ...where };
-      if (isOver || !askedAnew(s, e, ctx))
+      const anew = isOver ? null : askedAnew(s, e, ctx);
+      if (anew === null)
         return {
           ...plainly({
             ...said,
@@ -193,40 +195,39 @@ export function findFileTool(p: FindToolParts): Tool {
           }),
           labels: at === undefined ? ownLabels(ctx) : s.labels,
         };
-      return { ...plainly({ ...said, status: 'waiting' }), labels: ownLabels(ctx), wait: forAnswer(ctx) };
+      return {
+        ...plainly({ ...said, status: 'waiting' }),
+        labels: ownLabels(ctx),
+        wait: forAnswer(ctx, anew),
+      };
     }
   }
-  /** Any change refuses the hand-over and draws the card again (rule 14). False: nothing is left on it. */
-  function askedAnew(s: Search, e: NotHad, ctx: ToolContext): boolean {
-    let isThere = false;
+  /** Any change refuses the hand-over and draws the card again (rule 14). Null: nothing is left on it. */
+  function askedAnew(s: Search, e: NotHad, ctx: ToolContext): string | null {
     const make = (t: Tx): MadeBody => {
       const next = p.hands().anew(t, s, e);
       if (next === null) throw new Nothing();
-      isThere = true;
       return {
         ...{ body: asJson(next.body), fallback: next.fallback },
         then: (id) => p.picks().shownOn(t, next.search.id, id),
       };
     };
     try {
-      ctx.cards.create('files', make, s.labels);
+      return ctx.cards.create('files', make, s.labels);
     } catch (x) {
       if (!(x instanceof Nothing)) throw x;
+      return null;
     }
-    return isThere;
   }
 
   /** The tap, or that there was none. The card of a wait that is over takes no answer any more. */
-  function resume(ctx: ToolContext, { by }: WaitEnd): ToolResult {
+  function resume(ctx: ToolContext, { by, wait }: WaitEnd): ToolResult {
     const s = p.store().tx((t) => {
-      const last = p.picks().lastOf(t, ctx.runId, ctx.threadId);
-      const cardId = last?.cardId ?? null;
-      if (cardId !== null) {
-        const row = t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId]);
-        if (row?.['state'] === 'open')
-          t.updateCard(cardId, { state: by === 'expired' ? 'expired' : 'superseded' });
-      }
-      return last;
+      const cardId = waitedFor(wait) ?? '';
+      const row = t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId]);
+      if (row?.['state'] === 'open')
+        t.updateCard(cardId, { state: by === 'expired' ? 'expired' : 'superseded' });
+      return p.picks().ofCard(t, cardId);
     });
     const labels = s?.labels ?? ownLabels(ctx);
     const picked = s?.picked ?? null;

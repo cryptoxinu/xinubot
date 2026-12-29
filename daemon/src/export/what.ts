@@ -52,7 +52,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(
     [
       ...['grants', 'denials', 'approvals', 'policy_items', 'rule_changes', 'model_choices', 'model_changes'],
-      ...['model_bounds', 'attention_rates'],
+      ...['model_bounds', 'attention_rates', 'way_marks'],
       ...['mandates', 'mandate_drafts'],
       ...['feature_switches', 'watches', 'sheet_links'],
     ],
@@ -74,13 +74,23 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('log', 'what happened, one line after another'),
   ),
   ...all(
-    ['usage', 'usage_months', 'record_history', 'recall_log', 'attention_log'],
+    [
+      'usage',
+      'usage_months',
+      'record_history',
+      'recall_log',
+      'attention_log',
+      'way_presses',
+      'way_uses',
+      'way_past',
+    ],
     out('log', 'what happened before'),
   ),
   ...all(
     ['chunks', 'vectors', 'cache', 'telegram_messages', 'wiki_sources', 'doc_files', 'outside_files'],
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
+  health_days: out('working_copies', 'numbers from Apple Health, which has them still'),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
   made_pictures: out('working_copies', 'its picture and the words for it stand on its card'),
   import_parts: out('working_copies', 'what an import has said until its report is written'),
@@ -114,9 +124,14 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ],
     out(null, 'marks about other rows'),
   ),
+  health_runs: out(null, 'marks about other rows'),
   ...all(
     ['leases', 'mac_holds', 'handoffs', 'outward_text', 'reservations', 'house_doing', 'plan_waits'],
     out(null, 'work under way'),
+  ),
+  ...all(
+    ['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
+    out(null, 'which posts may stand on X, without their words'),
   ),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
   ...all(
@@ -128,7 +143,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'the state of this installation'),
   ),
   ...all(
-    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
     out(
       'working_copies',
       'what a system keeps for its steps; its code is in Notes, and its results stand in the chat',

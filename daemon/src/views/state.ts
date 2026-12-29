@@ -1,5 +1,5 @@
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
-import type { RedactHit } from '../ports.ts';
+import type { RedactHit, Redactor } from '../ports.ts';
 import { placeholder } from '../redact/patterns.ts';
 import { movedIn } from './arrange.ts';
 import { isObject, readAs } from './form.ts';
@@ -103,6 +103,12 @@ export function controlsOf(view: View, state: State): JsonObject {
   const all = { ...stateOf(view), ...state };
   const held = Object.entries(all).filter(([k]) => !k.includes(':'));
   return { ...Object.fromEntries(held), ...movedIn(view, state) };
+}
+
+/** What was typed, as it may be kept: without a value that is withheld, and without the parts of a card. */
+export function cleanState(redactor: Pick<Redactor, 'redactJson'>, state: State): State {
+  const { value, hits } = redactor.redactJson(state, 'store', null);
+  return withoutCardParts(value as State, hits);
 }
 
 /** The date to which a card is good, and a group of three or four digits: its code. */

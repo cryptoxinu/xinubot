@@ -6,6 +6,10 @@ import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
 export const SETTING_KEY = /^(\*|[\w-]{1,64})\/(\*|[\w-]{1,64})\/([\w:.-]{1,256}\.[\w-]{1,128})$/;
 export const isLocalOnlyKey = (key: string): boolean => /^local_only\.[\w-]{1,64}$/.test(key);
+/** Whether a second model looks at what goes to others by itself (`second-look.ts`). */
+export const SECOND_LOOK = 'second_look';
+/** A switch that only takes away: on holds from the device alone, and off is signed. */
+export const isBrake = (key: string): boolean => isLocalOnlyKey(key) || key === SECOND_LOOK;
 export const NAMED_LIMIT = /^(?:bot_day:[\w-]{1,64}|automation:[\w-]{1,64}\/[\w-]{1,64})$/;
 export const MAX_UNDO_SECONDS = 30;
 export const DEFAULT_UNDO_SECONDS = 10;
@@ -103,7 +107,7 @@ export function closedValue(kind: string, key: string): Json | undefined {
   switch (kind) {
     case 'thing_setting':
       if (SETTING_KEY.test(key)) return 'block';
-      if (isLocalOnlyKey(key)) return true;
+      if (isBrake(key)) return true;
       if (key === 'undo_seconds') return MAX_UNDO_SECONDS;
       if (isAccessKey(key)) return ASK_FIRST;
       if (SEND_KEY.test(key)) return 'show';

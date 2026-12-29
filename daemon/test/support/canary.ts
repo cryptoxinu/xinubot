@@ -112,7 +112,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     ...{ bot: 'primary', slug: 'planted', side: 'buy', state: 'open' },
     ...{ quantity: 1, limit_micro: 1, fill_micro: 1, cost_micro: 1 },
   },
-  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1 },
+  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1, per: 1 },
+  system_pages: { bot: 'primary', slug: 'planted', view: VIEW_BODY },
   contact_times: { kind: 'mail' },
   extracted_items: { kind: 'mail', state: 'done' },
   doc_files: { kind: 'xlsx' },
@@ -146,6 +147,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   house_state: { part_id: HOUSE_PART, ability: 'media', source: 'told' },
   house_log: { part_id: HOUSE_PART, ability: 'media', result: 'told' },
   house_days: { part_id: HOUSE_PART, meter_sum: 1 },
+  health_days: { kind: 'steps', unit: 'count', value: 1 },
 };
 const PREFIX: Readonly<Record<string, string>> = {
   ...{

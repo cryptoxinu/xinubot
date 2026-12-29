@@ -92,6 +92,8 @@
     public var notByYou: [NotByYou] = []
     /// What each device has at work.
     public var work: [DeviceId: [DeviceWork]] = [:]
+    /// Those that were removed as lost.
+    public var lost: Set<DeviceId> = []
     /// How many things in the vault can be seen on it alone.
     public var onlyThere: [DeviceId: Int] = [:]
     /// Otherwise the device that asks is not told how many.

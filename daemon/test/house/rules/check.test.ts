@@ -139,6 +139,13 @@ test('house.rules.reach: everything is what may be set with no signature, but fo
   const rule: HouseRule = { when: SET, do: [...off], except: [ID.FISH] };
   // The hall light is off already.
   assert.equal(touchWords(rule, h), 'It would turn off Reading lamp and Washer.');
+  // A way that nobody has tried yet is no reason to leave a thing out, nor to refuse a rule that names it.
+  const untried: RuleHouse = { ...h, parts: h.parts.map((p) => ({ ...p, untried: true })) };
+  assert.deepEqual(
+    allTargets(off, [ID.FISH], untried).map((t) => t.part),
+    parts,
+  );
+  assert.deepEqual(checkRule({ when: SET, do: [ON] }, untried), checkRule({ when: SET, do: [ON] }, h));
 });
 
 test('house.rules.overlap: each rule that sets the same thing is named once, with its start', () => {

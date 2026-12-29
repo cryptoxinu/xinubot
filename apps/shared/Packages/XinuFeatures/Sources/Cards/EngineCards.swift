@@ -479,6 +479,10 @@ public enum NoticeModule: CardModule {
     switch place.place {
     case .connectionSheet:
       guard case .string(let service)? = place.values?["service"] else { return nil }
+      // This one is about the newest posts of an account that is connected already.
+      if service == "x", case .string(let account)? = place.values?["account"] {
+        return XLookSurface.open(account)
+      }
       var parameters = ["service": service]
       if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
       return .open(surface: ConnectionsSurface.id, parameters)
@@ -508,6 +512,12 @@ public enum NoticeModule: CardModule {
     case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
+    case .wiki:
+      guard case .string(let space)? = place.values?["space"] else { return nil }
+      guard case .string(let page)? = place.values?["page"] else {
+        return open(WikiSurface.route(space))
+      }
+      return open(WikiPageSurface.route(page, in: space))
     case .unknown: return nil
     }
   }

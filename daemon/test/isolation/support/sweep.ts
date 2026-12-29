@@ -175,7 +175,7 @@ export async function sweepRoutes(as: Installation, other: Installation): Promis
   return reads;
 }
 
-type Own = Exclude<SignedKind, 'approval' | 'grant'>;
+type Own = Exclude<SignedKind, 'approval' | 'approval_series' | 'grant'>;
 /** What the owner signs beside an action, with fields that fit. A new kind does not compile until it has its line. */
 const SIGNED: Record<Own, JsonObject> = {
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
@@ -193,6 +193,8 @@ const SIGNED: Record<Own, JsonObject> = {
   house_camera: { part: 'prt_1', name: 'Porch', on: true },
   house_camera_sound: { part: 'prt_1', name: 'Porch', on: true },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
+  health_kinds: { revision: 1, kinds: ['steps'] },
+  owner_place: {},
   site_fill: {
     ...{
       account: 'acc_1',

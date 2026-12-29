@@ -61,6 +61,18 @@ export function refsIn(body: Buffer): Map<string, string> {
   return refs;
 }
 
+/** The branch that the repository shows first, out of an answer that was asked for `symrefs`. */
+export function mainIn(body: Buffer): string | null {
+  for (const line of linesIn(body)) {
+    if (typeof line === 'number') continue;
+    const [, name, ...more] = textOf(line).split(' ');
+    const target = name === 'HEAD' ? more.find((m) => m.startsWith(TARGET)) : undefined;
+    if (target !== undefined) return target.slice(TARGET.length);
+  }
+  return null;
+}
+const TARGET = 'symref-target:refs/heads/';
+
 const PACK = 1;
 const PROGRESS = 2;
 /** Git sends a piece without a byte every few seconds while it makes a pack, so that nobody takes the line for dead. */

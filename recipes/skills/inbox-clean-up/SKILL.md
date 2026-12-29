@@ -1,6 +1,6 @@
 ---
 name: inbox-clean-up
-description: Clearing a full mailbox by sender, in small steps.
+description: Clearing a full mailbox in small steps.
 metadata:
   xinu-when: 'clean up my inbox; my mailbox is full; sort my mail; archive old newsletters; get rid of promotions; far too many unread mails'
   xinu-not-for: 'delete that email; read, answer or send one email; what is new in my inbox; did somebody write; clean the house; tidy up a text or a list'

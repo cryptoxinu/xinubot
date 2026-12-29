@@ -178,8 +178,14 @@ export async function findStart(t: TestContext, o: { modules?: DaemonModule[] } 
     },
     finds: (threadId, words, more = {}) => use(threadId, 'search', { query: { words }, ...more }),
     async resumes(threadId, by) {
-      const wait = { needs: 'question', expiresAt: 0 } as const;
-      const end = { stepId: 'stp_1', by, wait };
+      const last = "SELECT id FROM cards WHERE thread_id = ? AND kind = 'files' ORDER BY rowid DESC LIMIT 1";
+      const card = String(x.store.readTx((r) => r.prepare(last).get([threadId]))?.['id']);
+      const end = {
+        stepId: 'stp_1',
+        by,
+        wait: { needs: 'question', card, expiresAt: 0 },
+        asked: [card],
+      } as const;
       return told(
         (await tool().resume?.('search', {}, ctxOf(threadId), end)) ?? assert.fail('it cannot go on'),
       );

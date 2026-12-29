@@ -398,6 +398,36 @@
       return .draft(body)
     }
 
+    /// A post on X, or several in one draft, as the daemon shows them.
+    public static func onX(
+      _ texts: [String] = ["The garden opens on Friday."], replyTo: XAnswered? = nil,
+      act: XByHand? = nil, was: XAnswered? = nil, states: [XPostState] = [], says: [String] = [],
+      price: Int? = nil, mustLook: Bool? = nil, state: DraftState = .open,
+      canSend: CanSend? = nil, action: ActionId? = nil, handoff: Handoff? = nil,
+      settles: Settles? = nil, byHand: ByHand? = nil
+    ) -> CardRecord.Body {
+      let target = XTarget(
+        account: "acc_01JZ0000000000000000000009",
+        replyTo: replyTo.map { XReplyTo(postId: $0.postId, author: $0.author) },
+        edits: was?.postId, byHand: act, attachments: [])
+      guard
+        case .draft(var body) = draft(
+          texts.joined(separator: "\n\n---\n\n"), target: .x(target), state: state, flags: [],
+          canSend: canSend, action: action, handoff: handoff, settles: settles, byHand: byHand)
+      else { return draft() }
+      body.recipients = []
+      body.withSignature = false
+      body.voiceReason = ""
+      body.x = DraftOnX(
+        handle: "@sam_acorn",
+        posts: texts.enumerated().map { at, text in
+          XPostView(
+            text: text, length: text.count, limit: 280, links: [], names: [], cashtags: [],
+            state: at < states.count ? states[at] : .waits)
+        }, answers: replyTo, was: was, says: says, priceMicro: price, mustLook: mustLook)
+      return .draft(body)
+    }
+
     /// Code took the reader for a customer, and the address may be that of somebody known.
     public static var askingDraft: CardRecord.Body {
       guard case .draft(var body) = draft(flags: [.samePerson]) else { return draft() }
