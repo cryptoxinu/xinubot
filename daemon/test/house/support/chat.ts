@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
 import type { Audience } from '../../../src/engine/automation-visibility.ts';
