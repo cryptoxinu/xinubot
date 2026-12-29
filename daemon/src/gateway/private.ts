@@ -1,10 +1,23 @@
 import type { CardRecord, Json, JsonObject, MessageBlock, MessageRecord } from '@xinu/proto';
-import { showsFileOf } from '../engine/automation-visibility.ts';
+import {
+  audienceOfRun,
+  mayHear,
+  showsAutomationLimit,
+  showsFileOf,
+} from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 import { chip, visibleBlocks } from '../vault/chip.ts';
-import { showsStandIn, showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
+import { isReminder } from '../vault/restore.ts';
+import {
+  removedTalks,
+  showsNoted,
+  showsStandIn,
+  showsVault,
+  showsVaultEvent,
+  vaultTalk,
+} from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -35,6 +48,9 @@ export class Visibility {
   readonly #r: Reader;
   readonly #deviceId: string;
   #all: boolean | null = null;
+  /** Where a version came from. A replay of many saves asks it of the same few again and again. */
+  readonly #talks = new Map<string, string | null>();
+  #removed: ReadonlyMap<string, string> | null = null;
 
   constructor(r: Reader, deviceId: string) {
     this.#r = r;
@@ -64,11 +80,7 @@ export class Visibility {
 
   /** Project the stored copy for this reader only. Undo still needs the original ranges on disk. */
   cardForDevice(card: CardRecord): CardRecord {
-    if (
-      card.kind === 'notice' &&
-      (card.body.code === 'vault_were_always' || card.body.code === 'vault_new_value') &&
-      card.body.chips !== undefined
-    ) {
+    if (card.kind === 'notice' && isReminder(card.body.code) && card.body.chips !== undefined) {
       // Reminder events name items, not versions. A shared version today cannot vouch for an old label.
       const chips = card.body.chips.flatMap(({ item }) => {
         if (!this.vault(item)) return [];
@@ -124,6 +136,17 @@ export class Visibility {
     return thread === null || this.thread(thread);
   }
 
+  /** A record of what a message asked for belongs to its talk and to the work that read it. */
+  messageWork(id: string): boolean {
+    const msg = this.#r.prepare('SELECT thread_id, run_id FROM messages WHERE id = ?').get([id]);
+    return (
+      msg !== undefined &&
+      this.thread(String(msg['thread_id'])) &&
+      (typeof msg['run_id'] !== 'string' ||
+        mayHear({ device: this.#deviceId }, audienceOfRun(this.#r, msg['run_id'])))
+    );
+  }
+
   /** The question is stored first. Only its committed run, visible to this device, may be stopped from it. */
   besideRun(messageId: string, threadId: string): string | null {
     const run = this.#r
@@ -146,16 +169,63 @@ export class Visibility {
 
   /** The version in force for a snapshot, or the version named by a save. */
   vault(item: string, version?: number): boolean {
-    return showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id));
+    const key = `${item} ${version ?? ''}`;
+    let talk = this.#talks.get(key);
+    if (talk === undefined) {
+      talk = vaultTalk(this.#r, item, version);
+      this.#talks.set(key, talk);
+    }
+    return showsVault(talk, (id) => this.thread(id));
   }
 
   standIn(item: string, source: string): boolean {
     return this.vault(item) && showsStandIn(this.#r, source, item, (id) => this.thread(id));
   }
 
+  /** By all that a run is for: also one in a shared talk that a private one had asked for. */
+  run(id: string): boolean {
+    const its = audienceOfRun(this.#r, id);
+    return typeof its === 'object' ? its.device === this.#deviceId : this.shows('runId', id);
+  }
+
+  /** One term of a mandate, or what was allowed for one task. */
+  grant(id: string): boolean {
+    const row = this.#r.prepare('SELECT mandate_id, run_id FROM grants WHERE id = ?').get([id]);
+    const [mandate, run] = [row?.['mandate_id'], row?.['run_id']];
+    return (
+      (typeof mandate !== 'string' || this.mandate(mandate)) && (typeof run !== 'string' || this.run(run))
+    );
+  }
+
   /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
   file(path: string, o: { before?: boolean } = {}): boolean {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
+  }
+
+  /** The limit of an automation or of a mandate, by the scope in which it is told: that names it, and in no talk. */
+  #limit(scope: string): boolean {
+    const [, bot, slug] = /^automation:([^/:]+)\/([^/:]+):/.exec(scope) ?? [];
+    if (bot !== undefined && slug !== undefined)
+      return showsAutomationLimit(this.#r, bot, slug, this.#deviceId);
+    const mandate = /(?:^|:)(mnd_[^:]+)/.exec(scope)?.[1];
+    return mandate === undefined || this.mandate(mandate);
+  }
+
+  /**
+   * A row of the audit log. One about something in the vault is for the devices that see it, and once it is removed for
+   * those that saw it last. The others learn how many such things there are, and no more (R-691).
+   */
+  audit({ kind, body }: { kind: string; body: Json }): boolean {
+    if (!this.object(body)) return false;
+    if (!isObject(body) || (kind !== 'vault' && kind !== 'purge')) return true;
+    const items = Array.isArray(body['items']) ? body['items'] : [body['item']];
+    return items.every((x) => typeof x !== 'string' || this.vault(x) || this.#sawLast(x));
+  }
+  #sawLast(item: string): boolean {
+    if (chip(this.#r, item) !== null) return false;
+    this.#removed ??= removedTalks(this.#r);
+    const talk = this.#removed.get(item);
+    return talk !== undefined && showsNoted(this.#r, talk, (id) => this.thread(id));
   }
 
   /** Whether a JSON object, an event's payload or the body of an audit row, is about a thread that is shown. */
@@ -165,6 +235,8 @@ export class Visibility {
     if (thread !== null && !this.thread(thread)) return false;
     const mandate = idIn(o, 'mandateId');
     if (mandate !== null && !this.mandate(mandate)) return false;
+    const grant = idIn(o, 'grantId');
+    if (grant !== null && !this.grant(grant)) return false;
     if (REFS.some((ref) => idIn(o, ref) !== null && !this.shows(ref, idIn(o, ref) ?? ''))) return false;
     return ROWS.every((name) => {
       const row = o[name];
@@ -190,11 +262,12 @@ export class Visibility {
       const item = idIn(e.payload['chip'], 'item');
       const version = e.payload['version'];
       if (item === null || typeof version !== 'number' || !this.vault(item, version)) return false;
-      if (!showsVaultEvent(this.#r, e.seq, item, version, e.payload['how'], (id) => this.thread(id)))
-        return false;
+      if (!showsVaultEvent(this.#r, e.seq, (id) => this.thread(id))) return false;
     }
     if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
-    return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
+    if (this.all) return true;
+    if (e.type.startsWith('budget.') && !this.#limit(idIn(e.payload, 'scope') ?? '')) return false;
+    return (e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload);
   }
 
   /** The keys of owner state that name a thread: `read:` and `unsent:`. */

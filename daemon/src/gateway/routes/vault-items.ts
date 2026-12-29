@@ -39,6 +39,7 @@ import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
+import { claimTyped, isLost, leftUnseen, showUnseen } from '../../vault/unseen.ts';
 import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
@@ -91,7 +92,10 @@ export function mountVaultItems(p: Parts): void {
     const seen = new Visibility(r, c.deviceId);
     mustShow(r, item, (id) => seen.thread(id));
   };
-  const answer = (r: Reader, item: string): VaultItemAnswer => ({ item: readItem(r, item), log: [] });
+  const answer = (r: Reader, item: string, c: CallContext): VaultItemAnswer => {
+    const seen = new Visibility(r, c.deviceId);
+    return readItem(r, item, (id) => seen.thread(id));
+  };
 
   mount<RouteInput, VaultItemsAnswer>('GET /vault/items', {
     handle(t, _, c) {
@@ -113,6 +117,8 @@ export function mountVaultItems(p: Parts): void {
           ...(asks.length === 0 ? {} : { asks }),
           ...(were.all.length === 0 ? {} : { wereAlways: were.all }),
           ...(were.renewed.length === 0 ? {} : { renewed: were.renewed }),
+          ...(were.deviceGone.length === 0 ? {} : { deviceGone: were.deviceGone }),
+          ...leftUnseen(t, c.deviceId),
         },
       };
     },
@@ -122,7 +128,7 @@ export function mountVaultItems(p: Parts): void {
     handle(t, { params }, c) {
       const item = params['id'] ?? '';
       shown(t, item, c);
-      return { status: 200, response: answer(t, item) };
+      return { status: 200, response: answer(t, item, c) };
     },
   });
 
@@ -197,6 +203,16 @@ export function mountVaultItems(p: Parts): void {
     },
   });
 
+  mount<RouteInput<SignedOperation>, object>('POST /vault/show', {
+    handle(t, _, c) {
+      const signed = signedAs(c, 'vault_show');
+      if (signed === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      showUnseen(t, signed, { clock: h().clock, audit: h().port('audit') });
+      p.devices.ownerActed(t, c.deviceId);
+      return { status: 200, response: {} };
+    },
+  });
+
   mount<RouteInput<unknown, VaultKeysQuery>, VaultKeysAnswer>('GET /vault/keys', {
     prepare: ({ query }) => h().port('vault').keysFor(query.nonce),
     handle(t, _, c, said) {
@@ -266,7 +282,7 @@ export function mountVaultItems(p: Parts): void {
     },
     present(t, { item }, c) {
       shown(t, item, c);
-      return asJson(answer(t, item));
+      return asJson(answer(t, item, c));
     },
   });
 
@@ -340,7 +356,10 @@ export function mountVaultItems(p: Parts): void {
           body: chipFits(t, its.item, card.threadId) ? { ...card.body, saved: its } : card.body,
           ...{ state: 'resolved', resolvedBy: c.deviceId },
         });
-      } else vaultChanged(t, its, saved.version);
+      } else {
+        claimTyped(t, its.item, h().clock.now());
+        vaultChanged(t, its, saved.version);
+      }
       p.devices.ownerActed(t, c.deviceId);
       return {
         status: 200,
@@ -357,11 +376,12 @@ export function mountVaultItems(p: Parts): void {
       if (r.threadId !== undefined) h().port('engine').notify(r.threadId);
     },
     present(t, { item, version, messageId, runId, leftOut }, c) {
-      shown(t, item, c);
       const its = chip(t, item);
       if (its === null) throw new XinuError('not_found', 'This was removed from the vault since.');
+      // It is saved, whether or not this device may know what the item looks like now.
+      const isShown = new Visibility(t, c.deviceId).vault(item);
       return asJson({
-        chip: its,
+        ...(isShown ? { chip: its } : isLost(t, item) ? { unseen: true } : {}),
         ...(version === undefined ? {} : { version }),
         ...(messageId === undefined ? {} : { messageId }),
         ...(runId === undefined ? {} : { runId }),

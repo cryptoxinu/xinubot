@@ -9,20 +9,25 @@ enum TalkPrompt: Equatable {
   case microphone
   case download(bytes: Int64?)
   case downloading(Double?)
+  /// The microphone is not open yet, or not any more, and there are words that came until then.
+  case moment(String)
   case hearing(String)
-  case leaving
+  case leaving(String)
   case reading
   case failed(TalkFailure)
   case note(TalkNote)
   case told(Voice.Told)
   case readAloud
+  case worn(SoundDevice)
   case language(String)
   case inCall
 
   @MainActor static func now(_ voice: Voice) -> TalkPrompt? {
     let talk = voice.talk
-    if talk.state.isHearing { return .hearing(talk.heard.tentative) }
-    if talk.isLeaving { return .leaving }
+    let heard = talk.heard.stable + talk.heard.tentative
+    if talk.state == .listening { return .hearing(heard) }
+    if talk.state.isHearing { return .moment(heard) }
+    if talk.isLeaving, case .review(let words) = talk.state { return .leaving(words) }
     switch talk.question {
     case .microphone: return .microphone
     case .download(let bytes): return .download(bytes: bytes)
@@ -34,8 +39,31 @@ enum TalkPrompt: Equatable {
     if let told = voice.told { return .told(told) }
     if talk.state.isSpeaking { return .reading }
     if voice.asksToRead { return .readAloud }
+    if let device = voice.asksWorn { return .worn(device) }
     if let language = voice.otherLanguage { return .language(language) }
     return talk.isInCall ? .inCall : nil
+  }
+}
+
+extension TalkPrompt {
+  /// Words of the owner that are not in the field.
+  fileprivate var said: String? {
+    switch self {
+    case .moment(let words), .hearing(let words), .leaving(let words):
+      let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+      return words.isEmpty ? nil : words
+    default: return nil
+    }
+  }
+}
+
+extension TalkPrompt {
+  /// Its answers weigh the same, and each looks like one.
+  fileprivate var isChoice: Bool {
+    switch self {
+    case .readAloud, .worn, .language: true
+    default: false
+    }
   }
 }
 
@@ -48,7 +76,18 @@ struct TalkLine: View {
         words(prompt).font(Letters.small).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("composer.talk.line")
-        HStack(spacing: Space.s) { buttons(prompt) }
+        if let said = prompt.said {
+          // The newest words are at the end, and they stay in sight.
+          Text(verbatim: said).font(Letters.entry).foregroundStyle(Tint.ink)
+            .lineLimit(Size.fieldLines).truncationMode(.head)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("composer.talk.said")
+        }
+        // Beside each other as long as each of them stays on one line.
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: prompt.isChoice ? Space.s : Space.l) { buttons(prompt) }
+          VStack(alignment: .leading, spacing: Space.s) { buttons(prompt) }
+        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .contain)
@@ -72,16 +111,15 @@ struct TalkLine: View {
         TalkWords.download(
           TalkWords.language(voice.settings.locale.identifier), bytes: bytes))
     case .downloading(let part): Text(TalkWords.downloading(part))
-    // What may still change stands here, and what is certain in the field.
-    case .hearing(let tentative):
-      Text(
-        verbatim: tentative.isEmpty ? TalkWords.listening : "\(TalkWords.listening): \(tentative)")
+    case .moment: Text(TalkWords.moment)
+    case .hearing: Text(TalkWords.listening)
     case .leaving: Text(TalkWords.leaving)
     case .reading: Text(TalkWords.reading)
     case .failed(let failure): Text(TalkWords.failure(failure))
     case .note(let note): Text(TalkWords.note(note))
     case .told(let told): Text(verbatim: told.words)
     case .readAloud: Text(TalkWords.readAloud)
+    case .worn(let device): Text(TalkWords.worn(device.name))
     case .language(let language): Text(TalkWords.offer(TalkWords.language(language)))
     case .inCall: Text(TalkWords.inCall)
     }
@@ -98,28 +136,39 @@ struct TalkLine: View {
     case .downloading(let part):
       // What the system does by itself goes on whatever is tapped here.
       if part != nil { word("Cancel", "cancel") { talk.dropQuestion() } }
-    case .hearing, .leaving:
-      WordButton(prompt == .leaving ? "Undo" : "Cancel", .ink, id: "composer.talk.cancel") {
-        talk.cancel()
-      }
-      .keyboardShortcut(.cancelAction)
+    case .moment, .hearing: cancel("Cancel")
+    case .leaving: cancel("Undo")
     case .reading: word("Stop speaking", "quiet") { talk.stopSpeaking() }
     case .failed(.microphoneDenied):
       word("Open Settings", "settings", act: { voice.gear.openSettings() })
     case .failed, .note, .inCall: EmptyView()
     case .told: word("Undo", "undo") { voice.undo() }
     case .readAloud:
-      word("With headphones", "headphones") { voice.reads(.headphones) }
-      word("Always", "always") { voice.reads(.always) }
-      word("No", "never") { voice.reads(.off) }
+      choice("With headphones", "headphones") { voice.reads(.headphones) }
+      choice("Always", "always") { voice.reads(.always) }
+      choice("No", "never") { voice.reads(.off) }
+    case .worn(let device):
+      choice("Yes, only I hear it", "worn") { voice.says(isWorn: true, device) }
+      choice("No, a loudspeaker", "aloud") { voice.says(isWorn: false, device) }
     case .language(let language):
-      word("Yes", "language.yes") { voice.answer(language: language, listens: true) }
-      word("No", "language.no") { voice.answer(language: language, listens: false) }
+      choice("Yes", "language.yes") { voice.answer(language: language, listens: true) }
+      choice("No", "language.no") { voice.answer(language: language, listens: false) }
     }
+  }
+
+  private func cancel(_ title: LocalizedStringKey) -> some View {
+    WordButton(title, .ink, id: "composer.talk.cancel") { talk.cancel() }
+      .keyboardShortcut(.cancelAction)
   }
 
   private var later: some View {
     WordButton("Not now", id: "composer.talk.later") { talk.dropQuestion() }
+  }
+
+  private func choice(
+    _ title: LocalizedStringKey, _ id: String, act: @escaping () -> Void
+  ) -> some View {
+    Pill(title, .pale, size: .small, id: "composer.talk.\(id)", action: act)
   }
 
   private func word(

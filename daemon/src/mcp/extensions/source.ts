@@ -14,6 +14,7 @@ import { leftOut, unpackInto } from './archive.ts';
 import { MOST_OF_NAME, entryIn } from './catalogue.ts';
 import { type GitWish, nameOfRepository, wishOf } from './git/address.ts';
 import type { Fetched } from './git/fetch.ts';
+import { type LinkSource, linkOf } from './git/link.ts';
 import { type Clean, type FileSource, type ImportSource, isObject } from './types.ts';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -27,7 +28,8 @@ const only = (o: JsonObject, ...keys: string[]): void => {
 };
 
 export interface PlugInInput {
-  source: ImportSource;
+  /** A link is read once, and what it names is what the report keeps as the source. */
+  source: ImportSource | LinkSource;
   /** Where the folder is open. */
   space: string;
 }
@@ -37,7 +39,7 @@ export function inputOf(body: JsonObject): PlugInInput {
   if (Object.keys(more).length > 0 || typeof space !== 'string') return wrong('input', 'this is no import');
   return { source: sourceOf(source), space };
 }
-function sourceOf(v: Json | undefined): ImportSource {
+function sourceOf(v: Json | undefined): ImportSource | LinkSource {
   if (!isObject(v)) return wrong('source', 'source says what is to be imported');
   const { kind, id, entry } = v;
   if (kind === 'previous') {
@@ -47,6 +49,10 @@ function sourceOf(v: Json | undefined): ImportSource {
   if (kind === 'git') {
     only(v, 'kind', 'url', 'commit', 'version', 'subdir');
     return { kind, ...wishOf(v) };
+  }
+  if (kind === 'link') {
+    only(v, 'kind', 'link', 'version');
+    return linkOf(v);
   }
   if (kind !== 'catalogue') return fileSourceOf(v);
   only(v, 'kind', 'in', 'entry');
@@ -70,8 +76,8 @@ function fileSourceOf(v: JsonObject): FileSource {
     : wrong('blob', 'this names no file');
 }
 /** The file or the folder behind a source, or null for one that is here already or is on the web. */
-export const filesOfSource = (s: ImportSource): FileSource | null =>
-  s.kind === 'previous' || s.kind === 'git' ? null : s.kind === 'catalogue' ? s.in : s;
+export const filesOfSource = (s: ImportSource | LinkSource): FileSource | null =>
+  s.kind === 'previous' || s.kind === 'git' || s.kind === 'link' ? null : s.kind === 'catalogue' ? s.in : s;
 
 /**
  * The same source once the owner has opened its folder anew, as after a restore: that folder has another id now, or lies in

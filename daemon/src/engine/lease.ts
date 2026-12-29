@@ -1,6 +1,7 @@
 import { XinuError, errorFields } from '../errors.ts';
 import { readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { letGoOfHealth } from '../tools/labels.ts';
 import { isAskedToGoOn, laneAfterBreak, wordToGoOn } from './after-break.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
@@ -16,6 +17,7 @@ import {
   hold,
   isOverdue,
   limitReason,
+  lookAgain,
   takeOrder,
   takeSaid,
   tellLeg,
@@ -23,6 +25,7 @@ import {
   whyNot,
 } from './go-on.ts';
 import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
+import { DEVICE_GONE, isLeftRun } from './automation-visibility.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
 import { automationGate, isTakenBack, linkHooks } from './registry.ts';
@@ -126,10 +129,15 @@ export class Workers {
     FAULT: fault('before_lease_commit');
     const run = e.store.tx((t) => {
       const queued = readRun(t, runId);
-      if (queued.state !== 'queued' || isPaused(t)) return null;
+      if (queued.state !== 'queued' || e.pauseSwitch.isHeld || isPaused(t)) return null;
       const now = e.clock.now();
       if (queued.deadlineAt !== undefined && queued.deadlineAt <= now) {
         endRun(e, t, queued, timeUp(queued));
+        return null;
+      }
+      // Also one that the end of another run has just queued there, or that a restore brought back.
+      if (isLeftRun(t, queued.id)) {
+        endRun(e, t, queued, { state: 'cancelled', reason: DEVICE_GONE });
         return null;
       }
       if (queued.link === 'handoff') {
@@ -151,6 +159,7 @@ export class Workers {
           return null;
         }
       }
+      letGoOfHealth(t, queued);
       const plan = e.planner.planFor(t, queued);
       const inLegs = plan.inLegs === true;
       const time = inLegs
@@ -161,11 +170,14 @@ export class Workers {
       // Never past the day on which the mandate behind it ends.
       const ends = queued.mandate === undefined ? Infinity : readMandate(t, queued.mandate).notAfter;
       if (inLegs) openLeg(t, queued.id, 1, now);
+      const lane = laneAfterBreak(t, queued, { lane: plan.lane, now });
       const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
           ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro, limit_seq: 0 },
-          lane: laneAfterBreak(t, queued, { lane: plan.lane, now }),
+          // The sign-in the choice resolved to, for the owner-first wait to read (R-637 point 5); only on the plan lane.
+          lane,
+          plan_account: lane === 'runtime' && plan.planAccount !== undefined ? plan.planAccount : null,
           ...{ step_limit: plan.stepLimit ?? STEPS, leg: inLegs ? 1 : null },
           deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time, inLegs ? ends : Infinity),
           input_seq: headOf(t),
@@ -190,7 +202,8 @@ export class Workers {
     FAULT: fault('before_lease_commit');
     const next = e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state !== 'needs_owner' || isPaused(t)) return null;
+      if (waiting.state !== 'needs_owner' || e.pauseSwitch.isHeld || isPaused(t)) return null;
+      if (isLeftRun(t, runId)) return { stopped: cancelTree(e, t, waiting, DEVICE_GONE) };
       const wait = {
         needs: waiting.needs ?? 'question',
         ref: waiting.waitRef ?? '',
@@ -236,10 +249,19 @@ export class Workers {
     return true;
   }
 
+  /** Of a waiting run that finds no place: what the owner reads of it stays true. */
+  lookAgain(runId: string): void {
+    const e = this.#e;
+    e.store.tx((t) => {
+      const waiting = readRun(t, runId);
+      if (waiting.state === 'needs_owner' && !isPaused(t)) lookAgain(e, t, waiting);
+    });
+  }
+
   /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
   #laneOn(t: Tx, run: Run, w: Pick<Wait, 'needs' | 'ref'>, by: ResumedBy): 'stop' | Run['lane'] {
     const now = this.#e.clock.now();
-    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, by, now);
+    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, { cardId: w.ref, by, now });
     if (w.needs === 'owner_takeover') return run.lane;
     return laneAfterBreak(t, run, { lane: run.lane, now, since: waitsSince(t, run.id) });
   }
@@ -275,6 +297,7 @@ export class Workers {
     const next = e.store.tx((t) => {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
+      if (isLeftRun(t, now.id)) return { stopped: cancelTree(e, t, now, DEVICE_GONE) };
       if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
       if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));
@@ -505,6 +528,11 @@ export class Workers {
       this.#e.wakes.set(`grace:${runId}`, this.#e.clock.now() + GRACE_MS, () => this.#force(h));
     }
     return h.ended.promise;
+  }
+
+  /** The same for every run at work, without a word in the store: each end is written once the disk takes it. */
+  stopAll(verdict: End): Promise<unknown> {
+    return Promise.all(this.ids().map((id) => this.stop(id, verdict)));
   }
 
   /** Whether what it has on its way may take the longer time. */

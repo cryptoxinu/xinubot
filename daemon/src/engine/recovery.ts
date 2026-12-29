@@ -9,6 +9,7 @@ import { noteUnchecked } from './health.ts';
 import { LEASE_MS } from './lease.ts';
 import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
+import { sweepPlanWaits } from './plan-busy.ts';
 import { sentByEngine } from './registry.ts';
 import { PARKED, PARKING, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
 import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
@@ -35,11 +36,13 @@ export function recover(e: Engine, t: Tx): Recovered {
   const inFlight = actionsWhere(t, "state = 'dispatched'");
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
   e.budget.settleLeft(t);
-  holdAll(e, t);
+  holdAll(e, t, isPaused(t) ? 'pause' : 'restart');
   // The ONE plan-leave sweep, here at the core start and for every run that was at work, before any worker or lane takes
   // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
   // never run again by itself below.
   const crashedOnPlan = new Set(reconcilePlanTurns(t));
+  // An owner-first wait mark whose run has ended or is gone will never wake again, so it goes here too (R-637 point 5).
+  sweepPlanWaits(t);
 
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {
@@ -158,7 +161,14 @@ function dropOrphans(e: Engine, t: Tx): void {
 function hasSurface(t: Tx, a: Action): boolean {
   const card = t.prepare("SELECT 1 AS n FROM cards WHERE action_id = ? AND state = 'open'").get([a.id]);
   if (card !== undefined) return true;
-  const draft = t.prepare('SELECT 1 AS n FROM drafts WHERE action_id = ?').get([a.id]);
+  // One of a series waits behind the draft, which names the one that goes now.
+  const draft = t
+    .prepare(
+      `SELECT 1 AS n FROM drafts WHERE action_id = ?1 UNION ALL SELECT 1 FROM send_series s
+         JOIN drafts d ON d.id = s.draft_id JOIN send_series now ON now.action_id = d.action_id
+       WHERE s.action_id = ?1 AND now.series_id = s.series_id`,
+    )
+    .get([a.id]);
   return draft !== undefined || (a.decision.answer !== 'allow' && isHeldBack(t, a) && !sentByEngine(a));
 }
 /** One of those that L06 lets wait behind its summary: the notice of that run or of this hour is open. */

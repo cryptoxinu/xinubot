@@ -7,7 +7,7 @@
   /// Five bots and what they talked about lately.
   struct DemoTalks: Sendable {
     let daemon: FakeDaemon
-    let now = Date()
+    let now = SampleTime.now()
 
     init(_ daemon: FakeDaemon) { self.daemon = daemon }
 
@@ -81,6 +81,8 @@
     func know() async {
       await daemon.turn { [now] daemon in
         daemon.memory.things = Samples.known(now: now)
+        daemon.ways.answers["personal"] = FakeWays.sample(now: now)
+        daemon.ways.talksIn = daemon.threads.first { $0.space == "personal" }?.id
         daemon.people.persons = Samples.people
         daemon.people.others = Samples.others
         guard let trip = daemon.threads.first(where: { $0.bot == "atlas" }),

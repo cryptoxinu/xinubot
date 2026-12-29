@@ -274,6 +274,28 @@ test('lifecycle: it goes when its volume has less than 2 GB', async () => {
   assert.equal(x.life.state, 'stopping');
 });
 
+test('lifecycle: while another installation on the host is at work it ends after the act in flight, and none begins', async () => {
+  const x = lab();
+  await awake(x);
+  const act = x.life.act();
+  x.mac.hostInUse = true;
+  await x.clock.advance(10_000);
+  assert.equal(x.life.state, 'awake', 'an act is under way');
+  assert.equal(x.life.act(), null, 'and none begins after it');
+  act?.();
+  await x.clock.advance(1);
+  assert.equal(x.life.state, 'stopping');
+  await x.clock.advance(SHUTS_DOWN_MS + 1000);
+  nothingLeft(x);
+  x.mac.known = readyFacts({ hostInUse: true });
+  assert.equal(code(await x.life.start('work')), 'host_busy');
+  assert.equal((await x.life.precheck('work', 'start')).checks.find((c) => !c.ok)?.name, 'room');
+  nothingLeft(x);
+  x.mac.hostInUse = false;
+  x.mac.known = readyFacts();
+  await awake(x);
+});
+
 test('lifecycle: after a crash everything is given back, nothing starts by itself and no failure is counted', async () => {
   const x = lab();
   await awake(x);
@@ -370,6 +392,16 @@ test('start.disabled: with the setting off nothing is asked for and nothing star
   assert.deepEqual([x.room.needs.length, x.proxy.issued, x.mac.started], [0, 0, 0]);
 });
 
+test('create.reserved: what its volume has for it already is told with its place', async () => {
+  const x = lab();
+  const volume = { used: 0, free: 64 * GB, reserved: 64 * GB };
+  const disk = { ...readyFacts().disk, liveHeld: 0, copies: [], volume, startDiskFree: 120 * GB };
+  x.mac.known = readyFacts({ guestSpace: null, disk });
+  assert.ok((await x.life.reserveForMaking('work', null)).ok);
+  const [need] = x.room.needs;
+  assert.deepEqual([need?.diskBytes, need?.keptBytes, need?.besideBytes], [54 * GB, 54 * GB, 9 * GB]);
+});
+
 test('create.reserves: making a guest takes a place too, and gives it back when its machine has ended', async () => {
   const x = lab();
   const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } };
@@ -378,6 +410,7 @@ test('create.reserves: making a guest takes a place too, and gives it back when 
   assert.ok(made.ok);
   const [need] = x.room.needs;
   assert.deepEqual([need?.diskBytes, need?.besideBytes, need?.volumeFreeBytes], [54 * GB, 9 * GB, 64 * GB]);
+  assert.equal(need?.keptBytes, 0);
   assert.deepEqual([x.room.taken, x.proxy.issued], [1, 0]);
   assert.equal(code(await x.life.start('work')), 'host_busy');
   assert.equal(code(await x.life.reserveForMaking('work', null)), 'host_busy');

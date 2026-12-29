@@ -142,6 +142,67 @@ test('purge.account: a leave of the sign-in ends, its held turns are settled, an
   });
 });
 
+test('purge.account: how fast the owner answered its mails is forgotten at once, and that of another one stays', async (t) => {
+  const x = await memoryStart(t);
+  for (const account of [ACCOUNT, OTHER])
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO way_past (account_id, ref, space, entity_id, took_ms, created_at)
+         VALUES (?, 'r', 'work', 'ent_1', 1, 0)`,
+      ).run([account]);
+      tx.prepare("INSERT INTO way_marks (space, key, state, created_at) VALUES ('work', ?, 'looked', 0)").run(
+        [account],
+      );
+    });
+  await forgetAll(x);
+  for (const [account, left] of [
+    [ACCOUNT, 0],
+    [OTHER, 1],
+  ] as const) {
+    assert.equal(x.count('SELECT count(*) FROM way_past WHERE account_id = ?', account), left);
+    assert.equal(x.count('SELECT count(*) FROM way_marks WHERE key = ?', account), left);
+  }
+});
+
+test('purge.account: the waits of a purged sign-in go whole, and a run’s stamp of it is blanked (R-637 point 5)', async (t) => {
+  const x = await memoryStart(t);
+  // A run waiting for a plan sign-in to come free (needs_owner, plan_busy), in its own talk, with its wait row and the
+  // sign-in it chose.
+  const waits = (account: string, runId: string): void => {
+    const thread = x.chat();
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane,
+           budget_micro, spent_micro, generation, wait_ref, plan_account, created_at)
+         VALUES (?, ?, ?, 'primary', 'work', 'automation', 'ask', 0, 'needs_owner', '', 'runtime', 0, 0, 0,
+           'plan_busy', ?, 0)`,
+      ).run([runId, runId, thread, account]);
+      tx.prepare('INSERT INTO plan_waits (run_id, account_id, created_at) VALUES (?, ?, 0)').run([
+        runId,
+        account,
+      ]);
+    });
+  };
+  const [mine, theirs] = [`run_${'0'.repeat(25)}1`, `run_${'0'.repeat(25)}2`];
+  waits(ACCOUNT, mine);
+  waits(OTHER, theirs);
+
+  await forgetAll(x);
+
+  // The wait on the purged sign-in goes whole; the one on another sign-in stands. With its wait row gone, the plan-busy
+  // check reads no account for the run and ends its wait with `limit` (plan-busy PB-1/PB-4), so it falls to its chain.
+  assert.equal(x.count('SELECT count(*) FROM plan_waits WHERE account_id = ?', ACCOUNT), 0);
+  assert.equal(x.count('SELECT count(*) FROM plan_waits WHERE run_id = ?', mine), 0);
+  assert.equal(x.count('SELECT count(*) FROM plan_waits WHERE account_id = ?', OTHER), 1);
+  // Not a byte of the purged account's name is left on the run that ran on its lane; a run on another sign-in keeps its own.
+  const planAccount = (runId: string): unknown =>
+    x.store.readTx(
+      (r) => r.prepare('SELECT plan_account AS a FROM runs WHERE id = ?').get([runId])?.['a'] ?? null,
+    );
+  assert.equal(planAccount(mine), null, 'the run that ran on the purged sign-in names it no more');
+  assert.equal(planAccount(theirs), OTHER, 'a run on another sign-in keeps its stamp');
+});
+
 test('purge.account: what was read there, and everything made with it, is gone from every byte', async (t) => {
   const { x, ledger, thread } = await begun(t);
   plantFrom(x, ACCOUNT);
@@ -168,6 +229,8 @@ test('purge.account: what was read there, and everything made with it, is gone f
   assert.deepEqual(columnsWith(x), []);
   assert.deepEqual(traces(x.dir.root), []);
   assert.ok(x.port('auditLog').verify().ok);
+  // The mark that a run was given something of the vault stays, and names neither the account nor the place.
+  assert.equal(x.count("SELECT count(*) FROM vault_uses WHERE account_id IS NULL AND place = '{}'"), 1);
   assert.equal(x.file(own), '');
   assert.equal(x.file(shared), '---\nspace: work\n---\nOrla is a potter.\n');
 

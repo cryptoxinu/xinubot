@@ -22,6 +22,8 @@ public protocol StageHost: AnyObject {
   /// What a screen asks for and nothing keeps.
   func read(_ path: String) async throws -> Data
   func atHome(_ mutation: Mutation) async throws
+  /// Signs this one act and sends it for that card.
+  func open(_ opening: HouseOpening, for card: CardId) async throws
   /// An answer from before the last pairing: it goes only when the owner says so once more.
   func sendAgain(_ item: String) async throws
   func discard(_ item: String) async throws
@@ -55,6 +57,8 @@ public protocol StageHost: AnyObject {
   func ownFile(_ sha: Sha256) async -> Data?
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
+  /// The app was locked. What was begun before gives nothing away after it.
+  var isOver: Bool { get }
   func browse(_ url: URL) async -> Bool
   /// False: a text can only be taken along to Messages, and not filled in there.
   var fillsInMessages: Bool { get }
@@ -92,11 +96,19 @@ extension StageHost {
   public func ringing() async -> [String] { [] }
 }
 
+/// Nor has it a house.
+extension StageHost {
+  public func open(_ opening: HouseOpening, for card: CardId) async throws {
+    throw WorkspaceError.cannotApprove
+  }
+}
+
 /// A host without a store keeps no list.
 extension StageHost {
   public var purges: Int { 0 }
   public var isUnsure: Bool { false }
   public var jumps: Int { 0 }
+  public var isOver: Bool { false }
   public func storedList(_ name: String) async -> ListCopy? { nil }
   public func listKeeper(_ name: String) async -> ListKeeper? { nil }
 }
@@ -125,7 +137,8 @@ extension StageHost {
     of name: String, as type: List.Type
   ) async -> ListRead<List>? {
     let before = purges
-    guard let copy = await storedList(name), isClean(before), let list = copy.read(as: type)
+    guard let copy = await storedList(name), let list = await copy.opened(as: type),
+      isClean(before)
     else { return nil }
     return ListRead(list: list, readAt: copy.readAt, purges: before)
   }
@@ -141,10 +154,10 @@ extension StageHost {
       let keep = await listKeeper(name)
       let list = try await read()
       guard purges == before else { continue }
-      if let keep, let json = try? JSONEncoder().encode(list) {
-        let isClean = await keep(ListCopy(json: json, readAt: at))
-        guard isClean, purges == before else { continue }
+      if let keep, let copy = await ListCopy.written(list, readAt: at) {
+        guard purges == before, await keep(copy) else { continue }
       }
+      guard purges == before else { continue }
       return ListRead(list: list, readAt: at, purges: before)
     }
   }
@@ -156,6 +169,10 @@ extension Workspace: StageHost {
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
   public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
     store.observeWaiting(mutation)
+  }
+  public func open(_ opening: HouseOpening, for card: CardId) async throws {
+    try await open(
+      opening.part, named: opening.name, opening.setting, reason: opening.reason, card: card)
   }
   public func keptView(_ id: ViewId) async -> ViewCopy? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
@@ -288,6 +305,8 @@ public final class Stage {
   public var page: CardId?
   /// The same for a screen that is no card.
   public var pageSurface: SurfaceRoute?
+  /// A kept view opened from a screen. It gets the same place as from Home.
+  public var pageView: ViewId?
   /// A rule to change. The shell of the app takes it from here and gives it a place.
   public var rule: RuleAsk?
   public var link: LinkPrompt?
@@ -378,8 +397,12 @@ public final class Stage {
         if let request { sign(Self.rule(request, body), card) }
       }
     case .atHome(let mutation): try await host.atHome(mutation)
+    case .openAtHome(let opening):
+      if let card { try await host.open(opening, for: card.id) }
     case .openInMessages(let rev):
-      if let card { try await openInMessages(card, rev: rev) }
+      if let card { try await open(card, rev: rev, in: .messages) }
+    case .openOnX(let rev):
+      if let card { try await open(card, rev: rev, in: .x) }
     case .copy(let words):
       Compat.copy(words)
       done = DoneLine("Copied")

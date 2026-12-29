@@ -17,7 +17,7 @@ export const COLOURS = Object.keys(VALUES);
 export interface SaidLook {
   shape?: string;
   colour?: string;
-  /** The digest of a picture of the owner. It is cut to the shape. */
+  /** The digest of a picture that the owner chose. It is shown round. */
   picture?: string;
 }
 
@@ -62,12 +62,13 @@ export const colourIn = (v: string): string | undefined =>
   COLOURS.includes(v) ? v : NUMBER.test(v) ? nearest(v) : undefined;
 
 /** How a bot looks: as its file says, and for the rest what its short name gives, always the same. */
-export function lookOf(slug: string, said: SaidLook = {}): BotLook {
+export function lookOf(slug: string, said: SaidLook = {}, small: string | null = null): BotLook {
   const n = Number.parseInt(sha256Hex(slug).slice(0, 8), 16);
   const { shape, colour, picture } = said;
   return {
     shape: shape ?? SHAPES[n % SHAPES.length] ?? '',
     colour: colour ?? COLOURS[Math.floor(n / SHAPES.length) % COLOURS.length] ?? '',
     ...(picture === undefined ? {} : { picture }),
+    ...(picture === undefined || small === null ? {} : { small }),
   };
 }

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
 import { attentionModule } from './attention/module.ts';
+import { attentionRulesModule } from './attention/rules.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { importerModule } from './bots/import/module.ts';
@@ -21,18 +22,24 @@ import { type Address, PORT } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import type { Phone } from './calls/line.ts';
+import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
+import { codesModule } from './credentials/codes-module.ts';
 import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { moreConnections } from './connectors/more/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
+import { healthDaysModule } from './health-days/module.ts';
+import { xModule } from './connectors/x/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
 import { mcpModule } from './mcp/module.ts';
@@ -40,9 +47,11 @@ import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { hostModule } from './host/module.ts';
+import { installationModule } from './installation/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { houseRulesModule } from './house/rules/module.ts';
+import { HABITS_REFUSED } from './house/rules/refusal.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
 import { systemsModule } from './systems/module.ts';
@@ -58,6 +67,8 @@ import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
+import { triesModule } from './tries/module.ts';
+import { unlockModule } from './unlock/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
 import { secondOpinionModule } from './second-opinion/module.ts';
@@ -81,11 +92,14 @@ import type { ProvenanceCheck } from './update/provenance.ts';
 import { waitsForWord } from './update/release.ts';
 import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
+import { vaultUseModule } from './vault/use/module.ts';
 import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
 import { voicesModule } from './voices/module.ts';
+import { waysModule } from './ways/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
+import { wikiModule } from './wiki/module.ts';
 
 /** Pictures are found by the search of the memory, and a purge finds what is kept of them, as with files. */
 const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
@@ -120,6 +134,10 @@ export const modules = (o: {
   browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** For tests: whether a bot may use what is in the vault. Else it is as `VAULT_USE` says. */
+  vaultUse?: boolean;
+  /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
+  phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
   github?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
@@ -151,6 +169,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
+    // Whose computer this is, before any part begins that would do too much on one of another person (L70).
+    { module: installationModule(o), whenPaused: true },
     // The Mac itself (L85b): right behind its helper, so that the first news after a restart is how long it was away.
     ...(o.waits === undefined ? [{ module: hostModule(o), whenPaused: true as const }] : []),
     { module: modelsModule(o.models) },
@@ -198,12 +218,33 @@ export const modules = (o: {
           { module: browserModule({ folder: o.dir.root, ...o.browser }) },
           // While paused it begins nothing, and closes what the last process had under way.
           { module: credentialsModule(), whenPaused: true as const },
+          // The code that a site sends for a sign-in, from where the owner has signed that it may be read (L18b).
+          { module: codesModule(), whenPaused: true as const },
+          // What the owner keeps in the vault, used for them without the bot ever having it (L82a).
+          {
+            module: vaultUseModule({
+              ...(o.vaultUse === undefined ? {} : { isOpen: o.vaultUse }),
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
         ]
       : []),
     // Forms on the web that a bot fills in and sends by one signed sheet (L46a).
     ...(o.waits === undefined
       ? [{ module: errandsModule(o.forms === undefined ? {} : { isOpen: o.forms }) }]
       : []),
+    // Calls to businesses, each by a signed sheet of its own (L97). While paused it dials nothing, and it still ends a call
+    // and closes what the last process had under way: at once, as somebody may still be on the telephone.
+    ...(o.waits === undefined
+      ? [
+          {
+            module: callsModule(o.phone === undefined ? {} : { phone: o.phone }),
+            ...{ whenPaused: true as const, atOnce: true as const },
+          },
+        ]
+      : []),
+    { module: callStopsModule(), whenPaused: true },
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // What the owner sends of them (L13b). Each connector below brings its own way out.
@@ -247,6 +288,7 @@ export const modules = (o: {
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          { module: moreConnections(o.dir.temp, o.web?.ca) },
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
@@ -262,15 +304,25 @@ export const modules = (o: {
           },
           // The owner's Slack workspaces (L22). Nothing of it is asked before the owner has signed in there.
           { module: slackModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's own account at X (L44). It is off until the owner signs in there.
+          { module: xModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // "Who tried" is there while paused, too, and without the lock.
+    { module: triesModule(), whenPaused: true },
+    // The owner opens their app, and what they order in it is theirs, also while paused.
+    { module: unlockModule({ dir: o.dir }), whenPaused: true },
+    // The owner's own four numbers a day (L25e). Off and the days themselves need no run, so they count while paused too.
+    ...(o.waits === undefined ? [{ module: healthDaysModule(), whenPaused: true as const }] : []),
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },
+    // When the owner may be told of something, whichever part is missing (R-665).
+    { module: attentionRulesModule() },
     // A send that is under way has two seconds, and then its receipt is written.
     { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
@@ -285,6 +337,8 @@ export const modules = (o: {
           // Behind the ledger, which knows at a start what a purge that was cut off has written there.
           { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
           { module: memoryModule({ dir: o.dir }) },
+          // Pages on people, companies and projects, written at night from what the modules above read (L38).
+          { module: wikiModule() },
           // Finds a file of the owner over the places that the modules above bring (L47a), and in what memory knows of it.
           { module: findModule() },
           // An earlier assistant comes over (L15): what it brings waits for the owner, thing by thing.
@@ -303,12 +357,14 @@ export const modules = (o: {
           // starts nothing.
           { module: macModule({ folder: o.dir.root }), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
-          { module: schedulerModule({ dir: o.dir }) },
+          { module: schedulerModule({ dir: o.dir, offersRefused: HABITS_REFUSED }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
           // What the owner says that his home does by itself (L92b).
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
+          // How the owner decides, read from what they do (L98), above memory and the parts that hold those acts.
+          { module: waysModule() },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.
@@ -351,9 +407,7 @@ export const modules = (o: {
         ]
       : [{ module: noTryModule({ root: o.waits.root }), whenPaused: true as const }]),
     // The switches of the parts that are on trial (L95b).
-    ...(o.waits === undefined
-      ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]
-      : []),
+    ...(o.waits === undefined ? [{ module: featuresModule(), whenPaused: true as const }] : []),
     {
       module: gatewayModule({
         // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.
@@ -392,6 +446,7 @@ export const rescueModules = (o: {
 }): ModuleEntry[] => [
   { module: storeModule(o), whenPaused: true },
   { module: helperModule({ ...o, rescues: true }), whenPaused: true },
+  { module: installationModule({ ...o, rescues: true }), whenPaused: true },
   { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   { module: noTryModule({ root: o.root }), whenPaused: true },
   {

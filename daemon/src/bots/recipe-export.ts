@@ -31,7 +31,16 @@ const NEVER: Partial<Record<HomeKind, string>> = {
  */
 export function recipeOf(
   r: Reader,
-  o: { bot: Bot; space: string; view: HomeView; includeNotes: boolean; now: number; redactor: Redactor },
+  o: {
+    bot: Bot;
+    space: string;
+    view: HomeView;
+    includeNotes: boolean;
+    now: number;
+    redactor: Redactor;
+    /** Whether the talk that asks may know of this file. One that it may not is left out, and nothing says so. */
+    mayHear: (path: string) => boolean;
+  },
 ): { recipe: BotRecipe; removed: Removed[] } {
   const { bot, space, view } = o;
   const { file, rights, slug } = bot;
@@ -43,7 +52,7 @@ export function recipeOf(
   /** The skills that another space has, each counted once, with every file of it. */
   const elsewhere = new Set<string>();
   const texts = new Map<string, string>();
-  for (const path of view.list(root)) {
+  for (const path of view.list(root).filter(o.mayHear)) {
     const kind = kindOf(path);
     // What the vault holds of the owner is not even named to others.
     const text = view.read(path)?.replace(STAND_INS, REMOVED) ?? null;

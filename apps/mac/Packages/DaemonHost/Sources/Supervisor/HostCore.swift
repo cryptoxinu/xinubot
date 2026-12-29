@@ -1,7 +1,9 @@
 import Foundation
 import HelperCore
+import Installations
 import Synchronization
 import XinuProtocol
+import XinuSigning
 
 public enum PauseAnswer: Sendable, Equatable {
   case paused
@@ -28,6 +30,21 @@ public enum HostState: Sendable, Equatable {
   /// A restore stands still until its owner has said how it goes on.
   case waitsForOwner(String)
   case notOurs
+}
+
+extension HostState {
+  /// One word of the list that the operator sees. Why something does not run is said at this Mac alone.
+  var forOperator: InstallationState {
+    switch self {
+    case .serving: .running
+    case .starting, .restoring, .retrying: .starting
+    case .stopping, .stopped: .stopped
+    case .busy, .waitsForOwner: .waiting
+    case .silent, .down: .fault("daemon")
+    case .stopIncomplete: .fault("helper")
+    case .notOurs: .fault("posture")
+    }
+  }
 }
 
 /// The devices of this installation, as far as they are known now.
@@ -175,12 +192,14 @@ public final class HostCore: Sendable {
 
   private let parts: Parts
   private let line = Line()
+  private let startedAt: Int
   public let supervisor: Supervisor
   public var service: HelperService { parts.service }
   public var monitor: HealthMonitor { parts.monitor }
 
   public init(_ parts: Parts) {
     self.parts = parts
+    startedAt = parts.clock.millis()
     let (line, service, notices, clock) = (line, parts.service, parts.notices, parts.clock)
     let (house, near, network) = (parts.house, parts.near, parts.network)
     let machine = parts.machine
@@ -210,19 +229,18 @@ public final class HostCore: Sendable {
           let _: Done? = try? await peer.call(.daemonShutdown, Nothing())
         },
         notify: { code, text in _ = await notices.show(title: noticeTitle(code), text: text) },
-        isRecorded: { Self.writeDown(parts) }, staysDown: restore.staysDown,
+        unrecorded: { Self.writeDown(parts) }, staysDown: restore.staysDown,
         // The daemon may have ended because its volume went away.
         beforeStart: { mac.closedVolume?.sentence ?? restore.beforeStart() }, run: parts.run,
         table: parts.table, clock: parts.clock))
   }
 
-  /// This process, so that Stop finds it.
-  private static func writeDown(_ parts: Parts) -> Bool {
-    let pid = getpid()
-    guard case .there(let facts) = parts.table.look(pid) else { return false }
-    let record = ProcessRecord(
-      pid: pid, facts, role: "host", group: false, boot: parts.table.boot())
-    return (try? parts.run.add(record)) != nil
+  /// This process, so that Stop finds it. Why that failed, or nil.
+  private static func writeDown(_ parts: Parts) -> Unrecorded? {
+    do throws(Unrecorded) {
+      _ = try parts.run.add(pid: getpid(), role: "host", group: false, parts.table)
+      return nil
+    } catch { return error }
   }
 
   /// Writes itself down for Stop, looks at the Mac once, and starts the daemon unless the owner stopped it.
@@ -464,6 +482,25 @@ public final class HostCore: Sendable {
       state: state, status: status,
       hasAnswered: line.now.withLock { $0?.hasAnswered == true }, inputs: inputs,
       pendingRevocations: service.enrolment.pendingRevocations)
+  }
+
+  /// On the computer of another person: what its operator sees of this installation (R-247), and the daemon's word that
+  /// the level or the operator's acts are others now. What does not work is tried again at the next look.
+  public func followHost(_ state: HostState) async {
+    let (installation, now) = (service.installation, parts.clock.millis())
+    guard installation.isHosted else { return }
+    if let own = try? service.secrets.identity().publicKey.x963Representation {
+      try? installation.write(
+        .init(
+          state: state.forOperator, version: service.appVersion,
+          daemonKeyHash: daemonKeyHash(of: base64url(own)),
+          linkId: (try? parts.link?.place())?.id, startedAt: startedAt,
+          agreed: parts.state.now.agreed), at: now)
+    }
+    guard installation.hasNews(now), let peer = line.peer,
+      let done: Done = try? await peer.call(.daemonInstallationChanged, Nothing()), done.ok
+    else { return }
+    installation.wasTold(now)
   }
 
   /// Says "paused" only on the daemon's word. `expectedBackAt` is of a pause before a planned stop: when the Mac is

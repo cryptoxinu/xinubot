@@ -97,6 +97,10 @@ struct MessageView: View {
   /// The bot that was called into this talk and says this.
   var guest: BotFace?
   var secondOpinion: (() -> Void)?
+  @Environment(\.voice) private var voice
+
+  /// This message is being read aloud.
+  private var isRead: Bool { voice?.talk.state == .speaking(messageId: message.id) }
 
   var body: some View {
     Group {
@@ -106,6 +110,15 @@ struct MessageView: View {
       } else {
         words(of: message.role)
       }
+    }
+    .overlay {
+      if isRead {
+        Color.clear.contentShape(.rect).onTapGesture { voice?.talk.stopSpeaking() }
+          .accessibilityHidden(true)
+      }
+    }
+    .accessibilityActions {
+      if isRead { Button("Stop speaking") { voice?.talk.stopSpeaking() } }
     }
     .contextMenu {
       let offers = MessageOffer.on(message, isEarlier: isEarlier)
@@ -117,7 +130,6 @@ struct MessageView: View {
         // Bots write nothing in Notes (R-640). The owner saves it there, so nothing here says that it was saved.
         ShareLink(item: message.words) {
           Label("Save in Notes", systemImage: "note.text")
-          Text("Pick Notes in the list that opens.")
         }
         .accessibilityIdentifier("message.notes")
       }
@@ -253,6 +265,7 @@ struct WaitingMessage: View {
   /// Nothing while it is on its way: the pale bubble says that.
   private var words: String? {
     switch item.state {
+    case .queued where item.waitsForOwner: "Goes out when you open the app with your face or finger"
     case .queued where waitsForRestart: "Goes out after the restart of your Mac"
     case .queued, .sending: isLive ? Self.progress(item.files, shares.bySha) : "Waiting to send"
     case .accepted: nil

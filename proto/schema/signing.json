@@ -200,6 +200,15 @@
         "submits": { "type": "integer", "minimum": 0, "maximum": 1 }
       }
     },
+    "XPicture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "madeWithAi"],
+      "properties": {
+        "description": { "type": "string", "maxLength": 1000 },
+        "madeWithAi": { "type": "boolean" }
+      }
+    },
     "SignedAttachment": {
       "type": "object",
       "additionalProperties": false,
@@ -211,7 +220,8 @@
           "type": "integer",
           "minimum": 0,
           "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded."
-        }
+        },
+        "xPicture": { "$ref": "#/$defs/XPicture" }
       }
     },
     "MailReplyTo": {
@@ -275,11 +285,46 @@
         "attachments": { "type": "array", "items": { "$ref": "#/$defs/SignedAttachment" }, "maxItems": 100 }
       }
     },
+    "XReplyTo": {
+      "description": "The post on X that is answered, and who wrote it, without the \"@\".",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["postId", "author"],
+      "properties": {
+        "postId": { "type": "string", "maxLength": 20 },
+        "author": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "XByHand": {
+      "description": "What only the owner does on X, with their own hand on X's own page: `follow` names a person without the \"@\", `like` a post.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "follow": { "type": "string", "maxLength": 64 },
+        "like": { "type": "string", "maxLength": 20 }
+      }
+    },
+    "XTarget": {
+      "description": "One post on the owner's own account at X. `edits` is the version of an own post that is corrected. `follows` is the action of the post before it in a series: the id of that post does not exist yet when the owner signs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "account", "attachments"],
+      "properties": {
+        "channel": { "const": "x" },
+        "account": { "type": "string", "maxLength": 128 },
+        "replyTo": { "$ref": "#/$defs/XReplyTo" },
+        "edits": { "type": "string", "maxLength": 20 },
+        "follows": { "type": "string", "maxLength": 128 },
+        "byHand": { "$ref": "#/$defs/XByHand" },
+        "attachments": { "type": "array", "items": { "$ref": "#/$defs/SignedAttachment" }, "maxItems": 100 }
+      }
+    },
     "SendTarget": {
       "oneOf": [
         { "$ref": "#/$defs/MailTarget" },
         { "$ref": "#/$defs/SlackTarget" },
-        { "$ref": "#/$defs/TextTarget" }
+        { "$ref": "#/$defs/TextTarget" },
+        { "$ref": "#/$defs/XTarget" }
       ]
     },
     "ActionContent": {
@@ -336,6 +381,50 @@
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 },
         "despite": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 }
+      }
+    },
+    "SeriesMember": {
+      "description": "One send of a series: its action, and the digest of that action's `ActionContent`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "digest"],
+      "properties": {
+        "actionId": { "type": "string", "maxLength": 128 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "SeriesApprovalBody": {
+      "description": "One yes to several sends, each once and in this order. A member that is changed, moved, added or taken out ends it for all that have not gone. Any other approval is of one action.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "seriesId",
+        "members",
+        "decision",
+        "expiresAt",
+        "epoch",
+        "policyVersion",
+        "deviceId",
+        "nonce"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "approval_series" },
+        "seriesId": { "type": "string", "maxLength": 128 },
+        "members": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SeriesMember" },
+          "maxItems": 25
+        },
+        "decision": { "const": "once" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "policyVersion": { "type": "integer", "minimum": 0 },
+        "despite": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 }
       }
     },
     "GrantBody": {
@@ -539,6 +628,104 @@
         "name": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerPlace": {
+      "description": "For one question of the owner the phone that signs may say roughly where it is (R-589). It holds for this phone until it is taken back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "owner_place" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerHouseAct": {
+      "description": "One act that opens a way or lets something heat (R-477): this part, this value, once, within 30 seconds of at. at and expiresAt are in the time of the daemon. name is what the owner read: the daemon refuses it when the part has another name by then. The program that speaks with the device checks all of it once more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "part",
+        "name",
+        "ability",
+        "value",
+        "at"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_act" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "part": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 64 },
+        "ability": { "type": "string", "maxLength": 32 },
+        "value": { "x-json": true },
+        "at": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "OwnerHouseChoice": {
+      "description": "What bots and rules may do with this part from now on, where it is more than before (R-478): choice, or the limits of a target in tenths of a degree. One of the two. always stands until the owner takes it back or its device is revoked, whatever expiresAt says of the request.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_choice" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "part": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 64 },
+        "choice": { "type": "string", "enum": ["always", "ask"] },
+        "min": { "type": "integer", "minimum": 50, "maximum": 400 },
+        "max": { "type": "integer", "minimum": 50, "maximum": 400 }
+      }
+    },
+    "OwnerHouseCamera": {
+      "description": "Whether the picture of this camera may be looked at, by the owner alone and one look at a time. name is what the owner read: the daemon refuses it when the camera has another name by then. It says nothing of sound. off takes the sound along.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name", "on"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_camera" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "part": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 64 },
+        "on": { "type": "boolean" }
+      }
+    },
+    "OwnerHouseCameraSound": {
+      "description": "Whether a look at this camera has sound too. It is good only for a camera whose picture is on already.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name", "on"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_camera_sound" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "part": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 64 },
+        "on": { "type": "boolean" }
+      }
+    },
     "OwnerSiteFill": {
       "description": "One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.",
       "type": "object",
@@ -570,6 +757,23 @@
         "keep": { "type": "boolean" }
       }
     },
+    "OwnerCodeSource": {
+      "description": "Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "source", "sender"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "code_source" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "account": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 128 },
+        "sender": { "type": "string", "maxLength": 512 }
+      }
+    },
     "OwnerLinkRelay": {
       "description": "A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.",
       "type": "object",
@@ -584,6 +788,27 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "url": { "type": "string", "maxLength": 256 },
         "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
+      }
+    },
+    "OwnerHealthKinds": {
+      "description": "Which numbers a day the phone may read of Apple Health and send to the owner's own host (R-642). Another list is a new body. from: the owner asks for the days since then once more, although they were deleted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "revision", "kinds"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "health_kinds" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "kinds": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["steps", "sleep", "pulse", "training"] },
+          "maxItems": 4
+        },
+        "from": { "type": "string", "maxLength": 10 }
       }
     },
     "OwnerTakeover": {
@@ -742,6 +967,51 @@
         "tonight": { "type": "boolean" }
       }
     },
+    "OwnerHostedNotice": {
+      "description": "The person has read what the one who runs the computer could do (R-247). textDigest: of the words that the app showed; host: how the one who runs the computer calls themselves, as the words said it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "version",
+        "textDigest",
+        "daemonKeyHash",
+        "host"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "hosted_notice" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "textDigest": { "type": "string", "maxLength": 64 },
+        "daemonKeyHash": { "type": "string", "maxLength": 64 },
+        "host": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerRetire": {
+      "description": "The person leaves this computer (R-249). set: the copy that they carry; without it they give up what is there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "choice"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "retire" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "choice": { "type": "string", "enum": ["copy", "discard"] },
+        "set": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerRollback": {
       "description": "Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.",
       "type": "object",
@@ -830,7 +1100,9 @@
       "required": ["kind", "prefix"],
       "properties": {
         "kind": { "const": "command" },
-        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 }
+        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 },
+        "cwd": { "type": "string", "maxLength": 4096 },
+        "folders": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 4 }
       }
     },
     "VaultPlace": {
@@ -949,6 +1221,22 @@
         "proof": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerVaultShow": {
+      "description": "What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "items", "digest"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_show" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "items": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerVaultRekey": {
       "description": "Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.",
       "type": "object",
@@ -1017,8 +1305,36 @@
         "vaultPub": { "type": "string", "maxLength": 128 }
       }
     },
+    "VaultOffer": {
+      "description": "The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "item", "version", "digest", "pub", "until"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_offer" },
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 },
+        "pub": { "type": "string", "maxLength": 128 },
+        "until": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultUseTarget": {
+      "description": "The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "fields", "place"],
+      "properties": {
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 20 },
+        "place": { "$ref": "#/$defs/VaultPlace" },
+        "account": { "type": "string", "maxLength": 128 }
+      }
+    },
     "VaultWord": {
-      "description": "A `VaultAsk` or a `VaultSaid` as it was signed.",
+      "description": "A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed.",
       "type": "object",
       "additionalProperties": false,
       "required": ["body", "signature"],
@@ -1130,6 +1446,195 @@
         "notAfter": { "type": "integer", "minimum": 0 }
       }
     },
+    "OwnerUnlock": {
+      "description": "The app was opened by the owner's face or finger. `sessionPub` is the public half of a key that lives in the memory of this app alone and ends with it; what the owner orders is proved with it (R-703).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "sessionId",
+        "sessionPub"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "unlock" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 64 },
+        "sessionPub": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerLock": {
+      "description": "How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "isOn",
+        "idleMinutes",
+        "pausesStanding"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "lock" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "isOn": { "type": "boolean" },
+        "idleMinutes": { "type": "integer", "minimum": 1, "maximum": 240 },
+        "pausesStanding": { "type": "boolean" }
+      }
+    },
+    "OwnerPin": {
+      "description": "The PIN that comes with this request is the new one, or with `off` there is none any more. The PIN itself is not in the body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "purpose"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "pin" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "purpose": { "type": "string", "enum": ["set", "off"] }
+      }
+    },
+    "CallFacts": {
+      "description": "What the look-ups found, in the one form that is signed and compared again right before dialling. calledSidePays: false on every sheet, as no other number is called. page: the page of the business that has the number and the opening hours. When and from what bytes they were read is kept beside the call and is not signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "line", "country", "calledSidePays"],
+      "properties": {
+        "page": { "type": "string", "maxLength": 2048 },
+        "line": { "const": "landline" },
+        "country": { "const": "US" },
+        "calledSidePays": { "type": "boolean" }
+      }
+    },
+    "CallOpenTime": {
+      "description": "days: 0 is Sunday. from and to are HH:MM in the zone of the business; 24:00 is midnight at the end of the day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["days", "from", "to"],
+      "properties": {
+        "days": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 6 },
+          "maxItems": 7
+        },
+        "from": { "type": "string", "maxLength": 5 },
+        "to": { "type": "string", "maxLength": 5 }
+      }
+    },
+    "CallHours": {
+      "description": "said: the words of the page that say so, as they stand there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone", "open", "said"],
+      "properties": {
+        "zone": { "type": "string", "maxLength": 64 },
+        "open": { "type": "array", "items": { "$ref": "#/$defs/CallOpenTime" }, "maxItems": 14 },
+        "said": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "CallService": {
+      "description": "The connected phone service. Another generation is another connection, for which nothing was signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "generation"],
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 128 },
+        "generation": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallBack": {
+      "description": "Where the owner is reached, and when a code proved it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "provedAt"],
+      "properties": {
+        "number": { "type": "string", "maxLength": 16 },
+        "provedAt": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallSheet": {
+      "description": "One call to one business, whole (R-643). opening: the first sentences, spoken by code as they stand here. mostMicro: all that is paid from the signature on: the look-ups right before dialling, the line and the voice. until: after it nothing is dialled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actionId",
+        "service",
+        "business",
+        "number",
+        "country",
+        "about",
+        "facts",
+        "callback",
+        "opening",
+        "asks",
+        "tells",
+        "mayAgree",
+        "hours",
+        "mostSeconds",
+        "mostMicro",
+        "until"
+      ],
+      "properties": {
+        "actionId": { "type": "string", "maxLength": 128 },
+        "service": { "$ref": "#/$defs/CallService" },
+        "business": { "type": "string", "maxLength": 120 },
+        "number": { "type": "string", "maxLength": 16 },
+        "country": { "const": "US" },
+        "about": { "type": "string", "enum": ["table", "opening_hours", "appointment", "question"] },
+        "facts": { "$ref": "#/$defs/CallFacts" },
+        "callback": { "$ref": "#/$defs/CallBack" },
+        "opening": { "type": "string", "maxLength": 400 },
+        "asks": { "type": "string", "maxLength": 400 },
+        "tells": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 10 },
+        "mayAgree": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 10 },
+        "hours": { "$ref": "#/$defs/CallHours" },
+        "mostSeconds": { "type": "integer", "minimum": 60, "maximum": 600 },
+        "mostMicro": { "type": "integer", "minimum": 0 },
+        "until": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "OwnerCall": {
+      "description": "One signature for one call. sheet is that of the card, unchanged: the daemon refuses any other.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sheet"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "call" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "sheet": { "$ref": "#/$defs/CallSheet" }
+      }
+    },
     "OwnerBody": {
       "oneOf": [
         { "$ref": "#/$defs/OwnerPolicy" },
@@ -1142,19 +1647,33 @@
         { "$ref": "#/$defs/OwnerResolve" },
         { "$ref": "#/$defs/OwnerRelease" },
         { "$ref": "#/$defs/OwnerRollback" },
+        { "$ref": "#/$defs/OwnerHostedNotice" },
+        { "$ref": "#/$defs/OwnerRetire" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
         { "$ref": "#/$defs/OwnerHouseNoHeat" },
+        { "$ref": "#/$defs/OwnerHouseAct" },
+        { "$ref": "#/$defs/OwnerHouseChoice" },
+        { "$ref": "#/$defs/OwnerHouseCamera" },
+        { "$ref": "#/$defs/OwnerHouseCameraSound" },
         { "$ref": "#/$defs/OwnerLinkRelay" },
+        { "$ref": "#/$defs/OwnerHealthKinds" },
         { "$ref": "#/$defs/OwnerSiteFill" },
+        { "$ref": "#/$defs/OwnerCodeSource" },
         { "$ref": "#/$defs/OwnerTakeover" },
         { "$ref": "#/$defs/OwnerExport" },
+        { "$ref": "#/$defs/OwnerPlace" },
         { "$ref": "#/$defs/OwnerRestart" },
         { "$ref": "#/$defs/OwnerVaultSetup" },
         { "$ref": "#/$defs/OwnerVaultChoice" },
         { "$ref": "#/$defs/OwnerVaultDevice" },
-        { "$ref": "#/$defs/OwnerVaultRekey" }
+        { "$ref": "#/$defs/OwnerVaultRekey" },
+        { "$ref": "#/$defs/OwnerUnlock" },
+        { "$ref": "#/$defs/OwnerLock" },
+        { "$ref": "#/$defs/OwnerPin" },
+        { "$ref": "#/$defs/OwnerCall" },
+        { "$ref": "#/$defs/OwnerVaultShow" }
       ]
     },
     "OfferedRelay": {

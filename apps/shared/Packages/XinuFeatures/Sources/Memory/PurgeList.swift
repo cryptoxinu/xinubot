@@ -51,13 +51,15 @@ struct PurgeList: Decodable, Equatable, Sendable {
       ? []
       : [
         "These could not be opened, and may still hold it: "
-          + notOpened.prefix(Self.shown).joined(separator: ", ")
+          + notOpened.prefix(Self.shown).map(PlainPlace.file).joined(separator: ", ")
           + (notOpened.count > Self.shown ? " and \(notOpened.count - Self.shown) more." : ".")
       ]
     let whole =
       clearOnly.isEmpty
       ? []
-      : ["Browser profiles, virtual machines and backups can only be cleared as a whole."]
+      : [
+        "What the browsers of your bots, their own Macs and your backups hold can only be cleared as a whole."
+      ]
     var said: Set<String> = []
     return files + notSearched.map(Self.words).filter { said.insert($0).inserted } + whole
   }
@@ -71,6 +73,9 @@ struct PurgeList: Decodable, Equatable, Sendable {
       "What you have sent stays with those who got it, and in your Sent folder."
     case "own_mac":
       "The disk of the bot's own Mac was not searched. You can delete that Mac with all its copies in Xinu Host, at the Mac it runs on."
+    case "apple_health": "What is in Apple Health on your iPhone stays there."
+    case "silent_devices":
+      "A device that is off or away still has what it showed, until it connects again."
     case "provider_logs": "What a provider of a model has kept stays there."
     default: "Some other places were not searched."
     }

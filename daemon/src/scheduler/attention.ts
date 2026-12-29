@@ -9,15 +9,16 @@ import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { isAnyHour, isOnTime, recheck } from './registries.ts';
 import { judge } from './right.ts';
-import { type Stored, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
+import { type Stored, audienceOf, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** The morning card that would be sent if its time came now, or null. */
 export function morningCard(p: Parts, r: Reader): Stored | null {
-  // Only one is switched on, and it is the primary bot's.
+  // Only one that every device sees is switched on, and it is the primary bot's.
   for (const s of automationsWhere(r, "enabled = 1 AND holds = '[]' AND next_due_at IS NOT NULL")) {
+    if (audienceOf(r, s) !== 'space') continue;
     const j = judge(p, r, s);
     if (j.ok && j.a.brief === true) return s;
   }
@@ -30,7 +31,7 @@ export function isMorningNear(p: Parts, r: Reader): boolean {
 }
 
 /** The automation whose work an item tells of, and its firing: by its run, or by the card that code wrote for it. */
-function automationOf(
+export function automationOf(
   r: Reader,
   { subject }: Pick<AttentionItem, 'subject'>,
 ): (AutomationId & { occurrence: string | null }) | null {

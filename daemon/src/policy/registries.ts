@@ -25,6 +25,8 @@ export type FolderPlace = (path: string) => Promise<{
 export type AudienceRule = (target: JsonObject) => Audience | null;
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
+/** What the owner calls the channels and groups of an account, by the handle under which each of them gets a message. */
+export type NamesRule = (r: Reader, account: string) => { handle: string; name: string }[];
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
 /** How often a day anything of this kind may be done at most, whatever a term says (R-157). */
 export type TermLimit = (
@@ -154,9 +156,11 @@ const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
 const groups = new Registry<'groups', ContactGroups>('groups of contacts');
 const calendars = new Registry<'calendar', CalendarSubjectRule>('calendar as a subject');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
+const names = new Registry<AccountKind, NamesRule>('names of the channels');
 type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
 const work = new Registry<'work', WorkRules>('rules of the work');
+const unread = new Registry<'work', () => WorkRules | null>('rules of a work that nobody can read');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
 const changeRules = new Registry<string, { kind: AppliedKind; keyPrefix: string; rule: ChangeRule }>(
@@ -276,10 +280,16 @@ export const registerServerTools = (s: ServerTools): void => serverTools.add('to
 export const serverToolsRule = (): ServerTools | null => serverTools.get('tools') ?? null;
 
 /** What the owner calls a bot. Null for one that is not there, or where nobody keeps bots. */
-type NameOfBot = (t: Tx, bot: string) => string | null;
+type NameOfBot = (r: Reader, bot: string) => string | null;
 const botNames = new Registry<'names', NameOfBot>('names of bots');
 export const setBotNames = (fn: NameOfBot): void => botNames.add('names', fn);
-export const nameOfBot: NameOfBot = (t, bot) => botNames.get('names')?.(t, bot) ?? null;
+export const nameOfBot: NameOfBot = (r, bot) => botNames.get('names')?.(r, bot) ?? null;
+
+/** The name by which the owner signs, as it is known now. Null: nobody knows it. */
+type NameOfOwner = (r: Reader) => string | null;
+const ownerNames = new Registry<'owner', NameOfOwner>('name of the owner');
+export const setOwnerName = (fn: NameOfOwner): void => ownerNames.add('owner', fn);
+export const nameOfOwner: NameOfOwner = (r) => ownerNames.get('owner')?.(r) ?? null;
 
 /**
  * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers
@@ -312,6 +322,12 @@ export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {
 }
 export const repliedToRule = (kind: AccountKind): RepliedToRule | undefined => repliedTo.get(kind);
 
+/** By which names the owner knows its channels and groups. One function for each kind of account. */
+export function registerNames(kind: AccountKind, fn: NamesRule): void {
+  names.add(kind, fn);
+}
+export const namesRule = (kind: string): NamesRule | undefined => names.get(kind);
+
 /** What a grant for this operation can name: narrowest first, and none when no grant fits. */
 export function registerSubjectRule(
   tool: string,
@@ -340,8 +356,14 @@ export const unattendedGate = (): UnattendedGate => unattended.get('gate') ?? ((
 export const setWorkRules = (rules: WorkRules): void => {
   work.add('work', rules);
 };
+/** What holds while nobody has given the rules: null when this daemon is taught no work at all. */
+export const setUnreadWork = (fn: () => WorkRules | null): void => {
+  unread.add('work', fn);
+};
+/** Whether the rules are the owner's own. */
+export const isWorkRead = (): boolean => work.get('work') !== undefined;
 /** Null in a daemon that is taught no work. */
-export const workRules = (): WorkRules | null => work.get('work') ?? null;
+export const workRules = (): WorkRules | null => work.get('work') ?? unread.get('work')?.() ?? null;
 
 /** How often a grant may be used. A limit that is reached leaves the ask. */
 export function registerGrantLimit(tool: string, operation: string, fn: GrantLimit): void {

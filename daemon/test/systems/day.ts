@@ -5,12 +5,12 @@ import { ownerZone } from '../../src/engine/zone.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { systemsModule } from '../../src/systems/module.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
-import { calls } from '../support/loop-lab.ts';
+import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { plainRunner } from '../support/plain-runner.ts';
+import { onPlain } from '../support/plain-runner.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { type Sample, asArgs } from './samples.ts';
+import { COUNTS, type Sample, asArgs, byHand } from './samples.ts';
 
 export const DAY = 24 * 3_600_000;
 /** A little more than the scheduler lets go by after a sleep, and how often a test looks whether it does. */
@@ -43,7 +43,7 @@ export async function systemDay(
     ...{ web, ...o },
     swap: (m, root) =>
       m.name === 'systems'
-        ? (o.swapSystems?.(root) ?? systemsModule({ dir: { root }, sandbox: plainRunner }))
+        ? (o.swapSystems?.(root) ?? onPlain((sandbox) => systemsModule({ dir: { root }, sandbox })))
         : (o.swap?.(m, root) ?? m),
   });
   x = d;
@@ -70,6 +70,13 @@ export async function systemDay(
         .map((c) => ({ id: String(c['id']), text: String(c['text']), state: String(c['state']) })),
     asked: (): number => d.rows("SELECT id FROM cards WHERE kind = 'approval'").length,
     runs: (more = '') => d.rows(`SELECT * FROM system_runs ${more} ORDER BY created_at, rowid`),
+    /** Which runs failed, and why, for the message of a test. */
+    failed: (): string =>
+      JSON.stringify(
+        d.rows(
+          "SELECT rowid, step, reason, log, due_at, created_at FROM system_runs WHERE result = 'failed'",
+        ),
+      ) + logOf(d),
     stored: (slug: string) => d.rows('SELECT * FROM systems WHERE slug = ?', slug)[0],
     one: async (slug: string): Promise<SystemAnswer> =>
       (await d.phone.call('GET', `/systems/primary/${slug}`)) as unknown as SystemAnswer,
@@ -137,3 +144,56 @@ export async function systemDay(
   return y;
 }
 export const logOf = (x: WholeDaemon): string => x.lines.slice(-8).join('');
+
+/** What each call of the run gave back to the model, in its order. */
+export const answers = (y: Awaited<ReturnType<typeof systemDay>>, from = 0): string[] =>
+  y.d.script.seen.slice(from).map((s) => s.blocks.at(-1)?.body ?? '');
+type DayOptions = NonNullable<Parameters<typeof systemDay>[2]>;
+/**
+ * A daemon with the counter of the test in force: one step that is started by hand. `first`: what the bot reads before it
+ * tries, for the owner has named each address. `isPrivate`: in a talk of the phone alone.
+ */
+export async function counter(
+  t: TestContext,
+  turns: Turn[] = [],
+  s: Sample = byHand(COUNTS),
+  { first = [], isPrivate = false, ...o }: DayOptions & { first?: Turn[]; isPrivate?: boolean } = {},
+) {
+  const y = await systemDay(t, [...first, tries(s), says('Tap Keep.'), ...turns], o);
+  const thread = await (isPrivate ? privateThread(y.d) : y.d.thread());
+  const asks = ['Count for me.', ...((s.manifest['inputs'] ?? []) as string[])].join(' ');
+  assert.equal(await y.d.ask(thread, asks), 'succeeded', logOf(y.d));
+  const [keep] = y.notices('system_keep');
+  assert.ok(keep, y.back());
+  await y.d.phone.answer(keep.id, { action: 'other' });
+  assert.equal(y.stored('counter')?.['state'], 'on');
+  return { ...y, thread };
+}
+export const refused = async (work: Promise<unknown>): Promise<string> => {
+  try {
+    return `not refused: ${JSON.stringify(await work)}`;
+  } catch (e) {
+    return String(e) + JSON.stringify(e);
+  }
+};
+
+/** A talk that the phone alone reads. */
+export async function privateThread(d: WholeDaemon): Promise<string> {
+  const id = await d.thread();
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, id]));
+  return id;
+}
+/** All that was said in a talk is gone, with whatever was made of it. */
+export async function purgeTalk(d: WholeDaemon, thread: string): Promise<void> {
+  const purger = d.host.port('purger');
+  const said = d.rows('SELECT id FROM messages WHERE thread_id = ?', thread).map((m) => String(m['id']));
+  const all = await purger.gather([`title:${thread}`, ...said]);
+  assert.ok(all !== null);
+  d.store.tx((tx) => purger.begin(tx, all, false));
+  await purger.resume();
+  await until(
+    'its history is clean',
+    () => d.rows("SELECT 1 FROM meta WHERE key = 'systems_history'").length === 0,
+    60_000,
+  );
+}

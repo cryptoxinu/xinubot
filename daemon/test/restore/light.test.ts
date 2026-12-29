@@ -7,6 +7,7 @@ import type { Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { plainFiles } from '../support/backup-lab.ts';
+import { until } from '../support/model-lab.ts';
 import { rested, says } from '../support/used-daemon.ts';
 import { tempRoot, typed } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -28,11 +29,15 @@ async function withFiles(t: TestContext) {
     const blocks = [...typed('Keep these'), ...files.slice(i, i + 10)] as unknown as Json;
     await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
   }
-  // The last that writes at its start: its prices.
-  await d.host.need('web');
+  // The last that write at their start: their prices.
+  for (const name of ['web', 'x']) await d.host.need(name);
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   await rested(d);
   await d.host.port('backupService').idle();
+  // The modules begin spread over the first minute, and one of them looks once for a Mac of its own. That is no part of what
+  // is counted here, so it begins now and is over before.
+  assert.equal(await d.host.need('mac'), 'ready');
+  await until('the look for its own Mac', () => d.mac.calls.some((c) => c.method === 'vm.precheck'));
   return { d, disk };
 }
 /** Every row but those that note the test itself, or when the daemon beside it last did its own work of each minute. */

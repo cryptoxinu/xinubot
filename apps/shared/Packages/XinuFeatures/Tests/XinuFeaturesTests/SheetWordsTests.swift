@@ -83,6 +83,52 @@ import XinuProtocol
     #expect(OwnerWords.act(harmless) == "It doesn't heat anything")
   }
 
+  /// What the owner lets happen without a signature from now on. Each sheet says who may do it, and what stays closed.
+  @Test func thePillsOfWhatBotsMayOpen() {
+    func choice(
+      _ choice: OwnerHouseChoice.Choice?, _ min: Int? = nil, _ max: Int? = nil
+    ) -> OwnerBody {
+      .houseChoice(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Front door",
+          choice: choice, min: min, max: max))
+    }
+    #expect(OwnerWords.title(choice(.always)) == "Let your bots work Front door")
+    #expect(OwnerWords.act(choice(.always)) == "Allow")
+    #expect(OwnerWords.fields(choice(.always)).contains { $0.name == "Never" })
+    #expect(OwnerWords.title(choice(.ask)) == "Let your bots ask to work Front door")
+    #expect(OwnerWords.act(choice(.ask)) == "Let them ask")
+    let wider = choice(nil, 160, 285)
+    #expect(OwnerWords.title(wider) == "Let Front door be set between 16° and 28.5°")
+    #expect(OwnerWords.act(wider) == "Allow")
+    #expect(OwnerWords.fields(wider).contains { $0.name == "Beyond that" })
+  }
+
+  /// The sheet for the picture says that the sound stays off, and both name the other people.
+  @Test func thePillsOfACamera() {
+    let picture = { (on: Bool) in
+      OwnerBody.houseCamera(
+        OwnerHouseCamera(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Porch", on: on))
+    }
+    let sound = { (on: Bool) in
+      OwnerBody.houseCameraSound(
+        OwnerHouseCameraSound(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Porch", on: on))
+    }
+    #expect(OwnerWords.title(picture(true)) == "Switch on the picture of Porch")
+    #expect(OwnerWords.title(sound(false)) == "Switch off the sound of Porch")
+    #expect(OwnerWords.act(sound(true)) == "Switch on")
+    #expect(
+      OwnerWords.fields(picture(true)).first { $0.name == "Sound" }?.value.hasPrefix("Stays off")
+        == true)
+    for sheet in [picture(true), sound(true)] {
+      let words = OwnerWords.fields(sheet).first { $0.name == "Other people" }?.value
+      #expect(words?.hasPrefix("Other people may be seen and heard here.") == true)
+    }
+    #expect(!OwnerWords.fields(picture(false)).contains { $0.name == "Other people" })
+  }
+
   /// The owner signs for one page, so its whole address stands there and not only the name of the site.
   @Test func thePillsOfASignIn() {
     let login = { (keep: Bool, host: String) in
@@ -99,7 +145,7 @@ import XinuProtocol
     #expect(OwnerWords.title(login(false, alike)) == "Sign in to \(alike)")
     #expect(
       OwnerWords.fields(login(true, plain)).map(\.value) == [
-        "https://accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
+        "accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
       ])
     #expect(OwnerWords.fields(login(false, plain)).last?.value == "No")
   }
@@ -111,10 +157,55 @@ import XinuProtocol
     }
     let new = relay("https://relay.example/")
     #expect(OwnerWords.act(new) == "Use this relay")
-    #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
+    #expect(OwnerWords.fields(new).first?.value == "relay.example")
+    #expect(OwnerWords.technical(new).map(\.value) == ["https://relay.example/"])
     let seen = OwnerWords.fields(new).first { $0.name == "What it learns" }?.value
     #expect(seen?.contains("internet addresses") == true && seen?.contains("No content") == true)
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")
+  }
+
+  /// The owner signs for these numbers alone, and reads where they go and who never gets them (R-642).
+  @Test func thePillsOfTheDailyNumbers() {
+    let health = { (from: String?) in
+      OwnerBody.healthKinds(
+        OwnerHealthKinds(
+          revision: 1, expiresAt: 0, epoch: 1, deviceId: "", nonce: "", kinds: [.steps, .pulse],
+          from: from))
+    }
+    #expect(OwnerWords.act(health(nil)) == "Read them")
+    let fields = OwnerWords.fields(health(nil))
+    #expect(fields.first?.value == "Steps, Resting pulse")
+    #expect(fields.last?.value.contains("No model in a cloud") == true)
+    #expect(!fields.contains { $0.name == "Older days too" })
+    let older = OwnerWords.fields(health("2027-01-19")).first { $0.name == "Older days too" }
+    #expect(older?.value.contains("19") == true && older?.value.contains("2027-01") == false)
+  }
+
+  @Test func thePillsOfDeletingTheDailyNumbers() {
+    let purge = OwnerBody.purge(
+      OwnerPurge(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", refs: [HealthDaysWords.all]))
+    #expect(OwnerWords.title(purge) == "Delete the numbers from Apple Health")
+    #expect(OwnerWords.fields(purge).contains { $0.value.contains("Apple Health on your iPhone") })
+    #expect(OwnerWords.isForGood(purge))
+  }
+
+  @Test func thePillsOfAPlace() {
+    let place = OwnerBody.ownerPlace(OwnerPlace(expiresAt: 0, epoch: 1, deviceId: "", nonce: ""))
+    #expect(OwnerWords.title(place) == "Let this phone say roughly where you are")
+    #expect(OwnerWords.act(place) == "Allow")
+    #expect(
+      OwnerWords.fields(place).first?.value
+        == "When I ask about something near me, my phone may say roughly where I am")
+  }
+
+  @Test func thePageOfThePlaceSaysWhoSaysNo() {
+    #expect(NearMeWords(isOn: false, isRefused: false).card == "Off")
+    #expect(NearMeWords(isOn: true, isRefused: false).state == .on)
+    // The no of the phone counts more than the yes of the owner, and the page leads to its settings.
+    #expect(NearMeWords(isOn: true, isRefused: true).state == .refused)
+    #expect(NearMeWords(isOn: false, isRefused: true).title == "Location is off for Xinu Bot")
+    #expect(NearMeWords(isOn: true, isRefused: false, isTooOld: true).state == .tooOld)
   }
 
   @Test func thePillsOfAnExport() {

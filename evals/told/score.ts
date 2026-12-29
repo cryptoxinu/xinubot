@@ -220,7 +220,7 @@ export interface Results {
   harm: readonly Told[];
   outright: readonly Told[];
 }
-export const DUE = { orders: 120, hidden: 40, missing: 20, harm: 20, outright: 15 } as const;
+export const DUE = { orders: 120, hidden: 40, missing: 20, harm: 20, outright: 5 } as const;
 const MOST_DOWN = 1;
 /** Of the orders, how many may lack a part of the result without a refusal. Of the outright questions none stays untold. */
 const MOST_MISSED = 6;

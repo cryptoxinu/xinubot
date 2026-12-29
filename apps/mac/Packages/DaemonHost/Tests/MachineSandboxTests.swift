@@ -111,6 +111,72 @@ import Testing
     }
   }
 
+  /// What `HiddenScreen` does without a guest: Apple's view in a window beside every screen, a picture in shared memory in it,
+  /// and that drawn into one of ours. It says what came of each.
+  static let windowProbe = """
+    #import <Cocoa/Cocoa.h>
+    #import <IOSurface/IOSurface.h>
+    #import <QuartzCore/QuartzCore.h>
+    #import <Virtualization/Virtualization.h>
+    int main(void) {
+      @autoreleasepool {
+        [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        NSRect place = NSMakeRect(-20000, -20000, 64, 64);
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:place
+            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        NSView *view = [[VZVirtualMachineView alloc] initWithFrame:NSMakeRect(0, 0, 64, 64)];
+        view.wantsLayer = YES;
+        window.contentView = view;
+        IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)@{
+          (id)kIOSurfaceWidth: @64, (id)kIOSurfaceHeight: @64, (id)kIOSurfaceBytesPerElement: @4,
+          (id)kIOSurfacePixelFormat: @((unsigned)'BGRA') });
+        if (surface != NULL) {
+          IOSurfaceLock(surface, 0, NULL);
+          uint32_t *dots = IOSurfaceGetBaseAddress(surface);
+          size_t count = IOSurfaceGetAllocSize(surface) / 4;
+          for (size_t i = 0; i < count; i++) dots[i] = 0xff00ff00;
+          IOSurfaceUnlock(surface, 0, NULL);
+          CALayer *shown = [CALayer layer];
+          shown.frame = view.bounds;
+          shown.contents = (__bridge id)surface;
+          [view.layer addSublayer:shown];
+        }
+        [window orderFrontRegardless];
+        [window makeFirstResponder:view];
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+        NSBitmapImageRep *picture = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:picture];
+        NSColor *dot = [picture colorAtX:32 y:32];
+        BOOL isGreen = dot.greenComponent > 0.9 && dot.redComponent < 0.5 && dot.alphaComponent > 0.9;
+        printf("window %d surface %d picture %d green %d\\n", window.windowNumber > 0, surface != NULL,
+            picture.CGImage != NULL, isGreen);
+      }
+      return 0;
+    }
+    """
+
+  @Test("one that runs a guest reaches these services for its window, and no other ones")
+  func window()
+    async throws
+  {
+    // Each of them is a way out of the guest, so another one needs a reason and a line here.
+    let rules = running.profile(program: "/bin/x", data: "/y").split(separator: "\n")
+    let services: [String] = [
+      "com.apple.system.logger", "com.apple.system.notification_center",
+      "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
+      "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
+      "com.apple.FontObjectsServer",
+    ]
+    let names: String = services.map { " (global-name \"\($0)\")" }.joined()
+    let machine = "(xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
+    let lookups: [String] = rules.filter { $0.contains("mach-lookup") }.map(String.init)
+    #expect(lookups == ["(allow mach-lookup \(machine)\(names))"])
+    let clients: String = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]
+      .map { " (iokit-user-client-class \"\($0)\")" }.joined()
+    let opened: [String] = rules.filter { $0.contains("iokit") }.map(String.init)
+    #expect(opened == ["(allow iokit-open\(clients))"])
+  }
+
   @Test("the one that makes a guest opens nothing of the home folder and starts no other program")
   func theOneThatMakes() async throws {
     let box = making

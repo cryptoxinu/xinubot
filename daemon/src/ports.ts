@@ -1,4 +1,5 @@
 import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody, Proof } from '@xinu/proto';
+import type { RefStart } from './memory/purge/starts.ts';
 import type { KeptWords } from './redact/kept.ts';
 import type { Held, Whose } from './redact/withheld.ts';
 import type { Tx } from './store/index.ts';
@@ -81,6 +82,8 @@ export interface CallContext {
   kind: DeviceKind;
   epoch: number;
   signed?: OwnerBody;
+  /** Verified by the gateway for this card and this exact answer. */
+  provedAnswer?: true;
 }
 
 /** Marks a stand-in that only a development build may use as the owner of a port. */
@@ -146,8 +149,8 @@ export interface PlaceItem {
 export interface PurgePlace {
   /** As in `proto/INVENTORY.md`: `facts.value`, `blobs/`. Several with spaces between. */
   name: string;
-  /** How the ids of its own items begin, as `wln_`. */
-  ids?: readonly string[];
+  /** How the ids of its own items begin, as `pic_`. `memory/purge/shown.ts` says which device may hear of each. */
+  ids?: readonly RefStart[];
   find(text: string): Promise<PlaceItem[]>;
   /**
    * What stands under its own ids, for the card and to look for the same words elsewhere, one entry for each text.

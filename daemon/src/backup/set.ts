@@ -17,11 +17,15 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'tombstones',
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
+  // Without them a post whose outcome nobody knows could go out once more after a restore.
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
   // The totals of what expired, and which message has which file.
   ...['usage_months', 'file_refs'],
   // Without it a purge after a restore would not know what was made of an account more than 30 days ago.
   'run_accounts',
+  // Which runs had a number from Apple Health. The numbers themselves are in no set.
+  'health_runs',
   ...[
     'grants',
     'denials',
@@ -55,10 +59,14 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
+  // Without them a way that the owner removed would be learned again after a restore, and asked about again.
+  ...['way_marks', 'way_presses', 'way_uses', 'way_past'],
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings', 'alarms'],
   // The owner's signed leave for a plan, and the day's count against it: a restore keeps both, so the leave need not be
   // signed again and the day's turns cannot start over. A held turn left mid-run is settled by recovery at the next start.
-  ...['plan_leaves', 'plan_turns'],
+  // `plan_waits` keeps a waiting run's first-wait time so its deadline is not renewed by a restore; recovery drops any
+  // whose run is no longer waiting.
+  ...['plan_leaves', 'plan_turns', 'plan_waits'],
   // Without it the limits of a day for what invitations start would begin anew after a restore.
   'invited_starts',
   // Without it a yes of the owner would pass for one that the invitation says of itself.
@@ -67,6 +75,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['taught', 'task_runs'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
+  // Without them a call would pass for one that never was, and who does not want one could be called.
+  ...['calls', 'call_callbacks', 'call_stops'],
   ...['learn_findings', 'skill_loads'],
   // Without them the mail of the last weeks would be read, and paid for, once more.
   ...['contact_times', 'extracted_items'],
@@ -76,13 +86,13 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],
   // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.
-  ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+  ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
-  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence', 'house_habits'],
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
   ...[
     'vault_items',
@@ -90,19 +100,33 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'vault_takes',
     'vault_kept',
     'vault_files',
+    'vault_uses',
     'vault_keys',
     'vault_asks',
   ],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
   'find_picks',
+  // On which device the PIN rests, who tried, and whom the owner has blocked.
+  ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
+  // What the owner ordered with a routine. It hangs on a key, which is judged each time.
+  'standing_orders',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
+  // With what words a model made a picture, and what it cost. The picture lies with its card.
+  'made_pictures',
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
 export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
+  // An open app does not survive a restore: the owner opens it again with their face or finger.
+  unlock_sessions: { why: 'which apps are open now' },
+  owner_pin: {
+    why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
+  },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
+  // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
+  mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
   // The same for the documents that a bot has changed, with the lines of each change.
@@ -119,6 +143,10 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   },
   // An old one would take a house away again after a restore.
   house_doing: { why: 'what the program of the house on this Mac has not answered yet' },
+  // What was made with one is emptied in the copy too, see `without-health.ts`.
+  health_days: { why: 'the numbers from Apple Health, which are in no copy (R-642)' },
+  // An old copy knows nothing of what was switched off since. After a restore every camera is off (R-639).
+  house_cameras: { why: 'which cameras the owner may look at, switched on anew after a restore' },
   host_state: { why: 'how this Mac is and when it started; read again at the next start' },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },

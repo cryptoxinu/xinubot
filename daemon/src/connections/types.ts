@@ -205,6 +205,8 @@ export interface ConnectionDescriptor {
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
   /** During sign-in, the identity just read with these credentials. A later check asks for a fresh proof. */
   proof(a: Account, c: Credentials, identity?: Identity | null): Promise<Proved>;
+  /** Skip the background check while the service has asked this account to wait. */
+  deferQuiet?(account: string): boolean;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   /**
    * For a service whose questions belong to the moment in which they began, such as one that is reached in one network
@@ -255,6 +257,8 @@ export interface ConnectionDescriptor {
   isUnsigned?(a: Account): boolean;
   /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
   settings?(a: Account): string | null;
+  /** The key of the list of bots that may use this account, for one that begins with none (R-498). */
+  botsKey?(a: Account): string;
   /** Whether this bot of the space may use the account. Without it every bot of the space may. */
   mayUse?(r: Reader, a: Account, bot: string): boolean;
   /**
@@ -329,6 +333,11 @@ export interface SetupGuide {
   steps: SetupStep[];
   /** Tries the values that were entered at the service. Null: they are good. Else one sentence that says what is wrong. */
   check?(entered: Readonly<Record<string, string>>, at: TokenAddress): Promise<string | null>;
+  /**
+   * The service turns a sign-in away on a page of its own, which leads nowhere, so nobody here would hear of it. So the
+   * values are tried before each sign-in, too.
+   */
+  triesFirst?: true;
 }
 
 export interface OAuthStart {

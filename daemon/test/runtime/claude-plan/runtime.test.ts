@@ -115,6 +115,7 @@ function makeRuntime(o: {
   rememberAccount?: (profile: string, account: SdkAccount) => void;
   lastAccount?: (profile: string) => SdkAccount | null;
   planLimited?: (profile: string) => number | null;
+  planLeaves?: RuntimeDeps['planLeaves'];
   begins?: RuntimeDeps['begins'];
   idleMs?: number;
   interruptGraceMs?: number;
@@ -171,6 +172,7 @@ function makeRuntime(o: {
       return last !== null && accountDiffers(last, account);
     },
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
+    ...(o.planLeaves === undefined ? {} : { planLeaves: o.planLeaves }),
     ...(o.begins === undefined ? {} : { begins: o.begins }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
@@ -344,6 +346,37 @@ test('pictures.plan: nothing is sent when the owner says stop while a picture is
     events.map((e) => (e.type === 'done' ? e.reason : e.type)),
     ['interrupted'],
   );
+});
+
+// R-637 point 6 / finding 6: the durable mark (`send`) is the LAST gate before the prompt leaves — it re-reads the
+// leave and only then may the turn go out. So a leave taken back in the window after the turn reserved and before it
+// sends (here while a picture is read, the documented slow gap) stops the send: nothing reaches the model. This gate
+// lives in the shared runtime, so it holds for the Codex plan too (codex-plan reuses ClaudePlanRuntime with planLeaves
+// wired); `codex-plan/whole-daemon` proves the wiring end to end on the Codex fake.
+test('R-637.6: nothing is sent when the leave is taken back while a picture is read', async () => {
+  let revoked = false;
+  const planLeaves = {
+    probe: () => true,
+    ownerBusy: () => false,
+    beginWait: () => 0,
+    dropWait: () => undefined,
+    reserve: () => ({ turn: { id: 'plt_x', leaveId: 'pll_x', work: 'all' } }),
+    // The mark re-reads the leave: once it is taken back, the turn may not send.
+    send: () => (revoked ? { refused: 'no_leave' } : { ok: true }),
+    settle: () => undefined,
+    release: () => undefined,
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const { pictures, input } = readingWhile(() => (revoked = true));
+  const m = makeRuntime({ onTurn: () => [say('A board.'), resultOk()], pictures, planLeaves });
+  const { events, taken } = await turn(m, { run: { attended: false }, input });
+
+  assert.deepEqual(
+    m.transport.sessions.flatMap((s) => s.pushed),
+    [],
+    'the mark refused after the leave went, so the prompt never left',
+  );
+  assert.equal(done(events).error?.code, 'provider_not_allowed');
+  assert.equal(taken, true, 'the owner message was taken: the turn ran, it was the send that was stopped');
 });
 
 // -- The one truth: handover and no disk resume (ruling 1)
@@ -651,7 +684,7 @@ test('EN-31: a resumed call that still waits takes neither the owner follow-up n
       content: [],
       origin: 'owner',
       stepId: 'tool-1',
-      wait: { needs: 'sign_in', expiresAt: 1_800_000_100_000 },
+      wait: { needs: 'sign_in', card: 'crd_1', expiresAt: 1_800_000_100_000 },
     },
   };
   const m = makeRuntime({
@@ -669,6 +702,80 @@ test('EN-31: a resumed call that still waits takes neither the owner follow-up n
   assert.equal(m.transport.sessions.length, 0, 'no child session opened: nothing was pushed to the model');
   assert.equal(taken, false, 'the owner follow-up stays unread, so the engine picks it up at once');
   assert.equal(toldCalled, false, 'a call that still waits is not marked told');
+});
+
+// R-637 point 5: a run the owner did not start (here unattended, so not `isOwnersTurn`), whose work a leave would carry
+// on the plan sign-in, must NOT draw on it while the owner is working or waiting on that very sign-in. It parks BEFORE the
+// turn is begun -- taking neither the owner's message nor any reservation -- as a real wait with ref `plan_busy`, needs
+// `limit`, no card. It goes on when the sign-in comes free or at its deadline (both the engine's to decide). RED before
+// the gate: the run reserved and pushed to the model while the owner was mid-turn on his own plan.
+test('R-637.5: an unattended run waits on `plan_busy` while the owner is on its sign-in, consuming nothing', async () => {
+  const calls: string[] = [];
+  const planLeaves = {
+    probe: () => true,
+    ownerBusy: () => true,
+    beginWait: () => 1_800_000_000_000, // the first-wait time; well before its 15-minute deadline, so it waits
+    dropWait: () => calls.push('dropWait'),
+    reserve: () => (calls.push('reserve'), { refused: 'no_leave' }),
+    send: () => ({ ok: true }),
+    settle: () => undefined,
+    release: () => undefined,
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()], planLeaves });
+  const { events, taken } = await turn(m, {
+    run: { attended: false },
+    input: [
+      userEntry(part('owner', { type: 'text', text: 'run under the leave while the owner is busy' }, HOME)),
+    ],
+  });
+
+  const wait = events.find((e): e is Extract<RuntimeEvent, { type: 'waiting' }> => e.type === 'waiting');
+  assert.ok(wait !== undefined, `the turn ends as a wait; got ${types(events).join(',')}`);
+  assert.equal(wait.needs, 'limit');
+  assert.equal(wait.ref, 'plan_busy');
+  assert.equal(m.transport.sessions.length, 0, 'nothing was pushed to the model');
+  assert.equal(taken, false, 'the owner message stays unread, taken by nothing before the wait');
+  assert.ok(!calls.includes('reserve'), 'it waits before it would reserve a turn');
+  assert.ok(!calls.includes('dropWait'), 'before the deadline the wait mark stays');
+});
+
+// R-637 point 5, the deadline: when the whole wait span has passed and the owner is STILL on the sign-in, the run does
+// not take the plan out from under him. It drops its mark and falls to its chain this turn -- the next model, or an end
+// with the reason on an empty chain (`provider_not_allowed`, never `out_of_budget`) -- rather than reserving the plan
+// beside the owner. RED before the fix: the deadline returned null, so the run reserved and pushed to the model while the
+// owner was mid-turn on his own plan.
+test('R-637.5: past the wait deadline with the owner still busy, the run falls to its chain, not a reservation', async () => {
+  const calls: string[] = [];
+  const planLeaves = {
+    probe: () => true,
+    ownerBusy: () => true,
+    beginWait: () => 0, // a first-wait at time 0: the 15-minute deadline is long past the test clock, so the span is over
+    dropWait: () => calls.push('dropWait'),
+    reserve: () => (calls.push('reserve'), { turn: { id: 'plt_x', leaveId: 'pll_x', work: 'all' } }),
+    send: () => ({ ok: true }),
+    settle: () => undefined,
+    release: () => undefined,
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()], planLeaves });
+  const { events, taken } = await turn(m, {
+    run: { attended: false },
+    input: [
+      userEntry(
+        part('owner', { type: 'text', text: 'run under the leave once the owner has waited out' }, HOME),
+      ),
+    ],
+  });
+
+  assert.equal(done(events).reason, 'error', `the turn ends down its chain; got ${types(events).join(',')}`);
+  assert.equal(
+    done(events).error?.code,
+    'provider_not_allowed',
+    'it hands the run to its next model, not out_of_budget',
+  );
+  assert.equal(m.transport.sessions.length, 0, 'nothing was pushed to the model beside the owner');
+  assert.ok(calls.includes('dropWait'), 'the deadline drops the wait mark');
+  assert.ok(!calls.includes('reserve'), 'it never reserves the plan beside the owner');
+  assert.equal(taken, false, 'the owner message stays unread: the run moved on without consuming it');
 });
 
 // EN-18: a restart re-drives the run with nothing new and no resumed call. When this run's OWN last step ENDED cleanly
@@ -1064,6 +1171,36 @@ test('LN-4: a login swap between turns lapses the plan billing', async () => {
     lapses,
     [{ provider: 'anthropic', profile: 'anthropic' }],
     'the swap lapsed the plan billing once',
+  );
+});
+
+// R-637 point 14 (desk 2026-12-27): a swap is the owner's own act in the app, which the thrown answer already reports,
+// so ending the leave posts NO notice. The runtime ends it by the sign-in with no cause — the engine's silent end.
+test('LN-4: a login swap ends the leave silently (by the sign-in, no cause)', async () => {
+  const ends: [string, string, unknown, unknown][] = [];
+  const planLeaves = {
+    probe: () => false,
+    reserve: () => ({ refused: 'no_leave' }),
+    send: () => ({ refused: 'no_leave' }),
+    settle: () => undefined,
+    release: () => undefined,
+    end: (account: string, by: string, work?: unknown, cause?: unknown) =>
+      ends.push([account, by, work, cause]),
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    planLeaves,
+    accounts: [
+      { email: 'owner@example.test', organization: 'Acme' },
+      { email: 'intruder@example.test', organization: 'Acme' },
+    ],
+  });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }] });
+  assert.deepEqual(
+    ends,
+    [['anthropic', 'sign_in', undefined, undefined]],
+    'the swap ends the leave once, by the sign-in, with no cause (so no notice)',
   );
 });
 

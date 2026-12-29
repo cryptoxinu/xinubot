@@ -12,10 +12,12 @@ struct SpeakerControls: View {
   var body: some View {
     VStack(spacing: Space.page) {
       if part.isPlaying, let title = HouseWords.title(of: part) { playing(title) }
+      if part.sound["muted"]?.isTrue == true {
+        Text("Muted").font(Letters.second).foregroundStyle(Tint.text2)
+      }
       if let volume = part.volume {
         LevelBar(
-          model.doing(part.id)?.value.fields["volume"]?.whole ?? volume, name: Text("Volume"),
-          zero: "Silent", id: "part.level"
+          volume: model.doing(part.id)?.value.fields["volume"]?.whole ?? volume, id: "part.level"
         ) { model.setVolume(part, $0) }
       } else {
         let look = model.look(of: part)
@@ -40,8 +42,16 @@ struct SpeakerControls: View {
 
   // MARK: What it does
 
+  private var buttonRows: Sentence {
+    if Compat.isPhone {
+      Sentence(gap: Space.m, between: Space.m, alignment: .center)
+    } else {
+      Sentence(gap: Space.s, between: Space.s, alignment: .center)
+    }
+  }
+
   private var acts: some View {
-    Sentence(gap: Space.s, alignment: .center) {
+    buttonRows {
       if let flip = part.flip { act(flip, .main, id: "part.flip") }
       // A station has no next title.
       if part.plays(.next), !part.isRadio { act(Self.next, .pale, id: "speaker.next") }
@@ -68,8 +78,8 @@ struct SpeakerControls: View {
   private var rooms: some View {
     VStack(spacing: Space.s) {
       Text("Plays together with").font(Letters.second).foregroundStyle(Tint.text2)
-        .accessibilityAddTraits(.isHeader)
-      Sentence(gap: Space.s, alignment: .center) {
+        .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+      buttonRows {
         ForEach(others, id: \.id) { other in
           let isWith = model.plays(other, with: part)
           Pill(.pale, size: .small, id: "speaker.with.\(other.name)") {
@@ -92,8 +102,9 @@ struct SpeakerControls: View {
   // MARK: How loud it may be
 
   private var limit: some View {
-    Sentence(alignment: .center) {
-      Text("Never louder than").font(Letters.note).foregroundStyle(Tint.ink)
+    Sentence(between: Space.s, alignment: .center) {
+      Text("By itself, never louder than").font(Letters.note).foregroundStyle(Tint.ink)
+        .multilineTextAlignment(.center)
       InlinePill(Percent.words(part.loudest), id: "speaker.loudest") {
         ForEach(Self.limits, id: \.self) { most in
           Button {
@@ -103,6 +114,7 @@ struct SpeakerControls: View {
           }
         }
       }
+      .fixedSize()
     }
   }
 
@@ -148,9 +160,8 @@ extension RoomsModel {
     act(who.id, HouseSetting(ability: .media, value: .object(["with": .string(whom.id)])))
   }
 
-  /// It stops at the limit, here as on the server.
+  /// The limit is for what begins by itself. The owner's finger goes above it.
   func setVolume(_ part: HousePart, _ volume: Int) {
-    let volume = min(volume, part.loudest)
     act(
       part.id, HouseSetting(ability: .media, value: .object(["volume": .integer(Int64(volume))])))
   }

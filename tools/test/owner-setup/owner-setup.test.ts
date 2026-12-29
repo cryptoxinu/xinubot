@@ -32,7 +32,15 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     'live/XINU_SKILLS_SET',
     'live/XINU_TOLD_ORDERS',
   ]);
-  assert.equal(secrets.size, 3 + 10 + 10);
+  assert.equal(secrets.size, 3 + 12 + 10);
+  assert.deepEqual(
+    x.apple.of('bundleIds').map((b) => String(b.attributes['identifier']).slice(PREFIX.length + 1)),
+    ['phone', 'phone.notices', 'phone.share', 'phone.widgets', 'host', 'client'],
+  );
+  const ofPhone = ['PHONE', 'NOTICES', 'SHARE', 'WIDGETS'].map((n) =>
+    secrets.get(`testflight/XINU_${n}_PROFILE`),
+  );
+  assert.equal(new Set(ofPhone).size, 4);
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);
   assert.equal(secrets.get('live/XINU_SENTINEL'), secrets.get('release/XINU_SENTINEL'));
   assert.deepEqual([secrets.get('release/XINU_TEAM'), secrets.get('testflight/XINU_PREFIX')], [TEAM, PREFIX]);
@@ -96,8 +104,11 @@ test('owner-setup: where Apple allows more, there is less to do by hand', async 
   const x = await lab(t);
   await sitting(x.outside);
   assert.deepEqual(
-    x.opened.filter((p) => !p.includes('/integrations/')),
-    ['https://appstoreconnect.apple.com/apps'],
+    // Only the group of the app and its two extensions is left, which no program can give to a name.
+    x.opened
+      .filter((p) => !p.includes('/integrations/'))
+      .map((p) => p.replace(/^.*\/(list|edit|apps)\b.*$/, '$1')),
+    ['list', 'edit', 'edit', 'edit', 'apps'],
   );
 });
 
@@ -110,7 +121,7 @@ test('owner-setup: a name that is taken stops it before anything is made', async
   const y = await lab(t);
   y.apple.add('bundleIds', { identifier: `${PREFIX}.phone.other`, name: 'Another App' });
   await sitting(y.outside);
-  assert.equal(y.apple.of('bundleIds').length, 5);
+  assert.equal(y.apple.of('bundleIds').length, 7);
   assert.throws(() => prefixOf('some one/x'), /cannot be a name/);
 });
 
@@ -148,7 +159,7 @@ test('owner-setup: started again it goes on, and makes nothing twice', async (t)
   await sitting(x.outside);
   assert.deepEqual(
     [before, x.apple.of('certificates').length, x.apple.of('bundleIds').length, x.github.rulesets.length],
-    [2, 2, 4, 2],
+    [2, 2, 6, 2],
   );
   assert.equal(x.person.made.length, 2, 'nor is a key asked for again');
 });
@@ -161,7 +172,7 @@ test('owner-setup: what GitHub does not have is seen, and the next start only ha
   x.github.loses = undefined;
   x.apple.refuses = () => assert.fail('nothing is made a second time');
   await sitting(x.outside);
-  assert.equal(x.github.secrets.size, 23);
+  assert.equal(x.github.secrets.size, 25);
   assert.equal(existsSync(x.outside.folder), false);
 });
 
@@ -619,6 +630,28 @@ test('owner-setup: a newer model key can be read at every moment while another t
     }
 });
 
+test('owner-setup: Apple Health is switched on for the phone alone, once, and it says so', async (t) => {
+  const asked = (x: Awaited<ReturnType<typeof lab>>): string[] =>
+    x.apple.of('bundleIdCapabilities').map((c) => String(c.attributes['capabilityType']));
+  const x = await lab(t);
+  await sitting(x.outside);
+  assert.equal(asked(x).filter((c) => c === 'HEALTHKIT').length, 1);
+  assert.match(x.said.join('\n'), /HealthKit: switched on for "Xinu Bot Phone"/);
+  const [phone] = x.apple.of('bundleIds').filter((b) => b.attributes['name'] === 'Xinu Bot Phone');
+  const on = x.apple.of('bundleIdCapabilities').find((c) => c.attributes['capabilityType'] === 'HEALTHKIT');
+  assert.deepEqual(on?.relationships?.['bundleId'], { data: { id: phone?.id, type: 'bundleIds' } });
+  const profile = Buffer.from(x.github.secrets.get('testflight/XINU_PHONE_PROFILE') ?? '', 'base64');
+  assert.match(profile.toString(), /com\.apple\.developer\.healthkit/);
+
+  // One that has it already is read, and nothing is made for it.
+  const y = await lab(t);
+  const there = y.apple.add('bundleIds', { identifier: `${PREFIX}.phone`, name: 'Xinu Bot Phone' });
+  y.apple.add('bundleIdCapabilities', { capabilityType: 'HEALTHKIT' }, { bundleId: { data: there } });
+  await sitting(y.outside);
+  assert.equal(asked(y).filter((c) => c === 'HEALTHKIT').length, 1);
+  assert.match(y.said.join('\n'), /HealthKit: was on already/);
+});
+
 test('owner-setup: a tick that is missing is asked for again, and leaves one profile more at the most', async (t) => {
   /** The profiles of the phone app that are left at Apple. */
   const left = (x: Awaited<ReturnType<typeof lab>>): number =>
@@ -630,7 +663,7 @@ test('owner-setup: a tick that is missing is asked for again, and leaves one pro
   await sitting(x.outside);
   assert.equal(left(x), 2, 'the one that showed it, and the good one');
   const profile = Buffer.from(x.github.secrets.get('testflight/XINU_PHONE_PROFILE') ?? '', 'base64');
-  assert.match(profile.toString(), / 2 com\.apple\.developer\.usernotifications\.time-sensitive$/);
+  assert.match(profile.toString(), / 2 com\.apple\.\S+healthkit com\.apple\.\S+\.time-sensitive$/);
 
   // Who never saves it leaves no row of them, also not by starting again.
   const y = await lab(t);
@@ -648,6 +681,35 @@ test('owner-setup: a tick that is missing is asked for again, and leaves one pro
   z.person.ticks = [false, true];
   await sitting(z.outside);
   assert.equal(left(z), 2);
+});
+
+test('owner-setup: a name that is not in the app group is asked for again, and nothing goes on without it', async (t) => {
+  const x = await lab(t);
+  // Return was pressed for the share page without saving.
+  x.person.groups = [true, false, true];
+  await sitting(x.outside);
+  assert.match(x.said.join('\n'), /"Xinu Bot Share" still lacks "App Groups"/);
+  for (const name of ['XINU_PHONE_PROFILE', 'XINU_SHARE_PROFILE', 'XINU_WIDGETS_PROFILE']) {
+    const paper = Buffer.from(x.github.secrets.get(`testflight/${name}`) ?? '', 'base64').toString();
+    assert.match(paper, new RegExp(`<string>group\\.${PREFIX.replaceAll('.', '\\.')}</string>`), name);
+  }
+
+  // Where Apple refuses the ability to a program, a person ticks it on the same page.
+  const z = await lab(t);
+  z.apple.refuses = (type, a) =>
+    type === 'bundleIdCapabilities' && a['capabilityType'] === 'APP_GROUPS'
+      ? [409, 'ENTITY_ERROR', 'not a valid value']
+      : undefined;
+  await sitting(z.outside);
+  assert.equal(z.asked.filter((q) => q.includes('lies in the group')).length, 3);
+
+  const y = await lab(t);
+  y.person.groups = Array<boolean>(20).fill(false);
+  await assert.rejects(sitting(y.outside), /"Xinu Bot Phone" lacks "App Groups"/);
+  assert.equal(y.github.secrets.size, 0);
+  y.person.groups = [];
+  await sitting(y.outside);
+  assert.equal(y.github.secrets.size, 25);
 });
 
 test('owner-setup: another model key takes the place of the first, here and after the move', async (t) => {
@@ -688,7 +750,7 @@ test('owner-setup: another model key takes the place of the first, here and afte
   const outside = { ...x.outside, gh: next.gh, repository: 'Someone/new' };
   await move({ ...outside, ask: () => Promise.resolve('delete') });
   assert.deepEqual([live('ANTHROPIC', next), live('OPENAI', next)], [fresh, second]);
-  assert.equal(next.secrets.size, 23);
+  assert.equal(next.secrets.size, 25);
   assert.deepEqual([x.keep.has(), x.newer.has()], [false, false]);
 
   // Without a copy only GitHub gets it.

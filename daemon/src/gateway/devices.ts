@@ -1,6 +1,8 @@
 import type { ClientEntry, DeviceChanged, DeviceKind, DeviceRecord, ProofBody } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
+import { TAKES_BACK } from '../parts.ts';
+import { wiringNow } from '../registry.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { hadKey, openers } from '../vault/setup.ts';
 import { signProof } from './identity.ts';
@@ -81,8 +83,8 @@ export const runsOf = (r: Reader, devices: readonly string[]): string[] =>
     .all([JSON.stringify(devices)])
     .map((x) => String(x['id']));
 
-/** What ended, with what each part took back, in words. */
-export type Gone = Disowned & { lines: string[] };
+/** What ended, with what each part took back, in words. `owes`: the parts that are missing and have it still to do. */
+export type Gone = Disowned & { lines: string[]; owes: string[] };
 
 /** How long an approval key of an offer waits for its device's first signed request (rule 30). */
 export const PENDING_KEY_MS = 5 * 60_000;
@@ -112,7 +114,7 @@ export class Devices implements DeviceService {
   readonly #calls: HostCalls;
   readonly #newcomers: () => Newcomers;
   readonly #hooks: OnRevoked[] = [];
-  readonly #takers: OnDisowned[] = [];
+  readonly #takers: { part: string; take: OnDisowned }[] = [];
   readonly #vouched: ((t: Tx, deviceId: string) => void)[] = [];
   readonly #seen = new Map<string, number>();
   #late: { cancel(): void } | null = null;
@@ -129,7 +131,18 @@ export class Devices implements DeviceService {
   }
 
   onDisowned(fn: OnDisowned): void {
-    this.#takers.push(fn);
+    this.#takers.push({ part: wiringNow() ?? '', take: fn });
+  }
+
+  /** The parts of this start that take something back. One that was left out after it had said so is none of them. */
+  takers(): string[] {
+    const out = this.#h().without();
+    return [...new Set(this.#takers.map((x) => x.part))].filter((part) => !out.includes(part));
+  }
+
+  /** What this part takes back of a tap that was made while it was missing. */
+  takeBackBy(t: Tx, part: string, d: Disowned): string[] {
+    return this.#takers.flatMap((x) => (x.part === part ? x.take(t, d) : []));
   }
 
   /** Writes the cards about devices that ended again, line by line. Gives the ids of those that have changed. */
@@ -196,6 +209,12 @@ export class Devices implements DeviceService {
   approvers(r: Reader): number {
     const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled' AND is_owners = 1").all();
     return rows.filter((row) => this.approvalKey(r, toDevice(row)) !== null).length;
+  }
+
+  /** Every other device that is let in now. */
+  enrolledBeside(r: Reader, deviceId: string): string[] {
+    const rows = r.prepare("SELECT id FROM devices WHERE state = 'enrolled' AND id <> ?").all([deviceId]);
+    return rows.map((row) => String(row['id']));
   }
 
   /** Whether an approval key id is in the table or in the ledger. Such an id never comes back (R-111). */
@@ -297,7 +316,22 @@ export class Devices implements DeviceService {
     if (d === null) throw new XinuError('not_found', 'no such device');
     const payload = { device: this.record(t, d), ...(signedBy === undefined ? {} : { signedBy }) };
     t.append({ type: 'device.enrolled', payload });
+    if (isNew) this.#noteNew(t, d);
     this.#newcomers().arrived(t, { id, by, isNew });
+  }
+
+  /** On the page "Who tried". The first device of an installation is no try. */
+  #noteNew(t: Tx, d: Device): void {
+    const others = t
+      .prepare("SELECT 1 AS n FROM devices WHERE state = 'enrolled' AND id <> ? LIMIT 1")
+      .get([d.id]);
+    if (others === undefined) return;
+    this.#h()
+      .optional('ownerAttempts')
+      ?.note(t, {
+        ...{ kind: 'new_device', way: 'device', who: d.name, deviceId: d.id },
+        done: 'It was added to your devices. If it is not yours, remove it.',
+      });
   }
 
   revoke(deviceId: string, by: string): void {
@@ -322,7 +356,8 @@ export class Devices implements DeviceService {
       "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",
     ).run([now, deviceId]);
     this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds, notMe);
-    for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: false, keyIds });
+    for (const fn of this.#hooks)
+      fn(t, deviceId, { approvalOnly: false, keyIds, isDisowned: notMe !== undefined });
     const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
@@ -348,7 +383,13 @@ export class Devices implements DeviceService {
       if (d !== null) this.#settleFormer(t, d);
     }
     const gone = { devices, runs: runsOf(t, devices), by, deeds };
-    return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
+    const there = this.takers();
+    const out = this.#h().without();
+    return {
+      ...gone,
+      lines: this.#takers.flatMap((x) => (there.includes(x.part) ? x.take(t, gone) : [])),
+      owes: TAKES_BACK.filter((part) => out.includes(part)),
+    };
   }
 
   /**
@@ -368,7 +409,8 @@ export class Devices implements DeviceService {
       .all([d.id])
       .map((r) => String(r['key_id']));
     if (!isNamed || notMe !== undefined) ledger.deviceRevoked(t, d.id, keyIds, notMe);
-    for (const fn of this.#hooks) fn(t, d.id, { approvalOnly: false, keyIds });
+    for (const fn of this.#hooks)
+      fn(t, d.id, { approvalOnly: false, keyIds, isDisowned: notMe !== undefined });
     if (isNamed) return;
     if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
     const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });

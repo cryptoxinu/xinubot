@@ -34,7 +34,7 @@ import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 export const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 const NO_VENDORS: VendorList = { vendors: [] };
-const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false };
+const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false, health: false };
 
 /** Waits for work that crosses a real socket; the fake clock does not move. */
 export async function until(what: string, done: () => boolean, ms = 15_000): Promise<void> {
@@ -42,6 +42,14 @@ export async function until(what: string, done: () => boolean, ms = 15_000): Pro
   while (!done()) {
     if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
     await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+/** The same for what has to be asked for. It waits for each answer: a question in every turn of the loop floods a daemon. */
+export async function untilTold(what: string, isSo: () => Promise<boolean>, ms = 15_000): Promise<void> {
+  const limit = performance.now() + ms;
+  while (!(await isSo())) {
+    if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
 

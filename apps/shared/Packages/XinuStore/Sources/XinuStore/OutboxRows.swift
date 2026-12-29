@@ -84,6 +84,9 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
 
   /// It goes by itself as soon as it can.
   public var isOnItsWay: Bool { state == .queued || state == .sending }
+  /// The Mac took nothing of it, as the app was closed when it was said or a day has passed. It goes as soon as the owner has
+  /// opened the app with their face, and nothing of it is lost (R-703).
+  public var waitsForOwner: Bool { state == .queued && lastError == .needsApproval }
 
   /// The outbox adds names of its own to the body.
   func isOne(of other: Mutation) -> Bool {
@@ -97,18 +100,8 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
   public var files: [Sha256] { mutation.files }
   /// Only an explicit side question carries this flag. Older messages omit it.
   public var isBeside: Bool { mutation.body["beside"] == .bool(true) }
-  /// As it stood in the composer.
-  public var unsent: UnsentText {
-    var words = ComposerText.empty.text
-    for block in blocks {
-      switch block {
-      case .text(let text): (words.text, words.ranges) = (text.text, text.ranges ?? [])
-      case .attachment(let file): words.attachments.append(file)
-      default: break
-      }
-    }
-    return words
-  }
+  /// As it stood in the composer. What was shared from another app stood in none, and stays marked as such.
+  public var unsent: UnsentText { UnsentText(blocks) }
 }
 
 public enum OutboxError: Error, Equatable { case full }
@@ -248,6 +241,10 @@ extension Store {
           next = item
           break
         }
+        guard !item.waitsForOwner else {
+          held.insert(item.mutation.threadId)
+          continue
+        }
         guard !held.contains(item.mutation.threadId) else { continue }
         if try item.files.allSatisfy({ try isUp($0, at: now, db) || !files.holds($0) }) {
           next = item
@@ -313,6 +310,31 @@ extension Store {
     }
   }
 
+  /// The Mac wants the owner's face before it takes this message. What stood in it of an opening that is over goes out.
+  public func waitForOwner(_ id: String) async throws {
+    try await db.write { db in
+      let found = try XinuStore.outbox(db, where: "client_op_id = ?", [id]).first
+      guard let item = found else { return }
+      var body = item.mutation.body
+      body.removeValue(forKey: "session")
+      try db.execute(
+        sql: """
+          UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?)
+          WHERE client_op_id = ?
+          """,
+        arguments: [ErrorCode.needsApproval.rawValue, encoded(body), id])
+    }
+  }
+
+  /// The owner has opened the app: what waited for that goes now, oldest first.
+  public func ownerIsHere() async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: "UPDATE outbox SET last_error = NULL WHERE state = 'queued' AND last_error = ?",
+        arguments: [ErrorCode.needsApproval.rawValue])
+    }
+  }
+
   /// "Send again" and the tap on a held item: a new time and the present epoch, the same id. A decision is never sent
   /// again (R-044). What may wait only so long may wait as long once more; only an approval ends when it ends.
   public func resend(_ id: String, at now: Millis) async throws {
@@ -365,7 +387,13 @@ extension Store {
     for draft in drafts where !draft.isEmpty {
       let blocks =
         (draft.text.isEmpty
-          ? [] : [MessageBlock.text(TextBlock(text: draft.text, inputKind: .typed))])
+          ? []
+          : [
+            MessageBlock.text(
+              TextBlock(
+                text: draft.text, inputKind: .typed,
+                ranges: draft.ranges.isEmpty ? nil : draft.ranges))
+          ])
         + draft.attachments.map(MessageBlock.attachment)
       let body: JSONObject = ["blocks": try decoded(JSONValue.self, encoded(blocks))]
       try db.execute(

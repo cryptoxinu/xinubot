@@ -58,6 +58,8 @@ public final class News {
   public private(set) var exports = 0
   /// Reminders and other work that begins by itself.
   public private(set) var automations = 0
+  /// A system ran, changed or drew a page.
+  public private(set) var systems = 0
   /// Rows of a tracker that were added, changed or removed, by the space and the name of the tracker.
   public private(set) var records: [String: Int] = [:]
   /// How far an update is, and a new version that can be had.
@@ -69,8 +71,8 @@ public final class News {
   public private(set) var jumps = 0
   /// When the Mac is expected back from the restart that the owner prepared. Nil: none is on its way.
   public private(set) var macBackAt: Millis?
-  /// The level at which the Mac stopped everything, as its battery was nearly empty. Nil: it is not.
-  public private(set) var emptyAt: Int?
+  /// What the Mac said as it stopped everything, for its battery or its UPS was nearly empty. Nil: it is not.
+  public private(set) var emptied: HostLowPower?
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
@@ -85,7 +87,7 @@ public final class News {
     if isReplaced || missed.contains(where: { $0.kind == .purge }) { library.purges += 1 }
     isUnsure = false
     // What happened in between is not known, so neither is said any more.
-    (macBackAt, emptyAt) = (nil, nil)
+    (macBackAt, emptied) = (nil, nil)
   }
 
   /// The Mac goes on by itself this long after the time that was named, if nobody has restarted it.
@@ -109,14 +111,14 @@ public final class News {
       case .healthChanged(let change) where change.component == "library_files":
         library.fileChanged(in: nil)
       case .healthChanged(let change):
-        if change.component == "host.battery", change.state == "ok" { emptyAt = nil }
+        if change.component == "host.battery", change.state == "ok" { emptied = nil }
         health += 1
       case .hostRestarting: health += 1
       case .hostReturned, .systemResumed:
-        emptyAt = nil
+        emptied = nil
         health += 1
       case .hostLowPower(let power):
-        emptyAt = power.percent
+        emptied = power
         health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .homeChanged(let change):
@@ -132,9 +134,13 @@ public final class News {
       case .computerChanged: computers += 1
       case .exportState: exports += 1
       case .automationChanged: automations += 1
+      case .systemChanged: systems += 1
       case .recordChanged(let change):
         records["\(change.space)/\(change.collection)", default: 0] += 1
       case .updateState: updates += 1
+      case .installationChanged:
+        health += 1
+        updates += 1
       case .taskChanged(let change):
         let task = change.task
         library.tasksBySpace[task.space, default: 0] += 1

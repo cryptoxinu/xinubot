@@ -21,6 +21,8 @@ final class ConnectionFlow {
     case key
     /// The tools of a connector, and what bots may do with each.
     case tools
+    /// Which bots may use the account of a site.
+    case bots
     /// The conversations of an account, and what bots may do in each.
     case conversations
     case notes
@@ -107,6 +109,14 @@ final class ConnectionFlow {
   var conversations: ConversationChoices?
   /// Back and a second tap can open the same account before the first answer arrives.
   @ObservationIgnored private var conversationVisit = 0
+  /// Slack is asked for what the owner types. The answer to earlier words is for nobody.
+  private(set) var isSearching = false
+  /// The words that Slack has answered, and why it did not answer the last ones.
+  private(set) var searched: String?
+  private(set) var searchProblem: String?
+  /// There are more than the Mac goes through, so the one that is looked for may be missing.
+  private(set) var isSearchCut = false
+  @ObservationIgnored private var searches = 0
   var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
@@ -322,6 +332,15 @@ final class ConnectionFlow {
     }
   }
 
+  /// Codes for a sign-in at this site are read here no more.
+  func stopCodes(for site: AccountId) async {
+    await run {
+      _ = try await self.host.now(
+        Mutation(kind: .other, route: "DELETE /accounts/\(site)/code-source"))
+      await self.model.load()
+    }
+  }
+
   /// To read again takes the owner's signature. The sheet for it comes when this one is gone.
   func resume(_ part: AccountId? = nil) async {
     guard let id = part ?? id else { return }
@@ -359,22 +378,32 @@ final class ConnectionFlow {
     }
   }
 
-  func findConversation(_ words: String) async {
-    guard let id, page == .conversations, conversations != nil else { return }
-    let visit = conversationVisit
-    do {
-      let found = try await host.connections(choicesOf: id, conversation: words)
-      guard isCurrentConversationVisit(visit, account: id) else { return }
-      let places = ConversationChoices(found.choices ?? []).places
-      for place in places {
-        if conversations?.places.contains(where: { $0.id == place.id }) == true { continue }
-        conversations?.places.append(place)
-      }
-      missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
-    } catch is CancellationError {} catch {
-      guard isCurrentConversationVisit(visit, account: id) else { return }
-      missing = Words.problem(error)
+  /// Looks for what stands in the field, once the owner has stopped typing for a moment. Other words end it.
+  func search(_ words: String, after pause: Duration = .milliseconds(400)) async {
+    endSearch()
+    guard let id, page == .conversations, let wanted = conversations?.search(for: words) else {
+      return
     }
+    let (visit, mine) = (conversationVisit, searches)
+    func isWanted() -> Bool {
+      mine == searches && isCurrentConversationVisit(visit, account: id)
+    }
+    isSearching = true
+    defer { if mine == searches { isSearching = false } }
+    do {
+      try await clock.sleep(for: pause)
+      let found = try await host.connections(choicesOf: id, conversation: wanted)
+      guard isWanted() else { return }
+      conversations?.add(ConversationChoices(found.choices ?? []).places)
+      searched = wanted
+      isSearchCut = found.choicesIncomplete == true && ConversationChoices.linked(words) == nil
+    } catch is CancellationError {} catch {
+      if isWanted(), !Task.isCancelled { searchProblem = Words.problem(error) }
+    }
+  }
+  private func endSearch() {
+    searches += 1
+    (isSearching, searched, searchProblem, isSearchCut) = (false, nil, nil, false)
   }
 
   private func isCurrentConversationVisit(_ visit: Int, account: AccountId) -> Bool {
@@ -407,11 +436,14 @@ final class ConnectionFlow {
   func folders() async -> [PolicyNow.Folder] { (try? await host.policy())?.folders ?? [] }
 
   /// A server that no list has. What the Mac refuses of it is said on the same page, so that nothing is typed twice.
-  func add(_ definition: JSONValue, named name: String?, to space: Slug) async {
+  func add(
+    _ definition: JSONValue, named name: String?, to space: Slug,
+    of service: String = AddByAddress.service
+  ) async {
     missing = nil
     await run {
       var body: JSONObject = [
-        "service": .string(AddByAddress.service), "space": .string(space), "definition": definition,
+        "service": .string(service), "space": .string(space), "definition": definition,
       ]
       if let name { body["label"] = .string(name) }
       do {
@@ -439,6 +471,16 @@ final class ConnectionFlow {
     guard let row, row.address != nil else { return }
     changing = row
     show(.service(AddByAddress.service))
+  }
+
+  /// The bots that may use the account of a site. Fewer of them count at once, and more take the owner's signature.
+  func allow(bots: [Slug]) async {
+    guard let key = row?.botsKey else { return }
+    await run {
+      try await self.sign([
+        PolicyNow.Item(kind: "thing_setting", key: key, value: .array(bots.map(JSONValue.string)))
+      ])
+    }
   }
 
   /// Without a key it is what waits for a signature of this connection.
@@ -542,6 +584,7 @@ final class ConnectionFlow {
 
   func show(_ page: Page) {
     if page == .conversations { conversationVisit += 1 }
+    endSearch()
     (missing, found) = (nil, nil)
     self.page = page
   }
@@ -581,6 +624,7 @@ final class ConnectionFlow {
   private func go(on row: ConnectionView) async throws {
     // Whatever waits for a signature comes before the sign-in that needs it.
     if row.pendingId != nil { return try await lookAtWhatWaits() }
+    if row.isSite { return try await openSite() }
     let service = model.service(of: row)
     switch row.next {
     // What macOS allows on the owner's own Mac is found out there, so nobody has to press "Check" first.
@@ -595,6 +639,7 @@ final class ConnectionFlow {
       }
     case .key: show(.key)
     case .resume: show(.detail)
+    // A page of a site is opened above. Nothing else is signed in there.
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
     // A choice of an earlier sheet is gone with it, so the owner signs in again.
     case .signIn, .choose, nil:
@@ -608,6 +653,7 @@ final class ConnectionFlow {
 
   private func signIn(_ id: AccountId?, use: OAuthStartRequest.Use?) async throws {
     guard let id, let service else { return }
+    if row?.isSite == true { return try await openSite() }
     last = (id, use)
     // The way back is open before anything starts (rule 5).
     let back = service.redirect == .loopback ? await Loopback.open(on: ports) : nil
@@ -648,6 +694,18 @@ final class ConnectionFlow {
     }
     settle(try await finish(fields))
   }
+
+  /// The Mac opens the page of the site, and the sheet that signs in there comes when this one is gone. The same page
+  /// comes back when it waits already.
+  private func openSite() async throws {
+    guard let id else { return }
+    show(.waiting)
+    let answer = try await host.openSite(id)
+    // The owner did not want to wait. The card is in the talk, and nothing opens by itself any more.
+    guard !isDone else { return }
+    settle(answer)
+  }
+  var isOpeningSite: Bool { page == .waiting && row?.isSite == true }
 
   private static func redirect(_ back: Loopback?) -> JSONObject {
     back.map { ["kind": .string("loopback"), "port": .integer(Int64($0.port))] }
@@ -745,6 +803,10 @@ final class ConnectionFlow {
     case .connected:
       guard let proof = answer.proof else { return row == nil ? close() : show(.detail) }
       show(.connected(account: proof.account, item: proof.item))
+    case .onPage:
+      guard let card = answer.card, let site = answer.site, let id else { return show(.detail) }
+      after = SiteAsk(card: card, account: id, site: site).sheet
+      close()
     case .unknown: show(.detail)
     }
   }
@@ -826,6 +888,10 @@ final class ConnectionFlow {
         let sentence = error is NotHeard ? ConnectionWords.notHeard : Words.problem(error)
         return show(.trouble(Trouble(sentence: sentence, act: row.map { _ in .tryAgain })))
       }
+      // Only the Mac knows why a page of a site cannot open now, and it says so in a sentence.
+      if row?.isSite == true, SiteWords.saidByTheMac.contains(reason), !body.message.isEmpty {
+        return show(.trouble(Trouble(sentence: body.message)))
+      }
       refused(reason, body.details ?? [:])
     }
     wanted = nil
@@ -862,6 +928,7 @@ final class ConnectionFlow {
   }
 
   func sentence(_ reason: String, _ details: JSONObject = [:]) -> String {
+    if row?.isSite == true, let own = SiteWords.connection(reason, name) { return own }
     let known = details["accountId"]?.text.flatMap { model.row($0) }
     var about = ConnectionWords.About(service: name)
     about.isOnMac = service?.signIn == .macPermission
@@ -898,7 +965,7 @@ final class ConnectionFlow {
     case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed": .tryNow
     case "no_server", "moved": row?.address == nil ? .remove : .changeAddress
     case "files_changed": .remove
-    case "key_missing", "key_rejected": .enterKey
+    case "key_missing", "key_rejected": row?.isSite == true ? .signIn : .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
     case "host_permission" where service?.signIn == .macPermission: .checkAgain
     case "not_supported", "not_available", "host_permission", "issuer_changed": nil

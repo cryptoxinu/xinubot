@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
+import { withoutHealth } from '../backup/without-health.ts';
 import { HELD_BY } from '../engine/rows.ts';
 import type { SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
@@ -15,9 +16,11 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   alarms: { why: 'alarms the real daemon has set on a phone, for which the usual reminder is left out' },
   approvals: { why: 'what the owner has signed for the real bots' },
   leases: { why: 'what the real daemon holds' },
+  mac_holds: { why: 'who held the real Mac of the bots' },
   vault_files: { why: 'what is in the vault' },
   vault_kept: { why: 'what is in the vault' },
   vault_takes: { why: 'what is in the vault' },
+  vault_uses: { why: 'what the real bots have used out of the vault' },
   vault_versions: { why: 'what is in the vault, sealed', blob: 'blob' },
   vault_items: { why: 'what is in the vault' },
   vault_keys: { why: 'what opens the vault, sealed for each device' },
@@ -29,6 +32,8 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   plan_leaves: { why: 'the owner’s signed leave to draw on the real plan' },
   plan_turns: { why: 'the real plan’s day-count against a leave' },
   exports: { why: 'files of the real daemon, and who may open them' },
+  calls: { why: 'the sheets and calls of the real line, with what the owner signed' },
+  call_callbacks: { why: 'where the owner is reached by phone, and a code that is on its way' },
   house_doing: { why: 'what the program of the real house has not answered yet' },
   house_presence: { why: 'who is at home, which the phones tell the real daemon alone' },
   host_state: { why: 'how this Mac is and what it was asked, which a try-out does not hear' },
@@ -49,6 +54,8 @@ const META = [
   ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
   // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
   'expected_back_at',
+  // Where the owner is, their phone says to the real bots alone.
+  'owner_place',
   TRY_WANTED,
 ];
 
@@ -56,6 +63,8 @@ const META = [
 export function strip(db: SqlDriver): void {
   // What is taken out is written over, and not only forgotten.
   db.exec('PRAGMA secure_delete = ON');
+  // Before the files are listed, so that none with such a number is cloned.
+  withoutHealth(db);
   db.exec('PRAGMA foreign_keys = OFF');
   db.transaction(() => {
     // Here a row may go that is never deleted elsewhere. What forbids it stands there again afterwards.

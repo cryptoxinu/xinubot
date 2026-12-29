@@ -1,9 +1,10 @@
 import type { JsonObject } from '@xinu/proto';
-import { type Ability, type Value, isWhatWasAsked } from '../model.ts';
+import { type Ability, DANGERS, type Value, isWhatWasAsked } from '../model.ts';
 import type { Cause } from '../acts.ts';
 import { isSunUp } from './sun.ts';
 import {
   type Cond,
+  type HouseRule,
   type HouseWhen,
   MARGIN,
   type Place,
@@ -29,6 +30,8 @@ export interface News {
   row: number | null;
   /** The first word after a silence that began then: it may have turned at any time since. */
   since?: number;
+  /** The first reading arrived too late to date a change to the gap, but still breaks a continuous wait. */
+  resumed?: true;
 }
 /** The house at one moment, for the conditions. */
 export interface Moment {
@@ -106,6 +109,17 @@ export function isStartedBy(when: HouseWhen, n: News): boolean {
     );
   return false;
 }
+/** Smoke, gas or water: it is still there when it is heard of late. */
+export const isDanger = (when: HouseWhen): boolean =>
+  'sensor' in when && DANGERS.some((d) => d === when.what) && (when.value ?? true) === true;
+/**
+ * Of a rule for what goes on, a danger or "for ten minutes": whether it is so. Null: the thing has not said. Undefined: this
+ * rule waits for what happens in one moment, and that is past when it is heard of late.
+ */
+export function standsNow(when: HouseWhen, value: Value | undefined): boolean | null | undefined {
+  if ('state' in when && when.for !== undefined) return value == null ? null : isSo(when, value);
+  return 'sensor' in when && isDanger(when) ? isSensed(when, value) : undefined;
+}
 /** The part whose word starts it. */
 export const watchedBy = (when: HouseWhen): { part: string; ability: Ability } | null => {
   if ('state' in when) return { part: when.state, ability: when.ability };
@@ -120,6 +134,10 @@ export function isBetween([from, to]: readonly [string, string], at: number, zon
   const [now, a, b] = [hour * 60 + minute, minutesOf(from), minutesOf(to)];
   return a < b ? now >= a && now < b : now >= a || now < b;
 }
+
+/** It asks who is home, to start or as a condition. */
+export const goesByPresence = ({ when, onlyIf = [] }: Pick<HouseRule, 'when' | 'onlyIf'>): boolean =>
+  (when !== null && 'presence' in when) || onlyIf.some((c) => 'home' in c);
 
 /** What nobody knows does not hold: nothing fires blind (R-482, point 6). */
 export function holds(c: Cond, m: Moment): boolean {

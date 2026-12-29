@@ -44,6 +44,7 @@ import XinuSync
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
   @Test func errand() { #expect(check(ErrandModule.self) == []) }
+  @Test func call() { #expect(check(CallModule.self) == []) }
   @Test func files() { #expect(check(FilesModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
@@ -64,7 +65,7 @@ import XinuSync
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
     for kind in [
       CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
-      .reminder, .errand, .modelPicker,
+      .reminder, .errand, .call, .modelPicker,
     ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
@@ -125,6 +126,72 @@ private let makers: [String: [String]] = {
     #expect(!ids(Samples.draft(state: .prepared, action: "act_1", held: true)).contains("send"))
     #expect(ids(Samples.draft(state: .expired), CardStatus(state: .expired)) == ["reopen"])
     #expect(ids(Samples.draft(state: .sending)) == [])
+  }
+
+  /// A rule is turned on, tried or left, and the no to one that nobody asked for says that it has no end.
+  @Test func aRuleForTheHouseIsOfferedAndNotImposed() throws {
+    func titles(_ body: CardRecord.Body) -> [String] {
+      catalog.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
+    }
+    #expect(titles(Samples.rule()) == ["Turn it on", "Try it now", "Not now"])
+    #expect(
+      titles(Samples.rule(offer: Samples.offerOfRule))
+        == ["Make it", "Try it now", "Do not offer again"])
+    #expect(titles(Samples.rule(version: nil)) == ["Turn it on", "Not now"], "an older server")
+
+    guard case .proposal(let card) = Samples.rule(presence: .told), let rule = card.rule else {
+      throw WrongBody()
+    }
+    let tries = catalog.actions(samples.card(.proposal(card)), CardStatus()).first {
+      $0.id == "try"
+    }
+    guard case .atHome(let mutation) = tries?.effect else { throw WrongBody() }
+    #expect(mutation.route == "POST /house/rules/primary/hall-light/try")
+    #expect(mutation.body["version"] == .integer(1))
+
+    let pieces = RuleText.pieces(rule)
+    #expect(pieces.first == .words("When") && pieces.last == .words("."))
+    #expect(pieces.count == 7)
+    #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
+    let span = rule.spans[4]
+    let other = try #require(span.choices?.last)
+    let change = try #require(RuleText.change(rule, span, to: other))
+    #expect(change.route == "PATCH /house/rules/primary/hall-light")
+    #expect(
+      change.body
+        == ["version": .integer(1), "field": .string("do.0"), "value": .string("on")])
+    let same = try #require(span.choices?.first)
+    #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
+  }
+
+  /// The door stays shut with the main answer, and the quiet one asks for the face.
+  @Test func aDoorIsOpenedByASignatureOnItsCard() throws {
+    func actions(_ body: CardRecord.Body) -> [CardAction] {
+      catalog.actions(samples.card(body), CardStatus())
+    }
+    func titles(_ body: CardRecord.Body) -> [String] {
+      actions(body).map { String(localized: $0.title) }
+    }
+    let door = actions(Samples.opening())
+    #expect(door.map(\.id) == ["no", "open"] && door.map(\.style) == [.main, .plain])
+    guard case .atHome = door.first?.effect, case .openAtHome(let what)? = door.last?.effect else {
+      throw WrongBody()
+    }
+    #expect(what.name == "Front door" && what.reason == "Unlock Front door")
+    #expect(what.setting == HouseSetting(ability: .lock, value: .string("unlocked")))
+    #expect(titles(Samples.opening()) == ["Keep locked", "Unlock once"])
+    let shut = HouseSetting(ability: .cover, value: .integer(0))
+    let open = HouseSetting(ability: .cover, value: .integer(100))
+    #expect(
+      titles(Samples.opening("Garage door", .garage, now: shut, to: open))
+        == ["Keep closed", "Open once"])
+    let warm = HouseSetting(ability: .target, value: .integer(280))
+    #expect(
+      titles(Samples.opening("Heating", .thermostat, now: warm, to: warm))
+        == ["Leave it", "Set 28° once"])
+    let off = HouseSetting(ability: .mode, value: .string("disarmed"))
+    #expect(
+      titles(Samples.opening("Alarm", .alarm, now: off, to: off)) == ["Keep armed", "Disarm once"])
   }
 
   /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
@@ -248,6 +315,26 @@ private let makers: [String: [String]] = {
     #expect(catalog.actions(samples.card(card.body, by: .bot), CardStatus()).isEmpty)
   }
 
+  /// When two limits stand in the way of the same work, one tap signs both, and the sheet names each.
+  @Test func oneTapRaisesAllThatIsNarrow() throws {
+    let card = samples.card(
+      .notice(
+        NoticeCard(
+          code: "long_work_waits", text: "“Sort all my photos” waits for you.",
+          actions: [.raise, .stopHere],
+          raise: NoticeRaise(
+            limit: .day, ceilingMicro: 6_000_000,
+            also: [NoticeRaisePart(limit: .month, ceilingMicro: 60_000_000)]))))
+    let raise = try #require(catalog.actions(card, CardStatus()).first)
+    #expect(String(localized: raise.title) == "Raise both")
+    guard case .sign(.limits(let limits)) = raise.effect else {
+      Issue.record("it does not ask for both")
+      return
+    }
+    #expect(limits.map(\.limit) == ["day", "month"])
+    #expect(limits.map(\.ceilingMicro) == [6_000_000, 60_000_000])
+  }
+
   /// An OK that the daemon would refuse is grey and says why. "This was not me" is always taken.
   @Test func anOKThatWouldBeRefusedIsGrey() throws {
     let body = Samples.notice("A device was added.", code: "device_enrolled", [.ack, .notMe])
@@ -258,6 +345,14 @@ private let makers: [String: [String]] = {
     #expect(Words.disabled(ok, status) == "Say on another one that this was you")
     #expect(Words.disabled(no, status) == nil && Words.disabled(ok, CardStatus()) == nil)
     #expect(Words.disabled(ok, CardStatus(noOK: "Say\u{202E} so")) == "Say this on another device")
+  }
+
+  /// A limit that is nearly used up is told in the daemon's own words, and an OK is all that it asks.
+  @Test func aLimitThatIsNearlyUsedUpSaysSo() throws {
+    let words = "The monthly spending limit of January is nearly used up: $8.70 of $10.00."
+    let card = samples.card(Samples.notice(words, code: "budget_warning", [.ack]))
+    #expect(try NoticeModule.model(card).text == words)
+    #expect(catalog.actions(card, CardStatus()).map(\.id) == ["ack"])
   }
 
   @Test func undoOfFilesStaysAfterTheOK() {
@@ -560,6 +655,18 @@ private let makers: [String: [String]] = {
     let file = ShownFile(FileCard(blob: "aa", name: "Harbour plans.pdf", preview: "3 pages"))
     #expect(file.facts == "PDF · 3 pages")
     #expect(file.waiting(31_000_000).facts == "PDF · 31 MB")
+  }
+
+  /// A picture is drawn without its name, so who made it and what it cost stands below.
+  @Test func aPictureSaysWhoMadeIt() {
+    func file(_ name: String, _ line: String?) -> ShownFile {
+      ShownFile(FileCard(blob: name, name: name + ".png", preview: line))
+    }
+    let line = "Made by GPT Image 2.6 Flare · $0.04"
+    #expect(PictureStrip.lines([file("a", line)]) == [line])
+    #expect(PictureStrip.lines([file("a", nil), file("b", "")]).isEmpty)
+    let several = [file("a", line), file("b", "3 of 4"), file("c", line)]
+    #expect(PictureStrip.lines(several) == [line, "3 of 4"])
   }
 
   @Test func timesOfATripAreThoseOfThePlace() {

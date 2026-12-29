@@ -166,13 +166,38 @@ test('digest.capacity: four hundred direct messages still leave a turn for a cha
   assert.equal(toldOf((await digestOf(x, got.state)).digest).get('C0TEAM'), 1);
 });
 
-test('digest.quiet_gap: a quiet look still reports the older threads it could not check', async (t) => {
+test('digest.quiet_gap: a quiet look reports once the older threads it could not check, and then beside real news', async (t) => {
   const { x, account } = await ready(t);
   for (let n = 0; n < 2001; n += 1)
     x.there.say('C0TEAM', OWNER, 'Earlier', { at: x.clock.now() - 2 * DAY + n });
   const quiet = await unread(x, account);
   assert.equal(quiet.wake, false);
   assert.match(JSON.stringify(quiet.card) ?? '', /older threads of: team/);
+
+  await x.clock.advance(HOUR);
+  const second = await unread(x, account, quiet.state ?? null);
+  assert.deepEqual([second.wake, second.card], [false, undefined]);
+  await x.clock.advance(HOUR);
+  x.there.say('D0DANA', DANA, 'Good morning');
+  const news = await unread(x, account, second.state ?? null);
+  assert.equal(news.wake, true);
+  assert.match(await summaryOf(x, runWith(x, news.state)), /older threads of: team/);
+});
+
+test('digest.quiet_limit: a named channel that the owner is not in is told once, and another one is news', async (t) => {
+  const { x, account } = await ready(t);
+  let state: Json = null;
+  const look = async (...channels: string[]): Promise<string> => {
+    await x.clock.advance(HOUR);
+    const got = await unread(x, account, state, { channels });
+    assert.equal(got.wake, false);
+    state = got.state ?? null;
+    return JSON.stringify(got.card ?? null);
+  };
+  assert.match(await look('C0TEAM', 'C0GONE'), /Could not be read: C0GONE\./);
+  assert.equal(await look('C0TEAM', 'C0GONE'), 'null');
+  assert.match(await look('C0TEAM', 'C0GONE', 'C0OTHER'), /Could not be read: C0GONE, C0OTHER\./);
+  assert.equal(await look('C0TEAM', 'C0GONE', 'C0OTHER'), 'null');
 });
 
 test('digest.short_budget: ten slow direct messages leave a turn for a skipped channel', async (t) => {

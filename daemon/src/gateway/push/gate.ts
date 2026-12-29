@@ -8,6 +8,7 @@ import type {
   PushLevel,
 } from './types.ts';
 import { XinuError } from '../../errors.ts';
+import { WHO_WRITES } from '../asked.ts';
 
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
 const NEEDS_OWNER = new Set([
@@ -16,11 +17,21 @@ const NEEDS_OWNER = new Set([
 ]);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
+  // The owner has typed it for somebody and thinks that it has gone.
+  'answer_not_sent',
   'approval_flood',
   'audit_broken',
   'audit_changed',
   // A door that a rule was to lock, or a stove that it was to switch off, did not say that it is done.
   'house_not_safe',
+  // Somebody tried to pass for the owner, or to get into one of their apps.
+  'who_tried',
+  // Something was asked while their app was closed, and waits for them.
+  'while_closed',
+  // A rule of the owner's has opened a door or a gate because they arrived.
+  'house_opened',
+  // A sensor that nobody could hear for a while finds smoke, gas or water.
+  'house_danger',
   'outcome_unchecked',
   'outcome_unknown',
 ]);
@@ -36,13 +47,21 @@ const WORTH_KNOWING = new Set([
   'connection_broke',
   // Every bot stands still after a way back, and only the owner can help.
   'update_rest_waits',
+  // Days before anything stops, so that there is time to make room.
+  'disk_filling',
   ...['sandbox_off', 'held_summary', 'away_report'],
+  // Somebody has set a PIN or changed how the apps open. It was the owner, or they have to know.
+  'lock_changed',
+  // A message that waited for the owner's answer does not go after all.
+  'draft_not_sent',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */
 export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>): PushLevel | null {
+  // One notice speaks for all that was asked while the app was closed, and whoever asked hears nothing of its sheets.
+  if (i.kind === 'approval' && i.class === 'while_closed') return null;
   if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
   if (i.kind !== 'notice') return null;
@@ -54,9 +73,22 @@ export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>):
 const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
   ...{ time_sensitive: 'urgent', active: 'notify', passive: 'row' },
 };
-const SENDS: PushGate = (_item, level) => ({ as: 'send', level });
 
-/** The function of R-437 in its first form: by kind, then whatever the gate of the scheduler says. */
+/** What the owner waits for, or has to know at once: no quiet hour, no cap and no automation holds it back (rule 26). */
+const ALWAYS = new Set(['approval', 'challenge', 'sign_in', 'device']);
+/** Somebody waits to hear from the owner whether a person writes to them, and no bot answers it (R-547, point 6). */
+const isWhoWrites = (i: AttentionItem): boolean => i.kind === 'question' && i.class === WHO_WRITES;
+/** News of work that is over. Nobody waits for it, whoever began that work, so nothing lets it speak at night. */
+const NEVER_EXEMPT = new Set(['outcome_not_done']);
+export const canBeExempt = (i: Pick<AttentionItem, 'class'>): boolean => !NEVER_EXEMPT.has(i.class ?? '');
+/** By what it is alone. The bell of a safety notice rings at any hour. */
+export const isExempt = (i: AttentionItem, wanted: PushLevel): boolean =>
+  canBeExempt(i) &&
+  (i.asked || ALWAYS.has(i.kind) || isWhoWrites(i) || (i.kind === 'notice' && wanted === 'time_sensitive'));
+/** While nothing knows the hours and the limits of the owner, only that goes out (R-665). */
+const HOLDS: PushGate = (item, level) => (isExempt(item, level) ? { as: 'send', level } : { as: 'hold' });
+
+/** The function of R-437 in its first form: by kind, then whatever the gate of the owner says (`attention/rules.ts`). */
 export class Gate implements Attention {
   #gate: PushGate | null = null;
   #lowers: Lowers | null = null;
@@ -81,7 +113,7 @@ export class Gate implements Attention {
     const wanted = levelOf(item);
     const now = this.#now();
     if (wanted === null || this.#lowers?.(item, CHANNEL[wanted], now) === true) return { as: 'card' };
-    return (this.#gate ?? SENDS)(item, wanted, now);
+    return (this.#gate ?? HOLDS)(item, wanted, now);
   }
 
   offer(item: AttentionItem): { channel: AttentionChannel; at?: number } {

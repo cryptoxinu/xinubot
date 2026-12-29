@@ -35,6 +35,8 @@ import type { AdapterLoader, WireCall, WireEvent } from './wire.ts';
 const SHORT_WAIT_MS = 5_000;
 /** A timer can end a moment before the clock says so. */
 const EARLY_MS = 50;
+/** A picture can take two minutes and more, and not a byte of it comes before it is done. */
+const PICTURE_MS = 5 * 60_000;
 /** Settings or a price that change this often while one request waits for its budget are not to be built on. */
 const BUILDS = 3;
 const UNSETTLED = 'What a request cost could not be written down, so this run asks no model again.';
@@ -55,6 +57,7 @@ type Outcome =
   | { kind: 'again' }
   | { kind: 'failed'; failure: Failure; hadOutput: boolean; isPaid: boolean };
 type Finish = Extract<WireEvent, { type: 'finish' }>;
+type Declined = Extract<WireEvent, { type: 'declined' }>;
 
 /** What stays the same for every attempt of one request. */
 interface Job {
@@ -155,7 +158,7 @@ export class FallbackClient implements ModelClient {
     const failed = (
       code: ErrorCode,
       detail: string,
-      o: { ref?: ModelRef; hadOutput?: boolean; skipped?: Skipped[]; lost?: Lost; paid?: ModelRef[] } = {},
+      o: Partial<Omit<Extract<ModelEvent, { type: 'error' }>, 'type' | 'code' | 'detail'>> = {},
     ): ModelEvent => ({ type: 'error', code, retryable: retryable(code), hadOutput: false, detail, ...o });
     /** What the failures on the way mean for whoever would ask again. */
     const marks: { lost?: Lost; paid?: ModelRef[] } = {};
@@ -170,7 +173,7 @@ export class FallbackClient implements ModelClient {
     }
     let check: ShapeCheck | null = null;
     try {
-      if (clean.output !== null) check = shapeCheck(clean.output);
+      if (clean.output !== null) check = shapeCheck(clean.output, req.mayHaveMore);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
       yield failed(e.code, e.message);
@@ -259,8 +262,14 @@ export class FallbackClient implements ModelClient {
         // What a limit leads to is written down for the real bots alone, so nothing would hold the next one to it (R-148).
         const isHeld =
           req.aside === true && (failure.code === 'provider_quota' || failure.cools === 'profile');
-        if (hadOutput || isHeld || !(movesOn(failure.code) || failure.misplaced === true)) {
-          yield failed(failure.code, `${ref.provider}: ${failure.detail}`, { ref, hadOutput, ...marks });
+        // Nobody makes a second picture for one that may be paid already.
+        const isOver = req.picture !== undefined && out.isPaid;
+        if (hadOutput || isHeld || isOver || !(movesOn(failure.code) || failure.misplaced === true)) {
+          const { refusal } = failure;
+          yield failed(failure.code, `${ref.provider}: ${failure.detail}`, {
+            ...{ ref, hadOutput, ...marks },
+            ...(refusal === undefined ? {} : { refusal }),
+          });
           return;
         }
         const wait = (failure.until ?? Infinity) - this.#o.clock.now();
@@ -322,6 +331,7 @@ export class FallbackClient implements ModelClient {
       effort: effortFor(entry.efforts, req.effort ?? 'medium'),
       longCache,
       schema: native ? clean.output : null,
+      ...(req.picture === undefined ? {} : { picture: req.picture }),
     };
     return { call, to };
   }
@@ -349,14 +359,21 @@ export class FallbackClient implements ModelClient {
   }
 
   /** What was sent counts in full, unless its cost is known, or its end is free or taken to be. */
-  #bill(p: EndpointProfile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
-    const usage = finish?.usage ?? NOTHING;
+  #bill(
+    p: EndpointProfile,
+    transport: Transport,
+    { finish, declined }: { finish: Finish | null; declined: Declined | null },
+    { quote, held }: Ticket,
+  ): Bill {
+    const usage = finish?.usage ?? declined?.usage ?? NOTHING;
     const end = {
       ...{ status: transport.failure?.status ?? null },
       ...(finish?.early === undefined ? {} : { early: finish.early }),
     };
     if (unbilled(this.#o.list, p, end)) return { usage, costMicro: 0, estimated: false };
-    if (assumedFree(end.status))
+    // Words that were turned down made no picture. No vendor says that this is free, as with a refusal at the door.
+    const isUnread = declined?.refusal.stage === 'prompt' && usage === NOTHING;
+    if (assumedFree(end.status) || isUnread)
       return { usage, costMicro: 0, estimated: true, assumedFreeMicro: held.micro };
     if (usage !== NOTHING)
       try {
@@ -384,8 +401,11 @@ export class FallbackClient implements ModelClient {
     let ticket: Ticket | null = null;
     let finish: Finish | null = null;
     let leftAt = began;
+    let declined: Declined | null = null;
+    const isPicture = req.picture !== undefined;
     const transport: Transport = new Transport({
       ...{ clock, baseUrl: profile.baseUrl, signal },
+      ...(isPicture ? { firstByteMs: PICTURE_MS } : {}),
       ...(profile.socket === undefined ? {} : { socket: profile.socket }),
       gate: async (bytes) => {
         const size = this.#size(t, job, bytes, call?.maxOutputTokens ?? 0);
@@ -402,7 +422,8 @@ export class FallbackClient implements ModelClient {
         if (profile.baseUrl.startsWith('https:'))
           this.#o.dated?.(new URL(profile.baseUrl).hostname, h.get('date'), leftAt);
         const seen = quotaIn(h, clock.now());
-        if (seen !== null && req.aside !== true) this.quota.set(profileKey(profile), seen);
+        // Pictures have limits of their own, and what is shown is that of the talk.
+        if (seen !== null && req.aside !== true && !isPicture) this.quota.set(profileKey(profile), seen);
       },
     });
 
@@ -411,7 +432,10 @@ export class FallbackClient implements ModelClient {
       const ms = clock.now() - began;
       return (
         ticket?.settle(
-          () => (transport.sent && ticket !== null ? this.#bill(profile, transport, finish, ticket) : null),
+          () =>
+            transport.sent && ticket !== null
+              ? this.#bill(profile, transport, { finish, declined }, ticket)
+              : null,
           (bill) => this.#logged({ ref, attempt, ms, status: transport.failure?.status ?? null, bill }),
         ) ?? Promise.resolve(true)
       );
@@ -440,7 +464,7 @@ export class FallbackClient implements ModelClient {
         const ready = await Promise.race([this.#call(t, job, transport), gone]);
         if (ready === 'gone') return { kind: 'gone' };
         call = ready.call;
-        const adapter = await this.#o.load(profile.wire);
+        const adapter = await this.#o.load(profile.wire, isPicture ? 'pictures' : undefined);
         events = adapter.stream(call)[Symbol.asyncIterator]();
         while (finish === null && failure === null) {
           const next = await Promise.race([events.next(), gone]);
@@ -448,7 +472,11 @@ export class FallbackClient implements ModelClient {
           if (next.done === true) break;
           const e = next.value;
           if (e.type === 'finish') finish = e;
-          else if (e.type === 'failure') failure = classify({ ...e, headers: null }, clock.now());
+          else if (e.type === 'declined') {
+            declined = e;
+            const { refusal } = e;
+            failure = { code: 'invalid_argument', cools: null, detail: 'it makes no such picture', refusal };
+          } else if (e.type === 'failure') failure = classify({ ...e, headers: null }, clock.now());
           else if (e.type === 'state')
             held.push({ type: 'opaque', block: sealState(profile, entry.model, ready.to, e.state) });
           else if (shaped && e.type === 'text') answer += e.text;
@@ -468,6 +496,7 @@ export class FallbackClient implements ModelClient {
           return { kind: refused instanceof Changed ? 'changed' : 'passed', skipped: refused.skipped };
         failure = this.#failureOf(transport, e, profile);
       }
+      if (isPicture && failure !== null) failure = ofPicture(failure, transport.failure?.status ?? null);
       failure ??= brokenBy(finish, {
         shaped,
         hadOutput: hadOutput || held.some((h) => h.type === 'tool_call') || answer !== '',
@@ -584,6 +613,23 @@ export class FallbackClient implements ModelClient {
 /** Whether this wire has a longer life of the cache to ask for: OpenAI for all, Anthropic at the marks. */
 const livesLong = (wire: Wire, m: ReturnType<typeof placeMarks>): boolean =>
   wire === 'openai' || (wire === 'anthropic' && [...m.system, ...m.messages].some((x) => x.mark));
+
+/**
+ * What a failure says of a key when a picture was asked for. A vendor can keep its pictures from a key that is good for
+ * everything else, and counts them on their own: neither may stop the talk.
+ */
+function ofPicture(f: Failure, status: number | null): Failure {
+  if (status === 403)
+    return {
+      code: 'provider_error',
+      cools: null,
+      detail: 'it makes no pictures for this key yet (status 403)',
+    };
+  if (f.code === 'provider_quota') return f;
+  const own: Failure = { ...f, cools: null };
+  delete own.nothingThere;
+  return own;
+}
 
 /** An end that is no answer: the stream broke, or reasoning is seen to have used up the room. */
 function brokenBy(f: Finish | null, o: { shaped: boolean; hadOutput: boolean }): Failure | null {

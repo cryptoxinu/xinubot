@@ -11,6 +11,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 
 /** What stands where an item was that is there no more. */
 export const REMOVED = '[vault: removed]';
+/** What a device reads in the place of an item that is kept from it. */
+export const PRIVATE = '[vault: private]';
 const LONGEST = 80;
 
 /** A name as it may stand in a stand-in: on one line, without its brackets, and nothing that reads as a secret. */
@@ -42,6 +44,22 @@ export function standIn(kind: Kind, title: string, hint: VaultHint): string {
 /** The stand-ins of an item in a text, in their order. */
 export const placesOf = (ranges: readonly TextRange[], item: string): TextRange[] =>
   ranges.filter((r) => r.kind === 'vault' && r.item === item).sort((a, b) => a.start - b.start);
+
+/** Text in which the stand-ins of the item say no more that its end is in doubt, as the owner has said where it is. */
+export function settledIn(
+  text: string,
+  ranges: readonly TextRange[],
+  item: string,
+): { text: string; ranges: TextRange[] } {
+  const its = placesOf(ranges, item);
+  const done = put(
+    text,
+    its.map(({ start, end }) => ({ start, end, text: withoutDoubt(text.slice(start, end)) })),
+    ranges.filter((r) => !its.includes(r)),
+  );
+  const own = done.places.map((p, n): TextRange => ({ ...its[n], ...p, kind: 'vault', item }));
+  return { text: done.text, ranges: [...done.ranges, ...own].sort((a, b) => a.start - b.start) };
+}
 
 /** Text with the item's stand-ins replaced: by the owner's own words, or by the marker that the item is gone. */
 export function without(
@@ -126,7 +144,6 @@ export function visibleBlocks(
   blocks: MessageBlock[],
   shows: (item: string, source?: string) => boolean,
 ): MessageBlock[] {
-  const marker = '[vault: private]';
   const hiddenReceipt = (b: MessageBlock | undefined): boolean =>
     b?.type === 'receipt' &&
     (b.change === 'replaced' || b.change === 'offered') &&
@@ -136,7 +153,7 @@ export function visibleBlocks(
     if (block.type === 'receipt' && hiddenReceipt(block))
       return { type: 'receipt', change: block.change, lines: [] };
     if (block.type !== 'text') return block;
-    if (hiddenReceipt(blocks[i + 1])) return { type: 'text', text: marker };
+    if (hiddenReceipt(blocks[i + 1])) return { type: 'text', text: PRIVATE };
     if (block.ranges === undefined) return block;
     const hidden = new Set(
       block.ranges.filter((r) => r.kind === 'vault' && r.item !== undefined && !shows(r.item)),
@@ -144,7 +161,7 @@ export function visibleBlocks(
     if (hidden.size === 0) return block;
     const done = put(
       block.text,
-      [...hidden].map(({ start, end }) => ({ start, end, text: marker })),
+      [...hidden].map(({ start, end }) => ({ start, end, text: PRIVATE })),
       block.ranges.filter((r) => !hidden.has(r)),
     );
     const own = done.places.map((p): TextRange => ({ ...p, kind: 'vault' }));

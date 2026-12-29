@@ -21,6 +21,8 @@ public struct Identity: Codable, Sendable, Equatable {
   public var auditNote: AuditNote?
   /// Whether notices on this device say who asks and what for. Off until the owner switches it on (S2).
   public var previews: Bool?
+  /// Whether this phone may say roughly where it is: the owner signed it here, or turned it off here. Nil: neither.
+  public var nearMe: Bool?
   /// The other devices that the owner knows about. Nil until this one looked for the first time.
   public var knownDevices: [DeviceId]?
   /// When the others came, until the owner says whether they know them.
@@ -35,6 +37,10 @@ public struct Identity: Codable, Sendable, Equatable {
   public var link: LinkView?
   /// The Mac that this one came back from, for as long as it may wake up and work beside it.
   public var earlier: EarlierPairing?
+  /// The bots are on the computer of another person, and the owner has not signed yet that they know what that means.
+  public var awaitsNotice: Bool?
+  /// How the one who runs that computer calls themselves. Nil: it is the owner's own.
+  public var hostedBy: String?
 
   public init(
     place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef,
@@ -51,7 +57,8 @@ public struct Identity: Codable, Sendable, Equatable {
   /// A name that is missing here is never written, and nothing else says so.
   private enum CodingKeys: String, CodingKey {
     case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
-    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link
+    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link, nearMe
+    case awaitsNotice, hostedBy
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -73,12 +80,15 @@ public struct Identity: Codable, Sendable, Equatable {
     auditEpoch = try values.decodeIfPresent(Int.self, forKey: .auditEpoch)
     auditNote = try values.decodeIfPresent(AuditNote.self, forKey: .auditNote)
     previews = try values.decodeIfPresent(Bool.self, forKey: .previews)
+    nearMe = try values.decodeIfPresent(Bool.self, forKey: .nearMe)
     knownDevices = try values.decodeIfPresent([DeviceId].self, forKey: .knownDevices)
     arrivals = try values.decodeIfPresent([DeviceId: Millis].self, forKey: .arrivals)
     hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
     gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
     link = try values.decodeIfPresent(LinkView.self, forKey: .link)
     earlier = try values.decodeIfPresent(EarlierPairing.self, forKey: .earlier)
+    awaitsNotice = try values.decodeIfPresent(Bool.self, forKey: .awaitsNotice)
+    hostedBy = try values.decodeIfPresent(String.self, forKey: .hostedBy)
   }
 
   public var pairing: PairingId { keys.pairing }

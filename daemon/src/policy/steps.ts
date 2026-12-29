@@ -1,20 +1,30 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
-import { attendedTime, isSetBack } from '../engine/periods.ts';
+import { attendedTime } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { isOfFew, isWithinDay } from './calendar-limits.ts';
 import type { Case } from './case.ts';
+import { type WHILE_CLOSED, clockStopsWork } from './closed-app.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
-import { type AccessAnswer, isNewSinceSigned, leavesOwner, movesRows, startsByItself } from './kinds.ts';
+import {
+  type AccessAnswer,
+  isNewSinceSigned,
+  isUnaskedPicture,
+  leavesOwner,
+  movesRows,
+  startsByItself,
+} from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
+import { isAlsoAsked } from './owners-run.ts';
 import { bareSubject } from './readers.ts';
+import { holdsHealth, ofHealthRun } from '../tools/labels.ts';
 import { automationForbidsTools, isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
 import { refusalFor } from './untold.ts';
@@ -26,6 +36,16 @@ const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId })
 const TO_OWNER = new Set(['ask_owner', 'ask_secret', 'send_card', 'vault_catch']);
 /** Looking for a tool gives none. */
 const ALWAYS_THERE = new Set([...TO_OWNER, 'tool_search']);
+/** A run below takes the label along, and what it answers has it too. */
+const BELOW = new Set(['consult_bot', 'spawn_task']);
+/**
+ * What only looks on this host. A search of a mailbox or of a page would carry the number out in its words, so a tool that
+ * is not here is closed to a run that has one, and so is every new tool until somebody puts it here (R-642).
+ */
+const LOOKS_HERE = new Set([
+  ...['health_numbers', 'memory', 'session_search', 'files', 'doc', 'sheet', 'look', 'file_job', 'find_file'],
+  ...['skill', 'task', 'tracker', 'schedule'],
+]);
 
 /** A refusal of an action that has no subject names its exact target. */
 export const exactTarget = (target: JsonObject): JsonObject => ({
@@ -64,6 +84,7 @@ function settingBlock(c: Case): Fired | null {
   const { a, t, run, external } = c;
   const { tool, operation } = a;
   const sink = sinkOf(c)?.kind;
+  if (isOfHealth(c) && !staysWithNumbers(c)) return fired(3, 'health.stays');
   if ((sink === 'listed_search' || sink === 'listed_reader') && staysHere(c))
     return fired(3, 'setting.local_only');
   if (settingOf(t, { bot: run.bot, space: run.space, tool, operation }) === 'block')
@@ -84,17 +105,38 @@ function settingBlock(c: Case): Fired | null {
   return null;
 }
 
+/** Whether this run has a number from Apple Health before it, or something that was made with one (R-642). */
+const isOfHealth = ({ a, t, run }: Case): boolean =>
+  holdsHealth(a.labels) || holdsHealth(ofHealthRun(t, run.id));
+/** Such a run looks things up in here and speaks to the owner. It saves nothing and asks nobody outside. */
+const staysWithNumbers = (c: Case): boolean =>
+  ALWAYS_THERE.has(c.a.tool) ||
+  BELOW.has(c.a.tool) ||
+  (LOOKS_HERE.has(c.a.tool) &&
+    !c.external &&
+    c.a.effect === 'read' &&
+    c.account === null &&
+    sinkOf(c) === null);
+
 /** Whether anything in this context belongs to a space whose text goes to no search and no page reader (R-266). */
 const staysHere = (c: Case): boolean =>
   [c.run.space, ...c.a.labels.spaces].some((space) => isLocalOnly(c.t, space));
 
-/** What an automation began has the tools that its version names and what tells the owner, and so has all below it. */
+/**
+ * What an automation began has the tools that its version names, what tells the owner, and the little that the owner can ask
+ * for while it is at work. So has all below it.
+ */
 function inAutomation(c: Case): boolean {
   const { a, t, run } = c;
   if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
-  return work === null || ALWAYS_THERE.has(a.tool) || names(work.tools, a.tool, a.operation);
+  return (
+    work === null ||
+    ALWAYS_THERE.has(a.tool) ||
+    names(work.tools, a.tool, a.operation) ||
+    isAlsoAsked(t, run.id, a.tool, a.operation)
+  );
 }
 
 /** A server's tools are the bot's only when it may use the server, reads included (L28a). */
@@ -107,7 +149,7 @@ function mayUse(c: Case, bot: string): boolean {
 /** Rule 27: nobody is there, and the owner has been silent for too long, or the clock cannot say for how long (rule 26). */
 function silence(c: Case): Fired | null {
   if (!c.external || c.run.attended) return null;
-  if (isSetBack(c.t, c.now)) return fired(3, 'clock');
+  if (clockStopsWork(c.t, c.now, c.run)) return fired(3, 'clock');
   return unattendedGate()(c.run, c.t, actOf(c)) ? null : fired(3, 'silence_limit');
 }
 /** The same for one act each time that it is judged. */
@@ -168,7 +210,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design'],
+  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'picture', 'plug_in.add'],
 ]);
 
 /**
@@ -188,7 +230,7 @@ export const carriesOn = (c: Case): boolean =>
  */
 export function startOf(
   c: Case,
-  doubt: Doubt | null,
+  doubt: Doubt | typeof WHILE_CLOSED | null,
   access: AccessAnswer | null = null,
 ): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;
@@ -201,6 +243,7 @@ export function startOf(
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
+  if (isUnaskedPicture(c)) return { answer: 'ask', rules: [fired(5, 'picture.unasked')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };

@@ -2,6 +2,7 @@ import type { Part } from '../part.ts';
 import { alarms } from './alarms.ts';
 import { automations } from './automations.ts';
 import { bots } from './bots.ts';
+import { calls } from './calls.ts';
 import { choices } from './choices.ts';
 import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
@@ -17,9 +18,11 @@ import { house } from './house.ts';
 import { imports } from './imports.ts';
 import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
+import { madePictures } from './made-pictures.ts';
 import { mail } from './mail.ts';
 import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
+import { people } from './people.ts';
 import { pictures } from './pictures.ts';
 import { reminders } from './reminders.ts';
 import { rules } from './rules.ts';
@@ -34,6 +37,8 @@ import { told } from './told.ts';
 import { trackers } from './trackers.ts';
 import { vault } from './vault.ts';
 import { views } from './views.ts';
+import { ways } from './ways.ts';
+import { wiki } from './wiki.ts';
 
 /** Each leaves something in the middle, so they are put last, and the backup is made before them. */
 export const MIDDLE: readonly Part[] = [fileJobs, sends];
@@ -46,11 +51,13 @@ export const PARTS: readonly Part[] = [
     choices,
     memory,
     rivals,
+    people,
     told,
     tasks,
     files,
     found,
     pictures,
+    madePictures,
     sheets,
     onlineSheets,
     views,
@@ -58,6 +65,6 @@ export const PARTS: readonly Part[] = [
     connection,
   ],
   ...[imports, earlier, house, trackers, followed, followedOnline, switches, drafts, automations],
-  ...[reminders, alarms, limits, longWork, schedule, mail, errands, systems, savedExport],
+  ...[reminders, alarms, limits, longWork, schedule, mail, errands, systems, calls, wiki, savedExport, ways],
   ...MIDDLE,
 ];

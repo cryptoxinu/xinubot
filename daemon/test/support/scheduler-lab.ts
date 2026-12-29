@@ -1,8 +1,10 @@
 import type { TestContext } from 'node:test';
 import type { Json, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
+import { attentionRulesModule } from '../../src/attention/rules.ts';
 import { epochOf } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import { HABITS_REFUSED } from '../../src/house/rules/refusal.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Automation, AutomationId } from '../../src/scheduler/automation.ts';
 import { schedulerModule } from '../../src/scheduler/module.ts';
@@ -97,6 +99,7 @@ export async function schedulerLab(
     wire?: (h: Host) => void;
     zone?: string;
     disk?: Disk;
+    isOffline?: () => boolean;
     modules?: (dir: DataDir) => DaemonModule[];
     /** The real tools, for a test that provides their registry in `wire`. */
     tools?: (dir: DataDir) => DaemonModule[];
@@ -111,8 +114,12 @@ export async function schedulerLab(
     o.wire?.(h);
   };
   const b = await botsStart(t, wire, o.tools, (dir) => [
+    attentionRulesModule(),
     ...(o.modules?.(dir) ?? []),
-    schedulerModule({ dir, scripts, ...(o.disk === undefined ? {} : { disk: o.disk }) }),
+    schedulerModule({
+      ...{ dir, scripts, offersRefused: HABITS_REFUSED, isOffline: o.isOffline ?? (() => false) },
+      ...(o.disk === undefined ? {} : { disk: o.disk }),
+    }),
   ]);
   b.worker.usual = (ctx) => {
     ctx.commit((x) => void ctx.takeInputs(x));
@@ -208,7 +215,7 @@ export async function jobMandate(lab: SchedulerLab, name: string, days: number):
   const { b } = lab;
   const offer = await b.route<MandateOffer>('POST /mandates/pending', {
     body: {
-      clientOpId: 'op-0001',
+      clientOpId: `op-${name}-0001`,
       draft: {
         ...{ bot: 'primary', space: 'personal', purpose: 'Looks after the shop.' },
         balance: { modelDayMicro: 1_000_000, modelMonthMicro: 5_000_000 },
@@ -223,7 +230,7 @@ export async function jobMandate(lab: SchedulerLab, name: string, days: number):
     },
   });
   const { mandates } = await b.route<{ mandates: MandateChangeAnswer[] }>('POST /mandates/confirm', {
-    body: { clientOpId: 'op-0002', selections: [signSheet(b.phone, offer, { now: b.clock.now() })] },
+    body: { clientOpId: `op-${name}-0002`, selections: [signSheet(b.phone, offer, { now: b.clock.now() })] },
   });
   const [made] = mandates;
   if (made === undefined) throw new Error('nothing was signed');

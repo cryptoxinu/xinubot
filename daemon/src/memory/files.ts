@@ -8,6 +8,7 @@ import { NONE_VALUE } from './ledger.ts';
 import { journalText } from './notes.ts';
 import { STATES } from './pass/decide.ts';
 import { withoutNames } from './pass/own-words.ts';
+import { phrasesIn } from './pass/phrases.ts';
 import { predicateOf, spoken } from './predicates.ts';
 import { holdsSecret } from './secrets.ts';
 import { UNSPACED } from './tombstones.ts';
@@ -74,6 +75,36 @@ export function correctFiles(t: Tx, home: HomeRepo, old: Fact, now: Fact, at: nu
     if (!(e instanceof XinuError) || e.code !== 'invalid_argument') throw e;
     home.commitIn(t, { ...change, files: shorter });
   }
+}
+
+/**
+ * Whether a text speaks of something sensitive, or says what is kept as such. It is rather said once too often: then the
+ * text stays with the bot that was told (R-292).
+ */
+export const speaksSensitive = (r: Reader, stems: Stems, text: string): boolean =>
+  stems.predicates(withoutNames(text)).some((p) => (predicateOf(p)?.sensitive ?? null) !== null) ||
+  !checkSensitive(r, stems, text).ok;
+
+/**
+ * Whether what the owner said stays with the one bot, whatever else speaks for sharing it (R-291, R-292): they say so
+ * themselves ("only you"), or it holds a secret, something sensitive or what only some bots know. One reader for many texts.
+ */
+export function staysWithOne(r: Reader): (said: string) => boolean {
+  let known: RegExp[] | null = null;
+  const kept = (): RegExp[] =>
+    (known ??= r
+      .prepare(
+        "SELECT DISTINCT value FROM facts WHERE valid_to IS NULL AND (sensitivity = 'sensitive' OR known_to IS NOT NULL)",
+      )
+      .all()
+      .map((f) => String(f['value']))
+      .filter((v) => v.trim().length >= LEAST && v !== NONE_VALUE)
+      .map(written));
+  return (said) =>
+    phrasesIn(said, { answersBot: false }).some((p) => p.class === 'only_you') ||
+    holdsSecret(said) ||
+    // Without its state, which a pattern for all places in a text keeps between two looks.
+    kept().some((v) => said.search(v) >= 0);
 }
 
 /** Files that stand in every prompt hold nothing sensitive, whoever writes them (rule 4). */

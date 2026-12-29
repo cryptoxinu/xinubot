@@ -13,6 +13,11 @@ final class DeviceRemoval: Identifiable {
   private(set) var isOver = false
   /// Nil until the Mac has said it.
   private(set) var work: [DeviceWork]?
+  /// So many things in the vault can be seen on it alone. Nil while it is not known.
+  private(set) var onlyThere: Int?
+  /// The Mac was asked and did not say it.
+  var isNotCounted: Bool { wasAsked && onlyThere == nil }
+  private var wasAsked = false
   private(set) var why: Why?
   private(set) var stopsWork = false
   private(set) var isBusy = false
@@ -29,23 +34,21 @@ final class DeviceRemoval: Identifiable {
   /// Also when nothing was seen of it: until it is out it can begin something.
   var asksOfWork: Bool { why != nil }
 
-  /// What the tick below it does to the work, before the owner removes the device.
-  var fate: String {
+  /// What becomes of the work without the tick below it. Nil with the tick, which says it by itself.
+  var fate: String? {
     let isOne = work?.isEmpty != false
     guard why != nil else { return "Say first why it goes. Then you can also stop this." }
-    if stopsWork {
-      return isOne
-        ? "It stops when you remove the device." : "These stop when you remove the device."
-    }
+    if stopsWork { return nil }
     return isOne
-      ? "It goes on, but asks you first. Full access and “run everything” no longer count for it."
-      : "These go on, but ask you first. Full access and “run everything” no longer count for them."
+      ? "It goes on, but asks you first. Nothing that lets bots work without asking counts for it any more."
+      : "These go on, but ask you first. Nothing that lets bots work without asking counts for them any more."
   }
 
   func load() async {
     // What it leaves is not needed to take its trust: without the answer the page says that it does not know.
     let answer: DeviceWorkAnswer? = try? await workspace.load("/devices/\(device.id)/work")
-    if let answer { work = answer.work }
+    if let answer { (work, onlyThere) = (answer.work, answer.vault) }
+    wasAsked = true
   }
 
   /// Whoever holds a lost device may have begun it, so then it ends unless the owner says otherwise.
@@ -67,7 +70,8 @@ final class DeviceRemoval: Identifiable {
     defer { isBusy = false }
     problem = nil
     do {
-      try await workspace.remove(device: device.id, stopping: stopsWork)
+      try await workspace.remove(
+        device: device.id, stopping: stopsWork, lost: why == .lost)
       isOver = true
     } catch { problem = Words.problem(error) }
   }

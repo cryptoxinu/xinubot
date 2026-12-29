@@ -1,13 +1,14 @@
 import type { Json } from '@xinu/proto';
 import { modelName, vendorName } from '../models/names.ts';
 import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
-import { isLocalOnlyKey } from './host-view.ts';
+import { SECOND_LOOK, isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
-import { mailSwitchIn } from './mail-items.ts';
+import { mailSwitchIn, mailboxIn, mailboxOf } from './mail-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 import { slackItemIn } from './slack-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
+import { wikiIn } from './wiki-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -67,11 +68,12 @@ const ACTS: Readonly<Record<string, string>> = {
 };
 const actOf = (name: string): string | undefined => ACTS[name] ?? ACTS[`${name}.*`];
 
+const EVERY = 'Every bot';
 /** Each with what follows it: "Poppy may create events in your personal calendar". */
 const SETTINGS: Readonly<Record<string, (who: string, act: string) => string>> = {
   allow: (who, act) => `${who} may ${act} without asking`,
   always_ask: (who, act) => `${who} needs your OK each time to ${act}`,
-  block: (who, act) => `${who} may never ${act}`,
+  block: (who, act) => (who === EVERY ? `No bot may ${act}` : `${who} may never ${act}`),
 };
 const LIMITS: Readonly<Record<string, string>> = {
   day: 'In a day, all together',
@@ -97,7 +99,7 @@ function connector(key: string, value: Json): string {
   if (tool === undefined)
     return `Your bots may ${value === null || rule.enabled === false ? 'no longer ' : ''}use the connector ${server}`;
   const act = `use ${tool} of ${server}`;
-  if (value === null || rule.setting === 'block') return `Your bots may never ${act}`;
+  if (value === null || rule.setting === 'block') return `No bot may ${act}`;
   if (rule.setting === 'always_ask') return `Your bots need your OK each time to ${act}`;
   return `Your bots may ${act}${rule.setting === 'allow' ? ' without asking' : ', as your rules say'}`;
 }
@@ -116,7 +118,7 @@ function access(key: string, value: Json): string {
   if (kind !== undefined)
     return `Messages to ${PEOPLE[kind] ?? named(kind)} ${value === 'send' ? 'go out without being shown to you' : 'are shown to you first'}`;
   const bot = botOfAccess(key);
-  const who = bot === null ? 'Every bot' : named(bot);
+  const who = bot === null ? EVERY : named(bot);
   if (value === null)
     return bot === null ? 'Nothing is chosen for every bot' : `${who} does as every bot does`;
   const said = accessValue(value);
@@ -132,6 +134,10 @@ function setting(key: string, value: Json, called?: string): string {
       ? `Nothing from ${space} goes to a search outside this Mac`
       : `What stands in ${space} may go to a search outside this Mac`;
   }
+  if (key === SECOND_LOOK)
+    return value === true
+      ? 'A second model looks at what goes to others before it goes'
+      : 'What may go to others without asking goes without a second look';
   if (key === 'mac_approval_on_host')
     return value === 'allow' ? 'This Mac may approve too' : 'Only your other devices approve';
   if (key.startsWith('mcp:')) return connector(key, value);
@@ -147,6 +153,10 @@ function setting(key: string, value: Json, called?: string): string {
       ? `Mail ${isOn ? 'may go out from one of your accounts' : 'no longer goes out from one of your accounts'}`
       : `New mail in one of your accounts ${isOn ? 'may start work' : 'starts no work any more'}`;
   }
+  if (mailboxIn(key) !== null)
+    return value === null
+      ? 'A mailbox is yours again, and not the address of a bot'
+      : `One of your mailboxes is the own address of ${upper(named(mailboxOf(value)?.bot ?? ''))}`;
   if (key.startsWith(TELEGRAM_KEYS))
     return value === null
       ? 'Xinu Bot may no longer read the chats of your Telegram bot'
@@ -155,6 +165,9 @@ function setting(key: string, value: Json, called?: string): string {
     return value === null
       ? `Your bots may no longer read notes through ${called ?? 'this Notes connection'}`
       : "Your bots may read your notes in Apple's Notes";
+  const wiki = wikiIn(key);
+  if (wiki !== null)
+    return `The wiki of ${upper(wiki)} is ${value === null ? 'switched off' : 'kept from what you choose'}`;
   const slack = slackItemIn(key);
   if (slack?.of === 'starts_work')
     return `New messages in one of your Slack accounts ${value === true ? 'may start work' : 'start no work any more'}`;
@@ -173,7 +186,7 @@ function setting(key: string, value: Json, called?: string): string {
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');
-  const who = bot === '*' ? 'Every bot' : named(bot);
+  const who = bot === '*' ? EVERY : named(bot);
   const answer = typeof value === 'string' ? SETTINGS[value] : undefined;
   if (answer === undefined)
     return `${who}${space === '*' ? '' : ` in ${named(space)}`}, ${name}: ${said(value)}`;

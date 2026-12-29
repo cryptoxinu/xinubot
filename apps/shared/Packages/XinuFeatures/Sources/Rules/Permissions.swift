@@ -55,10 +55,13 @@ struct PermissionWords: Equatable {
     let place = Self.subject(signed.subject, grant.place)
     let uses = signed.maxUses.map { most in
       let most = most == 1 ? "Once" : "At most \(most) times"
-      return grant.uses == 0 ? "\(most)." : "\(most), used \(grant.uses) so far."
+      let used = grant.uses ?? 0
+      return used == 0 ? "\(most)." : "\(most), used \(used) so far."
     }
     lines = [
-      "\(place.prefix(1).uppercased() + place.dropFirst()), in \(Words.space(signed.space)).",
+      // The account begins a line of its own, so that its address is not broken in two.
+      "\(place.prefix(1).uppercased() + place.dropFirst()), in \(Words.space(signed.space))."
+        .replacing(", from ", with: "\nFrom "),
       Self.end(grant.notAfter, isTask: signed.scope == .task, now), uses,
       signed.coversTainted ? GrantWords.sentence(.tainted) + "." : nil,
       signed.coversDisclosure ? GrantWords.sentence(.disclosure) + "." : nil,
@@ -101,7 +104,8 @@ struct PermissionWords: Equatable {
     }
   }
 
-  private static func end(_ at: Millis, isTask: Bool, _ now: Date) -> String {
+  private static func end(_ at: Millis?, isTask: Bool, _ now: Date) -> String? {
+    guard let at else { return nil }
     let end = Words.moment(Date(millis: at), now: now)
     return isTask ? "For one task only, and no longer than until \(end)." : "Until \(end)."
   }
@@ -144,7 +148,8 @@ struct Permissions: View {
     VStack(alignment: .leading, spacing: Space.m) {
       TileRow(
         words.symbol, title: Text(address: MarkedText.attributed(words.title)),
-        line: Text(address: MarkedText.attributed(words.lines.joined(separator: "\n"))))
+        line: words.lines.isEmpty
+          ? nil : Text(address: MarkedText.attributed(words.lines.joined(separator: "\n"))))
       if let after = words.after {
         Text(after).font(Letters.second).foregroundStyle(Tint.ink)
           .fixedSize(horizontal: false, vertical: true)

@@ -22,6 +22,8 @@ final class SigningModel {
     case mandate([VerifiedOffer], leftOut: Int = 0)
     /// One form, line by line.
     case errand(VerifiedErrand)
+    /// One call to a business.
+    case call(VerifiedCall)
     /// Amounts of money that are signed together.
     case limits([OwnerLimit])
     /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
@@ -62,6 +64,8 @@ final class SigningModel {
     didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// The uses of this item after this one need no question either. It is off until the owner turns it on.
+  var allowsUsesAfter = false
   /// What has a tick on the sheet and lost it: permissions that end on their date, automations that wait.
   private(set) var leftOut: Set<String> = []
   /// The same for each new term of the sheets.
@@ -368,6 +372,11 @@ final class SigningModel {
     else { return nil }
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
+    if prepared, case .x = now.target {
+      guard !edited, let terms = now.x, let reviewed = original.x,
+        terms.priceMicro == reviewed.priceMicro
+      else { return nil }
+    }
     if prepared { return .prepared }
     if waitsForDraft, open { return .saved }
     return nil
@@ -409,6 +418,8 @@ final class SigningModel {
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
     case .errand:
       do { show(.errand(try verify(errand: now))) } catch { refuse(Words.problem(error)) }
+    case .call:
+      do { show(.call(try verify(call: now))) } catch { refuse(Words.problem(error)) }
     case .draft:
       guard approval != nil else { return }
       guard let progress = progress(of: now, in: newest) else {
@@ -445,6 +456,7 @@ final class SigningModel {
       StrangeAddress.all(in: approval.content, payload: approval.payloadText)
     case .owner(_, let change, _, _): change.map(StrangeAddress.all(in:)) ?? []
     case .errand(let errand): StrangeAddress.all(in: errand.record)
+    case .call(let call): StrangeAddress.all(in: call.sheet.facts.page)
     // Those of a renewal and of the sheets are left out before they are shown.
     case .loading, .renewal, .mandate, .limits, .keys, .refused: []
     }
@@ -524,6 +536,7 @@ final class SigningModel {
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .errand(let errand): show(.errand(errand))
+    case .call(let call): show(.call(call))
     case .draft(let draft, let rev, let target, let text, let signature):
       guard !preparing else { return }
       preparing = true
@@ -726,9 +739,18 @@ final class SigningModel {
     return !wasLive
   }
 
-  /// Whose things a deletion is about, as the owner saw it on the page before.
+  /// Whose things a deletion is about, or the site whose codes are read, as the owner saw it on the page before.
   var account: String? {
-    if case .purge(_, let name) = item.request { name } else { nil }
+    if case .purge(_, let name) = item.request { name } else { codes?.site }
+  }
+  /// The names of what is signed by its ids, as the card has them that offered exactly this.
+  var codes: NoticeCodes? {
+    guard case .owner(.codeSource(let source)) = item.request,
+      case .notice(let notice)? = item.card?.body, let codes = notice.codes,
+      codes.account == source.account, codes.source == source.source,
+      codes.sender == source.sender
+    else { return nil }
+    return codes
   }
 
   /// The word beside the pill that leaves the sheet, whose question goes on waiting. With nothing that waits it is only
@@ -797,10 +819,10 @@ final class SigningModel {
   /// The black pill leads to the page of the task, and the act alone is one of the words beside it.
   var isTaskFirst: Bool { choice == .once && startsWithTask && !isTryOut }
 
-  /// Sheets of what a bot does alone, and of a form. They go on waiting when their page is left.
+  /// Sheets of what a bot does alone, of a form and of a call. They go on waiting when their page is left.
   var isMandate: Bool {
     switch content {
-    case .mandate, .errand: true
+    case .mandate, .errand, .call: true
     default: false
     }
   }
@@ -911,6 +933,7 @@ final class SigningModel {
     case .renewal(let grants, _): return grants.contains { takes($0.body.grantId) }
     case .mandate(let sheets, _): return !sheets.isEmpty
     case .errand(let errand): return errand.record.limit.until > workspace.now().millis
+    case .call(let call): return call.sheet.until > workspace.now().millis
     case .limits(let limits): return !limits.isEmpty
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
@@ -957,10 +980,19 @@ final class SigningModel {
     guard canSign, isMeant else { return }
     await signing { [workspace, card, covering, termsCover, choice, leftOut] in
       switch self.content {
+      case .decision(let approval, _) where approval.vault != nil:
+        let always = self.allowsUsesAfter ? self.usesAfter : nil
+        // The line has gone since the owner turned it on.
+        if self.allowsUsesAfter, always == nil { throw VaultProblem.changed }
+        let holds = try await workspace.allowUse(
+          approval, always: always, despite: !approval.earlier.isEmpty,
+          reason: UseWords.prompt(approval.content, always: always != nil), thread: card?.threadId,
+          card: card?.id, ifStill: self.isStillAsked)
+        if !holds { self.note = UseWords.stillAsks }
       case .decision(let approval, _):
         try await workspace.decide(
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
-          reason: ActionWords.prompt(approval.content), thread: card?.threadId, card: card?.id,
+          reason: ActionWords.prompt(approval), thread: card?.threadId, card: card?.id,
           ifStill: self.isStillAsked)
       case .renewal(let grants, _):
         guard let card else { return }
@@ -969,7 +1001,8 @@ final class SigningModel {
           reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .limits(let limits):
         let counts = try await workspace.submit(
-          limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
+          limits.map(OwnerBody.limit), reason: "Allow these amounts", from: card?.id,
+          ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
       case .owner(.device(let new), _, _, _):
         guard case .device(let code) = self.item.request else { return }
@@ -980,7 +1013,7 @@ final class SigningModel {
           self.ticked(body),
           reason: self.newBot == nil
             ? OwnerWords.title(body, change, of: self.account) : NewBotWords.act,
-          ifStill: self.isStillAsked)
+          from: card?.id, ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
         if counts, case .resume = body { self.note = self.workspace.stillHeld }
         if counts { await self.askForKeys(of: body, change) }
@@ -992,10 +1025,17 @@ final class SigningModel {
         try await workspace.confirm(
           [errand.offer], covering: termsCover, reason: ErrandWords.prompt(errand),
           ifStill: self.isStillAsked)
+      case .call(let call):
+        try await workspace.submit(
+          .call(OwnerCall(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", sheet: call.sheet)),
+          reason: CallWords.prompt(call), ifStill: self.isStillAsked)
       case .loading, .keys, .refused: return
       }
     }
   }
+
+  /// What "Always" at the place of this use would sign.
+  var usesAfter: VaultWish? { approval.flatMap(workspace.secrets.alwaysWish) }
 
   /// It is signed and counts, whatever becomes of this: a hook without a key only takes no call yet.
   private func askForKeys(of body: OwnerBody, _ change: String?) async {

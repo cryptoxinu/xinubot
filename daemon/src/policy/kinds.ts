@@ -68,7 +68,7 @@ export function accessOf(c: Case): AccessAnswer | null {
 }
 
 /** An effect on a thing of the owner's own that nobody else sees. */
-const isOwn = ({ a, sends, recipients }: Case): boolean =>
+export const isOwn = ({ a, sends, recipients }: Case): boolean =>
   !sends &&
   recipients.length === 0 &&
   a.audience === undefined &&
@@ -107,6 +107,12 @@ export const leavesOwner = ({ a, external }: Case): boolean =>
 
 /** Rows that go or change places in a sheet at a service. Only a yes to that one change answers it, too (L45c, rule 31). */
 export const movesRows = ({ a, external }: Case): boolean => external && a.asksEachTime === true;
+
+/**
+ * A picture by a model that nobody can say the owner asked for: words from outside may have. It costs money, so only a yes to
+ * that one picture answers it (X57).
+ */
+export const isUnaskedPicture = ({ a, external }: Case): boolean => external && a.tool === 'picture';
 
 /** Whether the owner's choice for these kinds has answered this reason of step 4. That of a group speaks of a group. */
 export function isMet(answer: AccessAnswer | null, ruleId: string): boolean {

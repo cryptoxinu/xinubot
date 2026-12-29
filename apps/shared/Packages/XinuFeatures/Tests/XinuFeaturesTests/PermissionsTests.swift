@@ -28,7 +28,7 @@ import XinuSync
     let all = Samples.permissions(now: Self.now)
     let mail = words(all[2])
     #expect(mail.title == "Poppy may send a message")
-    #expect(mail.lines[0] == "To mara@example.com, from me@example.com, in Personal.")
+    #expect(mail.lines[0] == "To mara@example.com\nFrom me@example.com, in Personal.")
     #expect(mail.lines[1].hasPrefix("Until ") && mail.lines[1].hasSuffix("."))
     #expect(mail.lines[2] == "At most 20 times, used 3 so far.")
     #expect(mail.lines[3].hasPrefix("Also when the bot has read text from outside"))
@@ -51,7 +51,7 @@ import XinuSync
     }
     let mail = said(samples.mailTerm)
     #expect(
-      mail.lines[0] == "To whoever wrote to you first, from me@example.com, in Personal.")
+      mail.lines[0] == "To whoever wrote to you first\nFrom me@example.com, in Personal.")
     let all = mail.lines.joined(separator: "\n")
     #expect(all.contains("At most 10 a day."))
     #expect(all.contains("The same text to at most 5 people a day."))
@@ -65,7 +65,7 @@ import XinuSync
       .domain(DomainClass(account: "acc_1", domain: "a.example")),
     ] {
       many.subject = subject
-      #expect(said(many).lines[0].contains("a.example, from me@example.com"))
+      #expect(said(many).lines[0].contains("a.example\nFrom me@example.com"))
       #expect(!said(many).lines.joined().contains("acc_"))
     }
   }
@@ -75,6 +75,11 @@ import XinuSync
     let hidden = StandingGrants.Grant(
       id: "grt_1", notAfter: Self.now.millis + 1000, words: "A permission for one task.")
     #expect(words(hidden).title == "A permission for one task.")
+    // Of work that is private to another device the Mac says neither until when nor how often.
+    let elsewhere = StandingGrants.Grant(
+      id: "grt_1", uses: nil, notAfter: nil, words: "A permission for work elsewhere.")
+    #expect(words(elsewhere).title == "A permission for work elsewhere.")
+    #expect(words(elsewhere).lines.isEmpty && words(elsewhere).step == .stands)
     let strange = StandingGrants.Grant(
       id: "grt_1", notAfter: Self.now.millis + 1000, body: .object(["v": .integer(9)]))
     #expect(words(strange).title.contains("cannot read"))

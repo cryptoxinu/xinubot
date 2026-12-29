@@ -150,12 +150,64 @@ public struct VaultHint: Codable, Sendable, Equatable {
   public var brand: String?
   public var ending: String?
   public var doubtful: Bool?
+  public var edge: Edge?
+  public var reads: Reads?
 
-  public init(user: String? = nil, brand: String? = nil, ending: String? = nil, doubtful: Bool? = nil) {
+  public init(user: String? = nil, brand: String? = nil, ending: String? = nil, doubtful: Bool? = nil, edge: Edge? = nil, reads: Reads? = nil) {
     self.user = user
     self.brand = brand
     self.ending = ending
     self.doubtful = doubtful
+    self.edge = edge
+    self.reads = reads
+  }
+
+  public enum Edge: OpenEnum {
+    case sign
+    case words
+    case unknown(String)
+
+    public static let known: [Self] = [.sign, .words]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sign": self = .sign
+      case "words": self = .words
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sign: "sign"
+      case .words: "words"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Reads: OpenEnum {
+    case shorter
+    case longer
+    case unknown(String)
+
+    public static let known: [Self] = [.shorter, .longer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "shorter": self = .shorter
+      case "longer": self = .longer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .shorter: "shorter"
+      case .longer: "longer"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -201,15 +253,16 @@ public enum VaultChoice: OpenEnum {
   }
 }
 
-/// `not_paid`: a purchase that was asked about and not made.
+/// `not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked.
 public enum VaultUseEnd: OpenEnum {
   case done
   case pending
   case notPaid
   case failed
+  case notKnown
   case unknown(String)
 
-  public static let known: [Self] = [.done, .pending, .notPaid, .failed]
+  public static let known: [Self] = [.done, .pending, .notPaid, .failed, .notKnown]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -217,6 +270,7 @@ public enum VaultUseEnd: OpenEnum {
     case "pending": self = .pending
     case "not_paid": self = .notPaid
     case "failed": self = .failed
+    case "not_known": self = .notKnown
     default: self = .unknown(rawValue)
     }
   }
@@ -227,6 +281,7 @@ public enum VaultUseEnd: OpenEnum {
     case .pending: "pending"
     case .notPaid: "not_paid"
     case .failed: "failed"
+    case .notKnown: "not_known"
     case .unknown(let value): value
     }
   }
@@ -1757,12 +1812,14 @@ public struct BotLook: Codable, Sendable, Equatable {
   public var shape: String
   public var colour: String
   public var picture: Sha256?
+  public var small: Sha256?
   public var gone: Bool?
 
-  public init(shape: String, colour: String, picture: Sha256? = nil, gone: Bool? = nil) {
+  public init(shape: String, colour: String, picture: Sha256? = nil, small: Sha256? = nil, gone: Bool? = nil) {
     self.shape = shape
     self.colour = colour
     self.picture = picture
+    self.small = small
     self.gone = gone
   }
 }
@@ -2586,7 +2643,7 @@ public struct HouseState: Codable, Sendable, Equatable {
   }
 }
 
-/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50.
+/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is.
 public struct HouseLimits: Codable, Sendable, Equatable {
   public var min: Int?
   public var max: Int?
@@ -2615,9 +2672,10 @@ public struct HouseLimits: Codable, Sendable, Equatable {
     case radio
     case together
     case step
+    case favourite
     case unknown(String)
 
-    public static let known: [Self] = [.next, .radio, .together, .step]
+    public static let known: [Self] = [.next, .radio, .together, .step, .favourite]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2625,6 +2683,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case "radio": self = .radio
       case "together": self = .together
       case "step": self = .step
+      case "favourite": self = .favourite
       default: self = .unknown(rawValue)
       }
     }
@@ -2635,6 +2694,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case .radio: "radio"
       case .together: "together"
       case .step: "step"
+      case .favourite: "favourite"
       case .unknown(let value): value
       }
     }
@@ -2663,8 +2723,11 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var runs: String?
   public var asked: HouseSetting?
   public var untried: Bool?
+  public var ofAccount: Bool?
+  public var built: Bool?
+  public var look: HouseLookable?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil, ofAccount: Bool? = nil, built: Bool? = nil, look: HouseLookable? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -2685,6 +2748,9 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.runs = runs
     self.asked = asked
     self.untried = untried
+    self.ofAccount = ofAccount
+    self.built = built
+    self.look = look
   }
 
   public enum NameBy: OpenEnum {
@@ -2736,6 +2802,19 @@ public struct HousePart: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.
+public struct HouseLookable: Codable, Sendable, Equatable {
+  public var rev: Int
+  public var picture: Bool
+  public var sound: Bool
+
+  public init(rev: Int, picture: Bool, sound: Bool) {
+    self.rev = rev
+    self.picture = picture
+    self.sound = sound
   }
 }
 

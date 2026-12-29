@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
@@ -79,7 +79,9 @@ export class SandboxedScripts implements Scripts {
         'sandbox_unavailable',
         'scripts are switched off, because the sandbox does not hold here',
       );
-    const folder = join(this.#o.folder, 'jobs', id);
+    mkdirSync(this.#o.folder, { recursive: true, mode: 0o700 });
+    // The sandbox knows a folder by its real name only, and the data folder can lie behind a link.
+    const folder = join(realpathSync.native(this.#o.folder), 'jobs', id);
     const work = join(folder, 'work');
     try {
       for (const d of ['bin', 'pages', 'tmp']) mkdirSync(join(work, d), { recursive: true, mode: 0o700 });

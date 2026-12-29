@@ -44,6 +44,38 @@ import Testing
     expectAlike(LookPicture.check(sheet.padding(14), "poses", width: nil))
   }
 
+  /// No real picture: a drawn head before a wall, bright and dark, which every ground must hold.
+  private func portrait(_ wall: Color, _ skin: Color) throws -> Image {
+    let head = ZStack {
+      wall
+      Circle().fill(skin).frame(width: 110, height: 110).offset(y: -14)
+      Ellipse().fill(skin).frame(width: 190, height: 130).offset(y: 112)
+    }
+    .frame(width: 256, height: 256).clipped()
+    return Image(decorative: try #require(ImageRenderer(content: head).cgImage), scale: 1)
+  }
+
+  @Test func everyPoseOfAPicture() throws {
+    let bright = try portrait(.white, Color(white: 0.8))
+    let dark = try portrait(Color(white: 0.07), Color(white: 0.35))
+    let sheet = Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+      ForEach([CGFloat(28), 48, 72], id: \.self) { size in
+        ForEach([AvatarColour.tomato, .lime, .ink], id: \.self) { colour in
+          GridRow {
+            ForEach(AvatarState.allCases, id: \.self) { state in
+              AvatarFigure(
+                BotFace(slug: "a", name: "A", shape: .egg, colour: colour), state: state,
+                picture: colour == .lime ? dark : bright
+              )
+              .frame(width: size, height: size)
+            }
+          }
+        }
+      }
+    }
+    expectAlike(LookPicture.check(sheet.padding(14), "picture-poses", width: nil))
+  }
+
   @Test func everySize() {
     let row = HStack(spacing: 12) {
       ForEach([20, 28, 48, 72, 96], id: \.self) { size in Avatar(poppy, size: CGFloat(size)) }

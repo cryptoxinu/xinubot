@@ -10,6 +10,7 @@ import type {
 } from '@xinu/proto';
 import { type SigningKey, keyIdOf, newKey } from '@xinu/proto/keys';
 import type { DaemonModule, Host, Running, StartOptions } from '../../src/host.ts';
+import { derivedFrom } from '../../src/helper/identity.ts';
 import { signProof } from '../../src/gateway/identity.ts';
 import { gatewayModule } from '../../src/gateway/module.ts';
 import { type Address, loopback } from '../../src/gateway/loopback.ts';
@@ -36,6 +37,7 @@ import { NO_LABELS } from './temp-store.ts';
 export const identityOf = (key: SigningKey): IdentityKey => ({
   publicKey: () => key.publicKey,
   sign: (data) => Buffer.from(key.sign(data), 'base64url'),
+  derive: (label) => derivedFrom(key.privateText(), label),
 });
 
 /** An engine that runs nothing, keeps what it was told, and stops a run at the words `stop` and `cancel`. */
@@ -115,8 +117,17 @@ export class FakeSwitch implements PauseSwitch {
     this.#h = host;
   }
 
+  held: string | null = null;
+  get isHeld(): boolean {
+    return this.held !== null;
+  }
+
   begin(): void {
     this.barrier = true;
+  }
+
+  hold(by: string): void {
+    this.held = by;
   }
 
   write(t: Tx, on: boolean, by: string): void {
@@ -139,7 +150,7 @@ export class FakeSwitch implements PauseSwitch {
 
   after(): Promise<void> {
     const row = this.#h().store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get());
-    this.barrier = row?.['value'] === '1';
+    this.barrier = this.isHeld || row?.['value'] === '1';
     return Promise.resolve();
   }
 }
@@ -363,6 +374,8 @@ export interface GatewayOptions {
   listener?: Listener;
   release?: boolean;
   buildKind?: StartOptions['buildKind'];
+  /** A module may be left out of this start. */
+  mayBeShort?: true;
 }
 
 const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy', 'engine', 'views']]);
@@ -419,6 +432,7 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
     ];
     g.running = await f.start(modules, {
       ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),
+      ...(o.mayBeShort === undefined ? {} : { mayBeShort: o.mayBeShort }),
       steps: { serve: (host) => host.port('gateway').listen() },
     });
     // The address of the code is the one a client is given.

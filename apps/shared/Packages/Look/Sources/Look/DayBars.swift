@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A few days beside each other, each as high as its part of the largest one. The last one is today.
+/// A few days or weeks beside each other, each as high as its part of the largest one, or of `most` where the whole is
+/// known. The last one is now.
 public struct DayBars: View {
   public struct Day: Identifiable, Sendable {
     public let id: String
@@ -20,11 +21,15 @@ public struct DayBars: View {
   }
 
   private let days: [Day]
+  private let most: Double?
 
-  public init(_ days: [Day]) { self.days = days }
+  public init(_ days: [Day], most: Double? = nil) {
+    self.days = days
+    self.most = most
+  }
 
   public var body: some View {
-    let most = max(days.map(\.value).max() ?? 0, .leastNonzeroMagnitude)
+    let most = most ?? max(days.map(\.value).max() ?? 0, .leastNonzeroMagnitude)
     HStack(alignment: .bottom, spacing: Space.s) {
       ForEach(days) { day in
         let isToday = day.id == days.last?.id

@@ -10,6 +10,9 @@ const AT = '/systems/primary/counter';
 /** It buys once on paper, and the next start fills that order. How often it was started stands in its state alone. */
 const TRADES = `const n = (input.state?.n ?? 0) + 1;
 const price = 100 + n;
+writeFileSync('out/pages/book.json', JSON.stringify({
+  title: 'My book', blocks: [{ type: 'stat', id: 'n', label: 'Started', value: n }],
+}));
 gives({
   result: 'report',
   text: 'Started ' + n + ' times',
@@ -53,14 +56,23 @@ async function goesOn(w: World, found: JsonObject): Promise<void> {
 /** Code that a bot has built, that the owner has kept, and that has run once, with its book on paper. */
 export const systems: Part = {
   ...{ name: 'systems', letter: 'e' },
-  talk: { [KEEPS]: [finds('system', 'try', asArgs(byHand(TRADES, { book: BOOK }))), says('Tap Keep.')] },
+  talk: {
+    [KEEPS]: [
+      finds(
+        'system',
+        'try',
+        asArgs(byHand(TRADES, { book: BOOK, pages: [{ name: 'book', title: 'My book', step: 'count' }] })),
+      ),
+      says('Tap Keep.'),
+    ],
+  },
   async put(w) {
     const { phone } = w.d;
     await w.ask(await w.thread(), KEEPS);
     const [keep] = w.d.rows(
       "SELECT id FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = 'system_keep'",
     );
-    assert.ok(keep, `nothing asks whether it is kept: ${w.shown()}`);
+    assert.ok(keep, `nothing asks whether it is kept: ${w.shown().slice(-2500)}`);
     await phone.answer(String(keep['id']), { action: 'other' });
     await starts(w);
     await phone.change('POST', `${AT}/state`, { state: 'pause' });

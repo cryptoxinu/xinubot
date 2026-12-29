@@ -24,6 +24,10 @@ public enum Place: Hashable, Sendable {
   case mac
   case connection
   case ownRelay
+  /// What the owner's phone tells their own Mac of itself.
+  case fromPhone
+  /// Whether this phone may say roughly where it is.
+  case nearMe
   case device
   case vault
   case vaultItem(ItemId)
@@ -57,6 +61,8 @@ public enum Place: Hashable, Sendable {
   case kept
   /// What all bots know, or one of them.
   case memory(Slug?)
+  /// How the owner decides, in one space.
+  case ways(Slug)
   /// Whom the bots know in a space, and one of them.
   case people(Slug)
   case person(EntityId, in: Slug)
@@ -126,6 +132,11 @@ struct PhoneShell: View {
       guard let card else { return }
       stage.page = nil
       go(.card(card))
+    }
+    .onChange(of: stage.pageView) { _, view in
+      guard let view else { return }
+      stage.pageView = nil
+      if path.last != .view(view) { go(.view(view)) }
     }
     .onChange(of: stage.pageSurface) { _, route in
       guard let route else { return }
@@ -222,8 +233,11 @@ struct PhoneShell: View {
       case "mac": return .mac
       case "connection": return .connection
       case "relay": return .ownRelay
+      case "from_phone": return .fromPhone
+      case "near_me": return .nearMe
       case "device": return .device
-      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultCopy.id: return .vault
+      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultUnseenSheet.id, VaultCopy.id:
+        return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
       case "access": return .access(nil)
@@ -236,6 +250,7 @@ struct PhoneShell: View {
       case "log": return .log
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
+      case "ways": return .ways("personal")
       case "people": return .people("personal")
       case "library": return .library(nil)
       case _ where name.hasPrefix("library."): return .library(String(name.dropFirst(8)))
@@ -267,10 +282,11 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "vault",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "from_phone", "near_me",
+    /// "device", "vault",
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
-    /// "memory.<slug>", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
+    /// "memory.<slug>", "ways", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
     /// "file.<path>", "history.<path>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules, and "card.<slug>" the first card that waits there, whole.
@@ -313,6 +329,8 @@ struct IdeaEditor: ViewModifier {
 /// The page of a place.
 struct PlaceView: View {
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(Client.self) private var client: Client?
+  @Environment(\.isTryOut) private var isTryOut
   let place: Place
   let workspace: Workspace
   let stage: Stage
@@ -345,7 +363,8 @@ struct PlaceView: View {
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
     case .rooms:
       let keeper = roster.keeper
-      RoomsPage(model: rooms, bot: keeper?.face.name) {
+      // In a try-out the phone goes on telling the real house.
+      RoomsPage(model: rooms, bot: keeper?.face.name, home: isTryOut ? nil : client?.home) {
         guard let keeper else { return }
         Task {
           do { go(.thread(try await roster.talk(with: keeper))) } catch {
@@ -361,6 +380,8 @@ struct PlaceView: View {
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
+    case .fromPhone: FromPhonePage(workspace: workspace, stage: stage)
+    case .nearMe: NearMePage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
     case .vaultItem(let id):
@@ -369,7 +390,12 @@ struct PlaceView: View {
       } else {
         VaultPlaceView(workspace: workspace, roster: roster, stage: stage, opened: id, go: go)
       }
-    case .vaultAdd: VaultAdd(workspace: workspace) { replace(.vaultItem($0)) }
+    case .vaultAdd:
+      VaultAdd(workspace: workspace) {
+        replace($0.map(Place.vaultItem) ?? .vault)
+      } review: {
+        stage.surface = SurfaceRoute(surface: VaultUnseenSheet.id)
+      }
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
@@ -379,6 +405,8 @@ struct PlaceView: View {
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .memory(let bot):
       MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go).id(bot)
+    case .ways(let space):
+      WaysPage(workspace: workspace, roster: roster, stage: stage, space: space, go: go).id(space)
     case .people(let space):
       PeoplePage(workspace: workspace, roster: roster, stage: stage, space: space, go: go)
         .id(space)

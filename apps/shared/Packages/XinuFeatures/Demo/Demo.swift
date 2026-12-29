@@ -2,6 +2,7 @@
   import Foundation
   import Synchronization
   import XinuCards
+  import XinuCompat
   import XinuFeatures
   import XinuPlatform
   import XinuProtocol
@@ -139,9 +140,11 @@
     public let otherMac = FakeDaemon(host: "other.example.net")
     public let client: Client
     public let vault: SoftwareVault
-    let identities = MemoryIdentityStore()
+    public let identities = MemoryIdentityStore()
     public let notifier = TestNotifier()
     public let links = TestLinks()
+    /// Made-up days. Nothing is read of them before the owner switches it on.
+    public let health = TestHealth(DemoHealth.days(until: Date()))
     public let desk: NoticeDesk
     public let connections: DemoConnections
     let scenario: Scenario
@@ -172,7 +175,7 @@
       pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock(),
       alarms: TestAlarms? = nil
     ) async throws {
-      let daemon = other?.daemon ?? FakeDaemon()
+      let daemon = other?.daemon ?? FakeDaemon(now: SampleTime.now)
       let device = other == nil ? Self.first : "dev_01JZ0000000000000000000002"
       self.daemon = daemon
       self.scenario = scenario
@@ -215,7 +218,8 @@
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
           notifier: notifier, links: links, session: session,
-          alarms: alarms),
+          whereabouts: Compat.isPhone ? TestWhereabouts() : nil, alarms: alarms,
+          health: biometry == .faceID ? health : nil),
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport
@@ -229,7 +233,7 @@
             desk.open()
             return desk
           }),
-        clock: clock, setsUpVault: true)
+        clock: clock, now: SampleTime.now, setsUpVault: true)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       if other != nil { return }
@@ -272,6 +276,7 @@
         await daemon.turn { $0.ideas = FakeIdeas(Samples.ideas, signed: Samples.ideaTexts) }
       }
       await daemon.quietly(link: Self.relays)
+      await daemon.quietly(health: FakeHealthDays())
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       if trouble.contains(.closedLid) { vault.state.withLock { $0.isResting = true } }
       // One that can sign in its place.
@@ -351,7 +356,7 @@
           await trouble.contains(.oldBackup)
           ? daemon.threads.filter { $0.bot == "poppy" }.map(\.id) : []
         await otherMac.restore(from: daemon.backup, without: Set(young))
-        await otherMac.cameBack(Samples(now: Date()).restored())
+        await otherMac.cameBack(Samples(now: SampleTime.now()).restored())
         await otherMac.turn { $0.macSaysYes = true }
       }
     }
@@ -377,7 +382,7 @@
           Mutation(
             kind: .message, route: "POST /threads/thr_before/messages",
             body: ["blocks": .array([block])], threadId: "thr_before"),
-          id: UUID(), at: Date().millis)
+          id: UUID(), at: SampleTime.now().millis)
       }
       try store.close()
     }
@@ -389,19 +394,20 @@
       all.waiting = [
         .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
       ]
-      (all.folders, all.grants) = (Samples.folders, Samples().grants)
-      all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
+      (all.folders, all.grants) = (Samples.folders, Samples(now: SampleTime.now()).grants)
+      all.limits["month"]?.reachedOn = FakeDaemon.day(SampleTime.now() + 9 * day)
       all.askedMost = (6, "create events in your calendar")
       (all.items, all.denials) = (Samples.rulesInForce, Samples.denials)
       all.dates = [
         DateRow(
-          kind: "connection", name: "Sign-in of me@example.com", at: (Date() + 9 * day).millis,
+          kind: "connection", name: "Sign-in of me@example.com",
+          at: (SampleTime.now() + 9 * day).millis,
           action: "Open Connections and sign in again."),
         DateRow(
-          kind: "build", name: "The app on your phone", at: (Date() + 41 * day).millis,
+          kind: "build", name: "The app on your phone", at: (SampleTime.now() + 41 * day).millis,
           action: "Install the newer one before then."),
         DateRow(
-          kind: "certificate", name: "Xinu Host", at: (Date() + 220 * day).millis,
+          kind: "certificate", name: "Xinu Host", at: (SampleTime.now() + 220 * day).millis,
           action: "Update it on your Mac."),
       ]
       let run = "act_01JZ0000000000000000000001"
@@ -410,10 +416,10 @@
         [
           "tool": .string("calendar"), "operation": .string("create"), "actionId": .string(run),
           "answer": .string("ask"), "rules": .array([.string("mode.ask")]),
-        ], at: (Date() - 3_600).millis)
+        ], at: (SampleTime.now() - 3_600).millis)
       all.note(
         "approval", ["actionId": .string(run), "decision": .string("once")],
-        at: (Date() - 3_500).millis)
+        at: (SampleTime.now() - 3_500).millis)
       all.faults = [
         HealthComponent(component: "permission.calendar", state: "missing"),
         HealthComponent(

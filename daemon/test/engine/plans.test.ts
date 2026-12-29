@@ -9,10 +9,10 @@ import { atWork, engineStart, rest } from '../support/engine-start.ts';
 // The engine looks at its rows several times a turn. Plans say how it goes, and no test here looks at a clock.
 
 /** What a pass of the engine asks while a run waits for an answer, and how the database goes about a statement. */
-async function aPass(t: TestContext) {
+async function aPass(t: TestContext, ref = 'crd_none') {
   const x = await engineStart(t);
   const w = await atWork(x);
-  await w.end({ state: 'needs_owner', needs: 'question', ref: 'crd_none', until: x.clock.now() + 60_000 });
+  await w.end({ state: 'needs_owner', needs: 'question', ref, until: x.clock.now() + 60_000 });
   assert.equal(x.run(w.run.id).state, 'needs_owner');
 
   const asked = new Set<string>();
@@ -45,9 +45,9 @@ async function aPass(t: TestContext) {
 
 test('plans: a pass of the engine goes through no run that is over', async (t) => {
   const { asked, planOf } = await aPass(t);
-  // What waits, what is queued, what is overdue, and when the next one is.
+  // What waits, what is queued, what is overdue, when the next one is, and whose signed limit has not been read yet.
   const active = asked.filter((sql) => /\bFROM runs\b[^]*'(?:queued|needs_owner)'/.test(sql));
-  assert.equal(active.length, 4, asked.join('\n'));
+  assert.equal(active.length, 5, asked.join('\n'));
   for (const sql of active) {
     const plan = planOf(sql);
     assert.ok(
@@ -60,10 +60,20 @@ test('plans: a pass of the engine goes through no run that is over', async (t) =
 });
 
 test('plans: the look for an answered card goes through no old event of a talk', async (t) => {
-  const { asked, planOf } = await aPass(t);
+  // A wait from before they named their cards.
+  const { asked, planOf } = await aPass(t, 'stp_none');
   const [card, ...more] = asked.filter((sql) => sql.includes("'card.updated'"));
   assert.deepEqual([card === undefined, more], [false, []]);
   const plan = planOf(card ?? '').join('\n');
   assert.match(plan, /SEARCH events USING INTEGER PRIMARY KEY \(rowid>\?\)/);
   assert.doesNotMatch(plan, /TEMP B-TREE/);
+});
+
+test('plans: a wait that names its card looks at that one alone', async (t) => {
+  const { asked, planOf } = await aPass(t);
+  const looks = asked.filter(
+    (sql) => sql.includes("'card.updated'") || /\bFROM cards WHERE id = \?/.test(sql),
+  );
+  assert.equal(looks.length, 1, looks.join('\n'));
+  assert.match(planOf(looks[0] ?? '').join('\n'), /^SEARCH cards USING INDEX \w+ \(id=\?\)$/);
 });

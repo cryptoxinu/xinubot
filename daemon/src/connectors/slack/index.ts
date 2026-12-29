@@ -10,9 +10,9 @@ import {
   accountsOf,
   reasonIn as reasonOf,
 } from '../shared/account-work.ts';
-import { eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
+import { type Query, eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
-import { accessOf, configOf, endLeft } from './access.ts';
+import { accessOf, configOf, endBefore, endLeft } from './access.ts';
 import { type ReadOptions, type SlackApi, SlackBusy, SlackRefused, SlackRoomGone, cursorIn } from './api.ts';
 import { Membership } from './membership.ts';
 import { callsMany, idsIn, readable } from './text.ts';
@@ -41,18 +41,23 @@ export interface SlackParts extends WorkParts {
   mask: MaskSecrets;
 }
 
-interface MembershipOptions extends ReadOptions {
-  /** A check can stop while Slack answers. Check it before changing the account's permissions. */
-  beforeEnd?: (r: Reader) => void;
-  onLeft?: (left: readonly string[]) => void;
+interface ListOptions extends ReadOptions {
+  /** So many conversations are read at most, in pages of `page`. */
+  most?: number;
+  page?: number;
 }
-
-export type WatchRead = <T>(id: string, ask: (o: ReadOptions) => Promise<T>) => Promise<T>;
 
 /** Of one workspace. Whoever is in more has the rest left out, and is told so. */
 const MOST_CONVERSATIONS = 2000;
 export const LIST_LIMIT =
   'Slack returned only part of the conversation list (up to 2,000), so other conversations may be missing.';
+/** Somebody who looks for one by its name is not kept to the list: so many are gone through, in the largest pages. */
+const MOST_SEARCHED = 10_000;
+const LARGEST_PAGE = 999;
+/** So many of those that match are shown. Whoever sees more than they can read types on. */
+const MOST_FOUND = 40;
+/** While somebody types, each letter asks again. Slack is asked once for so long. */
+const SEARCH_LASTS_MS = 60_000;
 const MOST_REPLIES = 1000;
 /** Of a thread that is longer than one page, at least so many of the newest replies are read, and one page at most. */
 const NEWEST = 100;
@@ -64,7 +69,11 @@ const NAME_LASTS_MS = 10 * 60_000;
 /** Whether somebody is a guest is known for so long, or a draft, its yes and its post would ask of each three times. */
 const KIND_LASTS_MS = 60_000;
 const MOST_NAMES = 10_000;
+/** The profiles of more people than this are read from the list of all. */
+const MOST_ONE_BY_ONE = 50;
 const OPEN = { types: 'public_channel,private_channel,mpim,im', exclude_archived: 'true' } as const;
+/** Slack writes these when somebody comes into a room, the second of them in a private one of old. */
+const CAME: ReadonlySet<string> = new Set(['channel_join', 'group_join']);
 /** Slack writes these for what somebody said. Everything else with a `subtype` is a notice, such as that somebody joined. */
 const SAID: ReadonlySet<string> = new Set([
   '',
@@ -73,6 +82,15 @@ const SAID: ReadonlySet<string> = new Set([
   'bot_message',
   'me_message',
 ]);
+
+interface Inventory {
+  all: Conversation[];
+  isWhole: boolean;
+}
+/** The sign-in of an account. What was read under another one says nothing of this one. */
+const signInOf = (a: Account): string => `${a.id}/${a.generation}/${a.binding}/${a.connection?.inForce}`;
+/** As somebody types it: without capitals and without what stands over a letter. */
+const plain = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
 export const isSlack = (a: Account): boolean => a.kind === 'slack';
 /** The workspace of this id, in this space. Whether another space has it is not told. */
@@ -112,6 +130,8 @@ export class SlackConnector {
   readonly #work: AccountWork;
   readonly #people = new Map<string, { person: Person; at: number }>();
   readonly #rooms = new Map<string, Membership>();
+  /** The conversations of each account as a search went through them last. */
+  readonly #searched = new Map<string, { key: string; at: number; found: Promise<Inventory> }>();
 
   constructor(p: SlackParts) {
     [this.#p, this.#work] = [p, new AccountWork(p)];
@@ -174,6 +194,71 @@ export class SlackConnector {
       o,
     );
   }
+  /** Conversations by a part of their name, those among them that are too many for the list. */
+  async find(a: Account, text: string): Promise<{ items: SlackChannel[]; isWhole: boolean }> {
+    const wanted = plain(text.trim().replace(/^[#@]/, ''));
+    if (wanted === '') return { items: [], isWhole: true };
+    const { all, isWhole } = await this.#searchable(a);
+    const rooms = this.#membership(a);
+    const items = all
+      .filter((x) => rooms.isPresent(x.id))
+      .map((x) => ({ x, name: plain(x.name) }))
+      .filter(({ name }) => name.includes(wanted))
+      // What begins like it comes first, and then the shortest: it is the one that was typed the furthest.
+      .sort(
+        (m, n) =>
+          Number(n.name.startsWith(wanted)) - Number(m.name.startsWith(wanted)) ||
+          m.name.length - n.name.length ||
+          (m.name < n.name ? -1 : 1),
+      )
+      .slice(0, MOST_FOUND)
+      .map(({ x }) => this.#channelOf(a, x));
+    return { items, isWhole };
+  }
+  #searchable(a: Account): Promise<Inventory> {
+    const key = signInOf(a);
+    const now = this.#p.clock.now();
+    const kept = this.#searched.get(a.id);
+    if (kept?.key === key && kept.at > now - SEARCH_LASTS_MS) return kept.found;
+    const found = this.at(a, async (c) => {
+      const { all, isWhole } = await this.joined(c, a, { most: MOST_SEARCHED, page: LARGEST_PAGE });
+      await this.#learnNames(
+        c,
+        a,
+        all.flatMap((x) => x.user ?? []),
+      );
+      return { all: await this.named(c, a, all), isWhole };
+    });
+    const mine = { key, at: now, found };
+    this.#searched.set(a.id, mine);
+    // One that failed is not kept, so the next letter asks again.
+    found.catch(() => {
+      if (this.#searched.get(a.id) === mine) this.#searched.delete(a.id);
+    });
+    return found;
+  }
+  /** One list names everybody of the workspace, where a question for each would take minutes. */
+  async #learnNames(c: Credentials, a: Account, ids: readonly string[]): Promise<void> {
+    const since = this.#p.clock.now() - NAME_LASTS_MS;
+    const isKnown = (id: string): boolean =>
+      (this.#people.get(`${a.id}/${a.binding}/${id}`)?.at ?? -Infinity) > since;
+    if (ids.filter((id) => !isKnown(id)).length <= MOST_ONE_BY_ONE) return;
+    try {
+      await this.#everybody(c, a, new Set(ids));
+    } catch (e) {
+      // Without it some direct messages are called by their id. The channels are found all the same.
+      if (!(e instanceof SlackBusy) && !(e instanceof SlackRefused)) throw e;
+    }
+  }
+  async #everybody(c: Credentials, a: Account, wanted: ReadonlySet<string>): Promise<Person[]> {
+    const own = configOf(a).workspaceId ?? '';
+    const { items } = await this.api.all(
+      ...([c, a.id, 'users.list', 'members', { limit: LARGEST_PAGE }, { most: MOST_NAMES }] as const),
+    );
+    const found = items.map((x) => personIn(x, own)).filter((x) => wanted.has(x.id));
+    for (const person of found) this.keep(a, person);
+    return found;
+  }
   async history(
     a: Account,
     channelId: string,
@@ -184,13 +269,36 @@ export class SlackConnector {
       a,
       async (c) => {
         const of = await this.open(c, a, channelId);
-        const page = await this.#p.api.read(c, a.id, 'conversations.history', {
+        const page = await this.historyPage(c, a, {
           ...{ channel: channelId, limit: q.limit, latest: q.beforeTs, oldest: q.afterTs },
         });
         return (await this.read(c, a, of, saidIn(page))).map(shownOf);
       },
       o,
     );
+  }
+  /**
+   * One page of what stands in a room. Slack says there, though not always, when somebody came in: so a way back shows
+   * here that no look has seen.
+   */
+  async historyPage(
+    c: Credentials,
+    a: Account,
+    q: Query & { channel: string },
+    o?: ReadOptions,
+  ): Promise<JsonObject> {
+    const page = await this.#p.api.read(c, a.id, 'conversations.history', q, o);
+    const { ownerUserId = '' } = configOf(a);
+    const came = listIn(page, 'messages')
+      .filter((m) => CAME.has(textIn(m, 'subtype')) && textIn(m, 'user') === ownerUserId)
+      .map((m) => textIn(m, 'ts'))
+      .filter(isTs);
+    if (ownerUserId !== '' && came.length > 0) {
+      const { store, clock } = this.#p;
+      const joined = atOf(came.reduce(newestOf));
+      store().tx((t) => endBefore(t, clock, a, q.channel, joined));
+    }
+    return page;
   }
   /** The first message of the thread and the newest of its replies, oldest first, and how many lie between them. */
   async thread(
@@ -250,32 +358,17 @@ export class SlackConnector {
   // -- For code that holds the credentials already
 
   #membership(a: Account): Membership {
-    const key = `${a.id}/${a.generation}/${a.binding}/${a.connection?.inForce}`;
+    const key = signInOf(a);
     const rooms = this.#rooms.get(key) ?? new Membership();
     this.#rooms.set(key, rooms);
     return rooms;
-  }
-
-  /** Order the attempt that reports a departure against the picker and other watches of this sign-in. */
-  watchRead(a: Account, check: MembershipOptions): WatchRead {
-    const rooms = this.#membership(a);
-    return async (id, ask) => {
-      const request = rooms.request();
-      try {
-        return await ask(request);
-      } catch (e) {
-        if (e instanceof SlackRoomGone && !this.#left(a, id, check, rooms, request.order))
-          throw new MembershipUncertain();
-        throw e;
-      }
-    };
   }
 
   /** Every conversation that the owner is in, those that they have switched off among them. */
   async joined(
     c: Credentials,
     a: Account,
-    o: MembershipOptions = {},
+    o: ListOptions = {},
   ): Promise<{ all: Conversation[]; isWhole: boolean }> {
     const rooms = this.#membership(a);
     const request = rooms.request();
@@ -283,9 +376,10 @@ export class SlackConnector {
     const own = configOf(a).workspaceId ?? '';
     const listed: Conversation[] = [];
     let first: number | undefined;
-    const page = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', OPEN, {
-      ...o,
-      most: MOST_CONVERSATIONS,
+    const { most = MOST_CONVERSATIONS, page: limit } = o;
+    const query = limit === undefined ? OPEN : { ...OPEN, limit };
+    const page = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', query, {
+      ...{ ...o, most },
       onLine: request.onLine,
       onPage(items) {
         first ??= request.order;
@@ -302,9 +396,7 @@ export class SlackConnector {
     // An unidentified or contradictory row leaves omissions unresolved.
     if (!page.isWhole || listed.length !== page.items.length) return { all, isWhole: false };
     const there = new Set(listed.map((x) => x.id));
-    const current = rooms.inventory(there, first ?? request.order, (isThere, departed) =>
-      this.#endLeft(a, isThere, o, departed),
-    );
+    const current = rooms.inventory(there, first ?? request.order, (isThere) => this.#endLeft(a, isThere));
     return { all, isWhole: current && all.length === listed.length };
   }
   /** A conversation named by id need not occur in the first pages. Slack must still confirm membership. */
@@ -313,7 +405,7 @@ export class SlackConnector {
     a: Account,
     ids: readonly string[],
     refused?: Set<string>,
-    o: MembershipOptions = {},
+    o: ReadOptions = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
     for (const id of new Set(ids)) {
@@ -329,12 +421,7 @@ export class SlackConnector {
     return found;
   }
   /** One conversation as it is now, whether or not anybody may read it. */
-  async conversation(
-    c: Credentials,
-    a: Account,
-    id: string,
-    o: MembershipOptions = {},
-  ): Promise<Conversation> {
+  async conversation(c: Credentials, a: Account, id: string, o: ReadOptions = {}): Promise<Conversation> {
     mustBeConversation(id);
     const rooms = this.#membership(a);
     const request = rooms.request();
@@ -342,14 +429,23 @@ export class SlackConnector {
     const options = { ...o, onLine: request.onLine };
     const left = (): void => {
       c.signal?.throwIfAborted();
-      if (!this.#left(a, id, o, rooms, request.order)) throw new MembershipUncertain();
+      // A newer answer says that the owner is in it.
+      if (!rooms.left(id, request.order, () => this.#endLeft(a, (other) => other !== id)))
+        throw new MembershipUncertain();
     };
     let said: JsonObject;
     try {
       said = await this.#p.api.read(c, a.id, 'conversations.info', query, options);
     } catch (e) {
-      if (e instanceof SlackRoomGone) left();
-      throw e;
+      if (!(e instanceof SlackRoomGone)) throw e;
+      // One such answer may be a slip of Slack, and it would end what the owner signed. So it has to say it twice.
+      try {
+        await this.#p.api.read(c, a.id, 'conversations.members', { channel: id, limit: 1 }, options);
+      } catch (again) {
+        if (again instanceof SlackRoomGone) left();
+        throw again;
+      }
+      throw new MembershipUncertain();
     }
     const channel = objectIn(said, 'channel');
     if (channel === undefined || textIn(channel, 'id') !== id) throw new MembershipUncertain();
@@ -481,20 +577,12 @@ export class SlackConnector {
     );
   }
   /** One message, or null when it is not there. */
-  async message(
-    c: Credentials,
-    a: Account,
-    of: Conversation,
-    ts: string,
-    check?: MembershipOptions,
-  ): Promise<Read | null> {
+  async message(c: Credentials, a: Account, of: Conversation, ts: string): Promise<Read | null> {
     mustBeTs(ts);
-    const rooms = this.#membership(a);
-    const request = rooms.request();
     try {
       // The first one that is not older than itself: in the conversation, or else among the replies of a thread.
       const query = { channel: of.id, ts, oldest: ts, latest: ts, inclusive: 'true', limit: 5 };
-      const page = await this.#p.api.read(c, a.id, 'conversations.replies', query, request);
+      const page = await this.#p.api.read(c, a.id, 'conversations.replies', query);
       const { items, isWhole } = pageIn(page, 'messages');
       if (!isWhole || items.some((m) => !isTs(textIn(m, 'ts')))) throw new MessageUncertain();
       const raw = items.filter((m) => textIn(m, 'ts') === ts && isSaid(m));
@@ -504,9 +592,6 @@ export class SlackConnector {
         throw new MessageUncertain();
       return (await this.read(c, a, of, raw))[0] ?? null;
     } catch (e) {
-      if (e instanceof SlackRoomGone && check !== undefined) {
-        if (!this.#left(a, of.id, check, rooms, request.order)) throw new MessageUncertain();
-      }
       if (e instanceof XinuError && e.code === 'not_found') return null;
       throw e;
     }
@@ -543,23 +628,8 @@ export class SlackConnector {
     }
     const own = configOf(a).workspaceId ?? '';
     // Membership is always read live. Only the short-lived profiles of those members are reused.
-    if (o.fresh && asked.length > 50) {
-      const { items } = await this.api.all(
-        c,
-        a.id,
-        'users.list',
-        'members',
-        { limit: 999 },
-        { most: MOST_NAMES },
-      );
-      const wanted = new Set(asked);
-      for (const item of items) {
-        const person = personIn(item, own);
-        if (!wanted.has(person.id)) continue;
-        this.keep(a, person);
-        known.set(person.id, person);
-      }
-    }
+    if (o.fresh && asked.length > MOST_ONE_BY_ONE)
+      for (const person of await this.#everybody(c, a, new Set(asked))) known.set(person.id, person);
     let busy = false;
     await eachOf(
       asked.filter((id) => !known.has(id)),
@@ -632,18 +702,9 @@ export class SlackConnector {
     // As the row is now, and not as it was when the work began.
     return this.#p.store().readTx((r) => accessOf(r, findRow(r, a.id) ?? a, id));
   }
-  /** Check the caller is still live and record this answer before the next request can stall. */
-  #left(a: Account, id: string, o: MembershipOptions, rooms: Membership, order: number): boolean {
-    const current = rooms.left(id, order, (departed) =>
-      this.#endLeft(a, (other) => other !== id, o, departed),
-    );
-    if (!current) return false;
-    o.onLeft?.([id]);
-    return true;
-  }
-  #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions, departed: string[]): void {
+  #endLeft(a: Account, isThere: (id: string) => boolean): void {
     const { store, clock } = this.#p;
-    store().tx((t) => endLeft(t, clock, a, isThere, o.beforeEnd, departed));
+    store().tx((t) => endLeft(t, clock, a, isThere));
   }
   #channelOf(a: Account, x: Conversation): SlackChannel {
     return {
