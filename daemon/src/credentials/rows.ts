@@ -101,8 +101,8 @@ export const attemptOfStage = (r: Reader, stage: string, device: string): Attemp
       )
       .get([device, stage]),
   );
-/** Of a card, of the last such card of a run, or of a run at this account. */
-export type SignInOf = { card: string } | { run: string } | { run: string; account: string };
+/** Of a card, or of a run at this account. */
+export type SignInOf = { card: string } | { run: string; account: string };
 /**
  * How a sign-in went, for a run that goes on and for one that asks again, in the process that saw it and in a later one alike:
  * it is read from the card and from its attempts, and from nothing else.
@@ -113,14 +113,9 @@ export type SignInOf = { card: string } | { run: string } | { run: string; accou
  */
 export function outcomeFor(r: Reader, of: SignInOf): Outcome | null {
   if ('account' in of) return lastSent(r, 'run_id = ? AND account_id = ?', [of.run, of.account]);
-  const card =
-    'card' in of
-      ? r.prepare("SELECT id, state, resolved_by FROM cards WHERE id = ? AND kind = 'sign_in'").get([of.card])
-      : r
-          .prepare(
-            "SELECT id, state, resolved_by FROM cards WHERE run_id = ? AND kind = 'sign_in' ORDER BY rowid DESC LIMIT 1",
-          )
-          .get([of.run]);
+  const card = r
+    .prepare("SELECT id, state, resolved_by FROM cards WHERE id = ? AND kind = 'sign_in'")
+    .get([of.card]);
   if (card === undefined) return null;
   // Only the owner's "Give up" settles it in the name of a device. "Done" is followed by a look, and that one is code's.
   const isSettled = card['state'] === 'resolved';

@@ -10,6 +10,7 @@ import { tempStore } from '../support/temp-store.ts';
  */
 const OURS = '0111_x.sql';
 const ANEW = ['drafts', 'style_events'];
+const INDEXES = /INDEX \w+ ON (drafts|style_events)\b/;
 const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
 type Row = Record<string, unknown>;
 const all = (db: DatabaseSync, sql: string, ...values: string[]): Row[] =>
@@ -84,11 +85,11 @@ const rowsOf = (db: DatabaseSync): Row[][] => ANEW.map((x) => all(db, `SELECT * 
 test('x.either_order: 0111 by its number and 0111 after all later ones make the same database, and lose no part and no row', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name === OURS);
-  // The browser evidence column depends on the holds table created by 0111.
-  const others = shipped.filter((m) => m.name !== OURS && m.version !== 216);
+  // The browser column needs x_holds. Later indexes need the tables as rebuilt by 0111.
+  const others = shipped.filter((m, i) => i < at || (i > at && m.version !== 216 && !INDEXES.test(m.sql)));
   assert.ok(at > 0 && at < shipped.length - 1, 'later ones are here already');
 
-  const filled = (migrations: typeof shipped): { before: Row[][]; made: Row; after: Row[][]; now: Row } => {
+  const filled = (migrations: typeof shipped) => {
     const s = tempStore(t, { migrations });
     const thread = s.thread();
     s.close();
@@ -103,6 +104,9 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
       }
       return { before: rowsOf(db), made: madeOf(db) };
     });
+    // Compare just 0111 with the preceding schema, before the later migrations add their own indexes and columns.
+    const withX = shipped.filter((m) => m.name === OURS || migrations.includes(m));
+    const justX = tempStore(t, { dir: s.dir, migrations: withX }).raw(madeOf);
     const next = tempStore(t, { dir: s.dir, migrations: shipped });
     const after = next.raw((db) => {
       assert.deepEqual(all(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
@@ -119,7 +123,7 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
       return kept;
     });
     next.reopen();
-    return { before, made, ...after };
+    return { before, made, justX, ...after };
   };
 
   const byNumber = filled(shipped.slice(0, at));
@@ -135,7 +139,7 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
     assert.deepEqual(after, before);
   }
   // Against the newest database without it: one word more in one check of each, and nothing else is different.
-  const [was, is] = [last.made, last.now].map((x) => JSON.stringify(ANEW.map((name) => x[name])));
+  const [was, is] = [last.made, last.justX].map((x) => JSON.stringify(ANEW.map((name) => x[name])));
   assert.equal(
     is,
     was?.replaceAll("channelIN('mail','slack','text')", "channelIN('mail','slack','text','x')"),
@@ -143,10 +147,10 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
   assert.notEqual(is, was);
   const rest = (x: Row): Row =>
     Object.fromEntries(Object.entries(x).filter(([name]) => !ANEW.includes(name)));
-  const added = Object.keys(last.now).filter((name) => !(name in last.made));
+  const added = Object.keys(last.justX).filter((name) => !(name in last.made));
   assert.deepEqual(added.sort(), ['send_series', 'x_holds', 'x_looks']);
   assert.deepEqual(
-    rest(Object.fromEntries(Object.entries(last.now).filter(([name]) => !added.includes(name)))),
+    rest(Object.fromEntries(Object.entries(last.justX).filter(([name]) => !added.includes(name)))),
     rest(last.made),
   );
   // Whoever points at one of them would lose that when it goes.
