@@ -19,7 +19,7 @@ import { automation, every } from '../../support/automations.ts';
 import { manifests } from '../../support/full-access.ts';
 import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
 import { DAY, HOUR, MINUTE } from '../../support/scheduler-lab.ts';
-import { type FakeDriver, prt } from '../support/fake-house.ts';
+import { type FakeDriver, THERE, prt } from '../support/fake-house.ts';
 import { BERLIN, type RulesLab, rulesLab } from '../support/rules-lab.ts';
 
 const [HALL, READING, SENSOR, DOOR, FISH] = [1, 2, 3, 4, 5] as const;
@@ -146,6 +146,21 @@ test('ST-310: a sensor that fires a hundred times a second starts a rule six tim
   assert.deepEqual(l.holds(slug), ['house_loop']);
   assert.ok(l.acts().length <= 6, `${l.acts().length} acts`);
   assert.equal(l.notices().filter((n) => n.state === 'open').length, 1);
+});
+
+test('house.trouble: a routine does not repeat a remote send with no answer', async (t) => {
+  const l = await rulesLab(t, things, undefined, undefined, (d) => {
+    d.has(11, { name: 'Porch lamp', kind: 'light', told: { power: 'off' } }, THERE);
+  });
+  await l.on('Porch', { when: MOTION, do: [power(11, 'on')] });
+  l.lake.answers.set(prt(11), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  await l.passes(MINUTE, 1000);
+  assert.deepEqual(
+    l.lake.asked.filter((a) => a.startsWith('act ')),
+    ['act power "on"'],
+  );
+  assert.ok(l.houseCards().some((c) => c.line.includes('Porch lamp')));
 });
 
 test('house.trouble: a lock that does not answer is asked three times and rings, and a lamp is one quiet line', async (t) => {

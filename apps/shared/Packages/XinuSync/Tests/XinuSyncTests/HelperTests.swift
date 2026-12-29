@@ -151,12 +151,19 @@ private actor Work: HelperWork {
 private struct HelperClock: Clock {
   let isStill: Bool
   private let quick = QuickClock()
-  var now: ContinuousClock.Instant { quick.now }
+  // A fast sleep and a fast clock have to agree when the line checks its deadline.
+  private let start = ContinuousClock.now
+  var now: ContinuousClock.Instant {
+    isStill ? quick.now : start.advanced(by: start.duration(to: quick.now) * 100)
+  }
   var minimumResolution: Duration { quick.minimumResolution }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
     let time = now.duration(to: deadline)
+    if !isStill {
+      return try await Task.sleep(for: max(.zero, time / 100))
+    }
     let isPulse = time <= HelperLine.pulse && time > HelperLine.pulse - .seconds(1)
-    guard time > .seconds(100) || (isPulse && isStill) else {
+    guard time > .seconds(100) || isPulse else {
       return try await quick.sleep(until: deadline, tolerance: tolerance)
     }
     try await Task.sleep(until: deadline, clock: .continuous)

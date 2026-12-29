@@ -38,10 +38,14 @@ public struct RoomsHome: View {
           .font(Letters.second).foregroundStyle(Tint.text2)
         ForEach(houses, id: \.id) { house in
           WordButton(
-            desk.home == house.id && desk.isOn ? "Watching \(house.name)" : "I’m at \(house.name)",
-            .ink, id: "home.remote.\(house.id)"
+            .ink, id: "home.remote.\(house.id)",
+            action: {
+              Task { await desk.turnOn(home: house.id) }
+            }
           ) {
-            Task { await desk.turnOn(home: house.id) }
+            Text(
+              verbatim: desk.home == house.id && desk.isOn
+                ? "Watching \(house.name)" : "I’m at \(house.name)")
           }.disabled(desk.isBusy)
         }
       }
@@ -79,7 +83,7 @@ public struct RoomsHome: View {
 /// What the page says of each state.
 @MainActor enum HomeWords {
   static let stays =
-    "Where you live stays on this iPhone. Your server hears only “home” or “away”."
+    "Your location stays on this iPhone. Your server hears which house you chose and whether you’re there."
 
   static func lead(_ desk: HomeDesk) -> String {
     if desk.isBusy { return "Finding out where this iPhone is…" }

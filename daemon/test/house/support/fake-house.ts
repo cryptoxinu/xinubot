@@ -313,7 +313,7 @@ const signOf = (s: Partial<Sign> & { host: string }): Sign => ({
   ...s,
 });
 /** The port of the further Macs with one of them, which the owner has let help with the house it stands in. */
-function oneMac(host: FakeHost): Nodes {
+export function oneMac(host: FakeHost): Nodes {
   const none = (): never => {
     throw new Error('no files here');
   };
@@ -328,7 +328,7 @@ function oneMac(host: FakeHost): Nodes {
     mayPair: () => undefined,
   };
 }
-const putLake = (x: Tx): void => {
+export const putLake = (x: Tx): void => {
   x.prepare(
     `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
        last_seen_at, created_at) VALUES (?, 'A laptop', 'node', 0, 'enrolled', 'lake', 'lake', '[]', '[]', 1, 1)`,

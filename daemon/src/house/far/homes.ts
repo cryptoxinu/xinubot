@@ -10,7 +10,7 @@ import type { Acts, Cause, Far, Started, Target } from '../acts.ts';
 import { readPart } from '../rows.ts';
 import { FarHouse, dropHome } from './house.ts';
 import { Waiting } from './waiting.ts';
-import { isHomeElsewhere } from './where.ts';
+import { homeName, isHomeElsewhere } from './where.ts';
 
 export interface HomesOptions {
   /** The further Macs. Null: that part is not here, and there is one house. */
@@ -37,13 +37,12 @@ export class Homes {
   constructor(o: HomesOptions) {
     this.#o = o;
     const { clock, log, store, acts, notice } = o;
-    const nameOf = (r: Reader, home: string): string => this.#all.get(home)?.nameIn(r) ?? 'Another house';
     this.#waiting = new Waiting({
       clock,
       log,
       store,
       acts,
-      nameOf,
+      nameOf: homeName,
       notice,
       allowed: (r, id) => (o.nodes()?.houseOf(r, id) ?? null) !== null,
     });
@@ -54,7 +53,7 @@ export class Homes {
     const { store, nodes } = this.#o;
     const there = nodes();
     if (there === null || !there.isOpen) return;
-    store().tx((t) => this.#waiting.recover(t));
+    store().tx((t) => this.#waiting.sweep(t));
     const ids = store().readTx((r) => there.list(r).filter(({ id }) => this.#isKnown(r, there, id)));
     await Promise.all(ids.map(({ id }) => this.#house(there, id).begin()));
   }

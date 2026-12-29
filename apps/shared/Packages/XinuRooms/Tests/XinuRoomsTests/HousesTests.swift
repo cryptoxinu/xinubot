@@ -18,6 +18,22 @@ import XinuSync
     return (host, rooms)
   }
 
+  @Test func anAwayThermostatTakesAnExplicitTemperature() async throws {
+    let (host, rooms) = open { $0.homes?[0].place = .away }
+    var part = try #require(rooms.view?.parts.first { $0.home == SampleHouse.lake })
+    part.kind = .thermostat
+    part.abilities = [.target]
+    part.reach = .away
+    part.state = []
+    #expect(rooms.temperaturesWhileAway(part).contains(205))
+    #expect(part.flip == nil)
+    rooms.act(part.id, HouseSetting(ability: .target, value: .integer(205)))
+    try await eventually("asked for the temperature") { host.acts.count == 1 }
+    #expect(host.acts.first?.setting.value == .integer(205))
+    part.home = nil
+    #expect(rooms.temperaturesWhileAway(part).isEmpty)
+  }
+
   @Test func itsRoomsStandUnderItsName() {
     let (_, rooms) = open()
     #expect(rooms.rooms(in: nil).map(\.name) == ["Living room", "No room yet"])

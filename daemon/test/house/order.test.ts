@@ -187,6 +187,24 @@ test('house.order: an act that waits for the one before it goes out within 3 sec
   assert.equal(late?.result, 'no_answer');
 });
 
+test('house.order: an unanswered dispatch keeps its notice until a conversation exists', async (t) => {
+  const h = await fakeHouse(t, {
+    there: (d) => void d.has(11, { name: 'Lamp', kind: 'light', told: { power: 'off' } }, THERE),
+  });
+  h.lakeHost.moves(null);
+  await h.house.homes.of(LAKE).keeper.settle();
+  h.act(11, 'power', 'on');
+  const sweep = () => h.store.tx((x) => h.house.homes.sweep(x));
+  h.store.tx((x) => x.prepare("UPDATE house_waiting SET state='sent',dispatch=99999").run([]));
+  sweep();
+  assert.deepEqual(h.said(), []);
+  h.hasThread();
+  sweep();
+  sweep();
+  assert.equal(h.said().length, 1);
+  assert.match(h.said()[0] ?? '', /Lake house.*did not send it again/);
+});
+
 test('house.order: Stop supersedes a waiting blind and Undo keeps its quiet setting', async (t) => {
   const h = await fakeHouse(t, {
     there: (d) => {
@@ -197,7 +215,7 @@ test('house.order: Stop supersedes a waiting blind and Undo keeps its quiet sett
   h.hasThread();
   h.lakeHost.moves(null);
   await h.house.homes.of(LAKE).keeper.settle();
-  assert.match(h.act(11, 'cover', 0).outcomes[0]?.words ?? '', /12 hours/);
+  assert.match(h.act(11, 'cover', 0).outcomes[0]?.words ?? '', /within 10 minutes/);
   h.act(11, 'cover', 'stop');
   assert.deepEqual(
     h.store.readTx((r) => r.prepare('SELECT id FROM house_waiting').all([])),

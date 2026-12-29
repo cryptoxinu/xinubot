@@ -116,16 +116,12 @@ export class Waiting {
     return willDo(this.#o.nameOf(t, home), ms, wouldDo(quoted(part.name), ability, value), sign);
   }
 
-  recover(t: Tx): void {
-    for (const row of t.prepare("SELECT * FROM house_waiting WHERE state = 'sent'").all([]))
-      this.#tell(t, rowOf(row));
-    this.sweep(t);
-  }
-
   check(t: Tx, home: string): void {
     if (!this.#o.allowed(t, home))
       t.prepare("UPDATE house_waiting SET state='ended' WHERE state='waiting' AND home=?").run([home]);
     for (const row of this.#rows(t, home)) {
+      if (row.state === 'sent' && (row.dispatch === null || !this.#o.acts.isUnderWay(row.dispatch)))
+        this.#tell(t, row);
       if (row.state === 'ended')
         this.#finish(t, row, 'Permission to use this Mac ended. I cancelled the waiting order.');
     }

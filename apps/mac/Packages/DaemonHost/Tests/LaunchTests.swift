@@ -190,13 +190,28 @@ import Testing
     try seal()
   }
 
-  private func seal() throws {
+  private func seal(also: [String] = []) throws {
     var manifest = DaemonFiles.Manifest(files: [:])
-    for name in ["xinud", "xinud.mjs", "native/a.node"] {
+    for name in ["xinud", "xinud.mjs", "native/a.node"] + also {
       manifest.files[name] = DaemonFiles.digest(of: scratch.url.appending(path: name))
     }
     try JSONEncoder().encode(manifest).write(
       to: scratch.url.appending(path: DaemonFiles.manifestName))
+  }
+
+  @Test func theHelperNeedsTheSealedHouseProgram() throws {
+    let data = try Scratch()
+    #expect(try LaunchPlan.helperHouse(files: files, data: data.url) == nil)
+    try scratch.write("xinu-house.mjs", "house")
+    #expect(try LaunchPlan.helperHouse(files: files, data: data.url) == nil)
+    try seal(also: ["xinu-house.mjs"])
+    let plan = try #require(LaunchPlan.helperHouse(files: files, data: data.url))
+    #expect(plan.program == "/usr/bin/sandbox-exec")
+    #expect(
+      plan.arguments.suffix(2) == [
+        "--dir", data.url.appending(path: "house").path(percentEncoded: false),
+      ])
+    #expect(plan.arguments.contains(files.runtime))
   }
 
   @Test func theSealedFilesPass() { #expect(files.areIntact()) }

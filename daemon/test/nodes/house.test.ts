@@ -110,6 +110,10 @@ test('daemon.house_node: a lamp in another house is added, shown there and switc
   assert.equal(last(d).body.ask?.kind, 'house');
 
   // Where the owner is comes before what was spoken of.
+  await d.phone.change('POST', '/house/presence', { state: 'home', at: Date.now(), home: id });
+  d.store.tx((x) => x.prepare('UPDATE house_whereabouts SET at=0 WHERE home=?').run([id]));
+  await says(d, await d.thread(), 'Turn off the lamp');
+  assert.equal(last(d).body.ask?.kind, 'house');
   const at = Date.now();
   await d.phone.change('POST', '/house/presence', { state: 'home', at, home: id });
   await says(d, await d.thread(), 'Turn off the lamp');

@@ -479,6 +479,15 @@ public final class RoomsModel {
     if let setting = wanted.flip { act(id, setting) } else { opened = id }
   }
 
+  /// An explicit target works without trusting the last reading of a thermostat.
+  func temperaturesWhileAway(_ part: HousePart) -> [Int] {
+    guard canAct, !part.answers, let home = part.home, part.kind == .thermostat,
+      part.moves(.target),
+      elsewhere.contains(where: { $0.id == home && $0.place == .away })
+    else { return [] }
+    return Array(stride(from: part.targets.lowerBound, through: part.targets.upperBound, by: 5))
+  }
+
   /// Asks for one value. The tile shows at once that it is on its way.
   public func act(_ id: PartId, _ setting: HouseSetting) {
     guard canAct else { return say(.notSent, of: id) }
