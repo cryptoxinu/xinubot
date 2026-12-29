@@ -25,9 +25,11 @@ private let route = "/threads/\(thread)/messages"
     daemon = FakeDaemon(now: { slept.date })
   }
 
+  /// Keep the app open while the suite runs. QuickClock would end attention in 60 ms.
   /// `known`: what the phone has heard of the lock before it starts.
   private func phone(
     _ known: KnownLock? = on, locks: LockRules = .phone,
+    clock: any Clock<Duration> = ContinuousClock(),
     set: @Sendable (inout FakeLock) -> Void = { _ in }
   ) async throws -> Device {
     var lock = FakeLock()
@@ -36,7 +38,7 @@ private let route = "/threads/\(thread)/messages"
     await daemon.turn { [lock] in $0.lock = lock }
     if await daemon.threads.isEmpty { await daemon.add(thread: plainThread()) }
     let device = try await Device(
-      daemon, id: "dev_1", mirror: FolderVault(folder: folder), locks: locks,
+      daemon, id: "dev_1", mirror: FolderVault(folder: folder), clock: clock, locks: locks,
       now: { [slept] in slept.date }, setsUpVault: false)
     note(known, device)
     return device
@@ -65,7 +67,10 @@ private let route = "/threads/\(thread)/messages"
 
   /// Only after the Mac has the opening of the start, so that a test sees its own alone.
   private func cutOff(_ workspace: Workspace) async throws {
-    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    try await eventually("opened") {
+      guard await daemon.lock?.openings == 1 else { return false }
+      return try await workspace.store.outbox().isEmpty
+    }
     await daemon.turn {
       $0.unreachable = .unreachable
       $0.cut()
@@ -140,21 +145,30 @@ private let route = "/threads/\(thread)/messages"
     device.client.lock.close()
     try await order("one", workspace)
     try await order("two", workspace)
-    #expect(try await workspace.store.outbox().count == 3)
+    let queued = try await workspace.store.outbox()
+    try #require(queued.count == 3)
+    let session = try #require(queued.first?.opens)
     // The app is put away, and the orders keep their proof.
-    device.session.send(.sleep)
-    try await eventually("closed") { device.client.lock.isOpen == false }
+    await device.client.take(.sleep)
+    #expect(!device.client.lock.isOpen)
     slept.set(3 * 3600)
+    await device.client.take(.active)
+    let reopened = try opened(device.client)
+    #expect(reopened !== workspace)
     await daemon.turn { $0.unreachable = nil }
-    device.session.send(.active)
-    await workspace.retry()
-    try await arrives(["one", "two"], workspace)
-    let sent = await daemon.seen.dropFirst(before).map(\.path).filter {
-      $0 == route || $0 == "/lock/unlock"
+    await reopened.retry()
+    try await arrives(["one", "two"], reopened)
+    // The new opening may go too. Check the original three operations in order.
+    let ids = queued.map(\.id)
+    let sent = try await daemon.seen.dropFirst(before).compactMap { request -> String? in
+      guard request.path == route || request.path == "/lock/unlock" else { return nil }
+      let body = try JSONDecoder().decode(JSONObject.self, from: request.body)
+      guard case .string(let id)? = body["clientOpId"], ids.contains(id) else { return nil }
+      return id
     }
-    #expect(sent.prefix(3) == ["/lock/unlock", route, route])
-    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
-    await workspace.close()
+    #expect(sent == ids)
+    #expect(await proofs == ["session:\(session)", "session:\(session)"])
+    await reopened.close()
   }
 
   /// After a day the next opening renews the proof even before the connection comes back.
@@ -253,10 +267,15 @@ private let route = "/threads/\(thread)/messages"
   }
 
   @Test func itClosesByItselfAndASendAsksInPlace() async throws {
+    let clock = StoppedClock()
     let device = try await phone(
-      KnownLock(isOn: true, idleMinutes: 10, hasPin: false, pinRests: false)
+      KnownLock(isOn: true, idleMinutes: 10, hasPin: false, pinRests: false), clock: clock
     ) { $0.idleMinutes = 10 }
     let workspace = try await device.open()
+    let limit = Duration.seconds(10 * 60)
+    try await eventually("the idle timer is set") { clock.timers.contains(limit) }
+    #expect(device.client.lock.isOpen)
+    clock.passes(limit)
     try await eventually("the time went by") { !device.client.lock.isOpen }
     #expect(faces(device).count == 1)
     try await order("still here", workspace)
@@ -343,9 +362,20 @@ private let route = "/threads/\(thread)/messages"
     ErrorBody(code: .badSignature, message: "", retryable: false),
     ErrorBody(code: .unsupported, message: "", retryable: false),
   ]) func anOpeningThatIsRefusedHoldsNothingUp(refusal: ErrorBody) async throws {
-    let device = try await phone { $0.refusesOpenings = refusal }
+    let clock = StoppedClock()
+    let device = try await phone(clock: clock) { $0.refusesOpenings = refusal }
     let workspace = try await device.open()
     try await order("one", workspace)
+    if refusal.retryable {
+      // Sending the first message can itself start the next try before the timer rings.
+      try await eventually("the opening was refused") {
+        if device.client.lock.isRefused { return true }
+        if let pause = clock.timers.first(where: { Pauses.refused.steps.contains($0) }) {
+          clock.passes(pause)
+        }
+        return false
+      }
+    }
     try await arrives(["one"], workspace)
     try await order("two", workspace)
     try await arrives(["one", "two"], workspace)
