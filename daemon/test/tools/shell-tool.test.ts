@@ -48,6 +48,39 @@ test('shell.hints: a missing program and ended workers are reported as untrusted
   assert.equal(x.labels.read(w.run.threadId).labels.untrusted, true);
 });
 
+test('shell.recheck: a script must still be the one the owner approved', async (t) => {
+  let started = false;
+  const x = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: ({ folder }) => {
+        started = true;
+        const output = join(folder, 'output');
+        writeFileSync(output, 'two\n');
+        const used = { memoryBytes: 0, cpuMs: 0 };
+        return Promise.resolve({ status: 'exited', exitCode: 0, output, durationMs: 1, used });
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  await write(x, w, 'go.sh', 'echo one\n');
+  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+  const c = await run(x, w, 'bash go.sh; true');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  writeFileSync(x.ws(w, 'go.sh'), 'echo two\n');
+  const reply = await x.answer(w, c);
+  assert.equal(started, false);
+  assert.match(words(reply), /not what it was|came from outside/);
+  assert.equal(x.actionOf(c).state, 'failed');
+  const again = await run(x, w, 'bash go.sh; true');
+  assert.equal(again.wait?.needs, 'approval', words(again));
+  assert.equal(below(await x.answer(w, again)), 'two\n');
+  assert.equal(started, true);
+});
+
 test('shell: a bot works in its workspace without a question', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const w = await x.p.atWork();

@@ -108,6 +108,8 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   function later(h: Host, mac: MacSandbox, signal: AbortSignal): void {
     finds += 1;
     mac.holds(false);
+    // The next start finds it by the note in its folder. The store may be closed by now.
+    if (signal.aborted) return;
     if (!isTold) isTold = h.store.tx((tx) => tell(tx, STILL_ALIVE));
     again(h, mac, signal);
   }

@@ -76,6 +76,20 @@ test('files: a bot writes, reads, edits, finds, moves and puts away its own file
   assert.deepEqual(labelsOf(x, w.run.threadId).untrusted, false, 'its own words taint nothing');
 });
 
+test('files: a change that the owner wanted to see and that no longer fits is refused, and the run goes on', async (t) => {
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  x.p.item('thing_setting', '*/*/files_write.write', 'always_ask');
+  const write = (content: string): Promise<Called> =>
+    x.call(w, 'files_write', { op: 'write', path: 'a.txt', content });
+  const c = await write('one');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  await x.placed(w, 'a.txt', 'another', { origin: 'agent' });
+  refusedWith(await x.answer(w, c), 'conflict', /exists; read it first/);
+  assert.equal(x.actionOf(c).state, 'failed');
+  assert.equal((await x.call(w, 'files', { op: 'read', path: 'a.txt' })).isError, false);
+});
+
 test('zones: what each operation may do in each place, with real signatures', async (t) => {
   const x = await coreTools(t);
   const [read, write, other] = ['read', 'write', 'other'].map((n) => {

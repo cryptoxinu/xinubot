@@ -167,7 +167,9 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
     if (!(await p.sandbox.available())) throw unavailable();
     await placeAttachments(p, ctx);
     const plan = await planJob(p, parser(), args, ctx);
-    if (plan.report.class === 'install') requireAllowed(plan, ctx);
+    // A command carrying vault input is covered by the vault action's own approval.
+    if (plan.report.class === 'install' || (input === undefined && ctx.approved !== undefined))
+      requireAllowed(plan, ctx);
     // With something of the vault it writes only in the folder of the job, which goes however it ends, also after a crash.
     const reads = input !== undefined || plan.report.class === 'read_only';
     if (!reads) p.room();
