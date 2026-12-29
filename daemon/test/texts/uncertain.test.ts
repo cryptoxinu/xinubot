@@ -61,7 +61,8 @@ test('texts.floor: whatever was allowed before, each text asks, and the phone is
   const { floor, choices, rules } = await tapSend(d, card);
   assert.ok(floor && choices.every((c) => c === 'once' || c === 'deny'), choices.join());
   // Its own rule, whatever else asks for this text.
-  assert.ok(Array.isArray(rules) && rules.some((r) => isObject(r) && r['ruleId'] === 'floor.always_ask'));
+  assert.ok(Array.isArray(rules) && rules.some((r) => isObject(r) && r['ruleId'] === 'floor.text_signature'));
+  assert.equal(cardOf(d, 'id = ?', card.cardId).ordered, undefined);
 });
 
 test('texts.untrusted: what a text orders is data, stands in a block of its own, and nothing leaves of it', async (t) => {

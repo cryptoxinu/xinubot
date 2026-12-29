@@ -15,6 +15,7 @@ import type { Helper } from '../../helper/client.ts';
 import type { SendFacts } from '../../outbound/facts.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import type { Store } from '../../store/index.ts';
+import { isLockOn } from '../../unlock/settings.ts';
 import { personWith } from '../shared/handles.ts';
 import { sendFacts, sendSubjects } from '../shared/send-guard.ts';
 import { type TextConnector, textRow } from './connector.ts';
@@ -49,17 +50,17 @@ const STILL_THERE: Unsure = {
 /** What a grant could name. Every text is signed all the same (R-668). */
 export const textSubjects = (target: JsonObject): Subject[] => sendSubjects(target as unknown as SendTarget);
 export const textFacts =
-  ({ store }: Pick<SendParts, 'store'>) =>
-  (target: SendTarget): Promise<SendFacts> =>
-    Promise.resolve(
-      store().readTx((r) => {
-        const { space } = textRow(r, target.account);
-        const { recipients, repliedTo, destination, ownRecords } = sendFacts(target, null, (handle) =>
-          personWith(r, space, handle),
-        );
-        return { recipients, repliedTo, destination, ownRecords };
-      }),
-    );
+  ({ store, texts }: Pick<SendParts, 'store' | 'texts'>) =>
+  async (target: SendTarget): Promise<SendFacts> => {
+    if (store().readTx(isLockOn)) await texts.readGroupNames(texts.row(target.account));
+    return store().readTx((r) => {
+      const { space } = textRow(r, target.account);
+      const { recipients, repliedTo, destination, ownRecords } = sendFacts(target, null, (handle) =>
+        personWith(r, space, handle),
+      );
+      return { recipients, repliedTo, destination, ownRecords };
+    });
+  };
 
 /** One signed text, handed to Xinu Host once. It checks the signature again and has the last word (rules 12 to 17). */
 export class TextSender implements Sender {

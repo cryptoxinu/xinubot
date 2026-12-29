@@ -8,6 +8,7 @@ import {
   registerFacts,
   registerFloor,
   registerHelperGated,
+  registerNames,
   registerSubjectRule,
   signature,
 } from '../../policy/index.ts';
@@ -34,6 +35,12 @@ declare module '../../host.ts' {
     /** The sign-in codes in the owner's texts, for the module that fills them in (L18b). No tool has it. */
     textCodes: CodeReader;
   }
+}
+
+/** The app signs this revision even when the owner's order answers the question (R-708). */
+export function registerTextSignature(): void {
+  registerHelperGated('draft_message', 'send', APPLE_MESSAGES);
+  registerFloor('draft_message', 'send', APPLE_MESSAGES, () => [signature('text_signature')]);
 }
 
 /**
@@ -67,11 +74,10 @@ export function appleMessagesModule(): DaemonModule {
       registerTriggerSource('message:apple_messages', new TextSource({ clock, store, texts, mask }));
 
       registerSender(APPLE_MESSAGES, new TextSender({ store, helper, texts }));
-      registerSendFacts(APPLE_MESSAGES, textFacts({ store }));
+      registerNames(APPLE_MESSAGES, (_, account) => texts.groupNames(account));
+      registerSendFacts(APPLE_MESSAGES, textFacts({ store, texts }));
       registerSubjectRule('draft_message', 'send', APPLE_MESSAGES, textSubjects);
-      registerHelperGated('draft_message', 'send', APPLE_MESSAGES);
-      // Each text is the owner's own word, whatever the mode is and whatever was allowed before (R-668).
-      registerFloor('draft_message', 'send', APPLE_MESSAGES, () => [signature('always_ask')]);
+      registerTextSignature();
       const voices = { clock, store, texts, mask };
       registerThreadSource(APPLE_MESSAGES, textThreads(voices));
       registerTargetBuilder(APPLE_MESSAGES, textTargets(voices));

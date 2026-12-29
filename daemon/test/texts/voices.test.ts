@@ -18,6 +18,29 @@ const parts = (x: TextParts) => ({ clock: x.clock, store: x.store, texts: x.conn
 const at = (x: TextParts): Account => ({ id: x.account }) as Account;
 const threadOf = (x: TextParts, chat: string): ThreadRef => ({ channel: 'text', account: x.account, chat });
 
+test('texts.groups: a name belongs to its chat, and both count after a rename', async (t) => {
+  const { texts, connector, account } = await textParts(t);
+  const a = connector.row(account);
+  const choir = texts.chat([NORA, KIM], { name: 'Choir' });
+  const chess = texts.chat([NORA, LEE], { name: 'Chess' });
+  texts.chat([KIM], { name: 'Choir' });
+  await connector.readGroupNames(a);
+  assert.deepEqual(connector.groupNames(account), [
+    { handle: choir.chat, name: 'Choir' },
+    { handle: chess.chat, name: 'Chess' },
+  ]);
+  assert.deepEqual(connector.groupNames('another'), []);
+  chess.name = 'Choir';
+  await connector.readGroupNames(a);
+  assert.deepEqual(
+    connector.groupNames(account).map((g) => g.name),
+    ['Choir', 'Choir'],
+  );
+  for (let i = 0; i < 200; i++) texts.chat([LEE]);
+  await connector.readGroupNames(a);
+  assert.deepEqual(connector.groupNames(account), [], 'a partial list cannot prove a name is unique');
+});
+
 test('texts.uncertain: the one chat that is meant is found, or it is refused in words that say what to ask', async (t) => {
   const x = await textParts(t);
   const { texts } = x;

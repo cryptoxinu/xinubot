@@ -10666,8 +10666,9 @@ until the desk has seen it work with a real account.
 7, 13, 17 and 21 of L23.
 
 1. **Every text is signed by itself.** No grant, no mode and no automation takes the place of that signature. The daemon
-   states it as a floor, and Xinu Host refuses a grant for a text by itself, so either of them alone is enough. How the
-   owner gives it is a matter of the app: here, on the card of the text.
+   states it as a floor, and Xinu Host refuses a grant for a text by itself, so either of them alone is enough. The
+   app in front signs the exact revision once when the shared reader proves the owner ordered it (R-708).
+   Otherwise the draft waits on its card for the owner's signature. An edit cancels the order to sign.
 2. **Whom it goes to.** A draft names one chat and everybody in it. A reply goes to that chat, even for a service with a
    short number. For a person with several numbers or addresses, use the one with a direct chat if only one has one.
    Ask the owner if several still fit, if two people have the same name or if the same people have several groups.
