@@ -27,8 +27,11 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
   return {
     name: 'errands',
     core: false,
-    requires: ['toolRegistry', 'mandates', 'grants', 'signals', 'blobs', 'secretSource', 'secretCarrier'],
-    wants: ['browser', 'trackers', 'answers', 'addressRecord', 'newLogins'],
+    requires: [
+      ...(['toolRegistry', 'mandates', 'grants', 'signals', 'blobs'] as const),
+      ...(['secretSource', 'secretCarrier', 'newLogins', 'ownerOrder'] as const),
+    ],
+    wants: ['browser', 'trackers', 'answers', 'addressRecord'],
     wire(h) {
       const { clock } = h;
       const p: ErrandParts = {
@@ -59,7 +62,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
               parts: p,
               errands,
               addresses: () => h.port('addressRecord'),
-              ownerOrder: () => h.optional('ownerOrder'),
+              ownerOrder: () => h.port('ownerOrder'),
             }),
           ),
         );

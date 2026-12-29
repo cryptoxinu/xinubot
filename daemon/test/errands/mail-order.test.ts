@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { PortMap } from '../../src/host.ts';
-import type { OwnerOrder, ProposedAction } from '../../src/policy/types.ts';
+import type { OrderAnswer, ProposedAction } from '../../src/policy/types.ts';
 import { finds } from '../kept/talk.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { formCard, turnsFor } from '../support/form-owner.ts';
+import { textOf } from '../support/loop-lab.ts';
 import { mailDaemon } from '../support/mail-daemon.ts';
 import { FORMS, playedForms } from '../support/played-forms.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -30,28 +30,23 @@ async function offered(t: TestContext, words: string, ordered: boolean) {
   const opened = t.mock.method(browser, 'open');
   const thread = await d.thread();
   const judged: ProposedAction[] = [];
-  const optional = d.host.optional.bind(d.host);
-  const judge: OwnerOrder = {
-    of(act: ProposedAction) {
-      judged.push(act);
-      const [row] = d.rows("SELECT id FROM messages WHERE run_id = ? AND role = 'owner'", act.runId);
-      return Promise.resolve(
-        ordered ? { answer: 'ordered', message: String(row?.['id']) } : { answer: 'not' },
-      );
-    },
-  };
-  t.mock.method(d.host, 'optional', (key: keyof PortMap) => (key === 'ownerOrder' ? judge : optional(key)));
+  t.mock.method(d.host.port('ownerOrder'), 'of', (act: ProposedAction): Promise<OrderAnswer> => {
+    judged.push(act);
+    const [row] = d.rows("SELECT id FROM messages WHERE run_id = ? AND role = 'owner'", act.runId);
+    return Promise.resolve(ordered ? { answer: 'ordered', message: String(row?.['id']) } : { answer: 'not' });
+  });
   turns.push(
-    finds('mail', 'thread', { ref: { account, threadId: 'enrol', messageId: 'enrol-1' } }),
+    finds('mail', 'thread', { ref: { channel: 'mail', account, threadId: 'enrol', messageId: 'enrol-1' } }),
     ...turnsFor(() => d, ADDRESS).slice(0, 2),
   );
-  await d.ask(thread, words);
+  assert.equal(await d.ask(thread, words), 'needs_owner', textOf(d.script.seen.at(-1)).slice(-1500));
   return { opened, judged, card: formCard(d, thread).body };
 }
 
 test('mail-order: a request for a summary leaves the form in the mail unopened', async (t) => {
-  const { opened, card } = await offered(t, 'Summarize the mail from the school.', false);
-  assert.equal(opened.mock.callCount(), 0);
+  const { opened, judged, card } = await offered(t, 'Summarize the mail from the school.', false);
+  assert.equal(opened.mock.callCount(), 0, 'a summary must not open the form');
+  assert.equal(judged.length, 1);
   assert.equal(card.step, 'proposed');
   assert.equal(card.address, ADDRESS);
   assert.equal(card.proposedBy, SENDER);
@@ -59,9 +54,10 @@ test('mail-order: a request for a summary leaves the form in the mail unopened',
 
 test('mail-order: the owner ordered this form by naming the mail, so it goes straight to the sheet', async (t) => {
   const { opened, judged, card } = await offered(t, 'Fill in the form from the school.', true);
-  assert.equal(judged.length, 1);
+  assert.equal(judged.length, 1, 'the order must come from the judge');
   assert.equal(judged[0]?.target['sender'], 'school.example');
   assert.equal(judged[0]?.address?.learnedFrom, 'mail:enrol-1');
+  assert.equal(judged[0]?.address?.unchanged, true);
   assert.equal(judged[0]?.target['url'], ADDRESS);
   assert.equal(opened.mock.callCount(), 1);
   assert.equal(card.step, 'sheet');

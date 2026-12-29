@@ -208,10 +208,11 @@ export class StoredAddresses implements AddressRecord {
   }
 
   async formMail(threadId: string, url: string): Promise<Link | undefined> {
-    const asked = plainAddress(url);
-    if (asked === null) return undefined;
+    // A fragment can carry text to a form, even though it is not sent in an HTTP request.
+    const asked = URL.parse(url);
+    if (asked?.protocol !== 'https:') return undefined;
     const links = await this.#given(threadId, { all: true });
-    return links.find((l) => l.from.startsWith('mail:') && plainAddress(l.url)?.href === asked.href);
+    return links.find((l) => l.from.startsWith('mail:') && URL.parse(l.url)?.href === asked.href);
   }
 
   async sourceOf(threadId: string, url: string): Promise<string | null> {
