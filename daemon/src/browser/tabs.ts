@@ -5,7 +5,7 @@ import type { ResourceLeases } from '../engine/types.ts';
 import { sourceRef } from '../connections/registry.ts';
 import type { Clock } from '../ports.ts';
 import { NONE } from '../tools/labels.ts';
-import { type Keeps, Line, type Want } from './line.ts';
+import { type Keeps, Line, TABS_A_RUN, type Want } from './line.ts';
 import type { Tab } from './page/tab.ts';
 import type { HoldReason, PinReason, TabAs, TabLease } from './types.ts';
 
@@ -128,6 +128,12 @@ export class Tabs {
   }
   ofRun(runId: string | null): OpenTab[] {
     return this.all.filter((o) => o.runId === runId);
+  }
+  /** A page being closed still takes a place in the line, but the run need do nothing to free it. */
+  isFullOf(runId: string): boolean {
+    const held = this.line.held;
+    const mine = held.filter((h) => h.runId === runId && this.#all.has(h.id));
+    return held.every((h) => h.runId === runId) && mine.length >= Math.min(this.#p.most(), TABS_A_RUN);
   }
 
   /** Waits in the line and answers when the tab may open. */

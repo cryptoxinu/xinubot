@@ -5,7 +5,7 @@ import type { Browser } from '../../src/browser/service.ts';
 import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import { words } from '../support/core-tools.ts';
-import { rest } from '../support/engine-start.ts';
+import { rest, until } from '../support/engine-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { SPACE, webLab } from '../support/web-lab.ts';
 
@@ -87,6 +87,41 @@ test('walk.held: whoever takes a tab during the last look before a press stops t
   assert.deepEqual([looks, presses], [2, 0]);
   await holding.promise;
   assert.equal(o.hold, 'owner_sign_in');
+});
+
+test('lifecycle.closing: a run waits for its own closing tab, but never for one it still holds', async (t) => {
+  const x = await lab(t);
+  const first = await x.lease(false);
+  const runId = x.w.run.id;
+  const take = () => x.browser.take({ runId, space: SPACE, as: 'public' });
+  // Without the advertising list there is just one place.
+  await assert.rejects(take(), codeIs('lease_limit'));
+  const gate = Promise.withResolvers<void>();
+  Object.assign(first.page?.page ?? assert.fail(), { close: () => gate.promise });
+  const closing = x.browser.drop(first);
+  let ended = false;
+  const next = take().then(
+    (tab) => {
+      ended = true;
+      return tab;
+    },
+    (error: unknown) => {
+      ended = true;
+      return error;
+    },
+  );
+  try {
+    await until('the next tab is requested', () => ended || x.browser.line(runId) !== null);
+    assert.equal(ended, false, 'the request must wait for the close');
+    assert.deepEqual(x.tabs.line.ofRun(runId), [first.id]);
+  } finally {
+    gate.resolve();
+    await closing;
+  }
+  const tab = await next;
+  assert.equal(tab, x.tabs.ofRun(runId)[0]);
+  assert.equal(x.rows(), 1);
+  await x.w.end();
 });
 
 test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, and the next one gets its place', async (t) => {

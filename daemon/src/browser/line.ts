@@ -180,11 +180,6 @@ export class Line {
   ofRun(runId: string): string[] {
     return this.held.filter((h) => h.runId === runId).map((h) => h.id);
   }
-  /** There is no room left, and all of it is with this run. */
-  isFullOf(runId: string): boolean {
-    const mine = this.ofRun(runId).length;
-    return mine === this.#held.size && mine >= Math.min(this.#p.tabs(), TABS_A_RUN);
-  }
   of(runId: string): { place: number; since: number } | null {
     const first = this.#waiting.find((w) => w.runId === runId);
     return first === undefined ? null : { place: this.#places.get(first.id) ?? 1, since: first.since };
