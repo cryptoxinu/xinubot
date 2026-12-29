@@ -74,6 +74,8 @@ export interface Keeper {
   counted(data: Values): Values;
   /** What the columns of an exported file can be called. */
   names(slug: string): string[];
+  /** Which other tracker can lose rows when a file replaces the list, if any. */
+  replaces(slug: string): string | null;
   /** The rows of such a file. Throws `invalid_argument` with the check that it fails: then nothing of it is written. */
   list(r: Reader, l: KeptList): ReadList;
 }

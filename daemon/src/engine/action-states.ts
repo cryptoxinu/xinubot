@@ -4,12 +4,20 @@ import { undoSeconds } from '../policy/signed-items.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
-import { tellFound } from './found.ts';
+import { tellFound, tellRun } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
 import { byOwner, goesByItself, hooksOf, isOrdered, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
-import type { Action, ActionStates, Authority, Gen, Receipt } from './types.ts';
+import {
+  type Action,
+  type ActionStates,
+  type Authority,
+  EffectNotApplied,
+  type Gen,
+  type Receipt,
+  openEnd,
+} from './types.ts';
 
 /** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
 const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);
@@ -105,6 +113,28 @@ export class StoredActionStates implements ActionStates {
     const seen: Receipt = { level: 'read_back', ref: { ...ref, by }, at: this.#e.clock.now() };
     const set = to === 'confirmed' ? this.#receipt(t, id, seen) : {};
     this.#move(t, id, ['unconfirmed'], to, { reason: by, set });
+  }
+
+  /** It stays confirmed. Whoever has heard that nobody knows it yet hears this too, once nothing of it is awaited any more. */
+  correct(t: Tx, id: string, r: Receipt): void {
+    if (openEnd(readAction(t, id).receipt) !== 'awaited')
+      throw new XinuError('conflict', 'nothing more of this action is awaited');
+    this.#move(t, id, ['confirmed'], 'confirmed', { set: this.#receipt(t, id, r) });
+    this.#e.effects.noteReceipt(t, id);
+    const a = readAction(t, id);
+    if (openEnd(a.receipt) === null) tellRun(t, a, findRun(t, a.runId));
+  }
+
+  /** The signed target cannot change, so the ids that the service gave labels made for this action stand beside it, once. */
+  keepLabelIds(t: Tx, id: string, ids: readonly (string | null)[]): void {
+    const { changes } = t
+      .prepare(
+        `UPDATE actions SET facts = json_set(facts, '$.gmailLabelIds', json(?))
+         WHERE id = ? AND state = 'dispatched' AND tool = 'mail' AND operation = 'label'
+           AND facts -> '$.gmailLabelIds' IS NULL`,
+      )
+      .run([JSON.stringify(ids), id]);
+    if (changes !== 1) throw new EffectNotApplied('the new label ids could not be recorded');
   }
 
   /**

@@ -270,6 +270,7 @@ export function buyTool(p: BuyParts): Tool {
     operations: {
       [PAY]: {
         effect: 'external_effect',
+        deletes: false,
         labels: { readsPrivate: true, returnsUntrusted: true },
         timeoutMs: TIMEOUT_MS,
         schema: {

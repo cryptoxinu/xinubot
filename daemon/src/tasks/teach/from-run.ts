@@ -228,7 +228,7 @@ export function madeFromRun(
 ): Made {
   const { said } = did;
   const whole = said.map((s) => ({ messageId: s.messageId, start: 0, end: s.words.length }));
-  const { task, notSure } = madeOf(p, said, { ...o, whole });
+  const { task, notSure, missed } = madeOf(p, said, { ...o, whole });
   const open: Doubted[] = [...notSure];
   const isRead = (s: TaskSource, x: string): boolean =>
     s.origin === undefined ? isCalled(x, s.label) : isAt({ host: hostOf(x) }, s.origin);
@@ -286,6 +286,7 @@ export function madeFromRun(
       ...{ exact, rules, result, madeBy, taughtAt },
     },
     notSure: open,
+    missed,
   };
 }
 const isPlainStep = (text: string): boolean => actsNamed(text).length === 0 && !text.includes('[vault: ');

@@ -76,6 +76,12 @@
       #expect(try await workspace.store.outbox().isEmpty, "only a tap sends it")
     }
 
+    @Test func wordsThatWereHandedOverOpenTheirTalk() {
+      let reply = AskReply(.toSend("thr_1"), isUnlocked: true)
+      #expect(reply.link == .thread("thr_1") && reply.answer == nil)
+      #expect(reply.words.contains("not sent yet"))
+    }
+
     @Test func theIntentsAskForAnUnlockedPhone() {
       #expect(AskBotIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)
       #expect(WriteToBotIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)

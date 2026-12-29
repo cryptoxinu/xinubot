@@ -10,6 +10,7 @@ import { labelsAbove } from '../../runtime/input.ts';
 import type { Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import type { ToolContext } from '../../tools/types.ts';
+import { goesOnThere } from '../../voices/reply-to.ts';
 import type { DelegationParts } from './parts.ts';
 
 // The one helper that hangs a run on another one. Bot, space, parent, labels and mode are written here and no argument of
@@ -52,6 +53,7 @@ export function openThread(
     // What only one device may see stays with it, whoever goes on with it.
     ...[above?.['private_to'] ?? null, p.clock.now()],
   ]);
+  goesOnThere(t, id, o.caller.threadId, p.clock.now());
   if (o.labels === 'caller') {
     p.labels().inherit(t, id, o.caller.threadId);
     p.labels().add(t, id, labelsOfCaller(t, o.caller), '');

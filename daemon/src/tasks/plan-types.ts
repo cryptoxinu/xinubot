@@ -39,7 +39,7 @@ export interface StepRow {
   why?: NotChecked;
   /** The bot has said so, and no call of its own has shown it. */
   isSaid?: true;
-  /** Of one of which nobody knows: the action that may have done it. */
+  /** The action that did this step or whose outcome is still unknown. */
   action?: string;
 }
 export interface RuleRow {

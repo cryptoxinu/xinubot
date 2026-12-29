@@ -235,6 +235,28 @@ enum ActionWords {
     return nil
   }
 
+  /// Everybody in one field of a message, as they are signed. Empty for a field that is no plain list.
+  static func people(_ target: JSONObject, in key: String?) -> [String] {
+    guard let key, ["to", "cc", "bcc", "participants"].contains(key),
+      case .array(let list)? = target[key]
+    else { return [] }
+    let people: [String] = list.compactMap { entry in
+      if case .string(let handle) = entry { handle } else { nil }
+    }
+    return people.count == list.count ? people : []
+  }
+
+  /// One card and one yes for all of them, however many they are. Nil where one gets it.
+  static func oneYes(_ target: JSONObject) -> String? {
+    let count = ["to", "cc", "bcc", "participants"].reduce(0) {
+      $0 + people(target, in: $1).count
+    }
+    return count > 1 ? oneYes(count) : nil
+  }
+  static func oneYes(_ count: Int) -> String {
+    count == 2 ? "One yes sends it to both of them." : "One yes sends it to all \(count) of them."
+  }
+
   private static func isVaultUse(_ target: JSONObject) -> Bool { vaultUse(target) != nil }
 
   private static func isMailingList(_ target: JSONObject) -> Bool {

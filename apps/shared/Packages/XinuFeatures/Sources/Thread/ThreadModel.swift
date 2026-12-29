@@ -50,6 +50,8 @@ public final class ThreadModel {
 
   /// What is written here. It belongs to the talk, so another screen of the same talk has the same one.
   let composer: ComposerState
+  /// Each window presents and dismisses its own PIN, even when the draft is shared.
+  let pin = PinPresenter()
   /// Only the screen that asked presents the warning. The answer is shared across talks on this device.
   var photoWarning: PhotoWarning?
   @ObservationIgnored var photoDefaults = UserDefaults.standard
@@ -395,11 +397,34 @@ public final class ThreadModel {
     return Date(timeIntervalSince1970: Double(run.startedAt) / 1000 + Self.longRun)
   }
 
+  func openWithPin() async -> Bool {
+    let before = composer.edits
+    let opened = await workspace.openWithPin(on: pin)
+    return opened && before == composer.edits && composer.wasNotOpened
+  }
+
+  /// For a message that waits in this talk already.
+  func openAgain() async {
+    await workspace.openAgain(pin: pin)
+  }
+
+  /// Both recovery buttons and Return follow the destination of the interrupted tap.
+  func submit(
+    newThread: Bool = false, confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false
+  ) async -> ThreadId? {
+    if newThread || composer.retriesInNewThread {
+      return await askInNewThread(confirming: warning, withoutOpening: withoutOpening)
+    }
+    return await sendMessage(confirming: warning, withoutOpening: withoutOpening) ? id : nil
+  }
+
   @ObservationIgnored private var isAsking = false
 
   /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
   /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
-  func askInNewThread(confirming warning: PhotoWarning? = nil) async -> ThreadId? {
+  func askInNewThread(confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false) async
+    -> ThreadId?
+  {
     guard !isAsking, !composer.isLocked, let thread = content.thread,
       maySendPhotos(newThread: true, confirming: warning)
     else { return nil }
@@ -407,13 +432,19 @@ public final class ThreadModel {
     defer { isAsking = false }
     let meant = composer.canSend ? composer.typed : nil
     let (task, beside) = (composer.about, composer.isBeside)
+    // Before there is a new talk, which would stay behind empty.
+    if !withoutOpening, meant != nil, let blocks = composer.blocks(),
+      await !composer.isOpen(for: blocks, pin: pin, newThread: true)
+    {
+      return nil
+    }
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
       if let meant, composer.canSend, composer.typed == meant, composer.about == task,
         composer.isBeside == beside
       {
         // Where it could not be sent it is in the field again, and so is the reason.
-        guard await composer.send(to: new.id) else { return nil }
+        guard await composer.send(to: new.id, checked: true) else { return nil }
       }
       return new.id
     } catch {

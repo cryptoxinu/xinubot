@@ -63,6 +63,40 @@ struct SignedFact: View {
   }
 }
 
+/// Of many people how many they are and the first of them. All of them stand behind one tap.
+struct FirstOfMany: View {
+  private static let few = 6
+  private let people: [String]
+  private let id: String
+  @State private var isWhole = false
+
+  /// `people`: each with every line that says who it is.
+  init(_ people: [String], id: String) {
+    self.people = people
+    self.id = id
+  }
+
+  static func isLong(_ people: [String]) -> Bool { people.count > few }
+
+  /// What stands there before the tap, and after it.
+  static func lines(_ people: [String], isWhole: Bool) -> String {
+    let shown = isWhole ? people : Array(people.prefix(few))
+    return (["\(people.count) people"] + shown).joined(separator: "\n")
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(address: MarkedText.attributed(Self.lines(people, isWhole: isWhole)))
+        .fixedSize(horizontal: false, vertical: true)
+      if !isWhole {
+        QuietAction(to: Text("Show all \(people.count)"), id: "\(id).all") { isWhole = true }
+          .frame(minHeight: Size.touch)
+      }
+    }
+    .accessibilityElement(children: .contain)
+  }
+}
+
 /// The name of a part of a long sheet.
 struct SheetHeading: View {
   let words: String

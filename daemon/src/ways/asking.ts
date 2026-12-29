@@ -3,6 +3,7 @@ import type { NewFact } from '../memory/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { putQuestion } from '../gateway/asked.ts';
+import type { CodeQuestion } from '../gateway/ports.ts';
 import type { CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -87,7 +88,15 @@ export function askOne(
     if (q === null || threadId === null) continue;
     mark(t, { space, key, state: 'asked' }, now);
     const labels: Labels = { ...NONE, private: true, privateSources: [`memory:${space}`] };
-    return putQuestion(t, { kind: SPLIT, ...q, threadId, labels, kept: { space, key } }, now);
+    return putQuestion(t, {
+      kind: SPLIT,
+      asks: JSON.stringify([space, key]),
+      legacyAsks: (kept) => JSON.stringify([kept['space'], kept['key']]),
+      ...q,
+      threadId,
+      labels,
+      kept: { space, key },
+    });
   }
   return null;
 }
@@ -111,12 +120,10 @@ const wordIn = (kept: JsonObject, name: string): string => {
 function isSplitOver(
   r: Reader,
   said: readonly Said[],
-  q: { space: string; key: Key; cardId: string },
+  q: { space: string; key: Key; askedAt: number },
 ): boolean {
   const key = keyText(q.key);
-  const askedAt = Number(
-    r.prepare('SELECT created_at FROM cards WHERE id = ?').get([q.cardId])?.['created_at'],
-  );
+  const { askedAt } = q;
   const { off, removed, from } = rulesOf(r, q.space);
   return (
     off.has(areaOf(q.key)) ||
@@ -124,6 +131,18 @@ function isSplitOver(
     askedAt <= from ||
     said.some((s) => keyText(s.key) === key && s.at > askedAt)
   );
+}
+
+export function splitOver(
+  r: Reader,
+  q: CodeQuestion,
+  said: (r: Reader, space: string) => Said[],
+): string | null {
+  const space = wordIn(q.kept, 'space');
+  const key = keyIn(wordIn(q.kept, 'key'));
+  return key === null || isSplitOver(r, said(r, space), { space, key, askedAt: q.askedAt })
+    ? 'That question no longer applies, so I left your preferences as they are.'
+    : null;
 }
 
 export function onSplit(
@@ -138,7 +157,10 @@ export function onSplit(
   const key = keyIn(wordIn(a.kept, 'key'));
   if (key === null || a.answer === DEPENDS || a.answer === HOLDS) return;
   const before = said(t, space);
-  if (isSplitOver(t, before, { space, key, cardId: a.cardId })) return;
+  const askedAt = Number(
+    t.prepare('SELECT created_at FROM cards WHERE id = ?').get([a.cardId])?.['created_at'],
+  );
+  if (isSplitOver(t, before, { space, key, askedAt })) return;
   if (a.answer === OVER) return keeps.forget(t, space, key);
   say(t, keeps, before, { space, key, text: a.answer, source: sourceOf(c, a.cardId), now });
 }
@@ -257,20 +279,23 @@ export function nextStep(
     return null;
   }
   mark(t, { space, key: threadId, state: 'talking' }, now);
-  return putQuestion(
-    t,
-    {
-      ...{
-        kind: TALK,
-        prompt: step.prompt,
-        options: [...step.options, SKIP, ENOUGH],
-        threadId,
-        labels: SHOWN,
-      },
-      ...{ kept: { space, step: at }, allowFreeText: true },
-    },
-    now,
-  );
+  return putQuestion(t, {
+    kind: TALK,
+    asks: JSON.stringify([space, at]),
+    legacyAsks: (kept) => JSON.stringify([kept['space'], kept['step']]),
+    prompt: step.prompt,
+    options: [...step.options, SKIP, ENOUGH],
+    threadId,
+    labels: SHOWN,
+    kept: { space, step: at },
+    allowFreeText: true,
+  });
+}
+export function talkOver(r: Reader, { kept, threadId, askedAt }: CodeQuestion): string | null {
+  const space = wordIn(kept, 'space');
+  return marksOf(r, space, 'talking').has(threadId) && rulesOf(r, space).from <= askedAt
+    ? null
+    : 'That conversation has ended, so I left your preferences as they are.';
 }
 function endTalk(t: Tx, space: string, now: number): void {
   t.prepare("DELETE FROM way_marks WHERE space = ? AND state = 'talking'").run([space]);

@@ -16,7 +16,7 @@ import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
-import { trackerRows } from '../../trackers/purge.ts';
+import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
 import { orderRows } from '../../policy/standing-purge.ts';
 import { wikiRows } from '../../wiki/purge.ts';
@@ -212,6 +212,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR ${TELLS_OF_LINK}
+             OR ${TELLS_OF_AIM}
              OR (kind = 'notice' AND body ->> '$.opens.id' IN ${REFS})
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
@@ -284,7 +285,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
     at: 'x.created_at',
-    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}`,
+    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}
+             OR ${SHOWS_AIMS}`,
     remove: `UPDATE views SET title = '', body = '{}', name = NULL, kept_at = NULL,
                removed_at = coalesce(removed_at, :now) WHERE id = :key`,
   },

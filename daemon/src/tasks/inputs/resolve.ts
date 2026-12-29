@@ -2,7 +2,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { type Day, dayIn } from '../../memory/dates.ts';
 import { standingOf } from '../../memory/now.ts';
-import { plain } from '../../memory/tombstones.ts';
+import { HIDDEN, plain } from '../../memory/tombstones.ts';
 import type { Fact } from '../../memory/types.ts';
 import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
@@ -45,7 +45,8 @@ function wordsOf(
     .prepare(
       `SELECT m.id, m.blocks, m.run_id, m.created_at FROM messages m
          JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' ORDER BY m.n DESC LIMIT 20`,
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
+         AND m.id NOT IN (${HIDDEN}) ORDER BY m.n DESC LIMIT 20`,
     )
     .all([threadId])
     .map((m) => ({
@@ -149,19 +150,21 @@ export function resolveInputs(
     }
     const plainly = (value: string | null | undefined): Pick<InputValue, 'value'> | null =>
       value == null ? null : { value };
-    const sources: [From, () => Pick<InputValue, 'value' | 'isOpen'> | null][] = [
-      ['answer', () => plainly(given?.value)],
-      ['message', () => plainly(said.value)],
+    const earlier = i.type === 'text' ? null : find(i, before).value;
+    const memory = remembered(r, i, w);
+    // A mention in the thread ("I might live in Porto") cannot settle the same value in memory.
+    const repeatsOpen = memory?.isOpen === true && earlier !== null && plain(earlier) === plain(memory.value);
+    const sources: [From, Pick<InputValue, 'value' | 'isOpen'> | null][] = [
+      ['answer', plainly(given?.value)],
+      ['message', plainly(said.value)],
       // "And a day earlier?" moves the days that were said before it.
-      ['message', () => plainly(moved(i))],
-      ['thread', () => (i.type === 'text' ? null : plainly(find(i, before).value))],
-      ['memory', () => remembered(r, i, w)],
-      ['default', () => plainly(i.assume?.value)],
+      ['message', plainly(moved(i))],
+      ['thread', repeatsOpen ? null : plainly(earlier)],
+      ['memory', memory],
+      ['default', plainly(i.assume?.value)],
     ];
-    const found = sources
-      .map(([from, get]) => ({ from, is: get() }))
-      .find((x) => x.is !== null && (x.from === 'answer' || !isOver(i, x.is.value)));
-    if (found?.is != null) inputs.push({ name: i.name, from: found.from, ...found.is });
+    const found = sources.find(([from, x]) => x !== null && (from === 'answer' || !isOver(i, x.value)));
+    if (found?.[1] != null) inputs.push({ name: i.name, from: found[0], ...found[1] });
     else if (i.required) missing.push(i.name);
   }
   return { inputs, missing };

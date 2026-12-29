@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { openOf } from '../../src/store/index.ts';
 import { type About, placeOf } from '../../src/memory/place.ts';
 import { ownWords } from '../../src/memory/pass/own-words.ts';
 import { phrasesIn } from '../../src/memory/pass/phrases.ts';
@@ -160,6 +161,30 @@ test('forget.word: "forget that" takes the one thing it is about, asks among sev
   assert.equal(s.forgotten.length, 2);
   await s.tap(card.id, 'None of them');
   assert.equal(s.forgotten.length, 2);
+});
+
+test('forget.replay: an answer is not consumed if the order to forget cannot be written', async (t) => {
+  const s = captureLab(t);
+  const chat = s.chat();
+  s.writer = () => [
+    item({ predicate: 'drives', value: 'a van' }),
+    item({ predicate: 'hobby', value: 'chess' }),
+  ];
+  await s.say(chat, 'I drive a van and my hobby is chess');
+  s.writer = () => [forget('Forget that')];
+  await s.say(chat, 'Forget that');
+  const card = s.cards()[0]!;
+  const [choice] = card.body['options'] as string[];
+  assert.ok(choice);
+  const sql = (statement: string) => s.store.tx((tx) => openOf(tx).db.exec(statement));
+  sql("CREATE TEMP TRIGGER full BEFORE INSERT ON tombstones BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  await assert.rejects(s.tap(card.id, choice), /disk full/);
+  sql('DROP TRIGGER full');
+  const count = () => s.store.readTx((r) => r.prepare('SELECT count(*) AS n FROM tombstones').get([])?.['n']);
+  assert.equal(count(), 0);
+  await s.again().redoAnswers();
+  await s.again().redoAnswers();
+  assert.equal(count(), 1);
 });
 
 test('digest.second_reading: once, for what no row names, when a chat has been still, and never for nothing', async (t) => {

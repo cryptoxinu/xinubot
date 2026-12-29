@@ -133,7 +133,7 @@ export function connectionsTool(p: {
           description:
             'Puts a card before the owner that opens the service in Connections. When what the owner wants needs it. The service by its name, never an address.',
         },
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
     },
     notYet: NOT_YET,

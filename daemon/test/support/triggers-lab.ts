@@ -179,8 +179,7 @@ export async function triggersLab(
       await rest();
     },
     async makeFor(bot, a) {
-      const made = lab.propose(a, { bot });
-      if (!made.free) await lab.sign(made);
+      await lab.make(a, { bot });
     },
   };
   // `versions` of the lab is a getter, and stays one: a daemon that starts again has others.

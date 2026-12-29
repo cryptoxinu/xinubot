@@ -1,9 +1,10 @@
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { threadOfMessage } from '../../store/talks.ts';
 import type { Home } from '../schema/types.ts';
 import type { Wish } from './asks.ts';
+import { saidIn } from './said.ts';
 
 /** `open`: to be written. `asked`: a card waits. `done`: it is written. `left`: nothing came of it. */
 export type TaughtState = 'open' | 'asked' | 'done' | 'left';
@@ -79,6 +80,24 @@ export function askedBy(r: Reader, cardId: string): (TaughtRow & { options: Reco
   const x = r.prepare("SELECT * FROM taught WHERE card_id = ? AND state = 'asked'").get([cardId]);
   if (x === undefined) return null;
   return { ...rowOf(x), options: JSON.parse(String(x['wish'] ?? '{}')) as Record<string, Wish> };
+}
+/** Before question cursors, only the card, its buttons in taught and the original message were kept. */
+export function earlierQuestions(r: Reader, bot: string, space: string, prompt: string) {
+  return r
+    .prepare(
+      `SELECT c.id, a.wish, m.id AS message_id, m.blocks
+       FROM taught a JOIN cards c ON c.id = a.card_id JOIN threads h ON h.id = c.thread_id
+         JOIN messages m ON m.id = a.message_id
+       WHERE a.state = 'asked' AND c.state = 'open' AND h.bot = ? AND h.space = ? AND c.body ->> 'prompt' = ?
+         AND NOT EXISTS (SELECT 1 FROM cursors x WHERE x.stream = 'card:' || c.id
+           AND x.account_id GLOB 'question:*' AND x.position ->> 'asks' IS NOT NULL)`,
+    )
+    .all([bot, space, prompt])
+    .map((x) => ({
+      id: String(x['id']),
+      options: JSON.parse(String(x['wish'])) as Record<string, Wish>,
+      said: saidIn(String(x['message_id']), JSON.parse(String(x['blocks'])) as MessageBlock[]),
+    }));
 }
 export const openCards = (r: Reader): string[] =>
   r
