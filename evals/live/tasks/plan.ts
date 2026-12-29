@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import { planDoors, type PlanDoor } from '../../../daemon/src/models/plan-door.ts';
 import { SHIPPED, modelsOfPlan } from '../../../daemon/src/models/vendor-list.ts';
+import { signedBilling } from '../../../daemon/src/runtime/claude-plan/billing.ts';
+import { fixed } from '../../../daemon/test/support/two-models.ts';
 import { claudePlanModule } from '../../../daemon/src/runtime/claude-plan/module.ts';
 import type { SubscriptionTransport } from '../../../daemon/src/runtime/claude-plan/transport.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
@@ -59,7 +61,8 @@ export function attended(o: {
       };
     },
     async ready(d: WholeDaemon) {
-      assert.equal(await d.host.need('claude-plan'), 'ready');
+      for (const name of ['models', 'model-control', 'claude-plan'])
+        assert.equal(await d.host.need(name), 'ready', name);
       await (sweep ?? assert.fail('plan was not started'))();
       const model =
         modelsOfPlan(SHIPPED, 'claude').find((m) => m.id === o.model) ?? assert.fail('unknown plan model');
@@ -83,6 +86,27 @@ export function attended(o: {
         billing: { plan: true, overage: false, account, at },
       };
       d.store.tx((tx) => signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at }));
+      assert.equal(signedBilling(() => d.store)(account).planOnly, true, 'No signed plan-only statement');
+    },
+    async choose(d: WholeDaemon, id: string) {
+      // A fresh fixture starts with the native stand-in as its default. Pin this talk to the plan account alone.
+      const ref = { provider: 'fake', model: o.model, profile: account };
+      assert.equal(d.host.port('modelControl').runtimeOf(ref), 'claude');
+      await d.phone.change('POST', '/models/choice', {
+        role: 'talk',
+        scope: 'thread',
+        id,
+        choice: fixed(ref),
+      });
+      const reply = await d.phone.call('GET', '/models/choice?role=talk&scope=thread&id=' + id);
+      const picked = reply['resolved'] as {
+        outcome: string;
+        now?: { model: string; profile?: string };
+        skipped?: { why: string }[];
+      };
+      assert.equal(picked.outcome, 'ok', JSON.stringify(picked.skipped?.map((s) => s.why)));
+      assert.equal(picked.now?.model, ref.model);
+      assert.equal(picked.now?.profile, ref.profile);
     },
   };
 }

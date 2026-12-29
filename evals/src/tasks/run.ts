@@ -530,6 +530,7 @@ export async function runTask(
   plan?: {
     module(root: string): DaemonModule;
     ready(d: WholeDaemon): Promise<void>;
+    choose(d: WholeDaemon, id: string): Promise<void>;
     tools: string[];
     prompts: string[];
   },
@@ -640,6 +641,7 @@ export async function runTask(
         }
       ).id
     : await d.thread();
+  await plan?.choose(d, threadId);
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   for (const { name, text } of task.files ?? []) blocks.push(await given(d, name, Buffer.from(text)));
@@ -762,7 +764,9 @@ export async function runTask(
   };
   if (plan && (!plan.tools.length || d.script.seen.length || outcome.costMicro !== 0))
     throw Error(
-      'Plan turn ' +
+      'Plan lane ' +
+        String(d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane']) +
+        ', turn ' +
         state +
         ', tools ' +
         plan.tools.length +
