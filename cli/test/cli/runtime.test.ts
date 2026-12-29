@@ -46,6 +46,8 @@ test('cli.runtime: the owner sets the Claude plan up from a command line, and a 
   const before = await xinu.run(['runtime', 'status']);
   assert.match(before.out, /the claude program is not installed; run xinu runtime install claude/);
   assert.equal((await xinu.run(['runtime', 'install', 'gemini'])).exit, 2);
+  const off = await xinu.run(['runtime', 'install', 'antigravity']);
+  assert.match(off.err, /no program antigravity/);
   const installed = await xinu.run(['runtime', 'install', 'claude']);
   assert.equal(installed.exit, 0, installed.err);
   assert.match(installed.out, /the claude program is installed\n$/);

@@ -41,12 +41,16 @@ test('look_back.evening: a card at half past six when something is still open, a
   evening();
   const [together, ...cards] = digests(x);
   assert.equal(together?.title, '3 bills, 1 thing you said you would do, 1 parcel');
+  assert.ok(together?.items.includes('Settled: Pay the water'));
+  assert.ok(!together?.items.includes('Pay the water'));
   assert.deepEqual(cards, [
     {
       title: 'Before the day ends',
       items: ['Still open: Pay today', 'Tomorrow, early: Send the plan', 'Today: Settled today: 1 bill'],
     },
   ]);
+  b.tx((tx) => x.finds.act(tx, done.id, { state: 'undo' }, { who: 'owner', deviceId: b.phone.deviceId }));
+  assert.ok(digests(x)[0]?.items.includes('Pay the water'));
 });
 
 test('look_back.week: what was settled and what comes, on a Sunday alone', async (t) => {

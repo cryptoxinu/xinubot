@@ -48,7 +48,7 @@ export interface Act {
   /** One request to the model, with its answer in pieces. */
   answer(...pieces: string[]): void;
   /** Uses a tool of ours as the program does. Null: no answer came. */
-  call(tool: string, args: JsonObject): Promise<JsonObject | null>;
+  call(tool: string, args: JsonObject, id?: number): Promise<JsonObject | null>;
   step(what: JsonObject): void;
   /** An error that the program keeps to itself, before it asks again. */
   error(): void;
@@ -205,7 +205,7 @@ export class FakeAntigravity {
             }),
           );
         },
-        call: async (name, args) => {
+        call: async (name, args, id) => {
           const here = at++;
           const say = (state: string): void =>
             step({ step_index: here, step_type: 'tool', tool_name: offeredName(name), state });
@@ -214,7 +214,7 @@ export class FakeAntigravity {
             method: 'POST',
             headers: { authorization: `Bearer ${door.secret}`, 'content-type': 'application/json' },
             body: JSON.stringify({
-              ...{ jsonrpc: '2.0', id: 1, method: 'tools/call' },
+              ...{ jsonrpc: '2.0', id: id ?? here, method: 'tools/call' },
               params: { name, arguments: args },
             }),
           }).catch(() => null);

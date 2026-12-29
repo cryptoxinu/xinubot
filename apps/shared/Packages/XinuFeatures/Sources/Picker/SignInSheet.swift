@@ -281,6 +281,15 @@ struct SignInParts {
           line: billing.line.map { Text(verbatim: $0).exactly() },
           isPicked: flow.hasNoExtraUse, prominentCheck: true, id: "sign_in.extra"
         ) { flow.hasNoExtraUse.toggle() }
+        if let turns = signIn.planTurns {
+          AnswerRow(
+            Text("Allow work while I’m away"),
+            line: Text(
+              "Up to \(turns > 0 ? turns : 20) turns a day on this account, shared by all my unattended work, including noticing."
+            ),
+            isPicked: flow.unattended, prominentCheck: true, id: "sign_in.unattended"
+          ) { flow.unattended.toggle() }
+        }
       }
     }
     Say(

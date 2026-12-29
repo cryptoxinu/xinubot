@@ -14,6 +14,7 @@
  *  - A private result never reaches a provider that may train (R-114); every outbound text is redacted at the provider
  *    boundary (rule 11); a limit ends the turn rather than offering a second login of the same vendor (standing ruling).
  */
+import { quietAnswer } from './quiet.ts';
 import { mkdir, rm } from 'node:fs/promises';
 import type { ErrorBody, Json, Labels } from '@xinu/proto';
 import { takesUp } from '../../engine/again.ts';
@@ -55,7 +56,14 @@ import type { Judging } from '../judging.ts';
 import type { PictureReader } from '../picture-reader.ts';
 import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
-import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
+import type {
+  AgentRuntime,
+  QuietRequest,
+  RuntimeEvent,
+  SessionHandle,
+  SessionSpec,
+  TurnInput,
+} from '../types.ts';
 import { type AdmitDeps, type LeaveDecision, type TurnFacts, admit, needsLeave } from './admission.ts';
 import type { LeaveRefusal, PlanLeaves, ReservedTurn } from '../plan-leaves.ts';
 import { accountDiffers } from './billing.ts';
@@ -408,6 +416,41 @@ export class ClaudePlanRuntime implements AgentRuntime {
         if (!signal.aborted) rememberAccount?.(profile, account);
       },
     };
+  }
+
+  async quiet(q: QuietRequest): Promise<string | null> {
+    const profile = q.ref.profile;
+    if (profile === undefined || this.#plan !== null) return null;
+    const plan: PlanSpec = {
+      profile,
+      model: q.ref.model,
+      loginDir: this.#deps.loginDir(profile),
+      workDir: this.#deps.workDir(q.stepId),
+      systemPrompt: this.#deps.redactor.redact(q.system, 'provider', { thread: q.threadId }).text,
+    };
+    this.#plan = plan;
+    const signal = AbortSignal.any([q.signal, this.#left.signal, this.#stop.signal]);
+    const over = this.#deps.begins?.(profile, () => this.#leave());
+    try {
+      return await quietAnswer({ ...q, signal }, this.#deps, async (terms) => {
+        const open = async (): Promise<void> => {
+          await this.#prepare(plan);
+          signal.throwIfAborted();
+          await this.#initialize(plan, this.#opened(plan, terms), signal);
+        };
+        this.#opening = open();
+        await this.#opening;
+        if (this.#session === null || this.#iterator === null) throw signedOut();
+        return { session: this.#session, iterator: this.#iterator };
+      });
+    } finally {
+      this.#opening = null;
+      try {
+        await this.#closeSession();
+      } finally {
+        over?.();
+      }
+    }
   }
 
   async start(spec: SessionSpec): Promise<SessionHandle> {
@@ -770,20 +813,38 @@ export class ClaudePlanRuntime implements AgentRuntime {
             ...{ open: this.#noted(open, isSeen), input: this.#noted(turn.step.input, isSeen) },
           },
         );
-        const held = this.#heldBack(ctx, signal);
-        if (held !== null) {
-          this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
-          // It does not know what was not sent, so the next turn hands the conversation over anew.
+        const sent: { refused?: Terminal } = {};
+        const beforeSend = (): boolean => {
+          if (
+            this.#current !== turn ||
+            this.#session !== session ||
+            this.#cancelled ||
+            this.#left.signal.aborted
+          )
+            return false;
+          const held = this.#heldBack(ctx, signal);
+          if (held !== null) {
+            sent.refused = held;
+            this.#queue.push(held);
+            this.#queue.finish();
+            return false;
+          }
+          turn.shown = [...seen.keys()];
+          if (seen.size > 0) turn.instead = read.passed;
+          this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
+          return true;
+        };
+        if (session.gatesSend === true) session.push(message, beforeSend);
+        else if (beforeSend()) session.push(message);
+        else {
+          this.#close(turn, 'failed', null);
           await this.#closeSession();
-          yield held;
+          yield sent.refused ?? { type: 'done', reason: 'interrupted' };
           return;
         }
-        session.push(message);
-        turn.shown = [...seen.keys()];
-        if (seen.size > 0) turn.instead = read.passed;
-        this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
         if (fresh) {
-          const failed = await this.#becomeReady(signal);
+          const started = await this.#becomeReady(signal);
+          const failed: Terminal | null = sent.refused ?? started;
           if (failed !== null) {
             const stopped = failed.type === 'done' && failed.reason === 'interrupted';
             this.#close(turn, stopped ? 'done' : 'failed', null);
@@ -964,6 +1025,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     };
     if (
       this.#session !== null &&
+      this.#session.singleTurn !== true &&
       this.#alive &&
       this.#verified &&
       this.#identity !== null &&
@@ -1044,17 +1106,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
    */
   async #openSession(ctx: RunContext, signal: AbortSignal): Promise<void> {
     const { spec, plan } = this.#here();
-    // Before each child start, re-check the installed runtime tree is unchanged since the daemon's full check (LN-14):
-    // a vendor file changed or planted since then must never be started. A failure ends the turn with a plain reason.
-    const check = this.#deps.checkInstalled;
-    if (check !== undefined) {
-      const ready = await check();
-      if (!ready.ready) throw new XinuError('unsupported', ready.reason);
-    }
-    // Make both folders with mode 0700 before opening: the child's cwd must exist or the process will not start, and
-    // the login folder holds the sign-in. The work folder is removed again on close (LN-3, LN-10, LN-16).
-    await mkdir(plan.loginDir, { recursive: true, mode: 0o700 });
-    await mkdir(plan.workDir, { recursive: true, mode: 0o700 });
+    await this.#prepare(plan);
     const host = {
       run: () => ctx,
       executor: spec.tools,
@@ -1093,6 +1145,24 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // It was taken away while the folders were made; the sign-out waits, and removes them.
     if (this.#left.signal.aborted) throw signedOut();
     const session = this.#opened(plan, { server, canUseTool: gate, maxTurns: this.#deps.maxTurns });
+    await this.#initialize(plan, session, signal);
+  }
+
+  async #prepare(plan: PlanSpec): Promise<void> {
+    // Before each child start, re-check the installed runtime tree is unchanged since the daemon's full check (LN-14):
+    // a vendor file changed or planted since then must never be started. A failure ends the turn with a plain reason.
+    const check = this.#deps.checkInstalled;
+    if (check !== undefined) {
+      const ready = await check();
+      if (!ready.ready) throw new XinuError('unsupported', ready.reason);
+    }
+    // Make both folders with mode 0700 before opening: the child's cwd must exist or the process will not start, and
+    // the login folder holds the sign-in. The work folder is removed again on close (LN-3, LN-10, LN-16).
+    await mkdir(plan.loginDir, { recursive: true, mode: 0o700 });
+    await mkdir(plan.workDir, { recursive: true, mode: 0o700 });
+  }
+
+  async #initialize(plan: PlanSpec, session: SubscriptionSession, signal: AbortSignal): Promise<void> {
     this.#session = session;
     this.#iterator = session.messages()[Symbol.asyncIterator]();
     this.#verified = false;
@@ -1217,7 +1287,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
             | { startTimeout?: boolean; planLimitFrame?: boolean; planPaidUse?: boolean; resetsAt?: number }
             | undefined)
         : undefined;
-    const { plan } = this.#here();
+    const plan = this.#plan;
+    if (plan === null) return null;
     // Paid use reported before `init` (paid overage, or a bought-credits requirement) means the plan would spend real
     // dollars: lapse the signed plan-only billing so the next turn uses the owner's next model and the plan is not
     // retried until the owner signs the plan question anew, exactly as the post-init paths do (LN-45). The lapse already

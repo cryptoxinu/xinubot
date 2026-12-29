@@ -918,6 +918,128 @@ public struct PhonePoint: Codable, Sendable, Equatable {
   }
 }
 
+public struct DayList: Codable, Sendable, Equatable {
+  public var id: String
+  public var title: String
+
+  public init(id: String, title: String) {
+    self.id = id
+    self.title = title
+  }
+}
+
+public struct DayItem: Codable, Sendable, Equatable {
+  public var id: String
+  public var list: String
+  public var title: String
+  public var at: Int?
+  public var stamp: Int
+
+  public init(id: String, list: String, title: String, at: Int? = nil, stamp: Int) {
+    self.id = id
+    self.list = list
+    self.title = title
+    self.at = at
+    self.stamp = stamp
+  }
+}
+
+public struct DayEdit: Codable, Sendable, Equatable {
+  public var key: String
+  public var list: String
+  public var id: String?
+  public var title: String?
+  public var at: Int?
+  public var done: Bool?
+  public var stamp: Int?
+
+  public init(key: String, list: String, id: String? = nil, title: String? = nil, at: Int? = nil, done: Bool? = nil, stamp: Int? = nil) {
+    self.key = key
+    self.list = list
+    self.id = id
+    self.title = title
+    self.at = at
+    self.done = done
+    self.stamp = stamp
+  }
+}
+
+public struct DayDrive: Codable, Sendable, Equatable {
+  public var key: String
+  public var from: String?
+  public var to: String
+  public var at: Int
+
+  public init(key: String, from: String? = nil, to: String, at: Int) {
+    self.key = key
+    self.from = from
+    self.to = to
+    self.at = at
+  }
+}
+
+public struct DayTime: Codable, Sendable, Equatable {
+  public var key: String
+  public var minutes: Int
+
+  public init(key: String, minutes: Int) {
+    self.key = key
+    self.minutes = minutes
+  }
+}
+
+public struct DayBoundary: Codable, Sendable, Equatable {
+  public var key: String
+  public var place: String
+  public var entering: Bool
+  public var until: Int
+
+  public init(key: String, place: String, entering: Bool, until: Int) {
+    self.key = key
+    self.place = place
+    self.entering = entering
+    self.until = until
+  }
+}
+
+public struct DayReport: Codable, Sendable, Equatable {
+  public var lists: [DayList]?
+  public var items: [DayItem]?
+  public var defaultList: String?
+  public var applied: String?
+  public var error: String?
+  public var maps: Bool?
+  public var origin: String?
+  public var times: [DayTime]?
+  public var delivered: [String]?
+  public var crossed: [String]?
+
+  public init(lists: [DayList]? = nil, items: [DayItem]? = nil, defaultList: String? = nil, applied: String? = nil, error: String? = nil, maps: Bool? = nil, origin: String? = nil, times: [DayTime]? = nil, delivered: [String]? = nil, crossed: [String]? = nil) {
+    self.lists = lists
+    self.items = items
+    self.defaultList = defaultList
+    self.applied = applied
+    self.error = error
+    self.maps = maps
+    self.origin = origin
+    self.times = times
+    self.delivered = delivered
+    self.crossed = crossed
+  }
+}
+
+public struct DayOrders: Codable, Sendable, Equatable {
+  public var edits: [DayEdit]
+  public var drives: [DayDrive]
+  public var boundaries: [DayBoundary]
+
+  public init(edits: [DayEdit], drives: [DayDrive], boundaries: [DayBoundary]) {
+    self.edits = edits
+    self.drives = drives
+    self.boundaries = boundaries
+  }
+}
+
 /// askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason.
 public struct PlaceAnswer: Codable, Sendable, Equatable {
   public var askId: String
@@ -9166,12 +9288,13 @@ public struct TodayRow: Codable, Sendable, Equatable {
   public var at: Millis?
   public var wholeDay: Bool?
   public var `private`: Bool?
+  public var repairs: [NoticedChoice]?
   public var actions: [TodayAction]
   public var says: [String]?
   public var more: [TodayMore]
   public var on: TodayPlace?
 
-  public init(id: String, kind: String, title: String, why: String? = nil, at: Millis? = nil, wholeDay: Bool? = nil, `private`: Bool? = nil, actions: [TodayAction], says: [String]? = nil, more: [TodayMore], on: TodayPlace? = nil) {
+  public init(id: String, kind: String, title: String, why: String? = nil, at: Millis? = nil, wholeDay: Bool? = nil, `private`: Bool? = nil, repairs: [NoticedChoice]? = nil, actions: [TodayAction], says: [String]? = nil, more: [TodayMore], on: TodayPlace? = nil) {
     self.id = id
     self.kind = kind
     self.title = title
@@ -9179,6 +9302,7 @@ public struct TodayRow: Codable, Sendable, Equatable {
     self.at = at
     self.wholeDay = wholeDay
     self.`private` = `private`
+    self.repairs = repairs
     self.actions = actions
     self.says = says
     self.more = more
@@ -9767,11 +9891,13 @@ public struct FindsAnswer: Codable, Sendable, Equatable {
 public struct FindStateRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
+  public var line: Int?
   public var act: NoticedAct?
 
-  public init(clientOpId: ClientOpId, state: State, act: NoticedAct? = nil) {
+  public init(clientOpId: ClientOpId, state: State, line: Int? = nil, act: NoticedAct? = nil) {
     self.clientOpId = clientOpId
     self.state = state
+    self.line = line
     self.act = act
   }
 
@@ -11296,9 +11422,10 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var trainsNot: Bool?
   public var trainsNotIn: [Slug]?
   public var noExtraUse: Bool?
+  public var planTurns: Int?
   public var payer: SignInPayer?
 
-  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, trainsNotIn: [Slug]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil) {
+  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, trainsNotIn: [Slug]? = nil, noExtraUse: Bool? = nil, planTurns: Int? = nil, payer: SignInPayer? = nil) {
     self.clientOpId = clientOpId
     self.profile = profile
     self.spaces = spaces
@@ -11309,6 +11436,7 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
     self.trainsNot = trainsNot
     self.trainsNotIn = trainsNotIn
     self.noExtraUse = noExtraUse
+    self.planTurns = planTurns
     self.payer = payer
   }
 }
@@ -11372,13 +11500,14 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
   public var trainsNot: Bool?
   public var onlyPublic: [String]?
   public var noExtraUse: Bool?
+  public var planTurns: Int?
   public var payer: SignInPayer?
   public var payerAsk: Bool?
   public var address: String?
   public var usedBy: [String]?
   public var keyName: String?
 
-  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil, payerAsk: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
+  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, planTurns: Int? = nil, payer: SignInPayer? = nil, payerAsk: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
     self.id = id
     self.label = label
     self.vendor = vendor
@@ -11402,6 +11531,7 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
     self.trainsNot = trainsNot
     self.onlyPublic = onlyPublic
     self.noExtraUse = noExtraUse
+    self.planTurns = planTurns
     self.payer = payer
     self.payerAsk = payerAsk
     self.address = address
@@ -14231,6 +14361,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/today/device", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/unfollow", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),

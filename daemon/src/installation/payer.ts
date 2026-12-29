@@ -54,7 +54,7 @@ function keptOf(r: Reader, profile: string): Kept {
   const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([profile]);
   return (JSON.parse(String(row?.['config'] ?? '{}')) as { provider?: Kept }).provider ?? {};
 }
-function signedInAt(r: Reader, profile: string): number {
+export function signedInAt(r: Reader, profile: string): number {
   const { slug, keyName } = keptOf(r, profile);
   const key = typeof keyName === 'string' ? keyName : `provider.${String(slug)}.${profile}`;
   return Math.max(...[profile, key].map((what) => Number(metaOf(r, sinceKey(what)) ?? 0)));

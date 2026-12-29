@@ -246,21 +246,9 @@ const plain = (v: Json): Json =>
 
 /** The moment of a local time in its zone, by which times of several zones have one order. */
 export function momentOf({ local, timeZone }: { local: string; timeZone: string }): number {
-  const asUtc = Date.parse(`${local}:00Z`);
-  const offset = (at: number): number => {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      ...{ timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit' },
-      ...{ hour: '2-digit', minute: '2-digit', second: '2-digit' },
-    }).formatToParts(at);
-    const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
-    return (
-      Date.parse(`${p['year']}-${p['month']}-${p['day']}T${p['hour']}:${p['minute']}:${p['second']}Z`) -
-      Math.floor(at / 1000) * 1000
-    );
-  };
-  // Twice, as the first guess can lie on the other side of a change of the clocks.
-  const first = asUtc - offset(asUtc);
-  return asUtc - offset(first);
+  // Match the calendar's compatible choice. Advance through a gap, and take the earlier of two occurrences.
+  return Temporal.PlainDateTime.from(local).toZonedDateTime(timeZone, { disambiguation: 'compatible' })
+    .epochMilliseconds;
 }
 
 /** The order of two values of one field. Null for amounts of two currencies, which have none. */

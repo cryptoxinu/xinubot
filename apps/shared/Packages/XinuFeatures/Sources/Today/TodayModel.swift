@@ -139,6 +139,15 @@ final class TodayModel {
     return keys.lazy.compactMap({ self.refused[$0]?.refusal }).first.map(Mark.refused)
   }
 
+  func repair(_ choice: NoticedChoice, on row: TodayRow, _ stage: Stage) async {
+    guard let on = row.on, let find = on.findId, let line = choice.line,
+      NoticedAct.known.contains(choice.act)
+    else { return }
+    let action = FindModule.said(
+      .yes, choice.act, line: line, of: find, thread: on.threadId, card: on.cardId)
+    await send(action, says: choice.label, undo: nil, stage)
+  }
+
   func act(_ action: TodayAction, on row: TodayRow, _ stage: Stage) async {
     guard let mutation = TodayAct.mutation(action, on: row) else { return }
     await send(

@@ -9,7 +9,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, writeFileSync } from 'node:fs';
-import { link, lstat, mkdir, readdir, realpath, rm, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -38,7 +38,7 @@ const CONFIG = join('.gemini', 'config');
  * What it makes with nobody signed in (seen 2026-12-28). None of it is the sign-in, and some of it holds words of a talk
  * or their titles, so none of it goes from one start to the next.
  */
-const NOT_THE_SIGN_IN: ReadonlySet<string> = new Set([
+const GENERATED: ReadonlySet<string> = new Set([
   CONFIG,
   ...[
     ...['brain', 'builtin', 'cli.log', 'conversation_summaries.db', 'conversations', 'crashes', 'implicit'],
@@ -49,7 +49,9 @@ const NOT_THE_SIGN_IN: ReadonlySet<string> = new Set([
 /** A sign-in is a few files. More than this is something else. */
 const [MOST_FILES, MOST_DEPTH] = [200, 6];
 
-export function sandboxed(p: ProcessParts): StartProgram {
+// Empty until the owner-present check of the pinned program. Never infer a login file from its contents.
+const LOGIN_FILES: readonly string[] = [];
+export function sandboxed(p: ProcessParts & { loginFiles?: readonly string[] }): StartProgram {
   return async ({ account, purpose, door, signal }) => {
     const ready = await p.installed();
     if (!ready.ready) throw notStarted(ready.reason);
@@ -79,7 +81,7 @@ export function sandboxed(p: ProcessParts): StartProgram {
       const isItsOwn = purpose.kind === 'sign_in' || purpose.kind === 'sign_out';
       const [home, work] = [isItsOwn ? login : join(made, 'home'), join(made, 'work')];
       await mkdir(work, { mode: 0o700 });
-      if (!isItsOwn) await secondNames(login, home);
+      const renew = isItsOwn ? null : await secondNames(login, home, p.loginFiles ?? LOGIN_FILES);
       await tell(home, door);
       const program = await realpath(p.programIn(ready.dir));
       const commandFile = join(made, 'command');
@@ -112,7 +114,13 @@ export function sandboxed(p: ProcessParts): StartProgram {
       const end = (): Promise<void> =>
         (ending ??= child
           .kill()
-          .then(clear)
+          .then(async () => {
+            try {
+              if (!sandbox.isAlive(made)) await renew?.();
+            } finally {
+              await clear();
+            }
+          })
           .catch((e: unknown) => {
             ending = null;
             throw e;
@@ -154,22 +162,48 @@ async function tell(home: string, door: Door | null): Promise<void> {
 const put = (path: string, what: JsonObject | string): void =>
   writeFileSync(path, typeof what === 'string' ? what : JSON.stringify(what), { mode: 0o600, flag: 'wx' });
 
-/** Gives each plain file of the sign-in a second name in the home of one start. A link or a device is none of it. */
-async function secondNames(login: string, home: string): Promise<void> {
+/**
+ * Only the verified names cross over. A replacement written by rename follows the session back only while the
+ * original is still the one we linked. Changes made in place already stand at both names.
+ */
+async function secondNames(
+  login: string,
+  home: string,
+  allowed: readonly string[],
+): Promise<() => Promise<void>> {
+  const unknown = () => notStarted('The Google sign-in files need to be checked on your Mac first.');
+  const linked: { name: string; ino: number }[] = [];
   let left = MOST_FILES;
   const go = async (at: string, depth: number): Promise<void> => {
-    await mkdir(join(home, at), { mode: 0o700 });
     for (const entry of await readdir(join(login, at), { withFileTypes: true })) {
       const name = join(at, entry.name);
-      if (NOT_THE_SIGN_IN.has(name)) continue;
+      if (GENERATED.has(name)) continue;
+      if (--left < 0) throw unknown();
       if (entry.isDirectory() && depth < MOST_DEPTH) await go(name, depth + 1);
-      else if (entry.isFile()) {
-        if (left-- === 0) throw notStarted('the sign-in folder holds more than a sign-in');
-        await link(join(login, name), join(home, name));
-      }
+      else if (entry.isFile() && allowed.includes(name)) {
+        const target = join(home, name);
+        await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+        await link(join(login, name), target);
+        const file = await lstat(target);
+        if (!file.isFile()) throw unknown();
+        linked.push({ name, ino: file.ino });
+      } else throw unknown();
     }
   };
+  await mkdir(home, { mode: 0o700 });
   await go('', 0);
+  return async () => {
+    for (const { name, ino } of linked) {
+      const [from, to] = [join(home, name), join(login, name)];
+      if ((await realpath(dirname(from))) !== dirname(from) || (await realpath(dirname(to))) !== dirname(to))
+        throw unknown();
+      const file = await lstat(from);
+      if (!file.isFile()) throw unknown();
+      if (file.ino === ino) continue;
+      if (file.nlink !== 1 || (await lstat(to)).ino !== ino) throw unknown();
+      await rename(from, to);
+    }
+  };
 }
 
 async function kindOf(path: string): Promise<'folder' | 'other' | null> {

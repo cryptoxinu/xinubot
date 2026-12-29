@@ -10663,8 +10663,9 @@ either rounding in the database, the files, the logs, a backup set or a model re
 until the desk has seen it work with a real account.
 
 1. **What counts.** A failed check of the owner's own, or one on the default branch that only somebody who may write there
-   can cause: a push, the timetable, the merge queue or a start by hand. With one more signed choice the checks of
-   everybody inside count too, which adds a pull request from a branch of the repository. Anything else that others cause,
+   can cause: a push, the timetable, the merge queue, or a start by hand or by a call. With one more signed choice the
+   checks of everybody inside count too, which adds a pull request from a branch of the repository and a colleague's
+   release, which runs on its tag. Anything else that others cause,
    such as a comment, an issue, a review or the end of another run, is outside on every branch, and so is an event that is
    not known here. It starts nothing, takes nothing of the day, and its green run takes back no failure. A fork is always
    outside, and so is a pull request from a branch of one, whoever wrote it. Of reviews, one that somebody inside asks the
@@ -10800,8 +10801,12 @@ put right, Undo, the end of the tracker, a purge.
    data, and can only choose from fixed answers and point at a sentence; an answer that was not offered counts for nothing.
    The sum, the day, the name and the quotation come from the source, by code. It is paid from the balance for work that
    nobody waits for, so the owner's own work never pays for it.
-8. **Without a model or a balance only what is sure shows:** an invoice of a proven sender who has written before, with its
-   number, its amount and its day; and a direct question from somebody the owner writes to. The rest is asked again at later
+8. **Only clear cases show without a model or a balance.** These include a numbered invoice with an amount and day from
+   a proven sender who has written before and a direct question from somebody the owner writes to. R-719 adds a direct
+   commitment in the owner's own sentence and a direct request to one person still unanswered after three working days.
+   For a proven sender the same applies to structured or carrier-numbered parcels still on the way and to a definite
+   renewal or expiry with a single future date in the same sentence. A renewal also needs a price or a named plan.
+   An actual verdict still decides. The rest is asked again at later
    looks, six times at most. A sign-in on a plan of the owner's is not used for it, unless they have allowed that for work
    that nobody attends.
 9. **Whose it is stands beside the name.** A card shows the address or the domain with the name that a sender chose. A mail
@@ -11283,6 +11288,27 @@ lock off, everything is as it was before there was one.
 7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock. A field that
    nobody asked for is left out of an answer and counts for nothing. One that is missing, has a wrong value or stands there with
    two values makes it no answer.
+
+**R-719. Changes, preparation and repeats in Today (L91b, December 28).** Extends R-666. Compare complete readings
+of a calendar in its account. A move replaces the earlier move. Say when a time is missing and reserve “cancelled”
+for a cancellation. Include answers to outstanding requests since yesterday. Today and the morning brief read the
+same findings. A sheet for a meeting, trip or deadline may collect existing facts, open points and the names of
+related documents in its space without waiting for the owner. Nothing is sent or booked. Keep the switch, the
+attention budget and quiet hours. A daily job may offer a repeating reminder after three matching owner actions or
+questions at equal day intervals. One tap sets it up. Declining keeps the subject digest so the offer stays away.
+Do not run the owner's old words as a new instruction. An accepted routine outlives its offer.
+
+**R-720. Device choices and ordered reminders (L91a and L91b, December 28).** One enrolled Mac of the owner reads
+the chosen Apple lists through EventKit and applies their queued changes in order. Apple owns these items and
+alerts. The daemon shows the last reading with its age. It does not schedule a second reminder. A chosen default
+routes ordinary new list items there. A conditional reminder still belongs to Xinu. An edit names the version seen.
+A creation carries the same mark on retry. Removing access drops the reading and pending work for that list.
+When the owner opts in to driving estimates, maps.eta asks that Mac for Apple Maps driving time from the preceding
+appointment or the starting place the owner chose. No estimate means no invented departure. The phone confirms
+a place locally and reports a boundary key. These device paths stay off pending audit and the device trial.
+An ordered wait uses the existing scheduler and survives closing the app. Use the linked source and exact identifiers
+for mail, calendar, trip, file and tracker conditions. An unavailable source cannot prove completion or silence
+a timed reminder. An available forecast uses the existing weather service and its town filter.
 
 **R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
 card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to

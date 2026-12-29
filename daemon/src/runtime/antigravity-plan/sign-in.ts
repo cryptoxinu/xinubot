@@ -12,6 +12,7 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { PlanModel, PlanSignIn } from '../../models/plan-door.ts';
 import { forgetRefusals } from '../../models/plan-refusals.ts';
+import { noteSignIn } from '../../installation/payer.ts';
 import { needsSignIn, signedInAgain } from '../../models/profiles.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
@@ -21,6 +22,7 @@ import type { PlanHolds, PlanSignInKey } from '../claude-plan/holds.ts';
 import { closeSignInCards } from '../claude-plan/sign-in-cards.ts';
 import { type Kept, keptRows } from '../plan-kept.ts';
 import type { PlanLogins } from '../plan-logins.ts';
+import { endPlanLeavesIn } from '../plan-leaves.ts';
 import { PlanStarts } from '../plan-starts.ts';
 import { modelsIn } from './models.ts';
 import type { StartProgram } from './session.ts';
@@ -71,7 +73,7 @@ interface Said {
   out: string;
 }
 
-const kept = keptRows('antigravity_plan:');
+export const kept = keptRows('antigravity_plan:');
 
 export class SignIns {
   readonly #p: SignInParts;
@@ -239,6 +241,9 @@ export class SignIns {
   #signedIn(account: string): void {
     const [key, now] = [this.#keyOf(account), this.#p.clock.now()];
     this.#p.store().tx((t) => {
+      // Google gives no stable account identity. A fresh login cannot inherit a signed leave.
+      endPlanLeavesIn(t, { account, by: 'sign_in', now });
+      noteSignIn(t, account, now);
       if (lastAccount(t, account) !== null) lapseBilling(t, account, now);
       rememberAccount(t, account, {}, now);
       // `at`: its models are asked for by whoever looks at them, should they not come now.
@@ -337,8 +342,7 @@ export class SignIns {
     await logins.sweep();
     const lost = this.known().filter(
       (account) =>
-        store().readTx((r) => needsSignIn(r, account)) &&
-        this.#hasFolder(account) &&
+        (store().readTx((r) => needsSignIn(r, account)) || !this.#hasFolder(account)) &&
         !this.#pending.has(account),
     );
     for (const account of lost) await logins.forget(account);

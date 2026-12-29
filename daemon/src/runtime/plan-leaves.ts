@@ -158,6 +158,7 @@ export function endPlanLeavesIn(
       clauses.push(`${col} = ?`);
       where.push(val);
     }
+  if (o.work === 'all' && o.mandateId === undefined) clauses.push('mandate_id IS NULL');
   const sql = clauses.join(' AND ');
   const accounts = [
     ...new Set(
@@ -479,23 +480,9 @@ export class PlanLeaves {
   }
 
   /** Writes a signed leave (the route behind the sheet calls this once it has verified the body). */
-  grant(o: {
-    account: string;
-    /** `all` or `<bot>/<slug>`. */
-    work: string;
-    turnsPerDay: number;
-    mandateId?: string;
-  }): string {
+  grant(o: PlanGrant): string {
     if (this.#isHosted()) throw new XinuError('unsupported', NO_LEAVE_HERE);
-    return this.#store().tx((t) => {
-      const id = `pll_${randomUUID()}`;
-      const now = this.#clock.now();
-      t.prepare(
-        `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, mandate_id, signed_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run([id, o.account, o.work, o.turnsPerDay, o.mandateId ?? null, now, now]);
-      return id;
-    });
+    return this.#store().tx((t) => grantPlanLeaveIn(t, o, this.#clock.now()));
   }
 
   /** Gives back a still-reserved turn only. A marked turn's prompt is on its way, so it is never released (point 9). */
@@ -630,4 +617,22 @@ export class PlanLeaves {
       mandate: (row['mandate'] ?? null) as string | null,
     };
   }
+}
+
+interface PlanGrant {
+  account: string;
+  /** `all` or `<bot>/<slug>`. */
+  work: string;
+  turnsPerDay: number;
+  mandateId?: string;
+}
+
+export function grantPlanLeaveIn(t: Tx, o: PlanGrant, now: number): string {
+  const id = `pll_${randomUUID()}`;
+
+  t.prepare(
+    `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, mandate_id, signed_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run([id, o.account, o.work, o.turnsPerDay, o.mandateId ?? null, now, now]);
+  return id;
 }

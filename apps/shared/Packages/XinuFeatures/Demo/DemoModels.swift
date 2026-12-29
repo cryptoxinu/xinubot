@@ -309,6 +309,7 @@
             state.signIns[at].spaces = (before + asked.spaces.filter { !before.contains($0) })
               .filter { asked.without?.contains($0) != true }
             if !asked.spaces.isEmpty { Self.confirm(&state.signIns[at], asked, had: before) }
+            if let turns = asked.planTurns { state.signIns[at].planTurns = turns }
             if asked.noExtraUse == true { state.signIns[at].noExtraUse = true }
             Self.show(&state, state.signIns[at])
           }
@@ -353,9 +354,11 @@
         state: isPlan ? .signedOut : .needsKey,
         text: isPlan ? "Nobody is signed in" : "Waits for its key", spaces: [])
       if isPlan {
+        made.planTurns = 0
         made.trainingAsk = "Training on my content is off in that account"
         made.trainingWhere = "In the app of the company: Settings, then Data controls."
-        made.extraUseAsk = door.id == "openai-plan" ? creditsAsk : extraUseAsk
+        made.extraUseAsk =
+          ["openai-plan", "antigravity-plan"].contains(door.id) ? creditsAsk : extraUseAsk
       } else {
         made.keyName = "provider.\(company.lowercased()).\(id)"
       }
@@ -408,6 +411,7 @@
         (signIn.state, signIn.text) = (.waiting, "Waits for you to sign in")
         // What was said of the account before is not said of the one that comes.
         (signIn.trainsNot, signIn.noExtraUse) = (nil, nil)
+        signIn.planTurns = 0
         signIn.verificationUrl = "https://signin.example.com/device"
         if signIn.vendor == "openai" {
           signIn.userCode = "WXYZ-1234"
@@ -435,6 +439,7 @@
     public static let doors = [
       ModelDoor(id: "claude-plan", name: "Claude", asks: [.plan]),
       ModelDoor(id: "claude-key", name: "Claude key", asks: [.key]),
+      ModelDoor(id: "antigravity-plan", name: "Google", asks: [.plan]),
       ModelDoor(id: "openai-plan", name: "ChatGPT", asks: [.plan]),
       ModelDoor(id: "openai-key", name: "OpenAI key", asks: [.key]),
       ModelDoor(

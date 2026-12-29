@@ -1,6 +1,8 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import type { Effort } from '../../models/types.ts';
+import { randomUUID } from 'node:crypto';
+import { planLanes } from '../../runtime/runtimes.ts';
+import type { Effort, ModelRef, PlanRuntime } from '../../models/types.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
 import type { WriterParts } from './writer.ts';
@@ -21,6 +23,7 @@ export async function askOnce(
   p: WriterParts,
   of: OneCall,
   o: {
+    plan?: (ref: ModelRef) => PlanRuntime | null;
     system: string;
     body: string;
     output: JsonObject;
@@ -59,6 +62,31 @@ export async function askOnce(
   const both = AbortSignal.any([signal, stop.signal]);
   let said = '';
   try {
+    const ref = chain[0];
+    const runtime = ref === undefined ? null : (o.plan?.(ref) ?? null);
+    if (runtime !== null && ref !== undefined) {
+      const lane = planLanes.get(runtime);
+      const profile = ref.profile;
+      if (lane === undefined || profile === undefined) return none('plan unavailable');
+      const available = () => lane.ready() && lane.billingSafe(profile) && lane.planLimited(profile) === null;
+      if (!available()) return none('plan held');
+      const plan = lane.make(ref);
+      if (plan.quiet === undefined) return none('plan unavailable');
+      const stepId = randomUUID();
+      gate.step = { runId: of.runId, stepId };
+      const system = o.system + '\nAnswer only in JSON with this schema: ' + JSON.stringify(o.output);
+      return await plan.quiet({
+        ...of,
+        stepId,
+        ref,
+        policy,
+        signal: both,
+        budget: gate,
+        body,
+        system,
+        available,
+      });
+    }
     const answer = p.client().stream(
       {
         ...{ threadId: of.threadId, chain, policy, tools: [], maxOutputTokens: o.maxOutputTokens },

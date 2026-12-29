@@ -73,6 +73,7 @@ export type RefStart =
   | 'fjb_'
   | 'fpk_'
   | 'fnd_'
+  | 'apple:'
   | 'pic_'
   | 'mpc_'
   | 'pnt:'

@@ -14,6 +14,7 @@
  */
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { ToolDeliveries } from '../tool-deliveries.ts';
 import { XinuError } from '../../errors.ts';
 import type { Json, JsonObject } from '@xinu/proto';
 import type {
@@ -69,7 +70,7 @@ interface Sdk {
     name: string,
     description: string,
     shape: ZodRawShape,
-    handler: (args: JsonObject) => Promise<SdkToolResult>,
+    handler: (args: JsonObject, extra: { requestId?: unknown }) => Promise<SdkToolResult>,
     extras: { annotations: { readOnlyHint: boolean; destructiveHint: boolean } },
   ): SdkToolDef;
   createSdkMcpServer(o: {
@@ -142,11 +143,27 @@ function shapeOf(z: ZodLike, inputSchema: JsonObject): ZodRawShape {
 }
 
 /** Builds the SDK MCP server from the lockdown-built config, each Xinu handler behind its own flat input shape (N5). */
-function buildServer(sdk: Sdk, z: ZodLike, config: SdkMcpServerConfig): SdkServerHandle {
+function buildServer(
+  sdk: Sdk,
+  z: ZodLike,
+  config: SdkMcpServerConfig,
+  calls: ToolDeliveries<SdkToolResult>,
+): SdkServerHandle {
   const tools = config.tools.map((t) =>
-    sdk.tool(t.name, t.description, shapeOf(z, t.inputSchema), (args) => t.handler(args), {
-      annotations: t.annotations,
-    }),
+    sdk.tool(
+      t.name,
+      t.description,
+      shapeOf(z, t.inputSchema),
+      (args, extra) =>
+        calls.run(extra?.requestId, t.name, args, () => t.handler(args)) ??
+        Promise.resolve({
+          content: [{ type: 'text' as const, text: 'The call has no current request id.' }],
+          isError: true,
+        }),
+      {
+        annotations: t.annotations,
+      },
+    ),
   );
   return sdk.createSdkMcpServer({
     name: config.name,
@@ -161,13 +178,17 @@ export async function createSdkTransport(entry: string): Promise<SubscriptionTra
   const { sdk, z } = await load(entry);
   return {
     open(o: TransportOptions): SubscriptionSession {
+      const calls = new ToolDeliveries<SdkToolResult>();
       const inbox: (SdkUserMessage | null)[] = [];
+      const gates = new WeakMap<SdkUserMessage, () => boolean>();
       let wake: (() => void) | null = null;
       const prompt = (async function* (): AsyncIterable<SdkUserMessage> {
         for (;;) {
           const next = inbox.shift();
           if (next !== undefined) {
             if (next === null) return;
+            if (gates.get(next)?.() === false) return;
+            calls.begin();
             yield next;
             continue;
           }
@@ -179,6 +200,7 @@ export async function createSdkTransport(entry: string): Promise<SubscriptionTra
         sdk,
         z,
         xinuConfig ?? { name: 'xinu', version: '1', tools: [], alwaysLoad: true },
+        calls,
       );
       const q = sdk.query({ prompt, options: { ...o, mcpServers: { xinu: server } } });
       const wakeUp = (): void => {
@@ -187,8 +209,15 @@ export async function createSdkTransport(entry: string): Promise<SubscriptionTra
         w?.();
       };
       return {
-        messages: () => q,
-        push: (m) => {
+        messages: async function* () {
+          for await (const m of q) {
+            if (m.type === 'result') calls.end();
+            yield m;
+          }
+        },
+        gatesSend: true,
+        push: (m, gate) => {
+          if (gate !== undefined) gates.set(m, gate);
           inbox.push(m);
           wakeUp();
         },
@@ -209,6 +238,7 @@ export async function createSdkTransport(entry: string): Promise<SubscriptionTra
         },
         interrupt: async () => void (await q.interrupt()),
         close: async () => {
+          calls.end();
           inbox.push(null);
           wakeUp();
           await Promise.resolve(q.close?.());

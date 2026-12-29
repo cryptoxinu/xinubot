@@ -78,6 +78,7 @@ final class SignInFlow {
   /// The spaces for which the owner says that the company does not train on what it is sent. Of a plan it is said for all.
   var confirmed: Set<Slug> = []
   var hasNoExtraUse = false
+  var unattended = false
   /// Whose account it is and who pays, asked only on the computer of another person.
   var payer: SignInPayer?
 
@@ -124,10 +125,12 @@ final class SignInFlow {
     /// Where the word on training stands, space by space as the Mac has it stored.
     let confirmed: Set<Slug>
     let noExtraUse: Bool
+    let turns: Int?
 
     @MainActor init(_ signIn: ModelSignIn) {
       spaces = signIn.spaces ?? []
       noExtraUse = signIn.noExtraUse == true
+      turns = signIn.planTurns
       if signIn.paid == .plan {
         confirmed = signIn.trainsNot == true ? Set(SignInFlow.usualSpaces + spaces) : []
       } else {
@@ -140,6 +143,7 @@ final class SignInFlow {
   private func learn() {
     guard let now = signIn.map({ Signed($0) }), now != signed else { return }
     signed = now
+    unattended = (now.turns ?? 0) > 0
     spaces = now.spaces.isEmpty ? ["personal"] : Set(now.spaces)
     (confirmed, hasNoExtraUse) = (now.confirmed, now.noExtraUse)
     payer = asksPayer ? nil : signIn?.payer
@@ -352,6 +356,9 @@ final class SignInFlow {
   func allow() async {
     guard let signIn, canAllow else { return }
     var allow = ModelAllow(profile: signIn.id, spaces: picked)
+    if let turns = signIn.planTurns, (unattended && !turnsOff) != (turns > 0) {
+      allow.planTurns = unattended && !turnsOff ? 20 : 0
+    }
     allow.without = (signed?.spaces ?? []).filter { !spaces.contains($0) }
     if !turnsOff {
       allow.every = true

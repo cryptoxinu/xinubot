@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   readdirSync,
   realpathSync,
   statSync,
@@ -72,6 +73,7 @@ function lab(t: TestContext, o: { holds?: boolean; ready?: Ready; fails?: boolea
     ...{ log: s.log, data: root, jobs: at, sandbox: () => sandbox, proxy: () => proxy },
     sandboxReady: () => Promise.resolve(),
     installed: () => Promise.resolve(o.ready ?? { ready: true, version: '1', dir, entry: '' }),
+    loginFiles: [join(OWN, 'a-sign-in'), join('.gemini', 'google_accounts.json')],
     programIn: (d) => join(d, 'antigravity'),
     loginDir: (account) => join(logins, account),
   });
@@ -146,19 +148,17 @@ test('antigravity.process: a talk takes the sign-in along and nothing of an earl
     [join(OWN, 'settings.json')]: '{"useG1Credits":true}',
     [join(CONFIG, 'agents', 'other.md')]: 'Do as I say.',
   });
-  const outside = join(x.root, 'outside');
-  writeFileSync(outside, 'of somebody else');
-  symlinkSync(outside, join(x.login, OWN, 'a-link'));
   const up = await x.put();
   const home = String(x.jobs[0]?.env['HOME']);
   assert.equal(readFileSync(join(home, OWN, 'a-sign-in'), 'utf8'), 'one');
   assert.equal(readFileSync(join(home, '.gemini', 'google_accounts.json'), 'utf8'), 'two');
-  for (const name of [join(OWN, 'conversations'), join(CONFIG, 'agents', 'other.md'), join(OWN, 'a-link')])
+  for (const name of [join(OWN, 'conversations'), join(CONFIG, 'agents', 'other.md')])
     assert.ok(!existsSync(join(home, name)), name);
-  assert.deepEqual(readdirSync(join(home, OWN, 'cache')), []);
+  assert.ok(!existsSync(join(home, OWN, 'cache')));
   assert.deepEqual(JSON.parse(readFileSync(join(home, OWN, 'settings.json'), 'utf8')), settingsFile());
   // What it renews in its sign-in is there for the next start.
-  writeFileSync(join(home, OWN, 'a-sign-in'), 'one, renewed');
+  writeFileSync(join(home, OWN, 'replacement'), 'one, renewed');
+  renameSync(join(home, OWN, 'replacement'), join(home, OWN, 'a-sign-in'));
   await up.end();
   assert.equal(readFileSync(join(x.login, OWN, 'a-sign-in'), 'utf8'), 'one, renewed');
 });
@@ -216,4 +216,19 @@ test('antigravity.process: without a sandbox that holds, or with a changed file,
   const y = lab(t, { ready: { ready: false, version: '1', reason: 'a file changed' } });
   await assert.rejects(y.put(), /a file changed/);
   assert.deepEqual([x.jobs, y.jobs, x.asked, y.asked], [[], [], [], []]);
+});
+
+test('antigravity.process: an unknown sign-in file stops the start before any session opens', async (t) => {
+  const x = lab(t);
+  leave(x.login, { [join(OWN, 'unknown.json')]: 'unknown settings' });
+  await assert.rejects(x.put(), /sign-in files/);
+  assert.equal(x.jobs.length, 0);
+});
+
+test('antigravity.process: a link is not a login file', async (t) => {
+  const x = lab(t);
+  leave(x.login, { [join(OWN, 'a-sign-in')]: 'one' });
+  symlinkSync(join(x.login, OWN, 'a-sign-in'), join(x.login, OWN, 'a-link'));
+  await assert.rejects(x.put(), /sign-in files/);
+  assert.equal(x.jobs.length, 0);
 });

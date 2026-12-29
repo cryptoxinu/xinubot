@@ -11,6 +11,7 @@ import type {
   UsageQuery,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { planDoors } from '../../models/plan-door.ts';
 import { OUT, PARTS } from '../../parts.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type Row, type Tx, cardRecord, cardWaits, eventRow, fitting } from '../../store/index.ts';
@@ -176,6 +177,7 @@ export function mountReads(p: Parts): void {
       const disk = own.filter((c) => c.component === 'disk');
       const modules = h()
         .health()
+        .filter((m) => m.module !== 'antigravity-plan' || planDoors.get('antigravity') !== undefined)
         .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module))
         .map(({ module, state, reason, isOut }) => {
           const title = state === 'degraded' ? PARTS[module] : undefined;

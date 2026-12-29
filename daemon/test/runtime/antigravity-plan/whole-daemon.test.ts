@@ -3,13 +3,20 @@
  * ours, and every way in which the plan can fail to answer, each of which leaves the message to the owner's next model.
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { rowOf } from '../../../src/connections/rows.ts';
+import { signInSource } from '../../../src/model-control/sign-in-source.ts';
+import { Finds } from '../../../src/finders/book.ts';
+import { judgeBy } from '../../../src/finders/judge.ts';
+import { callParts } from '../../../src/tasks/teach/call-parts.ts';
+import { keptRows } from '../../../src/runtime/plan-kept.ts';
+import { sign } from '../../support/two-models.ts';
 import { readRun } from '../../../src/engine/rows.ts';
 import { NOT_HERE } from '../../../src/installation/payer.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
-import { antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
+import { ANTIGRAVITY_PINS, antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
 import { type Lab, MODEL, PLAN_SAID, lab, signIn, stateOf } from '../../support/antigravity-lab.ts';
@@ -110,8 +117,42 @@ test('antigravity.whole: while the switch is off there is no such door, and noth
           }),
   });
   assert.equal(planDoors.get('antigravity'), undefined);
+  const health = await d.phone.call('GET', '/health');
+  assert.ok(!JSON.stringify(health).includes('"component":"antigravity-plan"'));
   assert.ok(!JSON.stringify(await doors(d)).includes('antigravity'));
   assert.equal(fetched, 0);
+});
+
+test('antigravity.whole: Forget with the switch off removes the login, its models and its leaves', async (t) => {
+  const d = await wholeDaemon(t, [NEXT], { signIns: [SECOND] });
+  assert.equal(planDoors.get('antigravity'), undefined);
+  const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'fake'");
+  assert.ok(row);
+  const id = String(row['id']);
+  const folder = join(d.root, 'runtimes', 'logins', 'antigravity', id);
+  mkdirSync(folder, { recursive: true });
+  const kept = keptRows('antigravity_plan:');
+  const account = d.store.tx((tx) => {
+    const provider = { slug: 'fake', kind: 'plan_login', runtime: 'antigravity' };
+    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), id]);
+    kept.write(tx, id, { models: [], at: 1 }, 1);
+    return rowOf(tx, id);
+  });
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
+    account: id,
+    work: 'all',
+    turnsPerDay: 3,
+  });
+  const source = signInSource({ store: () => d.store, helper: () => assert.fail('no vendor call') });
+  const descriptor = await source.get(account);
+  assert.ok(descriptor?.forget);
+  await descriptor.forget(account);
+  assert.ok(!existsSync(folder));
+  assert.equal(
+    d.store.readTx((r) => kept.read(r, id)),
+    null,
+  );
+  assert.equal(d.rows('SELECT id FROM plan_leaves WHERE account_id = ? AND ended_at IS NULL', id).length, 0);
 });
 
 async function beforeInstall(t: TestContext, hosted: boolean) {
@@ -145,6 +186,9 @@ test('antigravity.whole: a Google plan brought to a hosted installation stays un
   assert.ok(planDoors.get('antigravity'));
   assert.ok(!(await doors(d)).doors.some((door) => door.id === 'antigravity-plan'));
   await assert.rejects(act(d, account, 'start'), { code: 'unsupported', message: new RegExp(NOT_HERE) });
+  await assert.rejects(
+    d.phone.change('POST', '/models/allow', { profile: account, spaces: ['personal'], planTurns: 3 }),
+  );
   assert.equal(fetched(), 0);
 });
 
@@ -306,6 +350,8 @@ test('antigravity.whole: one that does something of its own is off until it is i
   d.store.tx((tx) => tx.prepare('DELETE FROM breakers').run());
   answeredByNext(d, await send(d, 'And now?', thread));
   assert.equal(d.google.starts, n);
+  const key = 'antigravity_unfit:' + ANTIGRAVITY_PINS.programVersion;
+  assert.equal(d.rows('SELECT key FROM meta WHERE key = ?', key).length, 1, 'the hold survives a restart');
   const door = planDoors.get('antigravity')?.program();
   assert.ok(door?.step === 'failed' && /run_command/.test(door.reason ?? ''), JSON.stringify(door));
 });
@@ -399,4 +445,53 @@ test('antigravity.leave: the owner’s own message goes first, also while it onl
   assert.equal(routineRun(d)?.['state'], 'needs_owner', why(d));
   assert.ok(!heard(d, WORDS));
   assert.equal(marked(d), 0);
+});
+
+test('antigravity.whole: an unreadable first model list does not offer the API models', async (t) => {
+  const d = await lab(t, { models: 'unknown format' });
+  const state = await signIn(d);
+  assert.match(state.text, /not available now/);
+  assert.deepEqual(d.host.port('modelControl').models(d.account), []);
+});
+
+test('antigravity.leave: a restored account grants nothing to the next sign-in', async (t) => {
+  const d = await lab(t);
+  const leaves = new PlanLeaves({ store: () => d.store, clock: d.host.clock });
+  leaves.grant({ account: d.account, work: 'all', turnsPerDay: 3 });
+  const covers = () =>
+    d.store.readTx((r) =>
+      leaves.coversWork(r, { bot: 'primary', automation: null, mandate: null }, d.account),
+    );
+  assert.ok(covers());
+  await signIn(d);
+  assert.equal(covers(), false);
+});
+
+test('antigravity.leave: one signed grant covers tool-free noticing and can be taken back', async (t) => {
+  const d = await ready(t, {
+    plays: [(a) => a.answer(JSON.stringify({ items: [{ n: 1, is: 'owner_promises', line: 0 }] }))],
+  });
+  const choose = async (planTurns: number) =>
+    d.phone.change('POST', '/models/allow', { profile: d.account, spaces: ['personal'], planTurns });
+  await choose(2);
+  assert.equal((await stateOf(d)).planTurns, 0);
+  const policy = JSON.stringify(await d.phone.call('GET', '/policy'));
+  assert.match(policy, /may suspend Antigravity access/);
+  await sign(d);
+  assert.equal((await stateOf(d)).planTurns, 2);
+  const judge = judgeBy(d.host, callParts(d.host, 'background'), new Finds(d.host));
+  const answer = await judge(
+    'personal',
+    [{ from: 'owner', subject: 'Letter', lines: ['I will write.'], may: ['promise'] }],
+    new AbortController().signal,
+  );
+  assert.deepEqual(answer, [{ kinds: [{ is: 'promise', line: 'I will write.' }] }], why(d));
+  assert.ok(heard(d, 'I will write.'));
+  const used = () =>
+    d.rows("SELECT id FROM plan_turns WHERE account_id = ? AND state = 'used'", d.account).length;
+  assert.equal(used(), 1);
+  await choose(0);
+  await sign(d);
+  assert.equal((await stateOf(d)).planTurns, 0);
+  assert.equal(used(), 1);
 });

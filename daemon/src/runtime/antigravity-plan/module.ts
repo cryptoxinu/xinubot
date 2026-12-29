@@ -8,12 +8,14 @@
  * in, a bot with such a model has its next one.
  */
 import { join } from 'node:path';
+import { metaOf, putMeta } from '../../backup/claim.ts';
+import { XinuError } from '../../errors.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
-import { registerPlanDoor } from '../../models/plan-door.ts';
+import { planCleanup, registerPlanDoor } from '../../models/plan-door.ts';
 import { planSignInOf } from '../../models/profiles.ts';
 import type { ModelRef } from '../../models/types.ts';
 import { hasPlanAt, isOtherAccount, rememberAccount, signedBilling } from '../claude-plan/billing.ts';
@@ -34,7 +36,7 @@ import { programName } from './models.ts';
 import { ANTIGRAVITY } from './open.ts';
 import { sandboxed } from './process.ts';
 import { type StartProgram, openSession } from './session.ts';
-import { SignIns } from './sign-in.ts';
+import { SignIns, kept } from './sign-in.ts';
 
 export const ANTIGRAVITY_PINS: Pins = bundled;
 
@@ -63,6 +65,8 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
   let isReady = o.start !== undefined;
   /** Why it is off although its files are whole: it offered or did what it must not. Until they are looked at again. */
   let unfit: string | null = null;
+  const heldKey = 'antigravity_unfit:' + pins.programVersion;
+  let repairing = false;
   let signIns: SignIns | null = null;
   let installer: Installer | null = null;
 
@@ -72,9 +76,31 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
     requires: ['blobs', 'redactor', 'labels', 'judging'],
     wants: ['allowedChain', 'egressProxy', 'guardedDialer'],
     wire(h: Host) {
-      if (!isOpen) return;
       const { clock } = h;
       const store = (): Host['store'] => h.store;
+      if (!isOpen) {
+        const holds = planHolds({
+          breakers: new Breakers(store, clock),
+          store,
+          clock,
+          runtime: 'antigravity',
+        });
+        const local = new PlanLogins({
+          runtime: 'antigravity',
+          root: join(o.folder, 'runtimes', 'logins', 'antigravity'),
+          store,
+          clock,
+          log: () => h.log,
+          letGo: (id) => holds.forget(id),
+          drop: (t, id) => {
+            const had = kept.read(t, id) !== null;
+            kept.drop(t, id);
+            return had;
+          },
+        });
+        planCleanup.add('antigravity', (id) => local.forget(id));
+        return;
+      }
       // The one engine of leaves (R-637). A run that the owner did not start waits while a message of theirs is queued for
       // a sign-in of the same company, by the very check with which the engine ends that wait.
       const planLeaves = new PlanLeaves({
@@ -87,7 +113,7 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
         ...{ name: 'antigravity_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:antigravity-install'),
         onInstalled: () => {
-          [isReady, unfit] = [true, null];
+          isReady = unfit === null || repairing;
         },
       });
       installer = files;
@@ -123,6 +149,8 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
       const signs: SignIns = new SignIns({
         ...{ start, store, clock, log: () => h.log, holds, logins },
         installed: async () => {
+          if (unfit !== null && !repairing)
+            throw new XinuError('unsupported', 'Repair the Google plan program first.');
           if (!isReady) await files.installed();
         },
         providerOf: (account) => {
@@ -164,7 +192,24 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
               variant: programName(plan.model, signs.models(plan.profile)),
               ...{ tools: server.tools, canUseTool, maxTurns },
               onUnfit: (why) => {
-                [isReady, unfit] = [false, why];
+                [isReady, unfit, repairing] = [false, why, false];
+                h.store.tx((t) =>
+                  putMeta(
+                    t,
+                    heldKey,
+                    'The program offered a tool outside Xinu. Install it again and check it before use.',
+                    clock.now(),
+                  ),
+                );
+              },
+              verified: () => {
+                if (unfit === null) return;
+                if (!repairing || !isReady)
+                  throw new XinuError('unsupported', 'Repair the Google plan program first.');
+                h.store.tx((t) => {
+                  t.prepare('DELETE FROM meta WHERE key = ?').run([heldKey]);
+                });
+                [unfit, repairing] = [null, false];
               },
             }),
           // Its environment is made of constants (`settings.ts`), and nothing of the daemon's goes in.
@@ -221,7 +266,10 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
           const now = files.step(isReady);
           return now.step === 'not_installed' && unfit !== null ? { step: 'failed', reason: unfit } : now;
         },
-        install: () => files.start(),
+        install: () => {
+          repairing = unfit !== null;
+          files.start();
+        },
         signIn: (account) => signs.state(account),
         start: (account) => signs.begin(account),
         code: (account, code) => signs.code(account, code),
@@ -243,10 +291,12 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
     },
     async work(h, t) {
       if (!isOpen) return;
-      if (o.start === undefined) {
+      unfit = h.store.readTx((r) => metaOf(r, heldKey));
+      if (unfit !== null) isReady = false;
+      if (o.start === undefined && unfit === null) {
         const ready = await installer?.check();
         if (!t.live()) return;
-        [isReady, unfit] = [ready?.ready === true, null];
+        isReady = ready?.ready === true;
         // Whoever has a plan signed in has ordered the program, also the version that an update brings (R-579).
         if (!isReady && h.store.readTx((r) => hasPlanAt(r, 'antigravity'))) installer?.start();
       }

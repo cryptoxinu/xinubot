@@ -2,7 +2,8 @@ import type { Json, JsonObject, ModelAllowRequest } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { NOT_HERE, isPaidFor, isPlanOffered, withPaid } from '../installation/payer.ts';
+import { currentLeave } from '../models/plan-work.ts';
+import { signedInAt, NOT_HERE, isPaidFor, isPlanOffered, withPaid } from '../installation/payer.ts';
 import { type Allowed, entryWith, entryWithout, givesTo } from '../models/entry.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { itemsInForce, signedItem } from '../policy/signed-items.ts';
@@ -75,6 +76,23 @@ export function allowItems(
     }),
     ...without.filter(uses).map((space) => [space, entryWithout(signedAt(space) as JsonObject, p)] as const),
   ]);
+  if (q.planTurns !== undefined) {
+    if (hosted !== undefined || p.kind !== 'plan_login')
+      return wrong('Only a plan on your own computer can do this.', 'planTurns');
+    const space = spaces[0] ?? without[0];
+    if (space === undefined || !entries.has(space) || (q.planTurns > 0 && spaces.length === 0))
+      return wrong('Choose a space for this plan.', 'spaces');
+    const planLeave = {
+      at: now,
+      account: profile,
+      runtime: p.runtime,
+      rev: p.rev,
+      since: signedInAt(r, profile),
+      previous: currentLeave(r, profile).id,
+      turns: q.planTurns,
+    };
+    entries.set(space, { ...entries.get(space), planLeave });
+  }
   return [...entries].flatMap(([space, value]): Json[] => {
     const before = signedAt(space);
     const isSame = before !== undefined && canonicalJson(before as Json) === canonicalJson(value);

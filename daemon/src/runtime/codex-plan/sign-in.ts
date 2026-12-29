@@ -248,6 +248,7 @@ export class SignIns {
   async #note(account: string, program: Program, who: { plan: string; email?: string }): Promise<void> {
     await program.readLimits(LIMITS_MS);
     const models = await modelsOf(program, this.#p.log());
+    if (models.length === 0) throw new XinuError('provider_error', 'The plan models are not available now.');
     const room = shownOf(program.limits.room(null));
     this.#keyOf(account);
     this.#keep(account, {
