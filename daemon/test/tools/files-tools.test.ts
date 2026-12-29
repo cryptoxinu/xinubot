@@ -12,8 +12,9 @@ import {
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
-import { textAt } from '../../src/tools/files/parts.ts';
+import { provably, textAt } from '../../src/tools/files/parts.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { EffectNotApplied } from '../../src/engine/types.ts';
 import type { Called, ToolContext } from '../../src/tools/types.ts';
@@ -86,6 +87,16 @@ test('files.same_bytes: saving a whole file unchanged keeps its origin and label
   assert.equal(done.isError, false, words(done));
   const saved = x.p.port('workspace').labelsOf(w.run.id, 'files/notes.txt');
   assert.deepEqual([saved.origin, saved.labels.untrusted], ['untrusted', true]);
+});
+
+test('files.approved_conflict: a changed file fails before any write even without an outside key', async () => {
+  const approved = { target: { path: 'a.txt' }, payload: new Uint8Array() };
+  await assert.doesNotReject(async () => {
+    const result = await provably({ approved }, () =>
+      Promise.reject(new XinuError('conflict', 'file changed')),
+    );
+    assert.deepEqual([result.isError, result.applied], [true, false]);
+  });
 });
 
 test('files: a change that the owner wanted to see and that no longer fits is refused, and the run goes on', async (t) => {
