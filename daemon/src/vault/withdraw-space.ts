@@ -249,7 +249,11 @@ export const OF_SPACE = {
     ...{ space: 'k.space', at: 'x.at', change: changeRevision },
   },
   sheet_base: {
-    ...{ columns: ['key', 'data', 'was'], from: `sheet_base x ${NO_TALK}`, space: 'x.space' },
+    ...{
+      columns: ['key', 'data', 'was', 'sent', 'marks'],
+      from: `sheet_base x ${NO_TALK}`,
+      space: 'x.space',
+    },
     ...{ at: 'x.created_at', change: endsLink },
   },
   sheet_links: {

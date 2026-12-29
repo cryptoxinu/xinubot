@@ -22,7 +22,7 @@ import { HandoffBook, type Handoffs, MESSAGES, registerHandoff } from './handoff
 import { prepareRoute } from './prepare.ts';
 import { repairDrafts } from './repair.ts';
 import { type ReplyDrafts, startReplyDraft } from './reply-draft.ts';
-import { heldToDraft, sendIfAllowedBy } from './send-if-allowed.ts';
+import { heldToDraft, sendIfAllowedBy, sendingHeld } from './send-if-allowed.ts';
 import { onSent } from './senders.ts';
 import { DraftStates } from './states.ts';
 import { sendTaps } from './undo.ts';
@@ -59,7 +59,7 @@ const heldDrafts = (r: Reader): string[] =>
   r
     .prepare(
       `SELECT id FROM drafts WHERE state = 'open' AND action_id IS NULL AND context ->> '$.toGo.held' = 1
-         AND context ->> '$.takenOver' IS NULL ORDER BY id`,
+         AND context ->> '$.takenOver' IS NULL ORDER BY created_at, rowid`,
     )
     .all()
     .map((d) => String(d['id']));
@@ -133,7 +133,8 @@ function build(h: Host): { repair: () => void; stop: () => Promise<void> } {
     released = released
       .then(async () => {
         if (isStopping || h.optional('drafts') === null) return;
-        for (const id of store().readTx(heldDrafts)) if (!isStopping) await sends.release(id);
+        const { ids, busy } = store().readTx((r) => ({ ids: heldDrafts(r), busy: sendingHeld(r) }));
+        for (const id of ids) if (!isStopping) await sends.release(id, busy);
       })
       .catch((e: unknown) => {
         log.error('outbound.release', e);

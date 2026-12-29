@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
-import { linksIn } from '../../src/sheet-links/link.ts';
+import { XinuError } from '../../src/errors.ts';
+import { sheetKey } from '../../src/policy/sheet-items.ts';
+import { linksIn, putLink } from '../../src/sheet-links/link.ts';
 import { endLink } from '../../src/sheet-links/purge.ts';
+import { signed } from '../support/engine-start.ts';
 import type { Answer } from '../support/fixture-web.ts';
 import type { Other } from '../support/fake-cloud.ts';
 import { FILE, type OnlineSheetLab, type Question, TURN, onlineSheetLab, questionOf } from './online-lab.ts';
@@ -148,7 +151,10 @@ test('step.online: a file that lies at the service is followed too', async (t) =
   // By its address, as the owner copies it out of the browser.
   const source = 'https://drive.google.com/file/d/a-file-there/view';
   await x.use(x.talk, 'fill', { collection: 'pipeline', source });
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', {
+    collection: 'pipeline',
+    said: 'Put this list into the pipeline and keep it in step.',
+  });
   await x.look();
   x.drive.change(f, csv(but({ Alder: line('Alder', 'passed') })));
   x.since();
@@ -185,7 +191,10 @@ test('step.online: it is asked once in five minutes whether it is another one, a
   x.tracker('leads');
   await x.tell(x.talk, 'Put it into the leads as well, and keep them in step.');
   await x.use(x.talk, 'fill', { collection: 'leads', source: { fileId: FILE, account: x.account } });
-  await x.use(x.talk, 'link', { collection: 'leads' });
+  await x.use(x.talk, 'link', {
+    collection: 'leads',
+    said: 'Put it into the leads as well, and keep them in step.',
+  });
   await x.look();
   assert.deepEqual(
     x.store.readTx((r) => linksIn(r, 'on')).map((l) => l.collection),
@@ -213,7 +222,10 @@ test('step.online: after a start of the daemon not all sheets ask in the same se
     collection: 'leads',
     source: { fileId: 'another-list', account: x.account },
   });
-  await x.use(x.talk, 'link', { collection: 'leads' });
+  await x.use(x.talk, 'link', {
+    collection: 'leads',
+    said: 'Put the other list into the leads, and keep them in step.',
+  });
   await x.look();
   await x.look(TURN);
   await x.crash();
@@ -380,6 +392,27 @@ test('step.online: who can open it is asked again after the reading, and no answ
   }
 });
 
+test('step.online: while our own requests stand in line after the reading, nothing is taken and nobody is blamed', async (t) => {
+  const x = await onlineSheetLab(t);
+  await x.goesOnline(list());
+  const rows = x.now();
+  // The minute of the account is full by the time that the cells are there.
+  x.sheets.instead = () => {
+    x.queue.turn = (_signal, tells) => {
+      tells?.(x.clock.now() + MINUTE);
+      return Promise.reject(new XinuError('timeout', 'the service took too long'));
+    };
+    return null;
+  };
+  await x.turns(but({ Alder: line('Alder', 'passed') }));
+  assert.ok(x.since().includes('cells'));
+  assert.deepEqual([x.now(), state(x), x.notices('sheet_held')], [rows, ['on', null], []]);
+  x.sheets.instead = () => null;
+  x.queue.turn = () => Promise.resolve();
+  await x.look(60 * MINUTE);
+  assert.deepEqual([stage(x, 'Alder'), state(x)], ['passed', ['on', null]]);
+});
+
 test('step.online: what somebody else may have written comes in only by the owner’s yes to just that', async (t) => {
   const x = await onlineSheetLab(t);
   await x.goesOnline(list());
@@ -404,7 +437,7 @@ test('step.online: what somebody else may have written comes in only by the owne
 
   // A word to a bot is no yes to what the card shows: it is only looked at once more.
   await x.tell(x.talk, 'Keep it in step with the sheet.');
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Keep it in step with the sheet.' });
   await x.look();
   assert.deepEqual([x.now(), state(x)], [rows, ['held', 'review']]);
 
@@ -432,7 +465,7 @@ test('step.online: ending the link and beginning it again is no way around that 
   await x.taps(x.card('sheet_review').id, 'unfollow');
   assert.deepEqual([x.link()?.state, x.notices('sheet_review'), x.now()], ['known', [], rows]);
   await x.tell(x.talk, 'Follow it again.');
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Follow it again' });
   await x.look();
   assert.deepEqual([x.now(), state(x)], [rows, ['held', 'review']]);
   assert.match(x.card('sheet_review').text, /Alder, Someone at Alder: stage from “lead” to “passed”/);
@@ -476,7 +509,13 @@ test('step.online: a list out of a sheet that others can open is a list, and is 
   assert.equal(Object.keys(x.now()).length, 10, 'the rows are in');
   // Neither this one nor the list from before, which the owner does not mean.
   assert.equal(x.link(), null);
-  assert.equal(await x.refused(x.talk, 'link', { collection: 'pipeline' }), 'invalid_argument: source');
+  assert.equal(
+    await x.refused(x.talk, 'link', {
+      collection: 'pipeline',
+      said: 'Put this into the pipeline and keep it in step.',
+    }),
+    'invalid_argument: source',
+  );
 });
 
 test('step.online: each tap of the owner is followed by a look right away, also at a version that was just looked at', async (t) => {
@@ -560,6 +599,87 @@ for (const what of ['a row', 'the tracker', 'the account'] as const)
     await x.turns();
     assert.deepEqual(x.since(), []);
   });
+
+/** One more version, of the moment in which the sheet was written last. */
+const writtenBy = (x: OnlineSheetLab, by: string): void => {
+  const { file } = x.online;
+  file.versions = [...(file.versions ?? []), { id: `v${file.rev}`, at: file.changed, by }];
+};
+
+test('sheet.let_in_between: what somebody wrote who was let in and out again between two looks waits for a yes', async (t) => {
+  for (const by of ['dana@example.com', '']) {
+    const x = await onlineSheetLab(t);
+    x.types(list());
+    // They wrote in it before it was followed, and the owner has filled the tracker from that.
+    writtenBy(x, 'dana@example.com');
+    await x.goesOnline(list());
+    x.types(but({ Elm: line('Elm', 'diligence') }));
+    writtenBy(x, x.drive.person.email);
+    await x.turns();
+    assert.deepEqual([stage(x, 'Elm'), state(x)], ['diligence', ['on', null]], 'the versions of the owner');
+
+    const rows = x.now();
+    const theirs = but({ Alder: line('Alder', 'passed'), Elm: line('Elm', 'diligence') });
+    x.types(theirs);
+    writtenBy(x, by);
+    x.types(theirs);
+    writtenBy(x, x.drive.person.email);
+    await x.turns();
+    assert.deepEqual([x.now(), state(x)], [rows, ['held', 'shared']]);
+    const held = x.card('sheet_held');
+    assert.match(
+      held.text,
+      /Somebody else has written in the sheet, and what they write in it is not yours\./,
+    );
+    await x.taps(held.id, 'go_on');
+    await x.look();
+    assert.deepEqual([x.now(), state(x)], [rows, ['held', 'review']]);
+    assert.match(x.card('sheet_review').text, /Alder, Someone at Alder: stage from “lead” to “passed”/);
+    await x.taps(x.card('sheet_review').id, 'use_now');
+    await x.look();
+    assert.deepEqual([stage(x, 'Alder'), state(x)], ['passed', ['on', null]]);
+    // It is settled, so the next version of the owner is an ordinary one.
+    x.types(but({ Alder: line('Alder', 'meeting'), Elm: line('Elm', 'diligence') }));
+    writtenBy(x, x.drive.person.email);
+    await x.turns();
+    assert.deepEqual([stage(x, 'Alder'), state(x)], ['meeting', ['on', null]]);
+  }
+});
+
+test('sheet.versions_unanswered: without an answer on who wrote it nothing is taken, and the next look asks again', async (t) => {
+  const x = await onlineSheetLab(t);
+  await x.goesOnline(list());
+  const rows = x.now();
+  let asked = 0;
+  x.drive.instead = (_, r) => (r.path.includes('lastModifyingUser') ? (asked++, says(500)) : null);
+  await x.turns(but({ Alder: line('Alder', 'passed') }));
+  assert.deepEqual([asked > 0, x.now(), state(x)], [true, rows, ['on', null]]);
+  x.drive.instead = () => null;
+  await x.look(2 * TURN);
+  assert.deepEqual([stage(x, 'Alder'), x.notices('sheet_held')], ['passed', []]);
+});
+
+test('sheet.purged: what was signed for a sheet goes with the last tracker that names it', async (t) => {
+  for (const isElse of [false, true]) {
+    const x = await onlineSheetLab(t);
+    await x.goesOnline(list());
+    const key = sheetKey({ account: x.account, fileId: FILE });
+    const link = x.link() ?? assert.fail('nothing is followed');
+    x.tx((tx) => {
+      if (isElse) putLink(tx, { ...link, collection: 'deals', state: 'known', fills: [] }, x.clock.now());
+      signed(tx, { kind: 'thing_setting', key, value: ['dana@example.com'], at: x.clock.now() });
+    });
+    await purges(x, 'col:work/pipeline');
+    assert.equal(x.link(), null);
+    const rules = x.store.readTx((r) =>
+      r.prepare("SELECT key FROM policy_items WHERE key LIKE 'sheet:%' AND state = 'in_force'").all(),
+    );
+    assert.deepEqual(
+      rules.map((p) => p['key']),
+      isElse ? [key] : [],
+    );
+  }
+});
 
 test('step.online: a list that nobody follows is forgotten with the account that it was from', async (t) => {
   const x = await onlineSheetLab(t);

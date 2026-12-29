@@ -1,4 +1,4 @@
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Labels } from '@xinu/proto';
 import { Quoted, XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
@@ -7,7 +7,8 @@ import { textOf } from '../files/read.ts';
 import type { Folder } from '../paths/folders.ts';
 import type { Resolved } from '../paths/guard.ts';
 import type { ToolContext } from '../types.ts';
-import { type CommandReport, classify } from './classify.ts';
+import { type CommandReport, type ScriptStart, classify } from './classify.ts';
+import { under } from './directories.ts';
 import type { ShellParser } from './parse.ts';
 
 export interface RunArgs {
@@ -43,31 +44,49 @@ export async function planJob(
   args: RunArgs,
   ctx: ToolContext,
 ): Promise<JobPlan> {
-  const report = classify(args.command, parse);
-  if (report.class === 'refuse') throw new XinuError('invalid_argument', report.reason);
   const mounts = mountsOf(p, args.folders ?? [], ctx.space);
   const cwd = cwdOf(p, args.cwd, mounts, ctx);
+  const starts: ScriptStart[] = [];
+  const report = classify(args.command, parse, { cwd, starts });
+  if (report.class === 'refuse') throw new XinuError('invalid_argument', report.reason);
   const root = await p.workspaces.open(ctx.runId);
   const strange = p.workspaces.untrusted(ctx.runId).map((path) => join(root, path));
   const runs = new Map<string, Started>();
+  const followed = new Set<string>();
+  let workspace: string[] | undefined;
+  const candidates = (name: string): string[] => {
+    workspace ??= [...p.workspaces.look(ctx.runId).keys()].sort();
+    const file = basename(name).toLowerCase();
+    return workspace.filter((s) => basename(s).toLowerCase() === file).map((s) => join(root, s));
+  };
 
   /** Every file that this text starts, and those that a shell script among them starts in turn. */
-  const follow = async (text: string, said: CommandReport, depth: number): Promise<void> => {
-    const moves = parse(text).commands.some(({ words }) => /^(?:cd|pushd)$/.test(words[0]?.text ?? ''));
-    for (const start of said.starts) {
-      // After a `cd` nobody knows which folder a relative path begins at, so the name decides.
-      const named =
-        moves && !isAbsolute(start) ? strange.find((s) => basename(s) === basename(start)) : undefined;
-      const found = await startedFile(p, named ?? resolve(cwd, start), ctx.runId);
-      if (named !== undefined) throw untrustedCode(start, found?.labels);
-      if (found === null || runs.has(found.at.real)) continue;
-      if (found.strange) throw untrustedCode(start, found.labels);
-      runs.set(found.at.real, { path: found.name, sha256: found.sha256 });
-      if (depth < DEPTH && found.script !== null)
-        await follow(found.script, classify(found.script, parse), depth + 1);
+  const follow = async (files: ScriptStart[], depth: number): Promise<void> => {
+    for (const { name, cwd: here } of files) {
+      const path = under(here, name);
+      // When only Bash knows the folder, bind every possible file to the same approval. The sandbox keeps
+      // outside candidates unreadable. A namesake elsewhere must not prevent the bot running its own file.
+      for (const candidate of path === null ? candidates(name) : [path]) {
+        const found = await startedFile(p, candidate, ctx.runId);
+        if (found === null) continue;
+        if (found.strange && path !== null) throw untrustedCode(name, found.labels);
+        runs.set(found.at.real, { path: found.name, sha256: found.sha256 });
+        if (found.strange) {
+          if (!strange.includes(found.at.real)) strange.push(found.at.real);
+          continue;
+        }
+        const key = JSON.stringify([found.at.real, here]);
+        if (depth < DEPTH && found.script !== null && !followed.has(key)) {
+          followed.add(key);
+          const nested: ScriptStart[] = [];
+          const child = classify(found.script, parse, { cwd: here, starts: nested });
+          report.opaque ||= child.opaque;
+          await follow(nested, depth + 1);
+        }
+      }
     }
   };
-  await follow(args.command, report, 0);
+  await follow(starts, 0);
   return { command: args.command, report, cwd, mounts, strange, runs: [...runs.values()] };
 }
 

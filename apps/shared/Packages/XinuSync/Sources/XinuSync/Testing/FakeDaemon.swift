@@ -150,7 +150,13 @@
     /// The pages of sites at which the owner signs a bot in.
     public var sites = FakeSites()
     /// It came back from a backup. While nobody has read this, no resume is taken.
-    public internal(set) var restored: RestoreView?
+    /// Whether all is paused is said in one place, `settings`, as in the daemon.
+    public var restored: RestoreView? {
+      var view = lastRestore
+      view?.paused = settings.isPaused
+      return view
+    }
+    private var lastRestore: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
@@ -474,7 +480,7 @@
 
     /// What a restore left for the owner. A device that pairs later hears of the pause from its first snapshot too.
     public func cameBack(_ view: RestoreView) {
-      (restored, settings.isPaused) = (view, view.paused)
+      (lastRestore, settings.isPaused) = (view, view.paused)
     }
 
     /// What a backup holds.
@@ -1389,7 +1395,7 @@
         let request = try read(RestoreSeenRequest.self, body)
         guard let restored else { throw refusal(.notFound) }
         guard restored.id == request.restore else { throw refusal(.conflict) }
-        self.restored?.seen = true
+        lastRestore?.seen = true
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
