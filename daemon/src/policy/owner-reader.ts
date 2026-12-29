@@ -15,6 +15,8 @@ const MOST_WORDS = 12_000;
 export interface OwnerAsked {
   of: OneCall;
   stepId: string;
+  /** The work has ended, and what it had ordered goes on. No account of it is open any more, so the reading has its own. */
+  isAfter?: true;
   labels: Labels;
   said: readonly Said[];
   /** What the bot had said right before the newest of these. */
@@ -209,7 +211,8 @@ export const ownerReader =
     const stop = new AbortController();
     const late = new Error('nobody has read the order in time');
     const asked = {
-      ...{ body, labels: q.labels, stepId: q.stepId, maxOutputTokens: MOST_OUTPUT, ms: MOST_MS },
+      ...{ body, labels: q.labels, maxOutputTokens: MOST_OUTPUT, ms: MOST_MS },
+      ...(q.isAfter === true ? {} : { stepId: q.stepId }),
       system: [
         SYSTEM,
         ...(q.botSaid === null ? [] : [AGREEING]),

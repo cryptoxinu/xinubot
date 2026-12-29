@@ -3,7 +3,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { readAction } from '../engine/rows.ts';
+import { isActive, readAction } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { DesktopCommit } from '../engine/types.ts';
@@ -257,6 +257,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const isThere = new Set((p.threadPeople ?? []).map(handleOf));
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
+      ...(isActive(c.run.state) ? {} : { isAfter: true as const }),
       ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
       ...{ now: c.now, zone: ownerZone(t) },
       ...{ tool: p.tool, operation: p.operation, target: p.target, deletes: deletes(asking) },

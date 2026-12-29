@@ -10,7 +10,7 @@ import { OWNER } from './support/office.ts';
 
 const OTHER = '+12125550177';
 const promises = (x: Desk): Record<string, unknown>[] =>
-  x.d.rows('SELECT kind, what, state FROM call_promises ORDER BY rowid');
+  x.d.rows('SELECT kind, what, state FROM call_promises ORDER BY rowid').map((row) => ({ ...row }));
 /** The owner is reached at another number from now on. */
 async function movesTo(x: Desk, number: string): Promise<CallsView> {
   const n = x.line.codes.length;
