@@ -27,7 +27,7 @@ test('manifest.complete: what must fail', async (t) => {
       { ...real, operations: [...real.operations, extra] },
       /mail\.send is neither turned on nor kept off/,
     ],
-    'a namespace without a row': [{ ...real, namespaces: ['apple.messages'] }, /apple\.messages is neither/],
+    'a namespace without a row': [{ ...real, namespaces: ['nobody.here'] }, /nobody\.here is neither/],
     'a source of tools without a row': [
       { ...real, operations: [...real.operations, { ...extra, place: 'plugin:*.*' }] },
       /plugin:\*\.\* is neither/,

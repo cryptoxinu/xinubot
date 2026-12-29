@@ -96,6 +96,7 @@ import { voicesModule } from './voices/module.ts';
 import { waysModule } from './ways/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
+import { wikiModule } from './wiki/module.ts';
 
 /** Pictures are found by the search of the memory, and a purge finds what is kept of them, as with files. */
 const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
@@ -327,6 +328,8 @@ export const modules = (o: {
           // Behind the ledger, which knows at a start what a purge that was cut off has written there.
           { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
           { module: memoryModule({ dir: o.dir }) },
+          // Pages on people, companies and projects, written at night from what the modules above read (L38).
+          { module: wikiModule() },
           // Finds a file of the owner over the places that the modules above bring (L47a), and in what memory knows of it.
           { module: findModule() },
           // An earlier assistant comes over (L15): what it brings waits for the owner, thing by thing.
