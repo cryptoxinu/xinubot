@@ -218,7 +218,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
       isOneSubject(x.subject, subject) &&
       plain(x.value) === value &&
       mayBeOne(x.predicate, key) &&
-      (withAmount(x.value, x.value) === null || x.predicate === key),
+      (withAmount(x.value, x.value) === null || isOneKey(x.predicate, key)),
   );
   const isNews = i.stance === 'affirmed' && !byBot;
   const isHealth = isNews && (isCared(key) || (row !== undefined && isCared(row.predicate)));

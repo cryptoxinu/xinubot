@@ -517,6 +517,8 @@ export class Ledger {
     const isGone =
       there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
+    // What was taken back was never so, and is told to nobody as an earlier value.
+    untie(t, [was], [now]);
     this.#staysInDoubt(t, old.id, id);
     if (isGone) return { back: id, beside: null };
     const next = asNew(own);

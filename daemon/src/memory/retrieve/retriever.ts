@@ -251,7 +251,8 @@ export class HybridRetriever implements Retriever {
 
     const context = { r, q, reach, named };
     const chosen = this.#settled(context, [...care, ...kept, ...first, ...ranked], care.length + kept.length);
-    const asked = chosen.filter((c) => !c.knows);
+    // What is over is told with what holds, and nobody else is let know it for that.
+    const asked = chosen.filter((c) => !c.knows && c.item.validTo === undefined);
     const untrusted = q.ownWords?.untrusted === true;
     const given = chosen.map((c) => (c.knows || !untrusted ? c.item : held(c.item, this.#p.nameOf)));
     const { items, isCut } = fitting(together(r, q, given, this.#p.clock.now()), {

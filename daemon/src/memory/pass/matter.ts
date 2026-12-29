@@ -189,8 +189,7 @@ function namedIn(
   const context = `${words}\n${previous}`;
   const isTold = (f: Fact): boolean => isToldIn(namesOf(f), context);
   const isNamed =
-    isIn(own, clause) ||
-    (isIn(own, context) && alike.filter(isTold).every((f) => isWithin(own, namesOf(f))));
+    isIn(own, clause) || (isIn(own, context) && alike.filter(isTold).every((f) => isWithin(own, namesOf(f))));
   return { names: isNamed ? own : namesOf({ predicate: headOf(said.predicate), value: clause }), isNamed };
 }
 const alikeOf = (said: Valued, rows: readonly Fact[]): Fact[] =>
