@@ -26,7 +26,7 @@ import {
   withAmount,
 } from './predicates.ts';
 import { lineOf, tie, untie } from './rivals.ts';
-import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
+import { HIDDEN, SAID_SHORT, between, isShort, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
 /** The value of a key that the owner said is no longer so. */
@@ -256,6 +256,26 @@ export class Ledger {
     if (clean.direct === true && against === null)
       return { status: 'applied', id: this.#insert(t, clean, null) };
     return this.#propose(t, clean, against);
+  }
+
+  /**
+   * The owner has said a thing of which this row says more, and the row is not their own word: its dose is that of an
+   * import. It stays as it is, and what they said is kept behind it, to hold by itself where the row goes with what had
+   * brought it.
+   */
+  sayShort(t: Tx, id: string, f: NewFact): void {
+    const [there, clean] = [this.read(t, id), this.#cleaned(t, f)];
+    if (there === null || isTombstoned(t, clean, clean.saidAt ?? clean.validFrom))
+      throw new XinuError('conflict', 'the owner had this forgotten');
+    const short = this.#insert(t, clean, Math.max(clean.validFrom, there.validFrom), id);
+    this.audit(t, { op: SAID_SHORT, target: short, after: id, origin: 'owner', runId: f.runId });
+  }
+  /** What the owner has said so of this row until now. */
+  saidShort(r: Reader, id: string): Fact[] {
+    return r
+      .prepare(`SELECT f.* FROM facts f WHERE f.superseded_by = ? AND ${isShort('f')} ORDER BY f.n`)
+      .all([id])
+      .map(factOf);
   }
 
   /**
@@ -837,7 +857,7 @@ const hasNews = (there: Fact, f: NewFact): boolean =>
  * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
  * from. Once they say it, it is a row of their own.
  */
-const isTheirWord = (f: Fact): boolean => f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
+export const isTheirWord = (f: Fact): boolean => f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
 /** The new saying of it, with what the old one knew beside. */
 function renewed(there: Fact, f: NewFact): NewFact {
   const reason = f.reason ?? there.reason;

@@ -7,12 +7,12 @@ import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf, thingsOf } from './pointed.ts';
-import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE } from '../ledger.ts';
+import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, isTheirWord } from '../ledger.ts';
 import { amountsIn, secondOf, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
-import { isCared, isNameIn, isOtherThing } from './matter.ts';
+import { isCared, isKnownDose, isKnownOf, isNameIn, isOtherThing } from './matter.ts';
 import type { Place } from './phrases.ts';
 import { unanswered } from '../retrieve/unsettled.ts';
 
@@ -301,6 +301,11 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   // A guess neither changes a value nor confirms one that a forget brought back.
   if (s.unsure && !s.past && (other || same)) return null;
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
+  if (there !== null && !same && !ledger.isHidden(t, there.id) && saysLess(s, there)) {
+    // What they had said of it before may say as much already.
+    if (!isAsKnown(s, ledger.saidShort(t, there.id))) ledger.sayShort(t, there.id, next);
+    return { messageId: m.id, id: there.id, status: 'known' };
+  }
   const starts = s.starts === undefined ? {} : { from: s.starts };
   // "It is over" is history itself once the owner has said the thing anew.
   const isStale = s.isEnd === true && of.length > 0 && of.every((f) => ledger.saidAt(t, f) > m.at);
@@ -324,6 +329,17 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   const status = { applied: 'saved', duplicate: 'known', queued: 'waiting' } as const;
   return { messageId: m.id, id: kept.id, status: isClosed ? 'closed' : status[kept.status] };
 }
+
+const isAsKnown = ({ subject, predicate, quote }: Statement, rows: readonly Fact[]): boolean => {
+  const said = { subject, predicate, value: quote };
+  return isKnownOf(said, rows) || isKnownDose(said, rows);
+};
+/** "I take ramipril", where an import had its dose: that is not their word, and must not be lost by it either. */
+const saysLess = (s: Statement, there: Fact): boolean =>
+  !(s.byBot || s.unsure || s.past || s.isEnd === true || (s.settled ?? []).length > 0) &&
+  isCared(s.predicate) &&
+  !isTheirWord(there) &&
+  isAsKnown(s, [there]);
 
 function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact {
   const until = s.until === undefined ? m.at : ledger.startOf(t, s.until);
@@ -363,9 +379,14 @@ function which(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Result | nul
   const rows = standing(t, ledger, d.refs, m);
   const kept = keep(t, ledger, g, rows.length === 0 ? d.statement : { ...d.statement, of: [] }, m);
   const beside = kept?.status === 'saved' ? ledger.read(t, kept.id) : null;
-  if (rows.length === 0 || beside === null) return kept;
+  if (beside === null) return kept;
+  // One that said the same, as a bot or an import had it, is their own word now: nothing has changed of it.
+  const others = rows.filter(
+    (f) => !(ledger.read(t, f.id)?.supersededBy === beside.id && ledger.same(t, f.value, beside.value)),
+  );
+  if (others.length === 0) return kept;
   const fact = { ...factOf(t, ledger, g, d.statement, m), value: d.value };
-  isChangeOf(t, ledger, g, { fact, rows, beside, messageId: m.id });
+  isChangeOf(t, ledger, g, { fact, rows: others, beside, messageId: m.id });
   return kept;
 }
 function isChangeOf(

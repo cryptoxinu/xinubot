@@ -1,4 +1,5 @@
 import type { Json } from '@xinu/proto';
+import { sayAudience } from '../bots/import/brought.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import { type People, handleFrom } from '../memory/people.ts';
@@ -17,7 +18,7 @@ export interface PeopleParts {
 export function confirm(
   t: Tx,
   o: PeopleParts,
-  p: { space: string; handle: string; name?: string; entity?: string; audience: string },
+  p: { space: string; handle: string; name?: string; entity?: string; audience: string; proposalId?: string },
 ): string {
   // Whoever was meant may have been joined to another since.
   const known = p.entity === undefined ? null : (o.people()?.get(t, p, p.entity)?.entityId ?? p.entity);
@@ -25,6 +26,7 @@ export function confirm(
   t.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1 WHERE id = ? AND space = ?').run([
     ...[p.audience, entity, p.space],
   ]);
+  sayAudience(t, entity, p.audience, p.proposalId);
   return entity;
 }
 

@@ -34,7 +34,7 @@ import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { endReplies, letGoOfReplies } from '../../voices/reply-to.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
-import { type Match, digests, endsOf, matchOf, openPurges, putTombstone, twinsOf } from '../tombstones.ts';
+import { type Match, digests, endsOf, matchOf, openPurges, putTombstone, shortOf, twinsOf } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { withoutKnown } from '../wanted.ts';
@@ -613,7 +613,7 @@ export class DataPurger implements Purger {
         .map((x) => String(x['ref'])),
       ...checkpointsWith(r, refs),
       // "I no longer live there" says it as well, and so does the same row from before an end that was taken back.
-      ...[...endsOf(r, facts), ...twinsOf(r, facts)].map((x) => String(x['id'])),
+      ...[...endsOf(r, facts), ...twinsOf(r, facts), ...shortOf(r, facts, refs)].map((x) => String(x['id'])),
       // Also the rows that another part takes out: it is told which, and does not know accounts itself.
       ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];

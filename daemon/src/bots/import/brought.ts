@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { note } from '../../memory/ledger.ts';
 import type { Tx } from '../../store/index.ts';
 
 /*
@@ -108,9 +109,14 @@ export function bringBackReplaced(
   { tombstoneId, newId, now }: { tombstoneId: string; newId: () => string; now: number },
 ): void {
   if (gone.length === 0 || !namesImport(t, tombstoneId)) return;
+  // What stood between may have gone with another import before: the log still says what took its place.
   const before = t
     .prepare(
-      `SELECT * FROM facts f WHERE superseded_by IN ${REFS} AND value <> '(none)'
+      `WITH RECURSIVE line(id) AS (SELECT value FROM json_each(?1)
+         UNION SELECT a.target FROM line JOIN memory_audit a ON a.op = 'replace' AND a.after = line.id
+           WHERE a.target IN (SELECT x.value FROM tombstones t, json_each(t.match, '$.refs') x WHERE t.mode = 'purge'
+             AND EXISTS (SELECT 1 FROM json_each(t.match, '$.refs') i WHERE i.value GLOB 'imp_*')))
+       SELECT * FROM facts f WHERE superseded_by IN (SELECT id FROM line) AND value <> '(none)'
          AND id NOT IN (SELECT x.value FROM tombstones t, json_each(t.match, '$.refs') x)
          AND NOT EXISTS (SELECT 1 FROM facts o WHERE o.valid_to IS NULL AND o.subject = f.subject COLLATE NOCASE
            AND o.predicate = f.predicate COLLATE NOCASE AND (o.scope = f.scope OR o.scope = 'owner' OR f.scope = 'owner'
@@ -130,6 +136,7 @@ export function bringBackReplaced(
     t.prepare(`INSERT INTO facts (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(
       Object.values(fact),
     );
+    note(t, { op: 'replace', target: String(row['superseded_by']), after: fact.id, origin: 'system' }, now);
   }
 }
 
@@ -138,8 +145,22 @@ export function forgetAudiences(t: Tx, imports: readonly string[]): void {
   t.prepare(
     `UPDATE entities SET audience = NULL, audience_confirmed = 0 WHERE EXISTS (
        SELECT 1 FROM proposals p WHERE p.id IN (${ASKED_BY}) AND p.kind = 'audience' AND p.state = 'accepted'
+         AND p.source ->> '$.saidSince' IS NULL
          AND p.change ->> '$.entity' = entities.id AND p.change ->> '$.audience' = entities.audience)`,
   ).run([JSON.stringify(imports)]);
+}
+/**
+ * The owner has said themselves who somebody is to them. Where an import says the same, that is their own word from here on
+ * and does not go with it. `proposalId`: they said it as a yes to this, which counts unless an import had asked.
+ */
+export function sayAudience(t: Tx, entity: string, audience: string, proposalId?: string): void {
+  const isBrought = `EXISTS (SELECT 1 FROM imports i WHERE i.kind = 'folder' AND i.id = ${BROUGHT_BY})`;
+  const asked = t.prepare(`SELECT 1 FROM proposals p WHERE p.id = ? AND ${isBrought}`).get([proposalId ?? '']);
+  if (asked !== undefined) return;
+  t.prepare(
+    `UPDATE proposals AS p SET source = json_set(source, '$.saidSince', 1) WHERE p.kind = 'audience'
+       AND p.state IN ('open', 'accepted') AND p.change ->> '$.entity' = ? AND p.change ->> '$.audience' = ? AND ${isBrought}`,
+  ).run([entity, audience]);
 }
 
 /**

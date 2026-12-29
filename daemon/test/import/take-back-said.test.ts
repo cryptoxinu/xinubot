@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { idMaker } from '../../src/ids.ts';
+import { confirm } from '../../src/voices/people-rows.ts';
+import { item } from '../support/capture-lab.ts';
+import { type ImportLab, importStart, purge } from '../support/import-lab.ts';
+import { until } from '../support/model-lab.ts';
+import { oldFolder } from '../support/old-assistant.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { lineOf, values } from '../support/take-back-lab.ts';
+import { BACKGROUND } from '../support/whole-daemon.ts';
+
+// What the owner says of a thing that an import had with more words is theirs, and holds once the import is taken back
+// (L15, rule 39).
+
+/** An import on a daemon that reads what the owner says. `say`: a message, and what the reading finds in it. */
+async function talking(t: TestContext) {
+  let found: JsonObject[] = [];
+  const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+  const answers = (seen: Seen): Turn => {
+    if (seen.model !== BACKGROUND) return says('Fine.');
+    const isRead = seen.blocks.some((b) => b.text?.includes('<owner_said>') === true);
+    return says(JSON.stringify({ items: isRead ? found : [] }));
+  };
+  const x = await importStart(t, { background: true, answers });
+  const { d } = x;
+  const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const say = async (words: string, reading: JsonObject): Promise<void> => {
+    found = [item({ sensitive: true, ...reading })];
+    const run = (await d.phone.send((thread as { id: string }).id, words))['runId'] as string;
+    assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
+    await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
+    found = [];
+  };
+  const bring = async (line: string, word: string): Promise<string> => {
+    const { id } = await x.bring({ root: oldFolder(t, { 'MEMORY.md': `- ${line}\n` }) });
+    await x.accept(lineOf((await x.list(id)).known, word).proposalId, { confirmReplace: true });
+    return id;
+  };
+  return { x, say, bring };
+}
+/** What holds with this word in it, and whether the owner has said it themselves. */
+const holding = (x: ImportLab, word: string): [string, boolean][] =>
+  x.d
+    .rows(
+      `SELECT value, origin = 'owner' AND source_msg GLOB 'msg_*' AS own FROM facts
+         WHERE valid_to IS NULL AND value LIKE ? ORDER BY value`,
+      `%${word}%`,
+    )
+    .map((r) => [String(r['value']), r['own'] === 1]);
+
+const CASES = [
+  {
+    ...{ name: 'medicine', line: 'The user takes 5 mg of ramipril every morning.', word: 'ramipril' },
+    ...{ detail: /5 mg/, words: 'I take ramipril.', predicate: 'medication/ramipril' },
+  },
+  {
+    ...{ name: 'allergy', line: 'Allergic to: peanuts, carries an EpiPen', word: 'peanuts' },
+    ...{ detail: /EpiPen/, words: 'I am allergic to peanuts.', predicate: 'allergic_to' },
+  },
+  {
+    ...{ name: 'illness', line: 'Diagnosed with: asthma, worse in winter', word: 'asthma' },
+    ...{ detail: /winter/, words: 'I have asthma.', predicate: 'condition' },
+  },
+];
+for (const { name, line, word, detail, words, predicate } of CASES)
+  test(`take_back.health: ${name}: what the owner has named themselves holds without what the import knew of it`, async (t) => {
+    const { x, say, bring } = await talking(t);
+    const id = await bring(line, word);
+    await say(words, { predicate, value: word, span: word });
+    // Until then nothing that was known of it is lost by their shorter word.
+    assert.ok(
+      holding(x, word).some(([v]) => detail.test(v)),
+      JSON.stringify(holding(x, word)),
+    );
+
+    await purge(x, id);
+    const [left, ...more] = holding(x, word);
+    assert.deepEqual([left?.[1], more], [true, []], JSON.stringify(left));
+    assert.doesNotMatch(left?.[0] ?? '', detail);
+    assert.equal(x.count('SELECT count(*) FROM facts WHERE value LIKE ?', '%EpiPen%'), 0);
+  });
+
+const RAMIPRIL = { predicate: 'medication/ramipril', span: 'ramipril' };
+
+test('take_back.health: the dose of an import stays the one that holds, once, however often the owner names the medicine', async (t) => {
+  const { x, say, bring } = await talking(t);
+  await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
+  const before = holding(x, 'ramipril');
+  assert.equal(before.length, 1);
+  await say('I take ramipril.', { ...RAMIPRIL, value: 'ramipril' });
+  await say('I take the ramipril with breakfast.', { ...RAMIPRIL, value: 'ramipril' });
+  assert.deepEqual(holding(x, 'ramipril'), before);
+  assert.equal(x.count("SELECT count(*) FROM cards WHERE kind = 'question'"), 0);
+  // Their own word stands behind it, once, and is told to nobody as a medicine that is over.
+  assert.equal(x.count("SELECT count(*) FROM memory_audit WHERE op = 'said_short'"), 1);
+  const page = await x.d.phone.call('GET', '/memory/search?space=work');
+  const { items } = page as unknown as { items: { value: string; closed?: true }[] };
+  assert.deepEqual(
+    items.filter((i) => i.value.includes('ramipril')).map((i) => [i.value, i.closed]),
+    [[before[0]?.[0], undefined]],
+  );
+});
+
+test('take_back.health: the dose that the owner has said themselves is theirs, without how often the import had it', async (t) => {
+  const { x, say, bring } = await talking(t);
+  const id = await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
+  await say('I take 5 mg of ramipril.', { ...RAMIPRIL, value: '5 mg of ramipril', span: '5 mg of ramipril' });
+  // Fewer words after it take nothing of that away.
+  await say('I take ramipril.', { ...RAMIPRIL, value: 'ramipril' });
+  assert.match(holding(x, 'ramipril')[0]?.[0] ?? '', /every morning/);
+  await purge(x, id);
+  const [left, ...more] = holding(x, 'ramipril');
+  assert.deepEqual([left?.[1], more], [true, []]);
+  assert.match(left?.[0] ?? '', /^5 mg/);
+  assert.doesNotMatch(left?.[0] ?? '', /morning/);
+});
+
+test('take_back.health: two imports had other doses, and once both are taken back the owner’s word is left', async (t) => {
+  for (const order of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    const { x, say, bring } = await talking(t);
+    const ids = [await bring('The user takes 5 mg of ramipril.', 'ramipril')];
+    await say('I take ramipril.', { ...RAMIPRIL, value: 'ramipril' });
+    ids.push(await bring('The user takes 10 mg of ramipril.', 'ramipril'));
+    assert.match(holding(x, 'ramipril')[0]?.[0] ?? '', /10 mg/);
+    for (const n of order) await purge(x, ids[n] ?? assert.fail());
+    assert.deepEqual(holding(x, 'ramipril'), [['ramipril', true]], `in the order ${order.join()}`);
+  }
+});
+
+test('take_back.health: who wants the medicine itself gone has their own short word of it gone as well', async (t) => {
+  const { x, say, bring } = await talking(t);
+  await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
+  await say('I take ramipril.', { ...RAMIPRIL, value: 'ramipril' });
+  const [row] = x.d.rows("SELECT id FROM facts WHERE valid_to IS NULL AND value LIKE '%ramipril%'");
+  await purge(x, String(row?.['id']));
+  assert.deepEqual(values(x), []);
+  assert.equal(x.count("SELECT count(*) FROM facts WHERE value LIKE '%ramipril%'"), 0);
+});
+
+test('take_back.audience: who somebody is stays when the owner has said it again themselves, and else goes with the import', async (t) => {
+  const people = [
+    { name: 'Nora Blum', handle: 'nora@acorn.example' },
+    { name: 'Otto Lind', handle: 'otto@acorn.example' },
+  ];
+  const x = await importStart(t);
+  const ids = people.map(({ name, handle }) => x.person({ name, handles: [handle] }));
+  const text = people.map((p) => `## ${p.name}\n${p.handle}, a customer\n`).join('\n');
+  const { id } = await x.bring({ root: oldFolder(t, { 'PEOPLE.md': `# People\n\n${text}` }) });
+  const asked = (await x.list(id)).people;
+  assert.equal(asked.length, 2);
+  for (const p of asked) await x.accept(p.proposalId);
+  const known = (): unknown[] =>
+    ids.map((e) =>
+      Object.values(
+        x.d.rows('SELECT audience, audience_confirmed AS sure FROM entities WHERE id = ?', e)[0] ?? {},
+      ),
+    );
+  assert.deepEqual(known(), [
+    ['customer', 1],
+    ['customer', 1],
+  ]);
+  // As the answer on the card of a draft does it.
+  const o = { clock: x.d.host.clock, newId: idMaker(x.d.host.clock), people: () => null };
+  x.d.store.tx((tx) =>
+    confirm(tx, o, { space: 'work', handle: people[0]?.handle ?? '', audience: 'customer' }),
+  );
+
+  await purge(x, id);
+  assert.deepEqual(known(), [
+    ['customer', 1],
+    [null, 0],
+  ]);
+});

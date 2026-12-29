@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { type CaptureLab, captureLab, isOver, item, row } from '../support/capture-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 /** What is in force, as its key and value read. */
 const values = (s: CaptureLab): string[] => s.facts('valid_to IS NULL').map((f) => f.value);
@@ -381,4 +382,20 @@ test('times.clause: a time holds for its own clause, also when nothing else was 
   await s.say(chat, 'I was at Fennel, until May 2026');
   const past = s.facts("value = 'Fennel' AND valid_to IS NOT NULL").at(-1);
   assert.equal(new Date((past?.validTo ?? 0) + 43_200_000).toISOString().slice(0, 7), '2026-05');
+});
+
+test('beside.same: a dose that the owner had only said yes to, and now says themselves, is theirs, and nothing is asked', async (t) => {
+  const s = captureLab(t);
+  s.store.tx((tx) =>
+    s.ledger.write(tx, {
+      ...{ kind: 'fact', scope: 'space:work', space: 'work', subject: 'Sam', predicate: 'medication/ramipril' },
+      ...{ value: '5 mg', sensitive: true, unsure: false, knownTo: null, knownBy: 'rule' },
+      ...{ validFrom: s.clock.now(), origin: 'owner', labels: NO_LABELS, source: 'prp_1' },
+    }),
+  );
+  s.writer = says(med('5 mg', { subject: 'Sam', predicate: 'medication/ramipril' }));
+  await s.say(s.chat(), 'Sam takes ramipril, 5 mg');
+  assert.deepEqual(values(s), ['5 mg']);
+  assert.match(last(s)?.source ?? '', /^msg_/);
+  assert.deepEqual(s.cards(), []);
 });

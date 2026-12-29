@@ -10,7 +10,7 @@ import { lineOf } from './rivals.ts';
 import { spoken } from './predicates.ts';
 import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
 import { type Stems, isStop, wordsOf } from './retrieve/stems.ts';
-import { HIDDEN, between } from './tombstones.ts';
+import { HIDDEN, between, isShort } from './tombstones.ts';
 import type { Fact, Reader } from './types.ts';
 
 const PAGE = 50;
@@ -103,7 +103,7 @@ const OF_SPACE = `(f.scope = 'owner' OR f.scope = 'space:' || $space OR (f.scope
     AND ($bot IS NULL OR f.scope = 'bot:' || $bot || '@' || $space))
   OR (f.scope GLOB 'thread:*' AND f.space = $space AND EXISTS (SELECT 1 FROM threads t
     WHERE 'thread:' || t.id = f.scope AND ($bot IS NULL OR t.bot = $bot))))
-  AND NOT ${between('f')}
+  AND NOT ${between('f')} AND NOT ${isShort('f')}
   AND ($bot IS NULL OR f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) k WHERE k.value = $bot))`;
 
 function facts(
