@@ -114,8 +114,8 @@ for (const { name, now = {}, place = 'Lisbon', typed = LISBON, later = 0 } of KE
     assert.equal(d.visits.length, 1);
     assert.match(d.said(same), /300 EUR/);
 
-    d.typed(first, 'larkwing', typed);
-    const run = place === 'Lisbon' ? first : d.run({ place, after: first });
+    d.typed(same, 'larkwing', typed);
+    const run = place === 'Lisbon' ? same : d.run({ place, after: same });
     if (later > 0) await d.clock.advance(later);
     const fails = () => new XinuError('timeout', 'the page did not come');
     d.guests.set('larkwing.example', fails);

@@ -170,11 +170,16 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
   const run = ({ attended = true, place, after }: RunOf = {}): string =>
     store.tx((tx) => {
       const id = finished(newId, tx, { bot: 'primary', state: 'running' });
-      if (after !== undefined)
+      if (after !== undefined) {
+        tx.prepare("UPDATE runs SET state = 'succeeded', ended_at = ? WHERE id = ?").run([
+          clock.now(),
+          after,
+        ]);
         tx.prepare('UPDATE runs SET thread_id = (SELECT thread_id FROM runs WHERE id = ?) WHERE id = ?').run([
           after,
           id,
         ]);
+      }
       const inputs = place === undefined ? [] : [{ name: 'place', value: place, from: 'message' }];
       const plan = JSON.stringify({ inputs, missing: [], steps: [], sources: [] });
       tx.prepare('UPDATE runs SET ended_at = NULL, attended = ? WHERE id = ?').run([attended ? 1 : 0, id]);

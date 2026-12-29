@@ -156,8 +156,10 @@ test('lifecycle.solved: what the owner solved stays for the run until it has loo
   isSolved = true;
   await x.pass(5_000);
   assert.equal(x.browser.challenges.endOf(cardId), 'solved');
-  // The run is busy at another place, for much longer than a tab may rest.
-  await x.pass(45 * MINUTE);
+  // Past the two-minute idle time, within the run's own deadline.
+  await x.pass(10 * MINUTE);
+  assert.equal(x.p.run(x.w.run.id).state, 'running');
+  assert.equal(o.pin?.why, 'solved');
   assert.equal(x.tabs.get(o.id), o);
   await x.browser.isStillUnsolved(o);
   assert.equal(o.pin, null);
