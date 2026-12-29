@@ -186,7 +186,7 @@ export class MacWaits {
   ): Candidates {
     const now = this.#h.clock.now();
     const empty = shown.shown.length === 0;
-    if (empty) {
+    if (empty && this.#h.optional('macFileLine') !== null) {
       for (const row of t
         .prepare(
           `SELECT id,name FROM devices WHERE ${eligibleMac} AND

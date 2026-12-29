@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FilesCard, MacFileRequest, PolicyPendingAnswer } from '@xinu/proto';
+import { owner } from '../support/engine-start.ts';
 import { allow, call, notesDesk, opened, says, withMac, type NotesDesk } from '../support/fake-notes.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { mailDaemon } from '../support/mail-daemon.ts';
@@ -259,11 +260,17 @@ test('find.mac.offline and pending: a signed Mac comes back, only the pick gets 
 
 test('find.mac.switch: another space is invisible and switching off cancels queued work', async (t) => {
   const x = await notesDesk(t);
+  // The device that signed the fixture's limits is the host. Only Desk is another Mac.
+  x.d.store.tx((tx) => tx.prepare('UPDATE devices SET host_installed=1 WHERE id=?').run([owner.deviceId]));
   await offline(x);
   await setting(x, true, 'work');
   assert.equal(
     (await find(x))().body.looked.some((p) => p.mac),
     false,
+  );
+  assert.equal(
+    x.d.rows('SELECT file_offer_at FROM devices WHERE id=?', owner.deviceId)[0]?.['file_offer_at'],
+    null,
   );
   await setting(x);
   const card = await find(x);
