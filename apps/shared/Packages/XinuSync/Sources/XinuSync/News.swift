@@ -60,6 +60,8 @@ public final class News {
   public private(set) var automations = 0
   /// A text order may have resolved in a talk.
   public private(set) var textOrders = 0
+  /// What a row of the day can come from. There is no event for the day itself.
+  public private(set) var today = 0
   /// A system ran, changed or drew a page.
   public private(set) var systems = 0
   /// Rows of a tracker that were added, changed or removed, by the space and the name of the tracker.
@@ -107,6 +109,7 @@ public final class News {
   }
 
   func take(_ events: [EventFrame]) {
+    if events.contains(where: Self.isOfToday) { today += 1 }
     for event in events {
       macBackAt = Self.backAt(macBackAt, after: event.payload)
       switch event.payload {
@@ -181,6 +184,16 @@ public final class News {
         onDevices?()
       default: break
       }
+    }
+  }
+
+  /// What is purged can be in a row, too.
+  private static func isOfToday(_ event: EventFrame) -> Bool {
+    switch event.payload {
+    case .inboxChanged, .cardCreated, .cardUpdated, .automationChanged, .purgeApplied,
+      .findChanged:
+      true
+    default: false
     }
   }
 }

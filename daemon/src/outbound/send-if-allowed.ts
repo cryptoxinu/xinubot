@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { CanSend, ErrorCode, SendTarget } from '@xinu/proto';
 import { grantLimit } from '../connectors/shared/send-guard.ts';
 import { withDeadline } from '../clock.ts';
-import { byOwner } from '../engine/registry.ts';
+import { byOwner, goesByItself } from '../engine/registry.ts';
 import { type Reader, epochOf, isPaused, readAction, readRun } from '../engine/rows.ts';
 import { keysFor } from '../engine/send-keys.ts';
 import {
@@ -32,6 +32,7 @@ import { placeOf } from '../voices/who-waits.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
+import type { UndoTime } from './release.ts';
 import { refusalOf, waysOf } from './senders.ts';
 import { partsOf } from './series.ts';
 import { answerHeld, heldBack, heldFor, notAfterAll } from './words.ts';
@@ -51,6 +52,7 @@ export interface SendIfParts {
   states: () => ActionStates;
   signals: () => Pick<EngineSignals, 'decided'>;
   effect: EffectSpec;
+  undoTime: Pick<UndoTime, 'over'>;
 }
 
 /** So long a message waits for the owner's word on who writes. What it says can be of its day. */
@@ -438,8 +440,9 @@ export function sendIfAllowedBy(o: SendIfParts): {
     const run = o.store().readTx((r) => readRun(r, by.runId).generation);
     const made = await allowed(draftId, by, run);
     if (!('id' in made)) return made;
-    const { undoUntil } = o.store().readTx((r) => readAction(r, made.id));
-    return undoUntil === undefined ? out(made.id, draftId) : { came: { goesAt: undoUntil } };
+    const action = o.store().readTx((r) => readAction(r, made.id));
+    if (goesByItself(action) && action.undoUntil !== undefined) return { came: { goesAt: action.undoUntil } };
+    return out(made.id, draftId, by.signal);
   }
   /**
    * Its action, approved by the rules or a permission. `run`: under which it is allowed, so that nothing goes when somebody else
@@ -540,7 +543,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       const { id } = o.effects().insert(t, frozen);
       o.drafts().save(t, { ...d, state: 'prepared', actionId: id });
       const who = decision.grantId === undefined ? 'policy' : (`grant:${decision.grantId}` as const);
-      o.states().approve(t, id, who, run === null ? null : { run, runId: by.runId });
+      o.states().approve(t, id, who, run === null ? null : { run, runId: by.runId }, run !== null);
       return { id };
     });
     return made ?? MOVED;
@@ -632,9 +635,20 @@ export function sendIfAllowedBy(o: SendIfParts): {
     });
   }
 
-  /** Under the lease of the run, with no time to undo it: nobody is asked, so nobody waits for one. */
-  async function out(actionId: string, draftId: string): Promise<Came> {
+  /** Under the lease of the run, once the undo time is over. The run waits for it, so what it says of it is so. */
+  async function out(actionId: string, draftId: string, signal: AbortSignal): Promise<Came> {
     const { effect } = o;
+    await o.undoTime.over(actionId, signal);
+    const kept = o.store().tx((t): Came | null => {
+      const a = readAction(t, actionId);
+      if (a.stateReason === 'undone') return { came: not('needs_approval', 'the owner has taken it back') };
+      if (a.state !== 'approved') return { came: stands(a) };
+      if (!signal.aborted) return null;
+      // Whoever has the run after this knows nothing of it.
+      o.states().supersede(t, actionId, 'run_ended');
+      return STOPPED;
+    });
+    if (kept !== null) return kept;
     try {
       const a = await o.effects().dispatch(actionId, (key, signal, a, payload) => {
         if (effect.run === undefined) throw new XinuError('unsupported', 'nothing sends this');

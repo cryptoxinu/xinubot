@@ -159,6 +159,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
   owner_attempts: out('log', 'who tried'),
   open_invitations: out(null, 'invitations seen before the owner answered'),
   contact_times: out('working_copies', 'dates drawn from mail and meetings'),
+  finds: out('working_copies', 'what was noticed in mail and calendars, which say it themselves'),
+  find_history: out(null, 'what became of what was noticed'),
   extracted_items: out(null, 'which messages and meetings a tracker has read'),
   wiki_links: out(null, 'what is still to be read'),
   wiki_nights: out(null, 'what a night cost'),

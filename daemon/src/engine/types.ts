@@ -58,6 +58,8 @@ export interface Run {
   /** The leg it is in, from 1. Absent: it works in none, and a limit of its steps ends it. */
   leg?: number;
   inputSeq: number;
+  /** How far the run above had read when it began this one. Absent: there is none, or it is from before that was kept. */
+  aboveReadTo?: number;
   createdAt: number;
   /** The mandate it works for (R-153): its terms and its balance alone count. */
   mandate?: string;
@@ -314,8 +316,11 @@ export type Gen = { run: number; runId?: string } | { actionLease: string } | nu
 export type Authority = 'policy' | `grant:${string}` | `approval:${string}` | `answer:${string}`;
 /** The only writer of `actions.state`. Any other transition throws `conflict`. */
 export interface ActionStates {
-  /** `answer:`: the words that the owner has typed on the card of a question, for those whom it names. */
-  approve(t: Tx, id: string, by: Authority, gen: Gen): void;
+  /**
+   * `answer:`: the words that the owner has typed on the card of a question, for those whom it names. `waits`: a send of a bot
+   * that the owner can take back for as long as one of theirs (R-164).
+   */
+  approve(...a: [t: Tx, id: string, by: Authority, gen: Gen, waits?: boolean]): void;
   refuse(t: Tx, id: string, reason: string, gen: Gen): void;
   expire(t: Tx, id: string): void;
   supersede(t: Tx, id: string, reason: string): void;

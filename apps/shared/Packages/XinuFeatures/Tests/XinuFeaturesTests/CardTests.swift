@@ -43,6 +43,7 @@ import XinuSync
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
+  @Test func find() { #expect(check(FindModule.self) == []) }
   @Test func errand() { #expect(check(ErrandModule.self) == []) }
   @Test func call() { #expect(check(CallModule.self) == []) }
   @Test func files() { #expect(check(FilesModule.self) == []) }
@@ -65,7 +66,7 @@ import XinuSync
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
     for kind in [
       CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
-      .reminder, .errand, .call, .modelPicker,
+      .reminder, .errand, .call, .modelPicker, .find,
     ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
@@ -767,7 +768,7 @@ private let makers: [String: [String]] = {
 
   @Test func aTimeIsWrittenAsTheClockShowsIt() throws {
     let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
-    #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
+    #expect(ReminderEdit.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
 }
 

@@ -212,15 +212,16 @@ export class StoredEffects implements Effects {
 
   /**
    * The one check of who may send this now, for the port, the context of a run and the engine itself (rule 8). What the
-   * owner approved on a card, or ordered in their open app, is the engine's to send, and only when its undo time is over: a run never sends it, neither
-   * inside that time nor while it is held for "Send now".
+   * owner approved on a card or ordered in their open app is the engine's to send. Whoever sends it, its undo time is
+   * over by then, and while it is held for "Send now" nobody does.
    */
   #mayDispatch(t: Pick<Tx, 'prepare'>, a: Action, holder: Holder, spec: EffectSpec): void {
     this.#e.fence.check(t, a, holder);
     if (spec.by !== 'engine') return;
-    if ('run' in holder && !goesByItself(a)) return;
-    const due = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();
-    if ('run' in holder || !due) throw new NotDue();
+    const isOver = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();
+    // What a rule or a grant allowed is the run's, and waits only when it was to.
+    if ('run' in holder && !goesByItself(a) && (a.undoUntil === undefined || isOver)) return;
+    if ('run' in holder || !isOver) throw new NotDue();
   }
 
   /** The dispatch transaction, in the order of rule 10. Any throw takes all of it back. Answers the reservation. */
