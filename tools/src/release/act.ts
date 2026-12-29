@@ -36,6 +36,11 @@ export async function go(desk: Desk, o: { isAnew?: boolean; isLook?: boolean } =
   const isRefused = step.does === 'refuse';
   if (o.isLook === true) return { says: asIfNext(step, says), isRefused };
   await does(desk, facts, step);
+  if (step.does === 'deliver')
+    return {
+      says: [`${step.version} is offered privately. Install it in Updates.`, ...says.slice(2)],
+      isRefused: false,
+    };
   return { says, isRefused };
 }
 
@@ -85,6 +90,8 @@ async function does(desk: Desk, facts: Facts, step: Step): Promise<void> {
         () => remote.run(PHONE, wanted.phone(step.version)),
         () => remote.start(PHONE, 'main', { tag: tagOf(step.version) }),
       );
+    case 'deliver':
+      return remote.deliver(step.version, step.commit, step.run);
     case 'end':
       return remote.end(tagOf(step.version));
     case 'wait':
@@ -120,7 +127,9 @@ export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
   const against = [
     ...(unproven === undefined
       ? []
-      : [`${unproven.version} is published, not proven. Where it stands: pnpm release state`]),
+      : [
+          `${unproven.version} is in the private list but its approval is unconfirmed. Where it stands: pnpm release state`,
+        ]),
     ...(underWay === undefined || isStuck(underWay)
       ? []
       : [`${underWay.version} is under way. Offer it first, or let go of it: pnpm release anew.`]),

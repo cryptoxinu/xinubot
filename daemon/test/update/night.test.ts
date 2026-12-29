@@ -355,7 +355,9 @@ test('quiet_line: a repair of a fault in safety is told on the day it is out, an
   const { d, shelf } = u;
   const offered = async (): Promise<string | undefined> => (await u.status()).available?.version;
   const asked = (): string[] =>
-    shelf.web.asked.filter((a) => a.host === 'github.com').map((a) => a.path.replace(/^.*\/releases/, ''));
+    shelf.web.asked
+      .filter((a) => a.host === 'api.github.com')
+      .map((a) => a.path.replace(/^.*\/contents/, ''));
   const jobs = d.rows("SELECT schedule FROM system_jobs WHERE name = 'update-safety'");
   assert.deepEqual(
     jobs.map((job) => job['schedule']),
@@ -365,10 +367,7 @@ test('quiet_line: a repair of a fault in safety is told on the day it is out, an
   shelf.put('1.2.0');
   const before = asked().length;
   await d.host.port('updates').lookForSafety();
-  assert.deepEqual(asked().slice(before), [
-    '/latest/download/release.json',
-    '/download/mac-v1.2.0/release.json',
-  ]);
+  assert.deepEqual(asked().slice(before), ['/release.json?ref=main']);
   assert.deepEqual([line(u), notices(u, 'update_safety')], [[], []]);
   assert.equal(await offered(), '1.1.0', 'what is no repair waits for the look of the week');
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { constants, createReadStream } from 'node:fs';
+import { join } from 'node:path';
 import { type FileHandle, open, rename, rm, stat, statfs } from 'node:fs/promises';
 import type { ReleaseEntry } from '@xinu/proto';
 import { XinuError, diskError } from '../errors.ts';
@@ -12,74 +13,94 @@ export const IMAGE = 'Xinu-Host.dmg';
 /** The attestation that the release workflow lays beside the image. */
 export const PROOF = `${IMAGE}.sigstore.json`;
 const MOST_TEXT = 1024 * 1024;
-const MOST_STEPS = 5;
+/** The desk writes the same size. GitHub serves raw files up to 100 MB. */
+export const PART_BYTES = 32 * 1024 ** 2;
 const TEXT_MS = 30_000;
 /** Of the whole image, on the slowest line that somebody still uses. The word of the owner counts for a day. */
 const IMAGE_MS = 12 * 60 * 60 * 1000;
 /** So long without a byte, and the line is dead. */
 const SILENT_MS = 2 * 60 * 1000;
 
-/** Where the files of a release lie: GitHub itself, and the stores that it sends a download to. */
-const isOurs = (u: URL): boolean =>
-  u.protocol === 'https:' &&
-  u.port === '' &&
-  u.username === '' &&
-  (u.hostname === 'github.com' || u.hostname.endsWith('.githubusercontent.com'));
+export const isRepository = (text: string): boolean => /^[\w-][\w.-]{0,99}\/[\w-][\w.-]{0,91}$/.test(text);
 
-export const isRepository = (text: string): boolean => /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(text);
+/** Provisioned once in this account, outside backups and the rollback copy. Absence keeps the feed off. */
+export async function readerIn(root: string): Promise<string> {
+  const file = await open(
+    join(root, 'run', 'update-reader'),
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const info = await file.stat();
+    if (
+      !info.isFile() ||
+      info.uid !== process.getuid?.() ||
+      (info.mode & 0o077) !== 0 ||
+      info.nlink !== 1 ||
+      info.size > 512
+    )
+      throw because('not_reached');
+    const value = (await file.readFile('utf8')).trim();
+    if (!/^[A-Za-z0-9_]{16,512}$/.test(value)) throw because('not_reached');
+    return value;
+  } finally {
+    await file.close();
+  }
+}
 
 export interface Releases {
-  /** The newest one. It says who asks as little as any reader of a web page does. `asked`: the owner has the page open. */
+  /** The newest one. One reader per installation. `asked`: the owner has the page open. */
   newest(repository: string, signal: AbortSignal, asked: boolean): Promise<ReleaseEntry>;
   proof(repository: string, r: ReleaseEntry, signal: AbortSignal): Promise<string>;
   /** Writes the image to `to`, whole and with the digest of the release, or not at all. One that is there is not asked for. */
   image(repository: string, r: ReleaseEntry, to: string, signal: AbortSignal): Promise<void>;
 }
 
-export function releasesOver(http: Pick<Http, 'ask'>, clock: Pick<Clock, 'setTimer'>): Releases {
+export function releasesOver(
+  http: Pick<Http, 'ask'>,
+  clock: Pick<Clock, 'setTimer'>,
+  reader: () => Promise<string>,
+): Releases {
   const get = async (
-    from: string,
+    repository: string,
+    file: string,
     /** `signed`: a pause does not stand in its way, as the owner has just asked for it. */
     o: { signal: AbortSignal; totalMs: number; maxBytes: number; signed: boolean; into?: Into },
   ): Promise<Buffer> => {
-    let url = new URL(from);
-    for (let step = 0; step <= MOST_STEPS; step += 1) {
-      if (!isOurs(url)) throw because('not_reached');
-      let moved: string | undefined;
-      const got = await http.ask({
-        ...{ url, signal: o.signal, totalMs: o.totalMs, maxBytes: o.maxBytes },
-        asker: { credentialId: '' },
-        // Bytes as they lie there: their number is the one that was signed.
-        headers: { 'accept-encoding': 'identity', accept: '*/*' },
-        ...(o.signed ? { whilePaused: true as const } : {}),
-        ...(o.into === undefined ? {} : { into: o.into }),
-        wants(status, headers) {
-          if (status >= 300 && status < 400) moved = headers.location;
-          return status === 200;
-        },
-      });
-      if (got.status === 200) return got.body;
-      const next = moved === undefined ? null : URL.parse(moved, url.href);
-      if (next === null) throw because(got.status === 404 ? 'no_release' : 'not_reached');
-      url = next;
-    }
-    throw because('not_reached');
+    if (!isRepository(repository)) throw because('no_release');
+    const url = new URL(`https://api.github.com/repos/${repository}-updates/contents/${file}?ref=main`);
+    const key = await reader().catch(() => {
+      throw because('not_reached');
+    });
+    // Never forward the credential to storage, a renamed repository or a server named by an offer.
+    const got = await http.ask({
+      ...{ url, signal: o.signal, totalMs: o.totalMs, maxBytes: o.maxBytes },
+      asker: { credentialId: '' },
+      headers: {
+        'accept-encoding': 'identity',
+        accept: 'application/vnd.github.raw+json',
+        authorization: `Bearer ${key}`,
+        'cache-control': 'no-cache',
+      },
+      ...(o.signed ? { whilePaused: true as const } : {}),
+      ...(o.into === undefined ? {} : { into: o.into }),
+      wants: (status) => status === 200,
+    });
+    if (got.status !== 200) throw because(got.status === 404 ? 'no_release' : 'not_reached');
+    return got.body;
   };
-  const at = (repository: string, r: ReleaseEntry, file: string): string =>
-    `https://github.com/${repository}/releases/download/mac-v${r.version}/${file}`;
   const text = (b: Buffer): string => b.toString('utf8');
   return {
     newest: async (repository, signal, asked) =>
       readRelease(
         text(
-          await get(`https://github.com/${repository}/releases/latest/download/${MANIFEST}`, {
+          await get(repository, MANIFEST, {
             ...{ signal, totalMs: TEXT_MS, maxBytes: MOST_TEXT, signed: asked },
           }),
         ),
       ),
     proof: async (repository, r, signal) =>
       text(
-        await get(at(repository, r, PROOF), {
+        await get(repository, `mac-v${r.version}/${PROOF}`, {
           ...{ signal, totalMs: TEXT_MS, maxBytes: MOST_TEXT, signed: true },
         }),
       ),
@@ -89,15 +110,22 @@ export function releasesOver(http: Pick<Http, 'ask'>, clock: Pick<Clock, 'setTim
         const watch = (): { cancel(): void } => clock.setTimer(SILENT_MS, () => silent.abort());
         let timer = watch();
         try {
-          return await get(at(repository, r, IMAGE), {
-            ...{ signal: AbortSignal.any([signal, silent.signal]), totalMs: IMAGE_MS },
-            ...{ maxBytes: r.size, signed: true },
-            into: async (part) => {
-              timer.cancel();
-              await into(part);
-              timer = watch();
-            },
-          });
+          const limit = clock.setTimer(IMAGE_MS, () => silent.abort());
+          try {
+            for (let offset = 0; offset < r.size; offset += PART_BYTES) {
+              await get(repository, `mac-v${r.version}/${IMAGE}.${offset / PART_BYTES}`, {
+                ...{ signal: AbortSignal.any([signal, silent.signal]), totalMs: IMAGE_MS },
+                ...{ maxBytes: Math.min(PART_BYTES, r.size - offset), signed: true },
+                into: async (part) => {
+                  timer.cancel();
+                  await into(part);
+                  timer = watch();
+                },
+              });
+            }
+          } finally {
+            limit.cancel();
+          }
         } finally {
           timer.cancel();
         }

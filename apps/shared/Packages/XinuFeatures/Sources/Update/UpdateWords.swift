@@ -134,7 +134,7 @@ struct UpdateLook: Equatable {
         title: "Update this app",
         text: isPhone
           ? "Xinu Bot on your Mac is newer than this app understands. Install the newest version of the app. \(rest)"
-          : "Xinu Bot on your bot’s computer is newer than this app understands. Download the newest version of the app and put it in place. \(rest)",
+          : "Xinu Bot on your bot’s computer is newer than this app understands. Sign in to get the approved Mac app from its draft, or ask the person who set it up. \(rest)",
         tone: .warn, step: isPhone ? nil : releases.map(Step.release))
     case .daemon:
       return UpdateLook(

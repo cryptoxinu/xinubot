@@ -71,7 +71,7 @@ test('release-signing: what an installed Xinu Host fetches is what the job lays 
   const [image, list] = [name('IMAGE'), name('MANIFEST')];
   assert.ok(image !== '' && list !== '');
   assert.match(fetch, /PROOF = `\$\{IMAGE\}\.sigstore\.json`/);
-  assert.match(fetch, /releases\/download\/mac-v\$\{r\.version\}\//);
+  assert.match(fetch, /mac-v\$\{r\.version\}\//);
   for (const laid of [
     `image="$out/${image}"`,
     `> "$out/${list}"`,
@@ -82,7 +82,10 @@ test('release-signing: what an installed Xinu Host fetches is what the job lays 
     all('host_app'),
     new RegExp(`for name in ${image.replace('.dmg', '')} Xinu-Bot; do cp "\\$PROOF"`),
   );
-  assert.match(all('publish'), /gh release create "\$GITHUB_REF_NAME" --draft .*"\$RUNNER_TEMP"\/out\/\*$/ms);
+  assert.match(
+    all('host_app'),
+    /gh release create "\$GITHUB_REF_NAME" --draft .*"\$RUNNER_TEMP"\/out\/\*$/ms,
+  );
   // And the app is told to look there.
   assert.match(all('host_app'), /XINU_REPOSITORY = %s\\n' "\$TEAM" "\$PREFIX" "\$GITHUB_REPOSITORY"/);
 });

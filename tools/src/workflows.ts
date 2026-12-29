@@ -30,14 +30,12 @@ const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: stri
 };
 
 /**
- * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` and
- * `upload` write the build provenance of what they signed, `publish` lays the image at a draft of the release, `offer`
- * makes that draft the release which every Mac is offered, and `write` keeps the one issue about the upkeep.
+ * Only temporary job tokens. GitHub requires push access even to list a draft.
  */
 const MAY_WRITE: readonly string[] = [
   'release-mac.yml/host_app',
-  'release-mac.yml/publish',
-  'release-offer.yml/offer',
+  'release-mac.yml/release_check',
+  'release-offer.yml/release_check',
   'testflight.yml/upload',
   'upkeep.yml/write',
 ];
@@ -185,6 +183,51 @@ function draftFaults(on: Map_, jobs: Map_): string[] {
   return faults;
 }
 
+/** Public runs can transfer unsigned inputs and fingerprints alone. Check parsed steps, including composite actions. */
+function privateSteps(name: string, id: string, job: Map_): boolean {
+  const where = `${name}/${id}`;
+  const files: Record<string, string> = {
+    'release-mac.yml/host_app_build': 'host-unsigned.tar\ninstall-kit.tar\ndependencies.json',
+    'release-mac.yml/mac_client_build': 'client-unsigned.tar',
+    'release-mac.yml/host_app': 'fingerprints',
+    'release-offer.yml/offer': 'approved',
+    'testflight.yml/project': 'project.tar',
+  };
+  const sensitive =
+    /^(release-mac|release-offer|testflight)\.yml$/.test(name) ||
+    /XINU_(?:DEVELOPER_ID|DISTRIBUTION)|read-draft\.sh|gh\s+release\s+download/i.test(text(job));
+  for (const raw of list(job['steps'])) {
+    const s = map(raw);
+    const action = text(s['uses']);
+    const script = [text(s['run']), text(map(s['with'])['script'])].join('\n').replace(/\\\n/g, ' ');
+    const allowed =
+      where === 'release-mac.yml/host_app'
+        ? script.replace('gh release create "$GITHUB_REF_NAME" --draft --verify-tag ', '')
+        : script;
+    if (
+      /\bgh\s+release\s+(?!download\b|list\b|view\b)|\b(?:createRelease|updateRelease|publishRelease)\b|\/releases\b|--draft(?:=|\s+)false/i.test(
+        allowed,
+      ) ||
+      /(?:gh-release|github-release|release-action|create-release|upload-release|deploy-pages|upload-pages)/i.test(
+        action,
+      )
+    )
+      return false;
+    if (/upload-artifact/i.test(action)) {
+      const path = text(map(s['with'])['path']).trim();
+      if (/\.(?:dmg|ipa|app|xcarchive)\b/i.test(path)) return false;
+      if (sensitive) {
+        const wanted = files[where]
+          ?.split('\n')
+          .map((f) => '${{ runner.temp }}/' + f)
+          .join('\n');
+        if (wanted !== path || !/^actions\/upload-artifact@/i.test(action)) return false;
+      }
+    }
+  }
+  return true;
+}
+
 /** Rules 10 to 14 of lane L00 for one workflow or composite action. */
 export function checkWorkflow(file: string, source: string): Finding[] {
   const found: Finding[] = [];
@@ -230,6 +273,8 @@ export function checkWorkflow(file: string, source: string): Finding[] {
       add('checkout-keeps-credentials');
     }
   }
+  for (const [id, job] of Object.entries(jobs))
+    if (!privateSteps(basename(file), id, map(job))) add('release-privacy', id);
   if (!imagesPinned(doc)) add('image-not-pinned');
   if (action) {
     if (secretsIn(doc).length > 0) add('secret-not-allowed', 'composite action');

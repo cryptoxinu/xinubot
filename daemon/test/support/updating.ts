@@ -104,6 +104,7 @@ export async function updating(
   } as const;
   const web = { net: shelf.web.net, ca: shelf.web.ca };
   const d = await wholeDaemon(t, turns, { ...o, web, update });
+  shelf.enable(d.root);
   let runs = d;
   const { entry } = shelf.put('1.1.0');
   const status = async (): Promise<UpdateStatus> =>

@@ -31,7 +31,7 @@ import { claimOf } from '../../src/update/provenance.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import type { FakeHelperOptions, FixtureMap, PermissionMap } from './fake-helper.ts';
 import { DeskRefusal, FakeUpdateDesk } from './fake-update-desk.ts';
-import { type FixtureWeb, redirect, startFixtureWeb } from './fixture-web.ts';
+import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { HOST_LINK, LinkWay, newLinkKey } from './link-way.ts';
 import { GONE } from './on-end.ts';
 import { ScriptedDevice, until } from './scripted-client.ts';
@@ -90,7 +90,7 @@ export class Shelf {
     return new Shelf(await startFixtureWeb(t), dirname(tempRoot(t)));
   }
 
-  /** Lays a release out as GitHub does: the newest one by a name that leads on, and each file in a store of its own. */
+  /** Lays a release out as GitHub does: one private manifest and the versioned files. */
   put(version: string, change: { entry?: Partial<ReleaseEntry>; proof?: string } = {}): MadeUp {
     const image = randomBytes(200_000);
     const sha256 = createHash('sha256').update(image).digest('hex');
@@ -112,23 +112,26 @@ export class Shelf {
   /** Lays these files there, whatever they are: also those of somebody who has broken in. */
   lay(entry: ReleaseEntry, image: Buffer, proof = this.proof(entry)): void {
     const { version } = entry;
-    const at = `github.com/${REPOSITORY}/releases`;
-    const store = `objects.githubusercontent.com/${version}`;
+    const at = `api.github.com/repos/${REPOSITORY}-updates/contents`;
     const files = {
-      ...{ 'release.json': JSON.stringify({ host: entry }), 'Xinu-Host.dmg.sigstore.json': proof },
-      'Xinu-Host.dmg': image,
+      'release.json': JSON.stringify({ host: entry }),
+      [`mac-v${version}/Xinu-Host.dmg.sigstore.json`]: proof,
+      [`mac-v${version}/Xinu-Host.dmg.0`]: image,
     };
-    for (const [name, body] of Object.entries(files)) {
-      this.web.set(`${store}/${name}`, { body });
-      this.web.set(`${at}/download/mac-v${version}/${name}`, redirect(`https://${store}/${name}`));
-    }
-    this.web.set(
-      `${at}/latest/download/release.json`,
-      redirect(`/${REPOSITORY}/releases/download/mac-v${version}/release.json`),
-    );
+    for (const [name, body] of Object.entries(files))
+      this.web.set(`${at}/${name}?ref=main`, (_, request) =>
+        request.headers.authorization === 'Bearer fixture_reader_only' &&
+        request.headers.accept === 'application/vnd.github.raw+json'
+          ? { body }
+          : { status: 401 },
+      );
+  }
+  enable(root: string): void {
+    mkdirSync(join(root, 'run'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(root, 'run', 'update-reader'), 'fixture_reader_only', { mode: 0o600 });
   }
   images(): number {
-    return this.web.asked.filter((a) => a.host !== 'github.com' && a.path.endsWith('.dmg')).length;
+    return this.web.asked.filter((a) => a.path.includes('.dmg.0')).length;
   }
   /** For `update-child.ts`. */
   args(): string[] {

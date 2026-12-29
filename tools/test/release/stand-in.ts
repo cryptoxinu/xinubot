@@ -123,6 +123,13 @@ export class RemoteStandIn implements Remote {
     );
     for (const [file, bytes] of files) writeFileSync(join(folder, file), bytes);
   }
+  deliver(version: string, commit: string, run: number): void {
+    const draft = this.shown.find((r) => r.version === version && r.isDraft);
+    if (!draft) throw new Error('missing draft');
+    this.did.push(`deliver ${version} ${commit} ${run}`);
+    draft.isDraft = false;
+    this.latest = version;
+  }
   withdraw(version: string, previous: string): void {
     const current = this.shown.find((r) => r.version === version && !r.isDraft);
     if (current === undefined) throw new Error('no such release');
