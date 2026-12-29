@@ -1,0 +1,103 @@
+import { lstatSync } from 'node:fs';
+import { dirname, extname } from 'node:path';
+import type { JsonObject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import { XinuError } from '../../errors.ts';
+import { folded } from '../paths/sensitive.ts';
+import type { ToolContext, ToolResult } from '../types.ts';
+import { type FileParts, facts } from './parts.ts';
+import { type MoveArgs, folderIdsOf, makeMove, planMove, targetOfMove } from './relocate.ts';
+import { startsOf, strictest } from './starts.ts';
+
+export interface Pairs {
+  pairs: MoveArgs[];
+}
+
+export function moves(args: unknown): Pairs | MoveArgs {
+  const a = args as Partial<Pairs & MoveArgs>;
+  if (a.pairs !== undefined && a.from === undefined && a.to === undefined) return { pairs: a.pairs };
+  if (a.pairs === undefined && a.from !== undefined && a.to !== undefined) return { from: a.from, to: a.to };
+  throw new XinuError('invalid_argument', 'Give from and to, or a list of pairs.');
+}
+
+/** Check the entire set before the first rename. A clash on a case-insensitive volume must keep both originals. */
+export async function planPairs(p: FileParts, args: Pairs, ctx: ToolContext) {
+  const planned = [];
+  const names = new Map<string, string>();
+  for (const pair of args.pairs) {
+    const move = await planMove(p, pair, ctx);
+    const { from, to } = move;
+    if (
+      !lstatSync(from.real).isFile() ||
+      move.isCopy ||
+      [from, to].some((at) => !at.folderId && !at.inWorkspace)
+    )
+      throw new XinuError('invalid_argument', 'Move plain files in open folders or the workspace together.');
+    for (const path of [from.real, to.real]) {
+      const key = folded(path);
+      const other = names.get(key);
+      if (other !== undefined)
+        throw new XinuError('conflict', `Both ${other} and ${pair.from} use ${path}. Nothing moved.`);
+      names.set(key, pair.from);
+    }
+    planned.push(move);
+  }
+  const paths = planned.flatMap((m) => [m.from, m.to]);
+  const pairs = planned.map(targetOfMove);
+  const starts = strictest(planned.map((m) => m.starts));
+  const ids = folderIdsOf(paths);
+  const plain =
+    starts === undefined &&
+    ids.length === 1 &&
+    planned.every(
+      ({ from, to }) =>
+        from.folderId !== undefined &&
+        from.folderId === to.folderId &&
+        [from, to].every(
+          (at) => startsOf({ path: at.real, before: null, next: new Uint8Array() }) === undefined,
+        ) &&
+        dirname(from.real) === dirname(to.real) &&
+        extname(from.real) === extname(to.real) &&
+        (lstatSync(from.real).mode & 0o111) === 0,
+    );
+  const target = { pairs, folderIds: ids, paths: paths.map((at) => at.real) };
+  return { target, plain, starts, says: planned.map((m) => `${m.from.real} → ${m.to.real}`).join('\n') };
+}
+
+export async function movePairs(p: FileParts, args: Pairs, ctx: ToolContext): Promise<ToolResult> {
+  const { target } = await planPairs(p, args, ctx);
+  if (
+    ctx.approved ? canonicalJson(ctx.approved.target) !== canonicalJson(target) : target.folderIds.length > 0
+  )
+    throw new XinuError('conflict', 'The files changed. Look again before moving them.');
+  const moved: JsonObject[] = [];
+  const failed: JsonObject[] = [];
+  // There is no multi-file rename on this volume. Each step uses the same digest checks, journal and run-wide Undo.
+  for (const [index, pair] of args.pairs.entries()) {
+    const one = target.pairs[index];
+    if (!one) throw new XinuError('invalid_argument', 'A pair is missing.');
+    try {
+      await makeMove(p, pair, {
+        ...ctx,
+        approved: { target: one, payload: ctx.approved?.payload ?? new Uint8Array() },
+      });
+      moved.push({ ...pair });
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'outcome_unknown')
+        throw new XinuError(
+          'outcome_unknown',
+          `Moved ${JSON.stringify(moved)}. Check ${pair.from} and ${pair.to} before continuing.`,
+        );
+      failed.push({ ...pair, why: e instanceof XinuError ? e.message : 'The file could not be moved.' });
+      failed.push(...args.pairs.slice(index + 1).map((rest) => ({ ...rest, why: 'Not tried' })));
+      break;
+    }
+  }
+  const content = facts({ moved, failed });
+  if (moved.length === 0) return { origin: 'system', content, isError: true, applied: false };
+  return {
+    origin: 'system',
+    content,
+    receipt: { level: 'read_back', ref: { moved, failed }, at: ctx.clock.now() },
+  };
+}

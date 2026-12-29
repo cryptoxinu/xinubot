@@ -7,6 +7,7 @@ import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../t
 import { placeAttachments } from './attachments.ts';
 import { type EditArgs, type WriteArgs, makeChange, planChange, targetOfChange } from './change.ts';
 import { readWhole, sha256 } from './hash.ts';
+import { type Pairs, movePairs, moves, planPairs } from './move-pairs.ts';
 import { type FileParts, bytes, provably, textAt } from './parts.ts';
 import {
   type MoveArgs,
@@ -46,13 +47,26 @@ const SCHEMAS: Record<string, JSONSchema> = {
     },
     ['path', 'edits', 'expectedSha256'],
   ),
-  move: object({ from: path, to: path }, ['from', 'to']),
+  move: object(
+    {
+      from: path,
+      to: path,
+      pairs: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 100,
+        items: object({ from: path, to: path }, ['from', 'to']),
+      },
+    },
+    [],
+  ),
   trash: object({ paths: { type: 'array', items: path, minItems: 1, maxItems: 100 } }, ['paths']),
 };
 
 /** The paths that a call names. */
 const pathsIn = (args: unknown): string[] => {
-  const a = args as Partial<WriteArgs & MoveArgs & TrashArgs>;
+  const a = args as Partial<WriteArgs & MoveArgs & TrashArgs & Pairs>;
+  if (a.pairs !== undefined) return a.pairs.flatMap((pair) => [pair.from, pair.to]);
   return [a.path, a.from, a.to, ...(a.paths ?? [])].filter((x) => x !== undefined);
 };
 /** A grant names one folder, so what touches two of them is asked about each time. */
@@ -91,7 +105,20 @@ export function filesWriteTool(p: FileParts): Tool {
     // A folder that the owner opened is the owner's own, unless its reader finds that others have it.
     const own = effect(args, ctx) === 'external_effect' ? { reach: 'own' as const } : {};
     if (op === 'move') {
-      const m = await planMove(p, args as MoveArgs, ctx);
+      const move = moves(args);
+      if ('pairs' in move) {
+        const batch = await planPairs(p, move, ctx);
+        return {
+          ...common,
+          ...own,
+          ...aimed(batch.target),
+          payload: bytes(batch.says),
+          keepsEarlier: true,
+          ...(batch.plain ? { plain: true } : { trashes: move.pairs.length }),
+          ...(batch.starts === undefined ? {} : { starts: batch.starts }),
+        };
+      }
+      const m = await planMove(p, move, ctx);
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
       return {
         ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says), keepsEarlier: true },
@@ -131,18 +158,20 @@ export function filesWriteTool(p: FileParts): Tool {
   return {
     name: 'files_write',
     description:
-      'Edit workspace or open folders. Read for sha256 first. Moving into your workspace creates a copy.',
+      'Edit workspace or open folders. Read for sha256 first. Move from/to or pairs of files. Moving into your workspace copies.',
     load: 'always',
     operations,
     async run(op, args, ctx): Promise<ToolResult> {
       await placeAttachments(p, ctx);
-      return provably(ctx, () =>
-        op === 'move'
-          ? makeMove(p, args as MoveArgs, ctx)
-          : op === 'trash'
-            ? makeTrash(p, args as TrashArgs, ctx)
-            : makeChange(p, args as WriteArgs | EditArgs, ctx),
-      );
+      return provably(ctx, () => {
+        if (op === 'move') {
+          const move = moves(args);
+          return 'pairs' in move ? movePairs(p, move, ctx) : makeMove(p, move, ctx);
+        }
+        return op === 'trash'
+          ? makeTrash(p, args as TrashArgs, ctx)
+          : makeChange(p, args as WriteArgs | EditArgs, ctx);
+      });
     },
     async facts(op, args, ctx) {
       await placeAttachments(p, ctx);
@@ -152,7 +181,7 @@ export function filesWriteTool(p: FileParts): Tool {
     lookup(op, action) {
       // It is asked first of all after a crash, so the owner reads of the change no later than of the end of the run.
       void p.kept.resume();
-      return outcome(op, action);
+      return outcome(op, action.target);
     },
     summary: (op) =>
       ({ write: 'Writing a file', move: 'Moving a file', trash: 'Moving files to the Trash' })[op] ??
@@ -171,10 +200,17 @@ async function digestAt(real: string): Promise<string | null> {
 }
 
 /** After a crash: the files themselves say whether the change was made (rule 12). */
-async function outcome(op: string, { target }: Action): Promise<'applied' | 'not_applied' | 'unknown'> {
+async function outcome(op: string, target: Action['target']): Promise<'applied' | 'not_applied' | 'unknown'> {
   const t: JsonObject = target;
   try {
     if (op === 'move') {
+      if (Array.isArray(t['pairs'])) {
+        const results = new Set<string>();
+        for (const pair of t['pairs']) results.add(await outcome(op, pair as JsonObject));
+        if (results.size === 1 && results.has('applied')) return 'applied';
+        if (results.size === 1 && results.has('not_applied')) return 'not_applied';
+        return 'unknown';
+      }
       const [from, to] = [textAt(t, 'from'), textAt(t, 'to')];
       if (!isThere(to)) return isThere(from) ? 'not_applied' : 'unknown';
       // Anybody could have put something there.

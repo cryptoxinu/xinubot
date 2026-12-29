@@ -249,3 +249,35 @@ test('kept.daemon_killed: a daemon that dies as it writes finds out, tells of it
   assert.equal(notices(d, 'files_changed').length, 1);
   d.script.check();
 });
+
+test('files.rename: forty scans in one move and one Undo, conflicting names stay put', async (t) => {
+  const { folder } = plan(t);
+  const pairs = Array.from({ length: 40 }, (_, n) => ({
+    from: join(folder, `scan-${n}.pdf`),
+    to: join(folder, `date-${n}.pdf`),
+  }));
+  for (const [i, pair] of pairs.entries()) writeFileSync(pair.from, String(i));
+  const clash = pairs.slice(0, 2).map((pair) => ({ ...pair, to: join(folder, 'same.pdf') }));
+  const d = await wholeDaemon(
+    t,
+    [
+      calls('files_write', { op: 'move', pairs: clash }),
+      says('Two files want the same name.'),
+      calls('files_write', { op: 'move', pairs }),
+      says('Done.'),
+    ],
+    { swap: onOneDisk },
+  );
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const thread = await d.thread();
+  await d.ask(thread, 'Rename the first two scans.');
+  assert.ok(pairs.every((pair) => existsSync(pair.from)));
+  assert.ok(!existsSync(join(folder, 'same.pdf')));
+  assert.equal(await d.ask(thread, 'Rename the scans by date.'), 'succeeded');
+  assert.deepEqual(approvals(d), []);
+  for (const [i, pair] of pairs.entries()) assert.equal(readFileSync(pair.to, 'utf8'), String(i));
+  assert.equal(notices(d, 'files_changed').length, 1);
+  await undoes(d);
+  for (const [i, pair] of pairs.entries()) assert.equal(readFileSync(pair.from, 'utf8'), String(i));
+});
