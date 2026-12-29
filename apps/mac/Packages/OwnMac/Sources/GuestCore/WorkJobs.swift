@@ -18,12 +18,15 @@ actor WorkJobs {
     /// A program that is asked to end has so many looks for it, each a twentieth of a second.
     var patience = 60
   }
-  static let mostAtOnce = 4
+  /// The daemon has four jobs at once and four servers of plug-ins beside them.
+  static let mostAtOnce = 8
   static let mostKept = 100
   static let mostSaid = 8 * 1024 * 1024
   /// How often is looked whether a program has ended, and with how many of these comes a look at the limits.
   static let lookEvery: Double = 0.25
   static let looks = 4
+  /// How often a program that reads slowly is given more.
+  static let pourEvery: Double = 0.02
 
   private struct Job {
     let order: WorkOrder
@@ -32,7 +35,10 @@ actor WorkJobs {
     /// Seconds in which it did not stand still.
     var ran = 0
     var counted = 0
+    /// What it has yet to read.
     var said = Data()
+    var isAllSaid = false
+    var isPouring = false
     /// The end at which it reads.
     var input: Int32 = -1
     var cause: WorkEnd?
@@ -107,6 +113,7 @@ actor WorkJobs {
       guard pipe(&ends) == 0 else { throw .failed }
       for end in ends { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
       _ = fcntl(ends[1], F_SETNOSIGPIPE, 1)
+      _ = fcntl(ends[1], F_SETFL, O_NONBLOCK)
     }
     defer { if ends[0] >= 0 { close(ends[0]) } }
     var argv = order.argv
@@ -142,21 +149,41 @@ actor WorkJobs {
     return seen
   }
 
-  /// All of it is gathered first: a program that does not read must not hold up whoever says it.
+  /// It reads this while it runs, as somebody at a terminal would write it. One that does not read holds up nobody.
   func say(_ id: String, _ data: Data, isLast: Bool) throws(DeskFault) {
-    guard var job = jobs[id] else { throw .notFound }
-    guard job.input >= 0 else { throw .conflict }
-    job.said += data
-    guard job.said.count <= Self.mostSaid else { throw .tooLarge }
-    if isLast {
-      let (end, all) = (job.input, job.said)
-      (job.input, job.said) = (-1, Data())
-      Thread.detachNewThread {
-        _ = Wire.send(all, to: end)
-        close(end)
+    guard let job = jobs[id] else { throw .notFound }
+    guard job.input >= 0, !job.isAllSaid else { throw .conflict }
+    guard job.said.count + data.count <= Self.mostSaid else { throw .tooLarge }
+    jobs[id]?.said += data
+    jobs[id]?.isAllSaid = isLast
+    guard !job.isPouring, pour(id) else { return }
+    jobs[id]?.isPouring = true
+    Task {
+      while pour(id) { try? await clock.sleep(seconds: Self.pourEvery) }
+      jobs[id]?.isPouring = false
+    }
+  }
+
+  /// Gives it as much as it takes now. True: there is more.
+  private func pour(_ id: String) -> Bool {
+    guard var job = jobs[id], job.input >= 0 else { return false }
+    defer { jobs[id] = job }
+    while !job.said.isEmpty {
+      let count = job.said.withUnsafeBytes { write(job.input, $0.baseAddress, $0.count) }
+      if count > 0 {
+        job.said = count < job.said.count ? job.said.dropFirst(count) : Data()
+      } else if errno == EAGAIN {
+        return true
+      } else if errno != EINTR {
+        // It has closed its input, and does not want the rest.
+        (job.said, job.isAllSaid) = (Data(), true)
       }
     }
-    jobs[id] = job
+    if job.isAllSaid {
+      close(job.input)
+      job.input = -1
+    }
+    return false
   }
 
   func end(_ id: String, _ why: WorkEnd) async {
@@ -321,7 +348,19 @@ actor WorkJobs {
       for name in ["NO_PROXY", "no_proxy"] { all[name] = "localhost,127.0.0.1,::1" }
       all["NODE_USE_ENV_PROXY"] = "1"
     }
-    if order.agent == "codex" { all["CODEX_HOME"] = place.signIn("codex") }
+    switch order.agent {
+    case "codex": all["CODEX_HOME"] = place.signIn("codex")
+    case "claude":
+      all["CLAUDE_CONFIG_DIR"] = place.signIn("claude")
+      all["CLAUDE_CODE_TMPDIR"] = "\(own)/tmp"
+      // It stays the program that was checked on the host.
+      all["DISABLE_UPDATES"] = "1"
+      // The mail and the files that the owner has connected at the vendor are not for this Mac.
+      all["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+      // With it the program wants a key in the place of a sign-in.
+      all["CI"] = nil
+    default: break
+    }
     return all
   }
 

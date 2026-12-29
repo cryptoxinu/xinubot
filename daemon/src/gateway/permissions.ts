@@ -250,6 +250,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /vault/locks': 'write',
   'POST /vault/locks': 'write',
   'POST /secrets/vault': 'write',
+  'GET /secrets/once/{id}': 'write',
+  'POST /secrets/once/{id}': 'write',
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',
   'POST /devices/{id}/revoke': 'less',

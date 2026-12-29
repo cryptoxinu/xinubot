@@ -288,7 +288,7 @@ struct SignInParts {
 }
 
 /// A key, or a code of the company. It goes from here to the Mac and stays nowhere on this device.
-private struct OnceField: View {
+struct OnceField: View {
   @Binding var text: String
   let prompt: LocalizedStringResource
   let send: () async -> Void

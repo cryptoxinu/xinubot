@@ -1460,7 +1460,7 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
-/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.
+/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did.
 public struct SecretFormCard: Codable, Sendable, Equatable {
   public var itemKind: VaultKind
   public var fields: [VaultFieldShown]
@@ -1468,14 +1468,18 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
   public var bot: String?
   public var outside: Bool?
   public var saved: VaultChip?
+  public var once: String?
+  public var given: Bool?
 
-  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil) {
+  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil, once: String? = nil, given: Bool? = nil) {
     self.itemKind = itemKind
     self.fields = fields
     self.why = why
     self.bot = bot
     self.outside = outside
     self.saved = saved
+    self.once = once
+    self.given = given
   }
 }
 

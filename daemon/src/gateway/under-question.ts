@@ -123,6 +123,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/rekey': 'refused',
   'POST /vault/show': 'refused',
   'POST /secrets/vault': 'refused',
+  'GET /secrets/once/{id}': 'refused',
+  'POST /secrets/once/{id}': 'refused',
   // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
   'POST /trackers/{space}/{slug}/records': 'refused',
   'POST /records/{id}/undo': 'refused',

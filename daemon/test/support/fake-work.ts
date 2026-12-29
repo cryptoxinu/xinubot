@@ -44,6 +44,8 @@ export class FakeWork implements Helper {
   root = '';
   /** Runs when a program begins, with all that it has to read. Without a word of the test it goes on. */
   plays: (j: FakeJob, at: Folder) => void = () => undefined;
+  /** Runs with each part that a program hears while it goes on, as one does that hears more than its first words. */
+  hears: (j: FakeJob, part: string) => void = () => undefined;
   /** The next call of that kind ends like this. `after`: it was done all the same. */
   readonly fails = new Map<Method, { code: ErrorCode; after?: true }>();
 
@@ -117,14 +119,17 @@ export class FakeWork implements Helper {
         if (this.jobs.has(asked.job)) return ok;
         const job: FakeJob = { asked, heard: asked.talks === true ? null : '', out: '', state: 'running' };
         this.jobs.set(asked.job, job);
-        if (asked.talks !== true) this.plays(job, this.folder(asked.project));
+        // One that hears more while it runs has said something by itself before.
+        if (asked.talks !== true || asked.argv.includes('login')) this.plays(job, this.folder(asked.project));
         return ok;
       }
       case 'vm.job_say': {
         const { job, data, last }: HelperParams['vm.job_say'] = p;
         const j = this.#job(job);
-        j.heard = (j.heard ?? '') + Buffer.from(data, 'base64').toString();
+        const part = Buffer.from(data, 'base64').toString();
+        j.heard = (j.heard ?? '') + part;
         if (last === true) this.plays(j, this.folder(j.asked.project));
+        else this.hears(j, part);
         return ok;
       }
       case 'vm.job_look': {

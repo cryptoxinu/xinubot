@@ -60,7 +60,9 @@ export interface WorkAsk {
   minutes?: number;
   /** All that it reads. Without it its input is empty. */
   says?: Uint8Array;
-  agent?: 'codex';
+  /** It hears more while it runs, by `tell`. */
+  hears?: boolean;
+  agent?: 'codex' | 'claude';
 }
 export interface Going {
   signal: AbortSignal;
@@ -174,7 +176,7 @@ export class MacWork {
 
   async #begin(a: WorkAsk, attempt: number): Promise<WorkJob> {
     const { clock, newId } = this.#p;
-    const { project, says } = a;
+    const { project, says, hears = false } = a;
     const seconds = 60 * Math.min(MOST_MINUTES, Math.max(1, a.minutes ?? USUAL_MINUTES));
     const [id, at] = [newId('djb'), clock.now()];
     const way = await this.#wayFor(a);
@@ -190,7 +192,7 @@ export class MacWork {
       await this.#send({
         ...{ attempt, job: id, project: project.id, argv: a.argv, seconds, diskBytes: DISK_BYTES },
         ...(way === null ? {} : { way: { username: way.username, password: way.password } }),
-        ...(says === undefined ? {} : { talks: true }),
+        ...(says === undefined && !hears ? {} : { talks: true }),
         ...(a.agent === undefined ? {} : { agent: a.agent }),
       });
       if (says !== undefined) await this.#say(attempt, id, says);
@@ -226,10 +228,14 @@ export class MacWork {
       await askGuest(this.#p.helper(), 'vm.job_start', p);
     }
   }
-  async #say(attempt: number, job: string, all: Uint8Array): Promise<void> {
+  /** One that hears reads this now. It is written down nowhere. */
+  async tell(j: WorkJob, text: string): Promise<void> {
+    await this.#say(j.attempt, j.id, new TextEncoder().encode(text), false);
+  }
+  async #say(attempt: number, job: string, all: Uint8Array, isAll = true): Promise<void> {
     for (let at = 0; at === 0 || at < all.byteLength; at += MOST_OUTPUT) {
       const data = Buffer.from(all.subarray(at, at + MOST_OUTPUT)).toString('base64');
-      const last = at + MOST_OUTPUT >= all.byteLength;
+      const last = isAll && at + MOST_OUTPUT >= all.byteLength;
       await askGuest(this.#p.helper(), 'vm.job_say', { attempt, job, data, last });
     }
   }

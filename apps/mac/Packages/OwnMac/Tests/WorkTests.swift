@@ -301,6 +301,50 @@ private final class JobsLab: Sendable {
     }
   }
 
+  @Test("it hears each word while it runs, and one that does not read holds up nobody")
+  func talks() async throws {
+    let lab = try JobsLab()
+    _ = await lab.begin()
+    try await lab.start("while read x; do echo \"heard $x\"; done; echo end", talks: true)
+    try await lab.jobs.say(jobId(1), Data("one\n".utf8), isLast: false)
+    await lab.writes("heard one\n")
+    try await lab.start(2, "sleep 300", talks: true)
+    let much = Data(repeating: 97, count: 1 << 20)
+    try await lab.jobs.say(jobId(2), much, isLast: true)
+    await #expect(throws: DeskFault.conflict) {
+      try await lab.jobs.say(jobId(2), Data(), isLast: true)
+    }
+    try await lab.jobs.say(jobId(1), Data("two\n".utf8), isLast: true)
+    #expect(await lab.over().text == "heard one\nheard two\nend\n")
+    // More than a pipe holds comes in full to one that reads late.
+    try await lab.start(3, "sleep 1; wc -c | tr -d ' '", talks: true)
+    try await lab.jobs.say(jobId(3), much, isLast: true)
+    #expect(await lab.over(3).text == "\(1 << 20)\n")
+    await lab.close()
+  }
+
+  @Test("each agent finds the place of its own sign-in, and Claude Code stays as it was checked")
+  func agents() async throws {
+    let lab = try JobsLab()
+    _ = await lab.begin()
+    for (number, agent) in [(1, "codex"), (2, "claude")] {
+      try lab.place.lay(project, agent: agent)
+      let program = "\(lab.place.programs)/\(agent)"
+      try Data("#!/bin/sh\nenv\n".utf8).write(to: URL(filePath: program))
+      #expect(chmod(program, 0o500) == 0)
+      try await lab.jobs.start(
+        WorkOrder(
+          job: jobId(number), project: project, argv: [agent], agent: agent, seconds: 30,
+          diskBytes: 1 << 30))
+    }
+    let lines = await lab.over(2).text.split(separator: "\n")
+    #expect(lines.contains("CLAUDE_CONFIG_DIR=\(lab.place.signIn("claude"))"), "\(lines)")
+    #expect(lines.contains("DISABLE_UPDATES=1"))
+    #expect(lines.contains("ENABLE_CLAUDEAI_MCP_SERVERS=false") && !lines.contains("CI=1"))
+    #expect(!lines.contains { $0.hasPrefix("CODEX_HOME") })
+    #expect(await lab.over(1).text.contains("CODEX_HOME=\(lab.place.signIn("codex"))\n"))
+  }
+
   @Test("at its time it ends with all that it has begun, also what does not want to")
   func time() async throws {
     var limits = WorkJobs.Limits()
@@ -327,8 +371,8 @@ private final class JobsLab: Sendable {
     try await lab.start(
       3, "dd if=/dev/zero of=big bs=1048576 count=4 2>/dev/null; sleep 300", in: otherProject,
       disk: 1 << 20)
-    try await lab.start(4, "sleep 300")
-    await #expect(throws: DeskFault.conflict) { try await lab.start(5, "true") }
+    for number in 4...8 { try await lab.start(number, "sleep 300") }
+    await #expect(throws: DeskFault.conflict) { try await lab.start(9, "true") }
     #expect(await lab.over(1).seen.end == .processes)
     #expect(await lab.over(2).seen.end == .output)
     #expect(await lab.over(3).seen.end == .disk)

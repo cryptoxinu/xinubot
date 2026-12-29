@@ -11088,6 +11088,26 @@ public struct SecretRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it.
+public struct SecretOnceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var value: String
+
+  public init(clientOpId: ClientOpId, value: String) {
+    self.clientOpId = clientOpId
+    self.value = value
+  }
+}
+
+/// Where the owner signs in, as the program that waits names it now. Always a page of the company that the card names.
+public struct SecretOnceAnswer: Codable, Sendable, Equatable {
+  public var page: String
+
+  public init(page: String) {
+    self.page = page
+  }
+}
+
 public struct DevicesAnswer: Codable, Sendable, Equatable {
   public var devices: [DeviceRecord]
   public var sayFirst: String?
@@ -12172,6 +12192,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/vault/show", auth: .device, approvalKey: ["vault_show"], mutation: true, transient: false),
     Route(method: "POST", path: "/vault/device", auth: .device, approvalKey: ["vault_device"], mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/vault", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/secrets/once/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/secrets/once/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),

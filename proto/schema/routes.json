@@ -5757,6 +5757,23 @@
         "value": { "type": "string", "maxLength": 65536 }
       }
     },
+    "SecretOnceRequest": {
+      "description": "What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "value": { "type": "string", "maxLength": 4096 }
+      }
+    },
+    "SecretOnceAnswer": {
+      "description": "Where the owner signs in, as the program that waits names it now. Always a page of the company that the card names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page"],
+      "properties": { "page": { "type": "string", "maxLength": 8192 } }
+    },
     "DevicesAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -7570,6 +7587,17 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/VaultAddRequest" },
       "response": { "$ref": "#/$defs/VaultAddAnswer" }
+    },
+    "GET /secrets/once/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/SecretOnceAnswer" }
+    },
+    "POST /secrets/once/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SecretOnceRequest" },
+      "response": { "x-json": true }
     },
     "POST /secrets/{name}": {
       "auth": "device",

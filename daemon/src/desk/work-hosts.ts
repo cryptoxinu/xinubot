@@ -39,6 +39,8 @@ export const USUAL_HOSTS: readonly string[] = [
 /** What the vendor's own program talks to. */
 export const AGENT_HOSTS = {
   codex: ['chatgpt.com', 'auth.openai.com', 'api.openai.com'],
+  // As its maker lists them. The way to the owner's mail and files that are connected there is none of them.
+  claude: ['api.anthropic.com', 'claude.ai', 'claude.com', 'platform.claude.com'],
 } as const;
 
 export interface Repository {

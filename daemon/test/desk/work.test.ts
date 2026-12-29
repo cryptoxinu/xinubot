@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { PRESENT, WORK_MANIFEST } from '../../src/access/rows.ts';
 import { wordsOfRow } from '../../src/access/words.ts';
 import { WORK } from '../../src/desk/work-open.ts';
@@ -11,6 +11,7 @@ import { type OwnMacParts, ownMacTool } from '../../src/tools/own-mac/own-mac.ts
 import type { ToolContext } from '../../src/tools/types.ts';
 import type { FakeWork } from '../support/fake-work.ts';
 import { until } from '../support/model-lab.ts';
+import { filesIn, finds, withTables } from '../support/spellings.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { answersIn, begun, does, jobIn, workLab } from '../support/work-lab.ts';
 import { says } from '../kept/talk.ts';
@@ -323,18 +324,93 @@ test('shell.agent: Codex signs in by itself in that Mac, works on the named proj
   assert.ok([...work.folders.values()].every((f) => f.in.size === 0));
 });
 
-test('shell.agent_claude: Claude Code is told as not there yet, and nothing starts', async (t) => {
+const PAGE = 'https://claude.ai/oauth/authorize?code=true&state=heron';
+const CODE = 'theCodeOfThePage#andItsState';
+/** The project and the one yes for Claude Code, up to the form at which it waits for the owner. */
+async function claudeWaits(t: TestContext) {
+  const start = does('agent', { ...START, program: 'claude' });
   const x = await workLab(t, {
-    [AGENT]: [
-      does('open', { project: 'clock' }),
-      does('agent', { ...START, program: 'claude' }),
-      says('Not yet.'),
-    ],
+    [AGENT]: [does('open', { project: 'clock' }), start, start, says('The clock is built.')],
   });
-  assert.equal(await x.d.ask(await x.d.thread(), AGENT), 'succeeded');
-  assert.equal(x.work.jobs.size, 0);
-  assert.deepEqual(x.d.rows(cards), []);
-  assert.match(answersIn(x.d.script.seen.at(-1) ?? assert.fail()), /has no safe way there/);
+  const { d, work } = x;
+  let isIn = false;
+  work.plays = (j) => {
+    const { argv } = j.asked;
+    if (argv.includes('status'))
+      work.ends(
+        j,
+        isIn ? 0 : 1,
+        JSON.stringify({ loggedIn: isIn, ...(isIn ? { authMethod: 'claude.ai' } : {}) }),
+      );
+    else if (argv.includes('login')) j.out = `Visit: ${PAGE}\nPaste code here if prompted > `;
+    else if (argv.includes('-p')) work.ends(j, 0, `did: ${j.heard ?? ''}`);
+  };
+  work.hears = (j, part) => {
+    isIn = part === `${CODE}\n`;
+    if (isIn) work.ends(j, 0, 'Login successful.');
+    else j.out += 'That did not work. Paste code here if prompted > ';
+  };
+  await d.phone.sync();
+  const runId = await sent(d, await d.thread(), AGENT);
+  assert.equal(await d.settled(runId), 'needs_owner');
+  assert.match(String(d.rows(cards)[0]?.['body']), /Start Claude Code on your own plan/);
+  await d.approve();
+  const form = (): Record<string, unknown> | undefined =>
+    d.rows("SELECT id, state, body FROM cards WHERE kind = 'secret_form'")[0];
+  await until('the form is there', () => form() !== undefined, 60_000);
+  assert.equal(await d.settled(runId), 'needs_owner');
+  return { ...x, runId, form, path: `/secrets/once/${String(form()?.['id'])}` };
+}
+
+test('shell.agent_claude: the owner signs Claude Code in at its own page, and what the page shows goes to that program alone', async (t) => {
+  const x = await claudeWaits(t);
+  const { d, work, path, form } = x;
+  const { phone } = d;
+  const { page } = await phone.call('GET', path);
+  assert.equal(page, PAGE);
+  // A code that is not whole goes nowhere, and one that does not fit leaves the form as it is.
+  const heard = (): (string | null)[] => [...work.jobs.values()].map((j) => j.heard);
+  await assert.rejects(phone.change('POST', path, { value: 'half' }), { code: 'invalid_argument' });
+  assert.ok(heard().every((h) => h === null || h === ''));
+  await assert.rejects(phone.change('POST', path, { value: 'another#code' }), { code: 'invalid_argument' });
+  assert.equal(form()?.['state'], 'open');
+
+  await phone.change('POST', path, { value: ` ${CODE} ` });
+  assert.equal(await d.settled(x.runId, 'needs_owner'), 'succeeded', d.lines.slice(-6).join(''));
+  assert.equal(form()?.['state'], 'resolved');
+  const { asked, heard: task } = work.last;
+  assert.deepEqual([asked.agent, asked.argv[0], task], ['claude', 'claude', 'Build a clock']);
+  assert.match(answersIn(d.script.seen.at(-1) ?? assert.fail()), /did: Build a clock/);
+  assert.equal(d.rows(cards).length, 1, 'the owner said yes to Claude Code once');
+  assert.deepEqual([...work.programs.keys()], ['claude']);
+  assert.ok(
+    [...work.folders.values()].every((f) => f.in.size === 0),
+    'nothing of a sign-in went there from here',
+  );
+
+  // Neither the page nor the code is in a file, a table, the log or a request to a model.
+  const all = new Map<string, Buffer | string>([
+    ...filesIn(d.root),
+    ...withTables(d.root, ({ tables }) => tables),
+    ['the log', d.lines.join('')],
+    ...d.server.calls().map((r, i): [string, string] => [`request ${i} to the model`, JSON.stringify(r)]),
+  ]);
+  for (const value of [CODE, 'theCodeOfThePage', 'state=heron'])
+    assert.deepEqual(finds(value, all), [], value);
+  // The form is used up.
+  await assert.rejects(phone.call('GET', path), { code: 'conflict' });
+  await assert.rejects(phone.change('POST', path, { value: CODE }), { code: 'conflict' });
+});
+
+test('shell.agent_claude_not_now: when the owner does not sign in, the program at the page ends and the bot hears of it', async (t) => {
+  const x = await claudeWaits(t);
+  const { phone } = x.d;
+  await assert.rejects(phone.answer(String(x.form()?.['id']), { text: CODE }), { code: 'invalid_argument' });
+  await phone.answer(String(x.form()?.['id']), { action: 'decline' });
+  await until('the bot heard of it', () =>
+    /"status\W+declined/.test(answersIn(x.d.script.seen.at(-1) ?? assert.fail())),
+  );
+  assert.equal([...x.work.jobs.values()].find((j) => j.asked.argv.includes('login'))?.endedBy, 'stopped');
 });
 
 test('shell.guest_off: while the switch is off no bot is offered it, and Permissions says nothing of it', async (t) => {

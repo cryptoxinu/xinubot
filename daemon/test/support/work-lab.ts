@@ -53,8 +53,8 @@ export async function macForWork(t: TestContext, o: WorkLabOptions = {}) {
     work.root = folder;
     if (m.name === 'mac') return macModule({ folder, isWorkOpen: isOpen });
     if (m.name !== 'desk-work') return m;
-    const program = (): Promise<string> => {
-      const path = join(folder, 'tmp', 'codex');
+    const program = (name: string): Promise<string> => {
+      const path = join(folder, 'tmp', name);
       mkdirSync(join(folder, 'tmp'), { recursive: true });
       writeFileSync(path, 'the program of the vendor');
       return Promise.resolve(path);

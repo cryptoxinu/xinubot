@@ -39,7 +39,9 @@ enum NeedWords {
     case .question(let question): return first(question.prompt) ?? "A question for you"
     case .draft(let draft): return "A draft to \(recipient(draft) ?? "look at")"
     case .challenge(let challenge): return "A check on \(challenge.site)"
-    case .secretForm(let form): return "Fill in: \(VaultWords.kind(form.itemKind).lowercased())?"
+    case .secretForm(let form):
+      if let company = form.once { return "Sign in at \(company)?" }
+      return "Fill in: \(VaultWords.kind(form.itemKind).lowercased())?"
     case .signIn(let ask):
       // The address says whose page it is. A name that somebody gave it could say anything.
       return SiteAsk(card.id, ask).map { "Sign in to \($0.name)?" } ?? "Sign in again?"

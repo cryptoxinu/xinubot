@@ -94,7 +94,9 @@ const PAIRING: ReadonlySet<string> = new Set([
 /** Their body is a file, or a part of one. */
 const BRINGS_BYTES: ReadonlySet<string> = new Set(['POST /blobs', 'POST /blobs/parts']);
 /** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
-const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}', 'POST /secrets/vault']);
+const TAKES_A_SECRET: ReadonlySet<string> = new Set([
+  ...['POST /secrets/{name}', 'POST /secrets/vault', 'POST /secrets/once/{id}'],
+]);
 
 /** A request whose signature was checked. */
 export interface Caller {

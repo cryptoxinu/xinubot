@@ -12,6 +12,7 @@ import { registerLinks } from '../web/address-record.ts';
 import { WorkAgent, type AgentParts } from './work-agent.ts';
 import { WorkHands } from './work-hands.ts';
 import { WORK } from './work-open.ts';
+import { mountOnce } from './work-routes.ts';
 import { endedWords } from './work-words.ts';
 import { MacWork } from './work.ts';
 
@@ -90,6 +91,10 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
           }),
         );
       if (isOpen) h.extend('toolRegistry', register);
+      mountOnce({
+        ...{ store, clock: h.clock, agent: () => agent },
+        notify: (threadId) => h.port('engine').notify(threadId),
+      });
       registerFacts(OWN_MAC, '*', []);
       // An address in what a program prints opens nothing, and nobody vouches for it.
       registerLinks(OWN_MAC, () => [], { opens: false });
