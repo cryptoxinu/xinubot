@@ -16,7 +16,7 @@ import type { BlobStore } from '../store/blobs.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { claimPlace, installIdIn, metaOf, noteLedger, noteTwin, putMeta } from './claim.ts';
-import { type Destination, reasonOf, trouble } from './destination.ts';
+import { type Destination, type Stored, reasonOf, trouble } from './destination.ts';
 import { DUE_MS, tellOnce } from './health.ts';
 import { BackupIndex, type IndexedSet } from './index.ts';
 import { type Shown, markLost, shownIn } from './let-go.ts';
@@ -377,6 +377,41 @@ export class BackupRunner {
         endsWith: (end) => void running.ends.push(end),
       });
     });
+  }
+
+  /**
+   * The sealed files of the newest set that is whole, with those that every set needs beside it. Null: there is none.
+   * What lies there is not opened but for the manifest, which says what belongs to the set.
+   */
+  carries(): Promise<{ set: string; files: (Stored & { name: string })[] } | null> {
+    return this.#alone('copy', async (r) => {
+      const set = this.newestGood()?.name;
+      if (set === undefined) return null;
+      const m = await manifestOf(r.place, set);
+      const beside = [
+        'format.json',
+        'claim.age',
+        'ledger.age',
+        inSet(set, 'manifest.age'),
+        inSet(set, 'kept.age'),
+      ];
+      const files: (Stored & { name: string })[] = [];
+      for (const name of beside) {
+        const path = join(this.#backup, 'staging', 'beside');
+        const got = await r.place.raw(name, path);
+        rmSync(path, { force: true });
+        if (got !== null) files.push({ name, size: got.size, sha256: got.sha256 });
+      }
+      files.push(
+        ...m.files.map(({ name, size, sha256 }) => ({ name: inSet(set, name), size, sha256 })),
+        ...m.blobs.map(({ stored, size }) => ({ name: blobName(stored), size, sha256: stored })),
+      );
+      return { set, files };
+    });
+  }
+  /** One of them, sealed, under a path of the caller's in the data folder. Null: it is there no more. */
+  carry(name: string, to: string): Promise<Stored | null> {
+    return this.#alone('copy', (r) => r.place.raw(requireStoredName(name), to));
   }
 
   run(reason: Reason): Promise<RunResult> {

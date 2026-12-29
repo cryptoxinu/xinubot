@@ -33,6 +33,8 @@ export interface Aim {
   signal?: AbortSignal | undefined;
   /** Asked right before the line is written, in the same breath. After a `go` it is written. */
   last: () => Last;
+  /** Reads on this very channel, with the same address and end time. */
+  checks?: readonly { question: Asked; accept: (answer: Answer) => void | Promise<void> }[];
 }
 export interface NearsOptions {
   host: NearSide;
@@ -97,7 +99,7 @@ export class Nears {
     let answer: Answer | 'again' | 'over';
     try {
       const near = await at.near;
-      answer = await near.ask(q, aim.until, may);
+      answer = await near.ask(q, aim.until, may, aim.checks);
       // Of another network by now, it says nothing of a thing in this one.
       this.#needIn(aim.home);
     } catch (e) {
@@ -308,8 +310,21 @@ class Near {
    * One after the other, as the program does it. The time of each begins when it is sent, and is over at `until` at the
    * latest. What `may` says right before that comes back when it is no `go`, and nothing was sent.
    */
-  ask(q: Asked, until: number, may: () => Last | 'over'): Promise<Answer | 'again' | 'over'> {
-    const mine = this.#last.then(() => this.#ask(q, until, may));
+  ask(
+    q: Asked,
+    until: number,
+    may: () => Last | 'over',
+    checks: Aim['checks'] = [],
+  ): Promise<Answer | 'again' | 'over'> {
+    const mine = this.#last.then(async () => {
+      // Queueing a read behind this write would wait on ourselves. Every line still passes may() separately.
+      for (const check of checks) {
+        const answer = await this.#ask(check.question, until, may);
+        if (typeof answer === 'string') return answer;
+        await check.accept(answer);
+      }
+      return this.#ask(q, until, may);
+    });
     this.#last = mine.catch(() => undefined);
     return mine;
   }

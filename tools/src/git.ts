@@ -2,10 +2,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const MAX = 1024 * 1024 * 1024;
 
-/** The person's own settings must not change what a check reads. */
+/** The person's own settings must not change what a check reads, and nothing may stand in for what a push would send. */
 const PLAIN = [
-  ...['core.quotePath=false', 'color.ui=false', 'log.showSignature=false', 'i18n.logOutputEncoding=UTF-8'],
-].flatMap((setting) => ['-c', setting]);
+  '--no-replace-objects',
+  ...[
+    'core.quotePath=false',
+    'color.ui=false',
+    'log.showSignature=false',
+    'i18n.logOutputEncoding=UTF-8',
+  ].flatMap((setting) => ['-c', setting]),
+];
 
 export function git(repo: string, args: readonly string[], input?: string): string {
   return gitBytes(repo, args, input).toString('utf8');

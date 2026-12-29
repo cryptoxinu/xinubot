@@ -92,7 +92,10 @@ export function mountVaultItems(p: Parts): void {
     const seen = new Visibility(r, c.deviceId);
     mustShow(r, item, (id) => seen.thread(id));
   };
-  const answer = (r: Reader, item: string): VaultItemAnswer => ({ item: readItem(r, item), log: [] });
+  const answer = (r: Reader, item: string, c: CallContext): VaultItemAnswer => {
+    const seen = new Visibility(r, c.deviceId);
+    return readItem(r, item, (id) => seen.thread(id));
+  };
 
   mount<RouteInput, VaultItemsAnswer>('GET /vault/items', {
     handle(t, _, c) {
@@ -125,7 +128,7 @@ export function mountVaultItems(p: Parts): void {
     handle(t, { params }, c) {
       const item = params['id'] ?? '';
       shown(t, item, c);
-      return { status: 200, response: answer(t, item) };
+      return { status: 200, response: answer(t, item, c) };
     },
   });
 
@@ -279,7 +282,7 @@ export function mountVaultItems(p: Parts): void {
     },
     present(t, { item }, c) {
       shown(t, item, c);
-      return asJson(answer(t, item));
+      return asJson(answer(t, item, c));
     },
   });
 

@@ -295,7 +295,7 @@ export function mountCards(p: Parts): void {
       const port = h().optional('decision');
       if (port === null) throw new XinuError('unsupported', 'nothing can be decided yet');
       p.devices.ownerActed(t, c.deviceId);
-      const { decision, authority, grant, selection } = body;
+      const { decision, authority, grant, selection, vaultWrap } = body;
       const d = { deviceId: c.deviceId, actionId };
       let decided;
       if (decision === 'deny') decided = port.deny(t, d);
@@ -309,6 +309,7 @@ export function mountCards(p: Parts): void {
           ...{ ...d, decision, authority },
           ...(grant === undefined ? {} : { grant }),
           ...(selection === undefined ? {} : { selection }),
+          ...(vaultWrap === undefined ? {} : { vaultWrap }),
         });
       }
       const { undoUntil } = decided;
