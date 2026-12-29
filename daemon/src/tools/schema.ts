@@ -72,6 +72,19 @@ function shapeOf(field: Json, inside = false): string {
     : '';
 }
 
+/** An operation in one line: `create(title, at, note?)`. `shape` says what is inside a field. */
+export function usageOf(
+  operation: string,
+  schema: JSONSchema,
+  shape = (field: Json): string => shapeOf(field, true),
+): string {
+  const required = requiredOf(schema);
+  const fields = Object.entries(childrenOf(schema)).map(
+    ([name, field]) => `${name}${required.includes(name) ? '' : '?'}${shape(field)}`,
+  );
+  return `${operation}(${fields.join(', ')})`;
+}
+
 /**
  * One function for each tool: a required `op`, and the fields of every operation as optional ones. The exact shape is
  * checked in code, as models follow a flat schema better than a choice between several.
@@ -82,14 +95,12 @@ export function modelSchema(tool: Tool): ToolSchema {
   const fields: Record<string, Json[]> = {};
   const uses = ops.map((op) => {
     const schema = tool.operations[op]?.schema ?? {};
-    const required = requiredOf(schema);
-    const names = Object.entries(childrenOf(schema)).map(([name, whole]) => {
+    for (const [name, whole] of Object.entries(childrenOf(schema))) {
       const field = outside ? whole : brief(whole);
       const seen = (fields[name] ??= []);
       if (!seen.some((s) => canonicalJson(s) === canonicalJson(field))) seen.push(field);
-      return `${name}${required.includes(name) ? '' : '?'}${outside ? '' : shapeOf(whole)}`;
-    });
-    return `${op}(${names.join(', ')})`;
+    }
+    return usageOf(op, schema, (whole) => (outside ? '' : shapeOf(whole)));
   });
   const merged = Object.fromEntries(
     Object.entries(fields).map(([name, seen]) => [

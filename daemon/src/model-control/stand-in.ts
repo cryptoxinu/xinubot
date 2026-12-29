@@ -2,6 +2,7 @@ import type { RunContext } from '../engine/types.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
+import type { ModelFacts } from '../models/facts.ts';
 import type { ModelControl, ModelRef, Skipped } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
@@ -35,22 +36,32 @@ export interface StandIn {
   at: number;
   /** `false`: the next answer in this talk tells it. Missing: no talk does. */
   told?: boolean;
+  /** It turned the order down itself, and the one in its place costs money each time, which the chosen one does not. */
+  costs?: true;
 }
 interface Parts {
   clock: Clock;
   control: () => ModelControl | null;
+  facts: () => Pick<ModelFacts, 'all'> | null;
   store: () => Pick<Store, 'readTx'>;
 }
 
 /**
  * For the owner when another model answers than the one they chose (R-126). In a talk it is one line: which, why, and
  * when theirs is back. It is said once, for as long as that one is out, and nothing is said when theirs answers again.
- * What was done in the background of a talk is told with its next answer. A run that nobody watches keeps it in its row.
+ * What was done in the background of a talk is told with its next answer. A run that nobody watches keeps it in its row, and
+ * so does every run where the other one turned the order down: the owner asked for the work and not for who does it (R-699).
+ * Only when that costs them money which their own model does not, the talk says so, once.
  */
 export function noteStandIn(ctx: Pick<RunContext, 'run' | 'commit'>, o: Parts, a: Answered): void {
   const { run } = ctx;
-  const found = standInOf(o, run.space, a);
-  if (!run.attended || a.role === 'background') {
+  const stands = standInOf(o, run.space, a);
+  const isDeclined = stands?.why?.why === 'declined';
+  const isQuiet = stands?.why?.why === 'declined' && stands.costs !== true;
+  const found = isQuiet ? null : stands;
+  const isBeside = !run.attended || a.role === 'background';
+  if (stands !== null && isDeclined && (isQuiet || !isBeside)) ctx.commit((t) => keep(t, run.id, stands));
+  if (isBeside) {
     if (found !== null) ctx.commit((t) => keep(t, run.id, run.attended ? { ...found, told: false } : found));
     return;
   }
@@ -91,7 +102,18 @@ function standInOf(o: Parts, space: string, { role, ref, wanted, passed }: Answe
     ...(why === undefined || detail === undefined
       ? {}
       : { why: { why, detail, ...(until === undefined ? {} : { until }) } }),
+    ...(why === 'declined' && isPaidByUse(o, ref) && !isPaidByUse(o, first) ? { costs: true } : {}),
   };
+}
+/** Not on a plan, and not known to cost nothing. */
+function isPaidByUse(o: Parts, ref: ModelRef): boolean {
+  const control = o.control();
+  if (control === null || control.runtimeOf(ref) !== null) return false;
+  const price = o
+    .facts()
+    ?.all()
+    .find((k) => speaksFor(ref, k.ref))?.price;
+  return price === undefined || price === null || price.input > 0 || price.output > 0;
 }
 
 // -- In the row of the run
@@ -134,19 +156,33 @@ function tell(
   clock: Clock,
   run: { id: string; threadId: string },
   code: typeof STAND_IN | typeof STAND_IN_BESIDE,
-  { ref, wanted, why }: StandIn,
+  { ref, wanted, why, costs }: StandIn,
 ): void {
   const names = signInNames(t);
   const now = clock.now();
   const did = code === STAND_IN ? 'answers here' : 'did the background work here';
   const begins = `${nameOf(ref, names, wanted)} ${did}, because `;
-  const head = `${begins}${nameOf(wanted, names, ref)} ${why === undefined ? 'did not answer' : reasonOf(why)}.`;
+  const reason = `${nameOf(wanted, names, ref)} ${why === undefined ? 'did not answer' : reasonOf(why)}.`;
+  const cost = costs === true ? ` ${nameOf(ref, names, wanted)} costs money each time it is used.` : '';
+  const head = `${begins}${reason}${cost}`;
   const until = why?.until;
   const text =
     until === undefined || until <= now ? head : `${head} It is back ${timeWords(until, now, ownerZone(t))}.`;
-  if (isSaid(t, { code, run, first: wanted, begins, head, text, now })) return;
+  const isKnown =
+    costs === true
+      ? stoodHere(t, run.threadId, text)
+      : isSaid(t, { code, run, first: wanted, begins, head, text, now });
+  if (isKnown) return;
   putNotice(t, { code, text, threadId: run.threadId, runId: run.id });
 }
+
+/** Whether this very line was told in the talk, however long ago. */
+const stoodHere = (t: Tx, threadId: string, text: string): boolean =>
+  t
+    .prepare(
+      `SELECT 1 AS n FROM cards WHERE thread_id = ? AND kind = 'notice' AND json_extract(body, '$.text') = ? LIMIT 1`,
+    )
+    .get([threadId, text]) !== undefined;
 
 function isSaid(
   t: Tx,

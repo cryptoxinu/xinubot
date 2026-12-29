@@ -39,6 +39,9 @@ final class HostModel {
   @ObservationIgnored let mac: OwnMacModel
   /// This Mac in the service of a bot on another one. Nil while that is off.
   @ObservationIgnored let helper: HelperDesk?
+  @ObservationIgnored private let login: LoginStart
+  /// It belongs to another person than this computer.
+  var isHosted: Bool { core.service.installation.isHosted }
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   /// Ends the app and has it started anew. Set by the part that knows how the app ends.
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
@@ -46,13 +49,14 @@ final class HostModel {
 
   init(
     core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel,
-    helper: HelperDesk? = nil
+    login: LoginStart, helper: HelperDesk? = nil
   ) {
     self.core = core
     self.watch = watch
     self.backup = backup
     self.exports = exports
     self.mac = mac
+    self.login = login
     self.helper = helper
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
@@ -78,10 +82,9 @@ final class HostModel {
   func refresh() async {
     await looks.run { [self] in
       let view = await core.look()
-      let login = await Task.detached {
-        SMAppService.agent(plistName: HostConfig.agentFile).status
-      }.value
+      let login = await Task.detached { [login] in await login.status() }.value
       await show(view, login)
+      await core.followHost(view.state)
       await helper?.runs(!isStopped && state != .stopping)
       await followBackup()
     }

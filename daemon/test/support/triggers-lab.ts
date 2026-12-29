@@ -110,6 +110,7 @@ export async function triggersLab(
   const triggers: DaemonModule[] = [];
   const lab = await schedulerLab(t, {
     needs: ['triggers'],
+    ...(o.isOffline === undefined ? {} : { isOffline: o.isOffline }),
     modules: (dir) => {
       triggers.push(triggersModule({ ...o, dir, hookPort: 0 }));
       return [...(o.modules?.(dir) ?? []), ...triggers.slice(-1)];

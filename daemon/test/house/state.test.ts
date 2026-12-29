@@ -129,9 +129,9 @@ test('house.state: what needs a signature is refused before anything is sent, by
   assert.deepEqual(
     all.map((s) => [s.outcomes[0]?.result, s.outcomes[0]?.words, s.rows.length]),
     [
-      ['refused', 'Not built yet: I can show the lock and lock it, not unlock it.', 0],
-      ['refused', 'Not built yet: I can show the garage door, not open it.', 0],
-      ['refused', 'Not built yet: I can show the alarm, not disarm it.', 0],
+      ['refused', 'Only you unlock it, on its own page in Rooms.', 0],
+      ['refused', 'Only you open it, on its own page in Rooms.', 0],
+      ['refused', 'Only you disarm it, on its own page in Rooms.', 0],
     ],
   );
   assert.deepEqual(h.driver.asked, []);

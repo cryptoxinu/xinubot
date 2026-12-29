@@ -6,34 +6,39 @@ import type { Clock } from '../../ports.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import type { TriggerHost } from '../../scheduler/module.ts';
 import { isShown } from '../../scheduler/routes.ts';
-import { type Stored, audienceOf, automationsWhere } from '../../scheduler/rows.ts';
+import { type Stored, audienceOf, automationsWhere, findAutomation } from '../../scheduler/rows.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { House } from '../house.ts';
 import { type PartRow, readLinks, readPart } from '../rows.ts';
 import { listed } from '../words.ts';
 import { houseOf } from './place.ts';
 import { partsOf } from './reach.ts';
-import { ruleIn } from './triggers.ts';
+import { endWait, ruleIn } from './triggers.ts';
 import { type HouseRule, WINDOW } from './types.ts';
+import { isDanger } from './when.ts';
 
 export const AWAY = 'house_away';
 export const NO_ANSWER = 'house_no_answer';
 const CAUSES = [AWAY, NO_ANSWER] as const;
 type Why = (typeof CAUSES)[number];
 
+interface StillParts {
+  house: House;
+  clock: Clock;
+  log: () => Logger;
+  store: () => Store;
+  host: () => TriggerHost;
+  /** This rule is held no more. */
+  freed: (t: Tx, s: Stored) => void;
+}
+
 /** Holds the rules whose things nobody can reach from here now, so that nothing fires blind (R-482, point 6). */
 export class Still {
-  readonly #p: { house: House; clock: Clock; log: () => Logger; store: () => Store; host: () => TriggerHost };
+  readonly #p: StillParts;
   #isAsked = false;
   #isOver = false;
 
-  constructor(p: {
-    house: House;
-    clock: Clock;
-    log: () => Logger;
-    store: () => Store;
-    host: () => TriggerHost;
-  }) {
+  constructor(p: StillParts) {
     this.#p = p;
   }
 
@@ -71,13 +76,21 @@ export class Still {
     });
   }
   #put(t: Tx, x: { s: Stored; rule: HouseRule; why: Why | null; stands: readonly Why[] }): void {
-    const { holds } = this.#p.host();
+    const { holds, p } = this.#p.host();
     const since = Math.min(...x.s.holds.map((h) => h.since));
     // What was due in a time that is longer than its window is over, and needs no card for each.
     const isLong = this.#p.clock.now() - since > (x.rule.window ?? WINDOW) * 1000;
-    if (x.why === null && isLong) holds.fromNow(t, x.s, 'held');
+    if (x.why === null && isLong) {
+      const { when } = x.rule;
+      // These watches keep hearing changes even while held. Keep the start of an ongoing condition, if any.
+      if (when !== null && (isDanger(when) || ('state' in when && when.for !== undefined)))
+        endWait(p, t, x.s, 'held');
+      else holds.fromNow(t, x.s, 'held');
+    }
     if (x.why !== null) holds.add(t, x.s, x.why);
     for (const cause of x.stands) if (cause !== x.why) holds.end(t, x.s, cause);
+    const s = x.why === null ? findAutomation(t, x.s) : null;
+    if (s?.holds.length === 0) this.#p.freed(t, s);
   }
 
   /** `same`: nobody can say it now, so what was so stays so. */

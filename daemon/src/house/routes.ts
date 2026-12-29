@@ -8,6 +8,8 @@ import type {
   HouseFindRequest,
   HouseGoneAnswer,
   HouseGroupPatch,
+  HouseLookAnswer,
+  HouseLookRequest,
   HousePairAnswer,
   HousePairRequest,
   HousePartPatch,
@@ -17,20 +19,26 @@ import type {
   HouseRoomPatch,
   HouseSceneAnswer,
   HouseSceneRequest,
+  HouseSignedActRequest,
   HouseView,
   JsonObject,
   Operation,
   SignedOperation,
 } from '@xinu/proto';
 import { XinuError, mustBeInTime } from '../errors.ts';
+import { visibleCard } from '../gateway/routes/cards.ts';
 import { mountTransient } from '../gateway/mount.ts';
 import type { Logger } from '../log.ts';
 import type { CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { OpAnswer, Store, Tx } from '../store/index.ts';
-import { CONFIRM_MS } from './acts.ts';
+import { CONFIRM_MS, type Started } from './acts.ts';
+import { switchCamera } from './cameras.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
+import type { Ability } from './model.ts';
+import { readPart } from './rows.ts';
+import type { HouseTalk } from './talk.ts';
 import { KEYS_LEFT, PAIRING, STILL_LISTED, WHY_FAILED, type WhyFailed } from './words.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
@@ -41,6 +49,10 @@ const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, 
 const WAIT_MS = 15_000;
 /** After the time of an act is over its end is written. */
 const ENDS_MS = 200;
+/** One signature is one act inside this time (R-477). `xinu-house` has the same rule for itself. */
+const SIGNED_MS = 30_000;
+/** An app knows the time of the daemon from the pings of its stream, and is a little off. */
+const SLIP_MS = 2_000;
 const idOf = (q: RouteInput): string => q.params['id'] ?? '';
 
 type PairState = HousePairAnswer['state'];
@@ -59,12 +71,13 @@ const whyOf = (status: string): WhyFailed | undefined => {
 /** What an act left in the database: what was known at once, and the rows of the log that say the rest. */
 interface ActStored {
   outcomes: HouseActOutcome[];
-  rows: { id: number; part: string }[];
+  rows: { id: number; part: string; media?: boolean }[];
 }
 
 /** The house for the apps: Rooms draws `GET /house`, and every act names the value that is wanted. */
 export function mountHouse(o: {
   house: () => House;
+  talk: () => Pick<HouseTalk, 'signed'>;
   store: () => Store;
   clock: Clock;
   log: () => Logger;
@@ -80,24 +93,16 @@ export function mountHouse(o: {
     },
   });
 
-  mount<RouteInput<HouseActRequest>, ActStored>('POST /house/act', {
-    handle(t, { body }, c) {
-      const { part, group, ability, value, tTap } = body;
-      mustBeInTime(body.until, clock.now());
-      if ((part === undefined) === (group === undefined))
-        throw new XinuError('invalid_argument', 'an act names a part or a group');
-      const targets =
-        part === undefined ? house().targetsOf(t, group ?? '', ability, value) : [{ part, ability, value }];
-      const { outcomes, rows } = house().start(t, targets, `you:${c.deviceId}`, tTap);
-      if (group !== undefined) house().sceneRan(t, group, `you:${c.deviceId}`);
-      return ok({ outcomes, rows });
+  /** What came of an act, also of one that was signed. */
+  const ends = {
+    // Rooms cannot tell from a title or a volume whether Next or a step succeeded. Wait for the speaker's
+    // own end (at most six seconds, within Rooms' eight). A lock or blind still reports progress after three.
+    async after({ rows }: ActStored): Promise<void> {
+      const { acts } = house();
+      const wait = CONFIRM_MS + ENDS_MS;
+      await Promise.all(rows.map(({ id, media }) => acts.ended(id, media ? undefined : wait)));
     },
-    // The answer comes when the device has confirmed, or when its time is over (rule 17). For a lock or a blind, which
-    // need longer than he looks at an answer, it says after the same time that it is under way.
-    async after({ rows }) {
-      await Promise.all(rows.map(({ id }) => house().acts.ended(id, CONFIRM_MS + ENDS_MS)));
-    },
-    present: (_, { outcomes, rows }) => {
+    present: (_: Tx, { outcomes, rows }: ActStored): JsonObject => {
       const { acts } = house();
       const ended = rows.flatMap(({ id, part }): HouseActOutcome[] => {
         const end = acts.outcomeOf(id);
@@ -112,6 +117,51 @@ export function mountHouse(o: {
           : house().answerOf(all);
       return answer as unknown as JsonObject;
     },
+  };
+  const storedOf = ({ outcomes, steps }: Started): ActStored => ({
+    outcomes,
+    rows: steps.flatMap(({ row, target }) =>
+      row === null ? [] : [{ id: row, part: target.part, media: target.ability === 'media' }],
+    ),
+  });
+
+  mount<RouteInput<HouseActRequest>, ActStored>('POST /house/act', {
+    handle(t, { body }, c) {
+      const { part, group, ability, value, tTap } = body;
+      mustBeInTime(body.until, clock.now());
+      if ((part === undefined) === (group === undefined))
+        throw new XinuError('invalid_argument', 'an act names a part or a group');
+      const targets =
+        part === undefined ? house().targetsOf(t, group ?? '', ability, value) : [{ part, ability, value }];
+      const started = house().start(t, targets, `you:${c.deviceId}`, tTap);
+      if (group !== undefined) house().sceneRan(t, group, `you:${c.deviceId}`);
+      return ok(storedOf(started));
+    },
+    ...ends,
+  });
+  // The gateway has looked at the signature and spends it with this act. Whoever speaks with the thing looks once more.
+  mount<RouteInput<HouseSignedActRequest>, ActStored>('POST /house/act/signed', {
+    handle(t, { body }, c) {
+      const { signed } = c;
+      if (signed?.kind !== 'house_act')
+        throw new XinuError('approval_mismatch', 'the signature is for another kind of act');
+      const now = clock.now();
+      mustBeInTime(Math.min(signed.expiresAt, signed.at + SIGNED_MS), now);
+      if (signed.at > now + SLIP_MS) throw new XinuError('approval_mismatch', 'this was signed for later');
+      const part = readPart(t, signed.part);
+      if (part === null) throw new XinuError('not_found', 'no such part in the house');
+      if (part.name !== signed.name) throw new XinuError('conflict', 'this thing has another name now');
+      const target = {
+        ...{ part: signed.part, ability: signed.ability as Ability, value: signed.value },
+        authority: body.authority,
+      };
+      const cause = `you:${c.deviceId}` as const;
+      if (body.card === undefined) return ok(storedOf(house().start(t, [target], cause, body.tTap)));
+      const card = visibleCard(t, body.card, c.deviceId);
+      if (card.state !== 'open') throw new XinuError('conflict', 'the card has its answer');
+      return ok(storedOf(o.talk().signed(t, card, target, cause)));
+    },
+    ...ends,
   });
 
   mount<RouteInput<HouseReadRequest>, HouseReadAnswer>('POST /house/read', {
@@ -200,6 +250,12 @@ export function mountHouse(o: {
     return {};
   });
 
+  mount<RouteInput<Operation>, Done>('DELETE /house/groups/{id}', {
+    handle(t, q) {
+      house().edits.removeGroup(t, idOf(q));
+      return ok({ ok: true });
+    },
+  });
   mount<RouteInput<HouseSceneRequest>, HouseSceneAnswer>('POST /house/scenes', {
     handle(t, { body: { name, parts } }) {
       const { group, words } = house().edits.saveScene(t, name, parts);
@@ -215,6 +271,42 @@ export function mountHouse(o: {
         throw new XinuError('approval_mismatch', 'the signature is for another thing');
       house().edits.doesNotHeat(t, id, signed.name);
       return ok({ ok: true });
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, Done & Edited>('POST /house/parts/{id}/choice', {
+    handle(t, q, { signed }) {
+      if (signed?.kind !== 'house_choice' || signed.part !== idOf(q))
+        throw new XinuError('approval_mismatch', 'the signature is for another thing');
+      return ok({ ok: true, ...house().edits.choose(t, signed, q.body.authority) });
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, Done>('POST /house/parts/{id}/camera', {
+    handle(t, q, { signed, deviceId }) {
+      const isOfCamera = signed?.kind === 'house_camera' || signed?.kind === 'house_camera_sound';
+      if (!isOfCamera || signed.part !== idOf(q))
+        throw new XinuError('approval_mismatch', 'the signature is for another thing');
+      switchCamera(t, signed, deviceId, clock.now());
+      return ok({ ok: true });
+    },
+    // A look that goes on ends with the switch, also when no picture comes that would ask.
+    after: () => house().looks.again(),
+  });
+  // No mutations: what a mutation answers is kept, and that the owner looks belongs in no table.
+  mount<RouteInput<HouseLookRequest>, HouseLookAnswer>('POST /house/look', {
+    handle: (t, { body }, c) => ok(house().looks.start(t, body, c.deviceId)),
+  });
+  mount<RouteInput, object>('POST /house/look/{id}/open', {
+    handle(_t, q, c) {
+      house().looks.open(idOf(q), c.deviceId);
+      return ok({});
+    },
+  });
+  mount<RouteInput, object>('DELETE /house/look/{id}', {
+    handle(_t, q, c) {
+      house().looks.close(idOf(q), c.deviceId);
+      return ok({});
     },
   });
 

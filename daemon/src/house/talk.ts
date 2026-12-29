@@ -9,7 +9,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Cause, Started, Target } from './acts.ts';
 import { type CardParts, type Happened, houseCard, setBackLine } from './cards.ts';
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
-import { Doings, type Group, setBack, spaceOf } from './doing.ts';
+import { type Doing, Doings, type Group, setBack, spaceOf } from './doing.ts';
 import { OWN } from './far/where.ts';
 import {
   LastHouse,
@@ -23,10 +23,23 @@ import {
 } from './far/which.ts';
 import { NOT_THERE_ANY_MORE, WHICH_HOUSE, notInIt } from './far/words.ts';
 import type { House } from './house.ts';
+import { isPlain } from './orders.ts';
+import { hasChoice, isEasy } from './classes.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
-import { WHICH, askFor, leftOut, saveLate, stillDo, together, wouldDo } from './words.ts';
+import {
+  WHICH,
+  askFor,
+  isNeverOpened,
+  notByProgram,
+  leftOut,
+  saveLate,
+  signFor,
+  stillDo,
+  together,
+  wouldDo,
+} from './words.ts';
 
-/** More parts than this are listed first, and done after a tap (R-475, point 4). */
+/** More parts than this are listed first, and done after a tap (R-475, point 4). What one tap sets back is not counted. */
 export const MOST_AT_ONCE = 8;
 /** A sentence that waited longer than this, behind a restart or a sleep of the Mac, is asked about first. */
 const FRESH_MS = 2 * 60_000;
@@ -73,6 +86,7 @@ export class HouseTalk {
         one: isSame(readings) ? first : chosen(r, readings, { device, last: this.last.in(m.threadId) }),
         cause: `you:${device}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
+        isPlain: isPlain(m.words),
         isFree: worksByMode(r, { bot: m.bot }),
       };
     });
@@ -122,7 +136,7 @@ export class HouseTalk {
     t: Tx,
     { means: c, house }: Reading<Command>,
     at: Place,
-    { cause, age, isFree }: { cause: Cause; age: number; isFree: boolean },
+    { cause, age, isFree, isPlain }: { cause: Cause; age: number; isFree: boolean; isPlain: boolean },
   ): void {
     if (c.do === 'ask') {
       const { ability, value, words } = c;
@@ -137,16 +151,62 @@ export class HouseTalk {
       this.#put(t, at, { line, parts: [] });
       return;
     }
+    if (c.do === 'act' && c.isGuarded === true)
+      return this.#guarded(t, at, c, { cause, isSure: isPlain && !isLate });
     const wishes = c.do === 'several' ? c.steps : [c];
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
     const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
     // On a card that asks stands all that would be asked. Only what is to change makes them too many to do at once.
     const steps = wishes.map((w) => this.#stepOf(t, w)).filter((s) => s.parts.length > 0);
     const parts = new Set(wishes.flatMap((w) => (w.do === 'act' ? w.parts : [])));
+    const others = [...parts].filter((id) => {
+      const row = readPart(t, id);
+      return row === null || !isEasy(row);
+    });
     if (steps.length === 0) this.#put(t, at, { line: `Nothing to do.${also}`, parts: [] });
     else if (isLate) this.#askFirst(t, at, steps, { also, age });
-    else if (parts.size > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
+    else if (others.length > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
     else this.#do(t, at, { groups: wishes.flatMap((w) => this.#groupsFor(t, w)), cause, also });
+  }
+
+  /** One thing that needs a signature (R-478): what the owner has chosen for it says what words alone may do. */
+  #guarded(t: Tx, at: Place, c: Act, { cause, isSure }: { cause: Cause; isSure: boolean }): void {
+    const part = readPart(t, c.parts[0] ?? '');
+    if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
+    if (part.built === true) return this.says(t, at, notByProgram(part.name), [part.id]);
+    const target = { part: part.id, ability: c.ability, value: c.value };
+    if (hasChoice(part) && part.choice === 'never')
+      return this.says(t, at, isNeverOpened(part.name), [part.id]);
+    const { standing } = part;
+    if (hasChoice(part) && part.choice === 'always' && standing !== undefined && isSure)
+      return void this.#do(t, at, { groups: [{ targets: [{ ...target, authority: standing }] }], cause });
+    this.askToSign(t, at, target);
+  }
+  /** The card whose quiet button asks for the owner's face or finger, and does this one act (rule 56). */
+  askToSign(t: Tx, at: Asked, { part: id, ability, value }: Target): void {
+    const part = readPart(t, id);
+    if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
+    const ask: HouseAsk = { kind: 'sign', parts: [part.id], set: [{ ability, value }] };
+    this.#put(t, at, {
+      line: signFor(part, { ability, value }),
+      parts: [part.id],
+      ability,
+      ask,
+      ...taint(at),
+    });
+  }
+  /** It was signed on that card, so the card says what came of it. */
+  signed(t: Tx, card: CardRecord, target: Target, cause: Cause): Started {
+    const ask = card.kind === 'house' ? card.body.ask : undefined;
+    const [set] = ask?.set ?? [];
+    const isIt =
+      ask?.kind === 'sign' &&
+      ask.parts[0] === target.part &&
+      set?.ability === target.ability &&
+      JSON.stringify(set.value) === JSON.stringify(target.value);
+    if (card.kind !== 'house' || !isIt)
+      throw new XinuError('approval_mismatch', 'the card asks for another act');
+    return this.#begin(t, card.id, { groups: [{ targets: [target] }], cause, ...taint(card.body) });
   }
 
   #stepOf(r: Reader, w: Act | RunScene): HouseAskStep {
@@ -213,15 +273,14 @@ export class HouseTalk {
     const ask = { kind: 'which' as const, parts: ids(parts), set: [set] };
     this.#put(t, at, { line: WHICH, parts: ask.parts, ask });
   }
-  /** Does what a sentence of the owner asks, or asks first where any other sentence would. */
+  /** Does what a sentence of the owner asks of speakers. Only one that comes late is asked about first. */
   carry(
     t: Tx,
     at: Place,
     targets: readonly Target[],
-    { cause, age, isFree, also }: { cause: Cause; age: number; isFree: boolean; also: string },
+    { cause, age, also }: { cause: Cause; age: number; also: string },
   ): undefined {
-    const isLate = age > FRESH_MS;
-    if (isLate || (targets.length > MOST_AT_ONCE && !isFree)) {
+    if (age > FRESH_MS) {
       const wishes = [...new Map(targets.map((x) => [JSON.stringify(x.value), x])).values()];
       const steps = wishes.map(({ ability, value }) => ({
         parts: ids(
@@ -229,7 +288,7 @@ export class HouseTalk {
         ),
         set: [{ ability, value }],
       }));
-      this.#askFirst(t, at, steps, { also, ...(isLate ? { age } : {}) });
+      this.#askFirst(t, at, steps, { also, age });
     } else this.#do(t, at, { groups: [{ targets }], cause, also });
   }
 
@@ -304,10 +363,14 @@ export class HouseTalk {
       .filter((s) =>
         s.scene === undefined ? s.parts.length > 0 : readGroups(t).some((g) => g.id === s.scene),
       );
-    this.#doings.begin(t, { groups: this.#groupsOf(t, there), cause, ...taint(body) }, (c) => {
+    this.#begin(t, cardId, { groups: this.#groupsOf(t, there), cause, ...taint(body) });
+  }
+  /** Does it, and the card that asked for it says what comes of it. */
+  #begin(t: Tx, cardId: string, d: Doing): Started {
+    return this.#doings.begin(t, d, (c) => {
       t.updateCard(cardId, houseCard(t, { ...c, space: spaceOf(t, cardId) ?? 'personal' }));
       return cardId;
-    });
+    }).started;
   }
 
   /** Sets back what could be seen before the act, as one act. */
@@ -321,9 +384,10 @@ export class HouseTalk {
       sent: 'Setting it back.',
       done: (all: readonly Happened[]) => setBackLine(all.filter((h) => old.has(h.part.id))),
     };
-    const groups = [{ targets: setBack(t, undo.before), says }];
+    const { targets, volumes } = setBack(t, undo.before);
+    const groups = [{ targets, says }];
     let final: HouseCard | null = null;
-    this.#doings.begin(t, { groups, cause, isUndo: true }, (c) => {
+    this.#doings.begin(t, { groups, cause, undo: { volumes } }, (c) => {
       final = houseCard(t, { ...c, space: spaceOf(t, cardId) ?? 'personal' }).body;
       return cardId;
     });

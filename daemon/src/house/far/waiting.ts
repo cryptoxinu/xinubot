@@ -5,7 +5,7 @@ import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { Acts, Cause, Started, Target } from '../acts.ts';
 import { type Happened, outcomeLine } from '../cards.ts';
-import { isSafer } from '../classes.ts';
+import { classOf } from '../classes.ts';
 import type { Ability, Limits, Value } from '../model.ts';
 import { readPart } from '../rows.ts';
 import { isBack } from './words.ts';
@@ -25,7 +25,8 @@ export function waitsFor(
   value: Value,
 ): number | null {
   if (OF_THE_MOMENT.has(ability) || value === 'stop') return null;
-  const isMeantLong = isSafer(of.kind, ability, value, of.limits) || value === 'off' || ability === 'target';
+  const isMeantLong =
+    classOf(of.kind, ability, value, of.limits) === 'safer' || value === 'off' || ability === 'target';
   return isMeantLong ? LONG_MS : SHORT_MS;
 }
 

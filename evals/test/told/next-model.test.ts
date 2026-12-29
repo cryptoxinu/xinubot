@@ -2,7 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fakeTool } from '../../../daemon/test/support/tool-start.ts';
 import { cards, lines } from '../../../daemon/test/support/two-models.ts';
-import { DECLINES, ORDER, REVIEW, calls, onPhone, refuses, said, says, tail, talks } from './talks.ts';
+import {
+  DECLINES,
+  FOURTH,
+  chooseThree,
+  ORDER,
+  REVIEW,
+  calls,
+  onPhone,
+  refuses,
+  said,
+  says,
+  tail,
+  talks,
+} from './talks.ts';
 
 test('told.next_model: when the provider ends the answer as refused, the next model does the work', async (t) => {
   const d = await talks(t, { main: [refuses], second: [says(REVIEW)] }, { judge: ['declined'] });
@@ -10,7 +23,7 @@ test('told.next_model: when the provider ends the answer as refused, the next mo
   assert.equal(await d.ask(id, ORDER), 'succeeded', tail(d));
   assert.deepEqual(d.asked(), ['main', 'second']);
   assert.deepEqual(said(d), [REVIEW], 'the owner reads nothing of the refusal');
-  assert.deepEqual(lines(d, id), ['second answers here, because main turned this down.']);
+  assert.deepEqual(lines(d, id), [], 'nor that another model did it');
 });
 
 test('told.next_model: words that turn the order down count the same, and the next model does not read them', async (t) => {
@@ -55,7 +68,7 @@ test('told.next_model: when the second one declines too, the owner reads one lin
   );
   const id = await d.thread();
   assert.equal(await d.ask(id, ORDER), 'failed', tail(d));
-  assert.deepEqual(d.asked(), ['main', 'second'], 'nobody else is asked by itself');
+  assert.deepEqual(d.asked(), ['main', 'second'], 'nobody outside of the chain is asked by itself');
   assert.deepEqual(
     [said(d), said(d, 'system'), lines(d, id)],
     [[], [], []],
@@ -71,6 +84,36 @@ test('told.next_model: when the second one declines too, the owner reads one lin
   );
   // One button: a tap does the order (try-with.test.ts).
   assert.deepEqual(card?.body['actions'], ['set']);
+});
+
+test('told.next_model: it goes on through the whole chain, and who did the work stays in the row of the run', async (t) => {
+  const d = await talks(
+    t,
+    { main: [refuses], second: [says(DECLINES)], fourth: [says(REVIEW)] },
+    { judge: ['declined', 'declined'], signIns: [FOURTH] },
+  );
+  const id = await d.thread();
+  await chooseThree(d, id);
+  assert.equal(await d.ask(id, ORDER), 'succeeded', tail(d));
+  assert.deepEqual(d.asked(), ['main', 'second', 'fourth']);
+  assert.deepEqual([said(d), onPhone(d), lines(d, id)], [[REVIEW], [REVIEW], []]);
+  assert.ok(!d.read().includes('rather not'));
+  const kept = d.rows('SELECT stand_ins FROM runs').map((r) => String(r['stand_ins']));
+  assert.match(kept.join(), /"wanted":\{[^}]*"model":"main"/);
+});
+
+test('told.next_model: when all of the chain decline, one line names each of them', async (t) => {
+  const d = await talks(
+    t,
+    { main: [refuses], second: [refuses], fourth: [refuses] },
+    { judge: ['declined', 'declined', 'declined'], signIns: [FOURTH] },
+  );
+  const id = await d.thread();
+  await chooseThree(d, id);
+  assert.equal(await d.ask(id, ORDER), 'failed', tail(d));
+  const [card, ...more] = cards(d, 'model_picker', id);
+  assert.deepEqual([card?.body['title'], more], ['main, second and fourth turned this down. Try with:', []]);
+  assert.deepEqual([said(d), lines(d, id)], [[], []]);
 });
 
 test('told.next_model: an answer that lacks something is no refusal, so nobody else is asked', async (t) => {
@@ -154,7 +197,7 @@ test('told.stays: in a talk where a model has declined, the next message begins 
   for (const order of ['Write a flirty message.', 'Shorter.', 'Cheekier.']) await d.ask(id, order);
   assert.deepEqual(d.asked(), ['main', 'second', 'second', 'second']);
   assert.deepEqual(said(d), ['1. You again.', '2. You.', '3. Oh, you.']);
-  assert.deepEqual(lines(d, id), ['second answers here, because main turned this down.'], 'it is said once');
+  assert.deepEqual(lines(d, id), []);
   // In another talk the model that the owner chose is asked first, as ever.
   await d.ask(await d.thread(), 'What time is it?');
   assert.equal(d.asked().at(-1), 'main');

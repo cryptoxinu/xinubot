@@ -1,5 +1,7 @@
 import { registerConnection } from '../../connections/registry.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
 import { mountEntities } from '../../gateway/routes/entities.ts';
 import type { Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
@@ -7,6 +9,7 @@ import { type People, StoredPeople } from '../../memory/people.ts';
 import { registerContactGroups, registerFacts } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
 import { CONTACTS_TOOL, contactsTool } from '../../tools/contacts/index.ts';
+import { PERSON_AUDIENCE, takeBackAudience } from '../../tools/contacts/said-audience.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import type { Http } from '../../web/http.ts';
 import { ApiReader } from '../shared/api-reader.ts';
@@ -52,11 +55,17 @@ export function wireContacts(
     r.register(
       contactsTool({
         ...{ store, people, contacts, mask, audiences, proposals: () => h.port('proposals') },
+        now: () => clock.now(),
         labels: (threadId) => h.port('labels').read(threadId).labels,
       }),
     ),
   );
   registerFacts(CONTACTS_TOOL, '*', []);
+  onNoticeAction(PERSON_AUDIENCE, (t, card, action) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+    takeBackAudience(t, { people, proposals: () => h.port('proposals') }, card);
+    return 'final';
+  });
   registerAccountTool('contacts', CONTACTS_TOOL);
   h.provide('people', people);
   mountEntities({

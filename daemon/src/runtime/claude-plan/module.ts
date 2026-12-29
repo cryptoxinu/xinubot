@@ -13,12 +13,10 @@
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { queuedOwnerOn as queuedOwnerBusy } from '../../engine/plan-busy.ts';
-import { readRun } from '../../engine/rows.ts';
-import type { Run } from '../../engine/types.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
+import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
@@ -26,6 +24,7 @@ import { planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain, ModelRef } from '../../models/types.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
@@ -83,7 +82,11 @@ export interface ClaudePlanOptions {
    * are required, or a different account answered (LN-4). Default: hold the sign-in at the L04 breaker, so the next
    * turn's resolver passes the plan over and the bot falls to its next model with L40's line.
    */
-  reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
+  reportBillingLapsed?: (
+    p: { provider: string; profile: string },
+    why: string,
+    by: 'vendor' | 'sign_in',
+  ) => void;
   /** Fetches one pinned tarball's bytes; default is the guarded egress. Injected by the install test. */
   fetchTarball?: FetchTarball;
   /** The platform the pins are chosen for; default this Mac. Injected by the install test. */
@@ -144,7 +147,9 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       logins = signIns;
       const reportLimit = o.reportLimit ?? ((p, resetsAt) => holds.limit(p, resetsAt));
       const reportSignInLost = o.reportSignInLost ?? ((p, why) => holds.signInLost(p, why));
-      const reportBillingLapsed = o.reportBillingLapsed ?? ((p) => holds.billingLapsed(p));
+      const reportBillingLapsed =
+        o.reportBillingLapsed ??
+        ((p, _why, by) => (by === 'sign_in' ? holds.accountChanged(p) : holds.billingLapsed(p)));
       const admit: AdmitDeps = {
         subscriptionProvider,
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),
@@ -162,20 +167,12 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       };
 
       // R-637 point 5: an attended owner run can be QUEUED in another thread (the owner just wrote there) but not yet
-      // started, so no `plan_account` is stamped to read from the row. Resolve its way now with the SAME planner the run
-      // itself will use; if it would go to a plan of the same company (`providerOf`) as the sign-in a run-the-owner-did-
-      // not-start is about to take, that run waits for it. `readTx` is reentrant, so the planner's own reads nest safely.
-      const queuedOwnerOn = (account: string, exceptRunId: string): boolean => {
-        const planner = h.optional('planner');
-        if (planner === null) return false;
-        return h.store.readTx((r) =>
-          queuedOwnerBusy(r, account, exceptRunId, providerOf, (id) => {
-            const run: Run = readRun(r, id);
-            const plan = planner.plan(run);
-            return plan.lane === 'runtime' ? (plan.planAccount ?? null) : null;
-          }),
-        );
-      };
+      // started, so no `plan_account` is stamped to read from the row. The one shared check (`planQueuedBusyIn`) resolves
+      // its way now with the SAME planner the run itself will use; if it would go to a plan of the same company as the
+      // sign-in a run-the-owner-did-not-start is about to take, that run waits for it. The lease engine ends the wait by
+      // this very same check (via the `planBusyQueued` port), so start and end never disagree and no queued message flaps.
+      const queuedOwnerOn = (account: string, exceptRunId: string): boolean =>
+        h.store.readTx((r) => planQueuedBusyIn(r, h, account, exceptRunId));
 
       // The one engine both plans share (R-637). Its crash recovery runs at start (in `work`), not here: the store is
       // not read while the modules are wired. A held turn with its mark counts as used, one without is given back
@@ -184,6 +181,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         store: () => h.store,
         clock: h.clock,
         queuedBusy: queuedOwnerOn,
+        isHosted: () => isHosted(h),
       });
       const limitedUntil = (profile: string): number | null =>
         holds.limitedUntil({ provider: providerOf(profile), profile });

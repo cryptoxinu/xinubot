@@ -52,6 +52,24 @@
     /// The Mac's answer to the six digits. Nil keeps the device waiting. With the second yes the device is enrolled,
     /// whether it hears of it or not.
     public var macSaysYes: Bool? = true { didSet { enrolClaimed() } }
+    /// Its computer belongs to another person (R-240).
+    public struct HostedBy: Sendable {
+      public var operatorName: String
+      /// No device of an owner was ever there.
+      public var isFresh = true
+      /// Of the recovery key. Nil: nobody has made one.
+      public var macKey: Data?
+      /// What the person signed of the notice, and until then nothing else answers.
+      public var signed: OwnerHostedNotice?
+      public init(_ operatorName: String) { self.operatorName = operatorName }
+    }
+    public var hosted: HostedBy?
+    private var isProven = false
+    private static let challenge = "challenge-of-the-host"
+    private static let beforeNotice: Set<String> = [
+      "GET /installation", "POST /installation/notice", "POST /pause", "POST /pair/complete",
+      "GET /pair/status", "POST /recovery/proof",
+    ]
     public var refusals: [String: ErrorBody] = [:]
     public var refusalsAreSigned = true
     /// The next answers of `/drafts/{id}/prepare` go through this first.
@@ -89,6 +107,8 @@
     public var holds: String?
     /// The same, but the answer is made before it waits.
     public var holdsAnswer: String?
+    /// The next presence write waits for `letGo` as well.
+    var holdsNextPresence = false
     /// How many wait.
     public var waiting: Int { held.count }
     private var held: [CheckedContinuation<Void, Never>] = []
@@ -209,6 +229,7 @@
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
+    private var foreground: [DeviceId: UUID] = [:]
     /// The Macs that wait for their notices, each on a line of its own.
     private var listeners: [UUID: FakeSocket] = [:]
     /// What the apps said that they have, by the id under which it was sent.
@@ -263,7 +284,7 @@
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
-    private var active: [RunId: RunState] = [:]
+    private var active: [RunId: RunStateChanged] = [:]
     private var startedAt: [RunId: Millis] = [:]
     /// What each device said of the owner, in order.
     public private(set) var presence: [StreamPresence] = []
@@ -727,12 +748,11 @@
       until: Millis? = nil, in thread: ThreadId
     ) {
       runs[id] = thread
-      active[id] = state
+      let change = RunStateChanged(
+        runId: id, state: state, reason: reason, needs: needs, until: until)
+      active[id] = change
       startedAt[id] = startedAt[id] ?? now().millis
-      append(
-        .runState(
-          RunStateChanged(runId: id, state: state, reason: reason, needs: needs, until: until)),
-        in: thread)
+      append(.runState(change), in: thread)
       if state == .succeeded { set { $0.hasAsked = true } }
     }
 
@@ -754,7 +774,7 @@
     public func thread(of run: RunId) -> ThreadId? { runs[run] }
 
     private func isActive(_ run: RunId) -> Bool {
-      [.queued, .running, .needsOwner].contains(active[run])
+      [.queued, .running, .needsOwner].contains(active[run]?.state)
     }
 
     // MARK: Requests
@@ -894,6 +914,11 @@
       if let body = refusals.first(where: { path.hasPrefix($0.key) })?.value {
         throw Refusal(body: body)
       }
+      if let hosted, hosted.signed == nil,
+        !Self.beforeNotice.contains("\(request.method) \(path)")
+      {
+        throw refusal(.noticePending)
+      }
       if waitsForUpdate,
         !["GET /update", "POST /update/back", "POST /update/again"].contains(
           "\(request.method) \(path)")
@@ -931,6 +956,18 @@
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
       case ("GET", "pair", _): return try pairStatus(device)
+      case ("GET", "installation", 1): return try json(installation)
+      case ("POST", "installation", 2) where words[1] == "notice":
+        let sent = try read(SignedOperation.self, body)
+        guard
+          case .hostedNotice(let notice)? = try? parseCanonical(
+            sent.authority.body, as: OwnerBody.self, whole: true),
+          notice.daemonKeyHash == Wire.keyHash(publicKey)
+        else { throw refusal(.approvalMismatch) }
+        hosted?.signed = notice
+        return try json(installation)
+      case ("POST", "recovery", 2):
+        return try json(proven(read(RecoveryProofRequest.self, body)))
       case ("GET", "snapshot", _): return try snapshot(part: number("part") ?? 0)
       case ("GET", "sync", _):
         let after = number("after") ?? 0
@@ -1945,9 +1982,7 @@
 
     private var activeRuns: [SnapshotRun] {
       runs.keys.filter(isActive).sorted().map {
-        SnapshotRun(
-          threadId: runs[$0]!, startedAt: startedAt[$0] ?? 0,
-          run: RunStateChanged(runId: $0, state: active[$0]!))
+        SnapshotRun(threadId: runs[$0]!, startedAt: startedAt[$0] ?? 0, run: active[$0]!)
       }
     }
 
@@ -1998,7 +2033,8 @@
           PairCompleteAnswer(
             deviceId: device,
             sixDigits: Wire.sixDigits(daemonPub: publicKey, signPub: pairing.signPub),
-            daemonPub: publicKey))
+            daemonPub: publicKey, hosted: hosted.map { _ in true }, fresh: hosted?.isFresh,
+            operatorName: hosted?.operatorName))
       }
       let reply = try parseCanonical(signed.body, as: PairingAnswer.self, whole: true)
       guard let waiting = claim, waiting.id == reply.deviceId,
@@ -2014,9 +2050,37 @@
       return try json(PairCompleteAnswer())
     }
 
+    private var installation: InstallationView {
+      InstallationView(
+        hosted: hosted != nil, fresh: hosted?.isFresh ?? false,
+        notice: hosted == nil ? .none : hosted?.signed == nil ? .pending : .signed,
+        noticeVersion: 1, minNoticeVersion: 1, operatorName: hosted?.operatorName,
+        level: hosted.map { _ in .green }, push: .off, operatorActs: [])
+    }
+
+    private func proven(_ asked: RecoveryProofRequest) throws -> RecoveryProofAnswer {
+      guard let claim, claim.key == asked.signPub, let hosted else { throw refusal(.notFound) }
+      if hosted.isFresh || isProven { return RecoveryProofAnswer(needed: false) }
+      guard let macKey = hosted.macKey else {
+        throw refusal(.conflict, ["reason": .string("no_recovery_key")])
+      }
+      guard let proof = asked.proof else {
+        return RecoveryProofAnswer(needed: true, challenge: Self.challenge)
+      }
+      let right = try recoveryProof(
+        macKey, challenge: Self.challenge, daemonKeyHash: Wire.keyHash(publicKey) ?? "",
+        signPub: asked.signPub)
+      guard proof == right else { throw refusal(.unauthenticated) }
+      isProven = true
+      enrolClaimed()
+      return RecoveryProofAnswer(needed: false)
+    }
+    private var needsProof: Bool { hosted?.isFresh == false && !isProven }
+
     /// Both sides have said yes. The device may never hear of it.
     private func enrolClaimed() {
-      guard let claim, claim.said, macSaysYes == true, devices[claim.id] == nil else { return }
+      guard let claim, claim.said, macSaysYes == true, !needsProof, devices[claim.id] == nil
+      else { return }
       enrol(claim.id, signPub: claim.key, approvePub: claim.approval)
       if epoch > 1 { needsLedger.insert(claim.id) }
       guard let before = claim.former else { return }
@@ -2109,9 +2173,25 @@
       listeners[line.id] = line
     }
 
-    private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
+    private func join(
+      _ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String
+    ) async {
       guard let hello = try? read(StreamHello.self, Data(text.utf8)) else {
-        if let frame = try? read(StreamPresence.self, Data(text.utf8)) { presence.append(frame) }
+        if let frame = try? read(StreamPresence.self, Data(text.utf8)) {
+          if holdsNextPresence {
+            holdsNextPresence = false
+            await withCheckedContinuation { held.append($0) }
+          }
+          guard sockets[socket.id] != nil, !socket.isClosed else { return }
+          presence.append(frame)
+          // Like PresenceBook, grant a screen only when a socket becomes the foreground.
+          let previous = foreground[socket.device]
+          foreground[socket.device] = frame.presence == .active ? socket.id : nil
+          if frame.presence == .active, previous != socket.id {
+            let screen = UUID().uuidString.lowercased()
+            socket.push(#"{"type":"ping","at":\#(now().millis),"lookScreen":"\#(screen)"}"#)
+          }
+        }
         // A client says this as soon as it is live.
         switch broken {
         case .closes: socket.end(TransportError.closed(4409))

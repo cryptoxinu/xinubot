@@ -135,6 +135,9 @@ public final class News {
       case .recordChanged(let change):
         records["\(change.space)/\(change.collection)", default: 0] += 1
       case .updateState: updates += 1
+      case .installationChanged:
+        health += 1
+        updates += 1
       case .taskChanged(let change):
         let task = change.task
         library.tasksBySpace[task.space, default: 0] += 1

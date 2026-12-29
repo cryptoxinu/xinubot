@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import type { DaemonModule } from '../../host.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
 import { registerTurnHandler } from '../../runtime/module.ts';
 import { LOOP, registerHoldWords } from '../../scheduler/holds.ts';
 import { registerJob, registerTrigger } from '../../scheduler/registries.ts';
 import { watchedParts } from '../../scheduler/triggers/kinds.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
+import { Habits } from './habits.ts';
 import { RuleMaker } from './maker.ts';
 import { mountRules } from './routes.ts';
 import { forgetPresence } from './presence.ts';
-import { Runs } from './runner.ts';
+import { OPENED, Runs, closeAgain } from './runner.ts';
+import { forgetSigned } from './signed.ts';
 import { AWAY, NO_ANSWER, Still } from './still.ts';
 import { Starts } from './triggers.ts';
+import { whyNotHandler } from './why-not.ts';
 import { whyHandler } from './why.ts';
 
 /** Rules for the home (L92b): each is an automation of L19 that code runs, and a card that says it in one sentence. */
@@ -29,6 +33,7 @@ export function houseRulesModule(): DaemonModule {
       h.extend('devices', (d) =>
         d.onRevoked((t, id, { approvalOnly }) => (approvalOnly ? undefined : forgetPresence(t, id))),
       );
+      h.extend('automations', (a) => a.onEnded((t, id) => forgetSigned(t, id)));
       // No port is there yet while the modules are wired, and all of this works on the house itself.
       h.extend('house', (house) => {
         const talk = () => h.port('houseTalk');
@@ -45,7 +50,8 @@ export function houseRulesModule(): DaemonModule {
           automations: () => h.port('automations'),
           changed: () => h.port('sourceChanged'),
         });
-        const holds = new Still({ house, clock, log, store, host });
+        const habits = new Habits({ house, clock, log, maker, automations: () => h.port('automations') });
+        const holds = new Still({ house, clock, log, store, host, freed: (t, s) => starts.freed(t, s) });
         still = holds;
 
         registerTrigger('house', {
@@ -55,15 +61,24 @@ export function houseRulesModule(): DaemonModule {
         });
         registerTriggerSource('house', starts.source);
         registerJob('house', runs.run, runs.parts);
+        onNoticeAction(OPENED, (t, card, action, c) => closeAgain(talk(), t, card, action, c));
         registerHoldWords(LOOP, 'It ran 6 times in a minute, or rules set each other off. I stopped it.');
         registerHoldWords(AWAY, 'The server is not at home.');
         registerHoldWords(NO_ANSWER, 'The house does not answer.');
 
         house.acts.onNews((t, n) => {
-          if (areKept()) starts.heard(t, n);
+          if (!areKept()) return;
+          starts.heard(t, n);
+          habits.heard(t, n);
+        });
+        house.acts.onAsBefore((t, a) => {
+          if (areKept()) starts.asBefore(t, a);
         });
         house.onScene((t, group, cause) => {
           if (areKept()) starts.sceneRan(t, group, cause);
+        });
+        house.onSilence((t, parts) => {
+          if (areKept()) starts.silent(t, parts);
         });
         house.onPlaced(() => {
           if (areKept()) holds.look();
@@ -76,6 +91,14 @@ export function houseRulesModule(): DaemonModule {
           whyHandler({
             ...{ house, talk, now: () => clock.now() },
             ranBy: (r, id, there) => maker.ranBy(r, id, there),
+          }),
+        );
+        registerTurnHandler(
+          'house_why_not',
+          42,
+          whyNotHandler({
+            ...{ house, talk, now: () => clock.now() },
+            automations: () => h.port('automations'),
           }),
         );
         mountRules({ maker, starts, clock });

@@ -20,7 +20,7 @@ import {
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
-import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { FolderDestination } from './folder-destination.ts';
 import { HostMemory } from './host-memory.ts';
 import { XinuError } from '../../src/errors.ts';
 import { FakeStage, StageRefusal } from './fake-stage.ts';
@@ -131,6 +131,17 @@ export class FakeHelper {
     ...{ sleepAfterMinutes: 0, lidClosed: false, hasDisplay: true },
     ...{ restartsAfterPowerCut: true, loginDoorOpen: false },
   };
+  /** The record of an installation of another person. Null: the owner's own computer. */
+  hosted: HelperResults['system.record']['record'] | null = null;
+  /** What the one who watches the host says of it. Null: nobody can read it. */
+  level: HelperResults['system.level']['level'] | null = 'green';
+  /** Whether the build that the owner agrees to is the one that it has checked. */
+  agrees = true;
+  operatorActs: HelperResults['system.operator_acts']['acts'] = [];
+  /** `taken`: by another installation of this host. */
+  heavyLock: HelperResults['system.heavy_lock']['state'] = 'free';
+  /** What the daemon said of itself last, for the status file. */
+  report: HelperParams['system.installation_report'] | null = null;
   power: HelperResults['system.power'] = { onMains: true, hasBattery: false, percent: null };
   /** Whether macOS gives the hold that keeps the Mac awake, and which one of the daemon's own stands now. */
   givesAwake = true;
@@ -266,6 +277,10 @@ export class FakeHelper {
       throw new Refusal(error, 'as the fixture says', details);
     }
     if (fixture !== undefined) return fixture;
+    if (method === 'system.update.agree') {
+      if (!this.agrees) throw new Refusal('approval_mismatch', 'that is not the build that was checked');
+      return { ok: true };
+    }
     if (method === 'system.update.state') return { state: 'none', updater: false, repository: '' };
     if (namespace === 'system') return this.#system(method, params);
     if (namespace === 'backup' && this.#o.backup !== undefined)
@@ -311,6 +326,16 @@ export class FakeHelper {
         return this.vault.rekey((p as unknown as HelperParams['vault.rekey']).owner) as unknown as Json;
       if (method === 'vault.choose')
         return this.vault.choose(p as unknown as HelperParams['vault.choose']) as unknown as Json;
+      const { releases } = this.vault;
+      if (method === 'vault.offer')
+        return releases.offer(p as unknown as HelperParams['vault.offer']) as unknown as Json;
+      if (method === 'vault.release')
+        return releases.release(p as unknown as HelperParams['vault.release']) as unknown as Json;
+      if (method === 'vault.code')
+        return releases.code(p as unknown as HelperParams['vault.code']) as unknown as Json;
+      if (method === 'vault.scrub')
+        return releases.scrub(p as unknown as HelperParams['vault.scrub']) as unknown as Json;
+      if (method === 'vault.run_end') return releases.end(str((p as JsonObject)['run']));
       if (method === 'vault.forget') return this.vault.forget(str((p as JsonObject)['item']));
     } catch (e) {
       if (e instanceof VaultRefusal) throw new Refusal(e.code, e.message);
@@ -354,6 +379,20 @@ export class FakeHelper {
           this.awake =
             this.givesAwake && p['on'] === true ? (p as unknown as HelperParams['system.keep_awake']) : null;
         return { active: this.givesAwake && p['on'] === true };
+      case 'system.record':
+        return (this.hosted === null ? {} : { record: { ...this.hosted } }) as unknown as Json;
+      case 'system.level':
+        if (this.level === null) throw new Refusal('tool_failed', 'the level cannot be read');
+        return { level: this.level };
+      case 'system.operator_acts':
+        return { acts: this.operatorActs.filter((a) => a.n > Number(p['after'])) } as unknown as Json;
+      case 'system.heavy_lock': {
+        if (this.heavyLock !== 'taken') this.heavyLock = p['on'] === true ? 'held' : 'free';
+        return { state: this.heavyLock };
+      }
+      case 'system.installation_report':
+        this.report = p as unknown as HelperParams['system.installation_report'];
+        return { ok: true };
       case 'system.readiness':
         return { ...this.readiness };
       case 'system.power':

@@ -3,6 +3,7 @@ import { systemClock } from '../../clock.ts';
 import { createLogger } from '../../log.ts';
 import { PatternRedactor } from '../../redact/pattern-redactor.ts';
 import type { MatterDialer } from '../ports.ts';
+import { Authorities } from './authority.ts';
 import { inherited, loopbackDialer } from './dialer.ts';
 import { homeDialer } from './home-dialer.ts';
 import { HomeNews, firstPlace, isSamePlace } from './home-news.ts';
@@ -48,7 +49,8 @@ async function main(): Promise<void> {
   process.once('SIGTERM', end);
   const news = new HomeNews(clock);
   const ways = new WaysOut();
-  const secrets = secretsOver(inherited(SECRETS_FD), ways, news);
+  const authorities = new Authorities(clock);
+  const secrets = secretsOver(inherited(SECRETS_FD), ways, news, authorities);
 
   const real = async (): Promise<MatterDialer> => {
     const place = await firstPlace(news);
@@ -67,7 +69,7 @@ async function main(): Promise<void> {
   const dialer = hub === undefined ? await real() : loopbackDialer({ log, clock, hub: Number(hub) });
   const things = new Things({ dir, clock });
   program = new HouseProgram({
-    ...{ stream, clock, log, signs: dialedSigns({ dialer, clock, log }) },
+    ...{ stream, clock, log, authorities, signs: dialedSigns({ dialer, clock, log }) },
     interface: () => dialer.interface(),
     drivers: [new MatterDriver({ dir, dialer, secrets, clock, log, things })],
   });

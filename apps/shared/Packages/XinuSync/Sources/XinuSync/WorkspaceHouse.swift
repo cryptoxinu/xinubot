@@ -36,6 +36,29 @@ extension Workspace {
       ], times: TapTimes(tapped: tapped, fields: ["tTap": .zero, "until": Self.houseEnd]))
   }
 
+  /// The owner opens one thing, or lets it heat (R-477). The face is asked at the tap, with the words of the button, and what
+  /// is signed is good for this act alone and for half a minute. `card`: the one that asks for it, which then says what came of
+  /// it. `onSigned`: from now on it is on its way.
+  @discardableResult
+  public func open(
+    _ part: PartId, named name: String, _ setting: HouseSetting, reason: String,
+    card: CardId? = nil, onSigned: @MainActor () -> Void = {}
+  ) async throws -> HouseActAnswer {
+    let tapped = ContinuousClock.now
+    // The time of the server, for it counts the half minute.
+    guard link.isLive, let at = await engine.lookTime() else { throw HouseError.notSent }
+    let signed = try await sign(
+      .houseAct(
+        OwnerHouseAct(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: part, name: name,
+          ability: setting.ability.rawValue, value: setting.value, at: at)), reason: reason)
+    onSigned()
+    var body: JSONObject = ["authority": try json(signed)]
+    if let card { body["card"] = .string(card) }
+    return try await ask(
+      "POST /house/act/signed", body, times: TapTimes(tapped: tapped, fields: ["tTap": .zero]))
+  }
+
   /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
   public func atHome(_ mutation: Mutation) async throws {
     _ = try await askData(
@@ -92,13 +115,61 @@ extension Workspace {
     return words
   }
 
+  // MARK: A look at a camera
+
+  public func lookTime() async -> Millis? { await engine.lookTime() }
+
+  /// Asks for one look, for a tap of this moment. `id` is good for one: the pieces of the look carry it.
+  public func look(
+    _ part: PartId, rev: Int, view: String, id: String
+  ) async throws -> HouseLookAnswer {
+    guard let screen = house.lookScreen else { throw HouseError.notSent }
+    return try await look(part, rev: rev, view: view, id: id, screen: screen)
+  }
+
+  public func look(
+    _ part: PartId, rev: Int, view: String, id: String, screen: String
+  ) async throws -> HouseLookAnswer {
+    guard screen == house.lookScreen else { throw HouseError.notSent }
+    let body: JSONObject = [
+      "requestId": .string(id), "part": .string(part), "partRev": .integer(Int64(rev)),
+      "view": .string(view), "lookScreen": .string(screen),
+    ]
+    return try JSONDecoder().decode(
+      HouseLookAnswer.self, from: await once("POST /house/look", body, tapped: .now))
+  }
+
+  /// The view is still open. Without this word every few seconds the server ends the look.
+  public func keepLooking(_ id: String) async throws {
+    _ = try await once("POST /house/look/\(id)/open")
+  }
+
+  /// When this does not arrive the look ends by itself a moment later.
+  public func endLook(_ id: String) async {
+    _ = try? await once("DELETE /house/look/\(id)")
+  }
+
+  private func once(
+    _ route: String, _ body: JSONObject? = nil, tapped: ContinuousClock.Instant? = nil
+  ) async throws -> Data {
+    do {
+      return try await engine.once(route, body, tapped: tapped)
+    } catch let error as DaemonError {
+      throw error.body.map { HouseError.refused($0.code) } ?? HouseError.noWord
+    } catch TransportError.hostSilent {
+      throw HouseError.notSent
+    } catch is TransportError {
+      throw HouseError.noWord
+    }
+  }
+
   /// It is not shown again.
   public func putAway(candidate key: String) async throws {
     let name = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
     let _: JSONValue = try await ask("PATCH /house/candidates/\(name)", ["notMine": .bool(true)])
   }
 
-  private func ask<Answer: Decodable>(
+  func ask<Answer: Decodable>(
     _ route: String, _ body: JSONObject = [:], as op: UUID = UUID(), times: TapTimes? = nil
   ) async throws -> Answer {
     try JSONDecoder().decode(

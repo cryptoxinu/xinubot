@@ -118,17 +118,24 @@ export function oldestWaiterOn(r: Pick<Tx, 'prepare'>, account: string): string 
  * falls to the chain, never `out_of_budget`). Otherwise it goes on only when the sign-in is free of the owner AND it is
  * the oldest run waiting on that sign-in — so waiters go one at a time, oldest first. Null: it waits on. An owner message
  * in its thread is not read here; the ordinary owner-message resume handles that before this is reached.
+ *
+ * The owner is "on" the sign-in by the SAME question the gate asked when it began the wait: `ownerBusyOn` from the rows,
+ * OR `queued` — an attended owner message still sitting in the queue on a sign-in of the same company, resolved the
+ * owner's own way (R-637 point 5). Without `queued` here the wait would end on narrower terms than it began on, and a
+ * queued owner message would wake the parked run, be refused, park it again, loop at the lease loop's pace — the flap.
+ * `queued` is injected (the engine takes no model nor settings dependency of its own); absent, only `ownerBusyOn` holds.
  */
 export function planBusyEnd(
   r: Pick<Tx, 'prepare'>,
   run: Pick<Run, 'id' | 'waitUntil'>,
   now: number,
+  queued?: (r: Pick<Tx, 'prepare'>, account: string, exceptRunId: string) => boolean,
 ): ResumedBy | null {
   const since = planWaitSince(r, run.id) ?? (run.waitUntil ?? now) - PLAN_BUSY_WAIT_MS;
   if (now >= since + PLAN_BUSY_WAIT_MS) return 'limit';
   const account = accountWaitedOn(r, run.id);
   if (account === null) return 'limit';
-  if (ownerBusyOn(r, account, run.id)) return null;
+  if (ownerBusyOn(r, account, run.id) || (queued?.(r, account, run.id) ?? false)) return null;
   return oldestWaiterOn(r, account) === run.id ? 'limit' : null;
 }
 

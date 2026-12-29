@@ -1,21 +1,31 @@
+import type { HouseView, MessageBlock } from '@xinu/proto';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
-import { worksByMode } from '../../policy/access.ts';
-import type { Clock } from '../../ports.ts';
-import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import type { Reader } from '../../engine/rows.ts';
+import type { Clock } from '../../ports.ts';
+import type { Tx } from '../../store/index.ts';
+import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { OWN } from '../far/where.ts';
 import { type OneHouse, chosen, housesIn, readIn } from '../far/which.ts';
 import type { House } from '../house.ts';
 import { type Value, isOfNow, stateOf } from '../model.ts';
+import { namedIn } from '../orders.ts';
 import { groupOf } from '../plays-with.ts';
 import { type PartRow, readParts } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
 import type { Target } from '../acts.ts';
 import { ALREADY_ALONG, NOTHING_PLAYS, listed, playsAlong } from '../words.ts';
-import { type MediaSaid, type MediaWish, mediaSaid } from './said.ts';
+import {
+  type MediaSaid,
+  type MediaWish,
+  type NameSaid,
+  mediaSaid,
+  namesSaid,
+  withoutSpotify,
+} from './said.ts';
+import { savedAs } from './saved.ts';
 
-/** For so long "quieter" is about what was last asked for in this talk. */
+/** For so long at most "quieter" is about what was last asked for in this talk, when nothing else was said since. */
 const REMEMBERED_MS = 30 * 60_000;
 const MOST_TALKS = 100;
 /** Somebody may have used the app of the maker since. With no answer within this, what is known counts. */
@@ -24,41 +34,81 @@ const LOOK_MS = 2_500;
 /** What was last asked of speakers in a talk. */
 interface Last {
   at: number;
+  /** The message that asked for it, and its run. */
+  message: string;
+  runId: string;
   parts: string[];
   wish: Exclude<MediaWish, { do: 'same' }>;
 }
 /** `ask`: any of them can be meant. `line`: there is nothing to do, and why. */
 type Plan =
-  | { targets: Target[]; also: string; last: Omit<Last, 'at'> }
+  | { targets: Target[]; also: string; last: Pick<Last, 'parts' | 'wish'> }
   | { ask: string[]; value: Value }
   | { line: string };
 
+const textIn = (blocks: string): string =>
+  (JSON.parse(blocks) as MessageBlock[]).flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
 const mediaOf = (p: PartRow): { play?: unknown } =>
   (stateOf(p.state, 'media')?.value ?? {}) as { play?: unknown };
 const isPlaying = (p: PartRow): boolean => isOfNow(p.reach) && mediaOf(p).play === 'playing';
+const hasSaved = (p: PartRow): boolean => p.limits.plays?.includes('favourite') === true;
 const isSpeaker = (p: PartRow): boolean => p.abilities.includes('media') && p.limits.plays !== undefined;
+
+interface MediaParts {
+  house: House;
+  talk: HouseTalk;
+  clock: Clock;
+  /** Says why nothing here steers Spotify, and what works in its place. */
+  noSpotify: (t: Tx, at: { threadId: string; runId: string }) => undefined;
+}
 
 /** "Quieter", "pause everywhere", "the same in the living room": code reads it, and knows of what it is said. */
 export class MediaTalk {
-  readonly #p: { house: House; talk: HouseTalk; clock: Clock };
+  readonly #p: MediaParts;
   readonly #last = new Map<string, Last>();
 
-  constructor(p: { house: House; talk: HouseTalk; clock: Clock }) {
+  constructor(p: MediaParts) {
     this.#p = p;
   }
 
   async handle(m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> {
-    const { talk, clock } = this.#p;
+    const { house, talk, clock } = this.#p;
     const all = ctx.read((r) => readParts(r).filter(isSpeaker));
-    if (all.length === 0) return 'pass';
-    const one = ctx.read((r) => this.#inOneHouse(r, m, all));
-    const [said, speakers] = one === null ? [null, []] : [one.means, one.speakers];
-    const last = this.#lastIn(m.threadId);
-    // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything.
-    const isAlone = said?.isLoose === true && last === null;
-    if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
-    await this.#look(speakers);
+    const bare = withoutSpotify(m.words);
+    if (all.length === 0 && bare === null) return 'pass';
+    const at = { ...m, words: bare ?? m.words };
+    const read = ctx.read((r) =>
+      this.#inOneHouse(r, at, all, (view, ids, words) => mediaSaid(words, view, ids)),
+    );
+    const names =
+      read !== null
+        ? null
+        : ctx.read((r) =>
+            this.#inOneHouse(r, at, all, (view, ids, words) => {
+              const found = namesSaid(words, view, ids);
+              return found.length === 0 ? null : found;
+            }),
+          );
+    const one = read ?? names;
+    const speakers = one?.speakers ?? all;
     const ids = new Set(speakers.map((p) => p.id));
+    const said = names === null ? (read?.means ?? null) : await this.#saved(names.means, speakers);
+    // What came from there may well play on a speaker of the house, and that one can be paused.
+    const isHeard =
+      said !== null && (said.wish.do === 'favourite' || !['play', 'same'].includes(said.wish.do));
+    const plays = ctx.read((r) => readParts(r).some((p) => isSpeaker(p) && isPlaying(p)));
+    if (bare !== null && !(isHeard && (plays || said.wish.do === 'favourite'))) {
+      if (!ctx.read((r) => this.#isOfMusic(r, bare, all))) return 'pass';
+      return { handled: (t) => this.#p.noSpotify(t, { threadId: m.threadId, runId: m.runId }) };
+    }
+    const last = ctx.read((r) => this.#lastBefore(r, m));
+    // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything. With
+    // the name of a service it means music.
+    const isAlone = said?.isLoose === true && last === null && bare === null;
+    if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
+    // The music plays, and the heating was just spoken of: which of the two "it" is, a model reads from the talk.
+    if (isAlone && said.isVague && ctx.read((r) => this.#isOfOther(r, m, ids))) return 'pass';
+    await this.#look(speakers);
     const speakersNow = (r: Reader): PartRow[] => readParts(r).filter((p) => isSpeaker(p) && ids.has(p.id));
     const found = ctx.read((r) => {
       const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
@@ -66,35 +116,41 @@ export class MediaTalk {
         plan: isAlone && !speakersNow(r).some(isPlaying) ? null : planOf(said, speakersNow(r), last),
         cause: `you:${String(row?.['device_id'])}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
-        isFree: worksByMode(r, { bot: m.bot }),
       };
     });
     const { plan } = found;
     if (plan === null) return 'pass';
-    const at = { threadId: m.threadId, runId: m.runId };
+    const place = { threadId: m.threadId, runId: m.runId };
     return {
       handled: (t) => {
-        if ('line' in plan) return talk.say(t, at, plan.line);
-        if ('ask' in plan) return talk.which(t, at, plan.ask, { ability: 'media', value: plan.value });
-        this.#remember(m.threadId, { ...plan.last, at: clock.now() });
+        if ('line' in plan) return talk.say(t, place, plan.line);
+        if ('ask' in plan) return talk.which(t, place, plan.ask, { ability: 'media', value: plan.value });
+        this.#remember(m.threadId, { ...plan.last, at: clock.now(), message: m.id, runId: m.runId });
         if (one !== null) talk.last.keep(m.threadId, one.home);
-        return talk.carry(t, at, plan.targets, { ...found, also: plan.also });
+        return talk.carry(t, place, plan.targets, { ...found, also: plan.also });
       },
     };
   }
 
-  /** What is said, and the speakers of the one house of which it is said. Null: nobody can tell which house that is. */
-  #inOneHouse(
+  /** Whether it asks for music at all, wherever that would play. */
+  #isOfMusic(r: Reader, words: string, all: readonly PartRow[]): boolean {
+    const [view, ids] = [this.#p.house.view(r), new Set(all.map((p) => p.id))];
+    return mediaSaid(words, view, ids) !== null || namesSaid(words, view, ids).length > 0;
+  }
+  /**
+   * What is said in the one house of which it is said. Null: it means nothing here, or nobody can tell which house it is.
+   */
+  #inOneHouse<T>(
     r: Reader,
     m: FirstMessage,
     all: readonly PartRow[],
-  ): { means: MediaSaid; speakers: PartRow[]; home: string } | null {
+    read: (view: HouseView, speakers: ReadonlySet<string>, words: string) => T | null,
+  ): { means: T; speakers: PartRow[]; home: string } | null {
     const { house, talk } = this.#p;
     const speakersOf = ({ id }: OneHouse): PartRow[] => all.filter((p) => (p.home ?? OWN) === id);
-    const among = housesIn(house.view(r));
-    const { readings } = readIn(m.words, among, (said, h) => {
+    const { readings } = readIn(m.words, housesIn(house.view(r)), (words, h) => {
       const there = speakersOf(h);
-      return there.length === 0 ? null : mediaSaid(said, h.view, new Set(there.map((p) => p.id)));
+      return there.length === 0 ? null : read(h.view, new Set(there.map((p) => p.id)), words);
     });
     const row = r.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id]);
     const one = chosen(r, readings, {
@@ -105,9 +161,57 @@ export class MediaTalk {
     return { means: one.means, speakers: speakersOf(one.house), home: one.house.id };
   }
 
-  #lastIn(thread: string): Last | null {
-    const last = this.#last.get(thread);
-    return last === undefined || this.#p.clock.now() - last.at > REMEMBERED_MS ? null : last;
+  /** Of what they may have named that which is saved there. Null: nothing is called so, and they may mean anything. */
+  async #saved(names: readonly NameSaid[], speakers: readonly PartRow[]): Promise<MediaSaid | null> {
+    const able = speakers.filter((p) => hasSaved(p) && isOfNow(p.reach));
+    // One list is that of its whole household, so one speaker of each account is asked.
+    const asked = [...new Map(able.map((p) => [p.via?.account ?? p.id, p.id])).values()];
+    const lists = await Promise.all(asked.map((id) => this.#p.house.favourites(id)));
+    const found = names.find((n) => lists.some((titles) => savedAs(n.name, titles) !== 'none'));
+    if (found === undefined) return null;
+    const { name, place, isEverywhere } = found;
+    return { wish: { do: 'favourite', name }, place, isEverywhere, isLoose: false };
+  }
+
+  /** Null also when anybody has said something else since: then "next one" is about that. */
+  #lastBefore(r: Reader, m: FirstMessage): Last | null {
+    const last = this.#last.get(m.threadId);
+    if (last === undefined) return null;
+    const isOver =
+      this.#p.clock.now() - last.at > REMEMBERED_MS ||
+      r
+        .prepare(
+          `SELECT 1 AS n FROM messages WHERE thread_id = ?1
+             AND n > (SELECT n FROM messages WHERE id = ?2) AND n < (SELECT n FROM messages WHERE id = ?3)
+             AND (role = 'owner' OR run_id IS NOT ?4) LIMIT 1`,
+        )
+        .get([m.threadId, last.message, m.id, last.runId]) !== undefined;
+    if (isOver) this.#last.delete(m.threadId);
+    return isOver ? null : last;
+  }
+  /**
+   * Whether this talk was last about a thing at home that is no speaker. What the owner and the bot said last counts, and
+   * where they name nothing, the last card of the house.
+   */
+  #isOfOther(r: Reader, m: FirstMessage, speakers: ReadonlySet<string>): boolean {
+    const since = this.#p.clock.now() - REMEMBERED_MS;
+    const lastOf = r.prepare(
+      `SELECT blocks FROM messages WHERE thread_id = ?1 AND role = ?2 AND created_at >= ?3
+         AND n < (SELECT n FROM messages WHERE id = ?4) ORDER BY n DESC LIMIT 1`,
+    );
+    const said = ['owner', 'bot'].flatMap((role) => {
+      const row = lastOf.get([m.threadId, role, since, m.id]);
+      return row === undefined ? [] : [...namedIn(this.#p.house, r, textIn(String(row['blocks'])))];
+    });
+    if (said.length > 0) return !said.some((id) => speakers.has(id));
+    const card = r
+      .prepare(
+        `SELECT body ->> '$.parts' AS parts FROM cards WHERE thread_id = ? AND kind = 'house' AND created_at >= ?
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get([m.threadId, since]);
+    const shown = card === undefined ? [] : (JSON.parse(String(card['parts'])) as string[]);
+    return shown.length > 0 && !shown.some((id) => speakers.has(id));
   }
   #remember(thread: string, last: Last): void {
     this.#last.delete(thread);
@@ -146,13 +250,13 @@ export function planOf(said: MediaSaid, speakers: readonly PartRow[], last: Last
   const value = valueOf(wish);
   if (of.length === 0) return there.length === 0 ? null : { ask: there.map((p) => p.id), value };
 
-  const isOfGroup = ['play', 'pause', 'next', 'radio'].includes(wish.do);
+  const isOfGroup = ['play', 'pause', 'next', 'radio', 'favourite'].includes(wish.do);
   const leads = isOfGroup ? onePerGroup(of) : of;
   if (wish.do === 'next' && place === null && !isEverywhere && leads.length > 1)
     return { ask: leads.map((p) => p.id), value };
   const [first, ...others] = leads;
   const targets =
-    wish.do === 'radio' && first !== undefined
+    (wish.do === 'radio' || wish.do === 'favourite') && first !== undefined
       ? // One station in several rooms is one music, and not the same twice with an echo.
         [target(first, value), ...others.map((p) => target(p, { with: first.id }))]
       : leads.map((p) => target(p, value));
@@ -205,6 +309,7 @@ const target = (p: PartRow, value: Value): Target => ({ part: p.id, ability: 'me
 function valueOf(wish: Exclude<MediaWish, { do: 'same' }>): Value {
   if (wish.do === 'step') return { step: wish.by };
   if (wish.do === 'volume') return { volume: wish.to };
+  if (wish.do === 'favourite') return { favourite: wish.name };
   return wish.do === 'play' ? 'playing' : wish.do === 'pause' ? 'paused' : wish.do;
 }
 /** Those that play together do it as one, so one of them is asked for all. */

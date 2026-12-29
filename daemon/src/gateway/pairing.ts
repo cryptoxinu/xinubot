@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type {
   HealthComponent,
   LinkPlace,
@@ -7,10 +7,12 @@ import type {
   PairingAnswer,
   PairingBody,
   PairingOffer,
+  RecoveryProofAnswer,
+  RecoveryProofRequest,
   SignedPairing,
 } from '@xinu/proto';
 import { keyIdOf, linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
-import { parsePairing, verifySignature } from '@xinu/proto/signing';
+import { canonicalJson, parsePairing, verifySignature } from '@xinu/proto/signing';
 import { sixDigits } from '@xinu/proto/wire';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
@@ -26,6 +28,10 @@ import { formerOf } from './succession.ts';
 const CODE_MS = 5 * 60_000;
 /** The owner's time to compare the digits, from the claim. */
 const MATCH_MS = 5 * 60_000;
+/** The time to find the recovery key and to type it. */
+const PROOF_MS = 10 * 60_000;
+/** The key has 256 bits, so nobody guesses it. Who is wrong so often has another one. */
+const PROOFS = 5;
 /** How long the helper may take to finish after both answers. */
 const HOST_MS = 60_000;
 const WRONG_PER_SECOND = 5;
@@ -58,6 +64,8 @@ interface Waiting {
   window: boolean;
   hostTag?: string;
   request?: { signed: SignedPairing; body: PairingBody };
+  /** Of a device that needs the proof of the recovery key. It takes the place of every device before it. */
+  proof?: { challenge: string; tries: number; isGiven: boolean };
   timer: { cancel(): void };
   ended: PromiseWithResolvers<Outcome>;
 }
@@ -67,6 +75,13 @@ export const linkKeyIn = (o: PairingOffer | PairingBody | undefined): { linkPub?
   const key = o === undefined ? undefined : 'offerId' in o ? o.link?.id : o.linkPub;
   return key === undefined ? {} : { linkPub: key };
 };
+
+/** What the key of the new device signs, with or without a proof. */
+export const proofText = (o: { daemonKeyHash: string; signPub: string; proof: string | undefined }): string =>
+  canonicalJson({
+    ...{ v: 1, kind: 'recovery_proof', daemonKeyHash: o.daemonKeyHash, signPub: o.signPub },
+    ...(o.proof === undefined ? {} : { proof: o.proof }),
+  });
 
 /** Thrown for a wrong code past the allowed rate: the caller drops the connection without an answer. */
 export class Silent extends Error {}
@@ -239,8 +254,47 @@ export class Pairing implements PairingService {
     this.#closeWindow();
     const daemonPub = identity.publicKey();
     const digits = sixDigits(daemonPub, b.signPub);
-    void this.#askHost(w, signed, digits);
-    return { deviceId: w.deviceId, sixDigits: digits, daemonPub };
+    if (w.proof === undefined) void this.#askHost(w, signed, digits);
+    const place = this.#h().optional('installation');
+    const joined = place === null ? {} : this.#h().store.readTx((r) => place.joined(r));
+    return { deviceId: w.deviceId, sixDigits: digits, daemonPub, ...joined };
+  }
+
+  async prove({ signPub, proof, signature }: RecoveryProofRequest): Promise<RecoveryProofAnswer> {
+    const w = [...this.#waiting.values()].find((o) => o.signPub === signPub && o.request !== undefined);
+    if (w?.request === undefined) throw new XinuError('not_found', 'no such pairing is waiting');
+    const hash = daemonKeyHash(this.#h().port('identity'));
+    if (!verifySignature(proofText({ daemonKeyHash: hash, signPub, proof }), signature, signPub))
+      throw new XinuError('bad_signature', 'the proof is not signed by the key that waits');
+    if (w.proof === undefined || w.proof.isGiven) return { needed: false };
+    const { challenge } = w.proof;
+    if (proof === undefined) return { needed: true, challenge };
+    if (w.proof.tries >= PROOFS) throw new XinuError('policy_blocked', 'that was not the recovery key');
+    w.proof.tries += 1;
+    const key = (await this.#h().optional('installation')?.proofKey()) ?? null;
+    if (key === null)
+      throw new XinuError('conflict', 'this bot has no recovery key yet, so no new device can prove itself', {
+        reason: 'no_recovery_key',
+      });
+    const right = createHmac('sha256', key)
+      .update(canonicalJson({ challenge, daemonKeyHash: hash, signPub }))
+      .digest();
+    const given = Buffer.from(proof, 'base64url');
+    // Read again: the key came from Xinu Host, and meanwhile the pairing can have ended.
+    if (this.#waiting.get(w.deviceId) !== w) throw new XinuError('not_found', 'this pairing is over');
+    if (given.length !== right.length || !timingSafeEqual(given, right)) {
+      this.#failed('wrong_proof');
+      if (w.proof.tries >= PROOFS) this.#end(w, 'declined');
+      throw new XinuError('unauthenticated', 'that is not the recovery key of this bot', {
+        reason: 'wrong_key',
+      });
+    }
+    if (w.proof.isGiven) return { needed: false };
+    w.proof.isGiven = true;
+    w.timer.cancel();
+    w.timer = this.#h().clock.setTimer(MATCH_MS, () => this.#end(w, 'declined'));
+    void this.#askHost(w, w.request.signed, sixDigits(this.#h().port('identity').publicKey(), signPub));
+    return { needed: false };
   }
 
   #checkClaim(
@@ -268,11 +322,16 @@ export class Pairing implements PairingService {
     if (ledger === null ? there !== null : ledger.revoked(formerId, signKeyId)) {
       throw new XinuError('device_revoked', 'this device was revoked. It pairs again with new keys');
     }
+    // A device that was here before a restore comes back with its own key, and needs no other proof.
+    const isNew = there === null && this.#h().optional('installation')?.needsProof(r) === true;
     const w: Waiting = {
       ...{ pairingId, deviceId: this.#newId(), name: b.name, signPub: b.signPub, signKeyId },
       ...{ existed: false, own: null, host: null, window: false },
       request: { signed, body: b },
-      timer: this.#h().clock.setTimer(MATCH_MS, () => this.#end(w, 'declined')),
+      ...(isNew
+        ? { proof: { challenge: randomBytes(32).toString('base64url'), tries: 0, isGiven: false } }
+        : {}),
+      timer: this.#h().clock.setTimer(isNew ? PROOF_MS : MATCH_MS, () => this.#end(w, 'declined')),
       ended: Promise.withResolvers<Outcome>(),
     };
     try {
@@ -333,9 +392,9 @@ export class Pairing implements PairingService {
   }
 
   /** A pairing that failed goes to the audit log and to the paired clients (rule 10). */
-  #failed(why: keyof typeof TROUBLE | 'declined', count = 1): void {
+  #failed(why: keyof typeof TROUBLE | 'declined' | 'wrong_proof', count = 1): void {
     const h = this.#h();
-    if (why !== 'declined') this.#trouble = { why, at: h.clock.now() };
+    if (why !== 'declined' && why !== 'wrong_proof') this.#trouble = { why, at: h.clock.now() };
     try {
       h.store.tx((t) => {
         t.append({ type: 'health.changed', payload: { component: 'pairing', state: 'failed', detail: why } });
@@ -405,6 +464,9 @@ export class Pairing implements PairingService {
           this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' }, now);
         }
         if (before !== null) this.#devices.revokeIn(t, before, 'host');
+        // Whoever has the recovery key and stands at the host is the owner, and what was lost ends (R-252).
+        if (w.proof !== undefined)
+          for (const id of this.#devices.enrolledBeside(t, deviceId)) this.#devices.revokeIn(t, id, 'host');
         this.#devices.succeeds(t, { id: deviceId, ...claim });
         this.#devices.tellEnrolled(t, deviceId, { by: 'host', isNew });
         this.#offers.clearNote(t, deviceId);
@@ -423,7 +485,7 @@ export class Pairing implements PairingService {
     this.#waiting.delete(deviceId);
     this.#letGo();
     w.ended.resolve('active');
-    if (silent !== null) this.#devices.sendHostCalls();
+    if (silent !== null || w.proof !== undefined) this.#devices.sendHostCalls();
     return 'active';
   }
 
@@ -504,6 +566,9 @@ export class Pairing implements PairingService {
       throw new XinuError('policy_blocked', 'an approval key comes only through a device that can approve');
     }
     if (o.kind !== 'mac') throw new XinuError('policy_blocked', 'a phone pairs here by a code');
+    // No app on this computer is that of its owner: whoever sits here is the one who runs it.
+    if (h.optional('installation')?.hosted() === true)
+      throw new XinuError('unsupported', 'this bot belongs to another person, whose devices pair by a code');
     const checked = h.store.tx((t) => {
       if (this.#devices.someoneCanApprove(t)) {
         throw new XinuError('conflict', 'a paired device can approve. Add the Mac there');

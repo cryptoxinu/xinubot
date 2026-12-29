@@ -1,0 +1,170 @@
+import AppKit
+import Look
+import SwiftUI
+import Testing
+import XinuCompat
+import XinuDemo
+import XinuProtocol
+
+@testable import XinuFeatures
+@testable import XinuMac
+
+/// What the app shows outside its main window, for whoever looks at it: each state light and dark, with letters of the
+/// usual size and of the largest. The pictures go into the folder of `XINU_PICTURES`. Without one nothing is drawn, for
+/// the panels are seen on the screen meanwhile.
+extension WindowTests {
+  private nonisolated static let folder = ProcessInfo.processInfo.environment["XINU_PICTURES"]
+    .flatMap {
+      $0.isEmpty ? nil : URL(filePath: $0).appending(path: "presence")
+    }
+
+  private func shoot(
+    _ name: String, _ app: TestWindow, at place: SourceLocation = #_sourceLocation,
+    _ window: () -> NSWindow?
+  ) async throws {
+    let folder = try #require(Self.folder)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { TextSize.shared.show(1) }
+    for (size, letters) in [(CGFloat(1), "usual"), (2, "largest")] {
+      TextSize.shared.show(size)
+      for (look, light) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+        let shown = try #require(window(), "\(name) is not there", sourceLocation: place)
+        shown.appearance = NSAppearance(named: look)
+        shown.contentView?.layoutSubtreeIfNeeded()
+        try await app.settle(.milliseconds(700))
+        let image = try #require(WindowPicture.image(of: shown), sourceLocation: place)
+        let data = try #require(
+          NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: folder.appending(path: "\(name)-\(letters)-\(light).png"))
+      }
+    }
+  }
+
+  /// A view of the app in a plain window, at the place where a person would see it.
+  private func plain(_ content: some View) -> NSWindow {
+    let host = NSHostingController(rootView: content)
+    host.sizingOptions = .preferredContentSize
+    let window = NSWindow(contentViewController: host)
+    window.isReleasedWhenClosed = false
+    window.styleMask = [.titled, .closable]
+    window.orderBack(nil)
+    return window
+  }
+
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfTheMenu() async throws {
+    defer { FloatingPanel.isUnseen = true }
+    for (scene, name) in [("quiet", "menu-nothing"), ("mac.work", "menu-several")] {
+      let app = try await TestWindow(scene)
+      let presence = try await presence(app, isUnseen: false)
+      defer { presence.stop() }
+      presence.menuBar.show()
+      try await shoot(name, app) { presence.menuBar.panel.window }
+      guard scene == "mac.work" else {
+        #expect(presence.around.needsCount == 0)
+        continue
+      }
+      #expect(presence.around.needsCount > 1)
+      presence.menuBar.close()
+      presence.lastWindowClosed()
+      try await shoot("menu-login", app) { presence.menuBar.panel.window }
+      app.session.send(.locked)
+      try await app.wait("locked") { presence.around.open == nil }
+      presence.menuBar.show()
+      try await shoot("menu-locked", app) { presence.menuBar.panel.window }
+    }
+  }
+
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfTheQuickQuestion() async throws {
+    defer { FloatingPanel.isUnseen = true }
+    let app = try await TestWindow()
+    let presence = try await presence(app, isUnseen: false)
+    defer { presence.stop() }
+    let panel = presence.quick
+    await panel.open()
+    let quick = try #require(presence.around.open?.quick)
+    try await shoot("quick-empty", app) { panel.panel.window }
+
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let offer = file.appending(path: "Heat pump offer.txt")
+    try Data("Installation in week 6, two days.".utf8).write(to: offer)
+    await panel.open(
+      with: .words("Installation takes two days and needs a free wall of at least three metres."))
+    await panel.open(with: .files(at: [offer]))
+    try await app.wait("the file is there") { quick.composer?.attachments.isEmpty == false }
+    try await shoot("quick-quoted", app) { panel.panel.window }
+
+    // Return without a space asks for it.
+    #expect(await quick.send() == nil)
+    #expect(quick.choosing == .space)
+    try await shoot("quick-choosing", app) { panel.panel.window }
+
+    // It was not sent, and another app brings the next one. Both stay.
+    quick.choose(space: "personal")
+    panel.close()
+    await panel.open(with: .words("Is this the same model?"))
+    #expect(quick.waiting == 1)
+    try await shoot("quick-unsent", app) { panel.panel.window }
+
+    // The Mac takes no new talk now.
+    await app.demo.daemon.turn {
+      $0.refusals["/threads"] = ErrorBody(code: .conflict, message: "", retryable: false)
+    }
+    quick.choose(space: "personal")
+    #expect(await quick.send() == nil)
+    #expect(quick.composer?.problem != nil)
+    try await shoot("quick-refused", app) { panel.panel.window }
+
+    await app.demo.daemon.turn { $0.refusals["/threads"] = nil }
+    #expect(await quick.send() != nil)
+    try await app.wait("the answer is there") {
+      quick.answer.map { !$0.items.isEmpty && !$0.isRunning } == true
+    }
+    try await shoot("quick-answer", app) { panel.panel.window }
+  }
+
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfTheKeysAndTheOptions() async throws {
+    let app = try await TestWindow()
+    let keys = plain(
+      KeySheet(desk: app.desk, options: MacOptions(defaults: nil, login: .none), isOpen: true))
+    defer { keys.close() }
+    try await shoot("keys", app) { keys }
+    let options = plain(
+      MacOptionsCard(options: MacOptions(defaults: nil, login: .none))
+        .frame(width: Size.macCard).padding(Space.xl).background(Tint.canvas).tint(Tint.ink))
+    defer { options.close() }
+    try await shoot("options", app) { options }
+  }
+
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfWindowsOfTheirOwn() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    let own = OwnWindows(around: presence.around, defaults: nil) {}
+    own.turn(to: WindowSession(app.demo.client))
+    defer { own.closeAll() }
+    app.desk.open("mara")
+    let talk = try #require(app.desk.ownWindow)
+    for (one, name) in [(talk, "own-talk"), (OwnWindow.inbox, "own-needs-you")] {
+      own.open(one)
+      try await shoot(name, app) { own.windows[one] }
+    }
+  }
+}

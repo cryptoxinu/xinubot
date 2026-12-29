@@ -42,6 +42,8 @@ packages:
     path: ../shared/Packages/XinuSync
   OwnMac:
     path: Packages/OwnMac
+  Installations:
+    path: Packages/Installations
 targets:
   XinuHost:
     type: application
@@ -76,6 +78,17 @@ targets:
       - package: XinuSecurity
         products: [XinuSecurity, XinuVerify]
       - package: XinuSync
+      - package: Installations
+      - target: XinuInstall
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuWarden
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
       - target: XinuPlace
         embed: true
         codeSign: true
@@ -158,6 +171,32 @@ targets:
         PRODUCT_MODULE_NAME: XinuPlace
         INFOPLIST_FILE: Config/Place.plist
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        ENABLE_HARDENED_RUNTIME: YES
+  # The operator's command for an installation of another person on this Mac, and what keeps that one within its limits. Both
+  # run as root, and only on a Mac whose operator has typed the command.
+  XinuInstall:
+    type: tool
+    platform: macOS
+    sources: [Tools/xinu-install]
+    dependencies:
+      - package: Installations
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).install
+        PRODUCT_NAME: xinu-install
+        PRODUCT_MODULE_NAME: XinuInstallTool
+        ENABLE_HARDENED_RUNTIME: YES
+  XinuWarden:
+    type: tool
+    platform: macOS
+    sources: [Tools/xinu-warden]
+    dependencies:
+      - package: Installations
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).warden
+        PRODUCT_NAME: xinu-warden
+        PRODUCT_MODULE_NAME: XinuWardenTool
         ENABLE_HARDENED_RUNTIME: YES
   # The way in for the owner's devices. Xinu Host starts it in a sandbox of its own.
   LinkTool:
@@ -262,4 +301,5 @@ schemes:
         - package: Backup/BackupTests
         - package: Docs/DocsTests
         - package: LinkProgram/LinkProgramTests
+        - package: Installations/InstallationsTests
         - package: XinuProtocol/XinuProtocolTests

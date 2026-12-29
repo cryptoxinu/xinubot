@@ -1,5 +1,5 @@
 import { closingOf, openingOf } from './mirror.ts';
-import { RULES, isGiven } from './lint-rules.ts';
+import { OF_ITSELF, RULES, isGiven } from './lint-rules.ts';
 import { fullForms, shortForms } from './contractions.ts';
 import { type Normal, normalise, wordsOf } from './normalise.ts';
 import { type Sentence, sentencesOf } from './sentences.ts';
@@ -16,7 +16,7 @@ import type {
 } from './types.ts';
 
 /** Rises with any change of a rule. The version of the lists comes to it, so that both show in `drafts.lint_version`. */
-const RULES_VERSION = 2;
+const RULES_VERSION = 3;
 export const lintVersion = (lists: Pick<Antislop, 'version'>): number => RULES_VERSION * 1000 + lists.version;
 
 /** With fewer exemplars than this nothing says how long the owner writes. */
@@ -118,7 +118,7 @@ export function lint(
   };
   const failures = RULES.flatMap(([rule, fn]) =>
     fn(checked)
-      .filter((f) => !isGiven(checked, f))
+      .filter((f) => rule === OF_ITSELF || !isGiven(checked, f))
       .map((f): LintFailure => ({ rule, ...f, found: f.found.trim().slice(0, 200) })),
   );
   return {

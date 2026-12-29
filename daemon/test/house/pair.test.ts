@@ -184,7 +184,7 @@ test('house.pair: "Remove the house" leaves no row and no process (rule 34)', as
       )
       .all([]),
   );
-  assert.equal(tables.length, 16);
+  assert.equal(tables.length, 18);
   for (const { name } of tables)
     assert.equal(
       h.store.readTx((r) => r.prepare(`SELECT 1 FROM ${String(name)}`).all([])).length,

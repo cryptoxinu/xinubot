@@ -10,7 +10,6 @@ public struct FollowedRun: Sendable {
   public let run: RunId
   public let thread: ThreadId
   public let state: RunState
-  public let title: String
 }
 
 /// Shows a run on the lock screen, where the app can do that. Without one there is no button for it.
@@ -49,8 +48,7 @@ struct FollowLine: View {
           FootButton("Stop following", id: "run.unfollow") { Task { await follower.stop(run.id) } }
         } else if isLong {
           FootButton("Follow on the Lock Screen", id: "run.follow") {
-            let one = FollowedRun(
-              run: run.id, thread: thread.id, state: run.state, title: thread.title)
+            let one = FollowedRun(run: run.id, thread: thread.id, state: run.state)
             Task { await follower.follow(one) }
           }
         }
