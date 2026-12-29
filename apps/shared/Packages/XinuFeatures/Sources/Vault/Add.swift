@@ -19,6 +19,15 @@ struct VaultAdd: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.botFaces) private var bots
 
+  /// `dropped`: what was dropped on the vault, which is read at once.
+  init(
+    workspace: Workspace, dropped: PickedItem? = nil, done: @escaping (ItemId?) -> Void,
+    review: @escaping () -> Void
+  ) {
+    (self.workspace, self.done, self.review) = (workspace, done, review)
+    _photo = State(initialValue: dropped.map { ScannedPhoto(item: $0) })
+  }
+
   var body: some View {
     ScrollView {
       if let photo {

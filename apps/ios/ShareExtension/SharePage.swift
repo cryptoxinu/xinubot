@@ -17,10 +17,15 @@ struct SharePage: View {
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityLabel("Reading what you share")
       case .ready: ready
-      case .saved:
-        said("Saved. Open the app to send it.")
+      case .place: place
+      case .saved(let isForVault):
+        let words =
+          isForVault
+          ? "Locked. It goes into your vault as soon as you open the app."
+          : "Saved. Open the app to send it."
+        said(words)
           .task {
-            AccessibilityNotification.Announcement("Saved. Open the app to send it.").post()
+            AccessibilityNotification.Announcement(words).post()
             try? await Task.sleep(for: Self.farewell)
             close()
           }
@@ -56,10 +61,31 @@ struct SharePage: View {
     .scrollBounceBehavior(.basedOnSize)
     VStack(spacing: Space.s) {
       Pill("Keep for Xinu Bot", size: .large, id: "share.save") { session.save() }
+      if SharesToVault.isOn {
+        Pill("Put into the vault", .pale, size: .large, id: "share.vault") { session.askPlace() }
+      }
       Pill("Cancel", .pale, size: .large, id: "share.cancel") {
         session.discard()
         close()
       }
     }
+  }
+
+  /// Neither a bot nor an AI model gets it, so nothing else is asked here.
+  private var place: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      Text("Where in your vault?").font(Letters.question).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader)
+      Text("Your Mac sorts and locks it. No AI model sees it.").font(Letters.detail)
+        .foregroundStyle(Tint.text2)
+      Spacer(minLength: Space.m)
+      ForEach(SharesToVault.spaces, id: \.slug) { space in
+        Pill(LocalizedStringKey(space.name), size: .large, id: "share.vault.\(space.slug)") {
+          session.save(vault: space.slug)
+        }
+      }
+      Pill("Back", .pale, size: .large, id: "share.back") { session.back() }
+    }
+    .frame(maxHeight: .infinity, alignment: .top)
   }
 }

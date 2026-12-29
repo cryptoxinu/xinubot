@@ -101,6 +101,24 @@ import XinuProtocol
     #expect(PhotoReader.original(Data("else".utf8)).type == "application/octet-stream")
   }
 
+  /// What is shared or dropped: a text is read as it is, a longer one not in part, and other bytes not at all.
+  @Test func aFileIsReadByWhatItIs() async throws {
+    func file(_ data: Data, _ type: UTType) -> PickedFile {
+      PickedFile(data: data, name: "a", type: type)
+    }
+    let code = "The code of the shed is 4711"
+    #expect(try await HandedOver.words(of: file(Data(code.utf8), .plainText)) == code)
+    let long = String(repeating: "a", count: PhotoReader.mostText + 1)
+    #expect(try await HandedOver.words(of: file(Data(long.utf8), .plainText)).isEmpty)
+    for data in [Data([0xFF, 0xD8, 1]), Data("a\0b".utf8)] {
+      await #expect(throws: PhotoReader.NoPicture.self) {
+        try await HandedOver.words(of: file(data, .data))
+      }
+    }
+    let card = try photo(["FIRST EXAMPLE BANK", "4111 1111 1111 1111"], font: "Helvetica")
+    #expect(try await HandedOver.words(of: file(card, .png)).contains("1111"))
+  }
+
   private func chip(_ kind: VaultKind) -> VaultChip {
     VaultChip(
       item: "itm_1", kind: kind, title: kind == .card ? "Visa" : "Note",
@@ -137,5 +155,12 @@ import XinuProtocol
     expectAlike("nothing-photo", size, .nothing, hasPhoto: true)
     expectAlike("kept", size, .kept(.here(chip(.card)), isChecked: true))
     expectAlike("note", size, .kept(.here(chip(.note)), isChecked: false))
+    let shared = HandedOverView(
+      kept: [chip(.card), chip(.note)].map { HandedOver.Kept(its: .here($0)) }
+    )
+    .padding(Space.page)
+    let problems = LookPicture.check(
+      shared, "vault-shared-\(size == .large ? "usual" : "largest")", size: size)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }

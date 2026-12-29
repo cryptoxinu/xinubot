@@ -11,7 +11,9 @@ final class ShareSession {
   enum Step: Equatable {
     case reading
     case ready
-    case saved
+    /// It goes into the vault. Which part of it is still asked.
+    case place
+    case saved(isForVault: Bool)
     /// Nothing can be taken now, for this reason.
     case failed(String)
   }
@@ -39,12 +41,17 @@ final class ShareSession {
     if items.isEmpty { discard() }
   }
 
-  func save() {
-    guard step == .ready, let writer else { return }
+  func askPlace() { if step == .ready { step = .place } }
+  func back() { if step == .place { step = .ready } }
+
+  /// `vault`: the space of the vault that it goes to. Nil: the app asks for a bot.
+  func save(vault: String? = nil) {
+    guard step == .ready || step == .place, let writer else { return }
     do {
-      try writer.finish(comment: comment.trimmingCharacters(in: .whitespacesAndNewlines))
+      try writer.finish(
+        comment: comment.trimmingCharacters(in: .whitespacesAndNewlines), vault: vault)
       self.writer = nil
-      step = .saved
+      step = .saved(isForVault: vault != nil)
     } catch {
       discard()
       step = .failed("This iPhone could not keep it. Nothing was saved.")

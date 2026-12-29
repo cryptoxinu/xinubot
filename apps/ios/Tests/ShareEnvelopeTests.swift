@@ -262,6 +262,53 @@ private struct Ended: Error {}
     #expect(await arrived("Old news", phone.demo).isEmpty)
   }
 
+  // MARK: For the vault
+
+  /// L84a, rule 7: what was shared for the vault lies sealed until the unlock. Then it goes there, no bot is asked for, and
+  /// nothing of it is left.
+  @Test func whatIsForTheVaultGoesThereAndToNobodyElse() async throws {
+    defer { clean() }
+    #expect(!SharesToVault.isOn)
+    let phone = try await opened()
+    let own = try #require(try phone.demo.identities.identity())
+    let push = try phone.demo.vault.pushKey(own.keys) ?? phone.demo.vault.makePushKey(own.keys)
+    let writer = try folder.outbox.begin(to: push.publicKey, on: own.deviceId)
+    try fill(writer, Data(secret.utf8))
+    try writer.finish(comment: "", vault: "personal", at: start)
+    for one in try bytes() { #expect(one.range(of: Data(secret.utf8)) == nil) }
+
+    await phone.desk.look()
+    #expect(phone.desk.shown == nil, "no bot is asked for")
+    #expect(phone.desk.kept.count == 2, "the words, and the file")
+    #expect(try bytes().isEmpty)
+    #expect(await arrived(secret, phone.demo).isEmpty)
+    #expect(try await phone.workspace?.store.outbox().isEmpty == true)
+    phone.desk.keptIsRead()
+    await phone.desk.look()
+    #expect(phone.desk.kept.isEmpty, "it goes once")
+  }
+
+  @Test func withoutTheMacItWaitsSealed() async throws {
+    defer { clean() }
+    let phone = try await opened()
+    let own = try #require(try phone.demo.identities.identity())
+    let push = try phone.demo.vault.pushKey(own.keys) ?? phone.demo.vault.makePushKey(own.keys)
+    let writer = try folder.outbox.begin(to: push.publicKey, on: own.deviceId)
+    try writer.add(secret)
+    try writer.finish(comment: "", vault: "work", at: start)
+    await phone.demo.daemon.turn {
+      $0.refusals["/secrets/vault"] = ErrorBody(
+        code: .vaultUnavailable, message: "Xinu Host is away", retryable: true)
+    }
+    await phone.desk.look()
+    #expect(phone.desk.kept.isEmpty && phone.desk.note?.contains("waits here, locked") == true)
+    #expect(folder.outbox.waiting == [writer.id])
+    for one in try bytes() { #expect(one.range(of: Data(secret.utf8)) == nil) }
+    await phone.demo.daemon.turn { $0.refusals["/secrets/vault"] = nil }
+    await phone.desk.look()
+    #expect(phone.desk.kept.count == 1 && folder.outbox.waiting.isEmpty)
+  }
+
   @Test func behindTheLockNothingOfItIsShown() async throws {
     defer { clean() }
     let phone = try await opened()
