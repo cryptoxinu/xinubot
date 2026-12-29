@@ -132,7 +132,8 @@ interface Identity { service: string; tenant?: string; principal: string;     //
   shown: string; managed?: boolean; organisation?: string }      // key service: server and login. managed: if known
 interface Proof { account: string; item: string }      // plain text for the owner; not stored, never sent to a model
 interface SetupGuide { id: string; name: string; ownedBy: 'personal_account' | 'organisation'; minutes: number;
-  place: string; steps: SetupStep[] }                  // place: "Google's developer console"
+  place: string; steps: SetupStep[];                   // place: "Google's developer console"
+  triesFirst?: true }                                  // its values are tried before each sign-in, too (Slack)
 type SetupStep = { say: string } & (
   | { kind: 'open'; url: string }                      // a page of the service, in the system browser; url or run
   | { kind: 'copy'; value: string }                    // 'own': the descriptor's ownStep answers. copy: to paste there

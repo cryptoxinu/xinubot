@@ -235,6 +235,8 @@ import XinuVerify
     #expect(
       RuleKind("floor.money")
         == .fixed("No bot can spend real money, with or without your OK."))
+    #expect(RuleWords.why("health.stays").contains("Apple Health"))
+    #expect(RuleWords.title("health.stays", bot: "Poppy") == "This stays off")
     #expect(
       RuleKind("floor.something_new") == .fixed("This kind of thing always needs your signature."))
   }

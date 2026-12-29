@@ -24,6 +24,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['usage_months', 'file_refs'],
   // Without it a purge after a restore would not know what was made of an account more than 30 days ago.
   'run_accounts',
+  // Which runs had a number from Apple Health. The numbers themselves are in no set.
+  'health_runs',
   ...[
     'grants',
     'denials',
@@ -134,6 +136,8 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   },
   // An old one would take a house away again after a restore.
   house_doing: { why: 'what the program of the house on this Mac has not answered yet' },
+  // What was made with one is emptied in the copy too, see `without-health.ts`.
+  health_days: { why: 'the numbers from Apple Health, which are in no copy (R-642)' },
   // An old copy knows nothing of what was switched off since. After a restore every camera is off (R-639).
   house_cameras: { why: 'which cameras the owner may look at, switched on anew after a restore' },
   host_state: { why: 'how this Mac is and when it started; read again at the next start' },

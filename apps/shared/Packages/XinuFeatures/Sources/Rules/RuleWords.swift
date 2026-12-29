@@ -203,7 +203,9 @@ enum RuleWords {
   }
 
   /// Nobody is asked about these. A purchase is blocked before `floor.money` is reached, but an old card can name it.
-  private static func isOff(_ id: String) -> Bool { id == "floor.money" || id.hasPrefix("hard.") }
+  private static func isOff(_ id: String) -> Bool {
+    id == "floor.money" || id == "health.stays" || id.hasPrefix("hard.")
+  }
 
   /// What full access has to do with a rule that asked. It is one yes of several: a permission that the owner signed is
   /// another, and the mode of a bot a third.
@@ -272,6 +274,10 @@ enum RuleWords {
     (
       ["cli_cap", "device_cap", "device_gone"],
       "Somebody other than you could have written in this chat, so your rules do not count in it. Begin a new talk, and they count again."
+    ),
+    (
+      ["health.stays"],
+      "Your numbers from Apple Health stay in the chat and are written nowhere else. No rule can change that."
     ),
     (
       ["look."],

@@ -8,7 +8,7 @@ import { lookupFacts, townAsItLeaves } from '../leaving.ts';
 import { LOOKS_UP, type LookupParts, answerWith, askerOf, object, unitsFor } from '../parts.ts';
 import { SERVICES } from '../services.ts';
 import { UNITS, type Units } from '../units.ts';
-import { clockAt, dayAnswer, dayFacts, nowFacts, weatherView } from './answer.ts';
+import { HERE, clockAt, dayAnswer, dayFacts, nowFacts, weatherView } from './answer.ts';
 import type { Forecast, ForecastPort, Point, Town } from './forecast.ts';
 
 export const WEATHER_TOOL = 'weather';
@@ -29,6 +29,8 @@ interface Where {
   name: string;
   /** Others of that name, for a doubt that the model can clear up. */
   others: string[];
+  /** Where the phone of the owner is, rounded: nothing of it is kept. */
+  isPhones?: true;
 }
 
 export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
@@ -40,8 +42,10 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
     return town ?? null;
   };
   const phone = (ctx: ToolContext): Promise<Point | null> =>
-    p.ownerPlace()?.now({ runId: ctx.runId, threadId: ctx.threadId, signal: ctx.signal }) ??
-    Promise.resolve(null);
+    p.ownerPlace()?.now({
+      ...{ runId: ctx.runId, threadId: ctx.threadId, signal: ctx.signal },
+      purpose: 'weather',
+    }) ?? Promise.resolve(null);
 
   const named = async (text: string, keep: boolean, ctx: ToolContext): Promise<Where | null> => {
     const name = townAsItLeaves(p.redactor(), ctx.threadId, text);
@@ -60,7 +64,8 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
   /** From here on the switch is on. */
   async function look(args: WeatherArgs, ctx: ToolContext, where: Where): Promise<ToolResult> {
     const units = unitsFor(p, 'weather', args.units);
-    const f = await p.forecast.at(where.point, askerOf(p, ctx));
+    const isKept = where.isPhones !== true;
+    const f = await p.forecast.at(where.point, { ...askerOf(p, ctx), isKept });
     const now = ctx.clock.now();
     const days = daysAsked(f, args, now).map((d) => dayAnswer(f, d, now));
     const { credit } = SERVICES.weather;
@@ -70,9 +75,11 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
       ...(where.others.length === 0 ? {} : { sameName: where.others }),
     };
     const view = weatherView({ place: where.name, forecast: f, days, units, credit });
-    return answerWith(p, { service: 'weather', facts, view, readAt: f.readAt }, ctx);
+    // Without the name of a town no word of it is a stranger's: a later question may go to the phone again.
+    return answerWith(p, { service: 'weather', facts, view, readAt: f.readAt, isOurs: !isKept }, ctx);
   }
 
+  /** The owner has said yes to the service, so the phone may be asked now. */
   async function goOn(args: WeatherArgs, ctx: ToolContext): Promise<ToolResult> {
     const { place, usual = false } = args;
     if (place !== undefined) {
@@ -82,10 +89,10 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
         : look(args, ctx, where);
     }
     const here = await phone(ctx);
-    if (here !== null) return look(args, ctx, { point: here, name: 'your place', others: [] });
+    if (here !== null) return look(args, ctx, { point: here, name: HERE, others: [], isPhones: true });
     const town = usualTown();
     if (town !== null) return look(args, ctx, whereOf(town, []));
-    return askFirst(p, { ...asked, place: WHICH_TOWN }, ctx) ?? webResult({ found: false });
+    return askFirst(p, { ...asked, place: WHICH_TOWN }, ctx);
   }
 
   return {
@@ -121,17 +128,18 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
     async run(_, given, ctx) {
       const args = given as WeatherArgs;
       const isOn = p.store().readTx((r) => p.services().state(r, 'weather')) === 'on';
-      // Both questions stand on one card, unless the place is known already.
-      const lacks = !isOn && args.place === undefined && (await phone(ctx)) === null;
-      const first = askFirst(p, { ...asked, ...(lacks ? { place: WHICH_TOWN } : {}) }, ctx);
-      return first ?? goOn(args, ctx);
+      const { runId, threadId } = ctx;
+      // Both questions stand on one card, unless a phone can say the place after the yes.
+      const lacks = !isOn && args.place === undefined && p.ownerPlace()?.canAsk({ runId, threadId }) !== true;
+      return askFirst(p, { ...asked, ...(lacks ? { place: WHICH_TOWN } : {}) }, ctx) ?? goOn(args, ctx);
     },
     async resume(_, given, ctx, end) {
-      const said = answered(p, 'weather', ctx, end);
+      const said = answered(p, 'weather', end);
       if ('stop' in said) return said.stop;
       const { place } = said.go;
       // Asked for the place, the owner names the town that counts from now on.
-      return goOn({ ...(given as WeatherArgs), ...(place === undefined ? {} : { place, usual: true }) }, ctx);
+      const args = { ...(given as WeatherArgs), ...(place === undefined ? {} : { place, usual: true }) };
+      return goOn(args, ctx);
     },
   };
 }
