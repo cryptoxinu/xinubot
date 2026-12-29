@@ -10663,9 +10663,9 @@ until the desk has seen it work with a real account.
 3. **Sent once.** Xinu Host uses the signature and records the action before it speaks to Messages. It never sends the
    same action again. The hourly and daily limits on grants do not apply to texts the owner signs individually.
    If Messages takes the text without a row showing it left, the receipt has `ref.unseen: true`. The action stays
-   `unconfirmed`. The daemon asks Xinu Host to check again and updates the card when Messages reports that it sent
-   the text or could not deliver it. Elapsed time alone proves neither. If the outcome remains unknown, the owner can
-   settle it on the card.
+   `unconfirmed`. The daemon asks Xinu Host to check again by the message id it recorded at hand-off. The card
+   updates when Messages reports that this message left or could not be delivered. Without that id the outcome
+   stays unknown, even if the owner wrote the same words at the same time. The owner can settle it on the card.
 4. **One Apple event.** The text and the id of the chat go along as data. There is no script.
 5. **Turned on by a text to oneself.** Messages must mark the test text sent (`is_sent`) without an error on this macOS
    build. The owner's number can receive the test even when they signed in with a mail address. With a missing right,

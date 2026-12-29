@@ -169,8 +169,12 @@ import XinuSigning
     _ = await passing { try? await w.send(p) }
     let kept = try #require(w.host.state.now.textsSent)
     let written = String(decoding: try JSONEncoder().encode(kept), as: UTF8.self)
-    for word in [sam, "streets", sha256Hex(samChat)] { #expect(!written.contains(word)) }
-    #expect(kept["act_1"]?.words == nil && kept["act_1"]?.after == nil)
+    for word in [
+      sam, "streets", "\"after\"", "\"words\"", sha256Hex(samChat), TextStore.digest("Yes"),
+      TextStore.digest("Two streets away."),
+    ] {
+      #expect(!written.contains(word))
+    }
     // Any call is enough.
     w.host.clock.advance(24 * 3600)
     _ = try await w.state()
@@ -207,26 +211,48 @@ import XinuSigning
     #expect(sent.count == 1)
   }
 
-  /// Xinu Host ended between the note and the answer of Messages. The next one takes the same action no more.
-  @Test func afterAnEndInTheMiddleItIsNotTakenAgain() async throws {
-    let storage = w.host.storage
-    let there = Mutex<Data?>(nil)
-    w.app.before.withLock { $0 = { there.withLock { $0 = storage.data.withLock { $0 } } } }
-    let p = try w.signed("Yes")
-    _ = try await w.send(p)
-    let kept = MemoryStorage()
-    kept.data.withLock { $0 = there.withLock { $0 } }
-    let next = TextDesk(
-      state: try StateBox(storage: kept), store: w.store,
-      proof: TextProof(
-        state: try StateBox(storage: kept), store: w.store, app: w.app, mac: w.host.mac),
+  private func restarted(_ storage: MemoryStorage) throws -> TextDesk {
+    let state = try StateBox(storage: storage)
+    return TextDesk(
+      state: state, store: w.store,
+      proof: TextProof(state: state, store: w.store, app: w.app, mac: w.host.mac),
       mac: w.host.mac)
+  }
+
+  /// The last write before the crash names the action but no message. Either way there is just one "Yes".
+  @Test(arguments: [true, false]) func afterAnEndInTheMiddleItIsNotTakenAgain(
+    ownerWroteIt: Bool
+  ) async throws {
+    let storage = w.host.storage
+    let kept = MemoryStorage()
+    w.app.before.withLock { $0 = { kept.data.withLock { $0 = storage.data.withLock { $0 } } } }
+    let p = try w.signed("Yes")
+    if ownerWroteIt {
+      // Host stopped before Messages took the text. The owner sent the same words by hand.
+      w.app.way.withLock { $0 = .refuses(.unsure) }
+      #expect(await lateCode { try await w.send(p) } == .toolFailed)
+      w.texts.text("Yes", in: samChat, at: w.now)
+      w.app.way.withLock { $0 = .sends }
+    } else {
+      _ = try await w.send(p)
+    }
+    let next = try restarted(kept)
+    let asked = try jsonValue(TextSentParams(actionId: "act_1", chat: samChat))
+    let answer = try await fromJSON(TextSent.self, next.handle(.appleMessagesSent, asked))
+    #expect(answer == TextSent(state: .notFound))
     let again = try jsonValue(w.signed("Yes"))
     #expect(await lateCode { try await next.handle(.appleMessagesSend, again) } == .conflict)
+    #expect(sent.count == (ownerWroteIt ? 0 : 1))
+  }
+
+  @Test func afterARestartTheRecordedMessageStillCounts() async throws {
+    let receipt = try await w.send(w.signed("Yes"))
+    let id = try #require(receipt.ref["messageId"])
+    w.texts.text("Yes", in: samChat, at: w.now)
+    let next = try restarted(w.host.storage)
     let asked = try jsonValue(TextSentParams(actionId: "act_1", chat: samChat))
-    // Its row is found by what was written down before it left.
-    #expect(
-      try await fromJSON(TextSent.self, next.handle(.appleMessagesSent, asked)).state == .sent)
+    let answer = try await fromJSON(TextSent.self, next.handle(.appleMessagesSent, asked))
+    #expect(answer.state == .sent && answer.receipt?.ref["messageId"] == id)
     #expect(sent.count == 1)
   }
 

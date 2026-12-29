@@ -16,8 +16,6 @@ public final class TextDesk: NamespaceHandling {
   static let sought = 8 * kept
   /// An error in the store can still go away in this time, when Messages tries another way.
   static let settles = 60_000
-  /// Between the hand-over and the date of its row.
-  static let near = 120_000
 
   public init(state: StateBox, store: TextStore, proof: TextProof, mac: any MacFacts) {
     (self.state, self.store, self.proof, self.mac) = (state, store, proof, mac)
@@ -87,8 +85,7 @@ public final class TextDesk: NamespaceHandling {
         try state.change {
           try isNew(action, $0)
           var all = $0.textsSent ?? [:]
-          all[action] = .init(
-            at: store.clock.millis(), after: row, words: TextStore.digest(text))
+          all[action] = .init(at: store.clock.millis())
           $0.textsSent = all
         }
         return (text, chat, action, row)
@@ -176,12 +173,15 @@ public final class TextDesk: NamespaceHandling {
 
   /// Looks at the row of this very text again. A text can leave long after it was handed over, or be given up.
   private func became(_ p: TextSentParams) throws -> TextSent {
-    guard let one = state.now.textsSent?[p.actionId] else { return TextSent(state: .notFound) }
+    // Without the recorded id, even a single matching text could be the owner's own.
+    guard let one = state.now.textsSent?[p.actionId], let id = one.id else {
+      return TextSent(state: .notFound)
+    }
     if let at = one.sentAt {
-      let left = TextLeft(id: one.id, isSent: true)
+      let left = TextLeft(id: id, isSent: true)
       return TextSent(state: .sent, receipt: Self.receipt(left, chat: p.chat, at: at))
     }
-    guard let row = try row(of: one, in: p.chat) else { return TextSent(state: .notFound) }
+    guard let row = try store.outgoing(id: id) else { return TextSent(state: .notFound) }
     let now = store.clock.millis()
     note(p.actionId, row.id, sentAt: row.hasLeft ? now : nil)
     if row.hasLeft {
@@ -193,18 +193,6 @@ public final class TextDesk: NamespaceHandling {
     if row.isSent { return TextSent(state: .notFound) }
     return TextSent(state: now - one.at > Self.settles ? .notDelivered : .waiting)
   }
-  /// By its name in Messages, and else by its words, when only one can be meant: the owner may have written the same.
-  private func row(of one: HelperState.SentText, in chat: String) throws -> TextStore.Outgoing? {
-    if let id = one.id { return try store.outgoing(id: id) }
-    guard let after = one.after, let words = one.words else { return nil }
-    let all: [TextStore.Outgoing]
-    do { all = try store.outgoing(after: after, chat: chat, words: words) } catch {
-      if error as? HelperFailure == TextStore.noChat { return nil }
-      throw error
-    }
-    let near = all.filter { abs($0.at - one.at) <= Self.near }
-    return near.count == 1 ? near[0] : nil
-  }
   private func note(_ action: String, _ id: String?, sentAt: Millis?) {
     guard let id, let one = state.now.textsSent?[action], one.id != id || sentAt != nil else {
       return
@@ -213,9 +201,6 @@ public final class TextDesk: NamespaceHandling {
       $0.textsSent?[action]?.id = id
       guard let sentAt else { return }
       $0.textsSent?[action]?.sentAt = sentAt
-      // Nothing has to be found any more.
-      $0.textsSent?[action]?.words = nil
-      $0.textsSent?[action]?.after = nil
     }
   }
   /// With each call, so that nothing stays for want of a next text.

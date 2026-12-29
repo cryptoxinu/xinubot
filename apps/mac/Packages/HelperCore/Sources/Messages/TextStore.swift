@@ -374,7 +374,6 @@ public struct TextStore: Sendable {
 
   struct Outgoing {
     var id: String
-    var at: Millis
     var service: TextMessage.Service
     /// Messages could not send it.
     var hasError: Bool
@@ -409,7 +408,7 @@ public struct TextStore: Sendable {
   private static func made(_ row: StoreLine.Row) -> Outgoing? {
     row.text(1).map {
       Outgoing(
-        id: $0, at: millis(row.int(4)), service: service(row.text(6)),
+        id: $0, service: service(row.text(6)),
         hasError: row.int(columns) != 0, isSent: row.int(columns + 1) != 0)
     }
   }
