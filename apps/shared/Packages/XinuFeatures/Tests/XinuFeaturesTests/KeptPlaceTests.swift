@@ -50,6 +50,27 @@ import Testing
     }
   }
 
+  /// The place is noted when the page is given to the list, and a finger goes on until the list has laid it out.
+  @Test(arguments: [false, true], [-47, 30] as [CGFloat])
+  func aStepRightBeforeAPageIsLaidOutIsNotTakenBack(rowsFirst: Bool, late: CGFloat) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      talk.late = late
+      for page in 1...3 {
+        let (read, was) = (talk.read, talk.top(talk.read))
+        talk.add(FakeTalk.page(page, page == 2 ? [40, 25, 60] : Self.heights(seed + page)))
+        talk.frame()
+        if let row = talk.inView.line.missing() {
+          talk.show(row)
+          talk.frame()
+        }
+        let off = talk.top(read) - (was - late)
+        #expect(abs(off) < 1, "\(read) is off by \(off)")
+      }
+    }
+  }
+
   @Test(arguments: [false, true])
   func twoPagesAtOnceAreAsGoodAsOne(rowsFirst: Bool) {
     let talk = talk()

@@ -128,6 +128,8 @@ import CoreGraphics
     if let page, new != page { isDue = true }
     page = new
     if !isDue, let coming, coming.page <= new { self.coming = nil }
+    // The page is not laid out yet, so this was no move of the list for it.
+    if let coming, coming.page > new, grew == 0 { self.coming?.y = scroller.y }
     guard isHeld else {
       letGo()
       return false
