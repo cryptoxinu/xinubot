@@ -1,5 +1,6 @@
 import Foundation
 import HelperTestSupport
+import Installations
 import Synchronization
 import Testing
 import XinuProtocol
@@ -528,6 +529,35 @@ import XinuSigning
   }
 
   /// The place was chosen while the daemon was down.
+  /// R-252: on the computer of another person the folder is chosen here, and the key comes from their own device.
+  @Test(
+    "key.never_at_host: no key is shown or asked for, and the backups begin when theirs is here")
+  func onAnotherPersonsComputerNoKeyIsShown() async throws {
+    let record = HostedRecord(
+      generation: 1, accountUUID: UUID().uuidString, uid: 21_001, account: "xinuhosted1",
+      volumeUUID: UUID().uuidString, dataRoot: "/x", releaseDir: "/y", operatorName: "Kim",
+      limits: .init(diskGB: 30, peakMB: 3500, runs: 2), nightlyHour: 4)
+    let bench = try Bench(installation: ThisInstallation(record))
+    try bench.control.says(.daemonBackupConfigure, #"{"ok":true}"#)
+    let model = BackupModel(bench.parts)
+    await model.look()
+    await model.choose(bench.disk)
+    await model.confirmChoice()
+    #expect(model.stage == .start && model.waitsForKey && model.fault == nil)
+    #expect(try bench.place.load() != nil && bench.service.secrets.backupKey() == nil)
+    await model.follow(isPaused: false)
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
+
+    let derived = try RecoveryKey.make().derive()
+    try bench.service.secrets.keepBackupKey(derived)
+    await model.follow(isPaused: false)
+    await model.look()
+    #expect(bench.control.params(.daemonBackupConfigure).count == 1)
+    #expect(model.stage == .kept && !model.mayTryKey)
+    model.askForKey()
+    #expect(model.stage == .kept)
+  }
+
   @Test func theDaemonIsToldWhenItComesBack() async throws {
     let derived = try RecoveryKey.make().derive()
     try bench.service.secrets.keepBackupKey(derived)

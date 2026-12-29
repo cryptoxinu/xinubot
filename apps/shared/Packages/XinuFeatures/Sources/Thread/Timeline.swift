@@ -36,6 +36,9 @@ enum TimelineRow: Equatable, Identifiable {
   /// The run ended in a way that the owner should know.
   case ended(RunStatus)
 
+  /// The line of a day or an hour stands by what comes before it, so it can go when older messages come.
+  var isMoment: Bool { if case .moment = self { true } else { false } }
+
   var id: String {
     switch self {
     case .moment(let at): "at \(at)"

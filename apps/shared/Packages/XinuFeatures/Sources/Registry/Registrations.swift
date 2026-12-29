@@ -76,4 +76,6 @@ public let registrations: [Registration] = [
   .surface(XLookSurface.self),
   .surface(TalkingSurface.self),
   .surface(HostSurface.self),
+  .surface(HostedSurface.self),
+  .surface(RecoverySurface.self),
 ]

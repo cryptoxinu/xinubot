@@ -39,11 +39,13 @@ const APP_FILES = [
   'Contents/MacOS/Xinu Host',
   'Contents/MacOS/xinu-docs',
   'Contents/MacOS/xinu-guest',
+  'Contents/MacOS/xinu-install',
   'Contents/MacOS/xinu-link',
   'Contents/MacOS/xinu-media',
   'Contents/MacOS/xinu-place',
   'Contents/MacOS/xinu-stop',
   'Contents/MacOS/xinu-vm',
+  'Contents/MacOS/xinu-warden',
   'Contents/PkgInfo',
   // The icon, as Xcode writes it: in the catalog, and as a file of its own.
   'Contents/Resources/AppIcon.icns',

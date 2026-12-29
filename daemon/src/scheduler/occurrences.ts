@@ -391,6 +391,31 @@ export function markUnknown(t: Tx, all: readonly Occurrence[], tried: Tried): Oc
   }
   return all.map((o) => readOccurrence(t, o.id));
 }
+/**
+ * One that waits for its sandbox can be full, or at work just when its next time comes. Then that one stands beside it, and
+ * waits for both, since the older one began to. False when there is none.
+ */
+export function handOn(t: Tx, id: AutomationId, all: readonly Occurrence[]): boolean {
+  const waited = all.filter((o) => o.unknownSince !== undefined);
+  if (waited.length === 0) return false;
+  const newer = occurrencesWhere(
+    t,
+    `bot = ? AND automation = ? AND state = 'due' AND due_at > ?
+       AND trigger_key NOT GLOB '${BOOKING_RETRY}*' AND trigger_key NOT GLOB '${LATER}*'`,
+    [id.bot, id.slug, Math.max(...all.map((o) => o.dueAt))],
+    'due_at DESC, id DESC LIMIT 1',
+  )[0];
+  if (newer === undefined) return false;
+  if (newer.unknownSince !== undefined) waited.push(newer);
+  // It goes on where the older one was, so its next try counts on from there.
+  t.prepare('UPDATE occurrences SET unknown_since = ?, unknown_at = ?, unknown_tries = ? WHERE id = ?').run([
+    Math.min(...waited.map((o) => o.unknownSince ?? Infinity)),
+    Math.max(...waited.map((o) => o.unknownAt ?? 0)),
+    Math.max(...waited.map((o) => o.unknownTries ?? 0)),
+    newer.id,
+  ]);
+  return true;
+}
 /** For a day nobody could say it. One failed try after a long sleep is no sign of that. */
 export const isUnknownTooLong = ({ unknownSince, unknownTries = 0 }: Occurrence, now: number): boolean =>
   unknownSince !== undefined && now - unknownSince >= KNOWN_WITHIN_MS && unknownTries >= FEWEST_TRIES;

@@ -51,6 +51,9 @@ public struct VerifiedApproval: Sendable, Equatable {
   public let mayHaveGone: String?
   /// Of a draft that goes out as several sends. `payload` is then all of its text.
   public let series: VerifiedSeries?
+  /// The item of the vault that this act uses. What is said here of the act is a part of what is signed. The rest, such as
+  /// the title, is compared with the seal of the item before anybody signs.
+  public let vault: VaultUseShown?
 
   fileprivate init(
     actionId: ActionId, digest: Sha256, content: ActionContent, payload: Data,
@@ -58,7 +61,7 @@ public struct VerifiedApproval: Sendable, Equatable {
     covers: [GrantSwitch], policyVersion: Int,
     epoch: Int, expiresAt: Millis, floor: Bool, rule: String, taintSource: String?,
     disclosure: String?, earlier: [EarlierCopy], prepared: PrepareAnswer? = nil,
-    series: VerifiedSeries? = nil
+    series: VerifiedSeries? = nil, vault: VaultUseShown? = nil, usesVault: Bool = false
   ) {
     self.actionId = actionId
     self.digest = digest
@@ -66,6 +69,9 @@ public struct VerifiedApproval: Sendable, Equatable {
     self.payload = payload
     self.choices = choices.filter {
       switch $0 {
+      // One use, for which Xinu Host has made a key. Without that no yes could open anything.
+      case .once where usesVault: vault?.offer != nil
+      case .task where usesVault, .always where usesVault: false
       case .task: series == nil && !floor && grant != nil && runId != nil
       case .always: series == nil && !floor && selection != nil
       default: true
@@ -89,6 +95,7 @@ public struct VerifiedApproval: Sendable, Equatable {
     warnings = prepared?.warnings ?? []
     mayHaveGone = prepared?.mayHaveGone
     self.series = series
+    self.vault = vault
   }
 
   /// The permission that a decision signs too, in the form in which it is shown and signed. Nil when it makes none.
@@ -133,6 +140,10 @@ public func verify(_ card: CardRecord, payload fetched: Data? = nil) throws -> V
   guard content.target == body.target, content.machine == body.machine,
     body.account == nil || content.target["account"] == body.account.map(JSONValue.string)
   else { throw VerifyError.targetMismatch }
+  let use = vaultUse(content.target)
+  guard body.vault == nil || use != nil && body.vault?.isOf(use) == true else {
+    throw VerifyError.targetMismatch
+  }
   try check(body.grant, against: content, epoch: body.epoch)
   let selection = try body.selection.map { try verify($0) }
   if let selection {
@@ -149,7 +160,21 @@ public func verify(_ card: CardRecord, payload fetched: Data? = nil) throws -> V
     covers: body.covers,
     policyVersion: body.policyVersion, epoch: body.epoch, expiresAt: body.expiresAt,
     floor: body.floor, rule: body.rule, taintSource: body.taintSource,
-    disclosure: body.disclosure, earlier: body.earlier)
+    disclosure: body.disclosure, earlier: body.earlier, vault: body.vault, usesVault: use != nil)
+}
+
+/// Nil when the act uses nothing of the vault.
+public func vaultUse(_ target: JSONObject) -> VaultUseTarget? {
+  guard target["item"] != nil, target["version"] != nil, target["place"] != nil,
+    let bytes = try? JSONEncoder().encode(target)
+  else { return nil }
+  return try? JSONDecoder().decode(VaultUseTarget.self, from: bytes)
+}
+
+extension VaultUseShown {
+  fileprivate func isOf(_ use: VaultUseTarget?) -> Bool {
+    item == use?.item && version == use?.version && fields == use?.fields && place == use?.place
+  }
 }
 
 private func checkedPayload(

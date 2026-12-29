@@ -3,17 +3,27 @@ import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import type { Connections } from '../../src/connections/service.ts';
 import { HOUSE_STEP, Helped } from '../../src/house/helped.ts';
+import type { House } from '../../src/house/house.ts';
 import { KNOWN_MAKERS, makerAskedFor } from '../../src/house/known-makers.ts';
-import { MAKERS, SPOKEN } from '../../src/house/makers/index.ts';
+import { CODED, MAKERS, SPOKEN } from '../../src/house/makers/index.ts';
 import type { HandlerAnswer } from '../../src/runtime/turn-handlers.ts';
 import { chatHouse } from './support/chat.ts';
 
 const NOBODY: Pick<Connections, 'inSpace' | 'offer'> = { inSpace: () => [], offer: () => 'made' };
 
-async function helpedHouse(t: Parameters<typeof chatHouse>[0]) {
+const withNear = (house: House): House =>
+  new Proxy(house, {
+    get: (of, name) => {
+      const v: unknown = name === 'isNearOpen' ? true : Reflect.get(of, name, of);
+      return typeof v === 'function' ? (v.bind(of) as unknown) : v;
+    },
+  });
+/** `isNearOpen`: something here speaks to things at home. */
+async function helpedHouse(t: Parameters<typeof chatHouse>[0], isNearOpen = false) {
   const h = await chatHouse(t, () => undefined);
+  const house = isNearOpen ? withNear(h.house) : h.house;
   const helped = new Helped({
-    ...{ house: h.house, clock: h.clock },
+    ...{ house, clock: h.clock },
     connections: () => NOBODY as Connections,
   });
   /** What the message of the bot says, or null where the sentence goes to the model. */
@@ -78,6 +88,8 @@ test('house.helped: a sentence that tells of a thing of a maker, and nothing els
     ['connect my LIFX account', null],
     ['turn on the Hue lamp', null],
     ['Is Sonos a good company?', null],
+    ['Can you control Spotify?', 'Spotify'],
+    ['connect Spotify', 'Spotify'],
     ['I have a Blorbo lamp', null],
     ['I have a meeting', null],
     ['', null],
@@ -89,9 +101,16 @@ test('house.helped: a sentence that tells of a thing of a maker, and nothing els
     assert.match(m.checked, /^20\d\d-\d\d-\d\d$/);
     for (const r of m.routes) {
       if (r.by === 'matter') assert.ok(r.says !== undefined || r.some !== undefined, m.name);
-      if (r.by === 'account' || r.by === 'near')
+      const ours = [...MAKERS, ...SPOKEN, ...CODED.map((x) => x.d)];
+      if (r.by === 'account' || r.service !== undefined)
         assert.ok(
-          [...MAKERS, ...SPOKEN].some((d) => `house_maker.${d.slug}` === r.service),
+          ours.some((d) => `house_maker.${d.slug}` === r.service),
+          m.name,
+        );
+      // Without a service it is tapped where it is heard, so one of its signs has code of ours.
+      else if (r.by === 'near')
+        assert.ok(
+          CODED.some((x) => m.signs?.includes(x.sign ?? '')),
           m.name,
         );
     }
@@ -102,17 +121,7 @@ test('house.helped: a sentence that tells of a thing of a maker, and nothing els
 
 test('house.helped: for each maker the way of the list is taken, and with none the answer says so and what would open one', async (t) => {
   const { say, open } = await helpedHouse(t);
-  const byMatter = [
-    'Philips Hue',
-    'Shelly',
-    'Kasa',
-    'Tapo',
-    'Tuya',
-    'Roborock',
-    'Dreame',
-    'Ecobee',
-    'SmartThings',
-  ];
+  const byMatter = ['Philips Hue', 'Shelly', 'Kasa', 'Tapo', 'Tuya', 'Roborock', 'Dreame', 'Ecobee'];
   for (const name of byMatter) {
     const said = say(`I have a ${name} device`) ?? '';
     assert.match(said, /Matter/, name);
@@ -135,6 +144,9 @@ test('house.helped: for each maker the way of the list is taken, and with none t
     say('I have a LIFX lamp') ?? '',
     /key from your LIFX account.* Current LIFX lamps speak Matter/,
   );
+  assert.match(say('I have a SmartThings hub') ?? '', /ends each one after a day.* that speak Matter/);
+  // Nothing speaks to a thing at home here, so the way over the internet is the one that there is.
+  assert.match(say('I use Home Assistant') ?? '', /that has an address on the internet, .* stay there\.$/);
   for (const name of ['Blorbo', 'Halden', 'Quux Home', 'Vantaa'])
     assert.equal(say(`I have a ${name} lamp`), null, 'the model reads what is in no list');
   for (const text of [say('I have a Hue lamp'), say('I have a Ring doorbell'), say('I have a LIFX lamp')])
@@ -175,6 +187,21 @@ test('house.helped: the steps come one at a time, and what the thing says by its
   assert.deepEqual(left, []);
 });
 
+test('house.helped: where things at home are spoken to, a thing that needs no code is tapped in Rooms', async (t) => {
+  const { h, helped, say, open } = await helpedHouse(t, true);
+  const tapped = 'In Rooms, choose "Add a device". It stands in the list of what I hear: choose it there.';
+  assert.match(
+    say('I have a Shelly plug') ?? '',
+    /over your home network.* newer Shelly devices speak Matter/,
+  );
+  assert.deepEqual(open(), [tapped]);
+  h.store.tx((x) => helped.ready(x));
+  assert.deepEqual(open(), [tapped], 'something else that has a code says nothing of it');
+  assert.match(say('I use Home Assistant') ?? '', /with a token that you make there/);
+  assert.deepEqual(open(), [tapped]);
+  assert.match(say('I have a Hue lamp') ?? '', /over Matter/, 'what speaks Matter goes that way first');
+});
+
 test('house.helped.old_row: from what was read more than a year ago comes no way and no step, and the model gets it with its day', async (t) => {
   const { h, helped, say, open, also } = await helpedHouse(t);
   const note = (...said: string[]): string => h.store.readTx((r) => helped.note(r, said));
@@ -201,3 +228,18 @@ test('house.helped.old_row: from what was read more than a year ago comes no way
   assert.match(note('I have a Sonos speaker'), /more than a year ago: There was no way for Xinu Bot\. /);
   assert.equal(note('I have a meeting'), '');
 });
+
+for (const isNearOpen of [false, true])
+  test(`house.helped: a maker whose own rules shut the bot out is answered plainly, with what works${isNearOpen ? ' where it is open' : ''}, and the model is told as well`, async (t) => {
+    const { h, helped, say, open } = await helpedHouse(t, isNearOpen);
+    const said = say('Can you control Spotify?') ?? '';
+    assert.match(said, /^Spotify does not allow an assistant to control it, so I can’t\./);
+    assert.equal(said.includes('Sonos'), isNearOpen, 'what is not open here is not named');
+    assert.deepEqual(open(), []);
+    const note = (text: string): string => h.store.readTx((r) => helped.note(r, [text]));
+    assert.match(
+      note('Find a way to start my Spotify playlist at seven'),
+      /^About Spotify: .*Do not look for another way/,
+    );
+    assert.equal(note('Find me a new playlist'), '');
+  });

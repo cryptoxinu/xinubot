@@ -17,7 +17,7 @@ import type {
   OwnerBody,
   OwnerSigned,
   MandateSelection,
-  RouteId,
+  RecoveryProofRequest,
   SignedAuthority,
   SignedPairing,
   SuccessorAnswer,
@@ -88,7 +88,13 @@ const TAKE_MS = 120_000;
  * the daemon before it says who it is (R-544).
  */
 const PAIRING: ReadonlySet<string> = new Set([
-  ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
+  ...[
+    'POST /hello',
+    'POST /pair/successor',
+    'POST /pair/complete',
+    'GET /pair/status',
+    'POST /recovery/proof',
+  ],
 ]);
 
 /** Their body is a file, or a part of one. */
@@ -248,7 +254,15 @@ export class GatewayServer {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);
     }
     this.#isOpen(match);
-    if (match.id !== 'POST /sync/ledger' && this.#h.optional('ledgerPort')?.pending(device.id) === true) {
+    this.#ask(match, device);
+    const place = this.#h.optional('installation');
+    // Before the notice nothing is synchronised, so the entries of a ledger cannot come first.
+    const isBefore = place?.notice() === 'pending' && place.beforeNotice(match.id);
+    if (
+      !isBefore &&
+      match.id !== 'POST /sync/ledger' &&
+      this.#h.optional('ledgerPort')?.pending(device.id) === true
+    ) {
       throw new XinuError('conflict', 'send the entries of your ledger first', { reason: 'ledger_pending' });
     }
     try {
@@ -272,14 +286,13 @@ export class GatewayServer {
       match = this.#head(req, req.method ?? '');
       // A try-out is for devices that are known, whatever the route asks for elsewhere.
       if (match.route.auth === 'none' && match.inTry === undefined) {
-        this.#ask(match.id, null);
+        this.#ask(match, null);
         if (match.id !== 'POST /hello') this.#fits(req.socket);
         await this.#open(req, res, match);
         return;
       }
       caller = this.#verify(req, match, res);
       this.#admit(caller);
-      this.#ask(match.id, caller.device);
       this.#mayStill(caller);
       await this.#serve(req, res, caller);
       this.#h.log.info('gateway.request', {
@@ -367,6 +380,12 @@ export class GatewayServer {
       this.#send(res, 200, asJson(this.#succeeds(body as unknown as SuccessorRequest)), nonce);
       return;
     }
+    if (match.id === 'POST /recovery/proof') {
+      const body = await this.#strangerBody(req, res, match);
+      const answer = await this.#p.pairing.prove(body as unknown as RecoveryProofRequest);
+      this.#send(res, 200, asJson(answer), nonce);
+      return;
+    }
     throw new XinuError('unsupported', 'nothing answers here yet');
   }
 
@@ -403,8 +422,8 @@ export class GatewayServer {
     return { daemonPub: key.publicKey(), ...said, signature: signText(key, helloText({ nonce, ...said })) };
   }
 
-  #ask(id: RouteId, device: Device | null): void {
-    for (const name of requestChecks.keys()) requestChecks.get(name)?.(id, device);
+  #ask({ id, params }: Pick<Match, 'id' | 'params'>, device: Device | null): void {
+    for (const name of requestChecks.keys()) requestChecks.get(name)?.(id, device, params);
   }
 
   #fits(connection: Duplex): void {
@@ -466,7 +485,7 @@ export class GatewayServer {
     if (bytes.length > 0) {
       // It can have taken minutes.
       this.#mayStill(caller);
-      this.#ask(id, device);
+      this.#ask(match, device);
     }
     const query = readQuery((req.url ?? '').replace(/^[^?]*\??/, ''), checks.whole);
     const body = checks.body === null ? null : readJson(bytes);
@@ -485,6 +504,7 @@ export class GatewayServer {
     const q: RouteInput = { params, query, body };
     if (id === 'GET /blobs/{sha}') return this.#download(res, caller, params['sha'] ?? '');
     if (id === 'GET /exports/{id}/file') return this.#sendExport(req, res, caller, params['id'] ?? '');
+    if (id === 'GET /backup/relay/{name}') return this.#sendRelay(req, res, caller, params['name'] ?? '');
     if (HEAVY.has(id)) await this.#turn(res, device.id);
     const send = (a: OpAnswer): void => this.#send(res, a.status, a.response, claims.nonce);
     if (route.transient) send(await this.#transient(req, caller, q, c));
@@ -731,7 +751,7 @@ export class GatewayServer {
       maxBytes: MAX_BLOB_BYTES,
     });
     const mediaType = mediaTypeOf(req.headers['content-type'] ?? '');
-    this.#ask(match.id, device);
+    this.#ask(match, device);
     store.tx((t) => {
       this.#stillIn(t, caller);
       noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now(), isPart });
@@ -744,11 +764,35 @@ export class GatewayServer {
   async #sendExport(
     req: IncomingMessage,
     res: ServerResponse,
-    { claims, device }: Caller,
+    caller: Caller,
     exportId: string,
   ): Promise<void> {
     await this.#p.owners.forRead(routes.moduleOf('GET /exports/{id}'));
-    const file = this.#h.port('exportFiles').file(exportId, device.id);
+    await this.#sendFile(req, res, caller, this.#h.port('exportFiles').file(exportId, caller.device.id));
+  }
+
+  /** One sealed file of the copy that the person takes along. */
+  async #sendRelay(req: IncomingMessage, res: ServerResponse, caller: Caller, name: string): Promise<void> {
+    const { device } = caller;
+    const file = await this.#h.port('relayFiles').file(name);
+    try {
+      // It can have taken minutes to come from the place of the backups.
+      this.#mayStill(caller);
+      const { store } = this.#h;
+      const isGood = (): boolean =>
+        store.readTx((r) => this.#p.devices.find(r, device.id))?.revoked === false;
+      await this.#sendFile(req, res, caller, { ...file, isGood });
+    } finally {
+      file.end();
+    }
+  }
+
+  async #sendFile(
+    req: IncomingMessage,
+    res: ServerResponse,
+    { claims }: Caller,
+    file: { path: string; size: number; sha256: string; isGood: () => boolean },
+  ): Promise<void> {
     const from = startOf(req.headers.range, file.size);
     if (from === null)
       throw new XinuError('invalid_argument', 'only `bytes=<n>-` within the file is a range');
@@ -814,7 +858,7 @@ export class GatewayServer {
 
   /** For a check of requests that has begun to refuse. */
   askAgain(): void {
-    this.#upgrades.askAgain((id, device) => this.#ask(id, device));
+    this.#upgrades.askAgain((id, device) => this.#ask({ id, params: {} }, device));
   }
 
   async #upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
@@ -827,7 +871,6 @@ export class GatewayServer {
       const match = this.#head(req, req.method === 'GET' ? 'WS' : '');
       caller = this.#verify(req, match);
       this.#admit(caller);
-      this.#ask(match.id, caller.device);
       this.#mayStill(caller);
       this.#fits(socket);
       await this.#upgrades.ready(caller);

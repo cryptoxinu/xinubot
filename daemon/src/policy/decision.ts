@@ -22,6 +22,7 @@ import type { StoredMandates } from './mandates/index.ts';
 import { type Member, checkSeries, seriesOf } from './series.ts';
 import { exactTarget } from './steps.ts';
 import type { ApprovalOffer } from './types.ts';
+import type { VaultUsePort } from '../vault/use/port.ts';
 import { checkFields } from './verify.ts';
 
 type Decide = Parameters<DecisionPort['decide']>[1];
@@ -32,6 +33,7 @@ export interface DecisionParts {
   states: () => ActionStates;
   newId: ReturnType<typeof idMaker>;
   mandates: Pick<StoredMandates, 'commit'>;
+  vaultUse: () => VaultUsePort | null;
 }
 
 const mismatch = (why: string): never => {
@@ -57,6 +59,7 @@ export class Decisions implements DecisionPort {
     const offer = offerOf(t, a) ?? mismatch('nothing was offered for this action');
     const body = this.#check(t, a, offer, d, now);
     const grant = this.#grant(t, a, offer, d, now);
+    if (body.decision !== 'never') this.#o.vaultUse()?.allowed(a, d.vaultWrap);
     if (body.decision === 'always') this.#fromNowOn(t, offer, d);
     else if (d.selection !== undefined) mismatch('this decision signs no sheet');
 

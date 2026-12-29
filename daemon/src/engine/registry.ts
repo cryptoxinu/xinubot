@@ -175,6 +175,17 @@ export function onRunOver(fn: (t: Tx, runId: string, over: RunIsOver) => void): 
 export const overHooks = (): ((t: Tx, runId: string, over: RunIsOver) => void)[] =>
   overs.keys().flatMap((k) => overs.get(k) ?? []);
 
+const worksOver = new Registry<string, (t: Tx, rootId: string) => void>('hook of the end of a work');
+/**
+ * Runs in the transaction in which the last run of a work ends, when all that its end begins is written: no run with this
+ * root is at work or waits. The work may go on later, as with "Go on". One that throws is undone and logged.
+ */
+export function onWorkOver(fn: (t: Tx, rootId: string) => void): void {
+  worksOver.add(`${worksOver.keys().length}`, fn);
+}
+export const workHooks = (): ((t: Tx, rootId: string) => void)[] =>
+  worksOver.keys().flatMap((k) => worksOver.get(k) ?? []);
+
 const legEnds = new Registry<string, (t: Tx, runId: string) => void>('hook of a leg');
 /** Runs once at the end of each leg after which the run may go on, in its transaction. It must not throw. */
 export function onLegOver(fn: (t: Tx, runId: string) => void): void {

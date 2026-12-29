@@ -327,6 +327,12 @@
       sentHome.append(mutation)
     }
 
+    public private(set) var opened: [HouseOpening] = []
+    public func open(_ opening: HouseOpening, for card: CardId) async throws {
+      if let failure { throw failure }
+      opened.append(opening)
+    }
+
     public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
     public func discard(_ item: String) async throws { discarded.append(item) }
 
@@ -407,7 +413,11 @@
     public let updates = 0
     public let isInSight = true
     public func features() async throws -> [FeatureState] { throw TransportError.hostSilent }
-    public func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
+    /// The suggestions that wait here.
+    public var suggestions: [ProposalRecord] = []
+    public func suggestion(_ id: ProposalId) async throws -> ProposalRecord? {
+      suggestions.first { $0.id == id }
+    }
 
     public func browse(_ url: URL) async -> Bool {
       browsed.append(url)
