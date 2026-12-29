@@ -3,6 +3,7 @@ import type { Checked } from './lint.ts';
 import { dashesIn, emojiIn } from './lint.ts';
 import { closingForms, closingOf, openingForms, openingOf } from './mirror.ts';
 import { SMALL_WORDS, normalise, phraseIn, plain, sharedRun, wordsOf } from './normalise.ts';
+import { ofItself } from './of-itself.ts';
 import { isTelling, specificsOf, statedIn } from './specifics.ts';
 import type { LintFailure } from './types.ts';
 
@@ -412,6 +413,17 @@ const subject: Rule = (c) => {
   return wrong === null ? [] : [{ found: c.subject, at: [0, 0], want: wrong }];
 };
 
+/** The writer is the owner, whatever wrote it. A brief is the model's own note, so nothing in one excuses it (R-547). */
+export const OF_ITSELF = 'LN-16';
+const itself: Rule = (c) => {
+  const owner = c.sources.owner === undefined ? [] : [c.sources.owner];
+  const want = 'say it as the owner, in the first person, and nothing of a program, an assistant or a helper';
+  return [
+    ...ofItself(c.text, owner).map((f) => ({ ...f, want })),
+    ...ofItself(c.subject ?? '', owner).map((f): Hit => ({ found: f.found, at: [0, 0], want })),
+  ];
+};
+
 /** In the order of the table of the plan. */
 export const RULES: readonly [`LN-${string}`, Rule][] = [
   ['LN-01', banned],
@@ -429,4 +441,5 @@ export const RULES: readonly [`LN-${string}`, Rule][] = [
   ['LN-13', lost],
   ['LN-14', echo],
   ['LN-15', subject],
+  [OF_ITSELF, itself],
 ];

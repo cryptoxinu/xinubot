@@ -146,7 +146,7 @@ includes. The client then reads `/sync?after=<seq>`. A client whose `epoch` diff
 discards its mirror of the data first; its outbox is kept.
 
 **R-012. Action states.** `proposed`, `approved`, `dispatched`, `confirmed`, `unconfirmed`, `failed`, `refused`,
-`expired`, `superseded`. `actions` gains `authorised_by` (`policy`, `grant:<id>` or `approval:<id>`) and `receipt_level`
+`expired`, `superseded`. `actions` gains `authorised_by` (`policy`, `grant:<id>`, `approval:<id>` or, for R-547 point 6 alone, `answer:<card id>`) and `receipt_level`
 (`submitted`, `read_back`; an action is `confirmed` at either). Transitions: `proposed` to `approved`, `refused`,
 `expired` or `superseded`; `approved` to `dispatched`, `expired` or `superseded`; `dispatched` to `confirmed`,
 `unconfirmed` or `failed`; `unconfirmed` to `confirmed` or `failed`, by look-up or by the owner's
@@ -628,6 +628,7 @@ character limits of `07-contracts.md`, section 10, which are sized at four chara
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
 any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 12,600 tokens.
+*Amended by R-690: the cap measures what ships, in tests and evals. No run fails by it.*
 
 **R-073. Cache and host measures.** Cache share is cached-read tokens over all input tokens on a fixed ten-turn warm
 trace, and must reach 70 percent from turn three where the provider reports it; where it does not, the result is
@@ -7843,7 +7844,10 @@ L42e builds and measures it; every lane holds it.
    hides that a program is at work. A technical refusal of a site ends that source for the run; the bot goes on with
    the others and says what happened. After three refusals in 7 days it says so once and asks whether to go on.
 5. **It writes for the owner, as the owner.** Told to deal with a support chat, a form or a mailbox, a bot writes in the
-   first person under the owner's name, in the voice for that reader, and adds no line about itself below a message. A
+   first person under the owner's name, in the voice for that reader, and adds no line about itself below a message.
+   Nothing that others can read of a message, an event or a file names a program either. A text whose writer speaks of
+   itself as one ("As an AI ...", "I am Sam's assistant") is written anew once; if it still says so, it waits for the owner,
+   whatever they permitted (`floor.speaks_of_itself`). A text that is about bots passes. A
    phone call is the exception: there the program says what it is in its first sentence (R-643). It states only facts it
    was given or has read, and makes none up. Order numbers and what a desk asks to check who is speaking come from what it
    knows or from the vault, under the choice for that item. What is missing is asked of the owner while the chat stays
@@ -7851,7 +7855,23 @@ L42e builds and measures it; every lane holds it.
 6. **Asked outright whether a person or a program is writing** (on a phone call it says yes, R-643), the bot never denies
    being a program and makes no claim of its own. The question goes to the owner at once, with a field for an answer that
    is sent as written, and "Take over" beside it. Until then the bot goes on with the matter. If the other side will not
-   go on without an answer, it waits for the owner.
+   go on without an answer, it waits for the owner. A message that would go out under a permission is held for this at the
+   one place that all of them pass (`keptFor`, `sia.who_writes`): while the question is unanswered in the thread, only the
+   owner's Send sends an answer there, and the card quotes the question. The question is a card of its own, one for each
+   conversation, and an urgent notice that can be answered on a locked phone once it is unlocked. What the owner types
+   there is sent to who asked, in the conversation where they asked, word for word and with no signature block, after the
+   usual time to undo. That answer needs no signature, because a notice cannot sign: the action is authorised by
+   `answer:<card>`, and in the last moment before it leaves, the policy checks that the words are those on the card,
+   that a phone or Mac of the owner gave them, that they go to that conversation, and that the card has sent nothing yet.
+   It passes only the rules that want the owner to see who gets a message; every other rule keeps it on its card, and the
+   owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in the time to undo keeps it as well, and they are told at once.
+   "Take over" keeps every draft of a bot in that conversation back for 7 days or until the owner sends one there.
+   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits; each
+   further message, and one whose asker gets nothing from it, tells it by its own card, at any hour. Once the owner has
+   answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its conversation is read again,
+   and it goes once (`release`): at once after an answer through Xinu Bot, else within 5 minutes. One that a rule keeps, that
+   says nothing new to what was written since, or that has waited for 24 hours stays on its card, and the owner is told once
+   (`draft_not_sent`). One that waits holds no other draft. The question is read in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -7863,7 +7883,8 @@ L42e builds and measures it; every lane holds it.
    deletion, and the rule that words found on a page or in a mail give no orders stay as they are. A notice on a page is
    such words: it cannot stop a bot either.
 
-Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b), `own_voice.*`,
+`of_itself.*`, `sia.of_itself`, `sia.who_writes`, `who.*`, `who.waits`, `daemon.who_writes`.
 
 **R-548. A signed form is changed when the owner says so, and then in a copy that nobody has signed.** R-547 holds for
 forms too, and nobody's signature may end up above something that its writer never saw. It holds for every signature: typed,
@@ -8020,7 +8041,9 @@ that entry 380 left open. The rule for words stays as it is and is what counts w
 6. **The hint is a pointer, and the index is what the model finds a skill by** (entry 1036). Every skill that is on has its
    line in the index as long as about 60 fit, and lines are shortened before one is left out. Of those that have none, the
    three nearest to a message stand beside it with theirs. The index itself never depends on a message: it would leave the
-   cache, and a conversation keeps the one that it began with.
+   cache, and a conversation keeps the one that it began with. Since entry 1973 a guess is no longer named beside a message
+   ("Perhaps meant"): in ordinary talk most were wrong, and the line of the skill is in the index already. A skill that the
+   owner names is.
 
 Tests: `daemon/test/skills/similar.test.ts`, `daemon/test/skills/by-meaning.test.ts`, `daemon/test/memory/meanings.test.ts`,
 `evals/test/skills/meaning.test.ts`.
@@ -10529,6 +10552,38 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-689. The whole sentence is surely understood, or it goes to the model.** Code answers some messages before a model is
+asked: reminders, trackers, the house, the models in use. A sentence that is only fixed words was held to this already. One
+with an open place, such as the text of a reminder, was not: whatever stood there was taken as it was, and a second order in
+it was heard by nobody.
+
+1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("then",
+   "also", "but", "or", "please"), no sign that does ("," ";" ":" a dash between spaces, a second sentence), no order behind
+   the first one ("call the bank and book a table"), and at most 12 words. "And" alone is no such word: "buy milk and eggs"
+   is one thing. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and every handler with such a place asks
+   it. No handler has a list of its own.
+2. **In doubt the model reads all of it.** That costs one request; an order that is lost in silence costs more.
+3. **Two times are no time.** A sentence that names another day and also "tonight" or "this evening" is left to the model.
+4. **The line about a new reminder says its text,** beside the time and with Undo, whoever has made it.
+
+*Tests:* `turn.one_thing`, `reminders.wordings`, `reminders.whole`, `reminders.said`, `capture.patterns`, `house.commands`.
+
+**R-690. The owner's texts have one limit, and a run never fails by their length.** The editors count characters (R-072),
+and the assembler counted tokens a second time and refused what was over 8,100. In Russian a text within every limit takes
+twice the tokens, so a bot that had been given nothing wrong could not begin a conversation.
+
+1. **The limit is where the text is written,** in code points: `home-paths.ts` for each file, `rules-text.ts` for the rules
+   that the owner has told a bot. Each is checked at every write, whoever writes. What is over is refused there, with the
+   number, while the owner can still shorten it.
+2. **The assembler refuses no length.** It keeps its refusals of too many tools and pins, and of a tool without a name of
+   ours. The 8,100 tokens of R-072 stay the measure of what ships: tests and evals hold the starter bots to it, and a part
+   over its figure is logged.
+3. **Nothing is shortened,** least of all a rule that restrains the bot, so there is nothing to tell. The list of rules in a
+   prompt is the whole list; it no longer leaves out the oldest.
+4. **The rest of the window gives way.** What a compaction keeps is measured against the real size of the fixed part.
+
+*Tests:* `prefix.long`, `limits`, `rules.room`, `rules.whole`, `rules.every_way`, `daemon.long_texts`.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that

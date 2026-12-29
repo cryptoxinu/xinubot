@@ -12,7 +12,7 @@ import { waitsFor } from '../engine/budget.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
-import { count, deliver, deliveredBy, openResults } from './delivery.ts';
+import { count, deliver, deliveredBy, leftWaiting, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
@@ -521,7 +521,10 @@ export class Outcomes {
         if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
         // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
-        return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
+        return this.#well(
+          ...([t, f, results > 0 || leftWaiting(t, e.runId) ? 'done' : 'nothing_to_do'] as const),
+          ...([results, pending] as const),
+        );
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.
