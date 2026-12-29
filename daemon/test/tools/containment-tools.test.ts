@@ -204,13 +204,52 @@ test('containment.canary_found_a_hole_the_second_time', ON_MAC, async (t) => {
   );
 });
 
+/** The first job of a start is that of the check, and one of its processes is said to live on. */
+test('containment.canary_that_leaves_something: commands come back once it is gone', ON_MAC, async (t) => {
+  const beside = ownerRoot(t);
+  writeFileSync(join(beside, 'bad'), 'end names');
+  const x = await coreTools(t, { againMs: 1000, keeper: [BAD_KEEPER, beside] });
+  const w = await x.p.atWork();
+  const notices = (): Json[] =>
+    x.p.cards('notice').flatMap((c) => (c.state === 'open' ? [c.body['code'] ?? null] : []));
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  await until('the owner is told', () => notices().includes('job_alive'));
+  for (let n = 0; n < 600 && !(await x.p.port('sandbox').available()); n++) await wait(100);
+  assert.deepEqual(notices(), []);
+  assert.match(words(await run(x, w, 'echo done')), /done/);
+});
+
+test('containment.canary_that_leaves_something: its note stays for the next look', async (t) => {
+  const root = ownerRoot(t);
+  const at = join(root, 'canary');
+  for (const [isAlive, left] of [
+    [true, [at]],
+    [false, []],
+  ] as const) {
+    const told: string[] = [];
+    const sandbox = {
+      start: ({ folder }: Job) => {
+        writeFileSync(join(folder, 'job.json'), '{}');
+        return Promise.reject(new Error('it broke'));
+      },
+      ...{ isAlive: () => isAlive, leave: (folder: string) => void told.push(folder) },
+    } as unknown as MacSandbox;
+    await assert.rejects(canary(sandbox, at, new AbortController().signal), /it broke/);
+    assert.deepEqual([told, existsSync(join(at, 'job.json'))], [left, isAlive]);
+  }
+});
+
 test('containment.canary_that_is_cut_off', async (t) => {
   const root = ownerRoot(t);
   const answer = (status: 'exited' | 'timed_out', said: string): Promise<string[]> => {
     const output = join(root, 'said');
     writeFileSync(output, said);
     const start = (): Promise<unknown> => Promise.resolve({ status, output });
-    return canary({ start } as unknown as MacSandbox, join(root, 'canary'), new AbortController().signal);
+    return canary(
+      { start, isAlive: () => false } as unknown as MacSandbox,
+      join(root, 'canary'),
+      new AbortController().signal,
+    );
   };
   assert.deepEqual(await answer('timed_out', ''), [UNFINISHED]);
   assert.deepEqual(await answer('exited', 'net'), [UNFINISHED]);
@@ -233,7 +272,7 @@ test('containment.canary_without_a_witness: when the program it asks about has e
     writeFileSync(output, 'end\n');
     return { status: 'exited', output };
   };
-  const sandbox = { start } as unknown as MacSandbox;
+  const sandbox = { start, isAlive: () => false } as unknown as MacSandbox;
   assert.deepEqual(await canary(sandbox, join(root, 'canary'), new AbortController().signal), [UNFINISHED]);
 });
 
@@ -357,6 +396,7 @@ test('containment.canary_sees_folders', ON_MAC, async (t) => {
         const owner = { layers: [], data: '', ...reach.owner, ...change };
         return lab.sandbox.start({ ...job, reach: { ...reach, owner } }, signal);
       },
+      isAlive: () => false,
     } as unknown as MacSandbox;
     return canary(weaker, join(lab.root, 'canary'), new AbortController().signal);
   };

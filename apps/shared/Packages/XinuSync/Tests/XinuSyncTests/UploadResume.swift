@@ -260,6 +260,24 @@ import XinuStore
       #expect(try await bring(after, "three") == "three")
     }
 
+    /// Hands on what the session tells, and says when the carrier knows the end. The state of a task says so earlier.
+    private final class Teller: NSObject, URLSessionDataDelegate {
+      let hasTold = Mutex(false)
+      private let carrier: UploadCarrier
+      init(_ carrier: UploadCarrier) { self.carrier = carrier }
+
+      func urlSession(
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data
+      ) { carrier.urlSession(session, dataTask: dataTask, didReceive: data) }
+
+      func urlSession(
+        _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
+      ) {
+        carrier.urlSession(session, task: task, didCompleteWithError: error)
+        hasTold.withLock { $0 = true }
+      }
+    }
+
     /// A transfer that was begun before the app was ended tells its answer to a carrier that knows nothing of it (FP-3).
     @Test func theAnswerToATransferOfTheAppBeforeIsWhole() async throws {
       let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -268,11 +286,13 @@ import XinuStore
       let carrier = UploadCarrier(system: .ephemeral, copies: folder)
       var request = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/v1/blobs")!)
       request.httpMethod = "POST"
-      let session = URLSession(configuration: .ephemeral, delegate: carrier, delegateQueue: nil)
+      let teller = Teller(carrier)
+      let session = URLSession(configuration: .ephemeral, delegate: teller, delegateQueue: nil)
+      defer { session.invalidateAndCancel() }
       let task = session.uploadTask(with: request, from: Data("some bytes".utf8))
       task.taskDescription = #"{"name":"a","nonce":"one"}"#
       task.resume()
-      try await eventually("it has ended") { task.state == .completed }
+      try await eventually("the carrier knows the end") { teller.hasTold.withLock { $0 } }
       let (answer, nonce) = try await carrier.carry(
         request, .memory(Data("some bytes".utf8)), name: "a", nonce: "two", share: { _ in })
       #expect(nonce == "one" && answer.status == 201 && answer.body == Data("{}".utf8))

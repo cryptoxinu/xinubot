@@ -13,7 +13,7 @@ import type { ClaimState } from './claims.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { cardPart } from './ports.ts';
 import { statedOf } from './stated.ts';
-import { lastEvent } from './owner-acts.ts';
+import { isOwners, lastEvent } from './owner-acts.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { sayWhatWaits } from './who-waits.ts';
@@ -21,7 +21,7 @@ import { without } from './without.ts';
 
 /** Seven days from the last edit (contracts, section 11). */
 export const KEEPS_FOR = 7 * 86_400_000;
-export { isOwners } from './owner-acts.ts';
+export { isOwners };
 /** A bot is to send it by itself, and it waits for the owner alone: for their word on who writes, or in a talk of theirs. */
 export const isHeld = ({ context: c }: Pick<Draft, 'context'>): boolean =>
   c.toGo !== undefined &&

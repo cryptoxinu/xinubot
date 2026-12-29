@@ -346,6 +346,14 @@ function outcomeOf(a: Action): Outcome {
       const end = openEnd(a.receipt);
       if (end !== null) return { ...said(OPEN[end]), isError: false };
       if (endedUnseen(a)) return unknown('it was taken');
+      // The receipt confirms submission only, including for requests made before this version (R-632).
+      if (a.tool === 'mail' && a.operation === 'leave_list')
+        return {
+          ...said(
+            'The list was asked to take you off. Removal is still unconfirmed. Do not send the request again.',
+          ),
+          isError: false,
+        };
       const back = noUndo(a.target);
       const of = partSeen(a);
       const level = a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`;

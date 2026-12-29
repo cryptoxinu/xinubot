@@ -178,7 +178,7 @@ export class ScriptedProvider {
       return this.#beats(0, judgedAs('done'), seen, known);
     this.seen.push(seen);
     const n = ++this.#n;
-    const turn = this.script.answer?.(seen) ?? this.script.turns[this.#played++];
+    const turn = this.script.answer?.(seen) ?? this.#next();
     if (turn === undefined) return this.#fault(`turn ${n}: the script has no such turn`);
     const model = this.modelOf(seen);
     if (model === undefined) return this.#fault(`turn ${n}: no model ${seen.model} at ${seen.provider}`);
@@ -186,6 +186,13 @@ export class ScriptedProvider {
     if (model.bindsHistory === true && !this.#bound(seen))
       return [{ type: 'error', error: { code: 'invalid_argument' }, begun: false }];
     return this.#beats(n, turn, seen, model);
+  }
+
+  /** A request that finds no turn uses up none, so one that is added later is still played. */
+  #next(): Turn | undefined {
+    const turn = this.script.turns[this.#played];
+    if (turn !== undefined) this.#played += 1;
+    return turn;
   }
 
   #expect(n: number, { expect }: Turn, seen: Seen): void {
