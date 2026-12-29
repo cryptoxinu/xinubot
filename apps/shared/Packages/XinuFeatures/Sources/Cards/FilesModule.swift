@@ -16,8 +16,9 @@ public enum FilesModule: CardModule {
   public static func actions(_ model: FilesCard, _ status: CardStatus) -> [CardAction] {
     guard status.state == .open, model.chosen == nil else { return [] }
     var extra: [CardAction] = []
-    if model.looked.contains(where: { $0.state == .offline && $0.mac != nil && $0.waiting != true })
-    {
+    if model.looked.contains(where: {
+      ($0.state == .offline || $0.state == .timedOut) && $0.mac != nil && $0.waiting != true
+    }) {
       extra.append(
         CardAction(
           id: "look_when_on", title: "Look there when it is on",
@@ -184,7 +185,9 @@ public enum FilesModule: CardModule {
     case .noPermission: "I may not look in \(place.label)."
     case .needsSignIn: "\(place.label) needs you to sign in again."
     case .notCovered: "\(place.label) cannot be searched."
-    case .timedOut: "\(place.label) did not answer in time."
+    case .timedOut:
+      "\(place.label) did not answer in time."
+        + (place.waiting == true ? " I’ll try again when it reconnects." : "")
     default: "\(place.label) was not searched."
     }
   }

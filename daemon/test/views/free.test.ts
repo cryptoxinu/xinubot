@@ -21,6 +21,8 @@ const bad = [
   ['shared worker', 'new SharedWorker()'],
   ['markup', "const s='<section>'"],
   ['colour', "const ink='#5b3df5'"],
+  ['numeric colour', 'const ink = 0x5b3df5'],
+  ['numeric dark colour', 'const ink = 0xa99bff'],
   ['dark colour', "const ink='rgb(169 155 255)'"],
   ['parse', 'let = ;'],
   ...[

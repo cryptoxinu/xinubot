@@ -43,13 +43,9 @@ struct JournalCard: View {
     }
     .padding(Space.l).ground(.card)
     .onAppear {
-      journal.current()
       loadChoices()
     }
     .onChange(of: day.enabled) { loadChoices() }
-    .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-      journal.current()
-    }
   }
   private func loadChoices() {
     apps = [:]

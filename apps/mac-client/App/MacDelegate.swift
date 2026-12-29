@@ -107,6 +107,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     presence.stop()
     journal.close()
     Task {
+      await journal.flush()
       await client.quit()
       sender.reply(toApplicationShouldTerminate: true)
     }

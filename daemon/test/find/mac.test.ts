@@ -1,20 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FilesCard, MacFileRequest, PolicyPendingAnswer } from '@xinu/proto';
-import { allow, call, notesDesk, opened, says, type NotesDesk } from '../support/fake-notes.ts';
+import { allow, call, notesDesk, opened, says, withMac, type NotesDesk } from '../support/fake-notes.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { mailDaemon } from '../support/mail-daemon.ts';
+import { textOf } from '../support/loop-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { until } from '../support/scripted-client.ts';
 
 const selection = 'B05A9186-6D89-41BE-BA1A-88022C87A42B';
+const cardIn = (x: NotesDesk, chat: string) => () => {
+  const row = x.d.rows(
+    "SELECT id,body,run_id,state,fallback FROM cards WHERE kind='files' AND thread_id=?",
+    chat,
+  )[0];
+  assert.ok(row, 'the file search is reachable');
+  return {
+    id: String(row['id']),
+    run: String(row['run_id']),
+    state: row['state'],
+    fallback: String(row['fallback']),
+    body: JSON.parse(String(row['body'])) as FilesCard,
+  };
+};
 const find = async (x: NotesDesk) => {
   x.next.push(call('find_file', { op: 'search', query: { words: ['dahlia'] } }), says('Here is the search.'));
   const chat = await x.d.thread();
   assert.equal(await x.d.ask(chat, 'Find my dahlia file.'), 'succeeded', x.d.lines.slice(-4).join(''));
-  const card = () => {
-    const row = x.d.rows("SELECT id,body FROM cards WHERE kind='files' AND thread_id=?", chat)[0];
-    assert.ok(row, 'the file search is reachable');
-    return { id: String(row['id']), body: JSON.parse(String(row['body'])) as FilesCard };
-  };
-  return card;
+  return cardIn(x, chat);
 };
 async function setting(x: NotesDesk, on = true, space = 'personal') {
   const value = on ? { selection, folders: [{ name: 'Garden', space }] } : null;
@@ -30,6 +43,138 @@ async function offline(x: NotesDesk) {
   mac.drop();
   await until(() => !x.d.host.port('presence').connected(mac.id), 'Mac went offline');
 }
+
+const flower = {
+  ref: 'one',
+  name: 'Dahlia.txt',
+  version: 'one',
+  size: 5,
+  modified: 1,
+  mediaType: 'text/plain',
+  inText: false,
+};
+
+async function answer(x: NotesDesk, n: number, found = false) {
+  const m = x.mac.device;
+  await until(() => m.frames('files.request').length > n, 'Mac asked for files');
+  const request = m.frames('files.request')[n]?.frame['payload'] as unknown as MacFileRequest;
+  assert.equal(request.what, 'find');
+  await m.call('POST', '/files/answers', { askId: request.askId, matches: found ? [flower] : [] });
+}
+
+async function settledEmpty(x: NotesDesk, chat: string, why: RegExp) {
+  const card = cardIn(x, chat);
+  await until(() => card().body.problem !== undefined, 'a final explanation');
+  assert.equal(card().state, 'resolved');
+  assert.match(card().fallback, /dahlia/i);
+  assert.match(card().fallback, /Where I looked:.*Desk/);
+  assert.match(card().body.problem ?? '', why);
+  assert.equal(await x.d.settled(card().run, 'needs_owner'), 'succeeded');
+  const heard = textOf(x.d.script.seen.at(-1)).replaceAll('\\', '');
+  assert.match(heard, /"status":"not_found"/);
+  assert.match(heard, /"place":"Desk"/);
+}
+
+for (const reason of ['empty', 'withdrawn', 'expired'])
+  test('find.mac.work.' + reason + ': no choices left settles the run', async (t) => {
+    const x = await notesDesk(t);
+    await setting(x);
+    await offline(x);
+    const chat = await x.d.thread();
+    x.next.push(
+      call('find_file', { op: 'search', query: { words: ['dahlia'] }, for: { kind: 'work' } }),
+      says('I could not find the file.'),
+    );
+    assert.equal(await x.d.ask(chat, 'Read my dahlia file.'), 'needs_owner');
+    const card = cardIn(x, chat);
+    assert.equal(card().body.waits, true);
+    assert.equal(card().state, 'open');
+    if (reason === 'withdrawn') await setting(x, false);
+    else {
+      if (reason === 'expired') x.d.setClock(7 * 24 * 60 * 60_000 + 1);
+      await opened(x.d, x.mac.device);
+      if (reason === 'empty') await answer(x, 0);
+    }
+    await settledEmpty(x, chat, reason === 'empty' ? /no match/ : reason === 'expired' ? /week/ : /access/);
+  });
+
+test('find.mac.draft: no matching attachment ends only the search and leaves the draft unsent', async (t) => {
+  const next: Turn[] = [
+    call('draft_message', {
+      op: 'draft',
+      channel: 'mail',
+      recipients: [{ handle: 'garden@firm.example' }],
+      brief: 'here is the dahlia file',
+      subject: 'Garden',
+      verbatim: ['Here is the file.'],
+    }),
+    says(JSON.stringify({ text: 'Here is the file.', missing: [] })),
+  ];
+  let searched = false;
+  const mail = await mailDaemon(t, (seen) => {
+    const turn = next.shift();
+    if (turn) return turn;
+    if (searched) return says('The draft has no attachment.');
+    searched = true;
+    const heard = textOf(seen).replaceAll('\\', '');
+    const draftId = /"draftId":"([^"]+)"/.exec(heard)?.[1] ?? '';
+    return call('find_file', {
+      op: 'search',
+      query: { words: ['dahlia'] },
+      for: { kind: 'draft', draftId, rev: 1 },
+    });
+  });
+  const x = await withMac(t, mail.d, next);
+  await mail.connect('google', sam);
+  await setting(x);
+  await offline(x);
+  const chat = await x.d.thread();
+  assert.equal(
+    await x.d.ask(chat, 'Draft a message to garden@firm.example and attach my dahlia file.'),
+    'needs_owner',
+  );
+  assert.equal(cardIn(x, chat)().body.for, 'draft');
+  await opened(x.d, x.mac.device);
+  await answer(x, 0);
+  await settledEmpty(x, chat, /no match/);
+  assert.deepEqual(mail.mails.writes(), []);
+  assert.equal(
+    x.d.rows("SELECT id FROM cards WHERE kind='draft' AND state='open' AND thread_id=?", chat).length,
+    1,
+  );
+});
+
+test('find.mac.sleep: a Mac that goes away mid-search is asked again when it returns', async (t) => {
+  const x = await notesDesk(t);
+  await setting(x);
+  const m = x.mac.device;
+  const running = find(x);
+  await until(() => m.frames('files.request').length === 1, 'first search began');
+  await offline(x);
+  await x.d.waited(4100);
+  const card = await running;
+  assert.equal(card().body.looked.find((p) => p.mac === m.id)?.waiting, true);
+  await opened(x.d, m);
+  await answer(x, 1, true);
+  await until(() => card().body.candidates.length === 1, 'found after sleep');
+  assert.equal(card().body.looked.find((p) => p.mac === m.id)?.state, 'searched');
+});
+
+test('find.mac.back: a fresh candidate replaces the offline explanation after a missed pick', async (t) => {
+  const x = await notesDesk(t);
+  await setting(x);
+  const running = find(x);
+  await answer(x, 0, true);
+  const card = await running;
+  await offline(x);
+  await x.d.phone.answer(card().id, { action: 'pick', candidate: card().body.candidates[0]?.id ?? '' });
+  await until(() => card().body.problem?.includes('offline') === true, 'the pick waits');
+  await opened(x.d, x.mac.device);
+  await answer(x, 1, true);
+  await until(() => card().body.candidates[0]?.id.startsWith('2-') === true, 'the choice is renewed');
+  assert.equal(card().body.problem, undefined);
+  assert.doesNotMatch(card().fallback, /offline/);
+});
 test('find.mac.offered: an owner Mac is off at first, gets one invitation and can decline it', async (t) => {
   const x = await notesDesk(t);
   const card = await find(x);
@@ -74,15 +219,7 @@ test('find.mac.offline and pending: a signed Mac comes back, only the pick gets 
   const { askId, words } = await next(0, 'find');
   assert.deepEqual(words, ['dahlia']);
   await assert.rejects(d.phone.call('POST', '/files/answers', { askId }), { code: 'not_found' });
-  const hit = {
-    ref: 'one',
-    name: 'Dahlia.txt',
-    version: 'one',
-    size: 5,
-    modified: 1,
-    mediaType: 'text/plain',
-    inText: false,
-  };
+  const hit = flower;
   await m.call('POST', '/files/answers', { askId, matches: [hit] });
   await assert.rejects(m.call('POST', '/files/answers', { askId }), { code: 'not_found' });
   await until(() => card().body.candidates.length === 1, 'a result in the same conversation');

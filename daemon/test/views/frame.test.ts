@@ -18,11 +18,11 @@ function mounted() {
   let draw: (() => void) | undefined;
   let terminated = 0;
   let canvases = 0;
-  let worker: Worker | undefined;
+  const workers: Worker[] = [];
   class Worker {
     onmessage?: (msg: { data: object }) => void;
     constructor() {
-      worker = this;
+      workers.push(this);
     }
     postMessage(m: Wire) {
       events.push(m);
@@ -80,7 +80,7 @@ function mounted() {
     calls,
     emit,
     draw: () => draw?.(),
-    response: (data: object) => worker?.onmessage?.({ data }),
+    response: (data: object) => workers.at(-1)?.onmessage?.({ data }),
     tick: (ms: number) => {
       clock += ms;
       beat?.();

@@ -1,4 +1,4 @@
-import type { FilesDraft, JsonObject, Labels, LookedPlace } from '@xinu/proto';
+import type { FilesCard, FilesDraft, JsonObject, Labels, LookedPlace } from '@xinu/proto';
 import type { SpaceContext } from '../../bots/space-context.ts';
 import { plain } from '../../connections/identity.ts';
 import { ownerZone } from '../../engine/zone.ts';
@@ -236,12 +236,22 @@ export function findFileTool(p: FindToolParts): Tool {
 
   /** The tap, or that there was none. The card of a wait that is over takes no answer any more. */
   function resume(ctx: ToolContext, { by, wait }: WaitEnd): ToolResult {
-    const s = p.store().tx((t) => {
+    const { s, missed } = p.store().tx((t) => {
       const cardId = waitedFor(wait) ?? '';
-      const row = t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId]);
+      const row = t.prepare('SELECT state, body, resolved_by FROM cards WHERE id = ?').get([cardId]);
       if (row?.['state'] === 'open')
         t.updateCard(cardId, { state: by === 'expired' ? 'expired' : 'superseded' });
-      return p.picks().ofCard(t, cardId);
+      const s = p.picks().ofCard(t, cardId);
+      const missed =
+        row?.['state'] === 'resolved' &&
+        row['resolved_by'] === null &&
+        s?.runId === ctx.runId &&
+        !s.picked &&
+        !s.isNo &&
+        !s.candidates.shown.length
+          ? (JSON.parse(String(row['body'])) as FilesCard)
+          : null;
+      return { s, missed };
     });
     const labels = s?.labels ?? ownLabels(ctx);
     const picked = s?.picked ?? null;
@@ -252,6 +262,19 @@ export function findFileTool(p: FindToolParts): Tool {
     }
     if (s?.isNo === true)
       return { ...plainly({ status: 'none_of_these', next: NEXT_NONE }), labels: ownLabels(ctx) };
+    if (missed)
+      return {
+        ...plainly({
+          status: 'not_found',
+          found: false,
+          request: missed.request,
+          looked: missed.looked.map(lineOf),
+          reason: missed.problem ?? 'No file matched.',
+          next: 'Tell the owner which file was not found and where you looked. Ask for another name or place. Nothing was attached.',
+        }),
+        origin: 'untrusted',
+        labels: { ...labels, untrusted: true },
+      };
     const status = by === 'expired' ? 'expired' : 'cancelled';
     const note = by === 'owner_message' ? { note: 'No file was chosen. What the owner wrote follows.' } : {};
     return { ...plainly({ status, ...note }), labels: ownLabels(ctx) };
@@ -335,7 +358,7 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
       ...{ found: false, ...wheres },
       next: places.some((p) => p.waiting)
         ? 'Say where you looked and that the search will continue when the Mac is online.'
-        : places.some((p) => p.mac && p.state === 'offline')
+        : places.some((p) => p.mac && (p.state === 'offline' || p.state === 'timed_out'))
           ? 'Say where you looked and which Mac is offline. Five searches are already waiting here.'
           : 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
     };

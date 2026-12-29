@@ -10,7 +10,7 @@ import { dropSettings, settingKeysOf } from '../policy/setting-rows.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
-import { candidatesOf, cardOf, inWords, lookedOf } from './card.ts';
+import { candidatesOf, cardOf, inWords, isAwaited, lookedOf } from './card.ts';
 import type { Finder } from './finder.ts';
 import { furtherOnline, onFurtherChange } from './further.ts';
 import { selectionIn } from './mac.ts';
@@ -49,28 +49,56 @@ function available(t: Tx, space: string, now: number): boolean {
   return Number(row?.['n']) < MAX_WAITING;
 }
 
+/** Remove just this Mac, retaining versions from all other sources. */
+function withoutMac(c: Candidates, id: string): Candidates {
+  const keys = c.keys.filter((k) => k.source !== 'mac:' + id);
+  const kept = new Set(keys.map((k) => k.id));
+  const shown = c.shown.flatMap((f) => {
+    const versions = f.versions.filter((v) => kept.has(v.id));
+    if (kept.has(f.id)) return [{ ...f, versions }];
+    const [first, ...rest] = versions;
+    return first ? [{ ...f, ...first, versions: rest }] : [];
+  });
+  return { ...c, keys, shown };
+}
+
+/** A named engine wait ends only when its card does. No device answered on behalf of the owner. */
+function show(t: Tx, s: Search, body: FilesCard): void {
+  if (!s.cardId) return;
+  const patch = { body, labels: s.labels, fallback: inWords(body, ownerZone(t)) };
+  if (s.goal.kind !== 'chat' && !isAwaited(s.goal, s.candidates))
+    t.updateCard(s.cardId, { ...patch, state: 'resolved', resolvedBy: null });
+  else t.updateCard(s.cardId, patch);
+}
+
 function end(t: Tx, s: Search, id?: string): void {
   const later = s.candidates.later;
   if (!later) return;
-  keep(
-    t,
-    s,
-    later.devices.filter((d) => id !== undefined && d.id !== id),
-  );
-  if (!s.cardId || s.picked || !later.devices.some((d) => d.waiting && (!id || d.id === id))) return;
+  const devices = later.devices.filter((d) => id !== undefined && d.id !== id);
+  const left = id && !s.picked ? withoutMac(s.candidates, id) : s.candidates;
+  keep(t, { ...s, candidates: left }, devices);
+  if (
+    !s.cardId ||
+    s.picked ||
+    (left.keys.length === s.candidates.keys.length &&
+      !later.devices.some((d) => d.waiting && (!id || d.id === id)))
+  )
+    return;
   const row = t.prepare("SELECT body FROM cards WHERE id=? AND state='open'").get([s.cardId]);
   if (!row) return;
   const card = JSON.parse(String(row['body'])) as FilesCard;
   const looked = card.looked.map((p) => {
-    if (!p.mac || (id && p.mac !== id) || !p.waiting) return p;
+    if (!p.mac || (id ? p.mac !== id : !later.devices.some((d) => d.id === p.mac && d.waiting))) return p;
     return { label: p.label, found: 0, state: id ? ('no_permission' as const) : ('offline' as const) };
   });
   const problem = id
     ? 'Folder access changed on this Mac. I stopped waiting for it.'
     : 'A week has passed. Ask me again to start a new search.';
-  const body = { ...card, looked, problem };
-  t.updateCard(s.cardId, { body, fallback: inWords(body, ownerZone(t)) });
+  const next = { ...s, candidates: { ...left, later: { ...later, devices } } };
+  show(t, next, cardOf(next, { looked, problem, draft: card.draft }));
 }
+
+const away = (state: string): boolean => state === 'offline' || state === 'timed_out';
 
 export class MacWaits {
   readonly #h: Host;
@@ -78,6 +106,7 @@ export class MacWaits {
   readonly #finder: Finder;
   readonly #stop = new AbortController();
   readonly #asking = new Set<string>();
+  readonly #reconnected = new Set<string>();
   #timer: { cancel(): void } | undefined;
 
   constructor(h: Host, picks: Picks, finder: Finder) {
@@ -177,15 +206,11 @@ export class MacWaits {
     }
     const mayWait = empty && available(t, a.space, now);
     const devices = places.flatMap(({ mac, state }) => {
-      if (
-        !mac ||
-        (state !== 'offline' && state !== 'searched') ||
-        selectionIn(t, mac.id, a) !== mac.selection
-      )
+      if (!mac || (!away(state) && state !== 'searched') || selectionIn(t, mac.id, a) !== mac.selection)
         return [];
-      const waiting = mayWait && state === 'offline';
+      const waiting = mayWait && away(state);
       const place = looked.find((p) => p.mac === mac.id);
-      if (place && state === 'offline') place.waiting = waiting;
+      if (place && away(state)) place.waiting = waiting;
       if (waiting) openOf(t).afterCommit.push(() => this.back(mac.id));
       return [{ id: mac.id, selection: mac.selection, waiting }];
     });
@@ -205,16 +230,16 @@ export class MacWaits {
     if (!later || later.until <= now) throw new XinuError('conflict', 'Ask again to start a new search.');
     if (!available(t, s.space, now))
       return { ...body, problem: 'Five searches are waiting in this space. Try again when one finishes.' };
-    const away = new Set(body.looked.filter((p) => p.state === 'offline').map((p) => p.mac));
+    const missing = new Set(body.looked.filter((p) => away(p.state)).map((p) => p.mac));
     keep(
       t,
       s,
-      later.devices.map((d) => ({ ...d, waiting: d.waiting || away.has(d.id) })),
+      later.devices.map((d) => ({ ...d, waiting: d.waiting || missing.has(d.id) })),
     );
-    for (const d of later.devices) if (away.has(d.id)) openOf(t).afterCommit.push(() => this.back(d.id));
+    for (const d of later.devices) if (missing.has(d.id)) openOf(t).afterCommit.push(() => this.back(d.id));
     return {
       ...body,
-      looked: body.looked.map((p) => (p.mac && p.state === 'offline' ? { ...p, waiting: true } : p)),
+      looked: body.looked.map((p) => (p.mac && away(p.state) ? { ...p, waiting: true } : p)),
     };
   }
 
@@ -232,12 +257,14 @@ export class MacWaits {
     )
       return next;
     if (why === 'unreachable' && !available(t, s.space, this.#h.clock.now())) return next;
-    const devices = later.devices.map((d) => (d === device ? { ...d, waiting: true } : d));
+    const devices = later.devices.map((d) =>
+      d === device ? { ...d, waiting: true, changed: why === 'changed' } : d,
+    );
     openOf(t).afterCommit.push(() => this.back(device.id));
-    return { ...next, later: { ...later, devices } };
+    return { ...withoutMac(next, device.id), later: { ...later, devices } };
   }
 
-  back(id: string): void {
+  back(id: string, only?: string): void {
     const h = this.#h;
     if (
       this.#stop.signal.aborted ||
@@ -246,15 +273,21 @@ export class MacWaits {
         !furtherOnline(h, id))
     )
       return;
-    for (const key of h.store.readTx((r) => pending(r, id))) {
+    for (const key of only ? [only] : h.store.readTx((r) => pending(r, id))) {
       const tag = key + id;
-      if (this.#asking.has(tag)) continue;
+      if (this.#asking.has(tag)) {
+        this.#reconnected.add(tag);
+        continue;
+      }
       this.#asking.add(tag);
       void this.#resume(key, id)
         .catch((e: unknown) => {
           if (!this.#stop.signal.aborted) h.log.error('find.resume', e);
         })
-        .finally(() => this.#asking.delete(tag));
+        .finally(() => {
+          this.#asking.delete(tag);
+          if (this.#reconnected.delete(tag)) this.back(id, key);
+        });
     }
   }
 
@@ -274,7 +307,8 @@ export class MacWaits {
     const a: Asker = { ...s, bot, askedBy };
     if (h.store.readTx((r) => selectionIn(r, id, a)) !== d.selection) return;
     const found = await this.#finder.find(later.query, a, this.#stop.signal, id);
-    if (!found.looked.some((p) => p.mac?.id === id && p.state === 'searched')) return;
+    const answer = found.looked.find((p) => p.mac?.id === id);
+    if (!answer || away(answer.state)) return;
     h.store.tx((t) => {
       const row = this.#picks.byId(t, key);
       if (
@@ -289,22 +323,16 @@ export class MacWaits {
         return;
       const card = t.prepare("SELECT body FROM cards WHERE id=? AND state='open'").get([row.cardId]);
       if (!card) return;
+      if (answer.state !== 'searched') return end(t, row, id);
       const before = JSON.parse(String(card['body'])) as FilesCard;
       const fresh = candidatesOf(found, row.searches + 1);
       const devices = row.candidates.later.devices.map((x) => (x.id === id ? { ...x, waiting: false } : x));
-      const oldKeys = row.candidates.keys.filter((k) => k.source !== 'mac:' + id);
-      const oldIds = new Set(oldKeys.map((k) => k.id));
-      const old = row.candidates.shown.flatMap((f) => {
-        const versions = f.versions.filter((v) => oldIds.has(v.id));
-        if (oldIds.has(f.id)) return [{ ...f, versions }];
-        const [first, ...rest] = versions;
-        return first ? [{ ...f, ...first, versions: rest }] : [];
-      });
-      const shown = [...fresh.shown, ...old].slice(0, 8);
+      const old = withoutMac(row.candidates, id);
+      const shown = [...fresh.shown, ...old.shown].slice(0, 8);
       const ids = new Set(shown.flatMap((f) => [f.id, ...f.versions.map((v) => v.id)]));
       const candidates: Candidates = {
         shown,
-        keys: [...fresh.keys, ...oldKeys].filter((k) => ids.has(k.id)),
+        keys: [...fresh.keys, ...old.keys].filter((k) => ids.has(k.id)),
         later: { ...later, devices },
       };
       const labels = found.labels.reduce(unionLabels, row.labels);
@@ -314,16 +342,15 @@ export class MacWaits {
         looked,
         draft: before.draft,
         ...(fresh.shown.length
-          ? before.problem === undefined
-            ? {}
-            : { problem: before.problem }
+          ? d.changed
+            ? { problem: 'The file changed. Choose a file from the new results.' }
+            : {}
           : {
               problem:
                 'I looked again on your Mac and found no match there. You can give me another name or place.',
             }),
       });
-      if (before.waits) body.waits = true;
-      t.updateCard(row.cardId, { body, labels, fallback: inWords(body, ownerZone(t)) });
+      show(t, next, body);
     });
   }
 

@@ -1,13 +1,12 @@
 import AppKit
-import CryptoKit
 import Observation
 import XinuFeatures
 import XinuPlatform
 import XinuSync
 
 /// Facts from the titles that macOS already makes visible. No screenshots, key events, accessibility access or timer.
-struct WorkDay: Codable, Equatable {
-  struct Entry: Codable, Equatable {
+struct WorkDay: Codable, Equatable, Sendable {
+  struct Entry: Codable, Equatable, Sendable {
     let time: Date
     let app: String
     let title: String?
@@ -36,72 +35,135 @@ struct WorkDay: Codable, Equatable {
 
 @MainActor @Observable final class WorkJournal {
   private let vault: any MirrorVault
+  private let now: () -> Date
+  private let calendar: NotificationCenter
+  private let writes = DispatchQueue(label: "dev.example.xinubot.journal", qos: .utility)
   private var device: String?
+  private var disk: JournalDisk?
+  private var titles: URL?
+  private var session = UUID()
+  private var seenPurges = 0
   private(set) var day = WorkDay()
   private(set) var problem: String?
   @ObservationIgnored private var observer: (any NSObjectProtocol)?
+  @ObservationIgnored private var midnight: (any NSObjectProtocol)?
   @ObservationIgnored private var sessions: Task<Void, Never>?
-  init(vault: any MirrorVault) { self.vault = vault }
+  @ObservationIgnored private var changes: Task<Void, Never>?
+  @ObservationIgnored private weak var news: News?
+
+  init(
+    vault: any MirrorVault, calendar: NotificationCenter = .default,
+    now: @escaping () -> Date = { Date() }
+  ) {
+    self.vault = vault
+    self.calendar = calendar
+    self.now = now
+    midnight = calendar.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) {
+      [weak self] _ in MainActor.assumeIsolated { self?.newDay() }
+    }
+  }
 
   func start(_ client: Client) {
     sessions?.cancel()
     sessions = Task { [weak self] in
       for await session in Observations({ WindowSession(client) }) {
         guard let self, !Task.isCancelled else { return }
-        if case .open(let workspace) = session {
-          self.open(workspace.deviceId)
+        if case .open(let workspace) = session, !workspace.isTryOut {
+          self.follow(workspace.news)
+          self.open(workspace.deviceId, purges: workspace.news.library.purges)
         } else {
           self.close()
+          if case .forget = session {
+            self.changes?.cancel()
+            self.news = nil
+            self.titles = nil
+          }
         }
       }
     }
   }
 
+  /// News counts both live purges and purges missed while disconnected. A title has no source id,
+  /// so clear all titles on a purge. Keep observing even when the settings view or the app locks.
+  private func follow(_ news: News) {
+    guard self.news !== news else { return }
+    changes?.cancel()
+    self.news = news
+    seenPurges = 0
+    changes = Task { [weak self] in
+      for await count in Observations({ news.library.purges }) {
+        guard let self, !Task.isCancelled else { return }
+        self.purged(count)
+      }
+    }
+  }
+
+  private func purged(_ count: Int) {
+    guard count > seenPurges else { return }
+    seenPurges = count
+    clear()
+  }
+
   func close() {
     unwatch()
+    session = UUID()
     device = nil
+    disk = nil
     day = WorkDay()
     problem = nil
   }
 
-  func open(_ id: String) {
-    guard device != id else { return }
+  func open(_ id: String, purges: Int = 0) {
+    guard device != id else {
+      purged(purges)
+      return
+    }
     close()
     device = id
+    titles = nil
     do {
-      guard let (file, key) = try location(id), FileManager.default.fileExists(atPath: file.path)
-      else { return }
-      let box = try AES.GCM.SealedBox(combined: Data(contentsOf: file))
-      let plain = try AES.GCM.open(box, using: key, authenticating: Data(("journal/" + id).utf8))
-      day = try JSONDecoder().decode(WorkDay.self, from: plain)
-      day.today(Date())
-      refresh()
+      disk = try JournalDisk(vault, id: id)
+      titles = disk?.entries
+      // A quick lock and unlock must not restore an older snapshot over a pending purge.
+      if let disk {
+        day = try writes.sync { try disk.load() }
+        if !day.entries.isEmpty { save(settings: true) }
+      }
+      purged(purges)
+      newDay()
+      watch()
     } catch { problem = "The journal could not be opened. Recording is off." }
-  }
-
-  private func location(_ id: String) throws -> (URL, SymmetricKey)? {
-    guard vault.persistent else { return nil }
-    let at = try vault.open(id)
-    guard let folder = at.folder, let key = at.key else { return nil }
-    return (folder.appendingPathComponent("today.sealed"), SymmetricKey(data: key))
   }
 
   func set(_ enabled: Bool) {
     day.enabled = enabled
-    refresh()
+    save(settings: true)
+    watch()
   }
   func choose(_ id: String, on: Bool) {
     if on { day.chosen.insert(id) } else { day.chosen.remove(id) }
-    refresh()
+    save(settings: true)
+    watch()
   }
+
   func clear() {
     day.entries = []
-    save()
+    guard let titles else { return }
+    enqueue {
+      if FileManager.default.fileExists(atPath: titles.path) {
+        try FileManager.default.removeItem(at: titles)
+      }
+    }
   }
-  func current() {
+
+  private func newDay() {
     let before = day.entries.count
-    day.today(Date())
-    if day.entries.count != before { save() }
+    day.today(now())
+    if device == nil || (before > 0 && day.entries.isEmpty) {
+      clear()
+    } else if before != day.entries.count {
+      save(settings: false)
+    }
   }
 
   private func unwatch() {
@@ -109,9 +171,8 @@ struct WorkDay: Codable, Equatable {
     observer = nil
   }
 
-  private func refresh() {
+  private func watch() {
     unwatch()
-    save()
     guard device != nil, day.enabled, !day.chosen.isEmpty else { return }
     observer = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -124,8 +185,7 @@ struct WorkDay: Codable, Equatable {
     guard device != nil, day.enabled, let program = NSWorkspace.shared.frontmostApplication,
       let id = program.bundleIdentifier, day.chosen.contains(id), let name = program.localizedName
     else { return }
-    let before = day.entries.last
-    day.activated(id: id, name: name, at: Date()) {
+    record(id: id, name: name) {
       let info =
         CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]]
@@ -135,31 +195,43 @@ struct WorkDay: Codable, Equatable {
       }
       return first?[kCGWindowName as String] as? String
     }
-    if day.entries.last != before { save() }
   }
 
-  private func save() {
-    guard let device else { return }
-    do {
-      guard let (file, key) = try location(device) else {
-        problem = "This journal lasts only until you lock or quit the app."
-        return
+  func record(id: String, name: String, title: () -> String?) {
+    let before = day.entries.last
+    day.activated(id: id, name: name, at: now(), title: title)
+    if day.entries.last != before { save(settings: false) }
+  }
+
+  private func save(settings: Bool) {
+    guard let disk else {
+      problem = "This journal lasts only until you lock or quit the app."
+      return
+    }
+    enqueue { [day] in try disk.save(day, settings: settings) }
+  }
+
+  private func enqueue(_ operation: @escaping @Sendable () throws -> Void) {
+    writes.async { [weak self, session] in
+      do { try operation() } catch {
+        Task { @MainActor [weak self] in
+          guard let self, self.session == session else { return }
+          self.day.enabled = false
+          self.unwatch()
+          self.problem = "The journal could not be updated. Recording has stopped on this Mac."
+        }
       }
-      try FileManager.default.createDirectory(
-        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-      let box = try AES.GCM.seal(
-        JSONEncoder().encode(day), using: key, authenticating: Data(("journal/" + device).utf8))
-      guard let data = box.combined else { throw CocoaError(.fileWriteUnknown) }
-      try data.write(to: file, options: .atomic)
-      problem = nil
-    } catch {
-      day.enabled = false
-      unwatch()
-      problem = "The journal could not be saved. Recording has stopped on this Mac."
     }
   }
+
+  func flush() async {
+    await withCheckedContinuation { done in writes.async { done.resume() } }
+  }
+
   isolated deinit {
     sessions?.cancel()
+    changes?.cancel()
+    if let midnight { calendar.removeObserver(midnight) }
     unwatch()
   }
 }

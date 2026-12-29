@@ -164,7 +164,9 @@ export function inWords(c: FilesCard, zone: string): string {
     ...(c.problem === undefined ? [] : [c.problem]),
     files.length === 0 ? `I did not find “${c.request}”.` : `Files for “${c.request}”:`,
     ...files,
-    ...(c.draft === undefined ? [] : [`The one you choose goes into the draft ${draftInWords(c.draft)}.`]),
+    ...(c.draft === undefined || files.length === 0
+      ? []
+      : [`The one you choose goes into the draft ${draftInWords(c.draft)}.`]),
     `Where I looked: ${c.looked.map((l) => `${l.label} (${howOf(l)})`).join(', ')}.`,
   ].join('\n');
 }

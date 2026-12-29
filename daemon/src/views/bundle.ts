@@ -40,10 +40,10 @@ function checked(text: string): Refusal | undefined {
       onToken: (token) => {
         const line = token.loc?.start.line ?? 1;
         const kind = token.type.label;
+        const value = 'value' in token ? token.value : undefined;
         if (kind === 'num') {
-          if (token.value === 0x5b3df5 || token.value === 0xa99bff) fault = no('Use the page palette.', line);
-        } else if (typeof token.value === 'string')
-          words(token.value, line, kind === 'string' || kind === 'template');
+          if (value === 0x5b3df5 || value === 0xa99bff) fault = no('Use the page palette.', line);
+        } else if (typeof value === 'string') words(value, line, kind === 'string' || kind === 'template');
         previous = kind;
       },
     });

@@ -109,6 +109,7 @@ const CLOSED: readonly string[] = [
     'POST /backup/test',
     'POST /messages/{id}/second-opinion',
     'POST /cards/{id}/notify',
+    'GET /folders',
     'POST /folders/{id}/close',
     'POST /limits/raise',
     'POST /imports',

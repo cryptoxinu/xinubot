@@ -30,7 +30,11 @@ export interface FileKey {
   digest?: string;
 }
 export interface Candidates {
-  later?: { query: FindQuery; until: number; devices: { id: string; selection: string; waiting: boolean }[] };
+  later?: {
+    query: FindQuery;
+    until: number;
+    devices: { id: string; selection: string; waiting: boolean; changed?: boolean }[];
+  };
   shown: FileCandidate[];
   /** Of every candidate, and of every version under one. */
   keys: FileKey[];

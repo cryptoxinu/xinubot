@@ -289,6 +289,7 @@ export class Hands {
       const candidates = next.candidates.shown.filter((f) => !behind.has(f.id));
       const body: FilesCard = {
         ...{ ...rest, candidates, more: next.candidates.shown.length - candidates.length },
+        looked: waitingPlaces(before, next.candidates),
         problem:
           why.why === 'unreachable' && next.candidates.later?.devices.some((d) => d.waiting)
             ? 'Your Mac went offline. I will look again when it comes back.'
@@ -306,7 +307,14 @@ export class Hands {
       String(t.prepare('SELECT body FROM cards WHERE id = ?').get([s.cardId])?.['body'] ?? '{"looked":[]}'),
     ) as FilesCard;
     const search = this.#p.picks.add(t, { ...s, candidates });
-    const body = cardOf(search, { looked: before.looked, problem: why.message, draft: before.draft });
+    const body = cardOf(search, {
+      looked: waitingPlaces(before, candidates),
+      problem:
+        why.why === 'unreachable' && candidates.later?.devices.some((d) => d.waiting)
+          ? 'Your Mac went offline. I will look again when it comes back.'
+          : why.message,
+      draft: before.draft,
+    });
     return { search, body, fallback: inWords(body, ownerZone(t)) };
   }
 
@@ -370,6 +378,15 @@ function withoutVersion(f: FileCandidate, id: string): FileCandidate[] {
   if (f.id !== id) return [{ ...f, versions }];
   const [next, ...rest] = versions;
   return next === undefined ? [] : [{ ...f, ...next, versions: rest }];
+}
+/** A pick can lose contact after a successful search. Keep the stop action available during the retry. */
+function waitingPlaces(before: FilesCard, candidates: Candidates): FilesCard['looked'] {
+  return before.looked.map((place) => {
+    const retry = candidates.later?.devices.find((d) => d.id === place.mac && d.waiting);
+    return retry
+      ? { ...place, waiting: true, found: 0, state: retry.changed ? place.state : 'offline' }
+      : place;
+  });
 }
 /** A place that does not answer now is no reason to say that the file is gone. */
 async function reached<T>(signal: AbortSignal, work: () => Promise<T>, online?: OnlineAt): Promise<T> {
