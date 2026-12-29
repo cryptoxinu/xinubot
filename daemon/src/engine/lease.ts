@@ -30,7 +30,7 @@ import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { DEVICE_GONE, isLeftRun } from './automation-visibility.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
-import { PLAN_BUSY } from './plan-busy.ts';
+import { PLAN_QUOTA, isPlanWait } from './plan-busy.ts';
 import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
@@ -214,7 +214,7 @@ export class Workers {
         until: waiting.waitUntil ?? null,
       };
       // The wait for a sign-in that the owner uses is the plan's own, also of a run in legs (R-637).
-      const isLong = waiting.leg !== undefined && wait.ref !== PLAN_BUSY;
+      const isLong = waiting.leg !== undefined && !isPlanWait(wait.ref);
       if (wait.needs === 'limit' && (isLong || wait.ref === PROVIDER)) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
@@ -242,7 +242,7 @@ export class Workers {
       }
       const run = this.#goOn(t, waiting, by, lane);
       // While the owner had its computer it kept no money, so others may have taken it.
-      if (wait.needs === 'owner_takeover' && !claimsAgain(e, t, run)) return null;
+      if ((wait.needs === 'owner_takeover' || isPlanWait(wait.ref)) && !claimsAgain(e, t, run)) return null;
       return { run, resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
@@ -260,7 +260,8 @@ export class Workers {
     const e = this.#e;
     e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state === 'needs_owner' && !isPaused(t)) lookAgain(e, t, waiting);
+      if (waiting.state === 'needs_owner' && !isPlanWait(waiting.waitRef) && !isPaused(t))
+        lookAgain(e, t, waiting);
     });
   }
 
@@ -269,7 +270,9 @@ export class Workers {
     const now = this.#e.clock.now();
     if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, { cardId: w.ref, by, now });
     if (w.needs === 'owner_takeover') return run.lane;
-    return laneAfterBreak(t, run, { lane: run.lane, now, since: waitsSince(t, run.id) });
+    // What waited for a plan may have begun without one, when the share of that day was used up already (R-718).
+    const lane = w.needs === 'limit' && isPlanWait(w.ref) ? 'runtime' : run.lane;
+    return laneAfterBreak(t, run, { lane, now, since: waitsSince(t, run.id) });
   }
 
   /**
@@ -458,7 +461,7 @@ export class Workers {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
       if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1) && !isRoutine)
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && outcome.ref !== PLAN_BUSY) {
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && !isPlanWait(outcome.ref)) {
         const over = endOfFiring(e, t, run, outcome.ref);
         if (over !== null) {
           endRun(e, t, run, over);
@@ -495,9 +498,11 @@ export class Workers {
       }
       return { run: this.#goOn(t, run, ended), resumed: { ref: wait.ref, by: ended } };
     }
+    if (wait.ref === PLAN_QUOTA)
+      t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
     e.budget.settleLeft(t, run.id);
     // Nobody knows for how long the owner has its computer, so its money is free meanwhile.
-    if (wait.needs === 'owner_takeover') letGo(t, run.id);
+    if (wait.needs === 'owner_takeover' || isPlanWait(wait.ref)) letGo(t, run.id);
     const reason = wait.needs !== 'limit' ? undefined : wait.ref === '' ? limitReason(e, t, run) : wait.ref;
     moveRun(t, run, 'needs_owner', {
       needs: wait.needs,
@@ -768,10 +773,23 @@ export class Workers {
         FAULT: fault('before_step_end');
         store.tx((t) => {
           fenced(t, { ending: true });
-          t.prepare(
-            `UPDATE steps SET status = ?, result_blob = ifnull(?, result_blob), ended_at = ?
+          const ended = t
+            .prepare(
+              `UPDATE steps SET status = ?, result_blob = ifnull(?, result_blob), ended_at = ?
              WHERE id = ? AND run_id = ? AND status = 'started'`,
-          ).run([r.status, r.resultBlob ?? null, clock.now(), stepId, id]);
+            )
+            .run([r.status, r.resultBlob ?? null, clock.now(), stepId, id]);
+          if (r.settlement !== undefined) {
+            if (Number(ended.changes) !== 1) throw new LeaseLost();
+            const { ticket, usage } = r.settlement;
+            const mine = t
+              .prepare(
+                "SELECT 1 FROM reservations WHERE id = ? AND run_id = ? AND step_id = ? AND state = 'held'",
+              )
+              .get([ticket, id, stepId]);
+            if (mine === undefined) throw new LeaseLost();
+            e.budget.settleIn(t, ticket, usage);
+          }
           also?.(t);
         });
         FAULT: fault('after_step_end');

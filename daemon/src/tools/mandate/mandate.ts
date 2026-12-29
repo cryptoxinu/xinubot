@@ -129,7 +129,11 @@ export function mandateTool(o: {
         schema: { type: 'object', properties: {}, additionalProperties: false },
       },
       propose: {
-        ...{ effect: 'internal_write', labels: { readsPrivate: false, returnsUntrusted: false } },
+        ...{
+          effect: 'internal_write',
+          deletes: false,
+          labels: { readsPrivate: false, returnsUntrusted: false },
+        },
         schema: {
           type: 'object',
           properties: {

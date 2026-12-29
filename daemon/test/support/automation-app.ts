@@ -17,9 +17,9 @@ import type { ScriptedDevice } from './scripted-client.ts';
 let signed = 0;
 
 /** What an app does with work that begins by itself: every one of its routes, over HTTP, with the fields of the contract. */
-export function automationApp(phone: ScriptedDevice) {
+export function automationApp(phone: ScriptedDevice, bot = 'primary') {
   const path = (a: { bot?: string; slug: string }, act = ''): string =>
-    `/automations/${a.bot ?? 'primary'}/${a.slug}${act}`;
+    `/automations/${a.bot ?? bot}/${a.slug}${act}`;
   const app = {
     list: async () => (await phone.call('GET', '/automations')) as unknown as AutomationsAnswer,
     all: async () => (await app.list()).automations,
@@ -29,11 +29,16 @@ export function automationApp(phone: ScriptedDevice) {
       const body = { automation: a as unknown as Json };
       return (await phone.change('PUT', path(a), body)) as unknown as AutomationPutAnswer;
     },
-    /** Saves one and turns it on, which saving alone never does. */
+    /**
+     * Saves one and turns it on, which saving alone never does, and fails when it is not on afterwards: a test that nothing
+     * came of it would say nothing. One for a single time may be over by then, and has run.
+     */
     on: async (a: Automation) => {
       await app.put(a);
       const { waiting, again } = await app.one(a.slug);
       await app.enable((waiting ?? again)?.ref ?? assert.fail(`${a.slug} cannot be turned on`));
+      const { enabled, last } = await app.one(a.slug);
+      assert.ok(enabled || last !== undefined, `${a.slug} is not on`);
     },
     signed: (items: AutomationRef[], purpose: 'enable' | 'restore' = 'enable'): JsonObject => ({
       clientOpId: `${purpose}-${sha256Hex(JSON.stringify([++signed, items])).slice(0, 32)}`,
@@ -51,9 +56,9 @@ export function automationApp(phone: ScriptedDevice) {
       phone.change('POST', path({ slug }, '/state'), { state }),
     run: (slug: string) => phone.change('POST', path({ slug }, '/run')),
     remind: async (body: JsonObject) =>
-      (await phone.change('POST', '/reminders', { bot: 'primary', ...body })) as unknown as ReminderAnswer,
+      (await phone.change('POST', '/reminders', { bot, ...body })) as unknown as ReminderAnswer,
     reminder: async (slug: string, body: JsonObject) =>
-      (await phone.change('POST', `/reminders/primary/${slug}/state`, body)) as unknown as ReminderAnswer,
+      (await phone.change('POST', `/reminders/${bot}/${slug}/state`, body)) as unknown as ReminderAnswer,
     upcoming: async () =>
       ((await phone.call('GET', '/reminders/upcoming?limit=20&days=30')) as unknown as UpcomingAnswer)
         .firings,

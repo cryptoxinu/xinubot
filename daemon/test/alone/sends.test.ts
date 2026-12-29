@@ -135,9 +135,11 @@ const over = async (x: Alone): Promise<void> => {
 };
 /** Its time comes, and what it wrote waits for the owner. */
 const waits = async (x: Alone): Promise<void> => {
-  const runs = () => x.d.rows("SELECT state, needs FROM runs WHERE automation = 'friday' ORDER BY rowid");
+  const runs = () =>
+    x.d.rows("SELECT state, needs, wait_until FROM runs WHERE automation = 'friday' ORDER BY rowid");
   const before = runs().length;
   await x.due('friday');
+  await x.reaches('the Friday run starts', () => runs().length > before);
   await until(
     'this Friday rests',
     () => {
@@ -148,6 +150,7 @@ const waits = async (x: Alone): Promise<void> => {
   ).catch(() => assert.fail(x.why()));
   const run = runs()[before];
   assert.deepEqual([run?.['state'], run?.['needs']], ['needs_owner', 'draft_review'], x.why());
+  assert.equal(run?.['wait_until'], Number.MAX_SAFE_INTEGER, 'the review waits for the owner');
 };
 
 test('alone.sends: a routine ordered in the open app sends ten Fridays in a row with nobody there and nobody asked', async (t) => {
@@ -176,7 +179,7 @@ test('alone.sends: a routine ordered in the open app sends ten Fridays in a row 
   assert.deepEqual(more, []);
   assert.match(String((JSON.parse(card?.body ?? '{}') as DraftCard).notSent), /\S/);
   writes.to = DANA;
-  // Only this Friday has to finish, whether the earlier draft still waits or has expired.
+  // The question for a different recipient leaves this Friday free to run.
   const before = await x.due('friday');
   await x.reaches('the following Friday is over', () => {
     const runs = x.d.rows(

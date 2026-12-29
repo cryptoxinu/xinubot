@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import type { LookedUp } from '../../src/engine/types.ts';
+import { EditJournal } from '../../src/documents/journal.ts';
+import { REPEATED_ACTION, documentRows } from '../../src/documents/purge.ts';
+import { COUNTED } from '../../src/engine/nights.ts';
+import { removeRows } from '../../src/memory/purge/rows.ts';
 import type { SheetMade } from '../fixtures/workbooks/book.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
 import type { Typed } from '../support/fake-sheets.ts';
+import { tempStore } from '../support/temp-store.ts';
 import type { Called } from '../../src/tools/types.ts';
 import type { OnlineLab } from './support/online.ts';
-import { type Lab, ORDERS, PIECES, allowed, done, lab } from './support/orders.ts';
+import { type Lab, ORDERS, PIECES, allowed, asBefore, done, lab } from './support/orders.ts';
 import { type ExcelLab, STOCK, excelLab } from './support/workbooks-online.ts';
 
 // How an edit ended is said by what the file holds: at its end, where empty rows follow, and after a batch of which only
@@ -38,10 +42,12 @@ async function nextRun(x: Lab | ExcelLab): Promise<void> {
   await x.w.end();
   x.w = await x.p.atWork({ mode: 'ask', thread: x.w.ctx.run.threadId });
 }
-/** What the engine hears that asks after a stop. */
-async function lookedUp(x: OnlineLab, id: string): Promise<LookedUp | undefined> {
+/** What the engine hears that asks after a stop, without what the end says beside that. */
+async function lookedUp(x: OnlineLab, id: string): Promise<string | undefined> {
   const tool = (await x.tools.find('sheet', {} as never)) ?? assert.fail('no tool');
-  return tool.lookup?.('edit', { id } as never);
+  const end = await tool.lookup?.('edit', { id } as never);
+  if (end === undefined || typeof end === 'string') return end;
+  return end.state === 'applied' && end.ref?.['part'] === true ? 'in_part' : end.state;
 }
 
 test('online.end: the last rows of a sheet are gone only when they are, whatever stands above them', async (t) => {
@@ -311,28 +317,36 @@ test('online.end: after a stop a value in the row of a neighbour is not told as 
   x.runner.isOpen = true;
   answers(x);
   // The row that somebody put in shows once the sheet is held against what it was.
-  assert.equal(await lookedUp(x, String(x.edits()[0]?.['action_id'])), 'in_part');
+  const id = String(x.edits()[0]?.['action_id']);
+  await nextRun(x);
+  assert.equal(await looksAgain(x, id), 'confirmed');
   assert.equal(x.edits()[0]?.['state'], 'settled');
+  // Which row it was is said by the receipt and by the card, as the answer of the tool would have said it.
+  const { part, hit } = x.p.action(id).receipt?.ref ?? {};
+  assert.ok(part === true && Array.isArray(hit), JSON.stringify(x.p.action(id).receipt));
+  const names = hit.map(String).join('; ');
+  assert.match(names, /C3.*A-1/);
+  const cards = x.p.read((r) =>
+    r.prepare("SELECT body FROM cards WHERE kind = 'notice' AND action_id = ?").all([id]),
+  );
+  const told = cards.map((c) => JSON.parse(String(c['body'])) as { text: string }).map((c) => c.text);
+  assert.ok(
+    told.some((text) => text.includes(`It came into other rows than its own: ${names}`)),
+    told.join('\n'),
+  );
 });
 
 /** The service takes the edit, and nobody can read the sheet again. The run ends, as nobody knows what came of it. */
-async function unseen(x: Lab, change: JsonObject): Promise<string> {
+async function unseen(x: Lab, change: JsonObject, named?: string): Promise<string> {
   x.sheets.instead = (r, when) => {
     if (r.method === 'POST' && when === 'after') x.runner.isOpen = false;
     return null;
   };
-  const end = await x.unsure(x.edit(x.w, x.source, change));
+  const end = await x.unsure(named === undefined ? x.edit(x.w, x.source, change) : again(x, change, named));
   assert.ok(end === null || end.isError, end === null ? '' : words(end));
   answers(x);
   return String(x.edits().at(-1)?.['action_id']);
 }
-/** As it was kept before anybody wrote down whether it was seen: it is over, and nothing is left to compare with. */
-const asBefore = (x: OnlineLab): void =>
-  x.p.tx((tx) => {
-    tx.prepare(
-      "UPDATE doc_edits SET earlier = NULL, online = json_remove(online, '$.isUnseen', '$.base', '$.steps')",
-    ).run([]);
-  });
 /** "Check again" on the card of an outcome that nobody knows. */
 const looksAgain = async (x: OnlineLab, id: string): Promise<string> =>
   (await x.p.port('effects').reconcile(id)).state;
@@ -352,15 +366,13 @@ test('online.end: an edit that was taken and that nobody can read again stays un
   assert.deepEqual([kept(), x.sent()], [[true, true, true], 1], 'and it goes with the last look');
 });
 
-test('online.end: an edit from before anybody wrote down whether it was seen is not known', async (t) => {
-  const x = await lab(t);
-  const id = await unseen(x, PIECES);
-  asBefore(x);
-  x.runner.isOpen = true;
-  assert.equal(x.edits()[0]?.['state'], 'settled');
-  for (let n = 0; n < 2; n++) assert.equal(await looksAgain(x, id), 'unconfirmed');
-  assert.equal(x.sent(), 1);
-});
+/** The same call, which names the edit of which it does the same once more. */
+const again = async (x: Lab, change: JsonObject, id: string): Promise<Called> =>
+  x.sheet(x.w, {
+    ...{ op: 'edit', source: x.source, baseTag: await x.tag(x.w, x.source) },
+    ...{ changes: [change], again: id },
+  });
+const idOf = (x: OnlineLab): string => String(x.edits()[0]?.['id']);
 
 const other: JsonObject = {
   ...{ op: 'append', table: { ...table, range: 'A1:E5' } },
@@ -372,24 +384,159 @@ test('online.end: rows of which nobody knew whether they are there are looked fo
   const id = await unseen(x, append);
   x.runner.isOpen = true;
   await nextRun(x);
-  refusedWith(await x.edit(x.w, x.source, append), 'conflict', /looked up now, and it is there/);
+  refusedWith(await x.edit(x.w, x.source, append), 'conflict', /looked up, and it is there/);
   assert.deepEqual([orders(x), x.sent(), x.p.action(id).state], [[...ALL, 'B-1'], 1, 'confirmed']);
-  // Whoever has heard that and wants them a second time gets them.
-  assert.equal(done(await x.edit(x.w, x.source, append))['state'], 'done');
-  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1', 'B-1'], 2]);
 });
 
-test('online.end: rows of which nobody can say whether they are there do not go out again, and others do', async (t) => {
+test('online.end: rows that a look has found go out once more only for a call that names them, whenever it comes', async (t) => {
   const x = await lab(t);
   await unseen(x, append);
-  asBefore(x);
   x.runner.isOpen = true;
+  x.waits = () => undefined;
+  // The bot has heard it and calls once more without a thought, in this run and in the next one.
+  for (let n = 0; n < 2; n++) {
+    await nextRun(x);
+    for (const c of [
+      await x.edit(x.w, x.source, append),
+      await again(x, append, 'dce_01JZ0000000000000000000000'),
+    ])
+      refusedWith(c, 'conflict', new RegExp(`it is there.*again: "${idOf(x)}"`));
+  }
+  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1'], 1]);
+  // The account has asked its service 60 things in this minute, and who can open the sheet is one more.
+  await x.p.clock.advance(60_000);
+  const named = idOf(x);
+  assert.equal(done(await again(x, append, named))['state'], 'done', 'the owner is not asked for it');
+  await x.p.clock.advance(60_000);
+  refusedWith(await again(x, append, named), 'conflict', /nothing to repeat/);
+  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1', 'B-1'], 2]);
+  // Whoever wanted them twice has not to name that one any more.
+  await x.p.clock.advance(60_000);
+  assert.equal(done(await x.edit(x.w, x.source, append))['state'], 'done');
+  assert.equal(x.sent(), 3);
+});
+
+test('online.end: an edit from before anybody wrote down whether it was seen holds back the same rows', async (t) => {
+  const x = await lab(t);
+  asBefore(x, await unseen(x, append));
+  x.runner.isOpen = true;
+  x.waits = () => undefined;
   await nextRun(x);
   for (let n = 0; n < 2; n++)
-    refusedWith(await x.edit(x.w, x.source, append), 'conflict', /nobody knows whether it did/);
+    refusedWith(await x.edit(x.w, x.source, append), 'conflict', /looked up, and it is there/);
   assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1'], 1]);
   assert.equal(done(await x.edit(x.w, x.source, other))['state'], 'done');
   assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1', 'B-2'], 2]);
+});
+
+test('online.end: that it was looked up in vain is said only of an edit that was looked up', async (t) => {
+  const x = await lab(t);
+  const { actionId } = await lostBefore(x, insertBlank);
+  await nextRun(x);
+  refusedWith(await x.edit(x.w, x.source, insertBlank), 'conflict', /looked up again, in vain/);
+  assert.equal(x.p.action(actionId).state, 'unconfirmed');
+  // As it is until its receipt is written: whoever carried it out has yet to say how it ended, and nobody else looks.
+  x.p.tx((tx) => tx.prepare("UPDATE actions SET state = 'dispatched' WHERE id = ?").run([actionId]));
+  const c = await x.edit(x.w, x.source, insertBlank);
+  refusedWith(c, 'conflict', /it is not known yet what came of it/);
+  assert.doesNotMatch(words(c), /in vain|looked up/);
+  assert.equal(done(await x.edit(x.w, x.source, append))['state'], 'done', 'something else goes on');
+  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1'], 2]);
+});
+
+test('online.end: another account of the same file does not put the same rows in again', async (t) => {
+  const x = await lab(t);
+  await unseen(x, append);
+  x.runner.isOpen = true;
+  x.waits = () => undefined;
+  await nextRun(x);
+  const account = x.account('google', { use: 'read_write', label: 'Sam once more' });
+  const source = { ...x.source, account };
+  refusedWith(await x.edit(x.w, source, append), 'conflict', /looked up, and it is there/);
+  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1'], 1]);
+});
+
+test('online.end: where the account of an edit cannot look, another one of the same space does', async (t) => {
+  for (const isGone of [false, true]) {
+    const x = await lab(t);
+    const id = await unseen(x, append);
+    x.runner.isOpen = true;
+    x.waits = () => undefined;
+    const { account = '' } = x.source as { account?: string };
+    if (isGone) x.p.tx((tx) => tx.prepare('DELETE FROM accounts WHERE id = ?').run([account]));
+    else x.out.add(account);
+    // Neither one of another space nor one at another service is any help.
+    x.account('google', { space: 'personal' });
+    x.account('microsoft');
+    assert.equal(await looksAgain(x, id), 'unconfirmed');
+    x.account('google', { label: 'Sam once more' });
+    assert.equal(await looksAgain(x, id), 'confirmed', isGone ? 'gone' : 'signed out');
+    assert.deepEqual([x.p.action(id).receipt?.ref['part'], x.sent()], [undefined, 1]);
+  }
+});
+
+async function foundAfterRestore(x: Lab, id: string): Promise<void> {
+  x.runner.isOpen = true;
+  x.waits = () => undefined;
+  // As after a restore: the set was made before it went out, and holds no bytes of the file.
+  x.p.tx((tx) => {
+    tx.prepare('UPDATE actions SET epoch = epoch - 1 WHERE id = ?').run([id]);
+    tx.prepare(
+      `UPDATE doc_edits SET state = 'staged', earlier = NULL,
+         online = json_remove(json_set(online, '$.sentAt', NULL), '$.isTaken', '$.isUnseen')
+       WHERE action_id = ?`,
+    ).run([id]);
+  });
+  assert.equal(await looksAgain(x, id), 'confirmed');
+  assert.equal(x.p.action(id).receipt?.ref['compared'], 'own', 'what is said of it is no more than was seen');
+}
+
+test('online.end: an edit that a backup has as not sent yet is looked for all the same', async (t) => {
+  const x = await lab(t);
+  await foundAfterRestore(x, await unseen(x, append));
+});
+
+test('online.end: purging a repeat found after restore leaves its original id used', async (t) => {
+  const x = await lab(t);
+  const first = await unseen(x, append);
+  x.runner.isOpen = true;
+  assert.equal(await looksAgain(x, first), 'confirmed');
+  const named = idOf(x);
+  await nextRun(x);
+  const second = await unseen(x, append, named);
+  assert.notEqual(second, first);
+  await foundAfterRestore(x, second);
+  const repeat = x.edits().find((e) => e['action_id'] === second) ?? assert.fail('no repeat');
+  const edits = documentRows.find((p) => p.table === 'doc_edits') ?? assert.fail('missing purge');
+  const refs = [String(repeat['id'])];
+  const now = x.p.clock.now();
+  x.p.tx((tx) => removeRows(tx, edits, { refs, tombstoneId: 'purge', now, digest: (s) => s }));
+  await nextRun(x);
+  refusedWith(await again(x, append, named), 'conflict', /nothing to repeat/);
+  assert.equal(x.sent(), 2);
+});
+
+test('online.end: a clock jump cannot expire a used action from an old backup', async (t) => {
+  const { store, blobs, clock, newId } = tempStore(t);
+  const journal = new EditJournal({ clock, newId, store: () => store, blobs: () => blobs });
+  const marker = `${REPEATED_ACTION}${newId('act')}`;
+  const put = (key: string, value: string): void =>
+    store.tx((tx) => {
+      tx.prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, ?)').run([
+        key,
+        value,
+        clock.now(),
+      ]);
+    });
+  const used = () => store.readTx((r) => r.prepare('SELECT value FROM meta WHERE key = ?').get([marker]));
+  put(marker, '1');
+  put(COUNTED, String(clock.now()));
+  clock.set(31 * 24 * 60 * 60_000);
+  await journal.tidy(() => Promise.resolve(null));
+  assert.ok(used());
+  put(COUNTED, String(clock.now()));
+  await journal.tidy(() => Promise.resolve(null));
+  assert.equal(used(), undefined);
 });
 
 test('online.end: rows that a look finds not there go out again', async (t) => {

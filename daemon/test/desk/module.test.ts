@@ -15,7 +15,7 @@ import { MacReady } from '../../src/desk/ready.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import { FakeProxy } from '../support/fake-mac.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
-import { until } from '../support/model-lab.ts';
+import { until, untilTold } from '../support/model-lab.ts';
 import { onEnd } from '../support/on-end.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type Pending, VmHost, allowed, set, sign } from '../support/vm-host.ts';
@@ -646,7 +646,8 @@ test('ready.short_inside: Health says it, and on the third short day of a week t
     if (day === 0) assert.match(JSON.stringify(await row(d)), /short of memory/);
     if (vm.run !== null) vm.run.inside = { ...short, level: 'normal', swapBytes: 0 };
     await d.waited(11_000);
-    assert.equal((await row(d))?.['state'], 'ok', 'it is over');
+    // The timer starts a request to the helper. Its answer can arrive after the first Health read.
+    await untilTold('the guest has recovered', async () => (await row(d))?.['state'] === 'ok');
     d.later(24 * 60 * 60_000);
   }
   assert.match(String(notices()[0]?.['body']), /needs more memory .*Choose 8 GB for it in Xinu Host/);

@@ -34,6 +34,13 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
     before: (d) => {
       seeded = String(d.rows('SELECT id FROM threads')[0]?.['id']);
       seedWork(d.store, seeded);
+      d.store.tx((tx) =>
+        tx
+          .prepare(
+            "INSERT INTO plan_leaves (id,account_id,work,turns_a_day,signed_at,created_at) VALUES ('pll_old','acc_old','all',5,0,0)",
+          )
+          .run(),
+      );
       const about = JSON.stringify({ recipients: [], flags: [], accepted: 0 });
       d.store.tx((tx) => {
         tx.prepare('UPDATE drafts SET context = ?').run([about]);
@@ -59,6 +66,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   const d = await onNewMac(t, newMac(t, { disk, key, set, without }), [says('Hello again.')], [post]);
   const { report } = await status(d);
   const check = (): void => {
+    assert.deepEqual(rows(d, 'SELECT id FROM plan_leaves WHERE ended_at IS NULL'), []);
     assert.deepEqual(rows(d, 'SELECT state, count(*) FROM actions GROUP BY state ORDER BY state'), [
       ...['confirmed 1', 'expired 2', 'unconfirmed 1'],
     ]);

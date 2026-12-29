@@ -27,6 +27,10 @@ const inBlocks = (list: string, key: string): string =>
 /** The other rows that show a file, each of which belongs to a thread. A lane that adds one adds it here. */
 const SHOWN = [
   "SELECT c.thread_id AS id FROM cards c WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1",
+  `SELECT c.thread_id AS id FROM cards c WHERE c.kind IN ('redact_review', 'file_handoff', 'document')
+     AND instr(c.body, ?1) > 0 AND (?1 IN (c.body ->> 'blob', c.body ->> '$.returned.blob')
+       OR c.kind = 'document' AND c.body ->> 'digest' = ?1
+       OR EXISTS (SELECT 1 FROM json_each(c.body, '$.pages') p WHERE ifnull(p.value ->> 'picture', p.value) = ?1))`,
   'SELECT d.thread_id AS id FROM drafts d WHERE d.text_blob = ?1',
   'SELECT r.thread_id AS id FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.result_blob = ?1',
   'SELECT r.thread_id AS id FROM actions a JOIN runs r ON r.id = a.run_id WHERE a.payload_blob = ?1',

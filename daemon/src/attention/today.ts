@@ -1,6 +1,8 @@
 import type { CardRecord, DigestItem, HeldBackRow, Today, TodayPart, TodayRow } from '@xinu/proto';
 import { SPACES, SPACE_NAMES } from '../bots/names.ts';
 import type { Reader } from '../engine/rows.ts';
+import { noticingLimits } from '../runtime/plan-leaves.ts';
+import { FIND } from '../finders/words.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { lastOwnerAct } from '../gateway/owner-act.ts';
 import type { Visibility } from '../gateway/private.ts';
@@ -9,6 +11,7 @@ import type { Reminders } from '../scheduler/reminders.ts';
 import { findAutomation } from '../scheduler/rows.ts';
 import { cardRecord, cardWaits } from '../store/index.ts';
 import { heldBack } from './held.ts';
+import { doneTodayWords } from '../outbound/activity.ts';
 import { asToday, registeredRows } from './today-parts.ts';
 
 /** The item that stands for a card which is no list, as the morning card names it. */
@@ -36,10 +39,24 @@ export function todayOf(r: Reader, o: TodayInput): Today {
     { name: 'needs_you', rows: needsYou(open) },
     { name: 'now', rows: more('now').toSorted(byTime) },
     { name: 'due', rows: [...cameOf(r, open), ...[...ofToday, ...more('due')].toSorted(byTime)] },
+    { name: 'coming', rows: more('coming').toSorted(byTime) },
     { name: 'people', rows: more('people') },
     { name: 'prepared', rows: more('prepared') },
     ...SPACES.map((space): TodayPart => ({ name: 'space', space, rows: gatheredFor(r, space, o.brief) })),
-    { name: 'done', rows: doneToday(r, day, seen) },
+    {
+      name: 'done',
+      rows: [
+        ...noticingLimits(r, now).map(({ account, title, detail }): TodayRow => ({
+          id: `noticing:${account}`,
+          kind: 'done',
+          title,
+          why: detail,
+          actions: [],
+          more: [],
+        })),
+        ...doneToday(r, day, seen),
+      ],
+    },
     { name: 'held_back', rows: heldToday(r, day, o) },
   ];
   return asToday(now, parts, coming.find((x) => (x.at ?? 0) >= day.to) ?? null);
@@ -115,7 +132,8 @@ const inThread = (threadId: string | null | undefined): { threadId?: string } =>
 /** What was gathered in a space for the morning card and has not been told: the same items, so the two never disagree. */
 const gatheredFor = (r: Reader, space: string, { card }: Composed): TodayRow[] =>
   card.items
-    .filter((i) => spaceOf(i) === space)
+    // What was noticed stands in the parts above.
+    .filter((i) => spaceOf(i) === space && i.source.kind !== FIND)
     .map((i) => {
       const row = { id: i.id, kind: i.source.kind, title: i.title, why: i.summary };
       const [, cardId, itemId] = /^(crd_[^/]+)\/(.+)$/s.exec(i.id) ?? [];
@@ -137,7 +155,7 @@ const spaceOf = ({ section }: DigestItem): string =>
 
 /**
  * One line for the work that was done without being asked for (R-156, point 6): today, or since the last sign of the owner
- * when that was before today, so that who opens the app after a while sees what went on (R-707).
+ * when that was before today, so that who opens the app after a while sees what went on (R-707). A separate line says what went outside today.
  */
 function doneToday(r: Reader, day: { from: number; to: number }, seen: Visibility): TodayRow[] {
   const from = Math.min(day.from, lastOwnerAct(r) ?? day.from);
@@ -150,9 +168,19 @@ function doneToday(r: Reader, day: { from: number; to: number }, seen: Visibilit
     .filter((x) =>
       [x['thread_id'], x['origin_thread']].every((id) => typeof id !== 'string' || seen.thread(id)),
     ).length;
-  if (n === 0) return [];
   const title = `${n === 1 ? 'One piece of work was' : `${n} pieces of work were`} done by itself ${from < day.from ? 'since you were last here' : 'today'}`;
-  return [{ id: 'done', kind: 'done', title, actions: [], more: [] }];
+  const acts = doneTodayWords(r, day, seen);
+  return [
+    ...(n === 0 ? [] : [{ id: 'done', kind: 'done', title, actions: [], more: [] }]),
+    ...(acts === null
+      ? []
+      : [
+          {
+            ...{ id: 'activity', kind: 'done', title: acts, actions: ['open' as const], more: [] },
+            on: { screen: 'activity' as const },
+          },
+        ]),
+  ];
 }
 /** The last line: how much made no sound, with the list behind it (R-441). */
 function heldToday(r: Reader, day: { from: number }, { now, seen }: TodayInput): TodayRow[] {

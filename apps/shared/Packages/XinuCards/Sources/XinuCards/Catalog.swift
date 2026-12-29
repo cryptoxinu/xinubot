@@ -187,9 +187,10 @@ public final class Catalog {
     switch body {
     // Code hands over what a job has found, what a bot has gathered and what it has to ask.
     case .text, .question, .file, .table, .digest, .view: [.bot, .engine]
-    case .progress, .trip, .files, .screenHelp, .secretForm: [.bot]
+    case .progress, .trip, .files, .screenHelp, .secretForm, .redactReview, .fileHandoff, .document:
+      [.bot]
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker,
-      .mandate, .reminder, .house, .errand, .call:
+      .mandate, .reminder, .house, .errand, .call, .find:
       [.engine]
     case .unknown: []
     }

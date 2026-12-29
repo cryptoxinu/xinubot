@@ -24,8 +24,8 @@ interface Asked {
   kind: 'question' | 'secret_form' | 'screen_help';
   /** What the card would say. */
   words: string;
-  /** The choices or form are part of the question. */
-  body?: Json;
+  /** The choices, form or computer are part of the question. */
+  body: Json;
   /** The run has read what is open, and this is about something else. */
   another?: boolean | undefined;
 }
@@ -66,9 +66,7 @@ const MOST_SHOWN = 10;
 export const notAsked = (store: Store, ctx: Pick<ToolContext, 'runId'>, q: Asked): ToolResult | null =>
   store.readTx((r) => {
     const open = openAsks(r, ctx.runId, q.kind);
-    const same = open.find(
-      (x) => x.words === q.words && (q.body === undefined || canonicalJson(x.body) === canonicalJson(q.body)),
-    );
+    const same = open.find((x) => x.words === q.words && canonicalJson(x.body) === canonicalJson(q.body));
     if (same === undefined && (open.length === 0 || q.another === true)) return null;
     if (same !== undefined) return { origin: 'system', content: facts({ status: 'not_asked', note: SAME }) };
     const shown = open.slice(-MOST_SHOWN);

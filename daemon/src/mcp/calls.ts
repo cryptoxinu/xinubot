@@ -11,6 +11,7 @@ import type { ServerWords } from '../policy/registries.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { NO_END } from '../tools/cards/answer-time.ts';
+import { NeverBegun, requireGoing } from '../tools/limits.ts';
 import { argsText } from '../tools/schema.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } from './client.ts';
@@ -163,6 +164,8 @@ export class McpCalls {
         this.#at(s, ctx, async (client, signal) => {
           this.#sameTool(s, offered.name, offered.digest);
           const timeoutMs = s.definition.toolTimeoutSec * 1000;
+          // The server may have needed seconds to come up.
+          if (!reads) requireGoing(ctx);
           isSent = true;
           try {
             return await client.call(offered.name, args, headerValues(offered, args), { signal, timeoutMs });
@@ -178,6 +181,7 @@ export class McpCalls {
       try {
         result = await once();
       } catch (e) {
+        if (e instanceof NeverBegun) throw e;
         this.#report(s, e);
         if (isSignIn(e)) return { ...this.#waits(s), applied: false };
         if (isOther(e)) return { ...this.#afterSignIn(s, 'answer'), isError: true, applied: false };

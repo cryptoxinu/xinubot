@@ -189,6 +189,20 @@ both('calendar.undo, a change is taken back once, and never over what was writte
   await w.end();
 });
 
+both('calendar.undo, the old version does not confirm a delayed undo', async (x) => {
+  const event = x.book(sam).put({ title: 'Dentist', start: at('10:15') });
+  const w = await x.atWork();
+  await x.tool(w, 'update', { ...(await named(x, w, 'Dentist')), changes: { title: 'Doctor' } });
+  await w.end();
+  x.calendars.acceptsNext = 'later';
+  await x.undo();
+  assert.equal(event.title, 'Doctor');
+  const text = x.cards('notice').at(-1)?.body['text'];
+  assert.ok(typeof text === 'string');
+  assert.match(text, /can’t confirm whether Undo worked/);
+  assert.equal(x.calendars.writes().length, 2);
+});
+
 both('calendar.undo, a press goes on after the service was away and after a crash', async (x) => {
   const book = x.book(sam);
   const e = book.put({ title: 'Dentist', start: at('10:15') });
@@ -299,17 +313,13 @@ test('calendar.floors, a floor that throws asks, too', async (t) => {
 });
 
 both('calendar.standing, a permission for exactly these people covers the next invitation', async (x) => {
-  let w = await x.atWork();
+  const w = await x.atWork();
   const invite = (title: string, ...attendees: string[]) =>
     x.tool(w, 'create', { title, start: { at: `${DAY}T17:00` }, attendees });
   const first = await invite('One', DANA);
   assert.ok(asks(first));
   assert.ok(x.actionOf(first).decision.choices.includes('always'), 'the card offers "From now on"');
   await x.answer(w, first, 'always');
-  // In this chat the answer of the calendar is something private, and "From now on" does not cover that (R-023).
-  assert.ok(asks(await invite('Too soon', DANA)));
-  await w.end();
-  w = await x.atWork();
   assert.equal(factsOf(await invite('Two', DANA))['done'], 'create');
   assert.ok(asks(await invite('Three', DANA, 'lee@firm.example')));
   await w.end();

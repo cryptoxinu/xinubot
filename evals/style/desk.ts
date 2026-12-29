@@ -248,8 +248,14 @@ export async function openDesk(t: Pick<TestContext, 'after'>, o: DeskOptions): P
   const isPaid = (last?.model ?? model) !== null;
   const live = writer === undefined ? [] : ['personal', 'work'].map((space) => ({ writer, space }));
   const d = await wholeDaemon(t as TestContext, scripted(requests, threads, { isPaid, breaks }), {
-    // The made-up channel stands in the place of the owner's mail and Slack, whose senders it brings itself.
-    ...{ root, isNew, swap: withChannels, without: ['mail', 'slack'], spaces: ['personal', 'work'] },
+    // The made-up channel stands in the place of the owner's mail, Slack and texts, whose senders it brings itself.
+    ...{
+      root,
+      isNew,
+      swap: withChannels,
+      without: ['mail', 'slack', 'apple-messages'],
+      spaces: ['personal', 'work'],
+    },
     ...(writer === undefined ? {} : { ceilingMicro: writer.capMicro }),
     signIns: live.map(({ writer: w, space }) => ({
       ...{ id: `W${space}`, label: 'The writer', slug: w.slug, wire: w.wire, model: w.model, space },

@@ -23,7 +23,7 @@ import { isOpenThread, threadFor } from './delivery.ts';
 import { nextFiring } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { findTrigger } from './registries.ts';
+import { findTrigger, timesOf } from './registries.ts';
 import { isOurs } from './right.ts';
 import {
   DEVICE_REMOVED,
@@ -189,7 +189,8 @@ export class StoredHolds implements Holds {
     skipWaiting(this.#p, t, s, reason);
     const a = inForce(this.#p, t, s);
     if (a === null) return;
-    if (isTimed(a.trigger)) setNext(t, s, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
+    if (isTimed(a.trigger))
+      setNext(t, s, a, nextFiring(timesOf(a, a.trigger), ownerZone(t), this.#p.clock.now()));
     // A source begins again with what comes now: nobody knows what it has seen since the backup.
     else findTrigger(a.trigger.kind)?.arm(t, s, a.trigger, a);
   }

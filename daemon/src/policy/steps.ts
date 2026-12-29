@@ -14,12 +14,15 @@ import { freeRule, sharedRule } from './free-list.ts';
 import {
   type AccessAnswer,
   isNewSinceSigned,
+  goesUnopened,
   isUnaskedPicture,
   leavesOwner,
   movesRows,
+  runsBrought,
   startsByItself,
 } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
+import { isWithinReplies } from './reply-limits.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isAlsoAsked } from './owners-run.ts';
@@ -239,10 +242,12 @@ export function startOf(
   // Looking into the account of another space sends nothing, but it is not this bot's to do unasked.
   if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)
     return { answer: 'ask', rules: [fired(5, 'other_space')] };
+  if (runsBrought(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.brought')] };
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
+  if (goesUnopened(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.place')] };
   if (isUnaskedPicture(c)) return { answer: 'ask', rules: [fired(5, 'picture.unasked')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);
@@ -250,6 +255,8 @@ export function startOf(
   if (c.isLeftBehind) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'device_gone')] };
   if (access?.goes !== 'show' && (access !== null || run.mode === 'run_everything') && !isWithinDay(c))
     return { answer: 'ask', rules: [fired(5, MANY)] };
+  const goesByRules = access === null ? run.mode === 'run_everything' : access.goes === 'send';
+  if (goesByRules && !isWithinReplies(c, isBegunByOwner)) return { answer: 'ask', rules: [fired(5, UNSEEN)] };
   if (access !== null) return byAccess(c, access);
   if (run.mode === 'run_everything') {
     if (isHeldToAsk(c.t, run)) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'ask_first')] };
@@ -263,6 +270,8 @@ export function startOf(
 }
 /** So many changes of the owner's calendar went without a question that this one asks (R-608). */
 const MANY = 'calendar.many';
+/** No more messages of this day go without being shown (R-164). */
+const UNSEEN = 'send.replies_per_day';
 
 /** What the owner chose with full access, attended or not (R-163). */
 function byAccess({ a }: Case, access: AccessAnswer): { answer: 'allow' | 'ask'; rules: Fired[] } {

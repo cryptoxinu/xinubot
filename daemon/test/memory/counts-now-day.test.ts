@@ -72,8 +72,9 @@ test('now.undo: what a misread sentence had ended holds again once that sentence
   assert.match(await asked(x, where), /"Bonn".*earlier: "Porto"/);
   const { tombstoneId } = await forget(x, { refs: [idOf(x, 'Bonn')], reason: 'not true' });
   const back = await asked(x, where);
-  assert.match(back, /\| "Porto" \|/);
-  assert.doesNotMatch(back, /Bonn|not settled|earlier/);
+  // It may have been true all the same, and then the first is over: only the owner can say so.
+  assert.match(back, /not settled: it may have changed or be over\..*\| "Porto" \|/);
+  assert.doesNotMatch(back, /Bonn|earlier/);
   // And the owner takes that back: nobody but the model had said that the one ends the other.
   await forget(x, { undo: tombstoneId ?? '' });
   const both = await asked(x, where);

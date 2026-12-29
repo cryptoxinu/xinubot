@@ -179,7 +179,7 @@ type Own = Exclude<SignedKind, 'approval' | 'approval_series' | 'grant'>;
 /** What the owner signs beside an action, with fields that fit. A new kind does not compile until it has its line. */
 const SIGNED: Record<Own, JsonObject> = {
   unlock: { sessionId: 'ses_1', sessionPub: 'x' },
-  lock: { isOn: true, idleMinutes: 15, pausesStanding: false },
+  lock: { rev: 0, isOn: true, idleMinutes: 15, pausesStanding: false },
   pin: { purpose: 'off' },
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
   folder: { folderId: 'fld_1', path: '/a', access: 'read', space: 'work' },
@@ -191,6 +191,7 @@ const SIGNED: Record<Own, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  plan_leave: { account: 'acc_01JZ0000000000000000000000', work: { kind: 'all' }, turnsPerDay: 20 },
   house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
   house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
   house_camera: { part: 'prt_1', name: 'Porch', on: true },

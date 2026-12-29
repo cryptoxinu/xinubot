@@ -206,7 +206,18 @@ test('tg.service_delete_restore: a set from before a deletion holds the message,
   x.keep(gone);
   x.keep(stays);
   const digests = x.tx((r) => digestsOf(r, A.id, '1', [gone.id]));
-  assert.ok(!digests.join().includes(gone.id));
+  // Digests and nothing else. Three figures of an id can stand in one by chance, so their absence would say nothing.
+  assert.equal(digests.length, 1);
+  assert.match(digests.join(), /^[0-9a-f]{64}$/);
+  assert.deepEqual(
+    digests,
+    x.tx((r) => digestsOf(r, A.id, '1', [gone.id])),
+    'the same id is known again',
+  );
+  assert.notDeepEqual(
+    digests,
+    x.tx((r) => digestsOf(r, A.id, '1', [stays.id])),
+  );
   x.tx((r) => {
     dropDeleted(r, { account: 'acc_01JZ0000000000000000000009', digests });
   });

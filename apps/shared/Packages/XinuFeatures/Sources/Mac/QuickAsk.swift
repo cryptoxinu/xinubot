@@ -156,7 +156,8 @@ public final class QuickAsk {
 
   /// Return. Each one begins a talk of its own. Returns the words that went, or nil when nothing did.
   @discardableResult
-  func send(confirming warning: PhotoWarning? = nil) async -> String? {
+  func send(confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false) async -> String?
+  {
     guard let draft, !isSending, draft.composer.canSend, let question = questions.first else {
       return nil
     }
@@ -173,7 +174,11 @@ public final class QuickAsk {
     do {
       let talk = try await talk(for: question, with: bot.bot, in: space)
       // What was changed since the key was not meant by it. The next Return sends it to the same talk.
-      guard composer.typed == meant, await composer.send(to: talk) else { return nil }
+      guard composer.typed == meant,
+        await composer.send(to: talk, checked: withoutOpening, pin: draft.pin)
+      else {
+        return nil
+      }
       answer = ThreadModel(talk, workspace: workspace, catalog: stage.catalog)
       questions.removeAll { $0.id == question.id }
       // Another app may have brought a question to the front meanwhile.

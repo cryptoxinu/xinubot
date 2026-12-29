@@ -5,6 +5,7 @@ import type { Automation } from '../../src/scheduler/automation.ts';
 import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import type { Versions } from '../../src/scheduler/versions.ts';
 import { forAnswer } from '../../src/tools/cards/answer-time.ts';
+import { askOwnerTool } from '../../src/tools/cards/ask-owner.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -224,6 +225,39 @@ test('alone.choices: identical words can ask the owner to choose from different 
       ['Home', 'Work'],
       ['Savings', 'Everyday'],
     ],
+  );
+});
+
+test('alone.computers: the same request for help on two computers keeps both cards', async (t) => {
+  let computer = 'cmp_scripted_work';
+  const help = askOwnerTool({
+    store: () => x.d.store,
+    computers: () => ({ placeOf: () => ({ computer }) }),
+  });
+  const box = fakeTool(
+    'box',
+    {
+      help: {
+        effect: 'internal_write',
+        does: (_, ctx) => help.run('screen_help', { question: 'Which file?', another: true }, ctx),
+      },
+    },
+    { resume: () => Promise.resolve(words('Thank you.')) },
+  );
+  const x: Alone = await alone(
+    t,
+    (seen) => (result(seen) ? says('Done.') : calls({ name: 'box', args: { op: 'help' } })),
+    { tools: [box] },
+  );
+  await automationApp(x.d.phone).on(shop({ tools: ['box'] }));
+  x.d.phone.close();
+  const at = desk(x);
+  const first = await at.comes('needs_owner');
+  computer = 'cmp_scripted_home';
+  const second = await at.comes('needs_owner');
+  assert.deepEqual(
+    at.open('screen_help').map((c) => c['run_id']),
+    [first, second],
   );
 });
 

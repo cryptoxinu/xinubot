@@ -46,10 +46,25 @@ struct Composer: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
+      if !composer.isLocked, let talk = model.content.thread,
+        let query = Mentions.fileQuery(composer.typed)
+      {
+        FileMentions(workspace: model.workspace, thread: model.id, space: talk.space, query: query)
+        { file in
+          guard Mentions.fileQuery(composer.typed) == query,
+            model.content.thread?.space == talk.space
+          else { return }
+          composer.text = String(composer.text.dropLast(query.count + 1))
+          take([file.item(in: talk.space, workspace: model.workspace)])
+        }.id([model.id, talk.space, query])
+      }
       if let about = composer.about { subject(about) }
       if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
+      }
+      if composer.wasNotOpened {
+        NotOpenedLine(model: model) { submit(newThread: false, withoutOpening: $0) }
       }
       if composer.lost > 0 { note(Self.lost(composer.lost), id: "composer.lost") }
       if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
@@ -344,17 +359,26 @@ struct Composer: View {
       returns += 1
       return
     }
-    guard composer.canSend, voice?.take(typed: composer) != true else { return }
+    guard composer.canSend, composer.retriesInNewThread || voice?.take(typed: composer) != true
+    else { return }
     submit(newThread: false)
   }
 
-  private func submit(newThread: Bool, confirming warning: PhotoWarning? = nil) {
+  private func submit(
+    newThread: Bool, confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false
+  ) {
     if isHearing { voice?.talk.finish() }
+    let edits = composer.edits
     Task {
+      guard edits == composer.edits else { return }
       let words = composer.text
-      if newThread {
-        if let new = await model.askInNewThread(confirming: warning) { openThread(new) }
-      } else if await model.sendMessage(confirming: warning) {
+      guard
+        let destination = await model.submit(
+          newThread: newThread, confirming: warning, withoutOpening: withoutOpening)
+      else { return }
+      if destination != model.id {
+        openThread(destination)
+      } else {
         sent += 1
         didSend()
         saidHere?(words)

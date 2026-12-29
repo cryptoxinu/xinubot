@@ -30,7 +30,7 @@ import { findSource } from '../../scheduler/triggers/port.ts';
 import { type OwnMessage, isOwnText, isOwnWish, ownMessages } from '../../scheduler/own-words.ts';
 import type { ReminderWords } from '../../scheduler/reminder-job.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
-import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
+import { CONDITION, type Condition, NAG, WAIT, type Wait } from '../../scheduler/reminder-form.ts';
 import type { Reminders } from '../../scheduler/reminders.ts';
 import {
   type Authority,
@@ -44,6 +44,7 @@ import { prepared } from '../../scheduler/triggers/prepare.ts';
 import type { Asked, Versions } from '../../scheduler/versions.ts';
 import { viewOf, viewsOf, whyNotNow } from '../../scheduler/view.ts';
 import { type When, type WhenAsked, distance, instantOf } from '../../scheduler/when.ts';
+import { mirror } from '../../reminders/apple.ts';
 import { DAYPARTS, partsOf } from '../../reminders/dayparts.ts';
 import { type DayParts, PARTS } from '../../reminders/form.ts';
 import { type SaidTime, checkNumbers, checkSaid, numbersOf, standsIn } from '../../reminders/checked.ts';
@@ -113,6 +114,7 @@ const WANTED = only(
 type Wanted = Partial<Automation> & Pick<Automation, 'name' | 'slug' | 'trigger'>;
 const WORKS = ['prompt', 'script', 'job', 'task'] as const;
 interface RemindArgs extends WhenAsked {
+  wait?: Wait;
   text: string;
   said?: SaidTime;
   nag?: { everyMinutes: number; mostADay?: number };
@@ -135,6 +137,7 @@ export interface FormKept {
   runId: string;
   threadId: string;
 }
+const formAsked = ({ asked, a }: FormKept): string => `${asked.bot}/${a.slug}`;
 interface TestArgs {
   slug?: string;
   script?: Script;
@@ -296,13 +299,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
   const messagesOf = (r: Reader, ctx: ToolContext): OwnMessage[] =>
     ctx.attended ? ownMessages(r, ctx.runId) : [];
   function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {
-    const { text: words, said, last, nag, doneWhen, unless, alarm, alarmWords, ...asks } = args;
+    const { text: words, said, last, nag, wait, doneWhen, unless, alarm, alarmWords, ...asks } = args;
     const zone = ownerZone(r);
     const messages = messagesOf(r, ctx);
     const read = said === undefined ? null : saidTime(r, { ...args, said }, ctx, messages);
     const m = {
       ...{ bot: ctx.bot, text: words, when: { ...asks, ...read?.asks }, space: ctx.space },
       ...{ slug: reminderSlug(ctx), ...(nag === undefined ? {} : { nag }) },
+      ...(wait === undefined ? {} : { wait }),
       ...(doneWhen === undefined ? {} : { doneWhen }),
       ...(unless === undefined ? {} : { unless }),
       ...(last === undefined ? {} : { last: instantOf(last, zone, 'last') }),
@@ -537,9 +541,12 @@ export function scheduleTool(p: ScheduleParts): Tool {
   };
 
   async function changeInPlace(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
-    if (!wantsApple(p, op)) return change(op, args, ctx);
-    // One of ours beside theirs, as only that can be an alarm (R-641, point 7).
-    const isAlarm = (args as RemindArgs).alarm === true && read((r) => isOrdered(r, ctx));
+    if (ctx.space !== 'personal' || !wantsApple(p, op)) return change(op, args, ctx);
+    const { wait, unless, doneWhen, alarm } = args as RemindArgs;
+    // Apple owns ordinary items. Only our scheduler watches conditions and sets phone alarms.
+    const isAlarm = alarm === true && read((r) => isOrdered(r, ctx));
+    if (!isAlarm && (wait !== undefined || unless !== undefined || doneWhen !== undefined))
+      return change(op, args, ctx);
     if (!isAlarm) requireOwnStore(p);
     return { ...(await change(op, args, ctx)), note: isAlarm ? ALARM_HERE : KEPT_HERE };
   }
@@ -595,23 +602,17 @@ export function scheduleTool(p: ScheduleParts): Tool {
   /** One card with what was understood, and nothing is made before its answer. */
   function ask(ctx: ToolContext, { a, asked }: Plan): JsonObject {
     return p.store().tx((t) => {
-      const isThere = t
-        .prepare("SELECT 1 AS n FROM cursors WHERE account_id = ? AND json_extract(position, '$.a.slug') = ?")
-        .get([`question:${REMINDER_FORM}`, a.slug]);
       const zone = ownerZone(t);
       const at = a.trigger.kind === 'once' ? timeWords(a.trigger.at, zone) : '';
       const what = a.job?.params['text'];
       const kept: FormKept = { a, asked, runId: ctx.runId, threadId: ctx.threadId };
-      if (isThere === undefined)
-        putQuestion(
-          t,
-          {
-            ...{ kind: REMINDER_FORM, threadId: ctx.threadId, runId: ctx.runId, labels: asked.labels },
-            prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”, on ${at}.`,
-            ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },
-          },
-          p.clock.now(),
-        );
+      putQuestion(t, {
+        ...{ kind: REMINDER_FORM, asks: formAsked(kept), labels: asked.labels },
+        legacyAsks: (k) => formAsked(k as unknown as FormKept),
+        ...{ threadId: ctx.threadId, runId: ctx.runId },
+        prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”, on ${at}.`,
+        ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },
+      });
       return {
         status: 'asked',
         note: 'Nothing is set yet: the time in this call is not the one in their words, so a card asks the owner. Do not ask again.',
@@ -811,7 +812,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
   }
 
   const op = (schema: JsonObject, effect: Operation['effect'], more: Partial<Operation> = {}): Operation => ({
-    ...{ schema, effect, labels: OWN },
+    // What is stopped can start again, and every version stays.
+    ...{ schema, effect, deletes: false, labels: OWN },
     ...more,
   });
   const changes = (name: string, schema: JsonObject, more?: Partial<Operation>): Operation =>
@@ -864,6 +866,11 @@ export function scheduleTool(p: ScheduleParts): Tool {
               ),
               description:
                 'When the owner wants to be reminded again and again until it is done, as often as they say',
+            },
+            wait: {
+              ...WAIT,
+              description:
+                'Instead of at: first message from/to an exact email address, arrival or departure at an address, an event by account and id, trip segment, find, file, or forecast in a town. Weather from/to are epoch milliseconds.',
             },
             doneWhen: { ...CONDITION, description: 'It is done by itself once this holds' },
             unless: { ...CONDITION, description: 'It does not come while this holds' },
@@ -971,7 +978,10 @@ function requireOwnStore(p: ScheduleParts): void {
   });
 }
 export function remindersStore(r: Reader): 'xinu' | 'apple' {
-  return countingValue(r, 'thing_setting', 'reminders.store') === 'apple' ? 'apple' : 'xinu';
+  return mirror(r)?.defaultList !== undefined ||
+    countingValue(r, 'thing_setting', 'reminders.store') === 'apple'
+    ? 'apple'
+    : 'xinu';
 }
 
 /** What was done before a crash is read from what is there, and is not done again. */

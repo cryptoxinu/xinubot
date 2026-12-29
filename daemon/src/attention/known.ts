@@ -11,14 +11,18 @@ export const knownWords = (r: Reader, of: { space: string; bot: string | null })
     .all([of.space])
     .flatMap((row) => {
       const id = String(row['class']);
-      const work = classOf(r, id)?.of;
+      const c = classOf(r, id);
       // Work that is gone says nothing any more.
-      if (work === undefined || (of.bot !== null && work.bot !== of.bot)) return [];
+      if (c === null || (of.bot !== null && c.of !== null && c.of.bot !== of.bot)) return [];
       const how = row['word'] === 'never' ? 'never come with a notification' : 'come without a notification';
+      const what =
+        c.of === null
+          ? `What I notice about ${c.who === null ? 'things like that' : `“${c.who}”`} will`
+          : `Results of “${c.of.slug.replaceAll('-', ' ')}”`;
       return [
         {
           ...{ id: `attention:${id}`, at: Number(row['created_at']) },
-          text: `Results of “${work.slug.replaceAll('-', ' ')}” ${how}.`,
+          text: `${what} ${how}.`,
           undo: { route: 'POST /attention/less', body: { itemId: id, word: 'more' } },
         },
       ];

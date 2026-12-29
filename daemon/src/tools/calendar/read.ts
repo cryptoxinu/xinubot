@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { busyRef } from '../../connections/registry.ts';
 import type { Account } from '../../connections/types.ts';
 import {
   type Busy,
@@ -188,7 +189,8 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
     [],
     readLabels(
       ctx.space,
-      got.map(({ account }) => account.id),
+      // Of the owner alone it says nothing but when they are free. What other people let them see is of the whole calendar.
+      got.map(({ account }) => ((a.with ?? []).length === 0 ? busyRef(account.id) : account.id)),
     ),
   );
 }

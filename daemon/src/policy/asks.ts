@@ -9,6 +9,7 @@ export const CONDITIONS = [
   ...(['shared_calendar'] as const),
 ] as const;
 export const SIGNATURE_REASONS = [
+  'text_signature',
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
   /** A reply that does not go to exactly the people of its conversation (L13b). */
   ...(['other_people'] as const),

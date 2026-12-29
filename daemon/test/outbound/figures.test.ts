@@ -194,7 +194,7 @@ function answers(x: Lab, option: string): void {
   x.tx((tx) => {
     const card = visibleCard(tx, question.id, DEVICE) as CardRecord & { body: JsonObject };
     actOnAnswer(tx, card, option, { deviceId: DEVICE, kind: 'phone', epoch: 1 });
-    const body = { ...card.body, answer: option };
+    const body = { ...card.body, answer: option } as never;
     tx.updateCard(question.id, { body, state: 'resolved', resolvedBy: DEVICE });
   });
 }

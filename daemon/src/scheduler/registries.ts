@@ -53,6 +53,8 @@ export interface JobInput extends GateInput {
   missed: number;
   /** What fired it. */
   key: string;
+  /** What starts it, with the hours of its job. */
+  trigger: Trigger;
 }
 /** Why a firing ends without its work, or in the middle of it. */
 export type Over =
@@ -95,9 +97,9 @@ export interface JobParts {
    */
   check?(params: JsonObject, at?: { r: Reader; bot: string; space: string; a?: Automation }): void;
   /**
-   * `free`: it calls no model, reads and writes nothing of the owner's, tells only them and needs no network (rule 60).
-   * Whoever says nothing is not free. `tap`: it changes something of the owner's that needs no signature, so a tap of theirs
-   * turns it on.
+   * `free`: it calls no model, reads and writes nothing of the owner's, tells only them, and opens no address but those in
+   * `params.reads`, each of which is asked about like one of a script (rule 60). Whoever says nothing is not free. `tap`: it
+   * changes something of the owner's that needs no signature, so a tap of theirs turns it on.
    */
   effectOf?(params: JsonObject): 'free' | 'tap' | 'asks';
   /** What it does, for the sheet that the owner signs. */
@@ -108,6 +110,8 @@ export interface JobParts {
     a: Automation,
     at: { bot: string; version: number; threadId?: string; offer?: string },
   ): ProposedRule;
+  /** Hours on the clock at which it has to run on each day of its trigger, whatever the hours of that are. */
+  hours?(params: JsonObject): readonly number[];
   /** In the transaction in which the owner turns it on with their signature. `sheet`: all of the text that they signed. */
   signed?(t: Tx, id: AutomationId, params: JsonObject, by: { authority: OwnerSigned; sheet: string }): void;
   /**
@@ -265,6 +269,12 @@ export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isAnyHour = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.anyHour === true;
+/** Its times, with those hours at which its job has to run whatever the trigger says. */
+export function timesOf<T extends Trigger>(a: Pick<Automation, 'job'>, t: T): T {
+  if (t.kind !== 'cron' || a.job === undefined) return t;
+  const also = findJob(a.job.runner)?.hours?.(a.job.params) ?? [];
+  return also.length === 0 ? t : { ...t, also };
+}
 /** Without a sandbox nothing of it was done. A task or another job may have done a part of its work before it needed one. */
 export const isOnlyCode = (a: Automation): boolean =>
   a.script !== undefined || a.prompt !== undefined || findJob(a.job?.runner ?? '')?.onlyCode === true;

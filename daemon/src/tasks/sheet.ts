@@ -4,6 +4,7 @@ import { type LoggedChange, changesOf } from '../bots/home-log.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { TaskJson } from './schema/types.ts';
+import { codesOf } from './teach/codes.ts';
 import { cut, folderOf, spaceOf, taskAt, taskFile, taskOf, tasksOf } from './teach/files.ts';
 import { ruleIds, stepIds } from './teach/keep-parts.ts';
 import { doesLine, inputWords } from './teach/receipt.ts';
@@ -37,7 +38,7 @@ export function listOf(r: Reader, home: HomeRepo, bot: string, spaces: readonly 
       return [
         {
           ...{ name: t.id, title: t.title, when: upper(line(voiced(t.when))), madeBy: t.madeBy, space },
-          ...{ line: `${upper(doesLine(t))}.`, ...usedOf(r, bot, t.id) },
+          ...{ line: `${upper(doesLine(t, codesOf(r, space, t)))}.`, ...usedOf(r, bot, t.id) },
         },
       ];
     }),

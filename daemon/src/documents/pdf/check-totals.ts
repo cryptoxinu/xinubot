@@ -106,6 +106,9 @@ function figure(text: string, mark: '.' | ','): Decimal | null {
   return value !== null && isLess ? negate(value) : value;
 }
 
+/** The owner writes English: a comma right before three digits, and no other sign, stands between thousands. */
+const IN_ENGLISH = /^\D*[1-9]\d{0,2},\d{3}\D*$/;
+
 /** What the fields show, each picture, as a reader of pages sees it. */
 type Pictures = ReadonlyMap<string, readonly string[]>;
 /**
@@ -208,7 +211,9 @@ export function numbersIn(
         throw failed(`"${name}" does not hold its number as programs for forms do`);
       continue;
     }
-    const wanted = figure(plain.replace('%', ''), look.mark) ?? figure(plain, look.mark === '.' ? ',' : '.');
+    const bare = plain.replace('%', '');
+    const mark = IN_ENGLISH.test(bare) ? '.' : look.mark;
+    const wanted = figure(bare, mark) ?? figure(bare, mark === '.' ? ',' : '.');
     const number = plain.endsWith('%') && wanted !== null ? { c: wanted.c, e: wanted.e + 2 } : wanted;
     const value = parse(held);
     if (value === null || number === null || compare(value, number) !== 0 || third(held) !== Number(held))
@@ -264,7 +269,8 @@ export function totalsIn(
     const text = said.replace(look?.money.trim() ?? '', '');
     const [point, comma] = [figure(text, '.'), figure(text, ',')];
     if (look !== null && point !== null && comma !== null) return look.mark === '.' ? point : comma;
-    return point === null || comma === null ? (point ?? comma) : compare(point, comma) === 0 ? point : null;
+    if (point === null || comma === null) return point ?? comma;
+    return compare(point, comma) === 0 || IN_ENGLISH.test(text) ? point : null;
   };
   /** Whether each picture of the old file that shows a number shows this one. */
   const showsIt = (name: string, value: Decimal, look: Seen): boolean =>

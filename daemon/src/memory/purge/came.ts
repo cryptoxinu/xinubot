@@ -37,11 +37,15 @@ export const CAME: Readonly<Record<string, string>> = {
   records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
     AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
       WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
+  // What was said there of somebody's try.
+  owner_attempts: `x.id IN (SELECT attempt_id FROM noted_tries WHERE account_id IN (SELECT value FROM json_each(?1)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
   ...{ contact_times: of('account_id'), extracted_items: of('account_id') },
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
+  // What was noticed there, with whatever was made for it.
+  finds: `(${NAMES} OR ${of('account_id')})`,
   // The address of a request can hold what the run had read there.
   vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
   // Its lines and what it proves go with the form.
@@ -51,6 +55,8 @@ export const CAME: Readonly<Record<string, string>> = {
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
   ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
+  // A document goes as a whole, with the version that says where it came from.
+  ...{ doc_versions: NAMES, documents: `x.id IN (SELECT x.doc_id FROM doc_versions x WHERE ${NAMES})` },
   // The code of a system can hold what its bot had read, and so can what its steps kept.
   ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES, system_pages: NAMES },
   // An answer that described a picture can say what the same run has read there.

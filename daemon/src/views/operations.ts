@@ -4,6 +4,7 @@ import type { Host } from '../host.ts';
 import type { JSONSchema } from '../models/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
 import type { CardBody, ToolContext, ToolResult } from '../tools/types.ts';
 import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsOut } from './change.ts';
 import { resultsOf } from './agree.ts';
@@ -154,14 +155,16 @@ class BotViews {
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
     const id = this.#p.rows().newId();
-    const read = await readSources(this.#p.host(), raw, ctx);
+    const rows = await readSources(this.#p.host(), raw, ctx);
+    const read = { ...rows, labels: unionLabels(rows.labels, composed?.labels ?? NONE) };
     const around = await this.#around(raw, ctx, read, { id, rev: 1, last }, composed?.pictures);
     const { steps, asOf } = composed ?? {};
     const found = checkView(raw, { ...around, ...(steps === undefined ? {} : { steps }) });
     if (found.whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
     const whole: View = {
       ...found.whole,
-      ...(asked === undefined ? {} : { ready: asked.name }),
+      // Keep even an empty ready page in the set of views that are drawn anew.
+      ...(asked === undefined ? {} : { ready: asked.name, sources: found.whole.sources ?? [] }),
       ...(asOf === undefined ? {} : { asOf: Math.min(asOf, found.whole.asOf ?? asOf) }),
     };
     const made: CardBody = (t, labels) => ({

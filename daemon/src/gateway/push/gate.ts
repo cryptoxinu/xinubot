@@ -13,7 +13,7 @@ import { WHO_WRITES } from '../asked.ts';
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
 const NEEDS_OWNER = new Set([
   ...['approval', 'question', 'secret_form', 'draft', 'challenge', 'sign_in', 'reminder', 'files'],
-  ...['screen_help', 'hand_back'],
+  ...['screen_help', 'hand_back', 'redact_review', 'file_handoff'],
 ]);
 /** Of those: a run stands still until it is answered. An approval always speaks, and a draft has a rule of its own. */
 export const HOLDS_UP: ReadonlySet<string> = new Set(['question', 'secret_form', 'files', 'screen_help']);
@@ -74,11 +74,15 @@ const WORTH_KNOWING = new Set([
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */
-export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>): PushLevel | null {
+export function levelOf(
+  i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped' | 'isWorthIt'>,
+): PushLevel | null {
   // One notice speaks for all that was asked while the app was closed, and whoever asked hears nothing of its sheets.
   if (i.kind === 'approval' && i.class === 'while_closed') return null;
   if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
+  // What a bot noticed by itself: only what is worth it asks to be heard, and nothing of it ever rings like an alarm.
+  if (i.kind === 'find' || i.kind === 'digest') return i.isWorthIt === true ? 'active' : null;
   if (i.kind !== 'notice') return null;
   if (SAFETY.has(i.class ?? '')) return 'time_sensitive';
   if (i.class === 'outcome_not_done' && i.isStopped === true) return null;
