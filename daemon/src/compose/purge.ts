@@ -24,7 +24,7 @@ export const composeRows: RowPlace[] = [
   },
   {
     ...{ name: 'documents.title documents.template_body documents.form_body', table: 'documents' },
-    ...{ kind: 'document', ids: 'doc_', key: 'x.id', at: 'x.created_at', title: 'x.title' },
+    ...{ kind: 'document', ids: 'doc_', key: 'x.id', at: 'x.created_at', shows: 'x.title' },
     blobs: ['form_sha'],
     goes: `${ofRunsThatGo('documents')}
       UNION SELECT doc_id FROM doc_versions

@@ -53,7 +53,7 @@ test('purge.files: a document that goes lets go of the file of each of its versi
   });
   const p = x.port('purger');
   const g = await p.gather([doc]);
-  x.tx((tx) => p.begin(tx, g, false));
+  await p.written(x.tx((tx) => p.begin(tx, g, false)));
   await p.idle();
   assert.equal(x.count('SELECT count(*) FROM documents') + x.count('SELECT count(*) FROM doc_versions'), 0);
   assert.equal(x.count('SELECT refs FROM blobs WHERE sha256 = ?', sha256), 1);
