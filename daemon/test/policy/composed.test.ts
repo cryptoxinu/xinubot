@@ -341,7 +341,11 @@ test('place.kept: in a talk that holds what lies around the owner, they see what
     for (const more of [{ tellsPlace: true }, {}]) {
       const d = await judge(search(more), AROUND, { mode });
       assert.deepEqual([d.answer, ruleIds(d).at(-1), d.choices], ['ask', 'tight.place', ['once', 'deny']]);
-      assert.equal((await judge(search(more), BOTH, { mode })).answer, 'allow', 'any other search never asks');
+      assert.equal(
+        (await judge(search(more), BOTH, { mode })).answer,
+        'allow',
+        'any other search never asks',
+      );
     }
   }
 });

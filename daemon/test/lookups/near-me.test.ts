@@ -87,7 +87,10 @@ test('lookups.near_me: the phone in front says where it is, once, and nothing ke
 test('lookups.near_me: what the bot then writes into an address itself is one card with all of it', async (t) => {
   const url = 'https://example.org/find?q=12+High+Street';
   const opens: Turn = {
-    events: [{ tool_call: { name: 'web_fetch', args: { op: 'fetch', urls: [url] } } }, { stop: 'tool_calls' }],
+    events: [
+      { tool_call: { name: 'web_fetch', args: { op: 'fetch', urls: [url] } } },
+      { stop: 'tool_calls' },
+    ],
   };
   const { d, web, inFront, send, asked, say } = await lab(t, [nearMe, opens, says]);
   web.set('/find', { body: '<p>Open until six.</p>' });

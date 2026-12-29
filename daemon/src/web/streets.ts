@@ -2,10 +2,10 @@ import { plainWords } from '../browser/write-words.ts';
 
 /** What a street is called beside its name, in the spelling of `plainWords`. */
 const KINDS = new Set(
-  ('street st road rd avenue ave lane ln drive dr way square sq place pl court ct close terrace boulevard blvd alley row ' +
-    'park highway hwy strasse str weg platz allee gasse rue via calle avenida rua praca piazza the of de la le du').split(
-    ' ',
-  ),
+  (
+    'street st road rd avenue ave lane ln drive dr way square sq place pl court ct close terrace boulevard blvd alley row ' +
+    'park highway hwy strasse str weg platz allee gasse rue via calle avenida rua praca piazza the of de la le du'
+  ).split(' '),
 );
 /** A name this long says enough alone. "High" and "Park" are also words of any other question. */
 const LONG_NAME = 5;

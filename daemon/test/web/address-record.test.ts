@@ -240,9 +240,20 @@ test('address_record.place: a street from around the owner is known in the words
   read(w, 'map', '3 Elsewhere Road');
   assert.equal(await tells('the weather'), true, 'this one was not around the owner');
   read(w, 'map', '12 High Street; 7 Kentish Town Road; 1 Miller Lane; Hauptstraße 5', { labels });
-  for (const words of ['pharmacy 12 high street', 'HIGH ST opening hours', 'kentish town cafés', 'hauptstrasse'])
+  for (const words of [
+    'pharmacy 12 high street',
+    'HIGH ST opening hours',
+    'kentish town cafés',
+    'hauptstrasse',
+  ])
     assert.equal(await tells(words), true, words);
-  for (const words of ['high protein bread', 'the weather', 'street food', 'Elsewhere Road', 'Miller Lane bakery'])
+  for (const words of [
+    'high protein bread',
+    'the weather',
+    'street food',
+    'Elsewhere Road',
+    'Miller Lane bakery',
+  ])
     assert.equal(await tells(words), false, words);
 });
 

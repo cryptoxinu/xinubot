@@ -10,7 +10,8 @@ import { answerFor } from './named-sites.ts';
 import { neededFacts } from './registries.ts';
 
 /** `learned_source` and `learned_run`: which of the two limits of learned addresses is reached. `place`: one card. */
-export type AddressAnswer = 'none' | 'logged' | 'place' | 'use_search' | 'learned_source' | 'learned_run' | 'masked';
+export type AddressAnswer =
+  'none' | 'logged' | 'place' | 'use_search' | 'learned_source' | 'learned_run' | 'masked';
 export interface Tight {
   untrusted: boolean;
   address: AddressAnswer;
