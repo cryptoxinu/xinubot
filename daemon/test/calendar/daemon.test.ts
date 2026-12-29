@@ -570,9 +570,14 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   next.push(
     () => use('contacts', 'search', { query: 'dana' }),
     () => suggests('family', { ownerWords: 'We are married' }),
+    // The second reader, who hears what the owner wrote and nothing of what the bot makes of it.
+    () => says(JSON.stringify({ states: true, words: 'We are married since May' })),
     () => says('Noted.'),
   );
   assert.equal(await d.ask(await d.thread(), 'Dana? We are married since May'), 'succeeded');
+  const reader = textOf(d.script.seen.at(-2));
+  assert.match(reader, /<owner_said>\s*Dana\? We are married since May\s*<\/owner_said>/);
+  assert.doesNotMatch(reader, /You said so/);
   assert.deepEqual(await dana(), ['family', true, 0], x.heard());
 
   // Taken back, the same question is open again, on a card that the owner can answer.
