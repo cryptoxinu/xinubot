@@ -3,7 +3,7 @@ import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
 import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
-import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
+import { type Reader, atReset, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { isOfFew, isWithinDay } from './calendar-limits.ts';
 import type { Case } from './case.ts';
@@ -23,6 +23,7 @@ import {
 } from './kinds.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
+import { theirMessages } from '../memory/pass/own-messages.ts';
 import { bareSubject } from './readers.ts';
 import { automationForbidsTools, isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
@@ -190,9 +191,15 @@ export function isBegunByOwner(r: Reader, root: Run): boolean {
     .get([root.id]);
   return first?.['source'] === 'owner';
 }
+/**
+ * Whether the owner has written something in this work themself: what they send joins a run that is at work, also one that
+ * began by itself. It says that there are words to read, and never that an act is ordered: `ownerOrder` says that.
+ */
+export const hasOwnersWord = (r: Reader, run: Run): boolean =>
+  theirMessages(r, { runs: [run.id, run.rootId] }, { most: 1 }).length > 0;
 /** The same, and nobody else had a word in it: no command line, and no device that is not theirs (R-264, R-541). */
 export const isFromOwner = (r: Reader, run: Run): boolean =>
-  isBegunByOwner(r, readRun(r, run.rootId)) && doubtOf(r, run) === null;
+  hasOwnersWord(r, run) && doubtOf(r, run) === null;
 
 /**
  * Writes of a run that stay in its own talk or workspace, and those that only bring the owner something to decide. By the

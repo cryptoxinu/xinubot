@@ -238,7 +238,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     keep(['second']);
     assert.deepEqual(await ensure(), ['new', null], 'the login is for another bot');
     keep('space');
-    assert.deepEqual(await ensure({ source: 'automation' }), ['closed', null], 'nobody asked for this run');
+    assert.deepEqual(await ensure({ itself: 'automation' }), ['closed', null], 'nobody asked for this run');
     const [door, id] = await ensure();
     assert.equal(door, 'kept');
     assert.match(id ?? '', /^acc_/);
@@ -430,7 +430,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
 
   /** A run that began by itself. The engine has no gate for automations here, so it is one from its start on. */
   const automated = async (thread: string): Promise<AtWork> => {
-    const w = await x.p.atWork({ thread, source: 'automation' });
+    const w = await x.p.atWork({ thread, itself: 'automation' });
     x.p.tx((t) => t.prepare("UPDATE runs SET automation = 'daily' WHERE id = ?").run([w.run.id]));
     return w;
   };
@@ -501,7 +501,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const row = () =>
       x.p.read((r) => r.prepare('SELECT state, config FROM accounts WHERE id = ?').get([account]));
 
-    const system = await x.p.atWork({ thread, source: 'system' });
+    const system = await x.p.atWork({ thread, itself: 'system' });
     refusedWith(await read(system), 'policy_blocked', /may not use/);
     await system.end();
     assert.equal(proposals().length, 0);
@@ -600,8 +600,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const rows = () => x.p.read((r) => r.prepare("SELECT id FROM accounts WHERE kind = 'site'").all([]));
     const site = 'https://forum.example.org';
     const thread = x.p.thread();
-    x.p.say(thread, `Use ${site}`);
-    for (const w of [await automated(thread), await x.p.atWork({ thread, source: 'system' })]) {
+    await (await x.p.atWork({ thread, words: `Use ${site}` })).end();
+    for (const w of [await automated(thread), await x.p.atWork({ thread, itself: 'system' })]) {
       assert.equal(x.browser.chooseSite(SPACE, site, { runId: w.run.id }), null, w.run.source);
       await w.end();
     }

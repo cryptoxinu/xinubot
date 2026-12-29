@@ -132,14 +132,20 @@ export interface PolicyTest {
   child(of: string): string;
   /**
    * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
-   * `words`: what the owner typed to begin it, or their message as it is kept. `proof`: how it was shown that they did, as `messages.proof` has it.
+   * `words`: what the owner typed to begin it, or their message as it is kept. `proof`: how it was shown that they did, as
+   * `messages.proof` has it. `itself`: it began by itself, and the words are those of the routine or the program.
    */
   atWork(
-    o?: { thread?: string; device?: string; words?: string | MessageBlock[]; proof?: string } & Record<
-      string,
-      SqlValue | MessageBlock[]
-    >,
+    o?: {
+      thread?: string;
+      device?: string;
+      words?: string | MessageBlock[];
+      proof?: string;
+      itself?: 'automation' | 'system';
+    } & Record<string, SqlValue | MessageBlock[]>,
   ): Promise<AtWork>;
+  /** The owner writes in the talk of a run at work, and the engine hands it to that run. */
+  joins(run: Run, words: string | MessageBlock[], proof?: string): void;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
   judge(ctx: { run: Run }, call: Call, more?: Partial<ProposedAction>): Promise<Decision>;
@@ -379,7 +385,15 @@ export async function policyStart(
       return id;
     },
     async atWork(runOf = {}) {
-      const { thread = p.thread(), device = p.phone.deviceId, words = 'Go on', proof, mode, ...set } = runOf;
+      const {
+        thread = p.thread(),
+        device = p.phone.deviceId,
+        words = 'Go on',
+        proof,
+        itself,
+        mode,
+        ...set
+      } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
@@ -388,6 +402,12 @@ export async function policyStart(
             blocks: typeof words === 'string' ? typed(words) : words,
             ...(proof === undefined ? {} : { proof }),
           });
+          if (itself !== undefined) {
+            t.prepare(
+              "UPDATE messages SET role = 'system', source = ?, origin = 'system', run_id = ? WHERE id = ?",
+            ).run([itself, made.runId, made.messageId]);
+            t.prepare('UPDATE runs SET source = ? WHERE id = ?').run([itself, made.runId]);
+          }
           for (const [column, value] of Object.entries(set))
             t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([
               (value as SqlValue | undefined) ?? null,
@@ -403,6 +423,17 @@ export async function policyStart(
         tx((t) => t.prepare('UPDATE runs SET mode = ? WHERE id = ?').run([mode, w.run.id]));
       if (mode === 'run_everything') p.everything(w.run.bot);
       return w;
+    },
+    joins(run, words, proof) {
+      tx((t) => {
+        const made = t.acceptOwnerMessage({
+          ...{ deviceId: p.phone.deviceId, clientOpId: `op${++ops}`, threadId: run.threadId },
+          blocks: typeof words === 'string' ? typed(words) : words,
+          ...(proof === undefined ? {} : { proof }),
+        });
+        if (made.runId !== run.id) throw new Error('this run is not at work, so nobody can join it');
+        t.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([run.id, made.messageId]);
+      });
     },
     device(name, more = {}) {
       const s = newSigner(newId('dev'));

@@ -10696,4 +10696,11 @@ of R-498, point 4, of R-531, point 4, and of the first yes of R-540, point 2.
    code has read. A list that they signed stays.
 9. Without the lock, or where no model answers, each of these is one sheet.
 
-*Test:* `test/policy/their-messages.test.ts`.
+**Who began a run does not say whose order an act is.** What the owner writes joins the run that is at work in that talk, also
+one that a routine or the program began.
+
+10. Every place asks for a message of theirs in this run or the one it came from, and `ownerOrder` reads whether it orders this
+    very act. What the run does by itself beside that message stays what it was: it needs a signature or one sheet, a login
+    opens for it by a signed list alone, and that the owner connected a site is no yes for its searches.
+
+*Tests:* `test/policy/their-messages.test.ts`, `test/browser/order-of-sites.test.ts`, `test/errands/ordered.test.ts`.

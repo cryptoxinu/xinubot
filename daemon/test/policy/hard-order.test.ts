@@ -127,7 +127,7 @@ test('hard.order: work that began by itself has no order, and no model is asked'
   const { model, judge } = await lab(t);
   model.says = yes;
   for (const [words, rule, call] of ORDERED) {
-    const d = await judge(words, call, { source: 'automation' });
+    const d = await judge(words, call, { itself: 'automation' });
     assert.deepEqual([d.answer, ruleIds(d)], ['block', [`hard.${rule}`]], words);
   }
   assert.equal(model.asked, 0);

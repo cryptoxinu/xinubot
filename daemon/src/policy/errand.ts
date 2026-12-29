@@ -4,7 +4,7 @@ import type { Case } from './case.ts';
 import { sameJson } from './case.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import { isConnected, isSpokenOf, siteKey } from './named-sites.ts';
-import { doubtOf, isBegunByOwner } from './steps.ts';
+import { doubtOf, hasOwnersWord, isBegunByOwner } from './steps.ts';
 import { isTold, ownText } from './told.ts';
 
 /** The one tool that looks something up on a site by pressing and typing. */
@@ -66,9 +66,9 @@ function toldTo(c: Case, origin: string): number {
 
 function yesFor(c: Case, origin: string): Yes | null {
   if (isGrantedInTask(c, origin)) return 'granted';
-  // What begins by itself or by a tap on a view goes by what the owner has signed, and by no word in a talk.
+  if (hasOwnersWord(c.t, c.run) && isOrderedBefore(c, origin)) return 'ordered';
+  // What begins by itself or by a tap on a view goes by what the owner has signed or ordered, and not by what they connected.
   if (!isBegunByOwner(c.t, readRun(c.t, c.run.rootId))) return null;
-  if (isOrderedBefore(c, origin)) return 'ordered';
   // Where they speak of the site it may be to leave it out, so that they connected it once says nothing for this task.
   return isConnected(c, origin) && !isSpokenOf(ownText(c), origin) ? 'account' : null;
 }
@@ -99,7 +99,7 @@ function isGrantedInTask(c: Case, origin: string): boolean {
  */
 const isOrderedBefore = (c: Case, origin: string): boolean =>
   !isRefused(c, origin) &&
-  hadSince(c, origin, "a.state <> 'refused' AND a.target ->> '$.class' = 'lookup'", "LIKE 'order.%'");
+  hadSince(c, origin, "a.state <> 'refused' AND a.target ->> '$.class' = 'lookup'", "= 'order.session'");
 const isRefused = (c: Case, origin: string): boolean =>
   hadSince(c, origin, "a.state = 'refused'", "= 'errand.site'");
 

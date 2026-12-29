@@ -43,8 +43,8 @@ interface Row extends NamedAccount {
 /**
  * What stands between a run and a login at a site. `there`: this bot has an account of it. `kept`: it has none, and the
  * owner keeps a login for it here that this bot may be given. `new`: neither, so one is made only by the owner's order or
- * their yes (`floor.new_site`). `closed`: nobody of theirs asked, for this began by itself, or a command line or a device in
- * question had a word in it (R-531).
+ * their yes (`floor.new_site`). `closed`: they have written nothing in this work, or a command line or a device in question
+ * had a word in it (R-531).
  */
 export type Door = 'there' | 'kept' | 'new' | 'closed';
 interface Found {
@@ -62,7 +62,7 @@ function find(r: Reader, { space, origin, runId, another = false }: NewSite): Fo
   const all = rowsAt(r, space, origin);
   const mine = all.filter((a) => a.bots.includes(bot));
   const isTheirs = isFromOwner(r, run);
-  const order = isTheirs ? theirMessages(r, { runs: [rootId] }) : [];
+  const order = isTheirs ? theirMessages(r, { runs: [rootId, runId] }) : [];
   const found = { all, mine, order };
   if (mine.length > 0) return { ...found, door: another && wantsMore(r, mine, order) ? 'new' : 'there' };
   if (!isTheirs) return { ...found, door: 'closed' };

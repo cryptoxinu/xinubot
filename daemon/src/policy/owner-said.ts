@@ -3,7 +3,7 @@ import { type Reader, atReset, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
-import { doubtOf, isBegunByOwner } from './steps.ts';
+import { isFromOwner } from './steps.ts';
 
 // Who said it (R-700, R-708): the one function that answers whether words are the owner's own.
 
@@ -64,12 +64,11 @@ export function routineOf(r: Reader, run: Run): string | null {
 /**
  * What the owner has said themself for this work, and in the day before it in its talk, oldest first: from a device that is
  * theirs and still trusted, without what they pasted, quoted or forwarded, and without what came while their app was closed.
- * Null: neither they nor a routine began it, or somebody else has a word in it, as a view, a command line or a device that
- * they have not called theirs. A run of another bot counts by the work that it belongs to.
+ * Null: they have written nothing in it, or somebody else has a word in it, as a view, a command line or a device that they
+ * have not called theirs. A run of another bot counts by the work that it belongs to.
  */
 export function ownerSaid(r: Reader, run: Run, now: number): Said[] | null {
-  if (!isOfRoutine(r, run) && !isBegunByOwner(r, readRun(r, run.rootId))) return null;
-  if (doubtOf(r, run) !== null) return null;
+  if (!isFromOwner(r, run)) return null;
   const rows = rowsOf(r, run, now).filter((m) => !isClosed(m));
   const isTheirs = (m: Row): boolean => m['theirs'] === 1;
   const here = rows.filter((m) => m['here'] === 1);

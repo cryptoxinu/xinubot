@@ -92,8 +92,8 @@ test('choose.another: a further account is made when the bot says that the owner
   assert.equal(rows().length, 3);
   // No run that began by itself makes one, whatever stands in its chat.
   const thread = x.p.thread();
-  x.p.say(thread, `Use another account at ${HOST}`);
-  await asks('Go on', { thread, source: 'automation', another: true });
+  await (await x.p.atWork({ thread, words: `Use another account at ${HOST}` })).end();
+  await asks('Go on', { thread, itself: 'automation', another: true });
   assert.equal(rows().length, 3);
 });
 

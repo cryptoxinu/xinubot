@@ -266,7 +266,7 @@ const factsOf = (target: JsonObject, words: string): ActionFacts => ({
   payload: new TextEncoder().encode(words),
 });
 const NOT_THEIRS =
-  'this work was not begun by the owner alone, so it connects no new site: tell them, and they can ask for it in a new chat';
+  'the owner alone connects a new site, and in this work they have written nothing themself or somebody else had a word: tell them, and they can ask for it in a new chat';
 const NO_LOGIN = 'no login of theirs is used by you there, so there is nothing to end';
 const ENDED =
   'it is no longer used: tell the owner in one sentence, and that they can sign in there once more to take it back';

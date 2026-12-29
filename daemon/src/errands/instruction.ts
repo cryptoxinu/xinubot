@@ -7,8 +7,8 @@ type By = NonNullable<Errand['by']>;
 
 /**
  * Who gave the order for a form (rule 1): the owner, with the last that they wrote or answered in this talk on a device in
- * their hand, when a message of theirs began this work. How they call the site is no matter: what they sign is the sheet,
- * and it names the address. Null: a run that began by itself, and then the form is only proposed.
+ * their hand, when a message of theirs is in this work. How they call the site is no matter: what they sign is the sheet,
+ * and it names the address. Null: they wrote nothing in it, and then the form is only proposed.
  */
 export function orderedBy(r: Reader, runId: string): By | null {
   const run = readRun(r, runId);

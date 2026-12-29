@@ -3,7 +3,7 @@ import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
-import { type Doubt, doubtOf, isBegunByOwner } from '../policy/steps.ts';
+import { type Doubt, doubtOf, hasOwnersWord, isBegunByOwner } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
@@ -412,7 +412,7 @@ export function namedTo(r: Reader, account: string): string[] {
 /**
  * By the owner's signature, read anew each time. While there is no such list, the bot to which they named the site may
  * use it, in what their own message began: they signed in there for that (R-498, R-531). `ask`: it is that bot, in an
- * automation, for which only a signed list is enough.
+ * automation or in other work that began by itself and that they wrote in, for which only a signed list is enough.
  */
 function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | Doubt {
   const run = readRun(r, runId);
@@ -422,7 +422,7 @@ function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask'
   if (!namedTo(r, account).includes(bot)) return 'no';
   const root = readRun(r, rootId);
   if (root.automation !== undefined) return 'ask';
-  if (!isBegunByOwner(r, root)) return 'no';
+  if (!isBegunByOwner(r, root)) return hasOwnersWord(r, run) ? 'ask' : 'no';
   return doubtOf(r, run) ?? 'yes';
 }
 

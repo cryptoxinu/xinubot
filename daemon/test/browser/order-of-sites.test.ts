@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
+import { setAutomationGate } from '../../src/engine/registry.ts';
+import type { AutomationWork } from '../../src/engine/types.ts';
+import { isWanted } from '../../src/pictures/make/ordered.ts';
+import { registerFacts } from '../../src/policy/index.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import type { Decision } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
@@ -29,6 +33,11 @@ const CLUB = 'https://www.larkwing.com';
 const POWER = 'https://stadtwerk.example';
 const POWER_OLD = 'https://brightpower.example';
 const NEWS = 'https://www.morningpost.com';
+/** What the routines of these tests may use. */
+const ROUTINE: AutomationWork = {
+  ...{ tools: ['sign_in', 'browser', 'picture'], perRunMicro: 0, model: 'background', models: [] },
+  labels: NO_LABELS,
+};
 
 async function lab(t: TestContext) {
   const model: { says: Say; asked: OwnerAsked[] } = { says: no, asked: [] };
@@ -36,6 +45,10 @@ async function lab(t: TestContext) {
     readOwner(q) {
       model.asked.push(q);
       return Promise.resolve(model.says(q));
+    },
+    wire() {
+      setAutomationGate(() => null, { work: () => ROUTINE });
+      registerFacts('picture', '*', []);
     },
   });
   x.site('club', 'www.larkwing.com');
@@ -350,11 +363,86 @@ test('sites.outside: a run that nobody of theirs began opens no login, by its ow
   const line = x.p.device('line', { kind: 'cli' });
   const byProgram = x.p.thread();
   x.p.say(byProgram, `Log in at ${site}`, line);
-  for (const runOf of [{ source: 'system' }, { source: 'automation' }, { thread: byProgram }]) {
+  for (const runOf of [{ itself: 'system' }, { itself: 'automation' }, { thread: byProgram }] as const) {
     const w = await x.p.atWork({ words: `Log in at ${site}`, ...runOf });
     assert.equal((await callOf(w.run.id, 'in', site)).target['isNew'], undefined, JSON.stringify(runOf));
     assert.equal(x.browser.chooseSite(SPACE, site, { runId: w.run.id }), null, JSON.stringify(runOf));
     await w.end();
   }
   assert.equal(count(), before);
+});
+
+// -- What the owner writes joins the run that is at work, whoever began that
+
+const ALONE = 'Compare the prices of the week';
+const [SHOP, KAYAK, OTHER] = ['https://shop.example.org', 'https://www.kayak.com', 'https://www.sixt.de'];
+/** A run that began by itself. A routine is one that nobody watches. */
+async function beganItself(x: Awaited<ReturnType<typeof lab>>['x'], itself: 'automation' | 'system') {
+  const w = await x.p.atWork({ words: ALONE, mode: 'ask', itself });
+  if (itself === 'automation')
+    x.p.tx((q) =>
+      q.prepare("UPDATE runs SET automation = 'daily', attended = 0 WHERE id = ?").run([w.run.id]),
+    );
+  return w;
+}
+
+test('sites.joined: what the owner writes to a routine at work is their order at a site, and what it does alone is not', async (t) => {
+  const { x, model, callOf } = await lab(t);
+  const w = await beganItself(x, 'automation');
+  const said = (d: Decision): string => `${d.answer} ${ruleIds(d).join()}`;
+  const look = async (site: string): Promise<string> =>
+    said((await x.p.propose(w.ctx, await callOf(w.run.id, 'look', site))).decision);
+  const signsIn = async (site: string): Promise<string> =>
+    said(await x.p.judge(w.ctx, await callOf(w.run.id, 'in', site)));
+  model.says = yes;
+  assert.equal((await callOf(w.run.id, 'in', SHOP)).target['isNew'], undefined);
+  assert.equal(x.browser.chooseSite(SPACE, SHOP, { runId: w.run.id }), null, 'it opens no login by itself');
+  assert.match(await look(KAYAK), /^ask .*errand\.site/);
+  assert.equal(model.asked.length, 0, 'there are no words of theirs to read');
+
+  x.p.joins(w.run, 'Log in to shop.example.org, and look the trip up on Kayak', OPEN);
+  assert.match(await signsIn(SHOP), /^allow .*order\.session/);
+  assert.equal(model.asked.at(-1)?.routine, ALONE);
+  assert.match(await look(KAYAK), /^allow .*order\.session/);
+  assert.equal(await look(KAYAK), 'allow errand.ordered', 'the next press there asks nobody');
+  model.says = no;
+  assert.match(await signsIn(OTHER), /^ask .*floor\.new_site/, 'one sheet, and no refusal');
+  assert.match(await look(OTHER), /^ask .*errand\.site/);
+  await w.end();
+});
+
+test('sites.joined: in work that began by itself a login of theirs is one card once they have written there', async (t) => {
+  const { x } = await lab(t);
+  const account = x.site('plain', 'plain.example.org', { allowed: false, namedTo: ['primary'] });
+  const w = await beganItself(x, 'system');
+  const opens = (): unknown => x.browser.sites.need(account, { runId: w.run.id, space: SPACE });
+  assert.throws(opens, (e: { details?: JsonObject }) => e.details?.['reason'] === undefined);
+  x.p.joins(w.run, 'What does it cost at plain.example.org?', OPEN);
+  assert.throws(opens, (e: { details?: JsonObject }) => e.details?.['reason'] === 'needs_list');
+  await w.end();
+  const own = await x.p.atWork({ words: 'What does it cost at plain.example.org?' });
+  assert.equal(x.browser.sites.need(account, { runId: own.run.id, space: SPACE }).account, account);
+  await own.end();
+});
+
+test('sites.joined: a picture that they order in work that began by itself is made, and without their word it asks', async (t) => {
+  const { x, model } = await lab(t);
+  const picture: Call = {
+    ...{ tool: 'picture', operation: 'make', effect: 'external_effect', target: { picture: 'make' } },
+    ...{ account: null, risks: [], subject: null, payload: new TextEncoder().encode('Make a picture') },
+  };
+  const wanted = (runId: string): boolean => x.p.read((r) => isWanted(r, runId, NO_LABELS));
+  for (const itself of ['automation', 'system'] as const) {
+    const w = await beganItself(x, itself);
+    model.says = yes;
+    assert.equal((await x.p.judge(w.ctx, picture)).answer, 'ask', itself);
+    x.p.joins(w.run, 'Draw me the red boat', OPEN);
+    // That they wrote there makes nothing free by itself: their words are read for this one act.
+    if (itself === 'system') assert.equal(wanted(w.run.id), false);
+    assert.equal((await x.p.judge(w.ctx, picture)).answer, 'allow', itself);
+    model.says = no;
+    const other = { ...picture, payload: new TextEncoder().encode('Make another picture') };
+    assert.equal((await x.p.judge(w.ctx, other)).answer, 'ask', itself);
+    await w.end();
+  }
 });
