@@ -59,6 +59,15 @@ export interface Importer<B = JsonObject> {
 export interface Importers {
   /** In `wire`, through `Host.extend`. */
   register(i: Importer): void;
+  /** Begins one that this program itself wants, for the device whose owner has asked for the first of its kind. */
+  begin(kind: ImportKind, input: JsonObject): string;
+  /** For a tool of a bot that brings something in. What is read becomes a proposal all the same. */
+  add(t: Tx, kind: ImportKind, input: JsonObject, deviceId: string, o?: { more?: JsonObject }): string;
+  go(id: string): Promise<void>;
+  read(r: Reader, id: string): { state: ImportState; report: Json };
+  /** In a transaction, and `stopped` after it. */
+  stop(t: Tx, id: string): void;
+  stopped(id: string): void;
   /** Takes up what a stop cut off, of a kind that takes long. */
   again(kind: ImportKind): Promise<void>;
   /** Before a stop: those that take long end at the next file, and go on at the next start. */
@@ -227,6 +236,11 @@ export class Imports implements Importers {
       const importer = importers.get(kind);
       if (importer !== undefined && importer.isLong !== true) await this.go(id);
     }
+  }
+  begin(kind: ImportKind, input: JsonObject): string {
+    const id = this.#o.store().tx((t) => this.add(t, kind, input, ''));
+    void this.go(id);
+    return id;
   }
   /** Archives that nobody waits for any more, and files whose row has gone without them. */
   #settle(): void {

@@ -5,6 +5,7 @@ import { fileNameAsSent } from '../../src/connectors/mail/as-sent.ts';
 import {
   type HeaderLine,
   decodedAs,
+  disprovedIn,
   fileNameOf,
   givenName,
   givenSubject,
@@ -176,6 +177,27 @@ test('headers.proof: only what the receiving server found itself, and of the ver
     'fail',
   );
   assert.equal(provedBy([], null, saidByGoogle), 'fail');
+});
+
+test('headers.disproved: of a server that nobody knows only a failed check is believed, and without one nothing is said', () => {
+  const dana = from('Dana <dana@firm.example>');
+  const said = (...results: string[]): string =>
+    disprovedIn(lines({ From: 'Dana <dana@firm.example>', 'Authentication-Results': results }), dana);
+  assert.equal(said(), 'none');
+  assert.equal(said('mx.else.example; spf=pass; dmarc=fail header.from=firm.example'), 'fail');
+  assert.equal(said('mx.else.example; dmarc=fail (p=none)'), 'fail');
+  // Whoever writes a mail can write that it passed.
+  assert.equal(
+    said('mx.else.example; dkim=pass header.d=firm.example; dmarc=pass header.from=firm.example'),
+    'none',
+  );
+  assert.equal(said('mx.else.example; dmarc=fail header.from=else.example'), 'none');
+  assert.equal(
+    said('mx.else.example; spf=none', 'mx.old.example; dmarc=fail header.from=firm.example'),
+    'none',
+  );
+  assert.equal(disprovedIn(lines({ From: ['a@x.example', 'b@y.example'] }), dana), 'fail');
+  assert.equal(disprovedIn([], null), 'none');
 });
 
 test('headers.proof: at Microsoft, whose line has no name, it is the one above the server that took the mail in', () => {

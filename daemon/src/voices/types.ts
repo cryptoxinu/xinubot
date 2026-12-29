@@ -1,4 +1,5 @@
-import type { ByHand, CanSend, Json, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { ByHand, CanSend, Json, JsonObject, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { OrderAnswer } from '../policy/types.ts';
 
 /** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
 export type Channel = string;
@@ -212,8 +213,16 @@ export interface Excerpt {
   people?: string[];
   /** Of the whole thread, not of the part that fits. Null: everything there is the owner's own. */
   newestIncomingId: string | null;
+  /** What the card of the draft shows of it, for the part that the channel gives it (`registerCardPart`). */
+  shown?: JsonObject;
   /** What the others have written since the owner last did, the newest last. */
-  unanswered: string[];
+  unanswered: Unanswered[];
+}
+export interface Unanswered {
+  id: string;
+  text: string;
+  /** Who wrote it, where an answer goes to people and not to a place: their address, and those at which they want answers. */
+  from?: string[];
 }
 
 export type DraftState = 'open' | 'prepared' | 'handed_off' | 'sending' | 'sent' | 'discarded' | 'expired';
@@ -252,22 +261,20 @@ export interface Was {
 }
 
 /** The owner has ordered an act in words of their own. */
-export interface Ordered {
-  answer: 'ordered';
-  /** The message that says so. */
-  message: string;
-  /** Those of the open figures of the act that they point to, as in "the number in the board mail". */
-  figures?: string[];
-}
+type Ordered = Extract<OrderAnswer, { answer: 'ordered' }>;
 
 /** Where the question who writes stands. */
 export interface AskedIn {
   thread: ThreadRef;
   /** Who may get an answer there. Without it the thread alone says who does. */
   who?: string[];
+  /** It was asked in the thread that the draft answers, by `who`. So they get the answer also when the draft goes to others. */
+  inThread?: true;
 }
 /** What the owner has typed on the card of that question. By digests, as the words stand on the cards. */
 export interface OwnAnswer {
+  /** The owner typed these words in an open app. */
+  proved?: true;
   card: string;
   /** The question, and the conversation in which it stands. */
   asked: string;
@@ -283,6 +290,8 @@ export interface OwnAnswer {
 export interface DraftContext {
   recipients: Recipient[];
   thread?: ThreadRef;
+  /** What the card shows of that thread (`Excerpt.shown`). */
+  shown?: JsonObject;
   conversation?: string;
   subject?: string;
   accountName?: string;
@@ -328,7 +337,7 @@ export interface DraftContext {
   /** For an old discard, only requests after the upgrade count, even when the discard event survives. */
   heldThrough?: number;
   /** The same of when it was written to be looked at: the call said so, or the owner had. */
-  shown?: number;
+  shownAtEvent?: number;
   /** The newest message there was the owner's own already, so this would be a second one. */
   afterOwn?: true;
   /** The figures that `claim_open` is about, each as it stands in the text (R-125). */
@@ -355,7 +364,7 @@ export interface DraftContext {
    * A bot is to send it by itself, since then. `held`: it was tried, and nothing but that question or "Take over" keeps it.
    * Once the owner has answered the question it goes, and it stands in the way of no other draft.
    */
-  toGo?: { since: number; held?: true };
+  toGo?: { since: number; held?: true; toSign?: number; closed?: number };
   ownAnswer?: OwnAnswer;
   /** What they wrote last could not be read, so nobody knows whether they ask that, and only the owner sends it. */
   unread?: true;

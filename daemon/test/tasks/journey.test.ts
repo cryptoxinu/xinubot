@@ -111,6 +111,11 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
 
   // Looked at.
   const list = (await d.phone.call('GET', '/tasks/primary')) as unknown as TaskList;
+  // The history tells of it too: what came, whose idea it was, and which of the tasks it is.
+  assert.deepEqual(
+    list.learnt?.slice(-1).map(({ title, what, way, task }) => [title, what, way, task]),
+    [['Trip search', 'new', 'told', list.tasks[0]?.name]],
+  );
   assert.deepEqual(
     list.tasks.map((x) => [x.title, x.madeBy, x.when, x.line, typeof x.lastUsedAt]),
     [

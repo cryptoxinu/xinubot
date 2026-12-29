@@ -1,9 +1,9 @@
 import type { Reader } from '../engine/rows.ts';
-import type { ProposedAction } from '../policy/types.ts';
+import type { OrderAnswer } from '../policy/types.ts';
 import { sameHandle } from './addresses.ts';
 import { isIn } from './claims.ts';
 import { ownerWords, spokeAlone } from './relations.ts';
-import type { Draft, DraftContext, Ordered, Recipient } from './types.ts';
+import type { Draft, DraftContext, Recipient } from './types.ts';
 
 /*
  * What the owner does with one draft holds for every later one that would say it again (rule 32): in the same conversation,
@@ -30,15 +30,7 @@ export const byOwnersHand = (r: Reader, c: DraftContext): DraftContext => ({
 /** Why nothing but the owner's own Send may send a draft, whatever they have permitted. */
 export type Theirs = 'not_ordered' | 'shown' | 'edited' | 'put_away' | 'after_own';
 
-/** Whether the owner has ordered an act in words of their own: by this message, not at all, or nobody can tell. */
-export type OrderAnswer = Ordered | { answer: 'not' } | { answer: 'nobody could say' };
-export interface OwnerOrder {
-  /** Never inside a transaction, as it can take a while. */
-  of(act: ProposedAction): Promise<OrderAnswer>;
-}
 export const NOBODY = { answer: 'nobody could say' } as const;
-/** Until there is one place that can say it, nobody can, and what the owner did with a draft holds. */
-export const ownerOrder: OwnerOrder = { of: () => Promise.resolve(NOBODY) };
 
 interface Act {
   n: number;
@@ -114,8 +106,8 @@ export function keptByOwner(r: Reader, d: Draft, runId: string, order: OrderAnsw
   if (order.answer !== NOBODY.answer) return order.answer === 'ordered' ? null : 'not_ordered';
   // It was written to be looked at. The bot may say that they want it sent only when they have spoken since, and when no
   // text of somebody else came with it that could have said so in their place (R-700).
-  const { shown, afterOwn } = d.context;
-  if (shown !== undefined && !spokeAlone(r, runId, shown, 'talk')) return 'shown';
+  const { shownAtEvent, afterOwn } = d.context;
+  if (shownAtEvent !== undefined && !spokeAlone(r, runId, shownAtEvent, 'talk')) return 'shown';
   // Without a word of the owner nobody has asked for a second one.
   return afterOwn === true && ownerWords(r, runId) === '' ? 'after_own' : null;
 }

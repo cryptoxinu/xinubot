@@ -3,6 +3,7 @@ import { isOldChat } from '../old-chats.ts';
 import { isTied } from '../rivals.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { MemoryScope, RecallKind, SpaceContext } from '../types.ts';
+import { isOffWay } from '../../ways/off.ts';
 
 /** Who asks for what. Every search and every fetch has all of it in its own statement, before anything is ranked. */
 export interface Reach {
@@ -53,7 +54,7 @@ const factIs = (q: Reach): string =>
     ...(q.within === undefined
       ? []
       : ['(f.valid_from BETWEEN $from AND $to OR f.value GLOB $month OR f.due GLOB $month)']),
-    `f.id NOT IN (${HIDDEN})`,
+    `f.id NOT IN (${HIDDEN}) AND NOT ${isOffWay('f')}`,
   ].join(' AND ');
 /** Of a document its path is `<source>#<place in it>`. */
 const SOURCE_OF_DOCUMENT = "substr(c.path, 1, instr(c.path, '#') - 1)";

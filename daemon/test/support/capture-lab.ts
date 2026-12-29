@@ -2,7 +2,9 @@ import type { TestContext } from 'node:test';
 import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { Capture, type OwnerWords, type Teaching } from '../../src/memory/pass/capture.ts';
 import { REPLACE, question } from '../../src/memory/pass/apply.ts';
+import type { AnswerSink } from '../../src/memory/pass/on-cards.ts';
 import { matchOf, putTombstone } from '../../src/memory/tombstones.ts';
+import type { Tx } from '../../src/store/index.ts';
 import type { Fact } from '../../src/memory/types.ts';
 import type { ModelClient, ModelRef, ModelRequest } from '../../src/models/types.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
@@ -80,6 +82,8 @@ export interface CaptureLab extends RecallLab {
   taught: Teaching[];
   heard: OwnerWords[];
   forgotten: string[][];
+  /** Whoever keeps which answers on cards the other bots may know. */
+  onCards: AnswerSink | null;
   sharedKinds: Set<string>;
   /** The places of messages that another part has taken. */
   taken: Map<string, { start: number; end: number }[]>;
@@ -126,7 +130,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       chain: [{ provider: 'fake', model: 'background' }],
       why: [],
     },
-    ...{ taught: [], heard: [], forgotten: [], sharedKinds: new Set(), taken: new Map() },
+    ...{ taught: [], heard: [], forgotten: [], onCards: null, sharedKinds: new Set(), taken: new Map() },
   });
   const client = {
     catalogue: () => Promise.resolve([]),
@@ -166,6 +170,13 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
     settle: () => undefined,
     ratio: () => null,
   };
+  const forgetIn = (tx: Tx, refs: string[]): void => {
+    putTombstone(tx, {
+      ...{ id: s.newId('tmb'), kind: 'fact', reason: '', mode: 'suppress', at: s.clock.now() },
+      match: matchOf(tx, refs),
+    });
+    s.forgotten.push(refs);
+  };
   s.again = () =>
     new Capture({
       ...{ clock: s.clock, log: () => s.log, store: () => s.store, ledger: s.ledger },
@@ -179,17 +190,16 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
         teaching: (_, m) => void s.taught.push(m),
         ownerWords: (_, m) => void s.heard.push(m),
         elsewhere: (_, messageId) => s.taken.get(messageId) ?? [],
+        answers: {
+          due: (r, threadId) => s.onCards?.due(r, threadId) ?? [],
+          read: (tx, answers, everyday) => s.onCards?.read(tx, answers, everyday),
+        },
         promises: null,
       },
       shared: (space, predicate) => s.sharedKinds.has(`${space}/${predicate}`),
+      forgetIn,
       forget: (refs) => {
-        s.forgotten.push(refs);
-        s.store.tx((tx) =>
-          putTombstone(tx, {
-            ...{ id: s.newId('tmb'), kind: 'fact', reason: '', mode: 'suppress', at: s.clock.now() },
-            match: matchOf(tx, refs),
-          }),
-        );
+        s.store.tx((tx) => forgetIn(tx, refs));
         return Promise.resolve();
       },
       note: () => undefined,

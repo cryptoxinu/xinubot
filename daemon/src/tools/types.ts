@@ -131,6 +131,8 @@ export interface WaitEnd {
   by: Exclude<ResumedBy, 'crash'>;
   /** What it waited for, as the tool said it. */
   wait: ToolWait;
+  /** Every card that this call has waited for, the one of `wait` as the last. An answer on any other card is not for it. */
+  asked: readonly string[];
 }
 
 export interface ToolContext {
@@ -167,14 +169,21 @@ export interface ToolContext {
   commit(fn: (t: Tx) => ToolResult): ToolResult;
 }
 
+/** What an answer on a card ends. */
+type OnCard = 'question' | 'challenge' | 'unlock';
 export type ToolWait =
-  /** `shown`: a digest of what a question was about, for a tool that acts on the answer only while that still holds. */
-  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; shown?: string; expiresAt: number }
+  | { needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in'>; expiresAt: number }
+  /**
+   * `card`: the one whose answer ends it, and no other card of the run does. `shown`: a digest of what a question was
+   * about, for a tool that acts on the answer only while that still holds.
+   */
+  | { needs: OnCard; card: string; shown?: string; expiresAt: number }
+  | { needs: 'sign_in'; card: string; accountId?: never; expiresAt: number }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.
    */
-  | { needs: 'sign_in'; accountId?: string; binding?: number; expiresAt: number }
+  | { needs: 'sign_in'; card?: never; accountId: string; binding?: number; expiresAt: number }
   | { needs: 'draft_review'; draftId: string; expiresAt: number };
 
 export interface ToolResult {
@@ -217,7 +226,10 @@ export interface ToolResult {
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  /** `also`: what the content of the card brings with it, beside what the conversation has read. */
+  /**
+   * `also`: what the content of the card brings with it, beside what the conversation has read. A call that goes on once
+   * more after a crash gets the card that it had made there, when that says the same.
+   */
   create(kind: CardKind, body: CardBody, also?: Labels): string;
   /** `elsewhere`: the caller has seen to it that a card of another conversation is this bot's to change. */
   update(id: string, body: CardBody, also?: Labels, o?: { elsewhere: boolean }): void;

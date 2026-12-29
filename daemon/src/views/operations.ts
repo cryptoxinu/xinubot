@@ -145,7 +145,9 @@ class BotViews {
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
     const asked = askedReady(given);
-    const composed = asked && this.#p.host().store.readTx((r) => asked.ready.make(r, ctx));
+    const { bot, space, threadId } = ctx;
+    const which = { bot, space, threadId, ...(isObject(given) ? { asked: given } : {}) };
+    const composed = asked && this.#p.host().store.readTx((r) => asked.ready.make(r, which));
     if (composed?.none !== undefined)
       return said({ faults: [{ path: 'ready', code: 'missing', says: composed.none }] }, '', true);
     const clean = await this.#clean(composed?.view ?? given, ctx);
@@ -155,15 +157,20 @@ class BotViews {
     const id = this.#p.rows().newId();
     const rows = await readSources(this.#p.host(), raw, ctx);
     const read = { ...rows, labels: unionLabels(rows.labels, composed?.labels ?? NONE) };
-    const found = checkView(raw, await this.#around(raw, ctx, read, { id, rev: 1, last }));
+    const around = await this.#around(raw, ctx, read, { id, rev: 1, last }, composed?.pictures);
+    const { steps, asOf } = composed ?? {};
+    const found = checkView(raw, { ...around, ...(steps === undefined ? {} : { steps }) });
     if (found.whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
-    // With an empty list of sources it is among those that are drawn anew.
-    const ready = asked && { ready: asked.name, sources: found.whole.sources ?? [] };
-    const whole: View = { ...found.whole, ...ready };
+    const whole: View = {
+      ...found.whole,
+      // Keep even an empty ready page in the set of views that are drawn anew.
+      ...(asked === undefined ? {} : { ready: asked.name, sources: found.whole.sources ?? [] }),
+      ...(asOf === undefined ? {} : { asOf: Math.min(asOf, found.whole.asOf ?? asOf) }),
+    };
     const made: CardBody = (t, labels) => ({
       ...cardBody(whole, asPage),
       then: (card) => {
-        const { bot, space, threadId } = ctx;
+        const { threadId } = ctx;
         const row = { ...{ bot, space, threadId, cardId: card, whole }, untrusted: labels.untrusted };
         this.#p.rows().add(t, row, { by: 'bot', labels });
       },

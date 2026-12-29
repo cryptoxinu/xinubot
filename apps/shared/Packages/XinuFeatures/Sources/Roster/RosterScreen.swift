@@ -37,7 +37,10 @@ public struct RosterScreen: View {
           rows(found)
           if let kept { foundViews(kept) }
           FoundTrackers(found: foundTrackers, go: go)
-          if found.isEmpty, foundKept.isEmpty, foundTrackers.isEmpty, archived.isEmpty {
+          FoundSystems(found: foundSystems, go: go)
+          if found.isEmpty, foundKept.isEmpty, foundTrackers.isEmpty, foundSystems.isEmpty,
+            archived.isEmpty
+          {
             nothingFound
           }
           ArchivedBots(bots: archived, workspace: model.workspace, stage: stage)
@@ -45,6 +48,7 @@ public struct RosterScreen: View {
           if isEmpty, textSize.isAccessibilitySize { empty }
           if isWaiting { ComingRows("Your bots are on their way").transition(.opacity) }
           if !model.pinned.isEmpty { pins }
+          if hasBots, model.today.today != nil { TodayStrip(roster: model) { go(.today) } }
           if let kept { KeptTiles(model: kept, roster: model, stage: stage, go: go) }
           // On the Mac the house has a mark of its own at the foot of the sidebar.
           if Compat.isPhone, rooms.hasDevices { RoomsStrip(model: rooms) { go(.rooms) } }
@@ -55,6 +59,9 @@ public struct RosterScreen: View {
     }
     .swipeActionsContainer()
     .task(id: isSearching) { if isSearching { await TrackersModel.on(stage)?.load() } }
+    .task(id: isSearching) {
+      if isSearching { await SystemsModel(bot: nil, stage: stage).load() }
+    }
     .accessibilityIdentifier("roster")
     .overlay {
       if isEmpty, !textSize.isAccessibilitySize { empty.padding(.bottom, Size.emptyLift) }
@@ -133,6 +140,8 @@ public struct RosterScreen: View {
   private var foundTrackers: TrackersFound {
     TrackersModel.on(stage)?.found(search) ?? TrackersFound()
   }
+
+  private var foundSystems: SystemsFound { SystemsModel.found(search, on: stage) }
 
   private func foundViews(_ kept: KeptViewsModel) -> some View {
     ForEach(foundKept, id: \.id) { view in

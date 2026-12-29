@@ -78,7 +78,7 @@ struct SpeakerControls: View {
   private var rooms: some View {
     VStack(spacing: Space.s) {
       Text("Plays together with").font(Letters.second).foregroundStyle(Tint.text2)
-        .accessibilityAddTraits(.isHeader)
+        .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
       buttonRows {
         ForEach(others, id: \.id) { other in
           let isWith = model.plays(other, with: part)
@@ -103,7 +103,7 @@ struct SpeakerControls: View {
 
   private var limit: some View {
     Sentence(between: Space.s, alignment: .center) {
-      Text("Never louder than").font(Letters.note).foregroundStyle(Tint.ink)
+      Text("By itself, never louder than").font(Letters.note).foregroundStyle(Tint.ink)
         .multilineTextAlignment(.center)
       InlinePill(Percent.words(part.loudest), id: "speaker.loudest") {
         ForEach(Self.limits, id: \.self) { most in
@@ -160,9 +160,8 @@ extension RoomsModel {
     act(who.id, HouseSetting(ability: .media, value: .object(["with": .string(whom.id)])))
   }
 
-  /// It stops at the limit, here as on the server.
+  /// The limit is for what begins by itself. The owner's finger goes above it.
   func setVolume(_ part: HousePart, _ volume: Int) {
-    let volume = min(volume, part.loudest)
     act(
       part.id, HouseSetting(ability: .media, value: .object(["volume": .integer(Int64(volume))])))
   }

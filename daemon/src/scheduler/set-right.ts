@@ -6,6 +6,7 @@ import { inForce } from './holds.ts';
 import { nextFiring } from './missed.ts';
 import { setNext } from './occurrences.ts';
 import type { Parts } from './parts.ts';
+import { timesOf } from './registries.ts';
 import { announce, findAutomation, patchStored } from './rows.ts';
 
 /**
@@ -42,7 +43,7 @@ export function setTimesRight(p: Parts, t: Tx): boolean {
     const s = findAutomation(t, { bot: String(x['bot']), slug: String(x['automation']) });
     const a = s === null ? null : inForce(p, t, s);
     if (s === null || a === null || !isTimed(a.trigger)) continue;
-    const next = nextFiring(a.trigger, owner, now);
+    const next = nextFiring(timesOf(a, a.trigger), owner, now);
     // A single one that was over with that firing is not over. What the owner switched off has its next time still.
     const isOverByIt = !s.enabled && s.nextDueAt === null && next !== null && a.trigger.kind === 'once';
     if (!s.enabled && !isOverByIt) continue;

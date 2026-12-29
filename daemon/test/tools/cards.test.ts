@@ -506,7 +506,10 @@ test('module-off: a canary that hangs takes only commands away', ON_MAC, async (
   const asked = await x.call(w, 'ask_owner', { op: 'ask', prompt: 'Go on?' });
   assert.equal(asked.wait?.needs, 'question');
   x.p.tx((tx) => answerCard(tx, x.p.cards('question')[0]?.id ?? '', 'yes'));
-  const [ended] = await x.executor.resume({ ...w.ctx, resumed: { ref: asked.stepId, by: 'answer' } });
+  const [ended] = await x.executor.resume({
+    ...w.ctx,
+    resumed: { ref: x.p.cards('question')[0]?.id ?? '', by: 'answer' },
+  });
   assert.match(words(ended?.result ?? { content: [] }), /"status":"answered","text":"yes"/);
 
   // The first try ends when nobody waits for it any more.

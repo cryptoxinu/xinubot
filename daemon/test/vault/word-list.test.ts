@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { recognise } from '../../src/vault/recognise.ts';
+import { mayBeOfAList } from '../../src/vault/word-list.ts';
 import { suspect } from '../../src/vault/suspect.ts';
 import { FakeReader } from '../support/fake-reader.ts';
 import { until } from '../support/model-lab.ts';
@@ -76,6 +77,25 @@ test('intake.word_list: a part of a list, and a list that nothing names, go to t
   await until('it is read', () => !x.text(messageId).includes('Held back'));
   assert.match(x.text(messageId), /^seed first half: \[vault: [^\]]+\]$/);
   assert.doesNotMatch(x.database(), /walnut|mango/);
+});
+
+test('intake.word_list: links, amounts and numbered instructions are not rows of words', () => {
+  const links = ['one', 'two', 'three'].map((s) => 'https://example.org/' + s).join(' ');
+  const steps = Array.from({ length: 16 }, (_, i) => `read part ${i + 1}`).join(', ');
+  const limits = 'check train times, never more than 10 hours, never above thirty dollars, nothing extra';
+  for (const text of [links, steps, limits]) assert.deepEqual(mayBeOfAList(text), [], text);
+  for (const list of [
+    WORDS.join(' '),
+    numbered(', ', '.'),
+    numbered(' ', ''),
+    numbered(' ', '').replace('river', 'foot'),
+  ]) {
+    const text = `${links} ${list} ${links}`;
+    assert.deepEqual(
+      mayBeOfAList(text).map(({ start, end }) => text.slice(start, end)),
+      [list],
+    );
+  }
 });
 
 test('intake.word_list: when the reader names some of the words, the others go with them', async (t) => {

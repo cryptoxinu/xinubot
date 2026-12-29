@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { ExtensionsAnswer } from '@xinu/proto';
+import { accountId } from '../support/policy-start.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { onOneDisk } from '../support/open-folder.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -94,4 +96,52 @@ test('daemon.plugin: from a folder to a bot that uses it, to a changed byte, to 
   assert.ok(!existsSync(join(next.root, 'extensions/garden-helper')));
   assert.deepEqual(next.rows('SELECT id FROM extensions'), []);
   assert.deepEqual(rights(next), []);
+});
+
+test('plug_in.leans: what is left when it goes is named before, a routine by its name and a connection to its server', async (t) => {
+  const { d, ...x } = await lab(t, [loads('garden-helper:sowing'), says('In May.')]);
+  const servers = { mcpServers: { beds: { url: 'https://beds.example/mcp' } } };
+  const { report } = await importFolder({ d, ...x }, 'garden', {
+    ...TWO,
+    '.mcp.json': JSON.stringify(servers),
+  });
+  await accept(d, report.proposalId);
+  await turnOn(d, report, 'sowing');
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'When do I sow beans?'), 'succeeded', d.lines.slice(-8).join(''));
+  const leans = async () => (await shown(d)).map((p) => [p.routines, p.connections]);
+  assert.deepEqual(await leans(), [[undefined, undefined]], 'what the owner asked themself is no routine');
+
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  d.store.tx((tx) => {
+    const routine = tx.prepare(
+      `INSERT INTO automations (bot, slug, file_sha, version, enabled, priority, provenance, unread_count, failure_count,
+         budget_hits, holds, space, per_run_micro, per_day_micro, created_at, thread_id)
+       VALUES ('primary', ?, 's', 1, 1, 'normal', 'user', 0, 0, 0, '[]', 'personal', 1, 1, 0, ?)`,
+    );
+    routine.run(['beds-in-the-morning', thread]);
+    routine.run(['has-not-used-it', thread]);
+    tx.prepare("UPDATE runs SET automation = 'beds-in-the-morning' WHERE thread_id = ?").run([thread]);
+    const account = tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'mcp', ?, 'ok', 0, 1, 1, 1, ?, 0)`,
+    );
+    const at = (url: string): string =>
+      JSON.stringify({
+        server: new URL(url).host.replace('.', '-'),
+        digest: 'x',
+        definition: { kind: 'remote', url },
+      });
+    account.run([accountId('beds'), 'Beds', at('https://beds.example/other')]);
+    account.run([accountId('else'), 'Else', at('https://else.example/mcp')]);
+  });
+  const connections = [{ id: accountId('beds'), name: 'Beds' }];
+  assert.deepEqual(await leans(), [[['beds-in-the-morning'], connections]]);
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, thread]));
+  assert.deepEqual(await leans(), [[['beds-in-the-morning'], connections]]);
+  const { extensions } = (await other.call('GET', '/extensions')) as unknown as ExtensionsAnswer;
+  assert.equal(extensions[0]?.routines, undefined, 'a routine of a private talk is told to no other device');
+
+  await d.phone.change('DELETE', '/extensions/garden-helper');
+  assert.equal(d.rows("SELECT id FROM accounts WHERE label = 'Beds'").length, 1, 'its connection stays');
 });

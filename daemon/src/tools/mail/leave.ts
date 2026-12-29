@@ -146,9 +146,12 @@ export async function leaveFacts(p: MailToolParts, a: LeaveArgs, ctx: ToolContex
   const found = await look(p, a.ref, ctx);
   if (found === null) throw new CannotDo('no_safe_way');
   const { account, target } = found;
+  const { listName, sender } = target;
   return {
     ...{ subject: { kind: 'account', account: account.id }, risks: [], account: account.id, machine: 'host' },
     target: { ...target },
+    // What the owner leaves is the mailing, and not their own mailbox.
+    sites: { name: listName.trim() || domainOf(sender), others: [] },
     payload: new TextEncoder().encode(cardText(p, found, ctx.stepId)),
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { DraftCard, JsonObject } from '@xinu/proto';
+import type { ActivityAnswer, DraftCard, JsonObject, Today } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
@@ -11,6 +11,7 @@ import { textOf } from '../support/loop-lab.ts';
 import { type MailDaemon, allowMail, mailDaemon, switchMail, tapSend } from '../support/mail-daemon.ts';
 import { DANA, UNDO_MS, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
+import { pastUndo } from '../support/past-undo.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
 const MINUTE = 60_000;
@@ -91,10 +92,11 @@ async function desk(t: TestContext): Promise<Desk> {
     async over(slug, n) {
       const states = (): unknown[] =>
         d.rows('SELECT state FROM occurrences WHERE automation = ? ORDER BY id', slug).map((o) => o['state']);
-      await until(`${slug} is over ${n} times`, () => {
+      const isOver = until(`${slug} is over ${n} times`, () => {
         const now = states();
         return now.length >= n && !now.some((s) => s === 'due' || s === 'running');
       });
+      await pastUndo(d, isOver);
       return states();
     },
   };
@@ -143,6 +145,32 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
   assert.deepEqual(await x.over('routine', 1), ['done'], x.d.lines.slice(-8).join(''));
   wentAlone(x, 'routine');
   assert.deepEqual(await x.wentOut('routine'), SENT);
+  // The phone reads it in "Done for you", and Today counts it.
+  const { rows } = (await x.d.phone.call('GET', '/activity')) as unknown as ActivityAnswer;
+  assert.deepEqual(
+    rows.map((r) => [r.state, r.undoUntil, r.text?.includes(WROTE)]),
+    [['confirmed', undefined, true]],
+  );
+  const { parts } = (await x.d.phone.call('GET', '/today')) as unknown as Today;
+  const done = parts.find((p) => p.name === 'done')?.rows.find((r) => r.on?.screen === 'activity');
+  assert.equal(done?.title, 'One thing was done for you without asking today');
+});
+
+test('daemon.long_mailbox: three thousand old mails and four hundred recent threads still let the reply go', async (t) => {
+  const x = await desk(t);
+  const box = x.mails.box(samAtWork);
+  const now = x.d.host.clock.now();
+  for (let n = 0; n < 3000; n += 1)
+    box.put({ at: now - 120 * 24 * HOUR - n * MINUTE, text: 'Are you a bot?' });
+  for (let n = 0; n < 400; n += 1) box.put({ at: now - 2 * HOUR - n * MINUTE, text: 'Thanks.' });
+  const before = x.mails.asked.length;
+  x.answers('m-1');
+  await x.make(answering('large', { kind: 'once', at: now + 5000 }));
+  assert.deepEqual(await x.over('large', 1), ['done'], x.d.lines.slice(-8).join(''));
+  wentAlone(x, 'large');
+  assert.deepEqual(await x.wentOut('large'), SENT);
+  const asked = x.mails.asked.length - before;
+  assert.ok(asked < 160, String(asked));
 });
 
 test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Dana asks whether a bot writes', async (t) => {

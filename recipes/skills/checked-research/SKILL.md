@@ -1,6 +1,6 @@
 ---
 name: checked-research
-description: Research with each quote and number proved at its page.
+description: Research with each quote and number proved.
 metadata:
   xinu-when: 'look into this thoroughly and give me sources; find out what is really known about it; fact check this for me; I need reliable numbers with their sources; what does the evidence say'
   xinu-not-for: 'what is the capital; what is the weather; compare two offers to buy; find a file of mine; what did we say about it last week'
@@ -30,12 +30,14 @@ Stop when a new page brings nothing new, or when a part has had four good tries.
 Write down each claim that matters with its mark (`s3`) and the exact words, or the number with its unit. Give all of them
 to `web_check.check`. It compares them with what you have read, letter by letter.
 
-| It says    | What you do                                                               |
-| ---------- | ------------------------------------------------------------------------- |
-| found      | read what stands around it: "not", "up to", another year or place turn it |
-| not proved | read the page once more, correct the claim, and check again               |
-| still not  | under the heading "Not confirmed", with the reason                        |
-| never read | open the page, or leave the claim out                                     |
+| It says                         | What you do                                                        |
+| ------------------------------- | ------------------------------------------------------------------ |
+| found                           | read what stands around it: "up to", another year or place turn it |
+| found, but the sentence says no | turn the claim, or leave it out                                    |
+| not clear                       | say both readings, or find the number written in another way       |
+| not proved                      | read the page once more, correct the claim, and check again        |
+| still not                       | under the heading "Not confirmed", with the reason                 |
+| never read                      | open the page, or leave the claim out                              |
 
 Found means that the words stand there. Whether they carry your sentence is for you to judge.
 

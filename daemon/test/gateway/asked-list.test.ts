@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { questionKinds } from '../../src/gateway/ports.ts';
 import { ownerIn } from '../../src/registry.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -21,6 +22,9 @@ const BY_CODE: Record<string, [module: string, file: string]> = {
   taught: ['tasks', 'tasks/teach/teacher.ts'],
   tracker_end: ['capture', 'capture/end.ts'],
   'trips.which': ['trackers', 'trackers/trip-rows.ts'],
+  way_split: ['ways', 'ways/asking.ts'],
+  way_talk: ['ways', 'ways/asking.ts'],
+  who_writes: ['voices', 'voices/who-asks.ts'],
 };
 /** Where a run asks and waits: `forAnswer` says how long, and the run ends with its question. */
 const BY_RUNS = [
@@ -75,6 +79,8 @@ test('asked.ends: every kind that code asks has its rule of what ends it', async
   assert.equal(asked.length, Object.keys(BY_CODE).length);
 
   await wholeDaemon(t, []);
+  for (const kind of Object.keys(BY_CODE))
+    assert.equal(typeof questionKinds.get(kind)?.over, 'function', kind);
   assert.deepEqual(
     Object.keys(BY_CODE).map((kind) => [kind, ownerIn('question of code', kind)]),
     Object.entries(BY_CODE).map(([kind, [module]]) => [kind, module]),

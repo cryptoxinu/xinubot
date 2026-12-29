@@ -30,6 +30,8 @@ export interface Stored {
   trashed?: boolean;
   /** A document of Google that everybody can read who has the address of its page on the web. */
   isPublished?: boolean;
+  /** Its versions after the first one, with who wrote them. An empty address: somebody who was not signed in. */
+  versions?: { id: string; at: string; by: string }[];
   /** Said in the place of the length of the body. */
   size?: number;
 }
@@ -225,9 +227,14 @@ export class FakeGoogleDrive extends FakeCloud {
       return googleNo('notFound', 404);
     if (what === 'revisions') {
       const isDoc = f.type.startsWith('application/vnd.google-apps.') && f.type !== FOLDER;
-      if (!isDoc || f.owner.email !== this.person.email) return googleNo('insufficientFilePermissions');
+      if ((!isDoc && f.versions === undefined) || f.owner.email !== this.person.email)
+        return googleNo('insufficientFilePermissions');
       const first = { id: '1', published: false };
-      return json({ revisions: [first, { id: '2', published: f.isPublished ?? false }] });
+      const written = (f.versions ?? []).map(({ id, at, by }) => ({
+        ...{ id, published: false, modifiedTime: at },
+        ...(by === '' ? {} : { lastModifyingUser: { me: by === this.person.email, emailAddress: by } }),
+      }));
+      return json({ revisions: [first, { id: '2', published: f.isPublished ?? false }, ...written] });
     }
     if (what === 'export') {
       const type = q.get('mimeType') ?? '';

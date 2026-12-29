@@ -149,6 +149,13 @@ export class Drives implements CloudFiles {
   people(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<NamedReaders> {
     return this.#asks(a, { fileId, signal }, (drive, line) => drive.people(line, fileId));
   }
+  writers(a: CloudAccount, fileId: string, since: string, signal?: AbortSignal): Promise<NamedReaders> {
+    return this.#asks(
+      a,
+      { fileId, signal },
+      async (drive, line) => (await drive.writers?.(line, fileId, since)) ?? 'unknown',
+    );
+  }
   #asks<T>(
     a: CloudAccount,
     o: { fileId: string; signal: AbortSignal | undefined },

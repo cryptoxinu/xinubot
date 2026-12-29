@@ -65,10 +65,14 @@ private struct SendKeys: Decodable {
   let cases: [Case]
 }
 
-private let ownerKinds = SignedKind.allCases.filter { $0 != .approval && $0 != .grant }
+private let ownerKinds = SignedKind.allCases.filter {
+  ![.approval, .approvalSeries, .grant].contains($0)
+}
 
 /// Their signatures are good, and yet no version takes their shape any more.
-private let retired: Set = ["offer, with a link key", "offer, another link key"]
+private let retired: Set = [
+  "offer, with a link key", "offer, another link key", "owner, how the app locks",
+]
 
 /// Swift calls two spellings of one character equal, so texts are compared by their bytes.
 private func same(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
@@ -128,6 +132,7 @@ struct SigningTests {
     case "PairingAnswer":
       return (try? parseCanonical(text, as: PairingAnswer.self, whole: true)) != nil && signed
     case "ApprovalBody": return accepts([.approval])
+    case "SeriesApprovalBody": return accepts([.approvalSeries])
     case "GrantBody": return accepts([.grant])
     case "OwnerBody": return accepts(ownerKinds)
     case "MandateSelection":

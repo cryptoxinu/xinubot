@@ -8,15 +8,18 @@ import { TRIPS, mayChange } from './domains.ts';
 import type { Booked } from './extractors/booking.ts';
 import { dayWords } from './gaps.ts';
 import type { SourceItem } from './items.ts';
+import { placeChange } from './places.ts';
 import { type Revision, findCollection, findRow, labelsIn, liveRows, revisionsOf } from './rows.ts';
 import {
   type Segment,
   codeOf,
   dayOfWhen,
   hourOfWhen,
+  isMove,
+  isSameRoute,
+  legName,
   newTrip,
   ofTrip,
-  placeChange,
   rowOfBooking,
   rowWithoutCode,
   segmentOf,
@@ -51,10 +54,11 @@ interface From {
   now: number;
 }
 
-/** The part as it would stand in its row, to be compared with those that are there. */
+/** The part as it would stand in its row, to be compared with those that are there. Its day is known in any zone. */
 const segmentFrom = (p: Booked): Segment => ({
   ...{ id: '', rev: 0, trip: '', kind: p.kind, provider: p.provider, reference: p.reference ?? '' },
-  ...{ service: p.service ?? '', start: p.start, end: p.end, startPlace: p.startPlace ?? '' },
+  ...{ service: p.service ?? '', startPlace: p.startPlace ?? '' },
+  ...{ start: p.start ?? p.unsure?.start ?? null, end: p.end ?? p.unsure?.end ?? null },
   ...{ endPlace: p.endPlace ?? '', hours: p.hours ?? '', status: p.isCancelled ? 'cancelled' : 'booked' },
 });
 
@@ -134,6 +138,25 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
   };
   const is = { space, collection: TRIPS, changeId, runId, origin: 'untrusted', labels: item.labels } as const;
   const taken = new Set<string>();
+  /** What nothing in the mail speaks for is a question, also for a row that this mail has made. */
+  const askUnsure = (recordId: string, now: Pick<Segment, 'start' | 'end' | 'status'>, p: Booked): void => {
+    const values: Values = {};
+    for (const side of ['start', 'end'] as const) {
+      const said = p.unsure?.[side];
+      // Whoever has this hour already has a zone for it too.
+      if (said === undefined) continue;
+      const { local } = said;
+      if (local !== now[side]?.local) values[side] = { ...said };
+    }
+    if (p.unsure?.isCancelled === true && now.status !== 'cancelled') values['status'] = 'cancelled';
+    if (Object.keys(values).length === 0) return;
+    const asked = store.write(
+      t,
+      { ...is, key: {}, recordId, values, evidence: [source] },
+      { isOneAsk: true },
+    );
+    out.proposals.push(...asked.proposals);
+  };
   // The first of a journey gives it its name, so that the parts of one mail always make the same one.
   const byTime = [...parts].sort((a, b) => dayText(a).localeCompare(dayText(b)));
   for (const p of byTime) {
@@ -141,17 +164,19 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
     const own = segmentFrom(p);
     const free = all.filter((s) => !taken.has(s.id));
     const row = p.reference === null ? rowWithoutCode(own, free) : rowOfBooking(own, free);
-    if (row === 'several' || (row === null && (p.reference === null || isTaken(own, all, taken)))) {
+    const service = row === null ? serviceOf(own, all, taken) : null;
+    if (row === 'several' || (row === null && (p.reference === null || service === 'taken'))) {
       out.leftOut.push(nameOf(p));
       continue;
     }
     if (row === null) {
+      const key = { provider: p.provider, reference: p.reference, service };
       const trips = p.isCancelled ? [] : tripsFor(own, all);
       const trip = trips.length === 1 ? (trips[0] ?? '') : newTrip(own, all);
       const { record } = store.write(t, {
         ...is,
-        key: { provider: p.provider, reference: p.reference, service: p.service },
-        values: { ...valuesOf(p), trip, kind: p.kind, status: own.status },
+        key,
+        values: { ...valuesOf(p), ...key, trip, kind: p.kind, status: own.status },
         evidence: [source, { ...source, field: 'reference' }],
       });
       taken.add(record.id);
@@ -159,6 +184,7 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
       out.empty.push(...missing(p));
       if (!p.isCancelled) out.trips.push(trip);
       if (trips.length > 1) ask(t, w, { id: record.id, part: p, trips });
+      askUnsure(record.id, { start: null, end: null, status: own.status }, p);
       continue;
     }
     taken.add(row.id);
@@ -177,25 +203,50 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
       t,
       { ...is, key: {}, recordId: row.id, values: changesOf(row, p), evidence: [source] },
       // Nor does a mail bring back by itself what was cancelled.
-      { isGenuine: p.reference !== null && isFromThem && row.status !== 'cancelled', isOneAsk: true },
+      {
+        isGenuine:
+          p.reference !== null && isFromThem && row.status !== 'cancelled' && !couldBeAnother(own, row),
+        isOneAsk: true,
+      },
     );
     out.records.push(record);
     out.proposals.push(...proposals);
+    askUnsure(row.id, row, p);
     if (record.change === 'changed') out.trips.push(row.trip);
   }
   out.trips = [...new Set(out.trips)];
   return out;
 }
-const dayText = (p: Booked): string => p.start?.local ?? p.end?.local ?? '9';
-/** The row of this key was another part of the same mail, so this one cannot be told from it. */
-const isTaken = (s: Segment, all: readonly Segment[], taken: ReadonlySet<string>): boolean =>
+const dayText = (p: Booked): string => {
+  const { start, end } = segmentFrom(p);
+  return start?.local ?? end?.local ?? '9';
+};
+const hasKey = (s: Segment, all: readonly Segment[]): boolean =>
   all.some(
     (x) =>
-      taken.has(x.id) &&
       codeOf(x.reference) === codeOf(s.reference) &&
       codeOf(x.service) === codeOf(s.service) &&
       folded(x.provider) === folded(s.provider),
   );
+/**
+ * What tells the new row from the others of its code. A train without a number has its route there when another leg has the
+ * code already. `taken`: the row of this key was another part of the same mail, so this one cannot be told from it.
+ */
+function serviceOf(s: Segment, all: readonly Segment[], taken: ReadonlySet<string>): string | null {
+  const own = s.service === '' ? null : s.service;
+  const ofMail = all.filter((x) => taken.has(x.id));
+  if (own !== null || !isMove(s)) return hasKey(s, ofMail) ? 'taken' : own;
+  if (!hasKey(s, all)) return null;
+  const isSaidTwice = ofMail.some((x) => isSameRoute(s, x) && same(x.start, s.start));
+  return (isSaidTwice ? null : legName(s, (service) => hasKey({ ...s, service }, all))) ?? 'taken';
+}
+/** Without a number nobody knows whether another day is a train that was moved or one more train. */
+const couldBeAnother = (s: Segment, row: Segment): boolean =>
+  s.service === '' &&
+  isMove(s) &&
+  s.start !== null &&
+  row.start !== null &&
+  dayOfWhen(s.start) !== dayOfWhen(row.start);
 const missing = (p: Booked): string[] => {
   const values = valuesOf(p);
   return NEEDED[p.kind].filter((f) => values[f] === null).map((f) => `${nameOf(p)}: ${f}`);

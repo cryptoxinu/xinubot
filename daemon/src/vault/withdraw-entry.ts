@@ -19,6 +19,9 @@ export interface Parts {
   tombstone: string;
   /** The conversations in which the words stood. */
   threads: readonly string[];
+  /** Changes that devices must pick up even outside these conversations. */
+  seqs: number[];
+  reworded: string[];
 }
 /** `stays`: what has the words and keeps them, of which the owner is told. `least`: what goes whenever a thing was written. */
 export type Changing = Parts & { stays: StaysKind[]; least: readonly Swap[]; chats: Set<string> };

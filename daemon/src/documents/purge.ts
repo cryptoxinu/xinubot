@@ -59,6 +59,14 @@ export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs' | 'made_pictures')
 const OPEN_OF_EDITS = `
   SELECT a.id AS ref FROM actions a JOIN doc_edits e ON e.action_id = a.id
   WHERE e.id IN ${REFS} AND a.state IN ('dispatched', 'unconfirmed')`;
+/** Edits by which code has written values of these rows of a tracker into a file: with a row, its past or the whole tracker. */
+const EDITS_OF_ROWS = `
+  SELECT e.id FROM doc_edits e WHERE e.records IS NOT NULL AND EXISTS (
+    SELECT 1 FROM json_each(e.records) j WHERE j.value IN ${REFS}
+      OR j.value IN (SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})
+      OR j.value IN (SELECT id FROM records WHERE 'col:' || space || '/' || collection IN ${REFS}))`;
+/** Their runs. The version of the file that such an edit has replaced can say the same as the row. */
+export const RUNS_OF_ROWS = `(SELECT run_id FROM doc_edits WHERE id IN (${EDITS_OF_ROWS}))`;
 
 /** Forgets files. The entries for the search hold the words of the file, and nobody else takes them out. */
 export function forgetFiles(t: Tx, ids: readonly string[]): void {
@@ -109,7 +117,7 @@ export const documentRows: RowPlace[] = [
       kind: 'document',
     },
     ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'] },
-    goes: `${ofRunsThatGo('doc_edits')} UNION ${OPEN_OF_EDITS}`,
+    goes: `${ofRunsThatGo('doc_edits')} UNION ${EDITS_OF_ROWS} UNION ${OPEN_OF_EDITS}`,
     remove(t, ids) {
       keepRepeats(t, ids);
       t.prepare(`DELETE FROM doc_edits WHERE id IN ${REFS}`).run([JSON.stringify(ids)]);

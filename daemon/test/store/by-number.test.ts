@@ -67,9 +67,15 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
   },
+  'daemon/src/engine/owner-dispatch.ts': {
+    'a.undoUntil <= a.createdAt': 'whether this action was due immediately, with no time to undo it',
+  },
   'daemon/src/engine/usage-months.ts': {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
+  },
+  'daemon/src/finders/look-back.ts': {
+    'f.createdAt > since': 'what was noticed since the last morning card, which gives the time of it',
   },
   'daemon/src/gateway/newcomers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
@@ -88,6 +94,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
+  },
+  'daemon/src/mcp/extensions/leans.ts': {
+    'b.created_at >=': 'the run and the automation were created in different tables with no shared sequence',
   },
   'daemon/src/memory/module.ts': {
     'min(created_at)': 'since when a device had a word, as engine/in-question.ts asks it: by the time',
@@ -116,6 +125,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'created_at >':
       'since a "Not now", which has a time alone; a wrong one asks once more or later, and allows nothing',
     'run.createdAt <= last': 'as above',
+  },
+  'daemon/src/policy/owner-said.ts': {
+    'm.created_at >=': 'at most a day before in the talk; which came first says the number',
   },
   'daemon/src/policy/same-yes.ts': {
     'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',
@@ -227,6 +239,19 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/voices/relations.ts': {
     'm.created_at >': 'since a draft was changed, which has a time alone',
+  },
+  'daemon/src/ways/earlier.ts': {
+    'c.created_at >=': 'how long ago it was',
+    'ORDER BY c.created_at DESC': 'only how many are read; which one came last says the number',
+  },
+  'daemon/src/ways/measure.ts': {
+    'c.created_at >=': 'since a week began',
+  },
+  'daemon/src/ways/signs.ts': {
+    'c.created_at >=': 'how long ago it was, as an old act counts less',
+    'max(p.created_at)': 'when they signed, for how soon they answer',
+    'ORDER BY c.created_at DESC': 'only how many are read; each counts by its age',
+    'ORDER BY x.created_at DESC': 'as above',
   },
   'daemon/src/web/history.ts': {
     'min(created_at)': 'where to begin in the audit log, whose numbers no run has',

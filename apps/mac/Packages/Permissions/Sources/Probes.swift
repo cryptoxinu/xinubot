@@ -122,7 +122,7 @@ extension PermissionRegistry {
       .init(.privacy("Privacy_Contacts")) {
         _ = try? await CNContactStore().requestAccess(for: .contacts)
       })
-    for row in [PermissionRow.backup, .otherMacs, .textGrants] {
+    for row in [PermissionRow.backup, .otherMacs, .textGrants, .texting] {
       all.register(row, .namespace(row.namespace ?? "", permissions), .ours)
     }
     all.register(

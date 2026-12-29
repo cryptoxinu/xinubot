@@ -1,3 +1,5 @@
+import { homeRef, pathRef } from './files.ts';
+import type { Digest } from './rows.ts';
 import type { VaultHint } from '@xinu/proto';
 import { Visibility } from '../../gateway/private.ts';
 import { PRIVATE, REMOVED, standIn } from '../../vault/chip.ts';
@@ -30,6 +32,21 @@ export function wordsShownTo(r: Reader, o: Pick<Asks, 'deviceId'>): (words: stri
   if (items.every((i) => i.isShown)) return (words) => words;
   const known = new Set([REMOVED, ...items.flatMap((i) => (i.isShown ? [i.name] : []))]);
   return (words) => words.replace(STAND_IN, (name) => (known.has(name) ? name : PRIVATE));
+}
+
+/** The refs of the files of `home/`, as they are and as they were, that are kept from a device. */
+export async function keptInHome(
+  versions: () => AsyncIterable<{ path: string }>,
+  o: { read: <T>(fn: (r: Reader) => T) => T; deviceId: string; digest: Digest },
+): Promise<ReadonlySet<string>> {
+  if (o.read((r) => new Visibility(r, o.deviceId).all)) return new Set();
+  const paths = new Set<string>();
+  for await (const { path } of versions()) paths.add(path);
+  return o.read((r) => {
+    const seen = new Visibility(r, o.deviceId);
+    const kept = [...paths].filter((path) => !seen.file(path, { before: true }));
+    return new Set(kept.flatMap((path) => [homeRef(o.digest, path), pathRef(o.digest, path)]));
+  });
 }
 
 /**

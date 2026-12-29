@@ -40,7 +40,7 @@ export const told = (x: OutboundTest): string =>
 export const again = async (x: OutboundTest, d: Draft, rev = x.now(d).rev): Promise<SentOrNot | undefined> =>
   sendIfAllowed()?.(d.id, { runId: d.runId, stepId: '', rev, signal: new AbortController().signal });
 export const codeOf = (s: SentOrNot | undefined): string =>
-  s === undefined ? 'nothing' : 'sent' in s ? 'sent' : s.notSent.code;
+  s === undefined ? 'nothing' : 'sent' in s ? 'sent' : 'goesAt' in s ? 'goes' : s.notSent.code;
 
 /** The owner has signed this item. */
 export const signed = (x: OutboundTest, kind: string, key: string, value: Json): void =>

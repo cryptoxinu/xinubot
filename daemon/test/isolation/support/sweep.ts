@@ -175,9 +175,12 @@ export async function sweepRoutes(as: Installation, other: Installation): Promis
   return reads;
 }
 
-type Own = Exclude<SignedKind, 'approval' | 'grant'>;
+type Own = Exclude<SignedKind, 'approval' | 'approval_series' | 'grant'>;
 /** What the owner signs beside an action, with fields that fit. A new kind does not compile until it has its line. */
 const SIGNED: Record<Own, JsonObject> = {
+  unlock: { sessionId: 'ses_1', sessionPub: 'x' },
+  lock: { rev: 0, isOn: true, idleMinutes: 15, pausesStanding: false },
+  pin: { purpose: 'off' },
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
   folder: { folderId: 'fld_1', path: '/a', access: 'read', space: 'work' },
   limit: { limit: 'day', ceilingMicro: 1 },
@@ -193,6 +196,8 @@ const SIGNED: Record<Own, JsonObject> = {
   house_camera: { part: 'prt_1', name: 'Porch', on: true },
   house_camera_sound: { part: 'prt_1', name: 'Porch', on: true },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
+  health_kinds: { revision: 1, kinds: ['steps'] },
+  owner_place: {},
   site_fill: {
     ...{
       account: 'acc_1',
@@ -240,6 +245,8 @@ const SIGNED: Record<Own, JsonObject> = {
     ...{ awayDays: 3, notAfter: 1 },
   },
 };
+/** A signature stands in its body alone: with it neither a PIN nor a recovery key is looked at. */
+const PIN: RouteId = 'POST /lock/pin';
 /** Where a route takes what the owner signed. */
 const inBody = (id: RouteId, signed: JsonObject): JsonObject => {
   if (id === 'POST /mandates/confirm')
@@ -249,7 +256,7 @@ const inBody = (id: RouteId, signed: JsonObject): JsonObject => {
       ...{ decision: 'always', authority: { ...signed, kind: 'approval' } },
       selection: { pendingId: 'prp_1', sheet: signed, terms: [] },
     };
-  return { [id === 'POST /devices/enrol' ? 'owner' : 'authority']: signed };
+  return { [['POST /devices/enrol', PIN].includes(id) ? 'owner' : 'authority']: signed };
 };
 
 /** A device of the other owner that carries a yes which the approval key of `as` has signed. */
@@ -261,7 +268,11 @@ async function foreignSignatures(as: Installation, other: Installation): Promise
       for (const kind of ROUTES[id].approvalKey ?? []) {
         if (kind === 'approval' || kind === 'grant') continue; // Bound to one action: `policy` tests every key there.
         const signed = device.own({ kind, ...SIGNED[kind] }, as.phone.approve) as unknown as JsonObject;
-        const body = { ...sampleBody(id), clientOpId: randomUUID(), ...inBody(id, signed) };
+        const body = {
+          ...(id === PIN ? {} : sampleBody(id)),
+          clientOpId: randomUUID(),
+          ...inBody(id, signed),
+        };
         const a = await device.raw(ROUTES[id].method, addressOf(id, other), body);
         const place = { kind: 'route', name: id };
         const how = `signed ${kind} with the approval key of ${as.id}: ${a.status} ${codeOf(a)}`;

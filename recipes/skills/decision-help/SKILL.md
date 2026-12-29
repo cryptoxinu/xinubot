@@ -1,8 +1,8 @@
 ---
 name: decision-help
-description: Weighing a hard choice, with one recommendation.
+description: Weighing a hard choice.
 metadata:
-  xinu-when: 'help me decide; I cannot make up my mind; should I take the job or stay; weigh the pros and cons with me; what would you do in my place'
+  xinu-when: 'help me decide; I am torn and cannot make up my mind; should I take the job or stay; weigh the pros and cons with me; what would you do in my place'
   xinu-not-for: 'pick a restaurant; which is cheaper; what should I wear; choose a name; yes or no to a fact; decide it for me in a game'
 ---
 

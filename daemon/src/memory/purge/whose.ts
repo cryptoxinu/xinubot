@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import type { Json } from '@xinu/proto';
 import { Files } from '../../gateway/files.ts';
+import { orderKey } from '../../policy/standing-purge.ts';
 import { Visibility } from '../../gateway/private.ts';
 import { type Row, type Store, cardRecord, eventRow } from '../../store/index.ts';
 import type { Reader } from '../types.ts';
@@ -13,6 +14,7 @@ export interface Asks {
   deviceId: string;
   now: number;
   digest: Digest;
+  kept?: ReadonlySet<string>;
 }
 interface Context {
   row: (sql: string, ...args: string[]) => Row | undefined;
@@ -23,6 +25,7 @@ interface Context {
   other: (ref: string) => boolean;
   blob: (ref: string) => boolean;
   copy: (key: string) => boolean;
+  order: (key: string) => Row | undefined;
   home: (ref: string) => boolean;
   file: (ref: string) => boolean;
 }
@@ -43,7 +46,8 @@ const itself =
   ({ seen }, _, ref) =>
     seen.shows(what, ref);
 const isIn = (x: Context, what: Ref | 'threadId', id: unknown): boolean =>
-  typeof id !== 'string' || (what === 'threadId' ? x.seen.thread(id) : x.seen.shows(what, id));
+  typeof id !== 'string' ||
+  (what === 'threadId' ? x.seen.thread(id) : what === 'runId' ? x.seen.run(id) : x.seen.shows(what, id));
 /** It belongs to all that its row names in these columns. `by`: what the row is found with. */
 const belongs =
   (sql: string, columns: Readonly<Record<string, Ref | 'threadId'>>, by: 'key' | 'ref' = 'ref'): Rule =>
@@ -53,6 +57,7 @@ const belongs =
   };
 const ofRun = (sql: string, by?: 'key'): Rule => belongs(sql, { run_id: 'runId' }, by);
 const ofThread = (sql: string, by?: 'key'): Rule => belongs(sql, { thread_id: 'threadId' }, by);
+const denial = ofRun('SELECT run_id FROM actions WHERE id = ?', 'key');
 
 /** `<bot>/<slug>` of an automation: as with its files, for whom it was asked for and for whom it works. */
 const automation = ({ seen }: Context, name: string): boolean => {
@@ -84,8 +89,12 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     thr_: ({ seen }, _, ref) => seen.thread(ref),
     'title:': ({ seen }, key) => seen.thread(key),
     'state:': ({ seen }, key) => seen.stateKey(key),
-    run_: itself('runId'),
+    run_: ({ seen }, _, ref) => seen.run(ref),
     msg_: itself('messageId'),
+    try_: ({ row, seen }, _, ref) => {
+      const id = row('SELECT message_id FROM owner_attempts WHERE id = ?', ref)?.['message_id'];
+      return typeof id !== 'string' || seen.messageWork(id);
+    },
     crd_: ({ row, seen }, _, ref) => {
       const card = row('SELECT * FROM cards WHERE id = ?', ref);
       return card === undefined || seen.card(cardRecord(card));
@@ -110,6 +119,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     prp_: itself('proposalId'),
     sty_: ofRun('SELECT run_id FROM style_events WHERE id = ?'),
     fpk_: ofThread('SELECT thread_id FROM find_picks WHERE id = ?'),
+    /** What was noticed, once it has a card: as with the card. */
+    fnd_: ofThread('SELECT c.thread_id FROM finds f JOIN cards c ON c.id = f.card_id WHERE f.id = ?'),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
@@ -202,6 +213,14 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     /** `<errand>:<rev>:<field>` */
     'erl:': ofThread("SELECT thread_id FROM errands WHERE id = substr(?1, 1, instr(?1, ':') - 1)", 'key'),
     'aut:': automation,
+    'sto:': (x, key) => {
+      const order = x.order(key);
+      return (
+        order !== undefined &&
+        automation(x, String(order['bot']) + '/' + String(order['automation'])) &&
+        isIn(x, 'messageId', order['message_id'])
+      );
+    },
     'wat:': automation,
     occ_: (x, _, ref) => {
       const o = x.row('SELECT bot, automation, run_id FROM occurrences WHERE id = ?', ref);
@@ -210,7 +229,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
         (isIn(x, 'runId', o['run_id']) && automation(x, `${String(o['bot'])}/${String(o['automation'])}`))
       );
     },
-    'sys:': ofThread("SELECT thread_id FROM systems WHERE bot || '/' || slug = ?", 'key'),
+    'sys:': ({ seen }, key) => {
+      const [bot = '', slug = ''] = key.split('/');
+      return seen.file(`bots/${bot}/systems/${slug}`);
+    },
     'svs:': ofThread(
       "SELECT thread_id FROM system_versions WHERE bot || '/' || slug || '/' || digest = ?",
       'key',
@@ -218,6 +240,12 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'srn:': ofVersion('system_runs', 'occurrence_id'),
     'sor:': ofVersion('system_orders', 'rowid'),
     'smk:': ofVersion('system_marks', 'rowid'),
+    'spg:': ofThread(
+      `SELECT v.thread_id FROM system_pages x JOIN system_versions v
+       ON v.bot = x.bot AND v.slug = x.slug AND v.digest = x.digest
+       WHERE x.bot || '/' || x.slug || '/' || x.digest || '/' || x.page = ?`,
+      'key',
+    ),
     // Trackers.
     rec_: EVERYONE,
     'rch:': EVERYONE,
@@ -227,21 +255,21 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'shb:': EVERYONE,
     'shl:': EVERYONE,
     // What the owner has allowed and set.
-    grt_: (x, _, ref) => {
-      const grant = x.row('SELECT run_id, mandate_id FROM grants WHERE id = ?', ref);
-      return isIn(x, 'runId', grant?.['run_id']) && x.seen.mandate(String(grant?.['mandate_id'] ?? ''));
-    },
+    grt_: ({ seen }, _, ref) => seen.grant(ref),
     mnd_: ({ seen }, _, ref) => seen.mandate(ref),
     'mdr:': (x, key) => {
       const draft = x.row('SELECT run_id, mandate_id FROM mandate_drafts WHERE id = ?', key);
       return isIn(x, 'runId', draft?.['run_id']) && x.seen.mandate(String(draft?.['mandate_id'] ?? ''));
     },
-    'den:': EVERYONE,
+    'den:': denial,
     'pol:': EVERYONE,
-    'rul:': EVERYONE,
+    'rul:': (x, key, ref) => {
+      const row = x.row('SELECT kind, key FROM rule_changes WHERE n = CAST(? AS INTEGER)', key);
+      return row?.['kind'] !== 'denial' || denial(x, String(row['key']), ref);
+    },
     'cty:': EVERYONE,
     'mdl:': ofThread('SELECT thread_id FROM model_changes WHERE id = ?', 'key'),
-    'out:': UNSAID,
+    'out:': belongs('SELECT root_id FROM outward_text WHERE id = ?', { root_id: 'runId' }, 'key'),
     'aud:': ({ row, seen }, key) => {
       const line = row('SELECT kind, body FROM audit_log WHERE n = CAST(? AS INTEGER)', key);
       return (
@@ -272,8 +300,11 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'chats:': EVERYONE,
     /** `<account>:<stream>`: the place in a stream, or what the button of a card needs. */
     'cur:': (x, key) => {
-      const card = /:card:(crd_\w+)$/.exec(key)?.[1];
-      return card === undefined ? x.seen.all : x.other(card);
+      const owner = /^(?:aut|sys):[^:]+/.exec(key)?.[0];
+      if (owner !== undefined && !x.other(owner)) return false;
+      const cards = [...key.matchAll(/crd_[0-9A-Z]{26}/g)];
+      if (owner === undefined && cards.length === 0) return x.seen.all;
+      return cards.every(([id]) => x.other(id));
     },
   } satisfies Record<string, Rule>),
 );
@@ -334,6 +365,9 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
           .map((v) => blobRef(o.digest, String(v['blob']))),
       ),
   );
+  const orders = once(
+    () => new Map(rows('SELECT * FROM standing_orders').map((row) => [orderKey(row, o.digest), row])),
+  );
   const paths = once(() => pathsByRef(o.root, o.digest));
   /** Every file of `home/` that there was, and every folder, by the digest in their refs. */
   const inHome = once(() => {
@@ -348,6 +382,7 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
     row: (sql, ...args) => r.prepare(sql).get(args),
     other: (ref) => RULES.get(startOf(ref))?.(x, ref.slice(startOf(ref).length), ref) ?? seen.all,
     blob: (ref) => copies().blobs.get(ref) ?? (!sealed().has(ref) && (seen.all || !hiddenFiles().has(ref))),
+    order: (key) => orders().get(key),
     copy: (key) => copies().keys.get(key) ?? seen.all,
     file(ref) {
       if (seen.all) return true;
@@ -357,7 +392,9 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
     home(ref) {
       if (seen.all) return true;
       // Behind the file a line of it can stand.
-      const path = inHome().get(ref.split(':').slice(0, 2).join(':'));
+      const file = ref.split(':').slice(0, 2).join(':');
+      if (o.kept?.has(file)) return false;
+      const path = inHome().get(file);
       return path !== undefined && seen.file(path, { before: true });
     },
   };

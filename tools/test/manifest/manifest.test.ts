@@ -27,7 +27,7 @@ test('manifest.complete: what must fail', async (t) => {
       { ...real, operations: [...real.operations, extra] },
       /mail\.send is neither turned on nor kept off/,
     ],
-    'a namespace without a row': [{ ...real, namespaces: ['apple.messages'] }, /apple\.messages is neither/],
+    'a namespace without a row': [{ ...real, namespaces: ['nobody.here'] }, /nobody\.here is neither/],
     'a source of tools without a row': [
       { ...real, operations: [...real.operations, { ...extra, place: 'plugin:*.*' }] },
       /plugin:\*\.\* is neither/,
@@ -117,9 +117,10 @@ test('manifest.deletes: every operation of ours that changes something says whet
       ...['files_write.trash: by_call', 'files_write.write: by_call', 'sheet.create: by_call'],
       ...['sheet.edit: by_call', 'sheet.undo: by_call', 'slack.delete_own: true', 'system.remove: true'],
       ...['tool_call.call: by_call', 'tracker.aim: by_call', 'tracker.fill: by_call'],
-      ...['tracker.remove: true', 'tracker.upsert: by_call'],
+      ...['tracker.remove: true', 'tracker.upsert: by_call', 'vault.use: by_call', 'x.delete_own: true'],
     ],
   );
+  assert.equal(says.get('plug_in.add'), false, 'it only offers a plug-in');
   assert.equal(says.get('memory.forget_request'), false, 'it only asks the owner');
 });
 

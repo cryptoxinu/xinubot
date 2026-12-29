@@ -14,10 +14,12 @@ export const skillAdminTool = (o: {
   library: Library;
   proposals: Pick<SkillProposals, 'propose'>;
   learning: Pick<Learning, 'ask'>;
+  /** What this bot learned over time, as far as it is of this space. */
+  learned: (at: { bot: string; space: string }) => Json[];
 }): Tool => ({
   name: 'skill_admin',
   description:
-    'List your skills with how often each was used and why some are off, show what one of them hides from the eye, or propose a new one or a change of one, which the owner accepts on a card. When the owner wants you to look back each week and propose changes by yourself, `learn` puts that question on a card. A change needs the digest that list gave, an example, and the whole new text of each file that changes.',
+    'List your skills with how often each was used and why some are off, show what one of them hides from the eye, or propose a new one or a change of one, which the owner accepts on a card; `learned` tells what you learned over time. When you read somewhere how it is done, say in `from` where. When the owner wants you to look back each week and propose changes by yourself, `learn` puts that question on a card. A change needs the digest that list gave, an example, and the whole new text of each file that changes.',
   load: 'deferred',
   operations: {
     list: {
@@ -38,6 +40,11 @@ export const skillAdminTool = (o: {
         required: ['name'],
         additionalProperties: false,
       },
+    },
+    learned: {
+      effect: 'read',
+      labels: { readsPrivate: false, returnsUntrusted: false },
+      schema: { type: 'object', properties: {}, additionalProperties: false },
     },
     learn: {
       effect: 'internal_write',
@@ -74,6 +81,7 @@ export const skillAdminTool = (o: {
             required: ['input', 'expected'],
             additionalProperties: false,
           },
+          from: text(300),
           evidence: { type: 'array', maxItems: 20, items: text(64) },
         },
         required: ['change', 'scope', 'name', 'reason'],
@@ -93,6 +101,8 @@ export const skillAdminTool = (o: {
       const skill = await o.library.show(ctx.bot, ctx.space, (args as { name: string }).name);
       return { content: facts({ ...skill } as unknown as Json), origin: 'system', labels: NONE };
     }
+    if (op === 'learned')
+      return { content: facts({ learned: o.learned(ctx) }), origin: 'system', labels: NONE };
     if (op === 'propose') {
       const { bot, space, threadId, runId, signal } = ctx;
       const by = { bot, space, threadId, runId, signal };

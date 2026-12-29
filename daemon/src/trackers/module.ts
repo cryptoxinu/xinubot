@@ -33,6 +33,7 @@ import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
 import { LIST_JOB, listJob, listParts } from './list-job.ts';
+import { purgeFigures } from './metric-document.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields } from './proposals.ts';
 import { query, viewIn } from './query.ts';
@@ -186,7 +187,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
     onUndone: (fn) => undo.onChange(fn),
-    sheet: sheetWriter(() => store, proposals),
+    sheet: sheetWriter(
+      () => store,
+      proposals,
+      () => clock.now(),
+    ),
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
@@ -255,12 +260,18 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       applierOfFields(
         () => store,
         () => clock.now(),
+        proposals,
       ),
     ),
   );
   h.extend('devices', (d) => d.onDisowned(takeBackRows));
   // The words of a file may have gone with a purge, so what stands in it now is read again.
-  h.extend('purger', (p) => p.onDone((t) => files.loadAll(t)));
+  h.extend('purger', (p) => {
+    p.onDone((t) => files.loadAll(t));
+    p.onRecord((t, refs) => {
+      purgeFigures(t, proposals(), refs);
+    });
+  });
 
   h.extend('toolRegistry', (r) =>
     r.register(
@@ -271,6 +282,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
         ...{ keepers, aims },
         links: () => h.optional('sheetLinks'),
         pictures: () => h.optional('pictures'),
+        rates: () => h.optional('dayRates'),
         extracting: {
           call: callParts(h, 'background'),
           mail: () => h.optional('mail')?.connector ?? null,

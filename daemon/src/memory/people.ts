@@ -11,10 +11,19 @@ import { namesHandle, sameHandle } from '../voices/addresses.ts';
 import { plain } from '../voices/normalise.ts';
 import { namedLike, takenFor } from '../voices/relations.ts';
 import { note, noted } from './ledger.ts';
-import { type ContactCard, type Holder, addressesOn, canBeOne, meantBy, nameOn } from './people-cards.ts';
+import {
+  type ContactCard,
+  type Holder,
+  addressesOn,
+  canBeOne,
+  meantBy,
+  nameKey,
+  nameOn,
+} from './people-cards.ts';
 import {
   type Entry,
   type KnownHandle,
+  accountsOf,
   cardRef,
   cardsOf,
   entriesIn,
@@ -41,7 +50,6 @@ import {
   bareOf,
   headOf,
   joinedOf,
-  lessOf,
   nameFor,
   partedOf,
   sourcedOf,
@@ -50,7 +58,17 @@ import {
   withWord,
   withoutWord,
 } from './people-parts.ts';
-import { SELECT, empty, groupOf, groupsOf, keep, labelsIn, lead, recordIn } from './people-store.ts';
+import {
+  SELECT,
+  empty,
+  groupOf,
+  groupsOf,
+  keep,
+  keepLeft,
+  labelsIn,
+  lead,
+  recordIn,
+} from './people-store.ts';
 
 export type { ContactCard } from './people-cards.ts';
 export { handleFrom, isSame } from './people-handles.ts';
@@ -67,6 +85,7 @@ export interface Person {
 /** Somebody as they would be after a split. */
 export interface PersonPart extends Omit<Person, 'entityId' | 'handles'> {
   handles: SourcedHandle[];
+  formerName?: string;
   /** Null: there is no record of them yet. */
   entityId: string | null;
   /** Nobody wrote down what they were before a join of long ago, so this is what holds of all of them now. */
@@ -78,6 +97,8 @@ export interface Shown {
   handles: readonly SourcedHandle[];
   /** Those who were joined to them and have no address any more. */
   bare: readonly { entityId: string; name: string }[];
+  /** What others who were joined to them were called, where it cannot be the name that stands. */
+  joinedNames: readonly string[];
 }
 /** Where people are looked for, and where their addresses come from. */
 export interface PeopleContext {
@@ -98,10 +119,14 @@ export interface FromCard {
   person: Person | null;
   /** Addresses of this card that somebody with another name has already, such as the telephone of a household. */
   shared: { handle: string; with: string }[];
-  /** Whom the card may be about as well. Only the owner can say it: their names do not agree, or they said who one of them is. */
+  /**
+   * Whom the card may be about as well. Only the owner can say it: their names do not agree, or they said who one of them is,
+   * or one of that name has no address any more by which code could know them.
+   */
   maybe: Person[];
 }
 type JoinedFn = (t: Tx, ctx: { space: string }, entityId: string, added: Handle[]) => void;
+type PartedFn = (t: Tx, ctx: { space: string }, stays: string, other: string) => void;
 
 export interface People {
   find(r: Reader, ctx: PeopleContext, query: string): Person[];
@@ -114,6 +139,7 @@ export interface People {
   ensure(t: Tx, ctx: PeopleContext, h: Handle, name: string | null, origin: Origin): Person | null;
   /** The person of a card in the owner's address book: rows that share an address with it are joined (rule 19). */
   ofCard(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard;
+  ofCards(t: Tx, ctx: PeopleContext, cards: readonly ContactCard[]): { card: ContactCard; found: FromCard }[];
   /** Lets go of the addresses that the cards of an address book have no more. `cards`: those of the book that are asked for. */
   refresh(
     t: Tx,
@@ -138,7 +164,7 @@ export interface People {
    * that were not picked where the owner picked those of the one at hand. Somebody of them who has no address any more is
    * picked by their id.
    */
-  split(t: Tx, entityId: string, handles: Handle[]): Person;
+  split(t: Tx, entityId: string, handles: Handle[], useFormerName?: string): Person;
   /** What `split` would make of them, and it changes nothing. */
   parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart };
   /** All that a join, a split and what the owner reads before it go by, as a text that is another one after any change. */
@@ -153,6 +179,8 @@ export interface People {
   pinVoice(t: Tx, entityId: string, voice: string | null): Person;
   narrow(r: Reader, ctx: PeopleContext, matches: readonly Person[], hints?: Hints): Person[];
   onJoined(fn: JoinedFn): void;
+  /** Told once two that were one are parted: who keeps the row, and who has one of their own now. */
+  onParted(fn: PartedFn): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -201,11 +229,15 @@ export interface PeopleParts {
 export class StoredPeople implements People {
   readonly #p: PeopleParts;
   readonly #joined: JoinedFn[] = [];
+  readonly #partedListeners: PartedFn[] = [];
   constructor(p: PeopleParts) {
     this.#p = p;
   }
   onJoined(fn: JoinedFn): void {
     this.#joined.push(fn);
+  }
+  onParted(fn: PartedFn): void {
+    this.#partedListeners.push(fn);
   }
 
   // -- Looking
@@ -277,7 +309,13 @@ export class StoredPeople implements People {
     // Whoever is called so today is meant, and not also somebody to whom a record of that name was joined.
     const called = namedLike(people, asked);
     if (called.some((p) => plain(p.name) === plain(asked))) return called;
-    const all = [...people.map((p) => ({ name: p.name, of: p.entityId })), ...names];
+    // Older transfers and manual joins left the same notes. Keep every original name, but a copy of a
+    // current name on a joined record must not redirect even a search by surname to a different person.
+    const current = new Set(called.map((p) => nameKey(p.name)));
+    const all = [
+      ...people.map((p) => ({ name: p.name, of: p.entityId })),
+      ...names.filter((x) => !current.has(nameKey(x.name))),
+    ];
     const found = new Set(namedLike(all, asked).map((x) => x.of));
     return people.filter((p) => found.has(p.entityId));
   }
@@ -348,7 +386,9 @@ export class StoredPeople implements People {
     const by = rank(origin) - rank(one.origin);
     // The owner has named them already, and gives another name to one of them only where they say so.
     const isTaken = isMany && origin === 'owner' && isGiven(calledIn(this.#row(t, id)));
-    const isBetter = name !== null && !isTaken && (by > 0 || (by === 0 && isNameless));
+    // The owner may have given the address without a name, and then a book names whoever has it.
+    const isFirst = isNameless && (by === 0 || origin === 'imported');
+    const isBetter = name !== null && !isTaken && (by > 0 || isFirst);
     if (!isBetter && more.length === 0) return;
     const now = isBetter ? origin : one.origin;
     this.#change(t, g, (x) =>
@@ -366,6 +406,49 @@ export class StoredPeople implements People {
   }
 
   ofCard(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard {
+    return this.#ofCard(t, ctx, card, this.#bareNames(t, ctx));
+  }
+  ofCards(
+    t: Tx,
+    ctx: PeopleContext,
+    cards: readonly ContactCard[],
+  ): { card: ContactCard; found: FromCard }[] {
+    if (cards.length === 0) return [];
+    const bare = this.#bareNames(t, ctx);
+    return cards.map((card) => ({ card, found: this.#ofCard(t, ctx, card, bare) }));
+  }
+  #ofCard(t: Tx, ctx: PeopleContext, card: ContactCard, byName: ReadonlyMap<string, string[]>): FromCard {
+    const found = this.#byAddress(t, ctx, card);
+    const { person, maybe } = found;
+    const name = nameOn(card);
+    if (person === null || name === null) return found;
+    const heads = (byName.get(nameKey(name)) ?? []).flatMap((id) => this.get(t, ctx, id) ?? []);
+    const bare = [...new Map(heads.map((x) => [x.entityId, x])).values()].filter(
+      (x) => x.entityId !== person.entityId && !this.areApart(t, x.entityId, person.entityId),
+    );
+    return {
+      ...found,
+      maybe: [...maybe, ...bare.filter((x) => !maybe.some((y) => y.entityId === x.entityId))],
+    };
+  }
+  /** Those of this name whose last address went to somebody else, or whoever they are one with now. No address leads to them. */
+  #bareNames(r: Reader, ctx: PeopleContext): Map<string, string[]> {
+    const rows = r
+      .prepare(
+        `SELECT id, ifnull(own_record ->> '$.name', name) AS name FROM entities WHERE kind = 'person' AND space = ?
+           AND ifnull(own_record -> '$.handles', handles) = '[]' AND name <> '' ORDER BY created_at, id`,
+      )
+      .all([ctx.space]);
+    const names = new Map<string, string[]>();
+    for (const row of rows) {
+      const key = nameKey(String(row['name']));
+      const ids = names.get(key) ?? [];
+      ids.push(String(row['id']));
+      names.set(key, ids);
+    }
+    return names;
+  }
+  #byAddress(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard {
     const name = nameOn(card);
     const ref = cardRef(ctx.account ?? 'book', card.id);
     const given = addressesOn(card).filter((h) => !this.#isOwn(t, ctx.space, h));
@@ -591,18 +674,30 @@ export class StoredPeople implements People {
     return new Map(
       this.#groups(r, all).map((g) => {
         const bare = bareOf(g).map((x) => ({ entityId: x.id, name: x.name }));
-        return [headOf(g).id, { state: stateOf(g), handles: sourcedOf(g), bare }];
+        const { name } = wholeOf(g);
+        // What a stranger called themself is nobody's name.
+        const known = g.all.filter((x) => x.origin !== 'untrusted' && !calledBy(x, x.entries).isAddress);
+        const names = known.flatMap((x) => (canBeOne(x.name, name) ? [] : [x.name]));
+        const joinedNames = [...new Set(names)];
+        return [headOf(g).id, { state: stateOf(g), handles: sourcedOf(g), bare, joinedNames }];
       }),
     );
   }
 
   parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart } {
-    const { stays, goes, isTurned } = this.#parted(this.#group(r, entityId), handles);
-    return isTurned
-      ? { picked: partIn(stays), rest: partIn(goes) }
-      : { picked: partIn(goes), rest: partIn(stays) };
+    const { stays, goes, isTurned, formerName } = this.#parted(r, this.#row(r, entityId), handles);
+    const other = partIn(goes);
+    if (formerName !== undefined) other.formerName = formerName;
+    const here = partIn(stays);
+    return isTurned ? { picked: here, rest: other } : { picked: other, rest: here };
   }
-  #parted(g: Group, handles: readonly Handle[]): Parts {
+  #parted(
+    r: Reader,
+    row: Row,
+    handles: readonly Handle[],
+    useFormerName?: string,
+  ): Parts & { formerName?: string } {
+    const g = groupOf(r, row);
     const { entries } = wholeOf(g);
     const picked = entries.filter((h) => isAmong(handles, h));
     const bare = bareOf(g).map((x) => x.id);
@@ -613,13 +708,37 @@ export class StoredPeople implements People {
       throw new XinuError('invalid_argument', 'give some of the addresses of this person, and not all', {
         field: 'handles',
       });
-    return partedOf(g, picked, named);
+    const parts = partedOf(g, picked, named);
+    // Old transfers kept a copy of the previous holder's name. A manual join can look just the same.
+    const other = wholeOf(parts.goes);
+    const [first] = other.entries;
+    const key = nameKey(other.name);
+    const inUse =
+      other.id !== '' &&
+      first !== undefined &&
+      !calledBy(other, other.entries).isAddress &&
+      r
+        .prepare(
+          "SELECT name FROM entities WHERE space = ? AND kind = 'person' AND merged_into IS NULL AND id <> ?",
+        )
+        .all([String(row['space']), headOf(g).id])
+        .some((x) => nameKey(String(x['name'])) === key);
+    if (useFormerName !== undefined && (!inUse || useFormerName !== other.name))
+      throw new XinuError('conflict', 'the former name changed since it was shown');
+    if (!inUse) return parts;
+    const all = parts.goes.all.map((x) => {
+      if (nameKey(x.name) !== key) return x;
+      return useFormerName === undefined
+        ? { ...x, name: x.entries[0]?.value ?? first.value }
+        : { ...x, name: useFormerName, origin: 'owner' as const, beforeCard: null };
+    });
+    return { ...parts, goes: { ...parts.goes, all }, formerName: other.name };
   }
 
-  split(t: Tx, entityId: string, handles: Handle[]): Person {
+  split(t: Tx, entityId: string, handles: Handle[], useFormerName?: string): Person {
     const row = this.#row(t, entityId);
     const [space, id] = [String(row['space']), String(row['id'])];
-    const { stays, goes } = this.#parted(groupOf(t, row), handles);
+    const { stays, goes, formerName } = this.#parted(t, row, handles, useFormerName);
     keep(t, stays);
     const one = headOf(goes);
     const otherId = one.id === '' ? this.#add(t, space, one).entityId : one.id;
@@ -628,13 +747,22 @@ export class StoredPeople implements People {
       t,
       {
         ...{ op: 'people_split', target: id, origin: 'owner' as const },
-        after: JSON.stringify({ other: otherId }),
+        after: JSON.stringify({
+          other: otherId,
+          ...(formerName === undefined
+            ? {}
+            : {
+                formerName,
+                sources: accountsOf(wholeOf(goes).entries).map((account) => `${account}/`),
+              }),
+        }),
       },
       this.#p.clock.now(),
     );
     // Each of them is another one than each of the others, also when they part again.
     const others = one.id === '' ? [otherId] : goes.all.map((x) => x.id);
     for (const x of stays.all) for (const other of others) this.apart(t, x.id, other);
+    for (const fn of this.#partedListeners) fn(t, { space }, id, otherId);
     return personOf(this.#row(t, otherId));
   }
 
@@ -768,16 +896,6 @@ export function staysWithout(r: Reader, entityId: string, accounts: readonly str
   if (row === undefined) return false;
   const all = row['merged_into'] === null ? groupOf(r, row).all : [recordIn(row)];
   return all.some((x) => leftOf(x, accounts) !== null);
-}
-/** Those of a group who are left, under the id of the first of them. Who they are, and that they are one, stays. */
-function keepLeft(t: Tx, g: Group, gone: readonly string[]): void {
-  const { id } = headOf(g);
-  const left = lessOf(g, gone);
-  const now = left === null ? id : headOf(left).id;
-  for (const one of gone) empty(t, one, one === now ? null : now);
-  if (left === null) return;
-  keep(t, left);
-  if (now !== id) lead(t, id, now);
 }
 /** Accounts are forgotten: takes from every record what only those had, and one that nothing else knows goes whole. */
 export function letGoOfPeople(t: Tx, accounts: readonly string[]): void {

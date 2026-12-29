@@ -15,6 +15,7 @@ import type { ModuleEntry } from '../../src/host.ts';
 import { epochOf } from '../../src/engine/rows.ts';
 import type { NewUsage, RunContext } from '../../src/engine/types.ts';
 import type { DaemonModule, Host, PortMap } from '../../src/host.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type Call, mail as mailTo, reply, send } from '../fakes/fixture-tools.ts';
 import type { AtWork } from './engine-start.ts';
 import { FakeDevices } from './devices.ts';
@@ -61,7 +62,7 @@ export interface MandateLab {
 /** A bot with accounts, limits of the system and a phone that signs: everything a mandate needs but its sheet. */
 export async function mandateLab(
   t: TestContext,
-  o: { wire?: (h: Host) => void; more?: (DaemonModule | ModuleEntry)[] } = {},
+  o: { wire?: (h: Host) => void; more?: (DaemonModule | ModuleEntry)[]; readOwner?: ReadOwner } = {},
 ): Promise<MandateLab> {
   const devices = new FakeDevices();
   const p = devices.of(
@@ -71,6 +72,7 @@ export async function mandateLab(
         o.wire?.(h);
       },
       ...(o.more === undefined ? {} : { more: o.more }),
+      ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
     }),
   );
   let ops = 0;

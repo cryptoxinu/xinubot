@@ -1301,19 +1301,30 @@ The rest of the same rule (CHANGES 1391):
 1. **Answers of the weather and of places** are kept for each audience, as pages and searches are. A usual town that is
    named in a private talk is used there and becomes nobody's usual town.
 2. **A mandate has the audience of the talk that asked for it:** its purpose, its terms, its use, its end and every
-   question about it. It covers only work of that audience. A sheet that a private talk changes is of that talk from then
-   on, and "From now on" in a private talk makes a sheet of its own.
+   question about it. It covers only work of that audience. A private talk that changes a shared sheet makes a mandate of
+   its own, for its own work; the shared terms stay with the shared work (CHANGES 1412). "From now on" in a private talk
+   makes a sheet of its own. A card offers sheets of one audience alone.
 3. **Counts and files.** What a device counts of a bot is what it may open. A file under `home/` that belongs to private
    work, its history and its Undo are for the device of that work, also after the work was opened to all.
 4. **The brief is shared, so private work is never in it.** Private work that is set to `brief` reports in its own talk.
-5. **A device that is removed or paired anew.** Its private work pauses, and does not start again by itself. The devices
-   that are left get one card in all, which says only that private work of a removed device is paused, and offers to end
-   it. Ending it takes away that work and the mandates of it. Nothing of it is opened to another device.
+5. **A device that is removed or paired anew.** Its private work ends at once where it is at work or waits: runs, scripts,
+   errands, and acts that nobody has let go yet. An act that has gone out keeps its honest end. The rest pauses, and does
+   not start again by itself. The devices that are left get one card in all, which says only that private work of a removed
+   device is paused, or that something is still allowed there, and offers to end it. Ending it takes away that work and the
+   mandates of it, and never a mandate that shared work stands on. Nothing of it is opened to another device.
 6. **A short name that is taken** by work that the asking device may not see is no refusal and is not spoken of: the new
-   work takes another free name, the same one each time.
+   work takes another free name, the same one each time. Nothing that a talk may not know of is written over from there.
+7. **What is allowed there** (CHANGES 1412). Another device is told of a private mandate only that there is one, and can
+   end all of it: not how much it allows, how often it was used, until when, or why it rests. What was refused in a private
+   talk is not on its list. What a private talk uses of a shared "From now on" counts for all, and nothing says where.
+8. **Bots, rules and a purge** (CHANGES 1412). A bot in a shared talk neither lists, reads nor exports a file of private
+   work. A change of a bot's rights names to a device only the work that it may see; private work that the change touches
+   pauses, and asks in its own talk. A purge shows and takes nothing that is kept from the asking device, and every kind of
+   thing that it can name has a rule for that.
 
 Tests: `desk.audience`, `lookups.private`, `private.*`, `mandate.private`, `mandate.daemon_private`,
-`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`.
+`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`, `apart.*`, `removed.*`,
+`house.rules.apart`, `purge.private`.
 
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
@@ -5336,7 +5347,8 @@ his asked for is never sent unshown,** in any mode and under any grant, R-164 in
 term of a mandate (R-153) that names the kind of find and the people. "Later" asks nothing: code picks the next
 good moment before the clock, and he can say another in any words (R-447).
 
-**R-436. When a model is worth its cost.** Finding costs no model request. A model is used for a find in three
+**R-436. When a model is worth its cost.** (For mail, points 7 and 8 of R-666 take the place of its first sentence and of
+its last paragraph.) Finding costs no model request. A model is used for a find in three
 places only, each on the class named, with no tool, the source as quoted data and a closed answer:
 
 1. **A name.** One `background` request for a `promise` gives the thing promised in at most 12 words, each of which
@@ -6891,7 +6903,7 @@ it, each with a reader of its own.
    are built; reminders 20 (L91a); capture 30 (L91c); the house 40 (R-527). A later lane takes a number above 40 by
    a ruling.
 2. A handler answers only when it accounts for the whole message, and passes when the message begins with a
-   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`, `wiki_add`, `wiki_page`).
+   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`).
 3. **R-374's table gains three rows.** Something that happened, with a number, a unit or a state: a row of a
    tracker (R-454). What he holds or paid: a row of the money trackers, by the same path (R-507). "Add this to the
    wiki", "start a page on ...", "... is also called ...": the wiki, from his own words alone (R-145, R-512).
@@ -7016,8 +7028,8 @@ keeps it in step, with no model request.
 7. **Both ways only when he says so:** then a tracker value changed here is written into its cell, as one edit with its own
    Undo (CHANGES 1295). It goes into the version that the last step took and into no other, and only where the cell still
    holds what it held then. A new or removed row, a name, a formula and a time of day are not written, and neither is what
-   came from outside, as from a mail: the sheet is the owner's own. Nobody is there to be asked, so an edit that would need a yes
-   is not made. What could not be written is told once, stays in the tracker, and is tried again only when it or the sheet
+   came from outside, as from a mail: the sheet is the owner's own. That the owner said so is their yes to each such edit; one
+   that is blocked is not made (CHANGES 1798). What could not be written is told once, stays in the tracker, and is tried again only when it or the sheet
    is another one. A workbook in a folder waits for the check by hand of E20.
 
 **R-518. Old conversations of the earlier assistant come over as history, never as facts.** L15 left them out.
@@ -7899,22 +7911,32 @@ L42e builds and measures it; every lane holds it.
    being a program and makes no claim of its own. The question goes to the owner at once, with a field for an answer that
    is sent as written, and "Take over" beside it. Until then the bot goes on with the matter. If the other side will not
    go on without an answer, it waits for the owner. A message that would go out under a permission is held for this at the
-   one place that all of them pass (`keptFor`, `sia.who_writes`): while the question is unanswered in the thread, only the
+   one place that all of them pass (`keptFor`, `sia.who_writes`). For mail and Slack the bot looks through the last 90 days
+   for other messages from the same people, newest first. In a thread it reads back to the owner's last answer.
+   It keeps a reading for three minutes per account and correspondent and checks for new messages each time.
+   One look lasts at most 3.5 seconds and asks at most 96 times for mail over the web, 160 commands over IMAP or
+   32 times for Slack. At either limit it judges by what it has read. A failure of the service in the newest part
+   leaves the message on its card. While the question is unanswered in the thread, only the
    owner's Send sends an answer there, and the card quotes the question. The question is a card of its own, one for each
    conversation, and an urgent notice that can be answered on a locked phone once it is unlocked. What the owner types
    there is sent to who asked, in the conversation where they asked, word for word and with no signature block, after the
-   usual time to undo. That answer needs no signature, because a notice cannot sign: the action is authorised by
-   `answer:<card>`, and in the last moment before it leaves, the policy checks that the words are those on the card,
-   that a phone or Mac of the owner gave them, that they go to that conversation, and that the card has sent nothing yet.
-   It passes only the rules that want the owner to see who gets a message; every other rule keeps it on its card, and the
-   owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in the time to undo keeps it as well, and they are told at once.
-   "Take over" keeps every draft of a bot in that conversation back for 7 days or until the owner sends one there.
-   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits; each
-   further message, and one whose asker gets nothing from it, tells it by its own card, at any hour. Once the owner has
-   answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its conversation is read again,
-   and it goes once (`release`): at once after an answer through Xinu Bot, else within 5 minutes. One that a rule keeps, that
-   says nothing new to what was written since, or that has waited for 24 hours stays on its card, and the owner is told once
-   (`draft_not_sent`). One that waits holds no other draft. The question is read in English alone.
+   usual time to undo. Of several people in a mail thread it goes to the writer of that mail alone, also when they got
+   only a copy or the draft goes to somebody else, and the card names them. That answer needs no signature, because a
+   notice cannot sign: the action is authorised by `answer:<card>`, and in the last moment before it leaves, the policy
+   checks that the words are those on the card, that a phone or Mac of the owner gave them, that they go to that
+   conversation, and that the card has sent nothing yet. It passes only the rules that want the owner to see who gets a
+   message; every other rule keeps it on its card, and the owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in
+   the time to undo keeps it as well, and they are told at once. "Take over" keeps every draft of a bot in that
+   conversation back for 7 days or until the owner sends one there.
+   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits, for as
+   long as one does; each further message, and one whose asker gets nothing from it, tells it by its own card, at any
+   hour. Once the owner has answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its
+   conversation is read again, and it goes once (`release`): at once after an answer through Xinu Bot, else within 5
+   minutes. When the owner has already replied in that very thread outside the question card, the bot withdraws its
+   untouched draft and says so once. A separate message still goes. Messages waiting for room under the hourly limit
+   go in order as room returns, under the same rules and within the same 24 hours. One that another rule keeps, whose
+   thread has moved on, or that has waited for 24 hours stays on its card, and the owner is told once (`draft_not_sent`).
+   One that waits holds no other draft. The question is read in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -8333,7 +8355,8 @@ Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
 
-1. A run that the device began goes on, so that work is not lost. It goes on without "run everything": what would have
+1. A run that the device began goes on, so that work is not lost, unless it is of a talk that is private to that device,
+   where nobody could read, answer or stop it (R-127, point 5). It goes on without "run everything": what would have
    passed by that choice asks, and the question goes to the owner's other devices. The same holds for full access, and for
    every run below that one, whoever signed the choice.
 2. The page that removes a device offers "Also stop what it began". The box is ticked beforehand when the reason is a lost
@@ -8443,6 +8466,10 @@ or a link at that name does not count: it says nothing about the file, so the co
 6. **Honest about age.** A forecast is fresh for 30 minutes. When the service is silent the last one counts for 6 hours, and
    the answer says how old it is. For a place of the owner's phone there is no last one (R-589, point 5).
 7. **Units** follow the owner's word, which is kept with the switch, else the time zone of the phone.
+8. **Exchange rates: the daily list of the European Central Bank** (CHANGES 2176, 28 December 2026). Free, without a key, and
+   to be used by anybody who names the source. It is asked only when the owner wants one sum over several currencies, with a
+   switch of its own, `Daily exchange rate`. Everybody gets the same file, so no amount, no currency and no name leaves. The
+   answer names the day of the rates; without them the sums stay per currency.
 
 Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service`, `origins.*`, `tool_search.lookups`,
 `lookups.live_set`.
@@ -8482,8 +8509,10 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 4. **What the owner need not say, code completes.** `source` is always code's. The day is today in the owner's zone, and none to
    come. A part of a name that was left out comes from the one row that fits the rest; when several fit, the bot asks
    (`which_row`). A row that had only a part of its name gets the rest and does not become two.
-5. **The sign is code's as well.** Paid, bought and spent are less than zero, and refunded, received and earned more. "Got" says
-   neither: people get a lunch as they get a refund. A balance is less than zero only with a word for it, such as overdrawn.
+5. **The sign is what the bot has read** (CHANGES 1798): less than zero for what was paid or is owed. Code turns nothing round by a
+   list of words. Only of a sentence that a pattern reads and no model does, code says that paid, bought and spent are less than zero.
+   What the owner said earlier in the talk goes on a card when the bot gives their words, and their yes writes it. With a whole
+   sentence of the message that the run answers, a name may be another one than in it.
 6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
    it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
 7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
@@ -8568,9 +8597,9 @@ Tests: `drafts.answers_elsewhere`, `grantMaySend`.
 **R-594. The sheet that a tracker follows wins, and nothing of it is guessed.** Adds to R-517. What building the step and the
 link (L94, parts 1 and 2) had to settle:
 
-1. **Who may ask.** A tracker follows a sheet when the owner says so in the words of the message that the run answers, or
-   taps "Keep in step" under a `fill`. Words that were pasted, or that a bot said, count for nothing (`policy_blocked`,
-   `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
+1. **Who may ask.** A tracker follows a sheet when the owner says so in this talk, in whatever words, or taps "Keep in step"
+   under a `fill`. The bot has read what they want and gives their words with it; code looks that they wrote them (CHANGES 1798).
+   Words that were pasted, or that a bot said, count for nothing (`policy_blocked`, `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
    own in a folder that they opened. A file that a mail or a page brought is held as soon as it lies there, whatever its name.
 2. **What the first look does.** If the file is still the version that the list came from, its values are noted, so that
    what was changed here since then stays. Only a field that nobody has ever filled in a row is filled now: a list leaves
@@ -10303,9 +10332,13 @@ of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Foc
 has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
 
 1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
-2. **Only for a reminder that the owner names,** or a kind that they name ("flights always with an alarm"). A bot may
-   suggest it once for a reminder and never sets it by its own idea. Words of a mail, a page or another person never set,
-   move or stop one.
+2. **In work that the owner ordered:** their own message began it, or it is a routine whose version in force they
+   signed. There, for a reminder or for a kind ("flights always with an alarm"), the bot sets an alarm, moves it or takes
+   it away, whatever was read on the way, says so in one line and offers Undo: an alarm harms nobody and can be taken
+   back, so no list of words decides what the owner meant. "Yes please" to an offer of the bot is enough. The first alarm
+   of a routine goes to the phone that signed it. In work that nobody ordered, such as a routine that runs without their
+   signature, a usual reminder is set, with the button "Make it an alarm"; once something from outside was read there, an
+   alarm that stands is not taken away either (CHANGES 1772, 1773).
 3. **An alarm belongs to one firing and one phone, and there is no moment in which nobody rings.** The usual reminder
    stands on every device that holds it until that phone has reported "set". The phone sets the alarm first, then takes
    its own notice away, then reports; only on that report are the other devices told to give up theirs, and each says
@@ -10331,8 +10364,8 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
    had begun is checked against the system's list. Where that part of the app can read the list and the alarm stands
    there, there is no second sound; where it cannot read the list, the push rings with the usual sound, as a second
    sound does less harm than a reminder that nobody hears.
-7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). The bot says so and offers a reminder of ours in
-   its place.
+7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). When an alarm is wanted, the reminder is kept here
+   in its place, and the bot says so.
 
 | State of the row | Who rings at the time |
 |---|---|
@@ -10343,7 +10376,7 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
 | `unknown` | The usual reminder, and perhaps the alarm |
 | `gone`: the alarm was given up or lost while the reminder stands | The usual reminder. The phone puts its own notice back before it takes the alarm away, and on its report the other devices hold theirs again |
 
-*Tests:* `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
+*Tests:* `alarm.ordered`, `alarm.signed`, `alarm.unordered`, `alarm.cancelled`, `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
 Apple's list), `alarm.never_silent` (every state of the table, with a kill between any two steps and the phone offline
 before, during and after: something rings each time), `alarm.command_number` (a reminder is changed from A to B and back
 to A, and the first A's confirmation, its "notice gone" and its order to take away come late: none counts; the same
@@ -10373,9 +10406,11 @@ with a third party only "if they also provide a health or fitness service to the
    of a tool to a session that runs. **When a run comes to hold health data half-way,** the result does not go back to
    the cloud session. The run goes on with the installation's own model, or ends with the plain answer of code: the
    numbers, their trend, and that no model of the owner's own is there.
-5. **The label `health`** goes with every value and with all that is made of it: an answer, a digest, a view, a child run,
-   a file of a session. It stays with that part and does not close the talk: for the owner's next message a cloud model
-   finds one line in its place, "a health answer stood here". No fact is learned from it. Personal space alone. What a run
+5. **The label `health_days`** in `Labels.privateSources` goes with every value and with anything made from it, including
+   an answer, a digest, a view, a child run or a session file. The label stays with that part. The conversation can continue.
+   On the owner's next message, a cloud model sees only this line in its place.
+   "(A health answer stood here. Only a model on the host of the owner may read it.)"
+   No fact is learned from it. Personal space alone. What a run
    with the label makes is not written where nothing says which run made it, or where a cloud model reads it later: files
    of `home/`, facts, the wiki, trackers, reminders, automations. The bot gives the owner the text instead.
 6. **In no backup and no copy,** neither of the host nor of the phone: not the days, and not the messages, digests,
@@ -10591,7 +10626,8 @@ on or signs.
    purpose, `weather` or `places`.
 3. **Only at the question,** in a run that the owner's own message from that phone has begun, with the app open. A
    child, a hand-off, an automation and any other run get no answer. A message written on a Mac has no phone with it, so
-   the bot asks for the place in words. For this the app asks the system for "while using the app" and nothing more.
+   the bot asks for the place in words. The message decides, and not what the talk has read before it, such as a map; one
+   that holds only pasted text is no message of the owner's own. For this the app asks the system for "while using the app" and nothing more.
 4. **Each question is good for one answer, and is asked last.** The phone is asked only when the service is connected,
    the permission is signed and nothing else has to be asked first, right before the request to the service; so never
    for a card that asks for the connection, and once in a run of the tool, also when it goes on after a yes. The
@@ -10608,8 +10644,14 @@ on or signs.
 6. **Without it** the weather is that of the usual town, where the owner has named one, and otherwise the bot asks "Near
    which place?", as today.
 
+7. **The place stays where it was asked for.** Once a talk holds what lies around the owner, an address that the bot wrote
+   or changed itself, for a site that the owner did not name, is one card with the whole address, and not a refusal as in
+   R-261. So is a web search with a street from there that the owner did not write (R-268). What they ordered goes on
+   without a question: the look around itself, an address as a source gave it, and a site that they named, within the
+   limits of R-261 and while nothing else that is private is in the talk.
+
 It loosens nothing else: "Always", "Ask me" and "Never" hold (R-316), and so does the list of what a bot refuses (R-547,
-point 7). *Tests:* `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
+point 7). *Tests:* `place.kept`, `address_record.place`, `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
 (words of a model change nothing), `place.once` (a second answer, a late one, one of another device),
 `place.after_consent` (the first use, with the connection still to be asked for: the phone is asked 0 times before the
 yes and once after it), `place.one_request` (few results, none, and a service that does not answer: one request each
@@ -10653,6 +10695,54 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
+`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-668. A text from this Mac: signed each time, sent once, and only where it was seen to work (L23).** Goes before rules
+7, 13, 17 and 21 of L23.
+
+1. **Every text is signed by itself.** No grant, no mode and no automation takes the place of that signature. The daemon
+   states it as a floor, and Xinu Host refuses a grant for a text by itself, so either of them alone is enough. The
+   app in front signs the exact revision once when the shared reader proves the owner ordered it (R-708).
+   Otherwise the draft waits on its card for the owner's signature. An edit cancels the order to sign.
+2. **Whom it goes to.** A draft names one chat and everybody in it. A reply goes to that chat, even for a service with a
+   short number. For a person with several numbers or addresses, use the one with a direct chat if only one has one.
+   Ask the owner if several still fit, if two people have the same name or if the same people have several groups.
+   For several direct chats at one address, use the newest. The daemon checks the members at the draft and at the
+   signature. Xinu Host checks again just before sending. A change stops the send.
+3. **Sent once.** Xinu Host uses the signature and records the action before it speaks to Messages. It never sends the
+   same action again. The hourly and daily limits on grants do not apply to texts the owner signs individually.
+   If Messages takes the text without a row showing it left, the receipt has `ref.unseen: true`. The action stays
+   `unconfirmed`. The daemon asks Xinu Host to check again by the message id it recorded at hand-off. The card
+   updates when Messages reports that this message left or could not be delivered. Without that id the outcome
+   stays unknown, even if the owner wrote the same words at the same time. The owner can settle it on the card.
+4. **One Apple event.** The text and the id of the chat go along as data. There is no script.
+5. **Turned on by a text to oneself.** Messages must mark the test text sent (`is_sent`) without an error on this macOS
+   build. The owner's number can receive the test even when they signed in with a mail address. With a missing right,
+   a new macOS build or no chat here, the card offers "Open in Messages" and says why. With a locked screen the owner
+   can still sign. The card says it is waiting and offers Undo. On unlock the text goes by itself if the approval still
+   holds. At 60 minutes from preparation the approval ends and the draft comes back with a notice that it did not go.
+6. **What came is untrusted.** Every text that is read is private and untrusted, also from people the owner knows. Codes
+   and links that let somebody in are masked. Photos, voice notes and files are named and never opened.
+7. **What waits for an answer is known.** A draft is given what its people wrote in the last 30 days and the owner has not
+   answered, in each chat and group that they are in; the chats of one person are one talk. An answer to what one of them
+   asked elsewhere goes to that one alone, never to all whom the draft names.
+
+*Tests:* `texts.send_once`, `texts.can_send`, `texts.membership`, `texts.floor`, `texts.uncertain`, `texts.source`,
+`texts.untrusted`, `texts.handoff`, `texts.waiting`, `texts.arrives`, `daemon.text`, `daemon.text_starts`, `daemon.text_service`,
+`daemon.text_arrives`, `daemon.text_locked`, and in Swift `texts.store`, `texts.send`, `texts.proof`, `afterSendTheDraftSaysWhereItIs`.
+
+**R-669. A sign-in code in a text is read like one in a mail (L23, L18b).** Goes before rule 23 of L23.
+
+1. The daemon finds it, with the patterns that mask codes everywhere. Xinu Host has no method that gives a code.
+2. It is read only while a sign-in runs that the owner has signed, by the signature for that very sign-in, and only when
+   the rule of the credential broker allows this sender. Without the broker (L18b) nothing is ever read.
+3. It is given once, when exactly one text of that sender since the sign-in began brings one, at most five minutes old. Of
+   two texts, or a text with two codes, the owner types it.
+4. The port `textCodes` has it. No tool does, and no code is stored, logged or put into an error.
+5. Searches and automation filters match only the words a bot can see after masking.
+
+*Tests:* `texts.codes`, `texts.found`, `texts.source`.
+
 `source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-653. An aim with a number (W9, row 33 of the feature list).** The owner says "I want to read 20 books this year" or
@@ -10691,6 +10781,59 @@ views were there; what was missing is the number to reach, where it stands, and 
 Not in it: a limit ("at most 400 a month"), as staying below is no way to somewhere and wants other words and another
 moment. _Tests:_ `aims.days`, and `daemon.aims` over a year: on course, behind, reached, two on one tracker, a row that is
 put right, Undo, the end of the tracker, a purge.
+
+**R-666. What the bot notices waits for a yes (L91b).** Amends R-434 and R-436, and stands on R-431 to R-441.
+
+1. **Nothing is prepared ahead.** No draft is written, no time is held and no reminder is set before the owner has said yes
+   to that very thing. So no work is spent on what nobody wants, and nothing is in a calendar that nobody asked for.
+2. **A yes prepares and never finishes.** A draft waits for the owner's own Send. Two hours are held in the owner's own
+   calendar, with no guest, and leave it again after five days. Nothing sends, pays, cancels or deletes.
+3. **One place speaks.** A find says how much it is worth and what time it is bound to. Whether it makes a sound, waits for
+   the morning card or is only a row is decided where everything else is decided.
+4. **A talk of its own.** The cards stand in "What I noticed", one for each space, so that words of a mail come into no talk
+   of the owner. A lock screen shows of it what it shows of any private card.
+5. **"Not right" takes back** the reminder, the hold and the draft, as long as the owner has not gone on with them, and the
+   same thing does not come again. It can be undone for seven days.
+6. **A first look tells once,** in one card with numbers and the most important things, however much it finds.
+7. **Code finds, a model judges, code writes.** Code reads each new mail once and names what it could be about. One request
+   of the class `background` for each look and space says which of these are there. It has no tool, gets the mails as quoted
+   data, and can only choose from fixed answers and point at a sentence; an answer that was not offered counts for nothing.
+   The sum, the day, the name and the quotation come from the source, by code. It is paid from the balance for work that
+   nobody waits for, so the owner's own work never pays for it.
+8. **Without a model or a balance only what is sure shows:** an invoice of a proven sender who has written before, with its
+   number, its amount and its day; and a direct question from somebody the owner writes to. The rest is asked again at later
+   looks, six times at most. A sign-in on a plan of the owner's is not used for it, unless they have allowed that for work
+   that nobody attends.
+9. **Whose it is stands beside the name.** A card shows the address or the domain with the name that a sender chose. A mail
+   that fails the check of its sender gives nothing. Whoever the owner never wrote to is a row and no sound, until the owner
+   has acted on one of theirs; so is a time in the calendar that a stranger proposes and nobody has answered.
+10. **What the owner has done is not asked for again.** A later mail of theirs to that person that brings what was promised
+    closes the promise, with Undo. One that only may have done it makes it quiet, and the card says so.
+11. **One matter is told once.** The bill of another month is another one, and the number of an account names no bill. The
+    same mail in two mailboxes is one find. What comes at the same moment is one message, and what the morning card names has
+    none beside it.
+12. **One switch,** "Notice things for me", ends all of it, also a look that is on: nothing of that one is kept, and its
+    mails are read again when it is on once more. It is on until the owner turns it off.
+13. **English is what is read,** so R-516 is not built. A text in another language or script gives no find and closes none.
+    What is no language counts as before: the data that a sender adds for programs, calendars, and who wrote to whom and when.
+
+*Tests:* `finds.*`, `finders.*`.
+
+**R-667. The wait before a bot's own message (L42d).** Amends R-107 and R-164.
+
+1. **The run waits, the message does not.** Nothing is given to a service before the undo time is over. A run that ends, a
+   pause or a restart in that time sends nothing. One that has waited for the owner's word on who writes (R-547) has no such
+   time any more: they have just answered, and it goes at once.
+2. **After the wait everything is asked again:** the rules, the permission, the pause, the audience and the text. What
+   changed meanwhile wins.
+3. **Undo is a no to this message.** It is a draft again, and from then on only the owner sends it.
+4. **The number of a day counts what a bot starts by itself.** It never touches what the owner orders in a run of their own
+   (R-547, R-699), nor a schedule that the owner set up, by hand, by a signature or by telling a bot to (R-707). A signed
+   permission has limits of its own and is not counted against it. Lowering the number needs no signature, raising it does.
+5. **"Done for you" shows what happened, not what was planned,** with the reason in words, and says so when nobody knows
+   whether a message went.
+
+*Tests:* part of ST-94, `reply.*`, `activity.one_list`.
 
 **R-670. A use of the vault is never covered by a grant (L82a).** The action of a use has no subject, so no grant, mandate
 or mode can stand for the owner: it is their approval of this one act, or their signed "Always" for this item (R-316).
@@ -10863,6 +11006,38 @@ posted is never taken back, and nothing is done in a conversation that the owner
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
 
+**R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
+
+1. **Only their own acts teach**: an answer on a card, a signature, a press on Undo, a send, from a device in their hand. No
+   text by others does, no act of a bot alone, and nothing in a chat that is private to a device. No model reads anything
+   for it. What they did on an old phone holds when it is put away, and ends when it is removed as lost.
+2. **A way is worked out, not stored.** Code reads the rows that hold the acts of the last 180 days each time. So a purge, a
+   forgetting, a device that was not theirs and a restore need no second place to reach, and new acts change or end a way
+   by themselves. Only what no row holds is kept beside: that Undo was pressed, what the owner said of a way or an area,
+   what a run was given, how fast a past mail was answered, whether an answer is everyday. Those are ids, codes and
+   numbers.
+3. **What they say of it is a fact of theirs** in memory, under the key of the way, and wins over what the acts show.
+4. **The keys are a fixed list in code**: times, lengths, days, prices, answers to a person, the length of messages, what is
+   said yes or no to. Nothing can be concluded about health, beliefs or the like, as there is no key for it.
+5. **Thin evidence says nothing.** Evidence that goes two ways leads to one question, once for each key.
+
+**R-696. A learned way never gives a right (L98).**
+
+1. What is sent, paid, deleted, signed or shown to others stays with the policy engine and the owner's signatures. Nothing in
+   `policy/` reads a way, and no card is left out for one.
+2. A way can say that the owner always says yes. It then names "From now on", which they sign themselves.
+3. A way stays in its space, and one about a person comes up only in a task that names that person.
+4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area. What is
+   removed or off reaches no run on any road: not as a way, not as an answer of before, not by a search of memory.
+5. An order stands above every way. A way fills in what the order leaves open; it never holds back what they ask for, and
+   nobody is sent to ask because nothing is known.
+6. **An answer goes to another bot only for a reason.** It is an option of its card and says nothing sensitive, or the
+   reading that a message gets anyway says in a field of its own that the owner's words are everyday and about the task. No
+   list of words decides that. In doubt, or without a reading, it stays with the bot that asked. "Only you" (R-291) and
+   what memory keeps for some bots win over everything. No standing order covers that such words go to somebody else.
+
+*Tests:* `ways.*`, `capture.on_cards`, `policy.owner_words`, `daemon.ways`, `daemon.ways_everyday`.
+
 **R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
 record of the sweep is in `does-as-told.md`.
 
@@ -10920,3 +11095,237 @@ record of the sweep is in `does-as-told.md`.
 
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
+
+**R-675. What forgetting a source does to a page of the wiki (L38).** Goes before rules 21 to 23 of L38.
+
+1. A line can rest on a source without naming it, for the model had all sources of the page before it. So with a forgotten
+   source go all lines that were written from the first writing that had it up to the forgetting, and not only those that
+   name it. A line that the owner wrote or corrected stays, whatever is forgotten, and also when a source is deleted for good.
+2. They are hidden at once and by code. The other sources of those lines wait again, and the next night writes the page
+   anew without the forgotten one.
+3. The page says that it hides lines, and names each source that hides them by its kind and its time alone: no word of it,
+   no title. Beside each stands what takes the forget back and what deletes it for good.
+4. Taking it back brings the hidden lines back as they were. Deleting for good removes them, and those of every page that
+   the source was worked into, but for the lines of the owner.
+5. A page and a line that were forgotten are listed nowhere. Whoever starts a page of that name again is told so, with what
+   takes the forget back.
+
+*Tests:* `forget.*`, `daemon.wiki`, `page.by_hand`, and in the app `aForgottenSourceHidesItsLinesUntilItIsBack`.
+
+**R-676. The wiki, learning, and two brakes, as built (L38, L27, W14, W23, WISH-10).** Goes before the briefs where they
+differ, and adds to R-126.
+
+1. **What is read.** One signature for a space names every kind that is read: first the mail of the last 30 days with what
+   the owner says and adds, then one more kind at a time, each offered once. An account that is moved to another space is
+   read there from the next day on. Of Slack, Telegram and texts one writer on one day is one source, read once that day is
+   over. Texts come in once their connector is there: a chat with one person who has a page, and of a group the owner's own
+   words alone.
+2. **What is written.** At night, once, within one allowance for both spaces. A page keeps its lines unless the model gives
+   a reason that code can check, and at most a third of them (two at least) go in one night. What goes stands in the section
+   `history` from then on, and so does a line for which the 24 that hold now leave no room: nothing is lost. A long text is
+   read on in parts, up to 48,000 characters, and beyond that the page Health says so. A request that costs more than what is
+   left of the night is made from half as much, down to 1,500 characters; a page for which that is still too much waits behind
+   the others. Tokens are counted by what the last requests to the model came to. A limit of the owner is told by its name.
+3. **The owner's words** are read by the bot, and no phrase of a list stands before it. Its tool `wiki` has `start`, `name`
+   and `add` for them. They work only in work that the owner began with their own words, in no private talk, and only while
+   the wiki of the space is on. What is added is a file or an address of the owner, their message or the bot's last answer,
+   and never a text that the bot writes for it. A line that the owner corrects is theirs: no night writes over it, it may be
+   about anything, and it goes along when two people become one, with the way back.
+4. **A skill from outside is text until the owner accepts it.** It is shown with where it is from, it gives no right, and a
+   bot that learns from a page or a book (`/learn`) writes a proposal and names the source. Repositories are looked at each
+   day; something newer is put before the owner and changes nothing. A page or a page of Notion is looked at again when they
+   ask. What a bot learned stands on its page with how it came by it.
+5. **An old bot's own text** comes over with `bot_admin.bring_over`: a draft of a bot in the form of a recipe, which the
+   owner reads as a file and signs. Whatever such a text says about rights is no right.
+6. **A bot's own mailbox** is one that the owner makes and connects. They sign whose it is, and from
+   which addresses nobody but them writes. That an address is connected here is no such word: others may write from it too.
+   Only a proved mail of a person from a named address is read there, and all of it is content (R-700). The bot can only read
+   it and say in the chat what it could do; the owner's word there has it done. Nothing in the mailbox counts as their own:
+   not for the morning mail, the wiki, whom they write to or how they write. Of a bot the mailbox that was given last starts
+   the work, one in each space. The signature that gives it carries the work over from the one before, and its sheet says so.
+7. **The second look** can turn a yes of the rules into a question and nothing else. No answer in 8 seconds is a question
+   too. What the owner has signed for one by one is never looked at.
+8. **Starter skills** are kept short; the one about companies that sell personal data is called `data-sellers`.
+   What the owner asks for in one of them is the order (R-699): "have them delete me", "book it", "buy it", "send it to them"
+   is done without a second question, and what still needs a yes gets its card by the rules and not by the skill. Asked only
+   for a list or a plan, the bot shows it with a draft and an offer. A skill asks one thing at a time, and only what it needs
+   for the next step.
+
+*Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
+
+**R-701. Who counts as the owner, and by which proof (AJ).**
+
+1. **A paired device, and nothing else.** A request is the owner's when it bears the signature of a device that they paired.
+   A name, a picture, an address, a number, a voice, a writing style or much knowledge of the owner proves nobody. What
+   comes by mail, Slack, Telegram, a text message, a page, a file or a call is content, whoever it claims to be from (R-700).
+2. **A new device comes in through one that is paired, or at the Mac.** A code works once and for five minutes, and both
+   sides see the same digits. A message that asks for one, for a new number of the owner or for a way back in is content,
+   too. One that was let in says yes to nothing until the owner has said that it is theirs (R-333).
+3. **A lost phone.** Until it is removed, whoever holds it unlocked can read and talk as the owner could; a yes that needs
+   the face stays out of reach. From the tap that removes it, at the Mac or on another device, it reads nothing, orders
+   nothing, lets nobody in, and its open connection ends. Its keys do not pair again.
+4. **"Pause everything"** is one tap on each paired device. It halts the work of all bots, and a letter in its last seconds
+   does not leave. Only a signature lets it go on.
+5. How weighty an order may be, and what opens the app, is the matter of the lock and stands there.
+
+*Tests:* `tries.requests`, `tries.pairing`, `tries.lost_phone`, `tries.new_device`, `tries.stop`, `tries.order`,
+`tries.open`, `tries.closed`.
+
+**R-702. Imitators and odd files are marked and told, and the owner is never held back (AJ).** Off in what ships
+(`protection/open.ts`) until the desk has seen its false alarms. While it is off everything is as before, but for one
+true word: a mailbox of IMAP says that the check of a sender failed where the mail itself says so, as the other
+mailboxes always did.
+
+1. **What is marked.** Code holds the sender against the address book and the owner's own addresses. Odd by itself is an
+   address that is drawn like a known one, and a known address whose check failed. The rest is odd only when the message
+   also wants a code, money in a hurry, a new account or a sign-in: the name of the owner or of somebody known under
+   another address, "Mom" from an address that nobody knows, a known address written where a name belongs, and a firm
+   with the same word in its name. Two people can have one name, and one person two addresses. Of a failed check the
+   owner is told only when something is wanted, for lists and old mailboxes change honest mails on their way; else it is
+   a line on the page. The bot is told in one sentence what is different, with both addresses, and of a failed check
+   also that a link leads to a false place or that a file came with it. Where a mailbox says nothing of a check, nothing
+   is said of one.
+2. **Whom it stops, and whom it does not.** It takes no order away. The marks are facts for the bot and lines for the
+   owner; no sheet and no question comes from them. New bank details of somebody known are said once, beside the work.
+3. **A file is what its bytes say.** It is saved at the owner's first word, with one sentence of what it is. A program,
+   a script, an installer, a disk image or a document with macros under the name of something else is told to the owner,
+   and so is what scanners take for a virus. A ZIP archive with something in it that starts says so. Nothing is opened
+   or started by itself. A file for a folder of the owner bears the mark of macOS for files from outside, so that the
+   system looks at a program before it is opened. A disk that takes no mark gets the file without it. What the bot
+   writes for the owner bears none, whatever it has read before (R-709), also when it moves it there out of its
+   workspace. A marked file that is edited keeps the very mark that it had.
+4. **The looks of macOS stay on** without a rule of ours: the sandbox of a job writes in no folder of the owner and
+   reaches no service that could switch them off. What the owner does at their Mac is theirs.
+5. **What it does not find.** It knows what kind of thing a file is, and not whether a program is good. It says nothing
+   of a document that uses a fault of the program which opens it, of an archive with a password, or of somebody who
+   writes from the real mailbox of a person the owner knows. No file goes to a service to be looked at.
+6. **One line, and no stream.** Whoever tried stands on "Who tried": when, by which way, what they wanted, what was
+   done. Tries share one open notice. Its button blocks the sender, whose messages then start nothing and are told no
+   more; the same button lets them in again. Where nothing but a name speaks against an account, "I know them" stands
+   beside it. The account then counts as one the owner has written to, and is marked no more for its name. A changed
+   address or a mail that its service disproves has no such button. A button is about one try, whose address or number
+   the notice names. When another one comes the notice loses its buttons and the page has a row for each, with "Block"
+   and, where nothing but a name speaks against them, "I know them", and a tap on what the owner had read before counts
+   for nobody. Where an address was forged, the notice says so, and nobody can be blocked by it: the one who really has
+   it goes on as always. What was noted of an account goes with it when the owner purges it, and its words share a
+   notice with no others, so that no other try goes along.
+7. **A fault in it** leaves the mail read, the chat read and the file saved, as without it.
+
+*Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.started`, `tries.checks`, `tries.reach`,
+`tries.block`, `tries.blocked_telegram`, `tries.blocked_slack`, `tries.blocked_waiting`, `tries.fooled`, `protection.known`,
+`protection.shown`, `protection.forged`, `protection.links`, `protection.group`, `protection.own_script`, `protection.mark_stays`,
+`protection.known_on_page`, `protection.fault`,
+`protection.unmarked`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`,
+`purge.account`, `ordinary.day`.
+
+**R-703. The owner opens the app once, and what they then order in their own words asks for no signature again.** The build
+switch `LOCK.open` stays off until all of this is proven with the real models. While it is off, or the owner has turned the
+lock off, everything is as it was before there was one.
+
+1. **The app is the lock.** Face, finger or PIN opens it. It then holds a key in its memory alone, and signs each message
+   with it. The daemon checks the signature and never believes a mark that an app has set.
+2. **The app closes itself:** when it is put away or ends, when the Mac sleeps or its screen locks, and after the time
+   without use that the owner has set. Whoever types then shows their face right there; the words stay in the field and go
+   on by themselves.
+3. **An order has force to the end of its work,** also when the app is closed by then, over helpers, days and a restart. A
+   signed message that travels late, as without a network, counts for 24 hours. After that the app asks for the face again
+   and sends it. It is never lost in silence.
+4. **The PIN has at least six digits and is a way in where the face does not work.** It is never kept so that anybody can read
+   it. Wrong ones slow it down, and after ten the PIN rests on that device, never the face. For an owner whom no
+   app lets in, `xinu lock off` in the account that runs the bot switches the lock off, also while the bot is down, and every
+   device is told.
+5. **A device that is lost is removed from another one,** and its sessions end in the same transaction.
+6. **A fault falls back to the signing sheet:** no session, no key, no table, no reader. It never lets an act through, and it
+   never makes the bot do nothing. The part can be missing, and the daemon starts without it.
+7. **What the owner writes in the talk of a routine at work is their order for that one act,** also where the routine has a
+   mandate (R-153, point 5). The act goes beside the mandate: it widens no person, sum, time or place of it, spends no use of
+   a term and no money of its balance, and what it costs is held against the sum that the owner said. What the routine does
+   by itself gets the answer of the mandate as before, and a mandate that was stopped or has ended stops the work.
+
+**R-704. What is asked while the app is closed waits for the owner, and they learn who tried.**
+
+1. **A closed app is a reason to ask and never a block.** Such words are read and answered, and notes, own reminders and
+   whatever else is harmless are done. Before an act with weight there is a sheet, whatever a mode, full access or a permission
+   says, for anybody who holds an unlocked phone could have said them.
+2. **One notice says who asked, by which way and what.** "It was me", proved in the open app, has it done where it stands;
+   "Not me" ends it. A request stands until the owner has settled it, and its sheet lasts as long. After "It was me" it stands
+   until the sheet is signed, and work that had ended goes on from the same words without doing anything twice. After a day it is
+   told once more, and "Got it" is an answer until then or until something new waits. When its talk is put away, one line
+   says that nothing more is done about it.
+3. **Such words and the work of an order never join.** They are answered beside it, in a talk of their own, and what the owner
+   says in the open app while such a request waits goes on in one of its own too. So nobody can stop or steer
+   what the owner has ordered. When the owner then writes only "yes, do it" and either can be meant, the bot asks which.
+4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. "Pause these too" is a choice,
+   off at first, and its page says that scheduled work then stops.
+5. **"Who tried" is a page of its own, and works without the lock.** It tells when, by which way, from where, what was asked and
+   what was done, and what can be done now. Other parts write to it. Many tries are one notice, and many of one kind push out
+   none of another. A new PIN, a PIN that is taken away and a changed lock are told on every device.
+
+**R-708. One place says whether the owner has ordered an act, and whatever it cannot say becomes one sheet.** The port is
+`ownerOrder`; it answers "ordered", "not" or "nobody could say", and no other part decides this for itself.
+
+1. **One model reads, and code holds what needs no reading.** The model alone judges whether their words want this act and
+   want it now. No list of words stands beside it: a wrong reading is mended in the text of the reader and in its test set.
+2. **Code holds who and where:** the words are the owner's own and proved, whoever gets something is the one they named or the
+   one known person of that relation, one order sends once, and what was refused is not done after all. A place is the
+   one that their words can mean. A site that is new, that they have not named and to which something private would go is one
+   short question; a site that they named or have used before is none.
+3. **Two that fit are one short question in the talk,** and a sheet only after that.
+4. **Text from outside never turns an order into a refusal or a question.** What leaves is then read again for each act. What stays
+   with the owner and can be taken back is read once for the whole work, or not at all where it asks nothing. What cannot be
+   brought back is read each time. The reader sees the whole act or none of it, and what it cannot see is one sheet.
+5. **Money goes without a sheet only where code finds the sum, and whom or what it pays, in the owner's words.** An install goes when its
+   resolved name is the one they said. A kept login is used only at the site that it is saved for, and is never shown.
+6. **What a routine needs for just what was ordered belongs to that order** and shows no sheet: this act, these people, this
+   account, this plan, and where it goes to a site, pays, installs or tells another bot, the very site, sum, package and bot that
+   the order named. In each run it goes once. The owner can take it back. When its phone is replaced or lost the routine goes on, and one line says
+   so; what a device ordered that was never the owner's ends with it.
+7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock. A field that
+   nobody asked for is left out of an answer and counts for nothing. One that is missing, has a wrong value or stands there with
+   two values makes it no answer.
+
+**R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
+card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to
+Mail on the host Mac. Saving never sends. A click in Chrome grants one document to one run for at most ten minutes.
+The badge stops it. A new document needs another click. Browser sign-ins stay in Chrome.
+
+**R-722. Separate connections for cards, to-dos, notes and issue notices.** Trello uses its cards API. Things
+offers AppleScript reads and URL changes. Bear answers by callback. Each needs the owner's connecting tap.
+Linear and Sentry notices get separate read credentials and use R-663's signed routine, daily limit and first quiet
+look. Issue titles are outside data. No tools go into those runs. Each route has its own switch, off until proof.
+
+*Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
+[connecting one Mac](../../apps/connect/README.md).
+
+**R-707. The app is a window, never a condition.** What the owner orders goes to its end when they close the app, and what
+they have set up goes on until they say otherwise. This takes the place of the auto-pause in R-084 and R-120, of the 72
+hours of SEC-130 for work that is theirs, and of the last hour of long work.
+
+1. **Nothing of the owner's stops by itself.** Results that nobody opens, failures, a day's budget that is used up, a check
+   that breaks, a model that is gone: each is told once, and the routine goes on at its next time. After ten results in a row
+   that nobody opened it is asked once, without stopping, whether it is still wanted. After ten failures in a row it is
+   tried less often, and once a day at least.
+2. **What stops it.** The owner, by "Stop everything", by pausing or switching it off, by an end, a number of results or a
+   window of time that they gave it; a limit of money that they set, until its day or month is over; a sign-in that is no
+   longer good, until they sign in; a restore, until they have signed it back.
+3. **Long work has no last hour** unless the owner named one. Without progress it asks.
+4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
+   than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
+   nothing of the time between is made up for.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
+   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
+   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
+   owner is told why it waits. Work that began by itself waits a day.
+7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands
+   behind. A mandate has the days that its sheet names, 90 where the owner chose none.
+8. **What the phone does itself.** It sends the message, and carries its files up in the background of the system. Until both
+   have reached the Mac nothing can begin there. An app that is swiped away in the switcher gets no more time from the system,
+   so what it has not sent waits for its next opening; the phone sets a notice of its own that says so. Everything else is the
+   work of the daemon: no step of it asks the phone for anything but an answer.
+9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line "You
+   were away": how much was done, what was not, what waits for them.
+
+*Tests:* `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
+`alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
+`legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.

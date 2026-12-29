@@ -143,6 +143,9 @@ export function selectorNotes(text: string): string[] {
   const marks = [...counts].map(([c, n]) => 'U+' + c.charCodeAt(0).toString(16).toUpperCase() + ' × ' + n);
   return ['Hidden characters: ' + marks.join(', ')];
 }
+/** Such a text as somebody would read it. */
+export const withoutOdd = (text: string): string =>
+  text.replace(new RegExp(SELECTORS, 'gu'), '').replace(new RegExp(ODD, 'gu'), '');
 /** What the report and the list say of a text with such characters. The app shows a sign in the place of each. */
 export const ODD_NOTE =
   'it holds characters that nobody sees or that turn the line around; read it with care';

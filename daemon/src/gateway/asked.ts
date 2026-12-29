@@ -129,10 +129,11 @@ export const openAsked = (r: Pick<Tx, 'prepare'>, kind: string): { cardId: strin
     )
     .all([`${ASKED}${kind}`])
     .map((c) => ({ cardId: String(c['id']), kept: JSON.parse(String(c['position'])) as JsonObject }));
-/** An open question says something more. It is the same card, so nobody is told of it anew. */
-export function reword(t: Tx, cardId: string, prompt: string): void {
+/** An open question says something more, or less. It is the same card, so nobody is told of it anew. */
+export function reword(t: Tx, cardId: string, change: (prompt: string) => string): void {
   const row = t.prepare('SELECT body FROM cards WHERE id = ?').get([cardId]);
   const body = JSON.parse(String(row?.['body'])) as QuestionCard;
+  const prompt = change(body.prompt);
   if (body.prompt !== prompt) t.updateCard(cardId, { body: { ...body, prompt } });
 }
 /**

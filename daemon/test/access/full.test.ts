@@ -177,6 +177,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'cred'));
       return answer(other({ operation: 'release_for_fill', target: { path: '/sign-in' } }));
     },
+    // Nor the texts of the Mac: their tool only reads, and one that leaves is signed. `texts.floor` in `test/texts`.
+    async 'apple.messages'({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'apple.messages'));
+      return answer(other({ operation: 'send', target: { path: '/texts' } }));
+    },
     connect: ({ answer, call }) => answer(call(risk('install_extension'))),
     delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),
@@ -238,7 +243,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   };
   // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`,
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
-  // `leave.asks` in `test/mail/leave.test.ts`.
+  // `leave.asks` in `test/mail/leave.test.ts`, `x.delete_own` in `test/x/correct.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   // `system.full_access` in `test/systems/daemon.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable', 'system.propose'];
@@ -251,6 +256,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     'browser.act',
     'calendar.respond',
     'mail.leave_list',
+    'x.delete_own',
     ...planning,
   ];
   assert.deepEqual(

@@ -3,6 +3,7 @@ import { automationWork } from '../engine/registry.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
+import { requiresProof } from './closed-app.ts';
 
 /** The newest message of the owner that this work has read, and the device in their hand that it came from. */
 export interface OwnersRun {
@@ -21,7 +22,7 @@ const MOST_ABOVE = 20;
 
 interface CameFrom {
   id: string;
-  /** The number of the event with which it passed the work on. The run itself has none: all that it has read counts. */
+  /** The number of the last event that it had read when it passed the work on. The run itself has none: all of it counts. */
   until: number | null;
 }
 /** This run, and those it came from: the one that it takes up again, and those that passed the work on. */
@@ -31,7 +32,8 @@ function cameFrom(r: Reader, runId: string): CameFrom[] {
   let run = findRun(r, runId);
   for (let n = 0; n < MOST_ABOVE && run !== null && !from.has(run.id); n += 1) {
     from.set(run.id, { id: run.id, until });
-    until = begunAt(r, run);
+    // Of a run from before this was kept: what the owner had said by the time it began.
+    until = run.aboveReadTo ?? begunAt(r, run);
     run = findRun(r, run.parentId ?? run.rootId);
   }
   return [...from.values()];
@@ -48,11 +50,12 @@ export const ownersMessages = (r: Reader, runId: string): OwnersMessage[] =>
       `SELECT m.id, m.run_id, m.thread_id, m.device_id, m.created_at
        FROM json_each(?) w CROSS JOIN messages m ON m.run_id = w.value ->> '$.id'
        WHERE m.role = 'owner' AND m.source = 'owner' AND m.id NOT IN (${HIDDEN})
-         AND (w.value ->> '$.until' IS NULL OR w.value ->> '$.until' > (SELECT e.seq FROM events e
+         AND (? = 0 OR m.proof GLOB 'session:*' OR m.proof GLOB 'held:*')
+         AND (w.value ->> '$.until' IS NULL OR w.value ->> '$.until' >= (SELECT e.seq FROM events e
            WHERE e.thread_id = m.thread_id AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id))
          AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND}) ORDER BY m.n`,
     )
-    .all([JSON.stringify(cameFrom(r, runId))])
+    .all([JSON.stringify(cameFrom(r, runId)), Number(requiresProof(r))])
     .map((m) => ({
       ...{ messageId: String(m['id']), runId: String(m['run_id']), threadId: String(m['thread_id']) },
       ...{ deviceId: String(m['device_id']), at: Number(m['created_at']) },
@@ -70,9 +73,13 @@ export const ownersRun = (r: Reader, runId: string): OwnersRun | null =>
 
 /**
  * What the owner asks for in a talk where an automation is at work goes to that very run, whose list of tools was made for
- * something else. These do nothing but read a bot's own texts, change its picture with "Undo" and show the owner a sheet.
+ * something else. These do nothing but read a bot's own texts and who the owner knows, change its picture or who somebody is
+ * to the owner with "Undo", and ask the owner.
  */
-const ALSO_ASKED = new Set(['bot_admin.read', 'bot_admin.propose_edit', 'bot_admin.set_picture']);
+const ALSO_ASKED = new Set([
+  ...['bot_admin.read', 'bot_admin.propose_edit', 'bot_admin.set_picture'],
+  ...['contacts.search', 'contacts.get', 'contacts.set_audience_proposal', 'contacts.same_person'],
+]);
 export const isAlsoAsked = (r: Reader, runId: string, tool: string, operation: string): boolean =>
   ALSO_ASKED.has(`${tool}.${operation}`) && ownersRun(r, runId) !== null;
 

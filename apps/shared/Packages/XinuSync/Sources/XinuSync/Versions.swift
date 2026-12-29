@@ -27,6 +27,11 @@ extension ErrorBody {
     code == .conflict && details?["reason"] == .string("update_waits")
   }
 
+  /// The Mac wants the owner's face first. Nothing was stored, and the same message goes again after it (R-703).
+  public var isAppClosed: Bool {
+    code == .needsApproval && details?["reason"] == .string("app_closed")
+  }
+
   /// Which side has to be updated, when the refusal is about that.
   public var tooOld: LinkState.TooOld? {
     switch code {

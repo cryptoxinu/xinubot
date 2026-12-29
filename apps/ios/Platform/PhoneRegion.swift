@@ -8,6 +8,8 @@ import XinuPlatform
 final class PhoneRegion: NSObject, HomeRegion, CLLocationManagerDelegate {
   private static let name = "home"
   private static let whereabouts = PhoneWhereabouts()
+  /// The owner stands before the page and waits for it.
+  private static let limit: Duration = .seconds(17)
 
   let news: AsyncStream<HomeNews>
   private let told: AsyncStream<HomeNews>.Continuation
@@ -53,7 +55,7 @@ final class PhoneRegion: NSObject, HomeRegion, CLLocationManagerDelegate {
   func find() async -> Here? {
     // A rough place would call half a town home.
     guard manager.accuracyAuthorization == .fullAccuracy else { return nil }
-    return await Self.whereabouts.now()
+    return await Self.whereabouts.now(within: Self.limit)
   }
 
   func watch(_ place: HomePlace?) {

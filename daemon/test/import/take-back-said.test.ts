@@ -260,13 +260,14 @@ test('take_back.audience: who somebody is stays when the owner has said it again
   const people = [
     { name: 'Nora Blum', handle: 'nora@acorn.example' },
     { name: 'Otto Lind', handle: 'otto@acorn.example' },
+    { name: 'Petra Wolf', handle: 'petra@acorn.example' },
   ];
   const x = await importStart(t);
   const ids = people.map(({ name, handle }) => x.person({ name, handles: [handle] }));
   const text = people.map((p) => `## ${p.name}\n${p.handle}, a customer\n`).join('\n');
   const { id } = await x.bring({ root: oldFolder(t, { 'PEOPLE.md': `# People\n\n${text}` }) });
   const asked = (await x.list(id)).people;
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 3);
   for (const p of asked) await x.accept(p.proposalId);
   const known = (): unknown[] =>
     ids.map((e) =>
@@ -277,16 +278,22 @@ test('take_back.audience: who somebody is stays when the owner has said it again
   assert.deepEqual(known(), [
     ['customer', 1],
     ['customer', 1],
+    ['customer', 1],
   ]);
   // As the answer on the card of a draft does it.
   const o = { clock: x.d.host.clock, newId: idMaker(x.d.host.clock), people: () => null };
   x.d.store.tx((tx) =>
     confirm(tx, o, { space: 'work', handle: people[0]?.handle ?? '', audience: 'customer' }),
   );
+  const full = { ...o, people: () => x.d.host.port('people') };
+  x.d.store.tx((tx) =>
+    confirm(tx, full, { space: 'work', handle: people[2]?.handle ?? '', audience: 'customer' }),
+  );
 
   await purge(x, id);
   assert.deepEqual(known(), [
     ['customer', 1],
     [null, 0],
+    ['customer', 1],
   ]);
 });

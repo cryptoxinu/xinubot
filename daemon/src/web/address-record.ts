@@ -5,6 +5,8 @@ import type { AddressFacts } from '../policy/types.ts';
 import { plainWords } from '../browser/write-words.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
+import { OWNER_PLACE } from '../tools/labels.ts';
+import { namesStreet } from './streets.ts';
 import { type StoredCall, type StoredResult, readBlob, readJson } from '../tools/stored.ts';
 
 /** An address that a source gave, and where it stood. */
@@ -22,8 +24,11 @@ export interface ReadStep {
 }
 export type LinksOf = (s: ReadStep) => Link[];
 
+/** The streets in what a tool has found, each as it stands there. */
+export type StreetsOf = (s: ReadStep) => string[];
 interface ReaderOfLinks {
   linksOf: LinksOf;
+  streetsOf?: StreetsOf | undefined;
   opens: boolean;
 }
 
@@ -37,8 +42,8 @@ const readers = new Registry<string, ReaderOfLinks>('reader of links');
 export const registerLinks = (
   tool: string,
   linksOf: LinksOf,
-  { opens = true }: { opens?: boolean } = {},
-): void => readers.add(tool, { linksOf, opens });
+  { opens = true, ...more }: { opens?: boolean; streetsOf?: StreetsOf } = {},
+): void => readers.add(tool, { linksOf, ...more, opens });
 const readerOf = (tool: string): ReaderOfLinks | undefined =>
   readers.get(tool) ??
   readers
@@ -48,12 +53,22 @@ const readerOf = (tool: string): ReaderOfLinks | undefined =>
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
   facts(threadId: string, url: string): Promise<AddressFacts>;
+  /**
+   * Who named this address in this thread, as `Link.from` says it: the owner before everybody else, and then the first that
+   * was read with it, or with a page below or above it. Null: nothing here holds it.
+   */
+  sourceOf(threadId: string, url: string): Promise<string | null>;
   /** The names on X, in small letters, that the owner wrote or a source linked to in this thread. */
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
   addresses(threadId: string): Promise<ReadonlySet<string>>;
   /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
   holds(threadId: string, words: string): Promise<boolean>;
+  /**
+   * Whether these words name a street that a tool found around the owner in this thread, and that they did not write
+   * themselves. Also true while that cannot be looked through.
+   */
+  tellsPlace(threadId: string, words: string): Promise<boolean>;
 }
 
 const MAX_URL = 2048;
@@ -123,9 +138,12 @@ export function isGivenByOwner(r: Reader, threadId: string, url: string): boolea
   return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
 }
 function ownAddresses(r: Reader, threadId: string): URL[] {
-  const blocks = threadsAbove(r, threadId).flatMap((id) =>
-    messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : [])),
+  return ownAddressesIn(
+    threadsAbove(r, threadId).flatMap((id) => messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : []))),
   );
+}
+/** The addresses that the owner typed or said themselves in these. */
+export function ownAddressesIn(blocks: readonly MessageBlock[]): URL[] {
   const own = blocks.flatMap((b) => [
     ...ownWords(b).flatMap((w) => [addressIn(w) ?? [], addressesIn(w)].flat()),
     ...ownParts(b).flatMap(addressesIn),
@@ -133,6 +151,11 @@ function ownAddresses(r: Reader, threadId: string): URL[] {
   return own.flatMap((u) => plainAddress(u) ?? []);
 }
 
+const partsOf = (u: URL): string[] =>
+  u.pathname
+    .replace(/\.git\/?$/, '')
+    .split('/')
+    .filter((p) => p !== '');
 const rankOf = (from: string): number => (from === 'owner' ? 0 : from === 'search' ? 1 : 2);
 
 export class StoredAddresses implements AddressRecord {
@@ -167,6 +190,22 @@ export class StoredAddresses implements AddressRecord {
     };
   }
 
+  async sourceOf(threadId: string, url: string): Promise<string | null> {
+    const asked = plainAddress(url);
+    if (asked === null) return null;
+    const all = await this.#given(threadId, { all: true });
+    const near = all.flatMap(({ url: other, from }) => {
+      const at = plainAddress(other);
+      if (at === null || at.origin !== asked.origin) return [];
+      const [a, b] = [partsOf(at), partsOf(asked)];
+      const isWithin = Math.min(a.length, b.length) >= 2 && a.every((p, i) => i >= b.length || p === b[i]);
+      return isWithin ? [{ from, isExact: a.length === b.length }] : [];
+    });
+    const rank = (x: { from: string; isExact: boolean }): number => (x.isExact ? 0 : 3) + rankOf(x.from);
+    // `sort` keeps the order of those that are equal, so the first source stands before a later one.
+    return near.sort((a, b) => rank(a) - rank(b))[0]?.from ?? null;
+  }
+
   async handles(threadId: string): Promise<ReadonlySet<string>> {
     const messages = this.#store().readTx((r) =>
       threadsAbove(r, threadId).flatMap((id) => messagesIn(r, id)),
@@ -198,6 +237,39 @@ export class StoredAddresses implements AddressRecord {
         return true;
     }
     return false;
+  }
+
+  /** The model got the two ends of a long result. What was left out between them counts too. */
+  async #whole(s: ReadStep): Promise<ReadStep> {
+    const { full } = s.result;
+    if (full === undefined) return s;
+    const text = new TextDecoder().decode(await readBlob(this.#blobs(), full));
+    return { ...s, result: { ...s.result, content: [{ type: 'text', text }] } };
+  }
+
+  async tellsPlace(threadId: string, words: string): Promise<boolean> {
+    const { own, steps } = this.#store().readTx((r) => {
+      const threads = threadsAbove(r, threadId);
+      const said = threads.flatMap((id) => messagesIn(r, id)).filter((m) => m.own);
+      return {
+        own: said.flatMap((m) => m.blocks.flatMap(ownParts)).join(' '),
+        steps: threads
+          .flatMap((id) => stepsIn(r, id))
+          .filter((s) => readerOf(s.tool)?.streetsOf !== undefined),
+      };
+    });
+    const streets: string[] = [];
+    let isFound = false;
+    for (const s of steps) {
+      const read = await this.#stepOf(s)
+        .then((x) => (x === null ? null : this.#whole(x)))
+        .catch(() => undefined);
+      if (read === undefined) return true;
+      if (read === null || !read.result.labels.privateSources.includes(OWNER_PLACE)) continue;
+      isFound = true;
+      streets.push(...(readerOf(s.tool)?.streetsOf?.(read) ?? []));
+    }
+    return !isFound || streets.some((x) => namesStreet(words, x) && !namesStreet(own, x));
   }
 
   /** What stood in this thread since it was last emptied, and in those that gave it its task. */

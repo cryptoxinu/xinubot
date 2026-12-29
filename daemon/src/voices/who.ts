@@ -36,7 +36,9 @@ export class Ambiguous extends Unlogged {
   readonly asked: string;
   readonly of: Pick<Named, 'entity' | 'handle'>;
   readonly options: Option[];
-  constructor(asked: string, of: Pick<Named, 'entity' | 'handle'>, options: Option[]) {
+  /** All of them are addresses of one person, and right ones. */
+  readonly isOnePerson: boolean;
+  constructor(asked: string, of: Pick<Named, 'entity' | 'handle'>, options: Option[], isOnePerson = false) {
     super('ambiguous_target', `"${asked}" can mean more than one`, {
       name: asked,
       options: options.map((o) => ({ ...o })),
@@ -44,8 +46,20 @@ export class Ambiguous extends Unlogged {
     this.asked = asked;
     this.of = of;
     this.options = options;
+    this.isOnePerson = isOnePerson;
   }
 }
+/** The recipients with the address that was chosen in the place of the one who was meant. */
+export const withChosen = <T extends Partial<Named>>(
+  all: readonly T[],
+  of: Pick<Named, 'entity' | 'handle'>,
+  handle: string,
+): (T | { handle: string; kind?: Named['kind'] })[] =>
+  all.map((r) =>
+    r.entity === of.entity && r.handle === of.handle
+      ? { handle, ...(r.kind === undefined ? {} : { kind: r.kind }) }
+      : r,
+  );
 
 /** `Karl Berg <karl@example.com>` as a name and an address. */
 function parted(handle: string): { handle: string; name?: string } {
@@ -254,6 +268,7 @@ function oneHandle(
     person.name,
     of,
     fit.map((handle) => ({ label: handle, handle })),
+    true,
   );
 }
 

@@ -21,7 +21,10 @@ export function refusedBy(status: number): Unread | null {
 
 export type Kind = 'html' | 'pdf' | 'text';
 const TEXTS =
-  /^(?:text\/(?:plain|markdown|x-markdown|csv|xml|tab-separated-values|vtt|x-rst)|application\/(?:json|xml|csv|yaml|x-ndjson|ld\+json)|[\w.-]+\/[\w.-]+\+(?:json|xml))$/;
+  /^(?:text\/(?:plain|markdown|x-markdown|csv|xml|tab-separated-values|vtt|srt|x-srt|x-rst)|application\/(?:json|x-subrip|srt|xml|csv|yaml|x-ndjson|ld\+json)|[\w.-]+\/[\w.-]+\+(?:json|xml))$/;
+/** Many sites send their feed as a page. */
+const FEED =
+  /^(?:\xef\xbb\xbf)?\s*(?:(?:<\?xml[^>]*>\s*)?(?:<\?[^>]*>\s*|<!--[\s\S]*?-->\s*)*<(?:rss|feed|rdf:RDF)[\s>]|\{[^{}[\]]*"https?:(?:\\?\/){2}(?:www\.)?jsonfeed\.org\\?\/version\\?\/)/i;
 const HTML = /^(?:text\/html|application\/xhtml\+xml)$/;
 const BINARY = [
   ...[
@@ -52,6 +55,7 @@ export function kindOf(type: string | undefined, bytes: Uint8Array): Kind | null
   if (isPdf || BINARY.some((b) => start.startsWith(b))) return null;
   const wide = /^(?:\xff\xfe|\xfe\xff)/.test(start) || /charset=\s*"?utf-16/i.test(type ?? '');
   if (start.includes('\0') && !wide) return null;
+  if ((HTML.test(essence) || vague) && FEED.test(start)) return 'text';
   if (HTML.test(essence) || (vague && /^\s*(?:<!doctype html|<html)/i.test(start))) return 'html';
   return TEXTS.test(essence) ? 'text' : null;
 }

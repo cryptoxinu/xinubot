@@ -173,7 +173,7 @@ export class FallbackClient implements ModelClient {
     }
     let check: ShapeCheck | null = null;
     try {
-      if (clean.output !== null) check = shapeCheck(clean.output);
+      if (clean.output !== null) check = shapeCheck(clean.output, req.mayHaveMore);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
       yield failed(e.code, e.message);
