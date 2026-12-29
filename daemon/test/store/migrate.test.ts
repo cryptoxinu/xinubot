@@ -274,6 +274,7 @@ test('migrate.sheets_online: a tracker that followed a file in a folder follows 
 test('migrate.drafts_know_more: a filled database keeps its drafts, and what is new begins empty', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name.endsWith('_drafts_know_more.sql'));
+  assert.ok(at > 0);
   // A later one makes `drafts` anew with what this one brings, so none of them has run yet.
   const s = tempStore(t, { migrations: shipped.slice(0, at) });
   const thread = s.thread();

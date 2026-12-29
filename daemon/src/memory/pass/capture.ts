@@ -29,6 +29,7 @@ import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
 import { whyMoot } from './moot.ts';
 import { choicesOf, justKept, near, pointedAt, recalled, shownTo, speaksOf } from './pointed.ts';
 import { heard } from '../retrieve/together.ts';
+import { type AnswerSink, type CardAnswer, isWithin } from './on-cards.ts';
 import { askWhatEnds, settledBy, toSettle } from './settle.ts';
 import { asTheOwnerSaid, giveWay, sentencesKept } from './provisional.ts';
 import {
@@ -69,6 +70,7 @@ export interface Sinks {
   /** The places in a message that have their home elsewhere already: memory keeps nothing of them (R-374). */
   elsewhere: ((r: Reader, messageId: string) => { start: number; end: number }[]) | null;
   ownerWords: ((t: Tx, m: OwnerWords) => void) | null;
+  answers: AnswerSink | null;
   /** Promises that were just kept, of the owner or of the bot. */
   promises: ((t: Tx, g: Group, promises: Fact[]) => void) | null;
 }
@@ -259,7 +261,10 @@ export class Capture {
     const { store, ledger, stems } = this.#p;
     const turn = store().readTx((r) => this.#turn(r, group));
     const nothing = isAcknowledgement(turn.words) || turn.words.trim() === '';
-    const read = nothing ? { items: [] } : await this.#ask(group, turn, 'turn');
+    const onCards = nothing ? [] : this.#onCards(group);
+    const read = nothing
+      ? { items: [], everyday: new Set<string>() }
+      : await this.#ask(group, { ...turn, onCards }, 'turn');
     const { decisions: made, dropped } =
       read.items !== null
         ? decide(read.items, turn)
@@ -268,6 +273,7 @@ export class Capture {
     const results = store().tx((t) => {
       // Another start, or the turn that was held, may have been faster, and the owner may have had it removed.
       if (!standsAsRead(t, 'first', group, turn.previous)) return null;
+      if (read.items !== null) this.#p.sinks.answers?.read(t, onCards, read.everyday);
       const mine = decisions.filter(
         (d) => (d.do !== 'keep' && d.do !== 'care') || !this.#isElsewhere(t, group, d),
       );
@@ -295,14 +301,21 @@ export class Capture {
     return results;
   }
 
+  /** What they answered on cards of this talk in their own words, and nobody has read yet. */
+  #onCards(g: Group): CardAnswer[] {
+    const due = this.#p.store().readTx((r) => this.#p.sinks.answers?.due(r, g.threadId) ?? []);
+    return due.filter((a) => isWithin(a.labels, g.labels));
+  }
+
   async #ask(
     g: Group,
-    turn: Turn & { heard?: string },
+    turn: Turn & { heard?: string; onCards?: readonly CardAnswer[] },
     what: 'turn' | 'session',
     runId = g.messages.at(-1)?.runId ?? '',
   ): ReturnType<typeof readTurn> {
     const last = g.messages.at(-1);
     const items: PassItem[] = [];
+    let everyday: ReadonlySet<string> = new Set();
     // Long words go in several requests, so that nothing counts as read that no model was sent.
     for (const [n, words] of piecesOf(turn.heard ?? turn.words).entries()) {
       const read = await readTurn(
@@ -312,6 +325,7 @@ export class Capture {
           ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
           ...{ previous: n === 0 ? turn.previous : '', words, shown: turn.shown },
           isEnd: what === 'session',
+          ...(n === 0 && turn.onCards !== undefined ? { onCards: turn.onCards } : {}),
         },
         this.#stop.signal,
       ).catch((e: unknown): { items: null; why: string } => {
@@ -323,8 +337,9 @@ export class Capture {
       this.#p.unread(read.items === null ? read.why : null);
       if (read.items === null) return read;
       items.push(...read.items);
+      if (n === 0) everyday = read.everyday;
     }
-    return { items };
+    return { items, everyday };
   }
 
   /**
@@ -739,12 +754,14 @@ export class Capture {
   }: NonNullable<ReturnType<typeof sessionDue>>): Promise<Result[] | 'no_model' | 'changed'> {
     const { store, ledger } = this.#p;
     const turn = store().readTx((r) => this.#turn(r, group));
-    const read = await this.#ask(group, { ...turn, previous: promisesOf(said) }, 'session');
+    const onCards = this.#onCards(group);
+    const read = await this.#ask(group, { ...turn, onCards, previous: promisesOf(said) }, 'session');
     if (read.items === null) return 'no_model';
     const { decisions: made, dropped } = decide(read.items, { ...turn, previous: said });
     const decisions = await this.#review(group, turn, made, 'session');
     return store().tx((t) => {
       if (!standsAsRead(t, 'second', group, said)) return 'changed';
+      this.#p.sinks.answers?.read(t, onCards, read.everyday);
       const kept = sentencesKept(t, ledger, turn);
       const mine = decisions.filter(
         (d) => (d.do !== 'keep' && d.do !== 'care') || !this.#isElsewhere(t, group, d),

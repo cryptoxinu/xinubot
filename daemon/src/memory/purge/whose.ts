@@ -13,6 +13,7 @@ export interface Asks {
   deviceId: string;
   now: number;
   digest: Digest;
+  kept?: ReadonlySet<string>;
 }
 interface Context {
   row: (sql: string, ...args: string[]) => Row | undefined;
@@ -43,7 +44,8 @@ const itself =
   ({ seen }, _, ref) =>
     seen.shows(what, ref);
 const isIn = (x: Context, what: Ref | 'threadId', id: unknown): boolean =>
-  typeof id !== 'string' || (what === 'threadId' ? x.seen.thread(id) : x.seen.shows(what, id));
+  typeof id !== 'string' ||
+  (what === 'threadId' ? x.seen.thread(id) : what === 'runId' ? x.seen.run(id) : x.seen.shows(what, id));
 /** It belongs to all that its row names in these columns. `by`: what the row is found with. */
 const belongs =
   (sql: string, columns: Readonly<Record<string, Ref | 'threadId'>>, by: 'key' | 'ref' = 'ref'): Rule =>
@@ -53,6 +55,7 @@ const belongs =
   };
 const ofRun = (sql: string, by?: 'key'): Rule => belongs(sql, { run_id: 'runId' }, by);
 const ofThread = (sql: string, by?: 'key'): Rule => belongs(sql, { thread_id: 'threadId' }, by);
+const denial = ofRun('SELECT run_id FROM actions WHERE id = ?', 'key');
 
 /** `<bot>/<slug>` of an automation: as with its files, for whom it was asked for and for whom it works. */
 const automation = ({ seen }: Context, name: string): boolean => {
@@ -84,7 +87,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     thr_: ({ seen }, _, ref) => seen.thread(ref),
     'title:': ({ seen }, key) => seen.thread(key),
     'state:': ({ seen }, key) => seen.stateKey(key),
-    run_: itself('runId'),
+    run_: ({ seen }, _, ref) => seen.run(ref),
     msg_: itself('messageId'),
     crd_: ({ row, seen }, _, ref) => {
       const card = row('SELECT * FROM cards WHERE id = ?', ref);
@@ -210,7 +213,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
         (isIn(x, 'runId', o['run_id']) && automation(x, `${String(o['bot'])}/${String(o['automation'])}`))
       );
     },
-    'sys:': ofThread("SELECT thread_id FROM systems WHERE bot || '/' || slug = ?", 'key'),
+    'sys:': ({ seen }, key) => {
+      const [bot = '', slug = ''] = key.split('/');
+      return seen.file(`bots/${bot}/systems/${slug}`);
+    },
     'svs:': ofThread(
       "SELECT thread_id FROM system_versions WHERE bot || '/' || slug || '/' || digest = ?",
       'key',
@@ -218,6 +224,12 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'srn:': ofVersion('system_runs', 'occurrence_id'),
     'sor:': ofVersion('system_orders', 'rowid'),
     'smk:': ofVersion('system_marks', 'rowid'),
+    'spg:': ofThread(
+      `SELECT v.thread_id FROM system_pages x JOIN system_versions v
+       ON v.bot = x.bot AND v.slug = x.slug AND v.digest = x.digest
+       WHERE x.bot || '/' || x.slug || '/' || x.digest || '/' || x.page = ?`,
+      'key',
+    ),
     // Trackers.
     rec_: EVERYONE,
     'rch:': EVERYONE,
@@ -227,21 +239,21 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'shb:': EVERYONE,
     'shl:': EVERYONE,
     // What the owner has allowed and set.
-    grt_: (x, _, ref) => {
-      const grant = x.row('SELECT run_id, mandate_id FROM grants WHERE id = ?', ref);
-      return isIn(x, 'runId', grant?.['run_id']) && x.seen.mandate(String(grant?.['mandate_id'] ?? ''));
-    },
+    grt_: ({ seen }, _, ref) => seen.grant(ref),
     mnd_: ({ seen }, _, ref) => seen.mandate(ref),
     'mdr:': (x, key) => {
       const draft = x.row('SELECT run_id, mandate_id FROM mandate_drafts WHERE id = ?', key);
       return isIn(x, 'runId', draft?.['run_id']) && x.seen.mandate(String(draft?.['mandate_id'] ?? ''));
     },
-    'den:': EVERYONE,
+    'den:': denial,
     'pol:': EVERYONE,
-    'rul:': EVERYONE,
+    'rul:': (x, key, ref) => {
+      const row = x.row('SELECT kind, key FROM rule_changes WHERE n = CAST(? AS INTEGER)', key);
+      return row?.['kind'] !== 'denial' || denial(x, String(row['key']), ref);
+    },
     'cty:': EVERYONE,
     'mdl:': ofThread('SELECT thread_id FROM model_changes WHERE id = ?', 'key'),
-    'out:': UNSAID,
+    'out:': belongs('SELECT root_id FROM outward_text WHERE id = ?', { root_id: 'runId' }, 'key'),
     'aud:': ({ row, seen }, key) => {
       const line = row('SELECT kind, body FROM audit_log WHERE n = CAST(? AS INTEGER)', key);
       return (
@@ -272,8 +284,11 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'chats:': EVERYONE,
     /** `<account>:<stream>`: the place in a stream, or what the button of a card needs. */
     'cur:': (x, key) => {
-      const card = /:card:(crd_\w+)$/.exec(key)?.[1];
-      return card === undefined ? x.seen.all : x.other(card);
+      const owner = /^(?:aut|sys):[^:]+/.exec(key)?.[0];
+      if (owner !== undefined && !x.other(owner)) return false;
+      const cards = [...key.matchAll(/crd_[0-9A-Z]{26}/g)];
+      if (owner === undefined && cards.length === 0) return x.seen.all;
+      return cards.every(([id]) => x.other(id));
     },
   } satisfies Record<string, Rule>),
 );
@@ -357,7 +372,9 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
     home(ref) {
       if (seen.all) return true;
       // Behind the file a line of it can stand.
-      const path = inHome().get(ref.split(':').slice(0, 2).join(':'));
+      const file = ref.split(':').slice(0, 2).join(':');
+      if (o.kept?.has(file)) return false;
+      const path = inHome().get(file);
       return path !== undefined && seen.file(path, { before: true });
     },
   };

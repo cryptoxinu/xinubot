@@ -672,7 +672,7 @@ test('place.hooks: another part says what goes with a thing, hides its own and d
   const { place, calls } = pictures(() => message);
   x.port('purger').place(place);
   x.port('purger').place({
-    ...{ name: 'logs.text', ids: ['log_'], find: () => Promise.resolve([]), remove: () => Promise.resolve() },
+    ...{ name: 'logs.text', ids: ['mad_'], find: () => Promise.resolve([]), remove: () => Promise.resolve() },
   });
   const older = x.copy();
 
@@ -690,7 +690,7 @@ test('place.hooks: another part says what goes with a thing, hides its own and d
   );
   await memory.unforget(two.tombstoneId);
   assert.deepEqual(calls.hidden.at(-1), [[DERIVED], true]);
-  assert.equal(reasonOf(await settled(() => memory.forget(['log_1'], ''))), 'unsupported');
+  assert.equal(reasonOf(await settled(() => memory.forget(['mad_1'], ''))), 'unsupported');
 
   ledger.before = (e) => {
     if (e.kind === 'purge')
