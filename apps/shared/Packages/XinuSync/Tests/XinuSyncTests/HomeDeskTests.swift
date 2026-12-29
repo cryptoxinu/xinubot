@@ -200,11 +200,15 @@ import XinuSecurity
     let phone = Phone(
       [daemon], folder: Opened.folder(), home: HomeWatch(region: region, records: records))
     await phone.client.start()
-    _ = try await phone.pair(.first, daemon)
+    let first = try await phone.pair(.first, daemon)
     await phone.client.home?.turnOn()
     #expect(heard.bodies.withLock { $0.count } == 1)
-    _ = try await phone.pair(.newKeys, daemon)
+    await daemon.showCode()
+    let second = try await phone.pair(.newKeys, daemon)
+    #expect(first.deviceId != second.deviceId)
     try await eventually("the new device says it") { heard.bodies.withLock { $0.count == 2 } }
+    let devices = await daemon.seen.filter { $0.path == "/house/presence" }.map(\.device)
+    #expect(devices == [first.deviceId, second.deviceId])
     #expect(heard.bodies.withLock { $0.last?["state"] } == .string("home"))
     await phone.client.wipe()
   }
