@@ -8,7 +8,9 @@ import type { Clock } from '../ports.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import type { Registry } from './registry.ts';
 
-const refused = (why: string): XinuError => new XinuError('invalid_argument', why);
+/** `reason`: what the page of that Mac says it by. */
+const refused = (why: string, reason?: string): XinuError =>
+  new XinuError('invalid_argument', why, reason === undefined ? undefined : { reason });
 const alike = (a: string, b: string): boolean =>
   a.normalize('NFKC').toLowerCase() === b.normalize('NFKC').toLowerCase();
 
@@ -39,7 +41,8 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
     if (nameOf(r, of.device) === null) throw refused('there is no such Mac');
     const house = of.namespace === 'house' ? houseIn(value) : null;
     if (house === null) throw refused('this does not say which house, or is not built yet');
-    if (ownMarks(r).includes(house.mark)) throw refused('that Mac is in the same house as the server');
+    if (ownMarks(r).includes(house.mark))
+      throw refused('that Mac is in the same house as the server', 'same_house');
     const others = registry
       .list(r)
       .filter(({ id }) => id !== of.device)
@@ -48,9 +51,15 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
         return (beside === undefined ? registry.houseOf(r, id) : houseIn(beside.value)) ?? [];
       });
     if (others.some((h) => h.mark === house.mark))
-      throw refused('another Mac of yours is there for that house already');
+      throw refused('another Mac of yours is there for that house already', 'has_mac');
     if ([HOME, ...others.map((h) => h.name)].some((name) => alike(name, house.name)))
-      throw refused('another house has this name already');
+      throw refused('another house has this name already', 'name_taken');
+    const before = keptHome(r, of.device);
+    const isSamePlace = registry.houseOf(r, of.device)?.mark === house.mark;
+    if (before !== null && !isSamePlace && !alike(before, house.name))
+      throw new XinuError('conflict', 'the things of the house before are still here. Remove them first', {
+        ...{ reason: 'other_house', name: before },
+      });
   }
 
   /** What is signed is the house that the Mac stands in at this moment, and none that somebody has written down. */
@@ -60,7 +69,9 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
     const seen = await registry.hostOf(of.device).mark();
     if (seen === null) throw new XinuError('node_offline', 'that Mac is not connected now');
     if (seen === 'unknown' || seen.mark !== house.mark)
-      throw new XinuError('conflict', 'that Mac is in another network by now. Look at it again');
+      throw new XinuError('conflict', 'that Mac is in another network by now. Look at it again', {
+        reason: 'moved',
+      });
   }
 
   const called = (r: Reader, key: string): string | undefined => {
@@ -76,6 +87,16 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
     if (house !== null) keepHome(t, { id: of.device, name: house.name, at: clock.now() });
     openOf(t).afterCommit.push(() => registry.changed(of.device));
   });
+}
+
+/** What the house of that Mac is called while things in it are still the owner's. They never move into another house. */
+function keptHome(r: Reader, id: string): string | null {
+  const row = r
+    .prepare(
+      'SELECT name FROM house_homes WHERE id = ? AND EXISTS (SELECT 1 FROM house_links WHERE home = ?)',
+    )
+    .get([id, id]);
+  return row === undefined ? null : String(row['name']);
 }
 
 /** The name stays when the permission goes: the things of that house are still the owner's, and out of reach. */

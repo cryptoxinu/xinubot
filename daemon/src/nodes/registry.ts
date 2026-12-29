@@ -92,7 +92,9 @@ export class Registry implements Nodes, SocketHandler {
     if (!this.isOpen) throw new XinuError('unsupported', 'a further Mac cannot pair yet');
     const there = this.list(r);
     if (there.length >= MOST_NODES && !there.some(({ id }) => id === deviceId))
-      throw new XinuError('conflict', `there are ${MOST_NODES} further Macs already. Remove one first`);
+      throw new XinuError('conflict', `there are ${MOST_NODES} further Macs already. Remove one first`, {
+        reason: 'too_many',
+      });
   }
 
   houseOf(r: Reader, deviceId: string): SignedHome | null {
@@ -161,8 +163,7 @@ export class Registry implements Nodes, SocketHandler {
           return { ok: true };
         },
         'node.house_moved': (p) => {
-          house.moved(p);
-          this.changed(deviceId);
+          if (house.moved(p)) this.changed(deviceId);
           return { ok: true };
         },
       },

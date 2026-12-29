@@ -50,6 +50,14 @@ test('node_pairing: one code and one signature let a Mac in, which may do nothin
   await assert.rejects(port.files.folders(id), codeIs('policy_blocked'));
   assert.equal(laptop.asked.includes('node.house_start'), false);
   assert.equal(laptop.asked.includes('node.file_folders'), false);
+
+  // It says every few seconds where it is, so that a dead line is noticed. Only another place is news.
+  let news = 0;
+  port.onChange(() => (news += 1));
+  await laptop.says('node.house_moved', laptop.seen());
+  assert.equal(news, 0);
+  await laptop.says('node.house_moved', {});
+  assert.equal(news, 1);
 });
 
 test('node_role_limits: a further Mac approves nothing, and no route of the owner is open to it', async (t) => {

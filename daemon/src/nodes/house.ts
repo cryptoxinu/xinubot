@@ -69,9 +69,12 @@ export class NodeHouse implements HostSide {
   async came(): Promise<void> {
     this.#tell(await this.mark());
   }
-  moved(seen: NetworkSeen): void {
-    if (this.#session() === null) return;
-    this.#tell(this.#is(seenIn(seen)));
+  /** It says this again every few seconds, so that a line that has died is noticed. True: it stands elsewhere now. */
+  moved(said: NetworkSeen): boolean {
+    const seen = seenIn(said);
+    if (this.#session() === null || seen === this.#seen) return false;
+    this.#tell(this.#is(seen));
+    return true;
   }
   /** Its line has ended, or it does this no more. The house is told that first, so that it does not try again meanwhile. */
   left(): void {

@@ -182,6 +182,15 @@ test('revocation, daemon.house_node: a Mac in another network does nothing there
   await signsHouse(d, laptop, 'Lake house');
   await until('it is there again', () => placeOf(d) === 'here');
 
+  // Its things never become those of another house. The same house may have another name, or another network.
+  await laptop.moves('a cabin');
+  await until('it is elsewhere', () => placeOf(d) === 'away');
+  await assert.rejects(signsHouse(d, laptop, 'Cabin'), codeIs('conflict'));
+  await signsHouse(d, laptop, 'Lake house');
+  await until('its network is another one now', () => placeOf(d) === 'here');
+  await signsHouse(d, laptop, 'The lake');
+  await until('it has another name', () => now(d).homes?.[0]?.name === 'The lake');
+
   await d.phone.change('POST', `/devices/${laptop.device.id}/revoke`);
   await until('its house is gone', () => now(d).homes === undefined);
   assert.deepEqual(
