@@ -196,6 +196,7 @@ test('alarm.signed: a routine that the owner signed sets a real alarm, their fir
     ...[readsPage, () => schedule('alarm_kind', { kind: 'flights', on: true }), () => says('Done.')],
   ];
   const { x, back, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
+  const told = (): string => back().replaceAll('\\', '');
   const app = automationApp(x.phone);
   await app.enable((await app.put(routine())).ref);
   const works = async (times: number): Promise<void> => {
@@ -206,18 +207,19 @@ test('alarm.signed: a routine that the owner signed sets a real alarm, their fir
     });
   };
   await works(1);
-  assert.doesNotMatch(back(), /usual reminder/);
+  assert.match(told(), /The alarm is not yet on/, 'it is one, and the phone has yet to say so');
+  assert.doesNotMatch(told(), /did not order/);
   assert.deepEqual(await alarms(), ['Your first meeting']);
   assert.equal(notices('reminder_made').length, 1, 'one line says it');
   slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
 
   await works(2);
-  assert.match(back(), /"status":"off"/);
+  assert.match(told(), /"status":"off"/);
   assert.deepEqual(await alarms(), []);
   assert.equal(notices('automation_stopped').length, 1);
 
   await works(3);
-  assert.match(back(), /"kinds":\["flights"\]/);
+  assert.match(told(), /"kinds":\["flights"\]/);
 });
 
 test('alarm.unordered: work that nobody ordered sets a usual reminder with a button, and an alarm that stands is safe from what it read', async (t) => {
