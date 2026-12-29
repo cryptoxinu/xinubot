@@ -52,6 +52,8 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'cli' && id.includes(' /backup/relay')) return false;
   // Reading, but only a device with a key of its own opens it.
   if (/^GET \/vault\/(keys|locks|items\/\{id\}\/(envelope|words))$/.test(id)) return kind !== 'cli';
+  // The page where the owner signs in to their plan, which only an app opens.
+  if (id === 'GET /secrets/once/{id}') return kind !== 'cli';
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
 };
 

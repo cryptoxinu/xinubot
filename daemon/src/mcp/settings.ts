@@ -20,6 +20,7 @@ import {
   STARTUP_SEC,
   TOOL_SEC,
 } from './config.ts';
+import { fetches } from './guest-start.ts';
 import { isScript } from './launch.ts';
 import {
   type Server,
@@ -37,7 +38,7 @@ import {
   wordsOf,
 } from './rows.ts';
 import { type OfferedTool, RESOURCES, isSummary } from './tools.ts';
-import { insideQuotes } from '../policy/outside-name.ts';
+import { insideQuotes, outsideName } from '../policy/outside-name.ts';
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const wrong = (why: string): never => {
@@ -266,14 +267,27 @@ function localWords(r: Reader, d: LocalServer): string[] {
     const row = r.prepare('SELECT label FROM folders WHERE id = ?').get([folderId]);
     return `${row === undefined ? 'a folder that is gone' : String(row['label'])}/${relPath}`;
   };
+  const { plugIn, folder } = d;
+  const line = [d.command, ...d.args].map((w) => (/^[\w./:=@-]+$/.test(w) ? w : JSON.stringify(w))).join(' ');
+  const secrets =
+    d.envSecretKeys.length === 0 ? [] : [`Gets these secrets of its own: ${d.envSecretKeys.join(', ')}`];
+  if (plugIn !== undefined)
+    return [
+      `Runs in the bot's own Mac, and never on this one: ${line}`,
+      `Came with the plug-in ${outsideName(plugIn.name)}, which calls it ${outsideName(plugIn.server)}`,
+      `Network: ${[list(d.networkHosts, 'none'), ...(fetches(d) ? ['the usual sources of packages'] : [])].join(', and ')}`,
+      'Gets no file and no folder of yours',
+      ...pairs('Set', d.env),
+      ...secrets,
+    ];
   return [
-    `Runs on this Mac: ${[d.command, ...d.args].map((w) => (/^[\w./:=@-]+$/.test(w) ? w : JSON.stringify(w))).join(' ')}`,
-    `Copied from: ${place(d.folder)}`,
+    `Runs on this Mac: ${line}`,
+    ...(folder === undefined ? [] : [`Copied from: ${place(folder)}`]),
     `Network: ${list(d.networkHosts, 'none')}`,
     ...(d.readPaths.length === 0 ? [] : [`Reads: ${d.readPaths.map(place).join(', ')}`]),
     ...(d.writePaths.length === 0 ? [] : [`Writes: ${d.writePaths.map(place).join(', ')}`]),
     ...pairs('Set', d.env),
-    ...(d.envSecretKeys.length === 0 ? [] : [`Gets these secrets of its own: ${d.envSecretKeys.join(', ')}`]),
+    ...secrets,
     ...(d.envSecretKeys.length === 0 || isScript(d)
       ? []
       : [

@@ -80,8 +80,8 @@ test('daemon.house_speakers: a Next that the owner wished for at the last title 
   assert.ok(study.volume < 85);
   assert.equal(action?.['receipt_level'], 'submitted');
   const receipt = JSON.parse(String(action?.['receipt'])) as { ref: unknown };
-  assert.deepEqual(receipt.ref, { confirmed: 0, of: 1 });
   const [row] = d.rows("SELECT id FROM house_log WHERE cause LIKE 'bot:%' ORDER BY id DESC");
+  assert.deepEqual(receipt.ref, { confirmed: 0, of: 1, awaits: [row?.['id']] });
   const outcome = d.host.port('house').acts.outcomeOf(Number(row?.['id']));
   assert.equal(outcome?.result, 'failed');
   assert.match(outcome.words ?? '', /turned down Study speaker/);

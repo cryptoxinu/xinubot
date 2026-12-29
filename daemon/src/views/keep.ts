@@ -26,6 +26,18 @@ import { cleaned, shortened } from './words.ts';
 type Reader = Pick<Tx, 'prepare'>;
 
 const MOST_OF_A_BOT = 40;
+function roomForPage(r: Reader, view: { bot: string; id: string }): void {
+  const full = r
+    .prepare(
+      "SELECT 1 FROM views WHERE bot=? AND id<>? AND removed_at IS NULL AND json_type(body,'$.free')='object' LIMIT 1 OFFSET 4",
+    )
+    .get([view.bot, view.id]);
+  if (full)
+    throw new XinuError(
+      'conflict',
+      'Five free pages are already kept for this bot. Remove one to add another.',
+    );
+}
 const MOST_ON_HOME = 12;
 const NAME_LENGTH = 80;
 /** A removed view can be brought back so long. */
@@ -97,6 +109,7 @@ export class KeptViews {
       throw new XinuError('conflict', 'another view of this bot has this name', { name: said });
     if (was !== null && said === undefined) return was;
     if (was === null) roomFor(others, MOST_OF_A_BOT);
+    if (view.whole.free) roomForPage(t, view);
     t.prepare('UPDATE views SET name = ?, kept_at = coalesce(kept_at, ?) WHERE id = ?').run([
       ...[said ?? freeName(view.whole.title, others), this.#clock.now(), view.id],
     ]);
@@ -130,6 +143,8 @@ export class KeptViews {
     if (was === null) throw new XinuError('not_found', 'no such view');
     const others = keptViews(t, { bot: was.bot });
     roomFor(others, MOST_OF_A_BOT);
+    if (t.prepare("SELECT 1 FROM views WHERE id=? AND json_type(body,'$.free')='object'").get([id]))
+      roomForPage(t, was);
     t.prepare('UPDATE views SET removed_at = NULL, name = ? WHERE id = ?').run([
       freeName(was.name, others),
       id,

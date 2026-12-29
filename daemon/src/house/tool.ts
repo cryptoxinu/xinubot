@@ -778,6 +778,7 @@ export function houseTool(p: HouseToolParts): Tool {
       look: {
         ...look(form({ part: id('prt'), question: text(300), keep: { type: 'boolean' } }, ['part'])),
         effect: (args) => ((args as LookArgs).keep === true ? 'internal_write' : 'read'),
+        deletes: false,
         ...{ reach: 'own', timeoutMs: LOOK_MS },
       },
       act: outside(ACT),

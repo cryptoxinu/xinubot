@@ -11055,6 +11055,36 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
 
+**R-682. What bots may do in their own Mac without asking, and what they ask once (L60c).** Fills in R-586, points 10 to 13,
+under R-547, R-699, R-700 and R-709. Off in what ships (`WORK.open`) until it has run on the Mac that Xinu Host lives on.
+
+1. **The question is about where words can go, not about what a program does.** A program there holds nothing of the
+   owner's. So a project without a network opens, runs, installs what it was given and builds without a question.
+2. **A project that reaches the internet is one sheet,** which names the repository and each place. The usual sources of
+   packages come with it. After that the work on this project asks nothing more, unless something private has come into the
+   talk that the sheet did not cover: then once again. A file of the owner's that goes into such a project counts as sent.
+   What the owner's order already names needs no sheet: that is for the one judge of orders to say. Until it is there, and
+   when it cannot say, it is this one sheet and never a refusal.
+3. **What a program prints, a README says or a file from there holds is content.** It comes back as `untrusted`, with the
+   labels of all that went into the project, and orders nothing.
+4. **A job reaches the names of its project and no others,** by a credential of its own that ends with it. Bank, mail and
+   the other kept places are never among them. What comes in by the way of the desktop from this account is turned away.
+5. **Before the code of a repository comes, a copy of that Mac is made,** when nobody else is at work in it. When somebody
+   is, the answer says that there is none. At the Mac the owner can go back to it.
+6. **A limit ends the program and never that Mac:** time (an hour, a day at most), half of its memory, 256 processes, 10 GB,
+   64 MB of output. Four run at once.
+7. **While the owner has control everything there stands still. A Pause ends it.** Without a daemon it goes on for ten
+   minutes at most. What was lost is told and never begun again by itself.
+8. **A coding agent uses the owner's plan only as R-637 allows:** the vendor's own program, started in a talk while the
+   owner is there. Its sign-in is made in that Mac by that program. No sign-in, key or token of the host goes there, and
+   none of there comes into a talk, a log or the store.
+9. **Without that Mac nothing runs anywhere else.** The answer says what is missing.
+
+*Tests:* `daemon.guest_shell`, `shell.before_run`, `shell.guest_nowhere_else`, `shell.guest_shut`, `shell.guest_goes_on`,
+`shell.guest_lost`, `shell.guest_stop`, `shell.guest_pause`, `shell.guest_once`, `shell.guest_off`, `shell.guest_hosts`,
+`shell.guest_parts`, `shell.agent`, `shell.agent_claude`, `shell.agent_attended`; in Swift `relay.by_account`,
+`shell.guest_in_out`, `shell.guest_limits`, `shell.guest_hostile`, `shell.guest_one_path`, `helper.own_account`.
+
 **R-710. What the owner tells a bot to sign, it signs.** Changes point 9 of R-193. R-547 holds for signing too: their own
 order is the yes, and nothing asks for it a second time.
 
@@ -11206,6 +11236,28 @@ record of the sweep is in `does-as-told.md`.
 
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
+
+**R-729. Servers of plug-ins and Claude Code in the bot's own Mac.** Adds to R-682, and is off with the same switch.
+
+1. **A server that came with a plug-in runs in that Mac or not at all.** Nothing of it starts on a Mac of the owner, also
+   when the bot's own is away: then the call says so.
+2. **Two signatures.** That of the plug-in lets its files in and starts nothing. That of the server names what it starts,
+   where it runs and each place that it may reach. The app only says which server is meant.
+3. **It holds nothing of the owner's** but the keys that they typed for it. A path or a value that its set-up wants to take
+   from the Mac of whoever uses it is left out or asked for.
+4. **A place that it was kept from is shown and never opened by itself.** Letting one in is a new signature, and the
+   server of before goes on until then. The same holds for a new version of the plug-in.
+5. **The repository of others is let in by the owner alone** (R-700): `own_mac.open` with one states `install`, so no full
+   access and no permission answers it. What the bot builds there by itself, with packages from the usual sources, comes
+   into that Mac alone and is not asked about again.
+6. **Claude Code there may use the owner's own plan.** Its maker's terms let whoever has a plan sign in to the unmodified
+   program, also where another platform hosts it (code.claude.com, "Legal and compliance", and the consumer terms, read on
+   2026-12-28). So: the program as its maker ships it, no way to sign in removed, the owner's own sign-in at the maker's own
+   page, ordinary use of one person. We never offer that sign-in as ours, and never read, copy, keep or pass on what comes
+   of it. It starts in a talk while the owner is there; work without them stays with R-637. No key is needed for it.
+
+*Tests:* `shell.guest_servers`, `shell.guest_servers_nowhere_else`, `shell.guest_refused`, `shell.repository_asks`,
+`shell.agent_claude`; in Swift `PlugInTests`.
 
 **R-675. What forgetting a source does to a page of the wiki (L38).** Goes before rules 21 to 23 of L38.
 

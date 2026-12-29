@@ -53,7 +53,14 @@ export async function searchAll(
     const { id, label, labels } = source;
     const told = (state: LookedState, hits: Found[] = [], more: Partial<Looked> = {}) => ({
       ...{ hits, labels },
-      looked: { source: id, label, state, found: hits.length, ...more },
+      looked: {
+        source: id,
+        label,
+        state,
+        found: hits.length,
+        ...(source.mac ? { mac: source.mac } : {}),
+        ...more,
+      },
     });
     const stop = new AbortController();
     let timer: { cancel(): void } | undefined;
