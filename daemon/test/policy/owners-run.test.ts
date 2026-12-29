@@ -7,7 +7,8 @@ const whose = (p: PolicyTest, id: string) => p.read((r) => ownersRun(r, id));
 /** Work that this one passes on now. */
 const passedOn = (p: PolicyTest, of: string): string => {
   const id = p.child(of);
-  p.tx((t) => t.prepare('UPDATE runs SET created_at = ? WHERE id = ?').run([p.clock.now(), id]));
+  const { threadId } = p.run(id);
+  p.tx((t) => t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } }));
   return id;
 };
 const start = async (t: TestContext) => {
@@ -30,21 +31,23 @@ test('policy.owners_run: a message counts from when the work has read it, whoeve
   assert.equal(p.run(w.id).attended, false);
 });
 
-test('policy.owners_run: what is passed on rests on what the owner had said by then', async (t) => {
+test('policy.owners_run: what is passed on rests on what the owner had said by then, whatever the clock says', async (t) => {
   const { p, w } = await start(t);
   const before = passedOn(p, w.id);
-  await p.clock.advance(1000);
+  p.clock.set(-60_000);
   p.say(w.thread, 'Now wear this');
   w.reads();
-  await p.clock.advance(1000);
+  p.clock.set(-60_000);
   const after = passedOn(p, w.id);
   assert.equal(whose(p, before), null, 'it was at work before they said it');
   assert.equal(whose(p, after)?.at, whose(p, w.id)?.at);
   assert.equal(whose(p, passedOn(p, after))?.deviceId, p.phone.deviceId, 'also two steps below');
-  await p.clock.advance(1000);
+  assert.equal(whose(p, passedOn(p, before)), null, 'nor does what that work passes on later');
+  p.clock.set(-60_000);
   p.say(w.thread, 'And another thing');
   w.reads();
-  assert.ok((whose(p, w.id)?.at ?? 0) > (whose(p, after)?.at ?? 0));
+  const [newest, then] = [whose(p, w.id)?.at ?? 0, whose(p, after)?.at ?? 0];
+  assert.ok(newest > 0 && newest < then, 'the newest is the one that came last');
 });
 
 test('policy.owners_run: only a device in the hand of the owner speaks for them', async (t) => {

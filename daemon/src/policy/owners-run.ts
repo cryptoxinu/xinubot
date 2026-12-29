@@ -1,3 +1,4 @@
+import { begunAt } from '../engine/links.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
@@ -18,30 +19,40 @@ export interface OwnersMessage extends OwnersRun {
 /** Work is passed on a few times at most. */
 const MOST_ABOVE = 20;
 
+interface CameFrom {
+  id: string;
+  /** The number of the event with which it passed the work on. The run itself has none: all that it has read counts. */
+  until: number | null;
+}
 /** This run, and those it came from: the one that it takes up again, and those that passed the work on. */
-function cameFrom(r: Reader, runId: string): string[] {
-  const ids = new Set<string>();
+function cameFrom(r: Reader, runId: string): CameFrom[] {
+  const from = new Map<string, CameFrom>();
+  let until: number | null = null;
   let run = findRun(r, runId);
-  for (let n = 0; n < MOST_ABOVE && run !== null; n += 1) {
-    ids.add(run.id).add(run.rootId);
-    run = run.parentId === undefined ? null : findRun(r, run.parentId);
+  for (let n = 0; n < MOST_ABOVE && run !== null && !from.has(run.id); n += 1) {
+    from.set(run.id, { id: run.id, until });
+    until = begunAt(r, run);
+    run = findRun(r, run.parentId ?? run.rootId);
   }
-  return [...ids];
+  return [...from.values()];
 }
 
 /**
  * The messages of the owner that this run has read, or that one it came from had read when it passed the work on. The newest
- * is the last. One that waits is not among them, so what a run did before it read a message rests on nothing.
+ * is the last. One that waits is not among them, so what a run did before it read a message rests on nothing. What came first
+ * say the numbers of the events, as the clock can be put back.
  */
 export const ownersMessages = (r: Reader, runId: string): OwnersMessage[] =>
   r
     .prepare(
-      `SELECT m.id, m.run_id, m.thread_id, m.device_id, m.created_at FROM messages m
-       WHERE m.run_id IN (SELECT value FROM json_each(?1)) AND m.role = 'owner' AND m.source = 'owner'
-         AND (m.run_id = ?2 OR m.created_at <= (SELECT created_at FROM runs WHERE id = ?2)) AND m.id NOT IN (${HIDDEN})
-         AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND} AND disowned_at IS NULL) ORDER BY m.created_at, m.n`,
+      `SELECT m.id, m.run_id, m.thread_id, m.device_id, m.created_at
+       FROM json_each(?) w CROSS JOIN messages m ON m.run_id = w.value ->> '$.id'
+       WHERE m.role = 'owner' AND m.source = 'owner' AND m.id NOT IN (${HIDDEN})
+         AND (w.value ->> '$.until' IS NULL OR w.value ->> '$.until' > (SELECT e.seq FROM events e
+           WHERE e.thread_id = m.thread_id AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id))
+         AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND} AND disowned_at IS NULL) ORDER BY m.n`,
     )
-    .all([JSON.stringify(cameFrom(r, runId)), runId])
+    .all([JSON.stringify(cameFrom(r, runId))])
     .map((m) => ({
       ...{ messageId: String(m['id']), runId: String(m['run_id']), threadId: String(m['thread_id']) },
       ...{ deviceId: String(m['device_id']), at: Number(m['created_at']) },
@@ -104,6 +115,6 @@ export const isFromCommandLine = (r: Reader, runId: string): boolean =>
   r
     .prepare(
       `SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id IN (SELECT value FROM json_each(?)) AND m.role = 'owner' AND d.kind = 'cli' LIMIT 1`,
+       WHERE m.run_id IN (SELECT value ->> '$.id' FROM json_each(?)) AND m.role = 'owner' AND d.kind = 'cli' LIMIT 1`,
     )
     .get([JSON.stringify(cameFrom(r, runId))]) !== undefined;
