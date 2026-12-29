@@ -78,16 +78,15 @@ export function waysModule(): DaemonModule {
       const known = (r: Reader, space: string): Known => knownIn(lookFor(r, space).look);
       const said = (r: Reader, space: string): Said[] => saidOf(r, lookFor(r, space).look);
 
-      if (h.optional('memoryService') !== null)
-        h.extend('memoryService', (m) => {
-          m.onAnswers({
-            due: (r, threadId) =>
-              dueAnswers(r, { threadId, now: h.clock.now(), staysWithOne: m.staysWithOne(r) }),
-            read(t, answers, everyday) {
-              keepRead(t, answers, everyday, h.clock.now());
-            },
-          });
+      h.extend('memoryService', (m) => {
+        m.onAnswers({
+          due: (r, threadId) =>
+            dueAnswers(r, { threadId, now: h.clock.now(), staysWithOne: m.staysWithOne(r) }),
+          read(t, answers, everyday) {
+            keepRead(t, answers, everyday, h.clock.now());
+          },
         });
+      });
       onOwnerPress((t, p) => {
         t.prepare(
           `INSERT INTO way_presses (ref, kind, device_id, created_at) VALUES (?, ?, ?, ?)
@@ -280,6 +279,8 @@ function given(h: Host, runId: string, words: string): { ways: string; labels: L
   const run = h.store.readTx((r) => r.prepare('SELECT bot, space FROM runs WHERE id = ?').get([runId]));
   if (run === undefined || words.trim() === '') return none;
   const [bot, space] = [String(run['bot']), String(run['space'])];
+  const memory = h.optional('memoryService');
+  if (memory === null) return none;
   // A bot that may not know the facts of a space learns nothing of its owner there either.
   const scopes = h.port('spaceContext').of(runId).scopes();
   if (!scopes.some((s) => s.scope === `space:${space}` && s.reads.includes('fact'))) return none;
@@ -287,8 +288,8 @@ function given(h: Host, runId: string, words: string): { ways: string; labels: L
   const { text, used, labels } = h.store.readTx((r) =>
     givenTo(r, {
       ...{ runId, bot, space, words, now, zone: ownerZone(r), people: h.optional('people') },
-      isSensitive: (x, said) => h.port('memoryService').isSensitive(x, said),
-      staysWithOne: (x) => h.port('memoryService').staysWithOne(x),
+      isSensitive: (x, said) => memory.isSensitive(x, said),
+      staysWithOne: (x) => memory.staysWithOne(x),
     }),
   );
   h.store.tx((t) => {

@@ -274,7 +274,9 @@ test('migrate.sheets_online: a tracker that followed a file in a folder follows 
 test('migrate.drafts_know_more: a filled database keeps its drafts, and what is new begins empty', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name.endsWith('_drafts_know_more.sql'));
-  const s = tempStore(t, { migrations: shipped.filter((_, i) => i !== at) });
+  assert.ok(at > 0);
+  // Start just before the columns were added. Later indexes refer to those columns.
+  const s = tempStore(t, { migrations: shipped.slice(0, at) });
   s.close();
   const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
   const states = ['open', 'prepared', 'sent'];

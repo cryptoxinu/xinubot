@@ -134,10 +134,21 @@ test('ways.fast: no search before a run walks all acts, drafts, cards or message
         .all()
         .map((p) => String(p['detail'])),
     );
-    // Behind each name the table itself, as it is called in these statements.
-    const walks = plan.filter((x) =>
-      /^SCAN (a|actions|p|q|d|drafts|c|cards|e|style_events|m|messages|x|runs|w)\b/.test(x),
-    );
+    // Only actual tables. The limited result of a query and json_each can use the same aliases.
+    const tables = [
+      'actions',
+      'approvals',
+      'drafts',
+      'cards',
+      'style_events',
+      'messages',
+      'runs',
+      'way_presses',
+    ];
+    const names = new Set(tables);
+    for (const [, table, alias] of sql.matchAll(/\b(?:FROM|JOIN)\s+(\w+)\s+(?:AS\s+)?(\w+)/gi))
+      if (table && alias && tables.includes(table)) names.add(alias);
+    const walks = plan.filter((x) => names.has(/^SCAN (\w+)/.exec(x)?.[1] ?? ''));
     assert.deepEqual(walks, [], sql);
   }
 });

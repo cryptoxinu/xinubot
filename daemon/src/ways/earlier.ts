@@ -104,7 +104,7 @@ export function answeredIn(r: Reader, o: From, { like, keys, isFor }: Which = {}
   const isForgotten = saysForgotten(r, o.space);
   const seen: Set<string>[] = [];
   const words = like === undefined ? null : [...like];
-  return r
+  const rows = r
     .prepare(
       `SELECT * FROM (
          SELECT c.rowid AS n, c.id, c.body, c.labels, c.resolved_at, h.bot, c.id IN (${HIDDEN}) AS hidden
@@ -120,32 +120,39 @@ export function answeredIn(r: Reader, o: From, { like, keys, isFor }: Which = {}
       ...[o.space, o.now - LEARNS_FOR, Math.max(o.rules.from, 0)],
       words === null ? null : JSON.stringify(words),
     ])
-    .toSorted((a, b) => Number(b['n']) - Number(a['n']))
-    .flatMap((c): Asked[] => {
-      const body = JSON.parse(String(c['body'])) as Partial<QuestionCard>;
-      const labels = JSON.parse(String(c['labels'])) as Labels;
-      const { prompt, answer, options } = body;
-      if (typeof prompt !== 'string' || typeof answer !== 'string') return [];
-      const [id, at] = [String(c['id']), Number(c['resolved_at'])];
-      const key = `${ASKED}${id}`;
-      const about = aboutOf(prompt);
-      if ((like !== undefined && !isAlike(like, about)) || keys?.has(key) === false) return [];
-      if (seen.some((x) => x.size > 0 && isTheSame(x, about))) return [];
-      seen.push(about);
-      const said = `${prompt}\n${answer}`;
-      if (c['hidden'] === 1 || labels.untrusted || body.answerRanges !== undefined || isForgotten(said))
-        return [];
-      const asked = {
-        ...{ key, bot: String(c['bot']), prompt, answer, at, labels },
-        isOption: isOption(body),
-      };
-      if (isFor?.(asked) === false) return [];
+    .toSorted((a, b) => Number(b['n']) - Number(a['n']));
+  const found: Asked[] = [];
+  for (const c of rows) {
+    const body = JSON.parse(String(c['body'])) as Partial<QuestionCard>;
+    const labels = JSON.parse(String(c['labels'])) as Labels;
+    const { prompt, answer, options } = body;
+    if (typeof prompt !== 'string' || typeof answer !== 'string') continue;
+    const [id, at] = [String(c['id']), Number(c['resolved_at'])];
+    const key = `${ASKED}${id}`;
+    const about = aboutOf(prompt);
+    if ((like !== undefined && !isAlike(like, about)) || keys?.has(key) === false) continue;
+    if (seen.some((x) => x.size > 0 && isTheSame(x, about))) continue;
+    seen.push(about);
+    const said = `${prompt}\n${answer}`;
+    if (c['hidden'] === 1 || labels.untrusted || body.answerRanges !== undefined || isForgotten(said))
+      continue;
+    const asked = {
+      ...{ key, bot: String(c['bot']), prompt, answer, at, labels },
+      isOption: isOption(body),
+    };
+    if (isFor?.(asked) === false) continue;
+    if (o.rules.off.size > 0 || o.rules.removed.size > 0) {
       const signs = answerSigns(
         { prompt, answer, ...(options === undefined ? {} : { options }) },
         { at, ref: id },
       );
-      return isOpen(o, said, [...new Set(signs.map((s) => keyText(s.key)))]) ? [asked] : [];
-    });
+      if (!isOpen(o, said, [...new Set(signs.map((s) => keyText(s.key)))])) continue;
+    }
+    found.push(asked);
+    // A run needs only the first two usable answers. The page and a request for reasons need every match.
+    if (like !== undefined && found.length === MOST) break;
+  }
+  return found;
 }
 
 /** What they put right in the chats of a bot in the last month, the newest first. `like`: about these. */
@@ -171,10 +178,6 @@ export function correctedIn(r: Reader, o: From, bot: string, like?: ReadonlySet<
     });
 }
 
-const isIn =
-  ({ rules }: From) =>
-  (x: { key: string }): boolean =>
-    !rules.removed.has(x.key);
 /**
  * The labels of all of it: those that each card has, and that these are the owner's own words about themselves. No standing
  * order covers that these go to somebody else, so there the owner is asked (R-023).
@@ -214,14 +217,13 @@ export function earlierOf(
   const speaks = (x: Asked | Corrected): boolean =>
     o.isSensitive(r, 'prompt' in x ? `${x.prompt}\n${x.answer}` : x.text);
   const isFor = (q: Asked): boolean =>
-    q.bot === o.bot || (!isSecret(q) && (q.isOption ? !speaks(q) : everyday.has(q.key)));
+    !o.rules.removed.has(q.key) &&
+    (q.bot === o.bot || (!isSecret(q) && (q.isOption ? !speaks(q) : everyday.has(q.key))));
   const which = { ...(like === undefined ? {} : { like }), ...(keys === undefined ? {} : { keys }) };
-  const asked = answeredIn(r, o, { ...which, isFor })
-    .filter(isIn(o))
-    .slice(0, most);
+  const asked = answeredIn(r, o, { ...which, isFor });
   const corrected = correctedIn(r, o, o.bot, like)
     .filter((c) => keys?.has(c.key) !== false)
-    .filter(isIn(o))
+    .filter((c) => !o.rules.removed.has(c.key))
     .slice(0, most);
   const isSensitive = (x: Asked | Corrected): boolean => isSecret(x) || speaks(x);
   return { asked, corrected, labels: together(o, asked, [...asked, ...corrected], isSensitive) };

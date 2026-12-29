@@ -55,13 +55,17 @@ test('ways.choose: what was asked and put right before comes along, nothing from
     answer: 'Aisle',
   };
   s.asked(q);
-  s.asked({ ...q, answer: 'Window', untrusted: true });
   s.asked({ ...q, answer: 'Window', chat: s.chat({ privateTo: PHONE }) });
-  s.asked({ ...q, answer: 'Window', more: { answerRanges: [{ start: 0, end: 6, item: 'x' }] } });
-  const { text, used } = block(s, 'Book me a train to Lisbon on Friday');
+  const train = 'Book me a train to Lisbon on Friday';
+  const { text, used } = block(s, train);
   assert.match(text, /Asked before: “Which seat .* They answered: “Aisle”/);
   assert.doesNotMatch(text, /Window”/);
   assert.equal(used.length, 1);
+  s.asked({ ...q, answer: 'Window', untrusted: true });
+  assert.equal(block(s, train).text, '', 'an untrusted answer does not bring the older one back');
+  s.asked(q);
+  s.asked({ ...q, answer: 'Window', more: { answerRanges: [{ start: 0, end: 6, item: 'x' }] } });
+  assert.equal(block(s, train).text, '', 'nor does one with a value of the vault');
   for (let i = 0; i < 12; i += 1)
     s.asked({ ...q, prompt: `${q.prompt} ${'And why is that so? '.repeat(20)}`, answer: 'x'.repeat(400) });
   early(s);
