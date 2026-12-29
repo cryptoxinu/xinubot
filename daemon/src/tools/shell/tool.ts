@@ -255,6 +255,9 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
       result = await p.sandbox.run(
         {
           ...{ folder, commandFile, cwd: plan.cwd, reach, stopping: ctx.stopping },
+          ...(input === undefined && ctx.approved !== undefined
+            ? { beforeStart: async () => requireAllowed(await planJob(p, parser(), args, ctx), ctx) }
+            : {}),
           ...(input === undefined ? {} : { input: input.value }),
           env: withPrograms(jobEnvironment(reads ? own : tmp, p.developer), installing),
           limits: {

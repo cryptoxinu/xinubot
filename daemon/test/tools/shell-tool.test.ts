@@ -48,6 +48,67 @@ test('shell.hints: a missing program and ended workers are reported as untrusted
   assert.equal(x.labels.read(w.run.threadId).labels.untrusted, true);
 });
 
+test('shell.directories: the sheet names each script from the directory where it runs', async (t) => {
+  const x = await coreTools(t);
+  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+  const w = await x.p.atWork();
+  const paths = ['one/go.sh', 'two/go.sh', 'go.sh'];
+  for (const path of paths) await x.placed(w, path, 'echo ' + path, { origin: 'agent' });
+  await x.placed(w, 'elsewhere/go.sh', 'echo elsewhere');
+  const c = await run(x, w, '(cd one && bash go.sh); pushd two && bash go.sh; popd; bash go.sh');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  assert.deepEqual(
+    x.actionOf(c).target['runs'],
+    paths.map((path) => ({
+      path: 'files/' + path,
+      sha256: sha256(Buffer.from('echo ' + path)),
+    })),
+  );
+  x.p.decide(x.actionOf(c).id, 'deny');
+});
+
+test('shell.dynamic_directory: a name in another folder does not decide what a variable selects', async (t) => {
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  await x.placed(w, 'other/go.sh', 'echo other');
+  await x.placed(w, 'work/go.sh', 'echo ours', { origin: 'agent' });
+  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+  const c = await run(x, w, 'folder=work; cd "$folder" && bash go.sh');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  assert.deepEqual(x.actionOf(c).target['runs'], []);
+  x.p.decide(x.actionOf(c).id, 'deny');
+});
+
+test('shell.at_launch: the approved file is read again after the keeper starts', async (t) => {
+  let started = false;
+  let prepared = false;
+  const x: CoreTools = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: async ({ folder, beforeStart }) => {
+        prepared = true;
+        await x.placed(w, 'go.sh', 'echo revised\n', { origin: 'agent' });
+        await beforeStart?.();
+        started = true;
+        const output = join(folder, 'output');
+        writeFileSync(output, 'revised\n');
+        return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  await write(x, w, 'go.sh', 'echo original\n');
+  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+  const c = await run(x, w, 'bash go.sh');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  const reply = await x.answer(w, c);
+  assert.deepEqual([prepared, started], [true, false]);
+  refusedWith(reply, 'conflict', /not what it was/);
+});
+
 test('shell.recheck: a script must still be the one the owner approved', async (t) => {
   let started = false;
   const x = await coreTools(t, {
@@ -66,17 +127,19 @@ test('shell.recheck: a script must still be the one the owner approved', async (
     },
   });
   const w = await x.p.atWork();
-  await write(x, w, 'go.sh', 'echo one\n');
+  await write(x, w, 'go.sh', 'echo original\n');
+  await write(x, w, 'work/go.sh', 'echo one\n');
   x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
-  const c = await run(x, w, 'bash go.sh; true');
+  const command = 'cd work && bash go.sh';
+  const c = await run(x, w, command);
   assert.equal(c.wait?.needs, 'approval', words(c));
   // Both versions are the bot's own. Only the digest on the approval distinguishes them.
-  await x.placed(w, 'go.sh', 'echo two\n', { origin: 'agent' });
+  await x.placed(w, 'work/go.sh', 'echo two\n', { origin: 'agent' });
   const reply = await x.answer(w, c);
   assert.equal(started, false);
   refusedWith(reply, 'conflict', /not what it was/);
   assert.equal(x.actionOf(c).state, 'failed');
-  const again = await run(x, w, 'bash go.sh; true');
+  const again = await run(x, w, command);
   assert.equal(again.wait?.needs, 'approval', words(again));
   assert.equal(below(await x.answer(w, again)), 'two\n');
   assert.equal(started, true);

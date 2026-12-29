@@ -64,6 +64,8 @@ export interface Job {
   background?: true;
   /** After it the command does not begin any more. One that has begun goes on until its signal ends it. */
   stopping?: AbortSignal;
+  /** Recheck approved files after the keeper is ready and immediately before launch. */
+  beforeStart?: () => Promise<void>;
 }
 export type StoppedBy = 'time' | 'cpu' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -409,6 +411,7 @@ class RunningJob {
     if (kept === null) throw unavailable();
     this.#keeper = kept.keeper;
     // The keeper can take seconds to come up.
+    await this.#job.beforeStart?.();
     if (signal.aborted || this.#job.stopping?.aborted === true) return false;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
