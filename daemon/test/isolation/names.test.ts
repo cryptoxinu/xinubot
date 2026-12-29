@@ -39,6 +39,7 @@ const JUDGED: Readonly<Record<string, string>> = {
   'column vault_versions.next_owner': KEYS,
   'column vault_keys.owner_pub': KEYS,
   'column watches.member': 'the number of one of the sources that a watch joins',
+  'type WikiLine.byOwner': YES_OR_NO,
   'type DraftCard.samePerson': 'whether a mail goes to somebody known',
   'type DigestItem.asksOwner': YES_OR_NO,
   'type VaultHint.user': 'content: the name at a site',
