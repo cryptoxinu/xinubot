@@ -128,7 +128,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 25);
+  assert.equal(own.length, 26);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -185,6 +185,7 @@ const SIGNED: Record<string, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  house_network: { mark: 'm', at: 1 },
   house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
   house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
   house_camera: { part: 'prt_1', name: 'Porch', on: true },

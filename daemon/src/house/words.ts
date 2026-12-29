@@ -10,6 +10,10 @@ export const NOT_HOME = 'The server is not at home.';
 export const NEVER_HOME = 'The server Mac is not at your home, so it cannot see your devices by itself.';
 /** While Xinu Host cannot read the key by which it knows a network. It tries again by itself. */
 export const NOT_KNOWN_YET = 'I cannot tell yet whether the server is at home.';
+export const OTHER_NETWORK = 'The server is on another network by now. Look again before you say yes.';
+/** In the chat, once, after a day. A yes is signed in Rooms and nowhere else. */
+export const askNewHome = (day: string): string =>
+  `The server has been on another network since ${day}. Is this your new home? Say so in Rooms, and until then I leave the things there alone.`;
 /** R-488: macOS says no to what Xinu Host asked it for. */
 export const NOT_ALLOWED =
   'The server Mac is not allowed to look at your home network. Allow it under Privacy, Local Network, on that Mac.';

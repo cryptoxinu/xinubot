@@ -104,6 +104,22 @@ import XinuProtocol
     #expect(OwnerWords.fields(wider).contains { $0.name == "Beyond that" })
   }
 
+  /// A yes for one connection says so (R-628, point 9).
+  @Test func theSheetOfTheHomeNetwork() {
+    let home = { (passing: Bool?) in
+      OwnerBody.houseNetwork(
+        OwnerHouseNetwork(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", mark: "m", at: 0, passing: passing))
+    }
+    let long = { (body: OwnerBody) in
+      OwnerWords.fields(body).first { $0.name == "How long" }?.value ?? ""
+    }
+    #expect(OwnerWords.title(home(nil)) == "The server Mac is at your home")
+    #expect(OwnerWords.act(home(nil)) == "This is my home")
+    #expect(long(home(nil)).hasPrefix("For good."))
+    #expect(long(home(true)).hasPrefix("Until the connection breaks."))
+  }
+
   /// The sheet for the picture says that the sound stays off, and both name the other people.
   @Test func thePillsOfACamera() {
     let picture = { (on: Bool) in

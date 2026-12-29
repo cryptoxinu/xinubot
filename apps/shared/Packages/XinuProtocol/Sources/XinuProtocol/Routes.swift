@@ -12051,6 +12051,17 @@ public struct HouseGoneAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing.
+public struct HouseNetworkNo: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var mark: String
+
+  public init(clientOpId: ClientOpId, mark: String) {
+    self.clientOpId = clientOpId
+    self.mark = mark
+  }
+}
+
 public struct HouseCandidatePatch: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var notMine: Bool
@@ -12324,6 +12335,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/look/{id}/open", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "DELETE", path: "/house/look/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/house/parts/{id}/camera", auth: .device, approvalKey: ["house_camera", "house_camera_sound"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/network", auth: .device, approvalKey: ["house_network"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/network/no", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/presence", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rules/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/rules/{bot}/{slug}/try", auth: .device, approvalKey: nil, mutation: true, transient: false),

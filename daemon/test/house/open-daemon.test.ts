@@ -82,7 +82,10 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   assert.equal(await d.ask(outside, 'What is new in my mail?'), 'succeeded', d.lines.slice(-8).join(''));
   assert.match(JSON.stringify(d.server.calls().at(-1)), /there is never a second one/);
   assert.deepEqual([bolt(), house().length], [1, before + 1]);
-  assert.equal(house().at(-1)?.body.line, 'Unlock the front door? You did not name this yourself.');
+  assert.equal(
+    house().at(-1)?.body.line,
+    'Unlock the front door? You did not name this yourself. Read beside your message: something from outside.',
+  );
   // This bot asks before all that it does outside by itself. What the owner orders it does.
   for (const at of [outside, thread]) {
     turns = [];

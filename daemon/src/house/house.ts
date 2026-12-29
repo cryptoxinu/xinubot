@@ -10,6 +10,7 @@ import type {
   HousePart,
   HouseReadAnswer,
   HouseView,
+  OwnerHouseNetwork,
   PartId,
 } from '@xinu/proto';
 import type { Described, HouseEvent, PairProof, Paired, Reach, Where } from '@xinu/proto/house';
@@ -17,6 +18,7 @@ import { XinuError } from '../errors.ts';
 import { omit } from '../policy/case.ts';
 import type { Reader } from '../engine/rows.ts';
 import { noticeThread } from '../engine/health.ts';
+import { dayName, ownerZone } from '../engine/zone.ts';
 import type { UpRecord } from '../host/up.ts';
 import type { NewId } from '../ids.ts';
 import type { Logger } from '../log.ts';
@@ -49,6 +51,18 @@ import type { Thing } from './describe/run.ts';
 import { mendCards } from './doing.ts';
 import { Edits } from './edits.ts';
 import { HeardThings, isNotMine } from './heard.ts';
+import {
+  asksAt,
+  callHome,
+  forgetNetworks,
+  hasAsked,
+  hasHome,
+  isIn,
+  marksOf,
+  networkOf,
+  saidNo,
+  standsIn,
+} from './home-network.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
 import { Looks, type LooksOptions } from './looks.ts';
@@ -67,7 +81,6 @@ import {
   hasNearDevices,
   readBare,
   readGroups,
-  readHouse,
   readLinks,
   readNames,
   readPart,
@@ -95,8 +108,6 @@ const WHERE_MS = 5_000;
 const SPEAKERS_MS = 2_000;
 /** One still of a camera, for a bot. */
 const STILL_MS = 12_000;
-/** Two networks at most are called home (R-464). */
-const MOST_MARKS = 2;
 
 /** How an adding ended, for `why` see `WHY_FAILED`. */
 export type PairEnd = HousePairAnswer & { why?: words.WhyFailed };
@@ -169,6 +180,8 @@ export class House {
   readonly #founds = new Map<string, Promise<PairEnd>>();
   /** A speaker was heard anew, and all of them are asked a moment later. */
   #soon: { cancel(): void } | null = null;
+  /** The chat asks about the network that the server is on. */
+  #late: { cancel(): void } | null = null;
 
   constructor(o: HouseOptions) {
     this.#o = o;
@@ -233,7 +246,9 @@ export class House {
     });
     this.keeper = new Keeper({
       ...{ host: o.host, clock, log },
-      marks: () => store().readTx((r) => readHouse(r)?.marks ?? []),
+      marks: () => store().readTx(marksOf),
+      hasHome: () => store().readTx(hasHome),
+      onSeen: (m) => store().tx((t) => standsIn(t, m, clock.now())),
       hasDevices: () =>
         store().readTx((r) => hasDevices(r) || hasNearDevices(r) || readUnfinished(r).length > 0),
       onUp: (all) => {
@@ -259,9 +274,7 @@ export class House {
         this.#heard.clear();
       },
       onOther: () => {
-        this.#stands();
-        this.#say(null);
-        this.#placed();
+        this.#isElsewhere();
       },
     });
   }
@@ -299,11 +312,13 @@ export class House {
       askOldThings(t);
     });
     await this.keeper.begin();
+    this.#asksLater();
     if (this.keeper.place === 'here') this.#cameAt = this.keeper.changes;
   }
   end = async (): Promise<void> => {
     this.looks.endAll('away');
     this.#soon?.cancel();
+    this.#late?.cancel();
     this.#o.store().tx((t) => this.acts.dropAll(t));
     await Promise.all([this.keeper.end(), this.#nears?.end()]);
   };
@@ -611,18 +626,48 @@ export class House {
 
   // Where it is.
 
-  /** The network that the server is in is his home from now on. From L92j on only his signature gets here (rule 2). */
+  /** The owner has signed that the network they read of is their home. In another one by now it counts for neither. */
+  isHome(t: Tx, { mark, passing }: Pick<OwnerHouseNetwork, 'mark' | 'passing'>): void {
+    if (!isIn(this.keeper.seen, mark, passing === true)) throw new XinuError('conflict', words.OTHER_NETWORK);
+    this.confirm(t, mark);
+  }
+  /** This network is a home of the owner from now on. Only their signature gets here, and a simulated house (rule 2). */
   confirm(t: Tx, mark: string): void {
-    const now = this.#o.clock.now();
-    const marks = [mark, ...(readHouse(t)?.marks ?? []).filter((m) => m !== mark)].slice(0, MOST_MARKS);
-    t.prepare(
-      `INSERT INTO house (id, name, marks, created_at) VALUES (1, 'Home', ?1, ?2)
-       ON CONFLICT (id) DO UPDATE SET marks = excluded.marks`,
-    ).run([JSON.stringify(marks), now]);
+    callHome(t, mark, isIn(this.keeper.seen, mark, true), this.#o.clock.now());
     changed(t, {});
     queueMicrotask(() => {
-      this.#stands();
+      this.#isElsewhere();
       void this.keeper.settle();
+    });
+  }
+  /** It is not, and nobody asks about it again. */
+  isNoHome(t: Tx, mark: string): void {
+    saidNo(t, mark, this.#o.clock.now());
+    changed(t, {});
+    queueMicrotask(() => this.#asksLater());
+  }
+  #isElsewhere(): void {
+    this.#stands();
+    this.#asksLater();
+    this.#say(null);
+    this.#placed();
+  }
+  /** Whoever does not open Rooms hears after a day that the server is on another network, and once (R-464, point 4). */
+  #asksLater(): void {
+    const { clock, store } = this.#o;
+    this.#late?.cancel();
+    this.#late = null;
+    const asks = store().readTx((r) => asksAt(r, this.keeper.seen));
+    if (asks === null) return;
+    this.#late = clock.setTimer(Math.max(0, asks.at - clock.now()), () => {
+      this.#late = null;
+      store().tx((t) => {
+        const due = asksAt(t, this.keeper.seen);
+        if (due === null || due.at > clock.now()) return;
+        // Without any talk it is asked at the next start.
+        if (this.#notice(t, words.askNewHome(dayName(due.since, ownerZone(t))), []) !== null)
+          hasAsked(t, clock.now());
+      });
     });
   }
 
@@ -639,6 +684,7 @@ export class House {
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
     const held = this.#held(r, deviceId);
+    const network = networkOf(r, this.keeper.seen);
     const often = this.#use.often(r, this.#o.clock.now(), new Set(parts.map((p) => p.id)));
     return {
       ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
@@ -646,6 +692,7 @@ export class House {
       bare: readBare(r),
       ...(often.length === 0 ? {} : { often }),
       ...(held === null ? {} : { held }),
+      ...(network === null ? {} : { network }),
       ...{ rooms: readRooms(r), groups: readGroups(r), links: readLinks(r), names: readNames(r) },
       counts: {
         ...{ on, candidates: candidates.length, hubs, speakers },
@@ -689,7 +736,7 @@ export class House {
     if (parts.length === 0) {
       const bare = readBare(r).length;
       if (bare > 0) return words.saysNothingYet(bare);
-      if (isAway) return words.NEVER_HOME;
+      if (isAway || networkOf(r, this.keeper.seen)?.asks === 'no') return words.NEVER_HOME;
       if (this.keeper.isUnsure) return words.NOT_KNOWN_YET;
       const candidates = this.#heard.list(r).length;
       return candidates === 0 ? words.NOTHING_YET : words.heard(candidates);
@@ -1095,8 +1142,7 @@ export class House {
     if (this.#pairing > 0 || this.#removingAll)
       throw new XinuError('conflict', 'Wait for the house to finish adding or removing devices.');
     // The helper can still hold both keys after a restore with no device rows or files.
-    const hasHome = store().readTx((r) => (readHouse(r)?.marks ?? []).length > 0);
-    if (!hasHome) {
+    if (!store().readTx(hasHome)) {
       // No network is his home, so the program cannot run. It forgets when it can, before anything else.
       store().tx((t) => {
         this.#dropRows(t);
@@ -1139,6 +1185,7 @@ export class House {
       'house',
     ])
       t.prepare(`DELETE FROM ${table}`).run([]);
+    forgetNetworks(t, this.#o.clock.now());
     // Those with an account go when its key has gone.
     this.accounts?.dropUnused(t, Number.MAX_SAFE_INTEGER);
     this.#o.onRooms?.(t);

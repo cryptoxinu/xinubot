@@ -174,6 +174,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case houseChoice = "house_choice"
   case houseCamera = "house_camera"
   case houseCameraSound = "house_camera_sound"
+  case houseNetwork = "house_network"
   case vaultSetup = "vault_setup"
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"

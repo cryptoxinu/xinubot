@@ -418,6 +418,16 @@ good(
   owner('house_camera_sound', { part: id('prt'), name: 'Tür, porch', on: false }),
 );
 good(
+  'owner, the network at home',
+  'OwnerBody',
+  owner('house_network', { mark: 'FPsUAaDEnCx1lig1XNXH4TTH7fqXz4_Ie2BSSD13Niw', at: NOW }),
+);
+good(
+  'owner, a network that counts as home until the connection breaks',
+  'OwnerBody',
+  owner('house_network', { mark: 'b'.repeat(43), at: NOW, passing: true }),
+);
+good(
   'owner, folder',
   'OwnerBody',
   owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read', space: 'work' }),

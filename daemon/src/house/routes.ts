@@ -9,6 +9,7 @@ import type {
   HouseGroupPatch,
   HouseLookAnswer,
   HouseLookRequest,
+  HouseNetworkNo,
   HousePairAnswer,
   HousePairRequest,
   HousePartPatch,
@@ -308,6 +309,21 @@ export function mountHouse(o: {
     handle(_t, q, c) {
       house().looks.close(idOf(q), c.deviceId);
       return ok({});
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, Done>('POST /house/network', {
+    handle(t, _q, { signed }) {
+      if (signed?.kind !== 'house_network')
+        throw new XinuError('approval_mismatch', 'the signature is for something else');
+      house().isHome(t, signed);
+      return ok({ ok: true });
+    },
+  });
+  mount<RouteInput<HouseNetworkNo>, Done>('POST /house/network/no', {
+    handle(t, { body }) {
+      house().isNoHome(t, body.mark);
+      return ok({ ok: true });
     },
   });
 

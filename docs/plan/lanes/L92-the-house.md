@@ -363,9 +363,10 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
      `house.find` and `house.pair` of L92a pass again with them.
 101. **Local Network.** Xinu Host asks the system's question once, at the first search, with the words of
      R-464. A no ends the search with the words of R-488 and no retry by itself.
-102. **The sheet.** The first search shows the sheet of R-464; "This is my home" signs `house_network`. After a
-     changed mark the card asks "Is this your new home?" with "Yes", which signs, and "No, just away", which
-     keeps the old mark and asks again only on a new change.
+102. **The question.** The first search shows the question of R-464; "Yes, this is home" signs `house_network` at the
+     tap. After a changed mark Rooms asks "Is this your new home?" with "Yes", which signs, and "No, just away", which
+     keeps the old marks and never asks about that network again. The test `daemon.house_network` goes the whole way with
+     no home given beforehand.
 103. **The first evening.** OJ62 is run with him in his house before the slice is merged; what a device of his
      does that the simulated house does not is added to `fakes/house` as a case.
 

@@ -623,6 +623,23 @@
         "on": { "type": "boolean" }
       }
     },
+    "OwnerHouseNetwork": {
+      "description": "The network that the server stands in is the owner's home (R-464). mark: that of HouseView.network as the owner read it, and the daemon refuses it when the server stands in another one by then. at: since when it stood there, as the owner read it. passing: the home counts until this connection breaks, and the owner read that.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "mark", "at"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_network" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "mark": { "type": "string", "maxLength": 128 },
+        "at": { "type": "integer", "minimum": 0 },
+        "passing": { "type": "boolean" }
+      }
+    },
     "OwnerSiteFill": {
       "description": "One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.",
       "type": "object",
@@ -1364,6 +1381,7 @@
         { "$ref": "#/$defs/OwnerHouseChoice" },
         { "$ref": "#/$defs/OwnerHouseCamera" },
         { "$ref": "#/$defs/OwnerHouseCameraSound" },
+        { "$ref": "#/$defs/OwnerHouseNetwork" },
         { "$ref": "#/$defs/OwnerLinkRelay" },
         { "$ref": "#/$defs/OwnerSiteFill" },
         { "$ref": "#/$defs/OwnerTakeover" },

@@ -46,6 +46,7 @@ enum OwnerWords {
       "Switch \(camera.on ? "on" : "off") the picture of \(camera.name)"
     case .houseCameraSound(let camera):
       "Switch \(camera.on ? "on" : "off") the sound of \(camera.name)"
+    case .houseNetwork: "The server Mac is at your home"
     case .siteFill(let fill): "Sign in to \(site(fill))"
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
@@ -93,6 +94,7 @@ enum OwnerWords {
     case .houseChoice(let thing): thing.choice == .ask ? "Let them ask" : "Allow"
     case .houseCamera(let camera): camera.on ? "Switch on" : "Switch off"
     case .houseCameraSound(let camera): camera.on ? "Switch on" : "Switch off"
+    case .houseNetwork: "This is my home"
     case .siteFill: "Sign in"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .export: "Export"
@@ -192,6 +194,16 @@ enum OwnerWords {
             ("Camera", camera.name), ("When", "Only while you look at its picture"),
             ("Other people", others),
           ] : [("Camera", camera.name), ("Picture", "Stays on")]
+      case .houseNetwork(let network):
+        [
+          ("From now on", "I look for your things on the network that the server is on"),
+          (
+            "How long",
+            network.passing == true
+              ? "Until the connection breaks. This network does not say which one it is, so I ask again then"
+              : "For good. I do not ask again at this home"
+          ),
+        ]
       case .siteFill(let fill):
         [
           ("Page", PlainPlace.site(fill.address)),

@@ -309,6 +309,10 @@
         try choose(words[2], fields, device)
         return Data("{}".utf8)
       }
+      if words.dropFirst().first == "network" {
+        try network(words.last == "no", fields, device)
+        return Data("{}".utf8)
+      }
       let id = words.last?.removingPercentEncoding ?? ""
       if words.last == "scenes" { return try encodedHouse(saveScene(fields)) }
       if words.dropFirst().first == "groups" || words.dropFirst().first == "rooms" {
@@ -328,6 +332,19 @@
       }
       if words.dropFirst().first == "parts" { change(part: id, fields) }
       return Data("{}".utf8)
+    }
+
+    /// A yes is signed, and counts for the network that the server is in.
+    private func network(_ isNo: Bool, _ fields: JSONObject, _ device: DeviceId) throws {
+      guard !isNo else { return houseChanged { $0.network?.asks = .no } }
+      guard case .houseNetwork(let body) = try owner(fields, [.houseNetwork], device) else {
+        throw refusal(.approvalMismatch)
+      }
+      let now = house?.view.network
+      guard let now, now.mark == body.mark, now.passing == body.passing else {
+        throw refusal(.conflict)
+      }
+      houseChanged { ($0.place, $0.network) = (.here, nil) }
     }
 
     private func saveScene(_ fields: JSONObject) throws -> HouseSceneAnswer {

@@ -10,6 +10,8 @@ export interface Mark {
   mark: string;
   link: 'wifi' | 'ethernet';
   since: number;
+  /** Nothing tells this network from another one: the mark is good until the connection breaks. */
+  passing?: boolean;
 }
 /** Null: the server stands in no network. `unknown`: Xinu Host cannot tell yet which one it is, and tries again. */
 export type Seen = Mark | null | 'unknown';

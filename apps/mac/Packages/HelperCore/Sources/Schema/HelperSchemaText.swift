@@ -286,7 +286,7 @@ let helperSchemaText = #"""
   "Month":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])$","maxLength":7},
   "NearStartParams":{"type":"object","additionalProperties":false,"required":["slot","port","word","mark"],"properties":{"slot":{"type":"integer","minimum":1,"maximum":4},"port":{"type":"integer","minimum":1,"maximum":65535},"word":{"$ref":"#/$defs/Base64Url32"},"mark":{"$ref":"#/$defs/Base64Url32"}}},
   "NearStopParams":{"type":"object","additionalProperties":false,"required":["slot"],"properties":{"slot":{"type":"integer","minimum":1,"maximum":4}}},
-  "NetworkMark":{"type":"object","additionalProperties":false,"required":["mark","link","since"],"properties":{"mark":{"$ref":"#/$defs/Base64Url32"},"link":{"type":"string","enum":["wifi","ethernet"]},"since":{"type":"integer","minimum":0,"maximum":9007199254740991}}},
+  "NetworkMark":{"type":"object","additionalProperties":false,"required":["mark","link","since"],"properties":{"mark":{"$ref":"#/$defs/Base64Url32"},"link":{"type":"string","enum":["wifi","ethernet"]},"since":{"type":"integer","minimum":0,"maximum":9007199254740991},"passing":{"type":"boolean"}}},
   "NetworkSeen":{"type":"object","additionalProperties":false,"required":[],"properties":{"mark":{"$ref":"#/$defs/NetworkMark"},"unknown":{"type":"boolean"}}},
   "NodeApprover":{"type":"object","additionalProperties":false,"required":["deviceId","name","keyId","approvePub"],"properties":{"deviceId":{"$ref":"#/$defs/DeviceId"},"name":{"type":"string"},"keyId":{"type":"string"},"approvePub":{"type":"string"}}},
   "NodeCapabilities":{"type":"object","additionalProperties":false,"required":["namespaces"],"properties":{"namespaces":{"type":"array","items":{"$ref":"#/$defs/NodeNamespace"}}}},

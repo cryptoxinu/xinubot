@@ -34,22 +34,38 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
 
   @Test func theMarkIsOfTheHomeAndNotOfTheDay() {
     let mark = NetworkWatch.mark(of: home, key: key)
-    // The very words of R-464: with others each home that said yes would be a strange one.
-    #expect(mark == "aR-FlMzeAGsexlKYOwZsjyLjoeXwZtHIPb-z-7I1yrY")
-    // Another way in, another day, the order in which the system names them, and the prefix of the provider.
+    // With other words each home that said yes would be a strange one.
+    #expect(mark == "FPsUAaDEnCx1lig1XNXH4TTH7fqXz4_Ie2BSSD13Niw")
+    // Another way in, another day, the prefix of the provider, and the one that a speaker brings and takes away again.
     for same in [
       changed {
         $0.link = .ethernet
         $0.since = .now
-      }, changed { $0.prefixes = ["2001:db8:2::/64", "FD00:1::/64"] },
+      }, changed { $0.prefixes = ["2001:db8:2::/64", "fd00:1::/64"] },
+      changed { $0.prefixes = ["fd00:2::/64", "fd00:1::/64"] }, changed { $0.prefixes = [] },
       changed { $0.proof = .hardware("02:00:00:00:00:01".uppercased()) },
     ] { #expect(NetworkWatch.mark(of: same, key: key) == mark) }
     for other in [
       changed { $0.proof = .hardware("02:00:00:00:00:02") },
       changed { $0.subnet = "198.51.100.0/24" },
-      changed { $0.prefixes = ["fd00:2::/64"] },
     ] { #expect(NetworkWatch.mark(of: other, key: key) != mark) }
     #expect(NetworkWatch.mark(of: home, key: Data(repeating: 8, count: 32)) != mark)
+  }
+
+  /// R-628, point 9: the daemon has to know it, for such a yes ends with the connection.
+  @Test func aMarkOfThisConnectionAloneSaysSo() {
+    let network = Network()
+    let watch = NetworkWatch(network, key: { [key] in key }, clock: TestClock())
+    let lasting: [NetworkProof] = [
+      home.proof, .address("fe80::9"),
+      .ownNetworks(["fd00:1::/64"], router: "192.0.2.1"),
+    ]
+    for proof in lasting {
+      network.now.withLock { $0 = changed { $0.proof = proof } }
+      #expect(watch.seen().mark?.passing == nil)
+    }
+    network.now.withLock { $0 = changed { $0.proof = .connection("one") } }
+    #expect(watch.seen().mark?.passing == true)
   }
 
   @Test func theDaemonHearsOfAnotherNetworkWithinFiveSecondsAndOfTheSameOneNotAgain() async throws {

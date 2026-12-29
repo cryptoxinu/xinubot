@@ -2968,7 +2968,7 @@ public struct HouseDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.
+/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -2983,8 +2983,9 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var often: [PartId]?
   public var counts: HouseCounts
   public var held: HouseHeld?
+  public var network: HouseNetwork?
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil, network: HouseNetwork? = nil) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -2998,6 +2999,7 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.often = often
     self.counts = counts
     self.held = held
+    self.network = network
   }
 
   public enum Place: OpenEnum {
@@ -3019,6 +3021,74 @@ public struct HouseView: Codable, Sendable, Equatable {
       switch self {
       case .here: "here"
       case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks.
+public struct HouseNetwork: Codable, Sendable, Equatable {
+  public var mark: String
+  public var link: Link
+  public var since: Millis
+  public var asks: Asks
+  public var passing: Bool?
+
+  public init(mark: String, link: Link, since: Millis, asks: Asks, passing: Bool? = nil) {
+    self.mark = mark
+    self.link = link
+    self.since = since
+    self.asks = asks
+    self.passing = passing
+  }
+
+  public enum Link: OpenEnum {
+    case wifi
+    case ethernet
+    case unknown(String)
+
+    public static let known: [Self] = [.wifi, .ethernet]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "wifi": self = .wifi
+      case "ethernet": self = .ethernet
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .wifi: "wifi"
+      case .ethernet: "ethernet"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Asks: OpenEnum {
+    case first
+    case changed
+    case no
+    case unknown(String)
+
+    public static let known: [Self] = [.first, .changed, .no]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "first": self = .first
+      case "changed": self = .changed
+      case "no": self = .no
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .first: "first"
+      case .changed: "changed"
+      case .no: "no"
       case .unknown(let value): value
       }
     }

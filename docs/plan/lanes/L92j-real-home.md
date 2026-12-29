@@ -11,7 +11,7 @@ Each of these alone keeps it so.
 |---|---|---|---|
 | 1 | Xinu Host has no plan for `xinu-house`, so it never starts it | `apps/mac/App/Assembly.swift`, `housePlan: LaunchPlan? = nil` | Waits for E25 |
 | 2 | Without that plan it reads no network (`NoNetwork`) | the line below it | Goes with 1: `SystemNetwork` is built and tested on invented tables |
-| 3 | **Nobody can say "This is my home".** The signed body `house_network`, `POST /house/network` and the sheet in both apps are in the contracts and in no code. The simulated house says yes by itself (`alwaysHome`), so no test misses it | `House.confirm` has no other caller | **To be built. With 1 and 2 alone the house stays "not known"** |
+| 3 | The owner has to say "This is my home" | `house_network`, `POST /house/network`, `daemon/src/house/home-network.ts`, `HomeQuestion` in both apps | **Built** (CHANGES 2174), against the simulated house. It asks nothing before 1 and 2, as no network is read |
 | 4 | Things at home of other makers (Hue, Shelly, a Home Assistant without TLS, a connector of a bot) stay off | `PROVEN.near` in `daemon/src/house/module.ts`; `plan: { _ in nil }` of `NearKeeper` | Waits for the three proofs of `near-sitting.sh` |
 | 5 | The phone takes in no new device | `XINU_HOUSE_PAIRING`, `NO` in every workflow | Waits for E26 |
 
@@ -28,13 +28,13 @@ and the ways out; the dialer; pairing by a code; Rooms on both apps.
   TLS, need none of the five rows above.** They are the first way to a real lamp, and to a real camera.
 - The iPhone's half of taking in a new device, in a build of its own.
 
-None of this closes rows 1 to 3.
+- The question whether this is home, in both apps, signed at the tap (R-464, R-628): row 3.
+
+None of this closes rows 1 and 2.
 
 ## What a release has to change, in this order
 
-1. **Build row 3** against the simulated house: the body `house_network` (`{mark, at}`) with its vectors, the route, a mark
-   that is passing (R-628, point 9), the sheet of R-464 at the first search and "Is this your new home?" after a change, in
-   both apps. It can be merged at any time, as it does nothing without 1.
+1. Nothing for row 3: it is built, and it does nothing without rows 1 and 2.
 2. **Give `HouseSandbox` a `plan`** as `NearSandbox` has one: the runtime, `LaunchPlan.runtimeOptions`, the script
    `xinu-house.mjs` and `--dir` with the real path of `house/`, inside `profile`. Then the line in `Assembly.swift` is that
    plan. It has a switch of its own, so that a release can take it back alone.
@@ -58,7 +58,7 @@ device that answers over HTTP at home, such as a bridge; for step 5 a Home Assis
 | 2 | `server-sitting.sh first`, the owner looks | One question "Local Network", it names the app of the trial, and something was heard | Rows 1 and 2 stay. What the question named goes into `E25.md` |
 | 3 | `server-sitting.sh again`: locked, then after a restart | No question, and something was heard both times | As 2 |
 | 4 | `near-sitting.sh <address> <port>` with the bridge | Three times yes | Row 4 stays; rows 1 to 3 go on without it |
-| 5 | `server-sitting.sh end`. Then the build with steps 1 and 2 above: open Rooms, "Yes, this is home", add the lamp, switch it from the phone at home and from the phone on mobile data. With step 3 above also: add the Home Assistant, switch the picture of its camera on, look, ask a bot what it shows | The lamp moves, the tile says so, and a second start of the app asks nothing. The picture is live, and it is off again after a restore | The switch of that release goes back to off. The log of the daemon says which row it was |
+| 5 | `server-sitting.sh end`. Then the build with steps 1 and 2 above: open Rooms, "Add a device", "Yes, this is home", add the lamp, switch it from the phone at home and from the phone on mobile data. With step 3 above also: add the Home Assistant, switch the picture of its camera on, look, ask a bot what it shows | The lamp moves, the tile says so, and neither a second start of the app nor a restart of the server asks again. The picture is live, and it is off again after a restore | The switch of that release goes back to off. The log of the daemon says which row it was |
 | 6 | The steps of `spikes/E26/README.md`, about 45 minutes, on another day | No two noes among Q1, Q2 and Q4 | L92f is dropped, and a new device is set up with its maker's app first |
 
 After step 5: OJ62 and OJ64 in the owner's house, which are the gate of L92j.

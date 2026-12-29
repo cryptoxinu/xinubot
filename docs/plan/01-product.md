@@ -777,8 +777,8 @@ Setup: the host stands in the owner's home network. Nothing of the house is know
 the iPhone.
 
 1. **He asks.** "What do I have at home?" Nothing has been looked at yet. One sheet asks "Is the server Mac at
-   your home right now?" and shows what code knows: "On Wi-Fi since Tuesday 18:04" and "Your phone is on the same
-   network". No name of a network is read. He answers "Yes, this is home" with Face ID.
+   your home right now?" and shows what code knows: "It has been on Wi-Fi since Tuesday at 18:04." No name of a
+   network is read. He answers "Yes, this is home" with Face ID.
 2. **It listens.** After 30 seconds: "I can hear 6 things at home." It says of each only what the thing says
    of itself. One is a bridge that is in Apple Home and names its model: "I cannot see what is behind it." Five
    speak Matter and already live in another home app, so they name neither maker nor kind. Nothing was scanned

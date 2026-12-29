@@ -2189,16 +2189,18 @@ public struct AlarmDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up.
+/// The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. passing: nothing tells this network from another one, so the mark is good for this connection alone (R-628, point 9).
 public struct NetworkMark: Codable, Sendable, Equatable {
   public var mark: Base64Url32
   public var link: Link
   public var since: Int
+  public var passing: Bool?
 
-  public init(mark: Base64Url32, link: Link, since: Int) {
+  public init(mark: Base64Url32, link: Link, since: Int, passing: Bool? = nil) {
     self.mark = mark
     self.link = link
     self.since = since
+    self.passing = passing
   }
 
   public enum Link: OpenEnum {

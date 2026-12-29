@@ -1352,6 +1352,7 @@ public final class Workspace {
     case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])
     case .houseCamera(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
     case .houseCameraSound(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
+    case .houseNetwork: ("POST /house/network", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .linkRelay: ("PUT /link/relay", [:])
     case .export(let export):

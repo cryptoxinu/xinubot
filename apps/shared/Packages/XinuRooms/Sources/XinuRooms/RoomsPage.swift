@@ -109,6 +109,13 @@ struct RoomsList: View {
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Self.words).padding(.top, Space.l)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
+    if let network = model.network, network.asks == .changed {
+      HomeQuestion(model: model, network: network)
+        .padding(.horizontal, Compat.isPhone ? Space.l : Self.words).padding(.top, Space.l)
+    } else if let network = model.network, network.asks == .no {
+      HomeAfterAll(model: model, network: network)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
     if let part = model.unconfirmed {
       CheckAgain(model: model, part: part)
         .padding(.horizontal, Self.words).padding(.top, Space.m)

@@ -117,6 +117,22 @@
           HouseActOutcome(part: part, result: try ending!.get(), at: SampleHouse.evening + 500)
         ])
     }
+    /// The networks that were called home, and those that are none. `signs` as above.
+    @ObservationIgnored public private(set) var homes: [HouseNetwork] = []
+    @ObservationIgnored public private(set) var noHomes: [HouseNetwork] = []
+    /// So a word on the network is not taken.
+    @ObservationIgnored public var homeFails: HouseError?
+    public func isHome(_ network: HouseNetwork, reason: String) async throws {
+      guard signs == true else { throw WorkspaceError.notSigned }
+      if let homeFails { throw homeFails }
+      homes.append(network)
+      (view.place, view.network) = (.here, nil)
+    }
+    public func isNoHome(_ network: HouseNetwork) async throws {
+      if let homeFails { throw homeFails }
+      noHomes.append(network)
+      view.network?.asks = .no
+    }
     public func check(_ part: PartId) async throws -> HouseReadAnswer {
       HouseReadAnswer(part: try checked.get(), asOf: checkedAt)
     }

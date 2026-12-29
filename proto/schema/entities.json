@@ -1254,7 +1254,7 @@
       }
     },
     "HouseView": {
-      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.",
+      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1282,7 +1282,21 @@
         "bare": { "type": "array", "items": { "$ref": "#/$defs/HouseDevice" }, "maxItems": 2000 },
         "often": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 20 },
         "counts": { "$ref": "#/$defs/HouseCounts" },
-        "held": { "$ref": "#/$defs/HouseHeld" }
+        "held": { "$ref": "#/$defs/HouseHeld" },
+        "network": { "$ref": "#/$defs/HouseNetwork" }
+      }
+    },
+    "HouseNetwork": {
+      "description": "The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mark", "link", "since", "asks"],
+      "properties": {
+        "mark": { "type": "string", "maxLength": 128 },
+        "link": { "type": "string", "enum": ["wifi", "ethernet"] },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "asks": { "type": "string", "enum": ["first", "changed", "no"] },
+        "passing": { "type": "boolean" }
       }
     },
     "HouseHeld": {

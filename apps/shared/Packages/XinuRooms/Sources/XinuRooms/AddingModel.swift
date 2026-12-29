@@ -68,7 +68,9 @@ final class AddingModel {
 
   /// "6 things can be heard at home."
   var sentence: String {
-    if rooms?.view?.place == .away { return rooms?.view?.line ?? HouseWords.notHome }
+    if rooms?.view?.place == .away || rooms?.network != nil {
+      return rooms?.view?.line ?? HouseWords.notHome
+    }
     let count = candidates.count
     if count > 0 {
       return count == 1 ? "1 thing can be heard at home." : "\(count) things can be heard at home."

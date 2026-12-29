@@ -263,8 +263,9 @@ export class FakeHost implements HostSide {
   onMark(fn: (m: Seen) => void): void {
     this.#moved = fn;
   }
-  moves(to: string | null): void {
-    this.#mark = asMark(to);
+  /** `passing`: nothing tells that network from another one. */
+  moves(to: string | null, passing = false): void {
+    this.#mark = asMark(to, passing);
     this.#moved?.(this.#mark);
   }
   async start(): Promise<Channel> {
@@ -295,8 +296,10 @@ export class FakeHost implements HostSide {
   }
 }
 /** `unknown` is no name of a network: Xinu Host cannot tell yet. */
-const asMark = (mark: string | null): Seen =>
-  mark === null || mark === 'unknown' ? mark : { mark, link: 'wifi', since: 0 };
+const asMark = (mark: string | null, passing = false): Seen =>
+  mark === null || mark === 'unknown'
+    ? mark
+    : { mark, link: 'wifi', since: 0, ...(passing ? { passing } : {}) };
 
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */
 export async function fakeHouse(

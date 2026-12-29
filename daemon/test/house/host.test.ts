@@ -53,7 +53,8 @@ test('house.host: start, fall, another network and stop of the program over the 
   const log = lines();
   const keeper = new Keeper({
     ...{ host: side, clock: systemClock, log: () => log },
-    ...{ marks: () => [HOME.mark], hasDevices: () => isOurs },
+    ...{ marks: () => [HOME.mark], hasHome: () => true, hasDevices: () => isOurs },
+    onSeen: () => undefined,
     onUp: (all) => void ups.push(all),
     onEvent: (e) => void events.push(e),
     onDown: (why) => void downs.push(why),
@@ -207,7 +208,8 @@ test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the ow
   const log = lines();
   const keeper = new Keeper({
     ...{ host: side, clock: systemClock, log: () => log },
-    ...{ marks: () => marks, hasDevices: () => false },
+    ...{ marks: () => marks, hasHome: () => marks.length > 0, hasDevices: () => false },
+    onSeen: () => undefined,
     ...{ onUp: () => undefined, onEvent: () => undefined, onDown: () => undefined },
     ...{ onOther: () => undefined, onMoved: () => undefined },
   });

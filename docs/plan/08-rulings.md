@@ -5867,16 +5867,22 @@ when it is used, and the bot reads the maker's page again before it relies on it
    hardware address of the default router, the subnet and the on-link IPv6 prefixes of the physical interface that the
    home gave itself (R-626, point 4), with the kind of link and the time since it is up. The network's name is not read: that would need the
    permission for location. A VPN on the host does not change the mark.
-3. The first time anything of the house is wanted, the app asks on a sheet of its own (`DESIGN.md`, section 11):
-   "Is the server Mac at your home right now?" It shows what code knows: "On Wi-Fi since Tuesday 18:04", and
-   "Your phone is on the same network" when the link has a direct local path. The answers are "Yes, this is home",
-   signed with Face ID or Touch ID as the body `house_network`, and "No, it is somewhere else" (R-487).
+3. The first time anything of the house is wanted, the app asks where the owner is, in "Add a device":
+   "Is the server Mac at your home right now?" It says what code knows: "It has been on Wi-Fi since Tuesday at 18:04."
+   Whether the phone is on the same network is not said: a direct way to the server does not prove it. The answers are
+   "Yes, this is home", where the tap itself asks for Face ID or Touch ID and signs the body `house_network`, and "No, it
+   is somewhere else" (R-487). There is no second sheet after the question. A no is remembered for this network: nothing
+   asks about it again, and the quiet button "This is my home" stays. (CHANGES 2174)
 4. When the mark changes, local work stops inside 10 seconds: nothing is browsed and nothing is dialled. Local
    tiles say "Out of reach", and the reason stands once, in the sentence above the rooms: "The server is not at
    home." Cloud ways go on. Nothing is asked until he opens Rooms or 24 hours have passed on the new network;
-   then one card: "The server has been on another network since Monday. Is this your new home?", with "Yes"
-   (signed) and "No, just away". A new router at home leads to the same card.
-5. A home holds at most 2 marks. No tool, no bot, no card answer and no text from outside can add one.
+   then one question, in Rooms: "The server has been on another network since Monday. Is this your new home?", with
+   "Yes" (signed) and "No, just away". After 24 hours the chat says it once and leads to Rooms; an answer in the chat
+   changes nothing. A new router at home leads to the same question.
+5. A home holds at most 8 marks, and the one that was said first goes for a ninth. With 2 a home with two routers and one
+   place to stay would ask again and again. The IPv6 prefixes of point 2 count only where nothing says who the router is
+   (R-628, point 8): a border router of Thread brings and takes some, and the same home would be asked about again. No
+   tool, no bot, no card answer and no text from outside can add one. (CHANGES 2174)
 
 **R-465. Finding.** `xinu-house` listens for what devices say about themselves and asks nobody else.
 
@@ -9474,7 +9480,8 @@ connection opened; of a flood of names no more than the limit are held), `house.
    refuse these addresses. Not known is said as `null`. One address that cannot be read makes the whole list `null` and
    never a shorter one, and whoever asks refuses then too. It goes into no log, no prompt and no app.
 4. **The mark** counts of the IPv6 prefixes only those that the home gave itself (`fc00::/7`). The one of a provider can be
-   another one tomorrow, and the home would be a strange network then.
+   another one tomorrow, and the home would be a strange network then. They count only where nothing says who the router
+   is (R-464, point 5).
 5. **One text for "Local Network" at the Mac,** since an app has one, and the link with the owner's devices needs it too:
    "Your devices reach this Mac directly, and Xinu Bot finds and controls the things in your home. It touches none of them
    before you have said that this is your home. Without this, your devices go through a relay, and nothing at home can be
@@ -9542,10 +9549,10 @@ nothing), `house.ways_out`, and in `DaemonHost` `house.keeper`, `house.start`, `
    many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP, HSRP and GLBP). With none of them the mark is a number by
    chance for this one connection: it ends when the interface was down, after sleep, with another router, subnet or address
    of this Mac, and with Xinu Host, and the owner is asked again. The kind is part of the mark, so one never passes for
-   another, and the marks of R-464 stay what they were. A weaker way waits 10 seconds for the router to answer, and as long
+   another. A weaker way waits 10 seconds for the router to answer, and as long
    as the connection stands it never takes the place of a better one.
-9. **A mark of the last way is passing.** Changes R-464 (5). To be built with `POST /house/network`, which brings the field
-   that says so, with a test for each sentence:
+9. **A mark of the last way is passing.** Changes R-464 (5). Built with `POST /house/network` (CHANGES 2174): the mark, the
+   question and the signed body say `passing`, and `house.network.passing` has a test for each sentence:
    - A new passing mark takes the place of the last passing one, and never of a lasting one.
    - It counts for the present connection alone. It is not kept over a restart of the Mac or a change of the network.
    - It goes into no backup.
