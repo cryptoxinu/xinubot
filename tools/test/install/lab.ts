@@ -81,6 +81,8 @@ esac`,
   program(
     'gh',
     `echo "$*" >> '${at('gh.log')}'
+# A program that lives longer, as the one that opens an image does.
+if [ -e '${at('lingers')}' ]; then sleep 60 </dev/null >/dev/null 2>&1 & echo $! >> '${at('lingers')}'; fi
 [ "$(cat '${at('bad')}' 2>/dev/null)" != provenance ] && [[ "$*" == *${COMMIT}* ]]`,
   );
   // What is open on the Mac of a test is not its business.

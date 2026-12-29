@@ -5,9 +5,11 @@ import { registerJob } from '../scheduler/registries.ts';
 import type { WatchFolder } from '../scheduler/triggers/folder-ears.ts';
 import { registerTriggerSource } from '../scheduler/triggers/port.ts';
 import { FOLLOWS, Follower, HELD, REVIEW, STEPPED, type SheetLinks } from './follow.ts';
+import { GONE } from './gone.ts';
 import { OnlineSheets } from './online.ts';
 import { registerReaders } from './readers.ts';
 import { SheetSource } from './source.ts';
+import { STAYS } from './stays.ts';
 import { SheetWrites } from './writer.ts';
 import { idMaker } from '../ids.ts';
 import { FOLLOW, SOURCE, STANDS, Starts, followParts, linkIn } from './starts.ts';
@@ -22,7 +24,7 @@ const noButton = (): XinuError => new XinuError('unsupported', 'this notice has 
 /** What may have stopped the automation of a link, or let it go on, or have ended the link itself. */
 const MOVES_IT: ReadonlySet<string> = new Set([
   ...['automation.changed', 'bot.changed'],
-  ...['vault.saved', 'vault.changed'],
+  ...['vault.saved', 'vault.changed', 'connection.changed'],
 ]);
 
 /** Trackers that stay in step with a sheet that the owner keeps themselves (L94). */
@@ -76,6 +78,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         },
         writer: () => h.port('trackers').sheet,
         policy: () => h.port('policyChanges'),
+        log: (error) => h.log.error('sheet_links.step', error),
       });
       settleNow = () => {
         try {
@@ -140,6 +143,17 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
           tellSource();
           return 'final';
         });
+      onNoticeAction(STAYS, (t, card, action) => {
+        if (action !== 'other') throw noButton();
+        follower.putThere(t, card.id);
+        tellSource();
+        return 'final';
+      });
+      onNoticeAction(GONE, (t, card, action, c) => {
+        if (action !== 'other') throw noButton();
+        follower.removeGone(t, card.id, c.deviceId);
+        return 'final';
+      });
       onNoticeAction(STANDS, (t, card, action) => {
         if (action !== 'go_on' && action !== 'unfollow') throw noButton();
         const link = own.answered(t, card.id);

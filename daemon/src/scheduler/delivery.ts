@@ -6,6 +6,7 @@ import type { EngineContent, EventRow, OwnerStateRow, Tx } from '../store/index.
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
+import { goesOnThere } from '../voices/reply-to.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import type { StoredHolds } from './holds.ts';
 import { labelsOfAll } from './occurrences.ts';
@@ -55,6 +56,8 @@ export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'
     shared === null ? t.clean(titleInShort(a.name, LONGEST_TITLE), null) : 'Reminders',
     ...[JSON.stringify(NONE), privateTo, p.clock.now()],
   ]);
+  // The one that all reminders share is of no work, and no model runs there.
+  if (shared === null) goesOnThere(t, id, now.originThread, p.clock.now());
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
   t.append({ type: 'thread.created', threadId: id, payload: { thread } });
   patchStored(t, s, { threadId: id });

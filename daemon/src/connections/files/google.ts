@@ -10,6 +10,7 @@ import {
   type Taking,
   type NamedReaders,
   type WhoCanOpen,
+  changedIn,
   namedBy,
   fits,
   isFileId,
@@ -108,25 +109,51 @@ export function whoIsNamed(o: JsonObject): NamedReaders {
 
 /** So many pages of its versions are looked through, a thousand to a page. */
 const MOST_PAGES = 5;
+/** The versions of a file, the oldest first, as far as Google still has them. Null: this is no list of them. */
+async function versionsOf(
+  line: Line,
+  fileId: string,
+  what: string,
+): Promise<{ all: JsonObject[]; isWhole: boolean } | null> {
+  const all: JsonObject[] = [];
+  let page = '';
+  for (let n = 0; n < MOST_PAGES; n++) {
+    const url = address(`/${fileId}/revisions`, {
+      ...{ pageSize: '1000', fields: `nextPageToken,revisions(${what})` },
+      ...(page === '' ? {} : { pageToken: page }),
+    });
+    const body = await line.json(url, 'file');
+    if (!Array.isArray(body['revisions'])) return null;
+    all.push(...listOf(body['revisions']));
+    page = textOf(body['nextPageToken']);
+    if (page === '') return { all, isWhole: true };
+  }
+  return { all, isWhole: false };
+}
 /**
  * "Publish to the web" shows a sheet to everybody who has its address, and the list of permissions says nothing of it:
  * its versions do.
  */
 async function whoReads(line: Line, fileId: string): Promise<WhoCanOpen> {
-  let page = '';
-  for (let n = 0; n < MOST_PAGES; n++) {
-    const url = address(`/${fileId}/revisions`, {
-      ...{ pageSize: '1000', fields: 'nextPageToken,revisions(published,publishAuto)' },
-      ...(page === '' ? {} : { pageToken: page }),
-    });
-    const body = await line.json(url, 'file');
-    if (!Array.isArray(body['revisions'])) return 'unknown';
-    if (listOf(body['revisions']).some((r) => r['published'] === true || r['publishAuto'] === true))
-      return 'shared';
-    page = textOf(body['nextPageToken']);
-    if (page === '') return 'only_owner';
-  }
-  return 'unknown';
+  const versions = await versionsOf(line, fileId, 'published,publishAuto');
+  if (versions === null) return 'unknown';
+  if (versions.all.some((r) => r['published'] === true || r['publishAuto'] === true)) return 'shared';
+  return versions.isWhole ? 'only_owner' : 'unknown';
+}
+
+/**
+ * Who beside the owner is named by the versions after a state. Google puts edits that lie close together into one version,
+ * which names the last of its writers alone, so nobody in it is no proof that there was nobody.
+ */
+export function writersIn(versions: readonly JsonObject[], since: string): NamedReaders {
+  const at = changedIn(since);
+  const known = versions.findIndex((r) => r['id'] === since);
+  if (at === null && known === -1) return 'unknown';
+  const later =
+    at === null ? versions.slice(known + 1) : versions.filter((r) => timeOf(r['modifiedTime']) > at);
+  const others = later.map((r) => objectOf(r['lastModifyingUser'])).filter((who) => who['me'] !== true);
+  // Of somebody who is not signed in there is no name at all.
+  return namedBy(others.map((who) => textOf(who['emailAddress'])));
 }
 
 /** Only what exists at Google alone, as a sheet of theirs, has a page on the web. */
@@ -237,6 +264,11 @@ export const googleDrive: Drive = {
     if (typeof who === 'string' || !canBePublished(body)) return who;
     const readers = await whoReads(line, fileId);
     return readers === 'only_owner' ? who : readers === 'shared' ? 'open' : readers;
+  },
+  async writers(line, fileId, since) {
+    const what = 'id,modifiedTime,lastModifyingUser(me,emailAddress)';
+    const versions = await versionsOf(line, fileId, what);
+    return versions === null ? 'unknown' : writersIn(versions.all, since);
   },
 
   bytes: (line, fileId, o) => line.bytes(address(`/${fileId}`, { alt: 'media' }), o),

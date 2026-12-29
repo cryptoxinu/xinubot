@@ -29,7 +29,10 @@ test('github.tools: a notice permits only a prompt without tools, even in a grou
     const valid = automation({ prompt, trigger });
     assert.deepEqual(parseAutomation(automationText(valid)), valid);
     for (const tool of ['github', 'github.read', 'mcp:github', 'spawn_task', 'shell', 'tool_call'])
-      assert.throws(() => readAutomation({ ...valid, tools: [tool] }), /GitHub notices/);
+      assert.throws(
+        () => readAutomation({ ...valid, tools: [tool] }),
+        /Issue and check notices cannot use tools/,
+      );
     const other: Partial<Automation>[] = [
       { script },
       { task: { name: 'read', inputs: {} } },
@@ -39,7 +42,10 @@ test('github.tools: a notice permits only a prompt without tools, even in a grou
       { prompt, brief: true },
     ];
     for (const work of other)
-      assert.throws(() => readAutomation(automation({ trigger, ...work })), /GitHub notices/);
+      assert.throws(
+        () => readAutomation(automation({ trigger, ...work })),
+        /Issue and check notices need a prompt alone/,
+      );
   }
   const source = { ...notice.source, name: 'another' };
   const ordinary = automation({ prompt, trigger: { ...notice, source }, tools: ['shell'] });

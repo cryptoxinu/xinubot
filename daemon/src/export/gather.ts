@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { type Finder, finderOf } from '../memory/purge/texts.ts';
+import { inDoubt } from '../memory/ledger.ts';
 import { tiesOf } from '../memory/rivals.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -10,6 +11,7 @@ import type { Reader } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Row } from '../store/driver.ts';
 import { visibleBlocks } from '../vault/chip.ts';
+import { VISIBLE } from '../wiki/rows.ts';
 import { type CardWords, wordsOf } from './cards.ts';
 import { type EarlierChat, earlierChatsOf } from './earlier.ts';
 import { Names } from './names.ts';
@@ -65,6 +67,7 @@ export interface FactOut {
   replacedBy: string | null;
   /** What else was said of the same matter and holds too: nobody has said which of them is so now. */
   unsettledWith?: string[];
+  unsure?: true;
 }
 export interface PersonOut {
   name: string;
@@ -412,12 +415,18 @@ export class Content {
     const facts = this.#facts(false);
     const there = new Set(facts.map((f) => f.id));
     const open = new Set(facts.filter((f) => f.to === null).map((f) => f.id));
+    const back = inDoubt(this.#r, [...open]);
     const ties = tiesOf(this.#r, [...open]).filter((x) => open.has(x.older) && open.has(x.newer));
     // What is not in the export is not named in it either.
     return facts.map((f) => {
       const beside = ties.flatMap((x) => (x.older === f.id ? [x.newer] : x.newer === f.id ? [x.older] : []));
       const replacedBy = f.replacedBy !== null && there.has(f.replacedBy) ? f.replacedBy : null;
-      return { ...f, replacedBy, ...(beside.length === 0 ? {} : { unsettledWith: beside }) };
+      return {
+        ...f,
+        replacedBy,
+        ...(back.has(f.id) ? { unsure: true } : {}),
+        ...(beside.length === 0 ? {} : { unsettledWith: beside }),
+      };
     });
   }
 
@@ -454,11 +463,11 @@ export class Content {
   /** The pages that a wiki of the space has, line by line. */
   pages(): { title: string; lines: string[] }[] {
     const lines = this.#r.prepare(
-      'SELECT text FROM wiki_lines WHERE page_id = ? AND hidden_by IS NULL ORDER BY section, n, id',
+      `SELECT l.text FROM wiki_lines l WHERE l.page_id = ? AND ${VISIBLE} ORDER BY l.section, l.n, l.id`,
     );
     return this.#r
       .prepare(
-        `SELECT id, title FROM wiki_pages w WHERE space = $space AND state <> 'candidate'
+        `SELECT id, title FROM wiki_pages w WHERE space = $space AND state = 'live'
            AND NOT ${elsewhere('w.labels')} AND id NOT IN (${HIDDEN}) ORDER BY title, id`,
       )
       .all({ space: this.#who.space })

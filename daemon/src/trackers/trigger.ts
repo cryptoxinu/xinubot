@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { behindOf } from '../engine/behind.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Trigger } from '../scheduler/automation.ts';
@@ -72,11 +73,11 @@ export function trackerSource(p: { store: () => Pick<Store, 'readTx'> }): Trigge
     },
   };
 }
-/** The run that wrote what a key is of. */
-export const runBehindRow: BehindKey = (_, key) => {
-  const run = runIn(key);
-  return run === null ? [] : [run];
-};
+/** The run that wrote what a key is of, or those for which code did, as out of a sheet that they had changed (L94). */
+export const runBehindRow: BehindKey = (r, key) =>
+  runsOf(r, { runId: runIn(key), changeId: partsOf(key)[2] ?? '' });
+const runsOf = (r: Reader, { runId, changeId }: Pick<Revision, 'runId' | 'changeId'>): string[] =>
+  runId === null ? behindOf(r, changeId) : [runId];
 
 const toldOf =
   (changed: ReadonlySet<string>) =>
@@ -148,13 +149,12 @@ function firingOf(
   { op }: When,
   { key, change }: { key: string; change: readonly Revision[] },
 ): FoundFiring {
-  const run = runIn(key);
   const ids = [...new Set(change.map((x) => x.recordId))];
   return {
     key,
     event: { tracker: c.slug, op, count: ids.length, records: ids.slice(0, MOST_ROWS) },
     labels: change.map((x) => x.labels).reduce(unionLabels, labelsOfRows(r, c, [])),
-    ...(run === null ? {} : { byRun: run }),
+    byRun: runBehindRow(r, key),
   };
 }
 
@@ -230,7 +230,7 @@ function holds(
   // The work itself may have moved the row on, and that is no reason to keep its result back. Whoever else has a part in
   // where it stands now has the last word.
   const moved = revisionsOf(r, row.id).filter((y) => y.rev > x.rev && bearsOn(y, when));
-  return moved.length > 0 && moved.every((y) => y.runId !== null && leadsBack(r, w, y.runId));
+  return moved.length > 0 && moved.every((y) => runsOf(r, y).some((run) => leadsBack(r, w, run)));
 }
 /** Whether a revision has a say in whether its row is as the trigger wants it. */
 const bearsOn = ({ before, after }: Revision, { field }: When): boolean =>

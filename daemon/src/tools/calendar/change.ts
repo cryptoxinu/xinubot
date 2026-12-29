@@ -305,6 +305,12 @@ interface Look {
   seen: AimSeen;
 }
 
+/** A text of the event that goes, with none in its place. */
+const empties = ({ before, after }: Aim): boolean =>
+  (['title', 'location', 'notes'] as const).some(
+    (k) => after?.[k]?.trim() === '' && (before?.[k] ?? '').trim() !== '',
+  );
+
 export interface Planned {
   aim: Aim;
   facts: ActionFacts;
@@ -326,14 +332,19 @@ export class Planner {
     const isOwn =
       aim.told.length === 0 && aim.rooms.length === 0 && !aim.hidesPeople && aim.act !== 'respond';
     const target = aim as unknown as JsonObject;
+    const isNew = new Set(invitedAnew(aim).map(handleOf));
     return {
       ...{ subject: subjectsOf(target)[0] ?? null, account: a.id, machine: 'host', target },
       risks: this.#isForGood(aim, a) ? ['permanent_delete'] : [],
       reach: isOwn ? 'own' : 'others',
+      deletes: aim.act === 'delete' || (aim.act === 'update' && empties(aim)),
       keepsEarlier: isOwn && aim.canUndo,
       ...(aim.told.length === 0
         ? {}
-        : { recipients: aim.told.map(({ account: by, handle }) => ({ account: by, handle })) }),
+        : {
+            recipients: aim.told.map(({ account: by, handle }) => ({ account: by, handle })),
+            threadPeople: aim.told.flatMap(({ handle }) => (isNew.has(handleOf(handle)) ? [] : [handle])),
+          }),
       payload: new TextEncoder().encode(cardText(aim, a.label, this.#p.calendar.zone())),
     };
   }

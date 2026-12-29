@@ -142,16 +142,26 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     owner's and the question of the bot when that came last, within five minutes, with stand-ins (R-312, step 4).
 26. The reader names parts, and is then asked how sure it is of each, and of each place where code would have held words
     back. A part that is not in the text word for word is dropped, and so is the word that names a secret, an address, the
-    number of an order, a time, and anything inside a stand-in. Nothing else that it writes has an effect, so a text from
-    outside can at most have a word marked that stands in the message. **It can take back what code took by a word beside it
-    alone**, and never what has the form of a secret or what the redactor finds.
-27. It answers within 2 seconds or is not waited for: the message goes on **without its open parts** (`CHANGES.md`, 511).
-    What could be a value, and up to six words behind "is" in a sentence that names a secret, lies in the vault as "Held
-    back" until the answer comes. Then the message says what it would have said in time: the value has its item, the
-    other words are back, and a run reads the message once more when words came back. An answer on a card cannot be read
-    again, so less of it is held.
-27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), only what looks
-    like a value in one sentence with the name of a secret stays in the vault, with Undo, and Health says why, once.
+    number of an order, a time, a part of a date or of a longer number, what stands before the colon of a value, and
+    anything inside a stand-in. Nothing else that it writes has an effect, so a text from outside can at most have a word
+    marked that stands in the message. **It can take back what code took by a word beside it alone**, several plain words
+    sooner than one, and never what has the form of a secret or what the redactor finds.
+26b. **A value that is given without a word for a secret** (`vault/given.ts`; `CHANGES.md`, 1802). Code takes one word that is made
+    like a password when a verb hands it over ("use", "try", "log in with") and a device or an account stands in the same
+    sentence. Neither says so alone. Names of settings, models, coupons, addresses and user names stay. The reader can take it
+    back like any guess of code, and the owner with Undo. A plain word that is given so is for the reader.
+27. It answers within 2 seconds or is not waited for: the message goes on as it was written, and only a part with **a clear
+    sign of a secret** stays back (`CHANGES.md`, 511, 1806): a value in one sentence with the word for a lock or a password,
+    one unusual word that is said to be a password or the word for something, what is given for a sign-in, the words of a
+    wallet. A name with a capital inside, a time and a price are none. It lies in the vault as "Held
+    back" until the answer comes. Then it has its item, or it is back in the message. A doubtful part without such a sign goes
+    on, and what the reader finds in it later is taken out behind it. A run that had read the message is told when it gets it
+    again, and that no step of it is done a second time (`messages.read_before`); one that gave up for want of a held word
+    goes on by itself when the reader has named it (`gateway/gave-up.ts`). While it still reads one message, the next one does not
+    wait at all.
+27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), the same parts stay
+    in the vault, with Undo, and Health says why, once. So it never costs the owner more than a tap, and at most one of 100
+    ordinary messages is held (`evals/vault-intake/corpus-daily.ts`).
 27b. Messages of one thread are stored in the order in which they came, also when one waits for the reader. Two that are
     under way are read at the same time. A word that stops a run waits for none.
 27c. **Where an unquoted password ends.** Before a job ("and check …", "then …", a comma and a verb) it ends for sure, in
@@ -159,6 +169,28 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     the field `password` has the shorter reading, which is tried first, and `longer` the longer one. Several words without
     quotes are marked `doubtful` in the hint, and the stand-in says "end in doubt", so that the bot can ask whether the
     password ended before, without the words. Marks around it are no doubt.
+27d. **Where a value begins and ends, sign for sign** (`vault/edges.ts`; `CHANGES.md`, 1365). The rest of the message decides
+    it, and no guess: a full stop ends the sentence when another one begins behind it, or when the message ends its other
+    sentences with one; a bracket belongs to it when none was opened before it; marks around the value say where it ends; and
+    the same value once more in the message says which reading is right. Of several words of which one was made up, that one
+    is the value when a link leads to it and the rest goes on as a sentence does. A user name and a password that stand side
+    by side are two fields where somebody signs in or a service is named. The signs of a keypad and a letter that stands
+    apart go with their code. **What stays open is never guessed:** both readings are kept, `password` with the shorter one
+    and `longer` with the whole, the item is `doubtful`, and `hint.edge` says by what they differ (`sign`, `words`).
+27e. **A long history is cleaned behind the message** (`vault/withdraw-slowly.ts`, `gateway/cleaning.ts`). In a space with more
+    than 1,000 messages, the transaction of the message stores it clean, with the item and a note of what is still to be
+    done (`meta`, `vault_withdrawal:<tombstone>`). The rest follows in transactions of about 12 ms with a pause of 8 ms, each
+    of which leaves right what it touched. From the first moment, and after a start before any run goes on, the redactor
+    keeps the value out of everything that is stored or sent. A stop or a kill loses nothing: what is left is looked for once
+    more. The note holds the value until the last slice, no longer than the older messages of the same database do, and goes
+    in the same transaction as the end. What was sealed of the older messages is sealed anew with its item when the key or
+    the choice of the owner changes meanwhile. The apps are told once, at the end. "That is no secret" ends it at any time.
+27f. **The owner says with one tap where it ends.** The chip of such an item says "check its end", and its menu has the two
+    readings in words: with the sign or without it, all of it or the shorter one. `POST /vault/items/{id}/edge` writes the
+    choice into the hint (`reads`) and takes "end in doubt" out of the stand-in; no value is opened, there is no end of ten
+    minutes, and the other choice can be made later. Whoever signs in then tries that reading alone. The menu
+    also opens the page of the item, where Face ID shows both readings (`longer` is the longer one). The card of an answered
+    question knows only the names of its things, so it has no such choice yet.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
     misses the gate, it is the local model E15 chose, as a job under R-168, started when the owner begins to type or
     speak and kept for ten minutes after its last use. Where neither can run, step 4 is left out and Health says so.
@@ -176,7 +208,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
 33a. **The number of a parcel or an order is no secret,** also behind "code" or "number", unless the sentence says what it
-    opens. The same holds for the number of a customer, an account or a subscription (R-551). A bare answer is taken only
+    opens. The same holds for the number of a customer, an account or a subscription (R-551), and for a serial, member, patient
+    or booking number (1806): it is taken only beside the PIN or password that goes with it, or when it is given for use. A bare answer is taken only
     after a question of the bot that asked for a secret. When it did ask for one, the whole short answer stays back with
     Undo, also when nobody reads.
 33b. A list of recovery words goes as a whole, also behind its short name alone ("seed:", "the seed is") when it has 12, 15,
@@ -320,5 +353,6 @@ What L80b leaves to others:
 | Words that a bot wrote into a file under `home/` before the catch stay in that file | L11 |
 | Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |
 | `text_digest` and `target_key` of an action, and the digest in the audit row of an approval, stay after a catch, as they stop the same thing from being sent twice. Made with a key of the host, nobody could try guesses against them | L05, L06 |
-| A login with the field `longer` tries `password` first and `longer` after it; a hint with `doubtful` lets the bot ask where the password ends. No route or tool reads either yet | L18a, L81 |
+| A login with the field `longer` tries `password` first and `longer` after it, and with `hint.reads` that one alone; a hint with `doubtful` lets the bot ask where the password ends. Nothing signs in with either yet | L18a, L81 |
+| The choice of rule 27f on the card of an answered question, and on the page of the item beside the two readings | L81a |
 | The page of an item says once which providers saw it (`seen_by`), and an item "Held back" has a line that says why | L81 |

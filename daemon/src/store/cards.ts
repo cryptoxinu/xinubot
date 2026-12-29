@@ -60,6 +60,7 @@ export const CREATORS = {
   call: ['engine'],
   model_picker: ['engine'],
   house: ['engine'],
+  find: ['engine'],
 } as const satisfies Record<CardKind, readonly NewCard['createdBy'][]>;
 type EngineKind = {
   [K in CardKind]: 'engine' extends (typeof CREATORS)[K][number] ? K : never;
@@ -100,6 +101,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   view: valid.validateViewCard,
   files: valid.validateFilesCard,
   screen_help: valid.validateScreenHelpCard,
+  find: valid.validateFindCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */

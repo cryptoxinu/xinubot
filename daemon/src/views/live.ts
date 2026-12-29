@@ -10,7 +10,7 @@ import { DRAWN, shown } from './compose.ts';
 import { nameOf } from './operations.ts';
 import { filesOf } from './pictures.ts';
 import { closedIn, readSources } from './read-sources.ts';
-import { readyViews } from './ready.ts';
+import { type Composed, readyViews } from './ready.ts';
 import { isWorked, leansOn } from './rows.ts';
 import { viewSources } from './source-registry.ts';
 import { type StoredView, type ViewRows, readView } from './store.ts';
@@ -103,12 +103,12 @@ export class LiveViews {
     const { sources = [], ready } = before.whole;
     if (sources.length === 0 && ready === undefined) return ALL_READ;
     const seen = this.#changes.get(id);
-    let composed: View | undefined;
+    let made: Composed | undefined;
     try {
       // A newly composed source can fail before it ever appears in the stored view.
       const part = ready === undefined ? undefined : readyViews.get(ready);
-      if (part !== undefined) composed = store.readTx((r) => part.make(r, before)).view as unknown as View;
-      const read = await this.#read(before, composed);
+      if (part !== undefined) made = store.readTx((r) => part.make(r, before));
+      const read = await this.#read(before, made);
       if (!('unread' in read)) {
         store.tx((t) => this.#put(t, before, read, seen));
         this.#shut.delete(id);
@@ -120,7 +120,8 @@ export class LiveViews {
       // Whoever looks gets the view as it stood, and which of its sources are to blame is not known.
       log.error('views.live', e);
       this.#stands(id);
-      return { unread: (composed?.sources ?? sources).map((s) => s.id), closed: [] };
+      const now = (made?.view as unknown as View | undefined)?.sources ?? sources;
+      return { unread: now.map((s) => s.id), closed: [] };
     }
   }
 
@@ -130,10 +131,11 @@ export class LiveViews {
   }
 
   /** All of it, or nothing: a view with new rows in one part and old ones in another says what never was (R-621). */
-  async #read(before: StoredView, composed: View | undefined): Promise<Read | Looked> {
+  async #read(before: StoredView, made: Composed | undefined): Promise<Read | Looked> {
     const { bot, space, threadId, whole: was } = before;
     const h = this.#p.host();
     const { clock, store, log } = h;
+    const composed = made?.view as unknown as View | undefined;
     const view = composed ?? was;
     const { sources = [] } = view;
     const row = store.readTx((r) => r.prepare('SELECT run_id FROM cards WHERE id = ?').get([before.cardId]));
@@ -141,16 +143,17 @@ export class LiveViews {
     const late = new AbortController();
     const timer = clock.setTimer(READ_MS, () => late.abort());
     const call = { runId, bot, space, threadId, clock, signal: late.signal, blobs: h.port('blobs') };
-    const { answers, labels } = await readSources(h, view as unknown as Json, call, { again: true }).finally(
-      () => timer.cancel(),
-    );
+    const { answers, labels: fromSources } = await readSources(h, view as unknown as Json, call, {
+      again: true,
+    }).finally(() => timer.cancel());
+    const labels = made?.labels === undefined ? fromSources : unionLabels(fromSources, made.labels);
     const unread = sources.flatMap(({ id }) => {
       const got = answers.get(id) ?? null;
       return got === null || 'refused' in got ? [id] : [];
     });
     if (unread.length > 0) return { unread, closed: closedIn(answers) };
     const now = clock.now();
-    const held = new Set(filesOf(was));
+    const held = new Set([...filesOf(was), ...(made?.pictures ?? [])]);
     const around = store.readTx((r) => ({ zone: ownerZone(r), name: nameOf(h, r, bot) }));
     const { whole, faults } = checkView(asSent(view), {
       ...{ id: before.id, rev: before.rev, last: false, by: 'bot', bot: { id: bot, name: around.name } },
@@ -159,6 +162,7 @@ export class LiveViews {
       picture: (blob) => held.has(blob),
       rows: ({ id }) => answers.get(id) ?? null,
       ...(composed === undefined ? { out: standsOut(was), stood: resultsOf(was) } : {}),
+      ...(made?.steps === undefined ? {} : { steps: made.steps }),
       asked: () => true,
     });
     if (whole === undefined) {
@@ -175,7 +179,7 @@ export class LiveViews {
     };
     // What the bot gave itself is as old as it was.
     const typed = composed === undefined && was.blocks.some(isTyped) ? (was.asOf ?? now) : now;
-    const asOf = Math.min(whole.asOf ?? now, typed);
+    const asOf = Math.min(whole.asOf ?? now, typed, made?.asOf ?? now);
     return { labels, whole: { ...whole, asOf, ...byCode } };
   }
 

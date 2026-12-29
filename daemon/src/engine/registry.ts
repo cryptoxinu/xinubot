@@ -123,6 +123,22 @@ export const sentByEngine = (a: { tool: string; operation: string }): boolean =>
 /** Whether the owner approved it, or typed it for these very people (`answer:`). The policy or a grant allowed any other. */
 export const byOwner = (a: Pick<Action, 'authorisedBy'>): boolean =>
   /^(?:approval|answer):/.test(a.authorisedBy ?? '');
+/**
+ * Whether the engine sends it once its undo time is over: a message that the owner signed, or ordered in their open app. A
+ * model has read that order, and a wrong reading can be taken back so (R-708).
+ */
+export const goesByItself = (a: Action): boolean => sentByEngine(a) && (byOwner(a) || isOrdered(a));
+export const isOrdered = (a: Pick<Action, 'authorisedBy' | 'decision'>): boolean =>
+  a.authorisedBy === 'policy' && a.decision.rules.some((r) => r.ruleId === 'order.session');
+
+/** Asked when the time of a sheet is over: a later end for one that has to wait for the owner, or null. */
+export type LastingSheet = (t: Tx, a: Action) => number | null;
+const lasting = new Registry<string, LastingSheet>('lasting sheet');
+export function onSheetDue(name: string, fn: LastingSheet): void {
+  lasting.add(name, fn);
+}
+export const laterEnd = (t: Tx, a: Action): number | null =>
+  lasting.keys().reduce<number | null>((at, name) => at ?? lasting.get(name)?.(t, a) ?? null, null);
 
 /** Runs in every transition of a matching action, in its transaction; `from` is null for a new one. */
 export function onActionState(tool: string, operation: string, fn: TransitionHook): void {

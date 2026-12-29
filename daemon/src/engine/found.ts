@@ -28,6 +28,11 @@ export function tellFound(t: Tx, a: Action, run: Run | null): void {
   // Whoever has settled it themself knows.
   if (a.stateReason === 'lookup') noteFound(t, a);
 }
+/** The same for a run that is at work, of one that asks nobody for anything. No card tells it once the run is over. */
+export function tellRun(t: Tx, a: Action, run: Run | null): void {
+  if (run !== null && isActive(run.state) && hasAnswered(t, a))
+    pushInput(t, run, { kind: 'action_result', actionId: a.id, state: a.state });
+}
 /** A waiting run keeps its inputs. An ending run supplies what it had before they were cleared. */
 export function tellUnheard(t: Tx, run: Run, left: readonly StoredInput[] = storedInputs(t, run.id)): void {
   for (const i of left) {

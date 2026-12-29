@@ -141,7 +141,10 @@ export function filesTool(p: FileParts): Tool {
   }
 
   const effect = (args: unknown, ctx: ToolContext): Effect => readEffect(p, (args as Args).path, ctx.runId);
-  const common = { effect, reach: 'own' as const, labels: 'per_result' as const, idempotent: true as const };
+  const common = {
+    ...{ effect, reach: 'own' as const, deletes: false },
+    ...{ labels: 'per_result' as const, idempotent: true as const },
+  };
 
   return {
     name: 'files',

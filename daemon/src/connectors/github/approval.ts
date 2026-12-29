@@ -15,7 +15,7 @@ const same = (a: unknown, b: unknown): boolean => canonicalJson(a as Json) === c
  * What the owner signed for this very watch, read from the version in force and never from the watch itself. Null when
  * it may not run now, or when any part of the watch is of another version, automation or group member.
  */
-export function githubApproval(p: Parts, r: Reader, w: GitHubEventWatch): GitHubWatch | null {
+export function signedNotice(p: Parts, r: Reader, w: GitHubEventWatch): GitHubEventWatch['trigger'] | null {
   const s = findAutomation(r, w);
   if (s === null || s.approvedVersion === null || s.authority?.by !== 'signed' || s.space !== w.space)
     return null;
@@ -23,11 +23,17 @@ export function githubApproval(p: Parts, r: Reader, w: GitHubEventWatch): GitHub
   if (!j.ok) return null;
   const leaf = leavesOf(j.a.trigger)[w.member];
   if (leaf?.kind !== 'event_source' || !same(leaf, w.trigger) || !same(j.a, w.a)) return null;
+  return leaf;
+}
+
+export function githubApproval(p: Parts, r: Reader, w: GitHubEventWatch): GitHubWatch | null {
+  const leaf = signedNotice(p, r, w);
+  if (!leaf) return null;
   try {
     const { account, what, selection, everyonesChecks } = githubParams(leaf);
     const { ownerId, repos } = selection;
     return {
-      ...{ account, space: s.space, owner: { id: ownerId }, repos, what },
+      ...{ account, space: w.space, owner: { id: ownerId }, repos, what },
       ...(everyonesChecks ? { everyonesChecks } : {}),
     };
   } catch (error) {

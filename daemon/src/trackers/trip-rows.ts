@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { onQuestion, putQuestion } from '../gateway/asked.ts';
+import type { CodeQuestion, QuestionAct } from '../gateway/ports.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -7,15 +8,18 @@ import { TRIPS, mayChange } from './domains.ts';
 import type { Booked } from './extractors/booking.ts';
 import { dayWords } from './gaps.ts';
 import type { SourceItem } from './items.ts';
+import { placeChange } from './places.ts';
 import { type Revision, findCollection, findRow, labelsIn, liveRows, revisionsOf } from './rows.ts';
 import {
   type Segment,
   codeOf,
   dayOfWhen,
   hourOfWhen,
+  isMove,
+  isSameRoute,
+  legName,
   newTrip,
   ofTrip,
-  placeChange,
   rowOfBooking,
   rowWithoutCode,
   segmentOf,
@@ -50,10 +54,11 @@ interface From {
   now: number;
 }
 
-/** The part as it would stand in its row, to be compared with those that are there. */
+/** The part as it would stand in its row, to be compared with those that are there. Its day is known in any zone. */
 const segmentFrom = (p: Booked): Segment => ({
   ...{ id: '', rev: 0, trip: '', kind: p.kind, provider: p.provider, reference: p.reference ?? '' },
-  ...{ service: p.service ?? '', start: p.start, end: p.end, startPlace: p.startPlace ?? '' },
+  ...{ service: p.service ?? '', startPlace: p.startPlace ?? '' },
+  ...{ start: p.start ?? p.unsure?.start ?? null, end: p.end ?? p.unsure?.end ?? null },
   ...{ endPlace: p.endPlace ?? '', hours: p.hours ?? '', status: p.isCancelled ? 'cancelled' : 'booked' },
 });
 
@@ -133,6 +138,25 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
   };
   const is = { space, collection: TRIPS, changeId, runId, origin: 'untrusted', labels: item.labels } as const;
   const taken = new Set<string>();
+  /** What nothing in the mail speaks for is a question, also for a row that this mail has made. */
+  const askUnsure = (recordId: string, now: Pick<Segment, 'start' | 'end' | 'status'>, p: Booked): void => {
+    const values: Values = {};
+    for (const side of ['start', 'end'] as const) {
+      const said = p.unsure?.[side];
+      // Whoever has this hour already has a zone for it too.
+      if (said === undefined) continue;
+      const { local } = said;
+      if (local !== now[side]?.local) values[side] = { ...said };
+    }
+    if (p.unsure?.isCancelled === true && now.status !== 'cancelled') values['status'] = 'cancelled';
+    if (Object.keys(values).length === 0) return;
+    const asked = store.write(
+      t,
+      { ...is, key: {}, recordId, values, evidence: [source] },
+      { isOneAsk: true },
+    );
+    out.proposals.push(...asked.proposals);
+  };
   // The first of a journey gives it its name, so that the parts of one mail always make the same one.
   const byTime = [...parts].sort((a, b) => dayText(a).localeCompare(dayText(b)));
   for (const p of byTime) {
@@ -140,17 +164,19 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
     const own = segmentFrom(p);
     const free = all.filter((s) => !taken.has(s.id));
     const row = p.reference === null ? rowWithoutCode(own, free) : rowOfBooking(own, free);
-    if (row === 'several' || (row === null && (p.reference === null || isTaken(own, all, taken)))) {
+    const service = row === null ? serviceOf(own, all, taken) : null;
+    if (row === 'several' || (row === null && (p.reference === null || service === 'taken'))) {
       out.leftOut.push(nameOf(p));
       continue;
     }
     if (row === null) {
+      const key = { provider: p.provider, reference: p.reference, service };
       const trips = p.isCancelled ? [] : tripsFor(own, all);
       const trip = trips.length === 1 ? (trips[0] ?? '') : newTrip(own, all);
       const { record } = store.write(t, {
         ...is,
-        key: { provider: p.provider, reference: p.reference, service: p.service },
-        values: { ...valuesOf(p), trip, kind: p.kind, status: own.status },
+        key,
+        values: { ...valuesOf(p), ...key, trip, kind: p.kind, status: own.status },
         evidence: [source, { ...source, field: 'reference' }],
       });
       taken.add(record.id);
@@ -158,6 +184,7 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
       out.empty.push(...missing(p));
       if (!p.isCancelled) out.trips.push(trip);
       if (trips.length > 1) ask(t, w, { id: record.id, part: p, trips });
+      askUnsure(record.id, { start: null, end: null, status: own.status }, p);
       continue;
     }
     taken.add(row.id);
@@ -176,25 +203,50 @@ export function writeBooked(t: Tx, store: RecordStore, parts: readonly Booked[],
       t,
       { ...is, key: {}, recordId: row.id, values: changesOf(row, p), evidence: [source] },
       // Nor does a mail bring back by itself what was cancelled.
-      { isGenuine: p.reference !== null && isFromThem && row.status !== 'cancelled', isOneAsk: true },
+      {
+        isGenuine:
+          p.reference !== null && isFromThem && row.status !== 'cancelled' && !couldBeAnother(own, row),
+        isOneAsk: true,
+      },
     );
     out.records.push(record);
     out.proposals.push(...proposals);
+    askUnsure(row.id, row, p);
     if (record.change === 'changed') out.trips.push(row.trip);
   }
   out.trips = [...new Set(out.trips)];
   return out;
 }
-const dayText = (p: Booked): string => p.start?.local ?? p.end?.local ?? '9';
-/** The row of this key was another part of the same mail, so this one cannot be told from it. */
-const isTaken = (s: Segment, all: readonly Segment[], taken: ReadonlySet<string>): boolean =>
+const dayText = (p: Booked): string => {
+  const { start, end } = segmentFrom(p);
+  return start?.local ?? end?.local ?? '9';
+};
+const hasKey = (s: Segment, all: readonly Segment[]): boolean =>
   all.some(
     (x) =>
-      taken.has(x.id) &&
       codeOf(x.reference) === codeOf(s.reference) &&
       codeOf(x.service) === codeOf(s.service) &&
       folded(x.provider) === folded(s.provider),
   );
+/**
+ * What tells the new row from the others of its code. A train without a number has its route there when another leg has the
+ * code already. `taken`: the row of this key was another part of the same mail, so this one cannot be told from it.
+ */
+function serviceOf(s: Segment, all: readonly Segment[], taken: ReadonlySet<string>): string | null {
+  const own = s.service === '' ? null : s.service;
+  const ofMail = all.filter((x) => taken.has(x.id));
+  if (own !== null || !isMove(s)) return hasKey(s, ofMail) ? 'taken' : own;
+  if (!hasKey(s, all)) return null;
+  const isSaidTwice = ofMail.some((x) => isSameRoute(s, x) && same(x.start, s.start));
+  return (isSaidTwice ? null : legName(s, (service) => hasKey({ ...s, service }, all))) ?? 'taken';
+}
+/** Without a number nobody knows whether another day is a train that was moved or one more train. */
+const couldBeAnother = (s: Segment, row: Segment): boolean =>
+  s.service === '' &&
+  isMove(s) &&
+  s.start !== null &&
+  row.start !== null &&
+  dayOfWhen(s.start) !== dayOfWhen(row.start);
 const missing = (p: Booked): string[] => {
   const values = valuesOf(p);
   return NEEDED[p.kind].filter((f) => values[f] === null).map((f) => `${nameOf(p)}: ${f}`);
@@ -206,33 +258,55 @@ function ask(t: Tx, w: From, { id, part, trips }: { id: string; part: Booked; tr
   const all = segmentsIn(t, w.space);
   const when = part.start ?? part.end;
   const on = when === null ? '' : ` on ${dayWords(dayOfWhen(when))}`;
-  putQuestion(
-    t,
-    {
-      ...{ kind: WHICH, threadId: w.threadId, runId: w.runId, labels: w.item.labels },
-      prompt: `Which trip does ${nameOf(part)}${on} belong to?`,
-      options: [...asked, ALL, OWN],
-      // The rows and not their words, so that nothing of a mail is kept beside the card.
-      kept: {
-        space: w.space,
-        row: id,
-        of: asked.map((name) => ofTrip(name, all)[0]?.id ?? ''),
-      },
+  putQuestion(t, {
+    ...{ kind: WHICH, asks: id, threadId: w.threadId, runId: w.runId, labels: w.item.labels },
+    legacyAsks: (k) => (typeof k['row'] === 'string' ? k['row'] : ''),
+    prompt: `Which trip does ${nameOf(part)}${on} belong to?`,
+    options: [...asked, ALL, OWN],
+    // The rows and not their words, so that nothing of a mail is kept beside the card.
+    kept: {
+      space: w.space,
+      row: id,
+      of: asked.map((name) => ofTrip(name, all)[0]?.id ?? ''),
     },
-    w.now,
-  );
+  });
+}
+interface WhichKept {
+  space: string;
+  row: string;
+  of: string[];
+}
+/** What the answer names, by the places of the options. */
+const chosenBy = (answer: string, options: readonly string[], of: readonly string[]): string[] => {
+  const index = options.indexOf(answer);
+  return answer === ALL ? [...of] : index < 0 ? [] : of.slice(index, index + 1);
+};
+/** The booking or each of the trips is gone, or the owner has put it into a trip by hand. */
+function whichIsOver(r: Reader, { cardId, kept, answer }: CodeQuestion): string | null {
+  if (answer === OWN) return null;
+  const { space, row, of } = kept as unknown as WhichKept;
+  const c = findCollection(r, space, TRIPS);
+  const moved = c === null ? null : segmentIn(r, c, row);
+  if (c === null || moved === null) return 'That booking is not there any more, so nothing was changed.';
+  const { options = [] } = JSON.parse(
+    String(r.prepare('SELECT body FROM cards WHERE id = ?').get([cardId])?.['body'] ?? '{}'),
+  ) as { options?: string[] };
+  const named = answer === undefined ? of : chosenBy(answer, options, of);
+  if (named.every((id) => segmentIn(r, c, id) === null))
+    return `${named.length === 1 ? 'That trip is not' : 'None of these trips is'} there any more, so the booking stays where it is.`;
+  const first = revisionsOf(r, row)[0]?.after?.['trip'];
+  const isPut = typeof first === 'string' && folded(first) !== folded(moved.trip);
+  return isPut ? 'That booking has its trip by now.' : null;
 }
 
 /** In `wire`. The answer of the owner is their word: the parts have the name of the journey that they have chosen. */
 export function onWhichTrip(store: () => RecordStore, clock: Clock): void {
-  onQuestion(WHICH, (t, card, { answer, kept }, { deviceId }) => {
+  const act: QuestionAct = (t, card, { answer, kept }, { deviceId }) => {
     if (card.kind !== 'question' || answer === OWN) return;
-    const index = card.body.options?.indexOf(answer) ?? -1;
-    if (index < 0) return;
-    const { space, row, of } = kept as { space: string; row: string; of: string[] };
+    const { space, row, of } = kept as unknown as WhichKept;
     const c = findCollection(t, space, TRIPS);
     if (c === null) return;
-    const chosen = answer === ALL ? of : of.slice(index, index + 1);
+    const chosen = chosenBy(answer, card.body.options ?? [], of);
     const selected = chosen.flatMap((id) => segmentIn(t, c, id) ?? []);
     const [into] = selected;
     const moved = segmentIn(t, c, row);
@@ -251,7 +325,8 @@ export function onWhichTrip(store: () => RecordStore, clock: Clock): void {
           ...{ origin: 'owner', deviceId, labels },
           evidence: [{ kind: 'owner', ref: deviceId, digest: '', observedAt: clock.now() }],
         });
-  });
+  };
+  onQuestion(WHICH, { act, over: whichIsOver });
 }
 const segmentIn = (r: Reader, c: Collection, id: string) => {
   const row = id === '' ? null : findRow(r, id);

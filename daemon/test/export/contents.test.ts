@@ -371,6 +371,18 @@ test('export.same: the same moment gives the same files', async (t) => {
   assert.deepEqual([...one.files], [...two.files]);
 });
 
+test('export.doubt: a value brought back by forgetting is uncertain in both copies', async (t) => {
+  const lab = await exportLab(t);
+  const id = lab.fact({ value: 'the green gate', space: 'work' });
+  insert(lab.store, 'memory_audit', [
+    { id: 'mark', op: 'in_doubt', target: id, origin: 'system', created_at: 1 },
+  ]);
+  const { files } = await lab.export('work');
+  const facts = dataOf(files)['facts'] as { id: string; unsure?: boolean }[];
+  assert.equal(facts.find((f) => f.id === id)?.unsure, true);
+  assert.match(files.get('What I Know.html') ?? '', /the green gate[^]*Not settled/);
+});
+
 test('export.contents: a picture that a model made has the words for it beside its file', async (t) => {
   const lab = await exportLab(t);
   const chat = lab.chat('work', 'At the mill');

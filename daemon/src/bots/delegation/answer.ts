@@ -6,16 +6,19 @@ import { ownerZone } from '../../engine/zone.ts';
 import { dayIn } from '../../memory/dates.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { facts } from '../../tools/files/parts.ts';
-import { NONE } from '../../tools/labels.ts';
+import { NONE, ofHealthRun } from '../../tools/labels.ts';
 import type { ToolResult } from '../../tools/types.ts';
 import { ANSWER_TOKENS, type PeerAnswer, cutAtSentence, peerBlock, peerState } from './peer-block.ts';
 import { sourcesOf } from './sources.ts';
 
 /** What marks the thread of a run, with its space: whatever it says can hold any of that. */
-export function labelsOfRun(r: Reader, run: Pick<Run, 'threadId' | 'space'>): Labels {
+export function labelsOfRun(r: Reader, run: Pick<Run, 'threadId' | 'space'> & { id?: string }): Labels {
   const row = r.prepare('SELECT labels FROM threads WHERE id = ?').get([run.threadId]);
   const own = row === undefined ? NONE : (JSON.parse(String(row['labels'])) as Labels);
-  return unionLabels(own, { ...NONE, spaces: [run.space] });
+  return unionLabels(unionLabels(own, run.id === undefined ? NONE : ofHealthRun(r, run.id)), {
+    ...NONE,
+    spaces: [run.space],
+  });
 }
 
 /** The last thing that a run has said in its own thread; of one that failed, the sentence in which code says why. */

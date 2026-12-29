@@ -1,7 +1,6 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { onQuestion, putQuestion } from '../gateway/asked.ts';
-import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import {
   type Claim,
@@ -14,7 +13,7 @@ import {
   givenBy,
   newFigures,
 } from './claims.ts';
-import { type StoredDrafts, flagged } from './drafts.ts';
+import { type StoredDrafts, claimed } from './drafts.ts';
 import {
   CHECK,
   OF_DRAFTS,
@@ -28,7 +27,6 @@ import { ownerWords } from './relations.ts';
 import type { Draft } from './types.ts';
 
 export interface FigureParts {
-  clock: Clock;
   drafts: StoredDrafts;
   metricClaims: () => MetricClaims | null;
 }
@@ -58,35 +56,33 @@ const OF_CARD = `account_id = 'question:${OF_DRAFTS}' AND stream = 'card:' || ?`
 export function askForFigure(
   t: Tx,
   o: Pick<FigureParts, 'drafts'>,
-  { d, labels, what, now }: { d: Draft; labels: Labels; what: string; now: number },
+  { d, labels, what }: { d: Draft; labels: Labels; what: string },
 ): Draft {
   const about = { space: d.space, what, threadId: d.threadId };
   if (answerFor(t, { ...about, runId: d.runId, cards: d.context.askedOn ?? [] }) !== null) return d;
   const mine = { id: d.id, rev: d.rev };
   const open = openQuestion(t, about);
   if (open === null) {
-    putQuestion(
-      t,
-      {
-        ...{ kind: OF_DRAFTS, threadId: d.threadId, runId: d.runId },
-        prompt: PROMPTS.draft(what),
-        options: [CHECK, 'Keep as draft'],
-        labels: {
-          ...labels,
-          private: true,
-          privateSources: [...new Set([...labels.privateSources, `tracker:${d.space}/${FIGURES}`])],
-        },
-        kept: keptJson({ what, drafts: [mine] }),
+    putQuestion(t, {
+      ...{ kind: OF_DRAFTS, asks: `${d.space}: ${what.toLowerCase()}`, threadId: d.threadId, runId: d.runId },
+      prompt: PROMPTS.draft(what),
+      options: [CHECK, 'Keep as draft'],
+      labels: {
+        ...labels,
+        private: true,
+        privateSources: [...new Set([...labels.privateSources, `tracker:${d.space}/${FIGURES}`])],
       },
-      now,
-    );
+      kept: keptJson({ what, drafts: [mine] }),
+    });
     return d;
   }
   // Where a run waits for the same word, the draft is looked at again as soon as the figure is there.
   if (open.kept !== null) {
     const { drafts } = keptIn(open.kept);
     const all = keptJson({ what, drafts: [...drafts.filter((x) => x.id !== d.id), mine] });
-    t.prepare(`UPDATE cursors SET position = ? WHERE ${OF_CARD}`).run([JSON.stringify(all), open.id]);
+    t.prepare(`UPDATE cursors SET position = ? WHERE ${OF_CARD}`).run([
+      ...[JSON.stringify({ ...open.kept, ...all }), open.id],
+    ]);
   }
   if (open.runId === d.runId || d.context.askedOn?.includes(open.id) === true) return d;
   const askedOn = [...(d.context.askedOn ?? []), open.id];
@@ -94,11 +90,28 @@ export function askForFigure(
 }
 
 export function onFigureAnswer(o: FigureParts): void {
-  onQuestion(OF_DRAFTS, (t, _, { answer, kept }) => {
-    if (answer !== CHECK) return;
-    const { drafts } = keptIn(kept);
-    const waiting = o.drafts.alive(t).filter((d) => drafts.some((x) => x.id === d.id));
-    if (waiting.length > 0) figuresAgain(t, o, waiting);
+  onQuestion(OF_DRAFTS, {
+    act: (t, _, { answer, kept }) => {
+      if (answer !== CHECK) return;
+      const { drafts } = keptIn(kept);
+      const waiting = o.drafts.alive(t).filter((d) => drafts.some((x) => x.id === d.id));
+      if (waiting.length > 0) figuresAgain(t, o, waiting);
+    },
+    // What ends it is written once, in `closeAnswered`, which also asks for the next figure.
+    over: (r, { kept, answer }) =>
+      (answer === undefined || answer === CHECK) && needing(r, o, keptIn(kept)).length === 0
+        ? 'No draft waits for that figure any more.'
+        : null,
+  });
+}
+/** Those drafts of a question that still need its figure. */
+function needing(r: Reader, o: FigureParts, { what, drafts }: Kept): Draft[] {
+  if (drafts.length === 0) return [];
+  return o.drafts.alive(r).filter((d) => {
+    const x = drafts.find((y) => y.id === d.id);
+    if (x === undefined || !d.context.flags.includes('claim_open')) return false;
+    // Another text can have another figure open, which is not the one that was asked for.
+    return d.rev === x.rev || what === THIS_DRAFT || judged(r, o, d).needs.includes(what);
   });
 }
 
@@ -114,22 +127,17 @@ export function closeAnswered(t: Tx, o: FigureParts): void {
     )
     .all([]);
   if (all.length === 0) return;
-  const open = new Map(
-    o.drafts.alive(t).flatMap((d) => (d.context.flags.includes('claim_open') ? [[d.id, d] as const] : [])),
+  const open = new Set(
+    o.drafts.alive(t).flatMap((d) => (d.context.flags.includes('claim_open') ? [d.id] : [])),
   );
-  const isIn = (x: Kept['drafts'][number], what: string): boolean => {
-    const d = open.get(x.id);
-    if (d === undefined) return false;
-    // Another text can have another figure open, which is not the one that was asked for.
-    return d.rev === x.rev || what === THIS_DRAFT || judged(t, o, d).needs.includes(what);
-  };
   for (const row of all) {
     const id = String(row['id']);
-    const { what, drafts } = keptIn(JSON.parse(String(row['position'])) as JsonObject);
+    const kept = keptIn(JSON.parse(String(row['position'])) as JsonObject);
+    const { what, drafts } = kept;
     const approved = o.metricClaims()?.approved(String(row['space'])) ?? [];
     const isThere = approved.some((c) => isNamed(what, c));
     const isOpen = row['state'] === 'open';
-    if (isOpen && !isThere && drafts.some((x) => isIn(x, what))) continue;
+    if (isOpen && !isThere && needing(t, o, kept).length > 0) continue;
     if (isOpen) t.updateCard(id, { state: 'superseded' });
     t.prepare(`DELETE FROM cursors WHERE ${OF_CARD}`).run([id]);
     // One question names one figure. A draft that waits for another one as well is asked about that now.
@@ -141,7 +149,7 @@ function askNext(t: Tx, o: FigureParts, id: string, done?: string): void {
   const d = o.drafts.read(t, id);
   const [what] = judged(t, o, d).needs;
   if (what === undefined || what === done) return;
-  askForFigure(t, o, { d, labels: o.drafts.labelsOf(t, d), what, now: o.clock.now() });
+  askForFigure(t, o, { d, labels: o.drafts.labelsOf(t, d), what });
 }
 /**
  * A draft has no question of its own where a run waited for the same figure. When that one ends without an answer, the
@@ -159,13 +167,12 @@ export function askForThemselves(t: Tx, o: FigureParts): void {
 
 /** The figures of a text that the owner gave themselves: what was not in that of the model they have put there. */
 export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): string[] {
-  const owner = [ownerWords(r, d.runId), ...newFigures(text, d.context.modelText)];
+  const owner = [ownerWords(r, d.runId, -1, 'talk'), ...newFigures(text, d.context.modelText)];
   return givenBy({ space: d.space, ask: d.context.ask, owner, untrusted: drafts.labelsOf(r, d).untrusted });
 }
 const isClaim = (c: Json): c is JsonObject & Claim =>
   typeof c === 'object' && c !== null && !Array.isArray(c) && typeof c['recordId'] === 'string';
 const noteOf = (d: Draft): string => d.context.notes.find((n) => n.flag === 'claim_open')?.text ?? '';
-const linesOf = (s: ClaimState): string => s.open.join('. ');
 
 /** A draft against the figures of this moment. Those that it was written with have to be the approved ones still. */
 function judged(r: Reader, o: FigureParts, d: Draft): ClaimState {
@@ -196,7 +203,7 @@ export function figuresAgain(t: Tx, o: FigureParts, only?: readonly Draft[]): vo
     const isNew = unseen(seen, s).length > 0;
     if (!isNew && isOpen === s.open.length > 0) continue;
     const d = isNew && seen.actionId !== null ? o.drafts.changes(t, seen, 'edit') : seen;
-    const context = flagged(d.context, 'claim_open', s.open.length > 0, linesOf(s));
+    const context = claimed(d.context, s);
     o.drafts.save(t, { ...d, context, claims: s.open.length > 0 ? d.claims : s.claims });
   }
   if (only !== undefined) return;

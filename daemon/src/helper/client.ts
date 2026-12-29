@@ -31,18 +31,24 @@ const CALL_MS = 10_000;
 const OWNER_MS = 120_000;
 /** Reading the words of a large page, in three steps of the tool, on a Mac that is busy with other things. */
 const MEDIA_MS = 100_000;
+/** One piece of a recording, when the model of its language has to be loaded first. */
+const HEAR_MS = 26 * 60_000;
 const DISK_MS = 60_000;
 const COPY_MS = 2 * 60 * 60 * 1000;
 const VERIFY_MS = 10 * 60 * 1000;
 const GUEST_FILE_MS = 5 * 60 * 1000;
+/** Messages may have to open first, and then its list is watched for the text. Less than an effect has. */
+const TEXT_MS = 50_000;
 /** What takes longer: calls that wait for the owner, for a disk that has to wake up, and for a file that is copied. */
 const LIMITS: Partial<Record<HelperMethod, number>> = {
   ...{ 'system.local_auth': OWNER_MS, 'daemon.pairing_confirm': OWNER_MS },
   ...{ 'backup.stat': DISK_MS, 'backup.list': DISK_MS, 'backup.remove': DISK_MS },
   ...{ 'backup.put': COPY_MS, 'backup.get': COPY_MS },
   ...{ 'media.convert': MEDIA_MS, 'media.page': MEDIA_MS, 'media.text': MEDIA_MS },
+  'media.hear': HEAR_MS,
   // The image is copied, opened, and its app checked file by file.
   ...{ 'system.update.verify': VERIFY_MS, 'system.update.lay': VERIFY_MS },
+  'apple.messages.send': TEXT_MS,
   // Up to 100 MB on the way into the bot's own Mac or out of it.
   ...{ 'vm.file_get': GUEST_FILE_MS, 'vm.file_put': GUEST_FILE_MS },
 };

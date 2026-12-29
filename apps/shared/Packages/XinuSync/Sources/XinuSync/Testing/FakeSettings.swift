@@ -91,6 +91,8 @@
     public var notByYou: [NotByYou] = []
     /// What each device has at work.
     public var work: [DeviceId: [DeviceWork]] = [:]
+    /// Those that were removed as lost.
+    public var lost: Set<DeviceId> = []
     /// How many things in the vault can be seen on it alone.
     public var onlyThere: [DeviceId: Int] = [:]
     /// Otherwise the device that asks is not told how many.
@@ -275,7 +277,6 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
-        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         guard case .resume(let body) = try owner(fields, [.resume], device) else {
@@ -294,7 +295,6 @@
         settings.isPaused = false
         settings.host.restart.state = .none
         settings.host.restart.expectedBackAt = nil
-        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("host", "leave"):
         guard

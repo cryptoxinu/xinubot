@@ -275,6 +275,8 @@ public final class GuideModel {
     do {
       if !parts.isOn(namespace), try await !parts.turnOn(namespace) { return }
       change { $0.wanted.remove(namespace) }
+    } catch let problem as TextProof.Problem {
+      fault = problem.words
     } catch {
       fault = "This could not be switched on."
     }

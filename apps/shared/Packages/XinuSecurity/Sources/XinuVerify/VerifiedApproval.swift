@@ -16,6 +16,8 @@ public enum VerifyError: Error, Equatable {
   case notASheet
   /// A sheet that does not hold the terms that it shows.
   case sheetMismatch
+  /// The sends of a series are not the ones that the draft shows, in its order.
+  case seriesMismatch
 }
 
 /// An action whose content was hashed on this device. The signing sheet draws from this and from nothing else.
@@ -47,6 +49,8 @@ public struct VerifiedApproval: Sendable, Equatable {
   public let draftFacts: [DraftFact]
   public let warnings: [String]
   public let mayHaveGone: String?
+  /// Of a draft that goes out as several sends. `payload` is then all of its text.
+  public let series: VerifiedSeries?
   /// The item of the vault that this act uses. What is said here of the act is a part of what is signed. The rest, such as
   /// the title, is compared with the seal of the item before anybody signs.
   public let vault: VaultUseShown?
@@ -57,7 +61,7 @@ public struct VerifiedApproval: Sendable, Equatable {
     covers: [GrantSwitch], policyVersion: Int,
     epoch: Int, expiresAt: Millis, floor: Bool, rule: String, taintSource: String?,
     disclosure: String?, earlier: [EarlierCopy], prepared: PrepareAnswer? = nil,
-    vault: VaultUseShown? = nil, usesVault: Bool = false
+    series: VerifiedSeries? = nil, vault: VaultUseShown? = nil, usesVault: Bool = false
   ) {
     self.actionId = actionId
     self.digest = digest
@@ -68,8 +72,8 @@ public struct VerifiedApproval: Sendable, Equatable {
       // One use, for which Xinu Host has made a key. Without that no yes could open anything.
       case .once where usesVault: vault?.offer != nil
       case .task where usesVault, .always where usesVault: false
-      case .task: !floor && grant != nil && runId != nil
-      case .always: !floor && selection != nil
+      case .task: series == nil && !floor && grant != nil && runId != nil
+      case .always: series == nil && !floor && selection != nil
       default: true
       }
     }
@@ -90,6 +94,7 @@ public struct VerifiedApproval: Sendable, Equatable {
     draftFacts = prepared?.facts ?? []
     warnings = prepared?.warnings ?? []
     mayHaveGone = prepared?.mayHaveGone
+    self.series = series
     self.vault = vault
   }
 
@@ -232,8 +237,13 @@ public func verify(
   }
   let whole = signature.map { "\(text)\n\n\($0)" } ?? text
   let bytes = Data(whole.utf8)
-  guard bytes.elementsEqual(answer.text.utf8), sha256Hex(bytes) == answer.content.payloadSha256
-  else { throw VerifyError.payloadMismatch }
+  let series = try answer.series.map {
+    try verify($0, of: answer, text: text, signature: signature)
+  }
+  if series == nil {
+    guard bytes.elementsEqual(answer.text.utf8), sha256Hex(bytes) == answer.content.payloadSha256
+    else { throw VerifyError.payloadMismatch }
+  }
   try check(answer.grant, against: answer.content, epoch: answer.epoch)
   let held = try object(target)
   let approval = VerifiedApproval(
@@ -244,7 +254,7 @@ public func verify(
     covers: answer.covers,
     policyVersion: answer.policyVersion, epoch: answer.epoch, expiresAt: answer.expiresAt,
     floor: answer.floor, rule: rule, taintSource: nil, disclosure: nil, earlier: answer.earlier,
-    prepared: answer)
+    prepared: answer, series: series)
   return (approval, differences(held, answer.content.target))
 }
 

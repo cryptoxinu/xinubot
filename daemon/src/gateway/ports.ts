@@ -50,6 +50,8 @@ export interface IdentityKey {
   publicKey(): string;
   /** ECDSA P-256 with SHA-256: `r` and `s`, 64 bytes. */
   sign(data: Uint8Array): Uint8Array;
+  /** 32 secret bytes for one use, that follow from the key. No backup holds the key, so none can work them out. */
+  derive(label: string): Uint8Array;
 }
 
 /**
@@ -258,7 +260,13 @@ export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
  * It may hear of the same device again, and after a restore before its own module has begun its work. It must not throw:
  * that would keep the device, or stop the start.
  */
-export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
+export type OnRevoked = (
+  t: Tx,
+  deviceId: string,
+  /** `isDisowned`: the owner says in the same moment that it was never theirs.
+   * `onDisowned` follows in this transaction and says what work stopped. */
+  o: { approvalOnly: boolean; keyIds: string[]; isDisowned?: boolean },
+) => void;
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
   list(): DeviceRecord[];
@@ -312,6 +320,14 @@ export interface OwnerSignedCheck {
     kinds: readonly K[],
     callerId?: string,
   ): Extract<OwnerBody, { kind: K }>;
+  /** The same without spending the nonce, for an answer that asks for one thing more; `spend` follows once it counts. */
+  verify<K extends OwnerBody['kind']>(
+    t: Pick<Tx, 'prepare'>,
+    s: OwnerSigned,
+    kinds: readonly K[],
+    callerId?: string,
+  ): Extract<OwnerBody, { kind: K }>;
+  spend(t: Tx, s: OwnerSigned, body: OwnerBody): void;
 }
 
 /** L19a. Null: nothing is certain to come. */
@@ -434,6 +450,32 @@ export type QuestionAct = (
   a: { answer: string; kept: JsonObject },
   c: CallContext,
 ) => void;
+/** A question that code has asked, with what was put beside its card. */
+export interface CodeQuestion {
+  cardId: string;
+  threadId: string;
+  runId: string | null;
+  askedAt: number;
+  kept: JsonObject;
+  /** What the owner has just answered. Without it, somebody looks whether the question still stands. */
+  answer?: string;
+}
+/** One kind of question that code asks. None is registered without what ends it. */
+export interface QuestionKind {
+  /** Throws where this answer is not taken at all, before anything is done. The card then stays open as it is. */
+  takes?: (t: Tx, q: CodeQuestion, c: CallContext) => void;
+  /**
+   * Why there is nothing left to ask, in the words that the owner reads, or null while it is open. With an `answer`: why just
+   * that cannot be done any more, and null for one that asks for nothing.
+   */
+  over: (r: Reader, q: CodeQuestion) => string | null;
+  /** In the transaction of the answer. Without it, the place that asked hears of the answer after its commit. */
+  act?: QuestionAct;
+  /** That place itself tells the owner what became of a late answer. */
+  tells?: true;
+  /** It was asked in the middle of a talk: a stop of its run ends it, and a plain no as the next word of the owner. */
+  inTalk?: true;
+}
 /**
  * What follows when the owner has answered a notice for good, by its code. It runs in the transaction of the answer,
  * after the card is resolved: both hold, or neither.
@@ -456,7 +498,7 @@ export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
 export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: boolean }>('notice');
-export const questionActs = new Registry<string, QuestionAct>('question of code');
+export const questionKinds = new Registry<string, QuestionKind>('question of code');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
 export const requestChecks = new Registry<string, RequestCheck>('check before a request');
 

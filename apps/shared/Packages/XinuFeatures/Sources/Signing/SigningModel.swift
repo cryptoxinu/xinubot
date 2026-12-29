@@ -272,8 +272,41 @@ final class SigningModel {
     return approval?.actionId
   }
 
+  /// What the owner ordered in the open app is signed without the sheet, over the same checks. They have read none of
+  /// it here, so anything that they could not have known when they ordered leaves it to the card.
+  func signOrdered(while isOpen: @escaping () -> Bool) async -> Bool {
+    stillOpen = isOpen
+    defer { stillOpen = { true } }
+    guard isOpen(), isAsOrdered else { return false }
+    wasReadToTheEnd = true
+    await sign()
+    return isDone
+  }
+
+  /// Nil while the Mac still makes it ready.
+  var orderedIsReady: Bool? {
+    switch content {
+    case .loading: nil
+    case .decision: waitsForDraft ? nil : true
+    default: false
+    }
+  }
+
+  private var isAsOrdered: Bool {
+    guard orderedIsReady == true, case .decision(_, differences: []) = content, choice == .once,
+      let approval, strange.isEmpty,
+      approval.earlier.isEmpty, approval.mayHaveGone == nil, draft?.mayHaveGone == nil,
+      !approval.draftFacts.contains(where: { DraftFacts.isWarning($0.kind) })
+    else { return false }
+    let news: [DraftFlag] = [.youReplied, .threadMoved, .otherDraft]
+    return !approval.draftFlags.contains(where: news.contains)
+  }
+
+  @ObservationIgnored private var stillOpen: () -> Bool = { true }
+
   /// Asked once more between the face and the outbox.
   private func isStillAsked() async throws -> Bool {
+    guard stillOpen() else { return false }
     if hasOwnWords {
       guard workspace.isClean(purges) else { return false }
       if case .owner(.automation(let automation), _, let words, _) = shown {
@@ -372,6 +405,11 @@ final class SigningModel {
     else { return nil }
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
+    if prepared, case .x = now.target {
+      guard !edited, let terms = now.x, let reviewed = original.x,
+        terms.priceMicro == reviewed.priceMicro
+      else { return nil }
+    }
     if prepared { return .prepared }
     if waitsForDraft, open { return .saved }
     return nil
@@ -987,7 +1025,7 @@ final class SigningModel {
       case .decision(let approval, _):
         try await workspace.decide(
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
-          reason: ActionWords.prompt(approval.content), thread: card?.threadId, card: card?.id,
+          reason: ActionWords.prompt(approval), thread: card?.threadId, card: card?.id,
           ifStill: self.isStillAsked)
       case .renewal(let grants, _):
         guard let card else { return }

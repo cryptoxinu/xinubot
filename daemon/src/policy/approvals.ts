@@ -22,6 +22,7 @@ import type { StoredMandates } from './mandates/index.ts';
 import { mint } from './minting.ts';
 import { readPayload } from './payload.ts';
 import { STANDING, offersStanding } from './same-yes.ts';
+import { seriesOf } from './series.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
 import type { VaultUsePort } from '../vault/use/port.ts';
 
@@ -129,7 +130,9 @@ export class Approvals {
     const hasNoOffer = isUse && vaultUse?.shown(t, a) === null;
     if (onlyDeny || hasNoOffer || typeof size !== 'number' || size > MAX_SHOWN_BYTES) choices = ['deny'];
     // A copy that turned up since is a condition of the floor.
-    if (earlier.length > 0) choices = choices.filter((c) => c === 'once' || c === 'deny');
+    // One of a series is allowed with all the others or not at all.
+    if (earlier.length > 0 || seriesOf(t, a.id).length > 0)
+      choices = choices.filter((c) => c === 'once' || c === 'deny');
     // A grant for a task that is over would never end.
     const run = findRun(t, a.runId);
     if (run === null || !isActive(run.state)) choices = choices.filter((c) => c !== 'task');
@@ -274,6 +277,13 @@ export class Approvals {
       ...words,
       ...(isAgain ? { rule: `${words.rule} ${STANDING}` } : {}),
       ...offer,
+      // A copy that turned up since, and one that can only be refused, is for the owner to look at.
+      ...(vault === null &&
+      a.decision.isOrdered === true &&
+      offer.earlier.length === 0 &&
+      offer.choices.includes('once')
+        ? { ordered: true }
+        : {}),
       ...(vault === null ? {} : { vault }),
     };
   }
