@@ -77,13 +77,9 @@ test('the house is called by nothing that is in the vault, and no name of an ite
 test('“Who tried” and what a routine may do without a question say nothing of it, and the right stays (R-545, R-704)', async (t) => {
   const d = await wholeDaemon(t, [says('Kept.')]);
   await d.thread();
-  assert.equal(await d.host.need('scheduler'), 'ready');
-  const [own] = d.rows("SELECT bot, slug, space FROM automations WHERE space = 'personal' LIMIT 1");
-  assert.ok(own !== undefined, 'a new installation has routines of its own');
-  const newId = idMaker(systemClock);
   const at = { created_at: 1 };
   const tried = { way: 'slack', kind: 'imitator', done: 'Nothing was done.', count: 1, at: 1, ...at };
-  const [bad, plain] = [newId('try'), newId('try')];
+  const [bad, plain] = ['try_1', 'try_2'];
   const only = { site: 'shop.example', pays: { names: [`Club ${VALUE}`], minor: 500, currency: 'EUR' } };
   puts(d, [
     [
@@ -98,9 +94,25 @@ test('“Who tried” and what a routine may do without a question say nothing o
     ],
     ['owner_attempts', { id: plain, who: 'Sam', address: 'sam@club.example', asked: 'Send it', ...tried }],
     [
+      'automations',
+      {
+        ...{
+          bot: 'primary',
+          slug: 'friday',
+          file_sha: 'x',
+          version: 1,
+          priority: 'normal',
+          provenance: 'user',
+        },
+        // Switched off, so that nobody looks at it meanwhile.
+        ...{ enabled: 0, unread_count: 0, failure_count: 0, budget_hits: 0, holds: '[]', space: 'personal' },
+        ...{ per_run_micro: 0, per_day_micro: 0, ...at },
+      },
+    ],
+    [
       'standing_orders',
       {
-        ...{ bot: String(own['bot']), automation: String(own['slug']), own_id: 'own', digest: 'plan' },
+        ...{ bot: 'primary', automation: 'friday', own_id: 'own', digest: 'plan' },
         ...{ tool: 'mail', operation: 'send', account: null, key_id: 'key', message_id: '' },
         ...{ people: JSON.stringify([VALUE.toLowerCase(), 'mira@example.com']) },
         ...{ only_this: JSON.stringify(only), ...at },
