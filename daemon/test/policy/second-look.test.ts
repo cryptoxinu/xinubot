@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ModelRef } from '../../src/models/types.ts';
 import { type LookAsked, type Objection, secondLook, verdictIn } from '../../src/policy/second-look.ts';
+import { LOCK } from '../../src/unlock/open.ts';
 import { mail, mcp, read, send } from '../fakes/fixture-tools.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { PRIVATE, TAINTED, policyStart } from '../support/policy-start.ts';
@@ -39,6 +40,43 @@ test('look.off: nobody is asked before the owner switches it on', async (t) => {
   assert.equal((await p.judge(w.ctx, toAnn())).answer, 'allow');
   assert.equal(model.asked.length, 0);
   await w.end();
+});
+
+test('look.order: the second look can question an automatic send but cannot authorise a closed request', async (t) => {
+  const wasOpen = LOCK.open;
+  LOCK.open = true;
+  t.after(() => {
+    LOCK.open = wasOpen;
+  });
+  const seen: LookAsked[] = [];
+  let objection: Objection | null = null;
+  const p = await policyStart(t, {
+    readOwner: (q) => Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: [ANN] }),
+    secondLook(q) {
+      seen.push(q);
+      return Promise.resolve(objection);
+    },
+  });
+  p.item('thing_setting', KEY, true);
+  const words = `Write to ${ANN} that I come at noon.`;
+  const call = send(mail(p.mail, { to: [ANN] }));
+  const w = await p.atWork({ words, mode: 'ask', proof: 'session:ses_of_the_phone' });
+  const fine = await p.judge(w.ctx, call);
+  assert.equal(fine.answer, 'allow');
+  assert.deepEqual(fine.rules, [{ step: 7, ruleId: 'order.session' }]);
+  assert.deepEqual(seen[0]?.said, [words]);
+  objection = 'wrong_receiver';
+  const held = await p.judge(w.ctx, call);
+  assert.deepEqual([held.answer, looks(held)], ['ask', ['look.wrong_receiver']]);
+  await w.end();
+
+  objection = null;
+  const closed = await p.atWork({ words, mode: 'ask', proof: 'closed:siri' });
+  const waiting = await p.judge(closed.ctx, call);
+  assert.equal(waiting.answer, 'ask');
+  assert.ok(waiting.rules.some((r) => r.ruleId === 'while_closed'));
+  assert.equal(seen.length, 2);
+  await closed.end();
 });
 
 test('look.switch: on holds at once, and off only with the signature of the owner', async (t) => {

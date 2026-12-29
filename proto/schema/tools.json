@@ -477,6 +477,12 @@
         "save": { "effect": "internal_write" },
         "rule": { "effect": "internal_write" }
       }
+    },
+    "health_numbers": {
+      "load": "deferred",
+      "lane": "L25e",
+      "labels": ["per_result"],
+      "operations": { "read": { "effect": "read" } }
     }
   }
 }

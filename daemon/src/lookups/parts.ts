@@ -1,11 +1,12 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, Labels, PlacePurpose } from '@xinu/proto';
 import type { JSONSchema } from '../models/types.ts';
 import type { LabelStore } from '../policy/types.ts';
 import type { Redactor } from '../ports.ts';
+import { NONE, OWNER_PLACE } from '../tools/labels.ts';
 import type { Operation, ToolContext, ToolResult } from '../tools/types.ts';
 import type { CodeViews } from '../views/from-code.ts';
 import type { Citations } from '../web/citations.ts';
-import { webResult } from '../web/results.ts';
+import { FROM_WEB, webResult } from '../web/results.ts';
 import { audienceOfRun } from '../engine/automation-visibility.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Asker } from './desk.ts';
@@ -21,8 +22,19 @@ declare module '../host.ts' {
   }
 }
 export interface OwnerPlace {
-  /** Asked only for a question that needs it. Null: the phone does not say, whatever the reason. */
-  now(o: { runId: string; threadId: string; signal: AbortSignal }): Promise<Point | null>;
+  /** Whether `now` would ask a phone. It asks nobody: before the first yes to a service the phone hears nothing. */
+  canAsk(o: { runId: string; threadId: string }): boolean;
+  /**
+   * Asked only for a question that needs it. The code that asks says what for, never the model, and the phone rounds by
+   * that. Null: the phone does not say, whatever the reason. Who asks keeps the answer nowhere, rounded or not, nor what
+   * was found under it (R-589).
+   */
+  now(o: {
+    runId: string;
+    threadId: string;
+    purpose: PlacePurpose;
+    signal: AbortSignal;
+  }): Promise<Point | null>;
 }
 
 /** What both tools need. */
@@ -51,7 +63,8 @@ export const object = (properties: Record<string, Json>): JSONSchema => ({
 /** Of an operation that asks a public service, and the owner once before that. */
 export const LOOKS_UP = {
   ...{ effect: 'read', waits: true, timeoutMs: 45_000 },
-  labels: { readsPrivate: false, returnsUntrusted: true },
+  // What the service says is a stranger's. The question for the owner is not, or no phone would be asked after it.
+  labels: 'per_result',
 } as const satisfies Partial<Operation>;
 
 /** How numbers are written. What the owner wants from now on is kept beside the switch of the service. */
@@ -67,10 +80,24 @@ export function unitsFor(p: LookupParts, service: Service, wanted?: Units): Unit
 const SHOWN =
   'The owner sees a card with this already. Answer the question itself in one or two short sentences, cite the ref, and do not repeat the card.';
 
+/** What lies around the owner says where they are: it is theirs, and strangers have written it. */
+const AROUND_OWNER: Labels = { ...FROM_WEB, private: true, privateSources: [OWNER_PLACE] };
+
 /** The card, when somebody is there to look at it, and the facts for the model with the source and its age. */
 export async function answerWith(
   p: LookupParts,
-  o: { service: Service; facts: JsonObject; view: JsonObject; readAt: number; more?: string; url?: string },
+  o: {
+    service: Service;
+    facts: JsonObject;
+    view: JsonObject;
+    readAt: number;
+    more?: string;
+    url?: string;
+    /** It holds words and numbers of ours alone, and no word that came from outside. */
+    isOurs?: boolean;
+    /** It was looked for around the place that the phone gave. */
+    isAroundOwner?: boolean;
+  },
   ctx: ToolContext,
 ): Promise<ToolResult> {
   const { credit, creditUrl } = SERVICES[o.service];
@@ -78,14 +105,16 @@ export async function answerWith(
   const url = o.url ?? creditUrl;
   const [ref = ''] = await p.citations().mark(ctx.runId, [{ url, title: credit, retrievedAt: o.readAt }]);
   const cardId = ctx.attended
-    ? (p.views()?.show(o.view, ctx, { asOf: o.readAt, untrusted: true }) ?? null)
+    ? (p.views()?.show(o.view, ctx, { asOf: o.readAt, untrusted: o.isOurs !== true }) ?? null)
     : null;
   const notes = [...(o.more === undefined ? [] : [o.more]), ...(cardId === null ? [] : [SHOWN])];
-  return webResult({
+  const result = webResult({
     ...o.facts,
     sources: [{ ref, url, title: credit }],
     minutesOld: Math.max(0, Math.round((ctx.clock.now() - o.readAt) / 60_000)),
     ...(cardId === null ? {} : { cardId }),
     ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
   });
+  if (o.isOurs === true) return { ...result, origin: 'system', labels: NONE };
+  return o.isAroundOwner === true ? { ...result, labels: AROUND_OWNER } : result;
 }

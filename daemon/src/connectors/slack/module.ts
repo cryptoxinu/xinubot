@@ -9,6 +9,7 @@ import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerFloor,
+  registerNames,
   registerRepliedTo,
   registerSubjectRule,
   signature,
@@ -27,6 +28,7 @@ import { Http } from '../../web/http.ts';
 import { sourceRef } from '../shared/handles.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { accessOf, registerSlackSettings, setAccess } from './access.ts';
+import { namesSeen } from './audience-record.ts';
 import { SlackApi } from './api.ts';
 import { READ_SCOPES, WRITE_SCOPES, slackDescriptor } from './descriptor.ts';
 import { SlackUnread, UNREAD_GATE, threadOfRef } from './digest.ts';
@@ -132,6 +134,7 @@ export function slackModule(o: {
         });
       });
       registerRepliedTo('slack', () => Promise.resolve([]));
+      registerNames('slack', namesSeen);
       registerSubjectRule(...SEND, slackSubjects);
       registerFloor(...SEND, ({ target, payload }) => {
         const { account, conversation } = target as unknown as SlackTarget;

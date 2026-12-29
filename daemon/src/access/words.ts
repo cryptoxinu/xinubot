@@ -23,6 +23,8 @@ const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
+const NUMBERS =
+  'Tell you your steps, sleep, resting pulse and training from Apple Health, once you have switched them on yourself. Only a model on your own host may read them';
 const ON_X = 'Read your posts on X, the answers to them and a conversation there, for what X charges you';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const TELEGRAM =
@@ -58,7 +60,7 @@ const HOME_PLACE =
  * tab shows is text from outside, and after that no mode answers.
  */
 const BY_MODE =
-  'A bot whose own mode is to work without asking does this unasked while you are there, until it has read something from outside';
+  'A bot whose own mode is to work without asking does this unasked while you are there. Once it has read something from outside it asks before what you did not order';
 /** The classes `open` and `safer` of `house/classes.ts`. What is `guarded` there stands under `house_guarded`. */
 const ACTS = `Setting lamps, blinds, scenes and other things at home, also a thermostat within its limits, and locking doors, closing garage doors, gates and valves, arming alarms and switching off what heats. ${BY_MODE}`;
 /** What the owner's word for the task covers, also after text from outside (`policy/errand.ts`). */
@@ -109,6 +111,7 @@ const ROWS: Readonly<Record<string, string>> = {
     'Show you a better way to do something it does for you, which it keeps only when you say so',
   'skills.learn':
     'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
+  'plug_ins.add': 'Look at a plug-in from a link and put it before you. Only you install it and turn it on',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,
@@ -146,6 +149,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.close': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
+  'health.read': NUMBERS,
   'mail.search': MAIL,
   'find.search': FIND,
   'find.hand_over': FIND,
@@ -294,7 +298,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,
   'errand.submit': SENDS_FORM,
-  outside_text: `Sending a message, or anything else with an effect outside, after a bot has read a web page, a mail or a file from outside. Only these go on: ${LOOKING_UP}, plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text`,
+  outside_text: `Sending a message, or anything else with an effect outside, that you did not order, after a bot has read a web page, a mail or a file from outside. Only these go on: ${LOOKING_UP}, plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text`,
   earlier_copy: 'Sending again when an earlier copy may have gone',
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',

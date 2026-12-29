@@ -10,7 +10,7 @@ import {
 } from '../../../src/runtime/claude-plan/admission.ts';
 
 const ref: ModelRef = { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'plan' };
-const policy: ContextPolicy = { spaces: ['home'], dataClass: 'personal', private: false };
+const policy: ContextPolicy = { spaces: ['home'], dataClass: 'personal', private: false, health: false };
 
 const facts = (over: Partial<TurnFacts> = {}): TurnFacts => ({
   ownersTurn: true,

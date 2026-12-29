@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject, NoticeCard, RowCondition, UpcomingFiring } from '@xinu/proto';
+import type { AlarmsAnswer, JsonObject, NoticeCard, RowCondition, UpcomingFiring } from '@xinu/proto';
 import { reminderRows } from '../../src/reminders/rows.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { until } from '../support/model-lab.ts';
@@ -79,6 +79,15 @@ test('daemon.reminder_rows: the form over HTTP, what a phone holds of it, and a 
     (await held(away.slug))[0]?.unchecked ?? '',
     /^Could not check whether “amount” of “Rent” is below “100”/,
   );
+
+  // Only the Mac can look at the row, at the time itself, so it is no real alarm: that would ring later than it says.
+  const { line: asked } = await app.reminder(away.slug, { state: 'edit', alarm: true });
+  assert.match(
+    asked,
+    /It has a condition that is looked at when it comes, so it is a usual reminder and no real alarm\./,
+  );
+  assert.deepEqual(((await d.phone.call('GET', '/alarms')) as unknown as AlarmsAnswer).alarms, []);
+  assert.deepEqual(d.rows('SELECT 1 FROM alarms'), []);
 
   // The other row condition comes true, so the phone holds nothing of it any more.
   await write({ bill: 'Rent', amount: { minor: 5000, currency: 'EUR' } });

@@ -9,6 +9,7 @@ import {
   validateSecondOpinionAsked,
 } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { switchOff, withSteps } from '../health-days/support/lab.ts';
 import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
@@ -21,7 +22,7 @@ import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
 import { RENAMES } from './parts/views.ts';
-import { type Said, allEvents } from './said.ts';
+import { NO_LOCK, type Said, allEvents } from './said.ts';
 import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
@@ -45,10 +46,13 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
+  ...{ 'POST /lock/unlock': NO_LOCK, 'POST /lock/pin': NO_LOCK, 'POST /lock/requests/{id}': NO_LOCK },
   'POST /accounts/{id}/x-looked': 'only for an account at X, and here there is none',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
+  'PUT /owner-place': NEEDS_OTHER,
+  'DELETE /owner-place': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
   'POST /host/readiness/{id}/leave': 'only for a row that is wrong, and here none was read',
   'POST /host/restart/prepare': 'it stops everything until the Mac was restarted',
@@ -228,6 +232,10 @@ async function doesMore(w: World): Promise<void> {
       );
       await app.enable(ref);
       await phone.change('POST', '/automations/primary/parcel/hooks/parcel/key');
+    },
+    async numbers() {
+      await withSteps(d);
+      await switchOff(d);
     },
     async models() {
       const profile = only("SELECT id FROM accounts WHERE kind = 'provider'");

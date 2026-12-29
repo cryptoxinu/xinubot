@@ -49,6 +49,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   mandates: { state: 'stopped', purpose_by: 'owner', report: 'each', away_days: 3, version: 1, revision: 1 },
   mandate_drafts: { why: 'new', state: 'open' },
   automations: { bot: 'primary', slug: 'planted', priority: 'normal', provenance: 'user' },
+  owner_attempts: { id: 'try_1', way: 'siri', kind: 'while_closed', count: 1 },
+  standing_orders: { bot: 'primary', automation: 'planted', people: JSON.stringify([CANARY]) },
   watches: { bot: 'primary', automation: 'planted' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
   rule_changes: { kind: 'text_rule', key: 'k' },
@@ -141,6 +143,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   house_state: { part_id: HOUSE_PART, ability: 'media', source: 'told' },
   house_log: { part_id: HOUSE_PART, ability: 'media', result: 'told' },
   house_days: { part_id: HOUSE_PART, meter_sum: 1 },
+  health_days: { kind: 'steps', unit: 'count', value: 1 },
 };
 const PREFIX: Readonly<Record<string, string>> = {
   ...{
@@ -221,6 +224,8 @@ export const tablesOfAccounts = (x: MemoryTest): string[] => [
 function plantRows(x: MemoryTest, t: Tx, from?: string): void {
   const only = from === undefined ? null : new Set(tablesOfAccounts(x));
   const { db } = openOf(t);
+  // An order of a routine comes before the routine in the list of tables.
+  db.prepare('PRAGMA defer_foreign_keys = ON').run();
   const run =
     x.count('SELECT count(*) FROM runs') > 0 ? String(db.prepare('SELECT id FROM runs').get()?.['id']) : '';
   const thread = String(db.prepare('SELECT thread_id FROM runs').get()?.['thread_id']);
