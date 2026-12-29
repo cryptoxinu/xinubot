@@ -15,6 +15,9 @@ export const ON_ORDER: Readonly<Record<string, string>> = {
   privacy_pane: 'This part of System Settings decides who can see and control this Mac.',
   key_chord: 'These keys lock the Mac, end your session or delete something at once.',
   password_change: 'This makes an account or sets a password.',
+  purchase:
+    'This orders or pays, and no code has checked the sum. Look at what the page says before you allow it.',
+  sign: 'This signs something in your name.',
 };
 /**
  * Tools with a wall of their own that no sheet opens: the sandbox of a command, and the reader that asks a service. The

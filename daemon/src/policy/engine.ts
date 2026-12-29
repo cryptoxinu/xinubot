@@ -53,6 +53,7 @@ import { amountText } from '../trackers/values.ts';
 import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
+import { PURCHASE, paysInRoutine } from './routine-pays.ts';
 import { type Fired, hardRefusal, hardRules, opensOnOrder } from './steps.ts';
 import type {
   ApprovalOffer,
@@ -214,6 +215,8 @@ export class StoredPolicy implements Policy, OwnerOrder {
       const c = this.#caseOf(t, p, keys);
       const rules = hardRules(c, this.#o.dataRoot);
       if (!opensOnOrder(c, rules) || c.isLeftBehind || c.run.mandate !== undefined) return null;
+      if (rules.every((r) => r.ruleId === PURCHASE.ruleId) && paysInRoutine(c))
+        return { rules, question: null };
       const said = (ownerSaid(t, c.run, c.now) ?? []).slice(-MOST_SAID);
       return said.some((m) => m.isHere) ? { rules, question: this.#questionFor(t, c, said, []) } : null;
     });

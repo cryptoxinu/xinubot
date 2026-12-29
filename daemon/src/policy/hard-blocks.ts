@@ -44,9 +44,12 @@ const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
  */
 export const hardBlocks = (c: Case, dataRoot: string): string[] => [...new Set(blocksOf(c, dataRoot))];
 
+export const isPurchase = ({ risks, reach }: Case['a']): boolean =>
+  risks.includes('purchase') || reach === 'money';
+
 function* blocksOf(c: Case, dataRoot: string): Generator<string> {
   const { a } = c;
-  if (a.risks.includes('purchase') || a.reach === 'money') yield 'purchase';
+  if (isPurchase(a)) yield 'purchase';
   if (a.risks.includes('sign')) yield 'sign';
   if (a.risks.includes('password_change')) yield 'password_change';
   yield* appBlocks(a.apps ?? []);

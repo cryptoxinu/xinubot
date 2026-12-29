@@ -20,6 +20,7 @@ import {
   type Classed,
   type ControlClass,
   type ControlFacts,
+  type MoneyLines,
   type PaymentFacts,
   type SiteRule,
   chargesOn,
@@ -175,6 +176,8 @@ export interface Judged extends Classed {
   facts: ControlFacts | null;
   raw: RawControl | null;
   url: string | null;
+  /** Of an order: what the page says of money at this moment. */
+  money?: MoneyLines;
 }
 
 const noPicture = (): XinuError =>
@@ -705,7 +708,7 @@ export class Tab {
     this.#look.known.set(ref, known);
     const now = this.#judge(known, a);
     if (isStricter(now.class, then.class)) throw stale();
-    return now;
+    return now.class === 'order' ? { ...now, money: moneyLines(documents.said.map((d) => d.text)) } : now;
   }
 
   /**

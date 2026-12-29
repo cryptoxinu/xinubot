@@ -25,7 +25,8 @@ import {
 } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
-import { answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
+import { type Asking, answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
+import { PURCHASE, isPaidByRoutine } from './routine-pays.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -76,15 +77,21 @@ export function judge(
   const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
   if (answer === 'block' || (answer === 'allow' && !isLimited)) return alone;
-  if (!asking.every((x) => isAnswered(c, x))) return alone;
+  // The owner sees each purchase that they order (R-711). Only a routine pays by the order that made it.
+  const paysFor = c.a.pays !== undefined && asking.some(isOfPurchase);
+  if (!asking.every((x) => isAnswered(c, x) || (paysFor && isOfPurchase(x)))) return alone;
+  if (paysFor) return byRoutine(c, alone, asking);
   const { own } = c.a;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
-  const isAgain = isSignedAgain(c);
   if (own !== undefined && answerOf(c).answer === 'ordered')
-    return isAgain ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
-  if (isAgain) return alone;
-  const standing = isLimited ? null : standingOrderOf(c, asking);
-  return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
+    return isSignedAgain(c) ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
+  return isLimited ? alone : byRoutine(c, alone, asking);
+}
+const isOfPurchase = ({ ruleId }: Fired): boolean => ruleId === PURCHASE.ruleId;
+
+function byRoutine(c: Case, judged: Judged, asking: readonly Asking[]): Judged {
+  const standing = isSignedAgain(c) ? null : standingOrderOf(c, asking);
+  return standing === null ? judged : asOrdered(c, judged, standing, 'order.routine');
 }
 
 /** As without the term that lets it go, where the order of the owner answers all that asks then. */
@@ -144,7 +151,7 @@ function judgeAlone(
     sheet?: readonly Fired[];
   },
 ): Judged {
-  const { sheet = [] } = o;
+  const { sheet = isPaidByRoutine(c) ? [PURCHASE] : [] } = o;
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false, sheet });
   if (blocked !== null) return blockedBy(blocked);
 

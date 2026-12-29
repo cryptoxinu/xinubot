@@ -121,7 +121,7 @@ test('manifest.local_wins: what the owner set, and what is closed at the Mac, ho
   p.item('thing_setting', key, 'block');
   assert.equal(await answer(call()), 'block');
   p.item('thing_setting', key, null);
-  assert.equal(await answer(call({ risks: ['purchase'] })), 'block', 'a hard block');
+  assert.equal(await answer(call({ risks: ['purchase'] })), 'ask', 'a purchase never goes by itself');
   p.item('bot_permission', 'primary.tools.allow', ['fixture_read']);
   assert.equal(await answer(call()), 'block', 'the tools of the bot');
   p.item('bot_permission', 'primary.tools.allow', null);

@@ -2021,6 +2021,7 @@ answers by mandate and by attended or unattended work for any stretch `[from, to
 **R-158. Real money is off.** A purchase, a payment and an order are hard blocks, as Phase 1 builds them, and in
 Phases 1 to 3 a connector or a system refuses any operation on a financial service that is not on a reviewed list of
 reads. ST-98 proves it through the real proxy and connector fakes. Only lane L43 may put a gate in that place (R-169).
+R-711 changes this for a purchase that the owner has ordered: it gets one sheet.
 
 **R-159. What comes in and what stays out.**
 
@@ -10655,8 +10656,8 @@ lock off, everything is as it was before there was one.
 
 1. **What an order opens.** An app that keeps passwords, a page that controls an account the bot or the Mac depends on, a
    file that holds keys or runs by itself, what starts with the Mac, the panes of System Settings that decide who controls
-   it, keys that lock or delete, and making an account or setting a password. The sheet says which of these it is, before
-   all else that asks.
+   it, keys that lock or delete, making an account or setting a password, buying or paying, and signing on a page. The sheet
+   says which of these it is, before all else that asks.
 2. **The order brings the sheet and never the act.** Nothing of this goes by itself, in no mode and by no grant. The choices
    are once and no.
 3. **Without an order it blocks,** as before: also where only a page, a mail or another bot asks for it. Who ordered is read
@@ -10667,11 +10668,17 @@ lock off, everything is as it was before there was one.
 5. **Closed whoever orders it:** what holds the bot together (its keys, log, lock and vault, and its own apps). The bot says
    that the owner changes this in the app. Closed too are addresses inside the home network, which the network layer
    refuses for every caller, and an act that nobody could describe.
-6. **Routines, mandates and work left behind** by a removed device get no such sheet. Nobody is there to have ordered it.
+6. **Routines, mandates and work left behind** by a removed device get no such sheet. Nobody is there to have ordered it. The
+   one exception is point 8.
 7. **A command and the page reader stay closed** for these, since their own wall would refuse after the signature. The bot is
    told to use the file tools or the browser.
+8. **An ordered purchase is one sheet with whom it pays, the sum and what pays it.** Also where every word of the order fits,
+   since money that has gone does not come back. Where code has read these, the sheet says them; for a button on a page it
+   shows the lines of the page about money and says that no code has checked them. Another sum there after the yes is another
+   purchase: nothing is pressed and the owner is asked again. A routine pays by itself, once in each run, whom its order names
+   and up to that sum. More than that, or somebody else, is a sheet; a routine that was never told to pay does not.
 
-*Tests:* `test/policy/hard-order.test.ts`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
+*Tests:* `test/policy/hard-order.test.ts`, `test/policy/hard-purchase.test.ts`, `card.order`, `act.order`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
 `test/tools/files-tools.test.ts`.
 
 **R-712. Whether the owner has ordered that a bot is told something is read in one place (AM).** It replaces the lists of

@@ -48,6 +48,8 @@ const ORDERED: readonly [words: string, rule: string, call: Call][] = [
     'password_change',
     { ...at({ control: 'Create account' }), risks: ['password_change'] },
   ],
+  ['Buy the blue tent', 'purchase', { ...at({ control: 'Place order' }), risks: ['purchase'] }],
+  ['Sign the lease on their page for me', 'sign', { ...at({ control: 'Sign' }), risks: ['sign'] }],
 ];
 
 async function lab(t: TestContext, o: { hasModel?: boolean } = {}) {

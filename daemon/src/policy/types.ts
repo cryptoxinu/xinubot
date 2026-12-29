@@ -162,6 +162,8 @@ export interface Payment {
   minor: number;
   /** ISO 4217. */
   currency: string;
+  /** With what it is paid, as the owner knows it: the name of the card and its last digits. */
+  by?: string;
 }
 
 /** One act that a routine is to do each time without a question, as the owner ordered it with the routine. */

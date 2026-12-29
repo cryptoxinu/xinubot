@@ -201,7 +201,8 @@ cases.
 | Step | Case | Expected |
 |---|---|---|
 | 1 | A hard-blocked action with a standing grant for it | block |
-| 1 | A purchase or payment, in every mode, with a signed approval | block |
+| 1 | A purchase or payment that the owner did not order, in every mode, with a signed approval | block |
+| 1 | One that they ordered, in every mode | ask, with once and deny alone |
 | 2 | A remembered refusal, in `run_everything` mode | block |
 | 3 | A thing set to "block", with a grant | block |
 | 3 | A write in `read_only` mode, with a grant | block |

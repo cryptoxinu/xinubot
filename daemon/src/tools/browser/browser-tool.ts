@@ -212,7 +212,9 @@ export function browserTool(p: BrowserToolParts): Tool {
       }
       const { url } = page;
       const seen = shownAct({ act, now, url, files: listed(files), downloads: op === 'download' });
-      if (signedClass(now) !== approved.target['class'] || !Buffer.from(seen).equals(approved.payload))
+      const isSame =
+        signedClass(now) === approved.target['class'] && now.money?.digest === approved.target['money'];
+      if (!isSame || !Buffer.from(seen).equals(approved.payload))
         throw new XinuError(
           'approval_mismatch',
           'the page has changed since the owner was asked; take a new snapshot and ask again',
@@ -389,7 +391,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   return {
     name: BROWSER_TOOL,
     description:
-      "For what web_fetch cannot read, and to act on sites by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. The last press of an order or signature is the owner's.",
+      'For what web_fetch cannot read, and to act on sites by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. Order or sign only if the owner asked: they get a card.',
     load: 'always',
     operations: {
       open: {

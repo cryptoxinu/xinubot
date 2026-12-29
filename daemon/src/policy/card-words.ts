@@ -12,10 +12,12 @@ import { toldServer } from './grants.ts';
 import { ON_ORDER } from './hard-blocks.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
 import { OUTSIDE } from '../tools/labels.ts';
+import { amountText } from '../trackers/values.ts';
 import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import type { LabelStore, StoredFacts } from './types.ts';
+import { PURCHASE } from './routine-pays.ts';
+import type { LabelStore, Payment, StoredFacts } from './types.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 
 /** Words of a tool, a server or a sender are cut here in a sentence of the card. */
@@ -202,6 +204,12 @@ export function whyHeld(r: Reader, { answer, rules }: Pick<Action['decision'], '
   return [...new Set(said)].join(' ');
 }
 
+function payingWords({ names, minor, currency, by }: Payment): string {
+  const to = names[0] === undefined ? '' : ` to ${quoted(names[0])}`;
+  const how = by === undefined ? '. Nobody has said with what it is paid' : ` with ${quoted(by)}`;
+  return `This pays ${amountText(BigInt(minor), currency)}${to}${how}.`;
+}
+
 /** What the card says of an action in words of code. What others chose is quoted, and looked at for odd characters. */
 export function wordsFor(
   r: Reader,
@@ -228,6 +236,8 @@ export function wordsFor(
     const name = place === '' ? 'this place' : quoted(place);
     if (ruleId === 'store.shared') return `Others can read ${name}, so this asks.`;
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
+    const { pays } = a.facts;
+    if (ruleId === PURCHASE.ruleId && pays !== undefined) return payingWords(pays);
     return OTHER_RULES[ruleId] ?? ON_ORDER[ruleId.replace(/^hard\./, '')] ?? floorSentence(ruleId);
   };
   // The owner's own words say which rule it is. One rule can ask for the act and for the place.
