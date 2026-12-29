@@ -528,6 +528,27 @@ both('leave.history: a crash after dispatch can precede the request', async (x, 
   assert.deepEqual(there(x), []);
 });
 
+both('leave.receipt: a restart remembers the request without claiming removal', async (x, id, p) => {
+  answers(x, { status: 202 });
+  const w = await x.atWork();
+  const c = await leave(x, w, id, put(x, p));
+  const action = actionOf(x, c);
+  const kill = x.killAt('after_receipt_commit');
+  const interrupted = says(x, w, c).catch((error: unknown) => {
+    if (!kill.happened()) throw error;
+  });
+  await Promise.race([interrupted, until('receipt committed', kill.happened)]);
+  await kill.restarted();
+  await x.f.host?.need('mail');
+  await x.clock.advance(10 * 60_000);
+  const recovered = x.action(action.id);
+  assert.equal(recovered.state, 'confirmed');
+  const told = textOf(x.read((r) => standing(r, recovered)));
+  assert.match(told, /list was asked to take you off/i);
+  assert.doesNotMatch(told, /done|you were removed/i);
+  assert.equal(there(x).length, 1);
+});
+
 both('leave.history: a crash after an unclear answer sends nothing again', async (x, id, p) => {
   answers(x, { status: 500 });
   const w = await x.atWork();
