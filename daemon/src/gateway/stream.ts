@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseFrame, HouseNow, JsonObject, NotesAsked, PlaceAsked } from '@xinu/proto';
+import type { HouseFrame, HouseNow, JsonObject, MacFileRequest, NotesAsked, PlaceAsked } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -215,6 +215,7 @@ class Client {
 
 /** What one device is asked, live, and answers by a request of its own. */
 export type DeviceQuestion =
+  | { type: 'files.request'; payload: MacFileRequest; canSend: () => boolean }
   | { type: 'place.asked'; payload: PlaceAsked }
   | { type: 'notes.asked'; payload: NotesAsked; canSend: () => boolean };
 
@@ -287,9 +288,9 @@ export class Streams implements DeltaSink {
   ask(deviceId: string, q: DeviceQuestion): void | (() => void) {
     const { type, payload } = q;
     const text = JSON.stringify({ type, payload, at: this.#h.clock.now() });
-    // Two runs can ask one phone at a time, and neither question takes the place of the other.
-    const key = q.type === 'place.asked' ? `${type} ${q.payload.askId}` : type;
-    const canSend = q.type === 'notes.asked' ? q.canSend : undefined;
+    // Two runs can ask one device at a time, and neither question takes the place of the other.
+    const key = q.type === 'place.asked' || q.type === 'files.request' ? `${type} ${q.payload.askId}` : type;
+    const canSend = 'canSend' in q ? q.canSend : undefined;
     for (const client of this.#clients) {
       if (client.device.id === deviceId) client.latest(key, text, canSend);
     }
@@ -323,6 +324,7 @@ export class Streams implements DeltaSink {
     );
     this.#clients.add(client);
     this.#presence.opened(device.id, client);
+    if (device.kind === 'mac') queueMicrotask(() => this.#h.optional('macFileLine')?.opened(device.id));
     let ping = clock.setTimer(PING_MS, function beat() {
       client.ping(clock.now());
       ping = clock.setTimer(PING_MS, beat);

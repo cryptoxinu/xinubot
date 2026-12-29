@@ -105,6 +105,13 @@ test('idle.writes: an hour at rest with the app open writes no row but the due t
   const quiet = async (): Promise<void> => {
     let before = -1;
     await w.sees('nothing is written any more', async () => {
+      // Two reads can agree while an earlier job is still running. Let the daemon advance each due
+      // ten-minute timer before the test moves its clock again.
+      const due = await w.rows(
+        "SELECT name FROM system_jobs WHERE schedule = 'every@10m' AND next_due_at <= ?",
+        w.clock.now(),
+      );
+      if (due.length > 0) return false;
       const now = await changes();
       const same = now === before;
       before = now;

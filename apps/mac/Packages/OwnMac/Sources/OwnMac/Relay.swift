@@ -23,7 +23,8 @@ public final class Relay: Sendable {
     var answered = 0
   }
 
-  private let credential: ProxyCredential
+  /// Nil: each connection brings one of its own, and without one it goes no further (L60, rule 38).
+  private let credential: ProxyCredential?
   /// The Unix socket of the proxy, in a folder that only this account can enter.
   private let way: String
   private let heard: @Sendable () -> Void
@@ -31,7 +32,7 @@ public final class Relay: Sendable {
 
   /// `heard` is called each time the proxy has answered the helper's question for its own page.
   public init(
-    way: String, credential: ProxyCredential, heard: @escaping @Sendable () -> Void = {}
+    way: String, credential: ProxyCredential?, heard: @escaping @Sendable () -> Void = {}
   ) {
     self.way = way
     self.credential = credential
@@ -41,8 +42,8 @@ public final class Relay: Sendable {
   /// How often it has answered that. A page of the internet says nothing here, nor does a refusal.
   public var answered: Int { state.withLock { $0.answered } }
 
-  @MainActor public func attach(to ports: some GuestPorts) {
-    ports.listen(on: LinkPort.relay) { self.serve($0) }
+  @MainActor public func attach(to ports: some GuestPorts, at port: UInt32 = LinkPort.relay) {
+    ports.listen(on: port) { self.serve($0) }
   }
 
   /// Ends every connection now and takes no other one.

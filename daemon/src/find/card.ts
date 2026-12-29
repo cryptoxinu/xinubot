@@ -35,6 +35,7 @@ export function candidatesOf(f: FindAnswer, turn: number): Candidates {
     const { hit } = r;
     keys.push({
       ...{ id, source: hit.source.id, ref: hit.ref, name: hit.name, size: whole(hit.size) },
+      ...(hit.source.mac ? { selection: hit.source.mac.selection } : {}),
       ...(hit.version === undefined ? {} : { version: hit.version }),
       ...(hit.digest === undefined ? {} : { digest: hit.digest }),
     });
@@ -60,7 +61,8 @@ export const requestOf = (q: Asked): string =>
   plain(q.about === '' ? (q.phrase ?? [...q.words, q.who ?? ''].join(' ')) : q.about, LABEL);
 
 export const lookedOf = (all: readonly Looked[]): LookedPlace[] =>
-  all.slice(0, MOST_PLACES).map(({ label, state, found, namesOnly, cut, limits }) => ({
+  all.slice(0, MOST_PLACES).map(({ label, state, found, namesOnly, cut, limits, mac }) => ({
+    ...(mac === undefined ? {} : { mac: mac.id, seenAt: mac.seenAt }),
     ...{ label: plain(label, LABEL), state, found },
     ...(namesOnly === undefined ? {} : { namesOnly }),
     ...(cut === undefined ? {} : { cut }),
@@ -107,8 +109,9 @@ function draftInWords({ channel, subject, recipients, more }: FilesDraft): strin
 }
 
 const FOR = { chat: 'chat', work: 'work', draft: 'draft' } as const;
-/** A run waits only where it asked for a file and there is one to choose. */
-export const isAwaited = (goal: Goal, c: Candidates): boolean => goal.kind !== 'chat' && c.shown.length > 0;
+/** A run asking for a file also waits while its Mac is away. */
+export const isAwaited = (goal: Goal, c: Candidates): boolean =>
+  goal.kind !== 'chat' && (c.shown.length > 0 || c.later?.devices.some((d) => d.waiting) === true);
 
 /** The card of a search. `isClear`: the first is far ahead, so it stands alone, and the others are a tap away. */
 export function cardOf(
@@ -129,6 +132,7 @@ export function cardOf(
 const STATES: Readonly<Record<LookedPlace['state'], string>> = {
   searched: 'looked',
   offline: 'could not be reached',
+  not_allowed_yet: 'choose folders on this Mac to let me look there',
   no_permission: 'I may not look there',
   needs_sign_in: 'you need to sign in there again',
   not_covered: 'cannot be searched',
@@ -143,9 +147,10 @@ export const LIMITS: Readonly<Record<LookedLimit, string>> = {
   withheld: 'the system keeps a folder in it from me',
   picked_only: 'no other file there can be found',
 };
-const howOf = ({ state, namesOnly, cut, limits = [] }: LookedPlace): string =>
+const howOf = ({ state, namesOnly, cut, limits = [], waiting }: LookedPlace): string =>
   [
     STATES[state],
+    ...(waiting === true ? ['I will look when it is back online'] : []),
     ...(namesOnly === true ? ['by name only'] : []),
     ...(cut === true ? ['not all of it'] : []),
     ...limits.map((l) => LIMITS[l]),
@@ -159,7 +164,9 @@ export function inWords(c: FilesCard, zone: string): string {
     ...(c.problem === undefined ? [] : [c.problem]),
     files.length === 0 ? `I did not find “${c.request}”.` : `Files for “${c.request}”:`,
     ...files,
-    ...(c.draft === undefined ? [] : [`The one you choose goes into the draft ${draftInWords(c.draft)}.`]),
+    ...(c.draft === undefined || files.length === 0
+      ? []
+      : [`The one you choose goes into the draft ${draftInWords(c.draft)}.`]),
     `Where I looked: ${c.looked.map((l) => `${l.label} (${howOf(l)})`).join(', ')}.`,
   ].join('\n');
 }

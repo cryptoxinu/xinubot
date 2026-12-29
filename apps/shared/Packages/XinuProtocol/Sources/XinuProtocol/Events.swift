@@ -1227,6 +1227,52 @@ public struct PlaceAsked: Codable, Sendable, Equatable {
   }
 }
 
+/// A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent.
+public struct MacFileRequest: Codable, Sendable, Equatable {
+  public var askId: String
+  public var selection: String
+  public var space: String
+  public var what: What
+  public var words: [String]?
+  public var ref: String?
+
+  public init(askId: String, selection: String, space: String, what: What, words: [String]? = nil, ref: String? = nil) {
+    self.askId = askId
+    self.selection = selection
+    self.space = space
+    self.what = what
+    self.words = words
+    self.ref = ref
+  }
+
+  public enum What: OpenEnum {
+    case find
+    case check
+    case send
+    case unknown(String)
+
+    public static let known: [Self] = [.find, .check, .send]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "find": self = .find
+      case "check": self = .check
+      case "send": self = .send
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .find: "find"
+      case .check: "check"
+      case .send: "send"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted".
 public struct NotesAsked: Codable, Sendable, Equatable {
   public var askId: String
@@ -1639,6 +1685,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case houseFrame(HouseFrame)
     case placeAsked(PlaceAsked)
     case notesAsked(NotesAsked)
+    case filesRequest(MacFileRequest)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1649,6 +1696,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
       case .houseFrame: "house.frame"
       case .placeAsked: "place.asked"
       case .notesAsked: "notes.asked"
+      case .filesRequest: "files.request"
       case .unknown(let tag, _): tag
       }
     }
@@ -1676,6 +1724,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case "house.frame": self.payload = .houseFrame(try values.decode(HouseFrame.self, forKey: .payload))
     case "place.asked": self.payload = .placeAsked(try values.decode(PlaceAsked.self, forKey: .payload))
     case "notes.asked": self.payload = .notesAsked(try values.decode(NotesAsked.self, forKey: .payload))
+    case "files.request": self.payload = .filesRequest(try values.decode(MacFileRequest.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -1692,6 +1741,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case .houseFrame(let value): try values.encode(value, forKey: .payload)
     case .placeAsked(let value): try values.encode(value, forKey: .payload)
     case .notesAsked(let value): try values.encode(value, forKey: .payload)
+    case .filesRequest(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

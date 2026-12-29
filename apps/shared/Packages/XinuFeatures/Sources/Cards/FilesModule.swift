@@ -14,7 +14,28 @@ public enum FilesModule: CardModule {
   }
 
   public static func actions(_ model: FilesCard, _ status: CardStatus) -> [CardAction] {
-    guard status.state == .open, model.chosen == nil, !model.candidates.isEmpty else { return [] }
+    guard status.state == .open, model.chosen == nil else { return [] }
+    var extra: [CardAction] = []
+    if model.looked.contains(where: {
+      ($0.state == .offline || $0.state == .timedOut) && $0.mac != nil && $0.waiting != true
+    }) {
+      extra.append(
+        CardAction(
+          id: "look_when_on", title: "Look there when it is on",
+          effect: .answer(CardAnswerBody(action: "look_when_on"))))
+    }
+    if model.looked.contains(where: { $0.state == .notAllowedYet }) {
+      extra.append(
+        CardAction(id: "no_mac", title: "No", effect: .answer(CardAnswerBody(action: "no_mac"))))
+    }
+    guard !model.candidates.isEmpty else {
+      if model.looked.contains(where: { $0.waiting == true }) {
+        extra.append(
+          CardAction(
+            id: "none", title: "Stop waiting", effect: .answer(CardAnswerBody(action: "none"))))
+      }
+      return extra
+    }
     func pick(_ id: String, _ name: String, _ facts: String) -> CardAction {
       CardAction(
         id: "pick.\(id)", title: "\(shown(name))\n\(facts)", style: .choice,
@@ -29,7 +50,7 @@ public enum FilesModule: CardModule {
       effect: .answer(CardAnswerBody(action: "more")))
     let none = CardAction(
       id: "none", title: "None of these", effect: .answer(CardAnswerBody(action: "none")))
-    return files + (model.more > 0 ? [more] : []) + [none]
+    return files + (model.more > 0 ? [more] : []) + [none] + extra
   }
 
   public static func row(_ model: FilesCard, _ context: CardContext) -> some View {
@@ -43,6 +64,9 @@ public enum FilesModule: CardModule {
   static func shown(_ name: String) -> String { name.isEmpty ? "A file without a name" : name }
 
   static func title(_ card: FilesCard) -> String {
+    if card.candidates.isEmpty && card.looked.contains(where: { $0.waiting == true }) {
+      return "Waiting to look for “\(card.request)”"
+    }
     if card.candidates.isEmpty { return "I did not find “\(card.request)”" }
     if card.draft != nil { return "Which file shall I attach?" }
     return card.waits == true ? "Which file is it?" : "Files for “\(card.request)”"
@@ -146,12 +170,24 @@ public enum FilesModule: CardModule {
     card.looked.filter { $0.state != .searched }.map(silence)
   }
   private static func silence(_ place: LookedPlace) -> String {
-    switch place.state {
+    if place.state == .offline, place.mac != nil {
+      let since =
+        place.seenAt.flatMap {
+          $0 > 0
+            ? " since " + Date(millis: $0).formatted(date: .abbreviated, time: .shortened) : nil
+        } ?? ""
+      return "\(place.label) has been offline\(since)."
+        + (place.waiting == true ? " I’ll look when it comes back." : "")
+    }
+    return switch place.state {
+    case .notAllowedYet: "I may not look on \(place.label). Choose folders on that Mac."
     case .offline: "\(place.label) could not be reached."
     case .noPermission: "I may not look in \(place.label)."
     case .needsSignIn: "\(place.label) needs you to sign in again."
     case .notCovered: "\(place.label) cannot be searched."
-    case .timedOut: "\(place.label) did not answer in time."
+    case .timedOut:
+      "\(place.label) did not answer in time."
+        + (place.waiting == true ? " I’ll try again when it reconnects." : "")
     default: "\(place.label) was not searched."
     }
   }
@@ -187,6 +223,12 @@ private struct FilesView: View {
       }
       ForEach(Array(FilesModule.silent(card).enumerated()), id: \.offset) { _, line in
         NoteLine(symbol: "minus.circle", text: Text(MarkedText.attributed(line)).exactly())
+      }
+      if status.state == .open, card.chosen == nil {
+        ForEach(card.looked.filter { $0.state == .notAllowedYet }.compactMap(\.mac), id: \.self) {
+          id in
+          MacFileSwitch(offer: id)
+        }
       }
     }
   }

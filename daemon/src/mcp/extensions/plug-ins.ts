@@ -13,6 +13,7 @@ import { TAKEN } from '../../skills/disk-source.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { ServerIds } from '../begin.ts';
 import { slugOf } from '../config.ts';
+import type { PlugInServer, PlugInServers } from '../from-plug-in.ts';
 import type { PinnedCopies, PinnedFile } from '../pinned-copy.ts';
 import { CATALOGUES, readCatalogue } from './catalogue.ts';
 import { type GitAt, type GitWish, requireNoKey } from './git/address.ts';
@@ -51,7 +52,7 @@ import {
   stageFetched,
 } from './source.ts';
 import { type Version, changesOf, installText, linkWords } from './text.ts';
-import { inspect, nameIn } from './trust.ts';
+import { inspect, localServerIn, nameIn } from './trust.ts';
 import { type Clean, type ImportSource, type MeaningsReport, type TrustReport, notNow } from './types.ts';
 import { outsideName } from '../../policy/outside-name.ts';
 
@@ -92,6 +93,8 @@ export interface PlugInParts extends SourceParts {
   /** What the owner calls this bot. */
   nameOf: (r: Reader, bot: string) => string;
   clean: Clean;
+  /** Ends the connections of the servers that came with this plug-in. */
+  disconnect: (t: Tx, id: string) => void;
   git: Pick<GitFetcher, 'fetch' | 'commitOf' | 'meanings' | 'newest'>;
 }
 /** The reason of an error: what was fetched is whole, and holds nothing that a bot could use. */
@@ -112,7 +115,7 @@ const skillKeys = (r: Reader, id: string): string[] => settingKeysOf(r, `skill:$
  * The plug-ins of the owner: folders of somebody else, of which instructions alone are used. An import copies and reads.
  * Installing, and turning one skill on, are two signatures of the owner. Nothing here runs anything.
  */
-export class PlugIns {
+export class PlugIns implements PlugInServers {
   readonly #p: PlugInParts;
   /** What writes files does so one after another. */
   #last: Promise<unknown> = Promise.resolve();
@@ -763,6 +766,7 @@ export class PlugIns {
     dropSettings(t, skillKeys(t, id));
     this.#lapse(t, id);
     dropPlugIn(t, id);
+    this.#p.disconnect(t, id);
     this.#settle(t);
     this.#note(t, id, 'removed', { deviceId });
   }
@@ -806,6 +810,20 @@ export class PlugIns {
       if (e instanceof XinuError && this.#read((r) => currentOf(r, id))?.digest !== p.digest) return null;
       throw e;
     }
+  }
+  /** A server of one that is installed, read just now out of files that are held against the digest. */
+  async server(id: string, name: string): Promise<PlugInServer | null> {
+    const p = this.#read((r) => currentOf(r, id));
+    if (p?.state !== 'installed') return null;
+    const files = await this.#signed(p);
+    if (files === null) return null;
+    const root = this.#p.copies.pathOf(p.id, p.digest);
+    const paths = files.map((f) => f.path);
+    const given = await localServerIn(root, paths, name, this.#p.clean);
+    const called = this.#read((r) => reportOf(r, p.importId))?.name ?? p.id;
+    return given === null
+      ? null
+      : { root, given, part: { id, name: called, server: name, digest: p.digest } };
   }
   /** The files of a copy, or null when one byte of it is another than its digest says. */
   async #filesOf(p: PlugIn): Promise<PinnedFile[] | null> {

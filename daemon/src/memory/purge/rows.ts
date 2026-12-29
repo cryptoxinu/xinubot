@@ -9,6 +9,7 @@ import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
+import { deskWorkRows } from '../../desk/work-purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { findRows } from '../../finders/purge.ts';
@@ -457,6 +458,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...deskWorkRows,
   ...composeRows,
   ...systemRows,
   ...foundRows,

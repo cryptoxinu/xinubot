@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import type { Importer, Importers } from '../../bots/import/registry.ts';
+import { WORK } from '../../desk/work-open.ts';
 import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
 import { mountExtensions } from '../../gateway/routes/extensions.ts';
@@ -18,6 +19,7 @@ import { PLUG_IN_TOOL, plugInLinks, plugInTool } from '../../tools/plug-in/index
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { ServerIds } from '../begin.ts';
+import type { PlugInServers } from '../from-plug-in.ts';
 import { PinnedCopies } from '../pinned-copy.ts';
 import { requireNoKey, requireNoKeyIn } from './git/address.ts';
 import { GitFetcher } from './git/fetch.ts';
@@ -42,7 +44,7 @@ const PARTS = 'extension:';
 const notBuilt = (): never => {
   throw new XinuError(
     'unsupported',
-    'Not yet: programs that come with a plug-in run only once Xinu Bot has containers',
+    'Not yet: programs that come with a plug-in run only once the bot has a Mac of its own',
     { kind: 'not_built', lane: CONTAINERS },
   );
 };
@@ -59,7 +61,7 @@ function checkSkill(r: Reader, { key, value }: ChangedItem): void {
   if (scriptIn(key) !== null) return notBuilt();
   const set = settingIn(value);
   if (set === null) return; // the rule of the skills refuses it
-  if (Object.keys(set.scripts).length > 0) return notBuilt();
+  if (!WORK.open && Object.keys(set.scripts).length > 0) return notBuilt();
   if (!set.enabled) return;
   const p = currentOf(r, at.id);
   if (p?.state !== 'installed')
@@ -86,7 +88,14 @@ function blobOf(body: JsonObject): string | null {
   return files?.kind === 'archive' ? files.blob : null;
 }
 
-/** Plug-ins of somebody else (L28b): imported as data, installed and turned on by two signatures, and never run. */
+declare module '../../host.ts' {
+  interface PortMap {
+    /** The servers that came with the plug-ins that are installed (R-729). */
+    plugInServers: PlugInServers;
+  }
+}
+
+/** Plug-ins of somebody else (L28b): imported as data. Their programs run only in the bot's own Mac after approval. */
 export function extensionsModule(o: {
   /** The data folder. */
   folder: string;
@@ -101,6 +110,7 @@ export function extensionsModule(o: {
     core: false,
     // Only what is always there. The others can be off, and Xinu Bot starts without them: what needs one says so.
     requires: ['policy', 'audit', 'quotas', 'redactor', 'blobs'],
+    wants: ['mcpHub'],
     wire(h) {
       const store = (): Store => h.store;
       const folders = (): Folders => h.optional('folders') ?? notNow('folders');
@@ -116,6 +126,7 @@ export function extensionsModule(o: {
         ...{ blobs: () => h.port('blobs'), folders },
         ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
         clean,
+        disconnect: (t, id) => h.optional('mcpHub')?.withoutPlugIn(t, id),
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
         git: new GitFetcher(
           new Http({
@@ -126,6 +137,7 @@ export function extensionsModule(o: {
         ),
       });
       plugIns = made;
+      h.provide('plugInServers', made);
       const importer: Importer = {
         kind: 'extension',
         // It can wait for a server on the web.
