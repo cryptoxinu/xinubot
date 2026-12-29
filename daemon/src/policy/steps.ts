@@ -1,12 +1,13 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
-import { attendedTime, isSetBack } from '../engine/periods.ts';
+import { attendedTime } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { isOfFew, isWithinDay } from './calendar-limits.ts';
 import type { Case } from './case.ts';
+import { type WHILE_CLOSED, clockStopsWork } from './closed-app.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
@@ -149,7 +150,7 @@ function mayUse(c: Case, bot: string): boolean {
 /** Rule 27: nobody is there, and the owner has been silent for too long, or the clock cannot say for how long (rule 26). */
 function silence(c: Case): Fired | null {
   if (!c.external || c.run.attended) return null;
-  if (isSetBack(c.t, c.now)) return fired(3, 'clock');
+  if (clockStopsWork(c.t, c.now, c.run)) return fired(3, 'clock');
   return unattendedGate()(c.run, c.t, actOf(c)) ? null : fired(3, 'silence_limit');
 }
 /** The same for one act each time that it is judged. */
@@ -230,7 +231,7 @@ export const carriesOn = (c: Case): boolean =>
  */
 export function startOf(
   c: Case,
-  doubt: Doubt | null,
+  doubt: Doubt | typeof WHILE_CLOSED | null,
   access: AccessAnswer | null = null,
 ): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;

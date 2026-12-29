@@ -11,6 +11,7 @@ import { registerBriefSection } from '../scheduler/brief.ts';
 import { openOf } from '../store/index.ts';
 import {
   registerDraftAnswer,
+  registerReleaseHeld,
   registerSendAnswer,
   registerSendIfAllowed,
   registerSettling,
@@ -156,6 +157,7 @@ function build(h: Host): { repair: () => void; stop: () => Promise<void> } {
     if (c.asksWho === undefined && c.ownAnswer === undefined && c.toGo?.held !== true) return;
     openOf(t).afterCommit.push(() => void clock.setTimer(0, () => void releaseHeld()));
   });
+  registerReleaseHeld(releaseHeld);
   registerSystemJob('drafts-held', 'every@5m', releaseHeld);
   h.provide('handoffs', handoffs);
   h.provide('replyDrafts', { start: (t, i) => startReplyDraft(t, h, i) });

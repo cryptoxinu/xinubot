@@ -1143,6 +1143,42 @@ export interface MandateBody {
   notAfter: number;
 }
 
+/** The app was opened by the owner's face or finger. `sessionPub` is the public half of a key that lives in the memory of this app alone and ends with it; what the owner orders is proved with it (R-703). */
+export interface OwnerUnlock {
+  v: 1;
+  kind: "unlock";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  sessionId: string;
+  sessionPub: string;
+}
+
+/** How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open. */
+export interface OwnerLock {
+  v: 1;
+  kind: "lock";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  isOn: boolean;
+  idleMinutes: number;
+  pausesStanding: boolean;
+}
+
+/** The PIN that comes with this request is the new one, or with `off` there is none any more. The PIN itself is not in the body. */
+export interface OwnerPin {
+  v: 1;
+  kind: "pin";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  purpose: "set" | "off";
+}
+
 /** What the look-ups found, in the one form that is signed and compared again right before dialling. calledSidePays: false on every sheet, as no other number is called. page: the page of the business that has the number and the opening hours. When and from what bytes they were read is kept beside the call and is not signed. */
 export interface CallFacts {
   page: string;
@@ -1208,7 +1244,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerHealthKinds | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerHealthKinds | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -3276,6 +3312,7 @@ export interface DraftCard {
   grantMaySend: boolean;
   undoUntil?: Millis;
   held?: boolean;
+  ordered?: boolean;
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
@@ -3326,6 +3363,7 @@ export interface ApprovalCard {
   choices: ApprovalDecision[];
   grant?: GrantBody;
   covers: GrantSwitch[];
+  ordered?: boolean;
   selection?: MandateOffer;
   vault?: VaultUseShown;
 }
@@ -3603,9 +3641,9 @@ export interface NoticeCodes {
   sender: string;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen" | "wiki";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen" | "closed_requests" | "attempts" | "routines" | "wiki";
   id?: string;
   values?: JsonObject;
 }
@@ -4949,11 +4987,129 @@ export interface ThreadModelRequest {
   choice: "writing" | null;
 }
 
+/** `pub`: the public half of the key that the app made for this opening. */
+export interface OpenedSession {
+  id: string;
+  pub: string;
+}
+
+/** Made while the app is open, with the key of its session, over the canonical JSON of `{at, kind: "order", op, session, thread, v: 1, words}`. `words` is the SHA-256 of the canonical JSON of the blocks. Without it the app counts as closed. */
+export interface SessionProof {
+  id: string;
+  at: Millis;
+  signature: string;
+}
+
+/** By which way a request came. A request from Siri counts as closed unless the app itself is open and proves the words with its session key. One from the `watch` never counts as said in the open app, whatever comes with it. */
+export type RequestWay = "app" | "siri" | "watch" | "shortcut" | "widget" | "share" | "notice" | "telegram" | "slack" | "mail" | "text" | "device";
+
+/** `opened`: the signed `unlock`. Without it the PIN opens, and `session` names the key. */
+export interface UnlockRequest {
+  clientOpId: ClientOpId;
+  opened?: OwnerSigned;
+  session?: OpenedSession;
+  pin?: string;
+}
+
+/** `left`: so many tries before the PIN rests on this device. The face or finger opens it all the same. */
+export interface UnlockAnswer {
+  state: "open" | "wrong_pin" | "wait" | "rests";
+  sessionId?: string;
+  idleMinutes?: number;
+  waitUntil?: Millis;
+  left?: number;
+}
+
+/** The present proof is a signature of the kind `pin`, the PIN of before, or the recovery key. Without `pin` there is none from now on. */
+export interface PinRequest {
+  clientOpId: ClientOpId;
+  owner?: OwnerSigned;
+  old?: string;
+  recoveryKey?: string;
+  pin?: string;
+}
+
+export interface PinAnswer {
+  state: "set" | "off" | "wrong_pin" | "wait" | "rests";
+  waitUntil?: Millis;
+  left?: number;
+}
+
+/** `idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
+export interface LockAnswer {
+  isOn: boolean;
+  idleMinutes: number;
+  pausesStanding: boolean;
+  hasPin: boolean;
+  pinRests: boolean;
+  waitUntil?: Millis;
+  harmless: string[];
+  goesOn: string[];
+}
+
+export interface ClosedRequest {
+  id: string;
+  way: RequestWay;
+  who: string;
+  bot: string;
+  asks: string;
+  at: Millis;
+  threadId: ThreadId;
+  actions: ActionId[];
+  deviceId: DeviceId;
+}
+
+export interface ClosedRequests {
+  requests: ClosedRequest[];
+}
+
+/** `isMine`: the owner's yes, with the same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as they read them. The app then signs the approvals of `actions`. Else "Not me", which needs no proof. */
+export interface ClosedAnswerRequest {
+  clientOpId: ClientOpId;
+  isMine: boolean;
+  session?: SessionProof;
+}
+
+export interface ClosedAnswer {
+  threadId: ThreadId;
+}
+
+/** One try, or several alike: `count`, and `at` is that of the last. `done`: what became of it. */
+export interface Attempt {
+  id: string;
+  at: Millis;
+  way: RequestWay;
+  kind: "while_closed" | "wrong_pin" | "face_failed" | "new_device" | "imitator" | "look_alike" | "harmful" | "blocked";
+  who: string;
+  asked?: string;
+  deviceId?: DeviceId;
+  done: string;
+  count: number;
+  next: ("block" | "unblock" | "revoke" | "change_pin" | "stop")[];
+}
+
+export interface AttemptsAnswer {
+  attempts: Attempt[];
+}
+
+export interface BlockRequest {
+  clientOpId: ClientOpId;
+  blocked: boolean;
+}
+
+/** Face ID or Touch ID was refused on this device, `requestId` when it was for that request. */
+export interface FaceFailedRequest {
+  clientOpId: ClientOpId;
+  requestId?: string;
+}
+
 export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
   beside?: boolean;
+  session?: SessionProof;
+  way?: RequestWay;
 }
 
 export interface ViewQuery {
@@ -5073,17 +5229,21 @@ export interface MessageAccepted {
   messageId: MessageId;
   runId: RunId;
   seq: number;
+  threadId?: ThreadId;
 }
 
 export interface SteerRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
+  session?: SessionProof;
+  way?: RequestWay;
 }
 
 /** The lane that owns the card kind fixes the form of answer. until: the latest time at which it may be taken, by the clock of the daemon. After it the answer is refused with house_too_late. */
 export interface CardAnswerRequest {
   clientOpId: ClientOpId;
   answer: Json;
+  session?: SessionProof;
   until?: Millis;
 }
 
@@ -10476,6 +10636,15 @@ export const ROUTES = {
   "GET /host": {"method":"GET","path":"/host","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /host/readiness/{id}/leave": {"method":"POST","path":"/host/readiness/{id}/leave","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /host/restart/prepare": {"method":"POST","path":"/host/restart/prepare","auth":"device","approvalKey":["restart"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /lock": {"method":"GET","path":"/lock","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /lock/unlock": {"method":"POST","path":"/lock/unlock","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /lock/settings": {"method":"POST","path":"/lock/settings","auth":"device","approvalKey":["lock"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /lock/pin": {"method":"POST","path":"/lock/pin","auth":"device","approvalKey":["pin"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /lock/face-failed": {"method":"POST","path":"/lock/face-failed","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /lock/requests": {"method":"GET","path":"/lock/requests","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /lock/requests/{id}": {"method":"POST","path":"/lock/requests/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /lock/attempts": {"method":"GET","path":"/lock/attempts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /lock/attempts/{id}/block": {"method":"POST","path":"/lock/attempts/{id}/block","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /health-days": {"method":"GET","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /health-days": {"method":"POST","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

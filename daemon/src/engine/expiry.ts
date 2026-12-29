@@ -1,7 +1,11 @@
+import type { ApprovalCard } from '@xinu/proto';
 import type { Engine } from './engine.ts';
 import { DEADLINE } from './links.ts';
 import { OF_ACTIVE, actionsWhere, readAction, readRun, runsWhere } from './rows.ts';
+import { laterEnd } from './registry.ts';
 import { endRun } from './run-end.ts';
+import type { Action } from './types.ts';
+import type { Tx } from '../store/index.ts';
 
 /** Ends what nobody has answered or sent in its time. It works while paused too. */
 export function expireDue(e: Engine): void {
@@ -11,7 +15,11 @@ export function expireDue(e: Engine): void {
   );
   for (const { id } of due) {
     e.store.tx((t) => {
-      if (['proposed', 'approved'].includes(readAction(t, id).state)) e.states.expire(t, id);
+      const a = readAction(t, id);
+      if (!['proposed', 'approved'].includes(a.state)) return;
+      const later = a.state === 'proposed' ? laterEnd(t, a) : null;
+      if (later === null || later <= now) e.states.expire(t, id);
+      else waitsOn(t, a, later);
     });
   }
   const next = e.store.readTx((r) =>
@@ -19,6 +27,21 @@ export function expireDue(e: Engine): void {
   )?.['at'];
   e.wakes.set('expiry', typeof next === 'number' ? next : null, () => e.queue.pulse());
   endOverdue(e, now);
+}
+
+/** The sheet, its card and the run behind it wait on together. The act is the same one, and so is what the owner signs. */
+function waitsOn(t: Tx, a: Action, until: number): void {
+  t.prepare('UPDATE actions SET expires_at = ? WHERE id = ?').run([until, a.id]);
+  t.prepare(
+    "UPDATE runs SET wait_until = ? WHERE id = ? AND state = 'needs_owner' AND needs = 'approval' AND wait_ref = ?",
+  ).run([until, a.runId, a.stepId]);
+  const cards = t
+    .prepare("SELECT id, body FROM cards WHERE action_id = ? AND kind = 'approval' AND state = 'open'")
+    .all([a.id]);
+  for (const card of cards) {
+    const body = JSON.parse(String(card['body'])) as ApprovalCard;
+    t.updateCard(String(card['id']), { body: { ...body, expiresAt: until } });
+  }
 }
 
 /**

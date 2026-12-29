@@ -17,6 +17,8 @@ import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
+import { triedRows } from '../../tries/purge.ts';
+import { orderRows } from '../../policy/standing-purge.ts';
 import { wikiRows } from '../../wiki/purge.ts';
 import { removePeople } from '../people.ts';
 import type { Reader } from '../types.ts';
@@ -201,6 +203,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR ${TELLS_OF_LINK}
+             OR (kind = 'notice' AND body ->> '$.opens.id' IN ${REFS})
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
@@ -351,6 +354,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...trackerRows,
   ...findRows,
   ...sheetLinkRows,
+  ...triedRows,
+  ...orderRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
