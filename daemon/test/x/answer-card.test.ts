@@ -135,12 +135,12 @@ test('x.answer: the release job buys no repeated reads before or after the answe
   assert.equal(postings(x.x), 1);
 });
 
-const notice = (x: XDesk) =>
-  String(
-    x.d.rows(
-      "SELECT body ->> 'text' AS said FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'answer_not_sent'",
-    )[0]?.['said'] ?? '',
+const notice = (x: XDesk): string => {
+  const [row] = x.d.rows(
+    "SELECT body ->> 'text' AS said FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'answer_not_sent'",
   );
+  return typeof row?.['said'] === 'string' ? row['said'] : '';
+};
 
 test('x.answer: a missing post before approval is explained on the draft and in the notice', async (t) => {
   const x = await xDesk(t);

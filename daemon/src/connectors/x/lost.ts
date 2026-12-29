@@ -46,6 +46,7 @@ function expanded({ text, urls = [] }: XPost): string {
 interface Recent {
   at: number;
   posts: Promise<XPost[]>;
+  timer: ReturnType<Clock['setTimer']>;
 }
 
 export class LostPosts {
@@ -54,6 +55,11 @@ export class LostPosts {
   readonly #recent = new Map<string, Recent>();
   constructor(p: LostParts) {
     this.#p = p;
+  }
+
+  stop(): void {
+    for (const entry of this.#recent.values()) entry.timer.cancel();
+    this.#recent.clear();
   }
 
   /**
@@ -83,13 +89,18 @@ export class LostPosts {
             ...([clock, LOOK_MS, x.mine(row, NEWEST, { by, beside: true })] as const),
             () => new XinuError('timeout', 'X did not answer in time'),
           );
-          recent = { at: now, posts };
+          recent?.timer.cancel();
+          this.#recent.delete(key);
           const [oldest] = this.#recent.keys();
-          if (this.#recent.size >= MOST_ASKED && oldest !== undefined) this.#recent.delete(oldest);
-          this.#recent.set(key, recent);
-          clock.setTimer(AGAIN_MS, () => {
+          if (this.#recent.size >= MOST_ASKED && oldest !== undefined) {
+            this.#recent.get(oldest)?.timer.cancel();
+            this.#recent.delete(oldest);
+          }
+          const timer = clock.setTimer(AGAIN_MS, () => {
             if (this.#recent.get(key)?.posts === posts) this.#recent.delete(key);
           });
+          recent = { at: now, posts, timer };
+          this.#recent.set(key, recent);
         }
         const { at, posts } = recent;
         const all = await posts;

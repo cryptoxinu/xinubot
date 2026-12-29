@@ -13,6 +13,7 @@ import {
   standing,
   xDesk,
 } from '../support/x-desk.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { alex } from '../support/fake-auth/profiles.ts';
 import type { Trouble } from '../support/fake-x/index.ts';
 import { until } from '../support/model-lab.ts';
@@ -35,21 +36,40 @@ const looks = (x: XDesk): number =>
 const unknown = (x: XDesk): string =>
   String(x.d.rows("SELECT id FROM actions WHERE state = 'unconfirmed'")[0]?.['id']);
 
-/** The bot may post by itself. It posts, hears nothing from X, and goes on with these for the same order. */
+/**
+ * A run that loses the answer to its own send ends there. Instead the owner sends the first draft while the bot
+ * is still at work on the same order. Let the bot write the next one only once X has lost the answer.
+ */
 async function ordered(
   t: Parameters<typeof xDesk>[0],
   does: Trouble['does'],
-  next: readonly string[] = [SECOND],
-  before: (x: XDesk) => void = () => undefined,
+  {
+    first = FIRST,
+    next = 'send',
+    before,
+  }: { first?: string; next?: 'send' | 'draft' | 'website'; before?: (x: XDesk) => void } = {},
 ): Promise<{ x: XDesk; heard: string; cards: Shown[] }> {
-  const x = await xDesk(t);
+  const modelClock = new FakeClock();
+  const x = await xDesk(t, { modelClock });
   knowsVoice(x.d);
   await allows(x.d, x.account);
-  x.texts.push(FIRST, ...next);
+  x.texts.push(first, SECOND);
   x.x.troubles.push({ on: isPosting, does });
-  before(x);
-  const turns = [FIRST, ...next].map((text) => drafts(x.account, text, { goes: true }));
-  const { heard } = await x.talk(turns, ORDER);
+  const turns = [drafts(x.account, first)];
+  if (next !== 'website') {
+    const second = drafts(x.account, SECOND, next === 'send' ? { goes: true } : {});
+    turns.push({ events: [{ stall_ms: 1000 }, ...second.events] });
+  }
+  const talk = x.talk(turns, ORDER);
+  if (next === 'website') await talk;
+  else await until('the model waits before writing the second post', () => modelClock.waiting > 0);
+  const card = x.cards()[0] ?? assert.fail('no first draft');
+  const { actionId } = await x.tap(card);
+  await x.out();
+  assert.equal(x.stateOf(actionId), 'unconfirmed');
+  before?.(x);
+  await modelClock.advance(1000);
+  const { heard } = await talk;
   return { x, heard, cards: x.cards() };
 }
 
@@ -73,14 +93,8 @@ test('x.lost: the first post stands on X, so the same order in other words is no
 });
 
 test('x.lost: "Send" on the card of the second one looks as well, says where the first one is, and then sends', async (t) => {
-  const x = await xDesk(t);
-  knowsVoice(x.d);
-  await allows(x.d, x.account);
-  x.texts.push(FIRST, SECOND);
-  x.x.troubles.push({ on: isPosting, does: 'lost' });
-  const turns = [drafts(x.account, FIRST, { goes: true }), drafts(x.account, SECOND)];
-  const { heard } = await x.talk(turns, ORDER);
-  const [, second] = x.cards();
+  const { x, heard, cards } = await ordered(t, 'lost', { next: 'draft' });
+  const [, second] = cards;
   assert.ok(second !== undefined, heard);
   assert.deepEqual([holds(x), looks(x)], [[['action', 'unresolved', null]], 0]);
   const no = await refused(x.prepare(second), 'duplicate_unresolved');
@@ -95,45 +109,32 @@ test('x.lost: "Send" on the card of the second one looks as well, says where the
 
 test('x.lost: X puts an address of its own in the place of a link, and the post is found all the same', async (t) => {
   const first = 'Tea & cake on Sunday: https://garden.example.com/sunday';
-  const x = await xDesk(t);
-  knowsVoice(x.d);
-  await allows(x.d, x.account);
-  x.texts.push(first, SECOND);
-  x.x.troubles.push({ on: isPosting, does: 'lost' });
-  x.x.before = (r) => {
-    if (r.method === 'GET')
-      for (const p of x.x.posts)
-        if (p.text === first) {
-          p.text = 'Tea &amp; cake on Sunday: https://t.co/Ab12';
-          p.urls = [{ url: 'https://t.co/Ab12', expanded_url: 'https://garden.example.com/sunday' }];
-        }
-    return Promise.resolve();
-  };
-  await x.talk(
-    [first, SECOND].map((text) => drafts(x.account, text, { goes: true })),
-    ORDER,
-  );
+  const { x } = await ordered(t, 'lost', {
+    first,
+    before(x) {
+      const post = x.x.posts.find((p) => p.text === first) ?? assert.fail('no post');
+      post.text = 'Tea &amp; cake on Sunday: https://t.co/Ab12';
+      post.urls = [{ url: 'https://t.co/Ab12', expanded_url: 'https://garden.example.com/sunday' }];
+    },
+  });
   assert.deepEqual([postings(x.x), holds(x)], [1, [['action', 'ended', 'posted']]]);
 });
 
 test('x.lost: another destination with the same caption proves nothing', async (t) => {
-  const x = await xDesk(t);
-  const first = 'Tea on Sunday: https://garden.example.com/Tea';
-  knowsVoice(x.d);
-  await allows(x.d, x.account);
-  x.texts.push(first, SECOND);
-  x.x.troubles.push({ on: isPosting, does: 'before' });
-  x.x.add({ by: x.me, text: 'Tea on Sunday: https://garden.example.com/tea' });
-  await x.talk(
-    [first, SECOND].map((text) => drafts(x.account, text, { goes: true })),
-    ORDER,
-  );
+  const { x } = await ordered(t, 'before', {
+    first: 'Tea on Sunday: https://garden.example.com/Tea',
+    before(x) {
+      x.x.add({ by: x.me, text: 'Tea on Sunday: https://garden.example.com/tea' });
+    },
+  });
   assert.deepEqual([looks(x), holds(x)], [1, [['action', 'unresolved', null]]]);
 });
 
 test('x.lost: a picture with the same caption proves nothing', async (t) => {
-  const { x } = await ordered(t, 'before', [SECOND], (x) => {
-    x.x.add({ by: x.me, text: FIRST, media: ['42'] });
+  const { x } = await ordered(t, 'before', {
+    before(x) {
+      x.x.add({ by: x.me, text: FIRST, media: ['42'] });
+    },
   });
   assert.deepEqual([looks(x), holds(x)], [1, [['action', 'unresolved', null]]]);
 });
@@ -161,7 +162,7 @@ for (const [what, before] of [
   ],
 ] as const)
   test(`x.lost: nobody can tell whether the first one stands (${what}), so one card asks, and one yes is enough`, async (t) => {
-    const { x, heard, cards } = await ordered(t, 'before', [SECOND], before);
+    const { x, heard, cards } = await ordered(t, 'before', { before });
     const [, second] = cards;
     assert.ok(second !== undefined, heard);
     assert.deepEqual([postings(x.x), second.state], [1, 'open']);
@@ -179,11 +180,13 @@ for (const [what, before] of [
   });
 
 test('x.lost: a post of somebody else, an older one and an answer are not the lost one', async (t) => {
-  const { x, cards } = await ordered(t, 'before', [SECOND], (x) => {
-    x.x.add({ by: x.me, text: FIRST, at: x.d.host.clock.now() - 3_600_000 });
-    x.x.add({ by: x.other, text: FIRST, at: x.d.host.clock.now() + 1000 });
-    const question = x.x.add({ by: x.other, text: 'When?' });
-    x.x.add({ by: x.me, text: FIRST, answers: question.id, at: x.d.host.clock.now() + 1000 });
+  const { x, cards } = await ordered(t, 'before', {
+    before(x) {
+      x.x.add({ by: x.me, text: FIRST, at: x.d.host.clock.now() - 3_600_000 });
+      x.x.add({ by: x.other, text: FIRST, at: x.d.host.clock.now() + 1000 });
+      const question = x.x.add({ by: x.other, text: 'When?' });
+      x.x.add({ by: x.me, text: FIRST, answers: question.id, at: x.d.host.clock.now() + 1000 });
+    },
   });
   assert.deepEqual([looks(x), holds(x)], [1, [['action', 'unresolved', null]]]);
   assert.match(cards[1]?.notSent ?? '', /earlier copy may have gone/);
@@ -211,7 +214,7 @@ test('x.lost: what was written before the first one went is a post of its own, a
 });
 
 test('x.lost: on the website the same order waits as well, and goes once the first one is known', async (t) => {
-  const { x } = await ordered(t, 'lost', []);
+  const { x } = await ordered(t, 'lost', { next: 'website' });
   const site = new Website(x);
   await assert.rejects(site.look(SECOND), /is on X already/);
   assert.deepEqual(holds(x), [['action', 'ended', 'posted']]);
@@ -222,7 +225,7 @@ test('x.lost: on the website the same order waits as well, and goes once the fir
 });
 
 test('x.lost: on the website nobody can tell, so the card of the first one asks, and its answer lets the second go', async (t) => {
-  const { x } = await ordered(t, 'before', []);
+  const { x } = await ordered(t, 'before', { next: 'website' });
   const site = new Website(x);
   await site.look(SECOND);
   assert.throws(() => site.press(SECOND), isDoubt);
@@ -461,6 +464,8 @@ test('x.schedule: the last press of a post that goes out later is claimed, and X
     ['browser', 'ended', 'posted'],
     ['browser', 'unresolved', null],
   ]);
+  assert.throws(() => press('again', 'Post', [['Post text', 'There is cake.']]), isDoubt);
+  site.settle('other', 'failed');
   // The message about a later post says nothing of one that goes now.
   press('now', 'Post', [['Post text', 'There is cake.']]);
   assert.equal(site.after('now', {}, said), 'unknown');
