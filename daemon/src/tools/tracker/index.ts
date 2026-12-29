@@ -736,8 +736,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
         order === null ? { isTold: isTold && a['said'] === undefined } : { isOrdered: true },
       );
       if (isTold) {
-        const name = outsideName(titleOf(c, row?.data ?? {}));
-        const text = `“${name}” was taken out of ${nameOf(c.slug)} while something from outside was being read.`;
+        const title = titleOf(c, row?.data ?? {});
+        const text = `“${outsideName(title)}” was taken out of ${nameOf(c.slug)} while something from outside was being read.`;
         tell(t, c, { text, changeId, ctx, canFollow: false });
       }
       if (order === null || row === null) return answer({ ok: true }, labelsOfRows(t, c, []));
