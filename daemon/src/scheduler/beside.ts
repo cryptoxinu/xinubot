@@ -50,8 +50,9 @@ export const isOvertaken = (r: Reader, { id }: Pick<Occurrence, 'id'>): boolean 
 /** Why the run of an earlier firing has ended: a newer one asks. */
 export const NEWER = 'newer';
 /**
- * The runs whose question a newer one has taken over. A clock brings the same matter each time, so its last question counts.
- * What came by itself, as a mail does, is each time a matter of its own.
+ * The runs whose question a newer one has taken over. A clock brings the same matter each time, so the last of what it asks a
+ * yes for counts, and so does its last question. What came by itself, as a mail does, is each time a matter of its own. A
+ * question has no end, so the oldest one makes room when there is none left: a routine never stands still for good.
  */
 export function overtakenAsks(
   r: Reader,
@@ -59,15 +60,19 @@ export function overtakenAsks(
 ): string[] {
   const asking = r
     .prepare(
-      `SELECT b.bot, b.automation, b.run_id ${RUNNING} b.state = 'running' AND ${ASKS}
+      `SELECT b.bot, b.automation, b.run_id, r.needs ${RUNNING} b.state = 'running' AND ${ASKS}
        ORDER BY b.bot, b.automation, b.due_at, b.id`,
     )
     .all([])
-    .map((x) => ({ bot: String(x['bot']), slug: String(x['automation']), runId: String(x['run_id']) }));
+    .map((x) => ({
+      ...{ bot: String(x['bot']), slug: String(x['automation']) },
+      ...{ runId: String(x['run_id']), needs: String(x['needs']) },
+    }));
   return asking
     .filter((x, i) => {
-      const next = asking[i + 1];
-      return next?.bot === x.bot && next.slug === x.slug && triggerOf(x)?.kind === 'cron';
+      const later = asking.slice(i + 1).filter((y) => y.bot === x.bot && y.slug === x.slug);
+      if (later.length >= MOST - 1 && x.needs === 'question') return true;
+      return later.some((y) => y.needs === x.needs) && triggerOf(x)?.kind === 'cron';
     })
     .map((x) => x.runId);
 }

@@ -20,8 +20,8 @@ export interface Kept {
   channel: AttentionChannel;
   reason: Reason | null;
 }
-/** What counts towards the cap: it spoke, and nobody waited for it. */
-const SPOKE = "channel IN ('notify', 'urgent') AND ifnull(reason, '') <> 'exempt'";
+/** What counts towards the cap: it spoke, and nobody waited for it. What the night kept back for its end was waited for. */
+const SPOKE = "channel IN ('notify', 'urgent') AND ifnull(reason, '') NOT IN ('exempt', 'quiet')";
 
 /**
  * Every decision, one row each, with ids and codes and no word of what it is about. Whoever asks stands in a transaction
@@ -68,7 +68,8 @@ export class Decisions {
       )
       .get([day.from, day.to]);
     const here = this.#waiting.filter(
-      (d) => (d.channel === 'notify' || d.channel === 'urgent') && d.reason !== 'exempt',
+      (d) =>
+        (d.channel === 'notify' || d.channel === 'urgent') && d.reason !== 'exempt' && d.reason !== 'quiet',
     );
     return Number(row?.['n']) + here.length;
   }

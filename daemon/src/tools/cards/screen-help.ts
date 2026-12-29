@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import { facts } from '../files/parts.ts';
 import type { Operation, ToolContext, ToolResult, WaitEnd } from '../types.ts';
-import { forAnswer } from './answer-time.ts';
+import { FOR_ANSWER } from './answer-time.ts';
 
 /** So often may one run ask for the owner at its computer (L54, rule 39). */
 export const HELPS = 3;
@@ -54,7 +54,7 @@ export function askForHelp(
   });
   return {
     ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-    wait: forAnswer(ctx),
+    wait: FOR_ANSWER,
   };
 }
 

@@ -5,7 +5,7 @@ import { standIn } from '../../vault/chip.ts';
 import { KINDS, isSecretField } from '../../vault/kinds.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Tool, ToolResult, WaitEnd } from '../types.ts';
-import { forAnswer } from './answer-time.ts';
+import { FOR_ANSWER, notAsked } from './answer-time.ts';
 
 interface SecretArgs {
   kind: VaultKind;
@@ -91,6 +91,8 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
         fields: names.map((name) => ({ name, secret: isSecretField(kind, name) })),
         ...(o.labels(ctx.threadId).untrusted ? { outside: true } : {}),
       };
+      const no = notAsked(o.store(), ctx);
+      if (no !== null) return Promise.resolve(no);
       const cardId = ctx.cards.create('secret_form', (t) => {
         checkForms(t, ctx.runId);
         return {
@@ -101,7 +103,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: forAnswer(ctx),
+        wait: FOR_ANSWER,
       });
     },
     resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {

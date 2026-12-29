@@ -1,10 +1,11 @@
 import type { BotRecord, CardRecord, MessageBlock } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { ownerStopped } from '../../engine/links.ts';
+import { beganAll, ownerStopped } from '../../engine/links.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
 import type { Visibility } from '../private.ts';
+import { HOLDS_UP } from './gate.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 import { WHILE_CLOSED } from '../../policy/closed-app.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
@@ -214,7 +215,9 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
   const run =
     card.runId === undefined
       ? undefined
-      : r.prepare('SELECT source, state, state_reason AS reason FROM runs WHERE id = ?').get([card.runId]);
+      : r
+          .prepare('SELECT source, root_id, state, state_reason AS reason FROM runs WHERE id = ?')
+          .get([card.runId]);
   // Code says what an automation found on a card without a run. A reminder and a notice are more than that.
   const isResult =
     card.runId === undefined &&
@@ -236,7 +239,13 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     ...(card.kind === 'notice' ? { class: card.body.code } : {}),
     ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
-    // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.
-    asked: card.kind === 'approval' || run?.['source'] === 'owner',
+    // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it, and a
+    // question also when a helper asks it for their order.
+    asked:
+      card.kind === 'approval' ||
+      run?.['source'] === 'owner' ||
+      (run !== undefined &&
+        HOLDS_UP.has(kind) &&
+        beganAll(r, { rootId: String(run['root_id']) }).source === 'owner'),
   };
 }

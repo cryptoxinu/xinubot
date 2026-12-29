@@ -3,7 +3,7 @@ import type { OpenServices } from '../connections/open-services.ts';
 import { readRun } from '../engine/rows.ts';
 import { isCoveredByAccess } from '../policy/access.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/answer-time.ts';
+import { FOR_ANSWER } from '../tools/cards/answer-time.ts';
 import type { ToolContext, ToolResult, Unsupported, WaitEnd } from '../tools/types.ts';
 import { SERVICES, type Service } from './services.ts';
 
@@ -69,7 +69,7 @@ export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult |
   });
   return {
     ...{ origin: 'system', content: [{ type: 'text', text: JSON.stringify({ cardId, status: 'waiting' }) }] },
-    wait: forAnswer(ctx),
+    wait: FOR_ANSWER,
   };
 }
 

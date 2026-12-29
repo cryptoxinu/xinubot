@@ -289,7 +289,10 @@ export function runtimeContract(lane: Run['lane'], open: OpenLab): void {
     const end = l.turns.at(-1)?.events.at(-1);
     assert.ok(end?.type === 'done' && end.reason === 'error' && end.error !== undefined);
     assert.deepEqual(shown(l), []);
-    assert.match(l.x.messages(l.thread).at(-1)?.text ?? '', /^No model can be reached now\. This goes on by itself/);
+    assert.match(
+      l.x.messages(l.thread).at(-1)?.text ?? '',
+      /^No model can be reached now\. This goes on by itself/,
+    );
   });
 
   it('nobody who may not see the conversation is asked', async (l) => {

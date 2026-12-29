@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { forAnswer } from '../../src/tools/cards/answer-time.ts';
 import { uses } from '../documents/support/talk.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { NOT_LEFT_OVER, upkept } from '../support/upkeep.ts';
@@ -41,10 +40,4 @@ test('daemon.question: a question of the owner stands on every day of the week, 
   await d.phone.answer(now().id, { option: 'Monday' });
   assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded');
   assert.match(last(d.script.seen.at(-1)), /"status":"answered","option":"Monday"/);
-});
-
-test('question.unattended: a run that nobody has asked for waits a week, and no longer', () => {
-  const clock = { now: () => 1_000 } as Parameters<typeof forAnswer>[0]['clock'];
-  assert.deepEqual(forAnswer({ clock, attended: false }), { needs: 'question', expiresAt: 1_000 + 7 * DAY });
-  assert.ok(forAnswer({ clock, attended: true }).expiresAt > 1_000 + 100 * 365 * DAY);
 });

@@ -10608,9 +10608,13 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
    than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
    nothing of the time between is made up for.
-5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
-   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
-   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. A question has no end while nobody
+   has answered it, whoever began the work; a yes for an act is waited for a week when the work began by itself. A late yes
+   still does the work, after everything is judged again. A question for which a routine stands still is kept back by no
+   ceiling and no daily cap. At night it goes out at the end of the quiet hours, at once when the routine may ring. The
+   question of a helper counts as one of the work that it helps. The next time of a routine does not wait: while a question
+   of it is open it asks no second one, does what needs no answer and says what is left. A newer yes that a clock's routine
+   asks for takes the place of the older one.
 6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
    owner is told why it waits. Work that began by itself waits a day. A line that broke while a model answered is another
    thing: that request may be billed, so short work is sent again by one tap, and only long work by itself.
@@ -10643,6 +10647,7 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 `schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.after_reading`, `calendar.floors`, `calendar.ordered_answers`, `alone.order`, `alone.helpers`,
 `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
+`alone.question`, `alone.helper_asks`, `notify.holds_up`, `beside.newer`,
 `legs.no_clock`, `legs.plan_busy`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
 
 **R-708. One place says whether the owner has ordered an act, and whatever it cannot say becomes one sheet.** The port is

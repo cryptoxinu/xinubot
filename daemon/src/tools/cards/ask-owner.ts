@@ -4,7 +4,7 @@ import type { Store, Tx } from '../../store/index.ts';
 import { OF_DRAFTS } from '../../voices/figure-question.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
-import { forAnswer } from './answer-time.ts';
+import { FOR_ANSWER, notAsked } from './answer-time.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -67,6 +67,8 @@ export function askOwnerTool(o: {
       screen_help: screenHelp,
     },
     run(op, args, ctx): Promise<ToolResult> {
+      const no = notAsked(o.store(), ctx);
+      if (no !== null) return Promise.resolve(no);
       if (op === 'screen_help')
         return Promise.try(() =>
           askForHelp({ place: o.computers?.() ?? null }, args as { question: string }, ctx),
@@ -84,7 +86,7 @@ export function askOwnerTool(o: {
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: forAnswer(ctx),
+        wait: FOR_ANSWER,
       });
     },
     async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {

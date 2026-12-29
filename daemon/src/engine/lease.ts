@@ -545,7 +545,11 @@ export class Workers {
     t.prepare('UPDATE runs SET step_limit = step_limit + 1 WHERE id = ?').run([run.id]);
     const next = resetsAt ?? now + nextTry(t, run);
     // One in legs is looked at before its hours are over, so that it has new ones.
-    this.#tryLater(t, run, Math.min(next, ends, run.leg === undefined ? Infinity : (run.deadlineAt ?? Infinity)));
+    this.#tryLater(
+      t,
+      run,
+      Math.min(next, ends, run.leg === undefined ? Infinity : (run.deadlineAt ?? Infinity)),
+    );
   }
   #tryLater(t: Tx, run: Run, until: number): void {
     // They were not its own failures, and it shall not end for them.
