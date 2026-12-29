@@ -77,6 +77,7 @@ import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { triesModule } from './tries/module.ts';
 import { unlockModule } from './unlock/module.ts';
+import { LOCK } from './unlock/open.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
 import { secondOpinionModule } from './second-opinion/module.ts';
@@ -309,7 +310,7 @@ export const modules = (o: {
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them, each after a signature.
-          { module: appleMessagesModule() },
+          { module: appleMessagesModule(LOCK.open ? 'ownerSessions' : null) },
           // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
           { module: notesModule() },
           // The owner's calendars at the same services (L21).
