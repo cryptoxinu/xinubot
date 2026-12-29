@@ -48,8 +48,10 @@ async function formLab(t: TestContext, turns: (at: At) => (Turn | (() => Turn))[
     },
   });
   at.item = (chip as { item: string }).item;
-  const ask = async (thread: string, text = 'Put my passport number into this form.'): Promise<string> =>
-    sends(x.d.phone, thread, text, 'form.pdf', form);
+  const ask = async (
+    thread: string,
+    text = 'Fill in the attached form from my saved document.',
+  ): Promise<string> => sends(x.d.phone, thread, text, 'form.pdf', form);
   return { x, channel, form, ask, item: at.item };
 }
 const notes = ({ d }: UseLab): Record<string, unknown>[] =>

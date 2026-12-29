@@ -127,12 +127,7 @@ export class Challenges {
     });
   }
 
-  #raise(
-    tab: OpenTab,
-    kind: Kind,
-    o: AskMore,
-    make: (t: Tx, until: number) => string,
-  ): Waiting {
+  #raise(tab: OpenTab, kind: Kind, o: AskMore, make: (t: Tx, until: number) => string): Waiting {
     const there = this.#open.get(tab.id);
     if (there !== undefined) return there;
     const until = Math.min(o.until ?? Infinity, this.#p.clock.now() + WAIT_MS);
