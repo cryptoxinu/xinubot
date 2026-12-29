@@ -209,6 +209,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** Bots go on answering a conversation by themselves, whatever the switch of the build says. */
+    answersAlone?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
     vaultUse?: true;
     /** A phone line that is not real. Without one no bot can call. */
@@ -417,6 +419,7 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.answersAlone === undefined ? {} : { answers: o.answersAlone }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),

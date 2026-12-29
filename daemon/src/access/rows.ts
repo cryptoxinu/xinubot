@@ -1,3 +1,4 @@
+import { ANSWERS } from '../answering/open.ts';
 import { CALLS } from '../calls/open.ts';
 import { FORMS } from '../errands/open.ts';
 import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
@@ -32,6 +33,16 @@ export const CALL_MANIFEST: Pick<Manifest, 'on'> = {
     op('calls.status', 'call.status', 'read', 'L97'),
   ],
 };
+/** Of conversations that a bot goes on answering. What goes out there goes by the sheet that the owner signs (R-731). */
+export const ANSWER_MANIFEST: Pick<Manifest, 'on'> = {
+  on: [
+    op('answers.start', 'keep_answering.start', 'internal_write', 'L42d'),
+    op('answers.status', 'keep_answering.status', 'read', 'L42d'),
+    op('answers.stop', 'keep_answering.stop', 'internal_write', 'L42d'),
+    op('answers.done', 'keep_answering.done', 'internal_write', 'L42d'),
+  ],
+};
+const ANSWER_ROWS = ANSWERS.open ? ANSWER_MANIFEST.on : [];
 const CALL_ROWS = CALLS.open ? CALL_MANIFEST.on : [];
 const { on: FORM_ROWS, never: FORM_NEVER } = FORMS.open ? FORM_MANIFEST : { on: [], never: [] };
 
@@ -184,6 +195,7 @@ const ON: OnRow[] = [
   op('trackers.aim', 'tracker.aim', 'internal_write', 'L24'),
   ...FORM_ROWS,
   ...CALL_ROWS,
+  ...ANSWER_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
   op('trackers.unlink', 'tracker.unlink', 'internal_write', 'L94'),
   op('house.find', 'house.find', 'read', 'L92a'),

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
+import { answeringModule } from './answering/module.ts';
 import { attentionModule } from './attention/module.ts';
 import { findersModule } from './finders/module.ts';
 import { attentionRulesModule } from './attention/rules.ts';
@@ -139,6 +140,8 @@ export const modules = (o: {
   browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** Only a test gives it: whether bots answer a conversation by themselves, in the place of `answering/open.ts`. */
+  answers?: boolean;
   /** For tests: whether a bot may use what is in the vault. Else it is as `VAULT_USE` says. */
   vaultUse?: boolean;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
@@ -370,6 +373,8 @@ export const modules = (o: {
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir, offersRefused: HABITS_REFUSED }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
+          // A conversation that a bot goes on answering for the owner, on their standing word (L42d).
+          { module: answeringModule(o.answers === undefined ? {} : { isOpen: o.answers }) },
           // What the owner says that his home does by itself (L92b).
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.

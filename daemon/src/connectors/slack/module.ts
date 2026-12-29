@@ -61,10 +61,12 @@ declare module '../../host.ts' {
 
 const SEND = ['draft_message', 'send', 'slack'] as const;
 const textOf = (payload: Uint8Array): string => new TextDecoder().decode(payload);
-/** The conversation that a post is for, which is all that a permission can name. One that calls everybody has none (rule 21). */
+/** Keep the channel first for ordinary grants. A reply can also be bound to its exact thread. */
 export function slackSubjects(target: JsonObject, payload: Uint8Array): Subject[] {
-  const { account, conversation } = target as unknown as SlackTarget;
-  return broadcastsIn(textOf(payload)).length > 0 ? [] : [{ kind: 'conversation', account, conversation }];
+  if (broadcastsIn(textOf(payload)).length > 0) return [];
+  const { account, conversation, threadTs } = target as unknown as SlackTarget;
+  const room = { kind: 'conversation' as const, account, conversation };
+  return threadTs === undefined ? [room] : [room, { ...room, conversation: `${conversation}/${threadTs}` }];
 }
 
 /** The owner's Slack: read, searched, gathered into a digest, and posted to after a yes. Nothing of it is there before a sign-in. */

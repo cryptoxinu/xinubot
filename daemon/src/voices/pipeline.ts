@@ -17,6 +17,7 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
+import { answeringOf, saidForAnswers, stillAnswering } from './answering.ts';
 import { accountOf } from './editing.ts';
 import { filesHere } from './chat-files.ts';
 import { byHandOf } from './card.ts';
@@ -138,7 +139,10 @@ export class Pipeline {
     });
     if (done !== null) return done;
 
-    const a = await this.#whereItBelongs(given, by);
+    const home = store().readTx((r) => answeringOf(r, by.runId));
+    // The people and the text must come from the very same reading, even if another mail arrives meanwhile.
+    const answering = home === null ? null : (await this.#readThere(home, by.runId, true, by)).excerpt;
+    const a = answering === null ? await this.#whereItBelongs(given, by) : this.#anAnswer(given, answering);
     const account = await this.#account(a, by);
     const builder = targetBuilder(account.kind);
     if (builder === null) throw new NoWay('channel');
@@ -146,7 +150,8 @@ export class Pipeline {
     const source = threadSource(account.kind);
     if (thread !== undefined && source === null) throw new NoWay('thread');
     const excerpt =
-      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, by)) ?? null);
+      answering ??
+      (thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, by)) ?? null));
     const conversation = excerpt?.conversation ?? null;
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
@@ -172,7 +177,8 @@ export class Pipeline {
         ? await builder.build(account, place.recipients, undefined, thread, place.files)
         : null;
     const handles = readersOf(post, place.recipients);
-    const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
+    const ownLast =
+      excerpt?.unprovedSender === true ? [] : ((await source?.ownLast(account, handles, thread)) ?? []);
     const waiting = await this.#waiting(source, account, handles, thread);
     const recipients = await withNames(builder, account, place.recipients);
     const isNamedThere = recipients.some((p, n) => p.name !== place.recipients[n]?.name);
@@ -191,6 +197,7 @@ export class Pipeline {
         this.#p,
         {
           ...{ ...by, key: by.stepId, channel: builder.channel, ask, excerpt, labels },
+          ...(answering === null ? {} : { ownerTerms: store().readTx((r) => saidForAnswers(r, by.runId)) }),
           ...{
             recipients,
             resolved: place.resolved,
@@ -204,6 +211,11 @@ export class Pipeline {
     );
     const subject = excerpt === null ? (a.subject ?? written.subject) : excerpt.subject;
     const target = post ?? (await builder.build(account, place.recipients, subject, thread, place.files));
+    if (home !== null) {
+      const current = await this.#readThere(home, by.runId, true, by);
+      if (target.channel === 'slack' && target.audienceDigest !== current.excerpt.audienceDigest)
+        throw new XinuError('conflict', 'The readers changed. Leave this to the next run.');
+    }
     const block = (await builder.signature?.(account)) ?? null;
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
@@ -245,18 +257,55 @@ export class Pipeline {
     return recipients.some((p) => isAmong(inside, p.handle)) ? { ...a, thread: home } : a;
   }
 
+  /**
+   * Work that answers one conversation on the owner's standing word answers there and nowhere else (R-731): the newest
+   * message of somebody else, to exactly the people in it. Whatever the call says of where and to whom counts for nothing,
+   * so no text from outside turns an answer into a message to others.
+   */
+  #anAnswer(a: DraftArgs, { answer, newest }: Excerpt): DraftArgs {
+    if (answer === undefined || answer.people.length === 0 || newest.own)
+      throw new XinuError(
+        'conflict',
+        'the newest message there is already one of the owner, so there is nothing to answer. End this work without a word',
+        { reason: 'nothing_to_answer' },
+      );
+    const { brief, points, verbatim, replaces } = a;
+    return {
+      ...{ channel: answer.ref.channel, thread: answer.ref, recipients: answer.people, brief },
+      ...(points === undefined ? {} : { points }),
+      ...(verbatim === undefined ? {} : { verbatim }),
+      ...(replaces === undefined ? {} : { replaces }),
+      intent: 'send_if_allowed',
+    };
+  }
+
   /** The conversation that this chat was opened for. No other can be named, so a ref from outside reads nothing. */
   async conversation(by: Pick<Asker, 'runId' | 'threadId'>): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
-    const ref = this.#p.store().readTx((r) => repliesTo(r, by.threadId));
+    const home = this.#p.store().readTx((r) => answeringOf(r, by.runId));
+    const ref = home ?? this.#p.store().readTx((r) => repliesTo(r, by.threadId));
     if (ref === null) throw new XinuError('not_found', 'this chat was not opened to answer a conversation');
+    return this.#readThere(ref, by.runId, home !== null);
+  }
+  async #readThere(
+    ref: ThreadRef,
+    runId: string,
+    forAnswer: boolean,
+    by?: Pick<Asker, 'runId' | 'stepId'>,
+  ): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
     const account = this.#p
-      .contextOf(by.runId)
+      .contextOf(runId)
       .accounts()
       .find((x) => x.id === ref.account);
     if (account === undefined) throw new NoWay('account');
     const source = threadSource(account.kind);
     if (source === null) throw new NoWay('thread');
-    return { ref, excerpt: await source.excerpt(ref, THREAD_TOKENS) };
+    const excerpt = await source.excerpt(ref, THREAD_TOKENS, by, forAnswer);
+    if (forAnswer && !this.#p.store().readTx((r) => stillAnswering(r, runId, excerpt)))
+      throw new XinuError(
+        'conflict',
+        'The conversation changed. End this run without writing. The next run will read it afresh.',
+      );
+    return { ref, excerpt };
   }
 
   /**
@@ -410,9 +459,16 @@ export class Pipeline {
     const isAfterOwn =
       excerpt?.newest.own === true && !(a.thread !== undefined && isTypedThere(t, a.thread, excerpt.newest));
     const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
-    const isSeen = isSeenFirst(t, by.threadId) || place.old?.context.seeFirst === true;
+    const isSeen =
+      excerpt?.unprovedSender === true || isSeenFirst(t, by.threadId) || place.old?.context.seeFirst === true;
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
+      ...(excerpt?.unprovedSender === true
+        ? {
+            notSent:
+              'I could not check who sent this message. Please check the sender before you send this reply.',
+          }
+        : {}),
       ...byHandOf(account.kind, q.channel),
       ...(a.thread === undefined ? {} : { thread: a.thread }),
       ...(excerpt === null ? {} : { conversation: excerpt.conversation }),
@@ -454,6 +510,8 @@ export class Pipeline {
       ...{ lintVersion: lintVersion(book.voices(t).antislop), threadAudience: place.threadAudience },
     };
     if (place.old === null) {
+      if (excerpt !== null && answeringOf(t, by.runId) !== null)
+        drafts.makeRoom(t, { ...by, accountId: account.id, conversation: excerpt.conversation });
       const d = drafts.add(t, {
         ...{ ...said, context, text: w.text, labels, stepId: by.stepId },
         ...{ threadId: by.threadId, runId: by.runId, bot: by.bot, space: by.space, channel: q.channel },
@@ -546,13 +604,20 @@ export class Pipeline {
   ): { claims: Json[]; context: DraftContext; needs: string[] } {
     const { labels, text, figures, missing } = w;
     const { untrusted } = labels;
-    const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId, -1, 'talk')], untrusted });
+    const signed = w.offeredAmounts;
+    const given = givenBy({
+      space,
+      ask: c.ask,
+      owner: [ownerWords(r, runId, -1, 'talk')],
+      untrusted,
+      signed,
+    });
     const state = claimsOf(this.#p.metricClaims(), {
       space,
       text,
       figures,
       missing,
-      given,
+      ...given,
     });
     const others = labels.spaces.filter((s) => s !== space).map((s) => SPACE_NAMES[s] ?? s);
     const context = (
@@ -566,7 +631,11 @@ export class Pipeline {
         ['other_language', !w.hasList],
       ] as const
     ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), claimed(c, state));
-    return { claims: state.claims, context, needs: state.needs };
+    return {
+      claims: state.claims,
+      context: signed === undefined ? context : { ...context, offeredAmounts: signed },
+      needs: state.needs,
+    };
   }
   /** After something else has changed it. */
   asItIs({ draft }: Made): Made {
@@ -599,10 +668,22 @@ export class Pipeline {
     const { d, account, resolved, labels } = now;
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
+    const forAnswer =
+      d.context.offeredAmounts !== undefined || store().readTx((r) => answeringOf(r, d.runId) !== null);
     const excerpt =
-      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, forStep(d))) ?? null);
+      thread === undefined
+        ? null
+        : ((await source?.excerpt(thread, THREAD_TOKENS, forStep(d), forAnswer)) ?? null);
+    if (
+      forAnswer &&
+      (excerpt === null ||
+        !areSame(recipients, excerpt.answer?.people ?? []) ||
+        !store().readTx((r) => stillAnswering(r, d.runId, excerpt)))
+    )
+      return;
     const handles = readersOf(d.target as unknown as SendTarget, recipients);
-    const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
+    const ownLast =
+      excerpt?.unprovedSender === true ? [] : ((await source?.ownLast(account, handles, thread)) ?? []);
     const w = await compose(
       this.#p,
       {
@@ -615,6 +696,7 @@ export class Pipeline {
           quiet: true,
         },
         ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
+        ...(forAnswer ? { ownerTerms: store().readTx((r) => saidForAnswers(r, d.runId)) } : {}),
         labels: around(labels, excerpt, ownLabels(source, account, handles, ownLast)),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
@@ -674,11 +756,13 @@ export class Pipeline {
         this.#p.log().error(`voices.${what}`, e, { draftId: id });
         return null;
       };
+    const forAnswer =
+      d.context.offeredAmounts !== undefined || store().readTx((r) => answeringOf(r, d.runId) !== null);
     const excerpt =
       thread === undefined
         ? undefined
         : await Promise.resolve(
-            threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, forStep(d)) ?? null,
+            threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, forStep(d), forAnswer) ?? null,
           ).catch(failed('thread'));
     const handles = recipients.map((x) => x.handle);
     const waiting =
@@ -697,7 +781,14 @@ export class Pipeline {
       if (!['open', 'prepared'].includes(drafts.stateOf(t, stored))) return;
       if (replyOnX && stored.rev !== d.rev) return;
       let there = excerpt === undefined ? stored : readWithAnswer(t, stored, excerpt);
-      const read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      let read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      if (forAnswer && excerpt && !excerpt.newest.own && !stillAnswering(t, d.runId, excerpt))
+        read = flagged(
+          read,
+          'thread_moved',
+          true,
+          'The message or who can read the answer has changed. Please check this draft.',
+        );
       const { asks, isRead } = askedSince(there.context, excerpt, waiting);
       const isTyped = thread !== undefined && excerpt != null && isTypedThere(t, thread, excerpt.newest);
       const rest = isTyped ? without(read, 'afterOwn') : read;

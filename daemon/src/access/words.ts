@@ -52,6 +52,8 @@ const FORMS = 'Read a web form that you name, and put one sheet with every line 
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
+const ANSWERING =
+  'Put one sheet before you to answer one conversation for you until it is done, tell you of it, and stop. Nothing is answered without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
@@ -236,6 +238,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.close': FORMS,
   'calls.propose': CALLS,
   'calls.status': CALLS,
+  'answers.start': ANSWERING,
+  'answers.status': ANSWERING,
+  'answers.stop': ANSWERING,
+  'answers.done': ANSWERING,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,

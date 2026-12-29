@@ -11323,6 +11323,40 @@ look. Issue titles are outside data. No tools go into those runs. Each route has
 *Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
 [connecting one Mac](../../apps/connect/README.md).
 
+**R-731. A bot goes on answering one conversation, on one sheet that the owner signs.** "Answer my landlord for me", "keep
+the talk with the garage going until the car is done." It is a mandate of L42 with one term, and an automation that begins
+with it and ends with it. There is no second kind of permission, no list of its own and no judge of its own.
+
+1. **What is signed:** the conversation, the people in it, what the answers are for in one sentence, and until when: 90 days
+   if the owner says nothing. Nothing is sent before that. What waits there already is answered at once.
+2. **Where an answer goes is decided by code.** It answers the newest message of somebody else, in that conversation, to
+   exactly the people in it. Whatever the call of the bot says of a recipient, a place or a file counts for nothing. With
+   somebody new in the conversation the answer waits for the owner. A change in the message or its readers starts a
+   fresh run. A change of readers in Slack pauses the threads there together. If the mail service cannot verify the
+   sender, the owner gets a draft that says so.
+3. **What others write there is what is answered, and never an order.** The work has no tool but the draft, its own end, and
+   when the owner is free. That is the one thing from elsewhere that an answer may tell (R-164, point 3).
+4. **A figure goes out when the owner has named it with its currency:** on the sheet, or directly in an answer to a
+   question of this work. A separate reading of just these words picks out the amounts offered. Neither a question
+   nor a price the owner declined gives permission. Any other figure
+   waits for them. Only the answer of the bot is looked at. R-164, point 5, wanted the message that is answered looked at
+   as well. That is not built: an order of the owner is not held because of what somebody else has written.
+5. **For a promise, a price or a date that they have not named the bot asks first,** and goes on once it knows.
+6. **Asked who is writing, nobody but the owner answers** (R-547, point 6).
+7. **It goes on with every app closed, and after a new start.** An answer that came to nothing is tried again after 5, 30 and
+   120 minutes. One that waits for the owner is taken back when a newer one is written to all that was said since, unless
+   the owner has had a hand in it.
+8. **It ends** when the bot says that the matter is done, which the owner is told in one sentence, when the owner says so in
+   the chat or on the list of what they have signed, with the account, and at its day.
+9. **It is off** (`daemon/src/answering/open.ts`) until an audit and one trial with the owner's own accounts are good. The
+   floors stay: each answer in Telegram and the first post of a bot in a conversation of Slack take a tap.
+
+*Tests:* `answers.whole`, `answers.home`, `answers.newcomer`, `answers.figure`, `answers.asks`, `answers.who_writes`,
+`answers.done`, `answers.stop`, `answers.again`, `answers.restart`, `answers.cut_off`, `answers.off`,
+`answers.switch`, `answers.refusal`, `answers.currency`, `answers.audience`, `answers.purge`, `answers.slack`,
+`answers.telegram`, `answers.busy`, `answers.members`, `answers.offer`, `answers.signed_offer`, `answers.moved`,
+`answers.circle`, `answers.unproved`, `reply_grant.free_busy`.
+
 **R-707. The app is a window, never a condition.** What the owner orders goes to its end when they close the app, and what
 they have set up goes on until they say otherwise. This takes the place of the auto-pause in R-084 and R-120, of the 72
 hours of SEC-130 for work that is theirs, and of the last hour of long work.
