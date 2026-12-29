@@ -115,6 +115,20 @@ test('start.isolated: a module that works again is ready, and its waits begin an
   assert.equal(await daemon.need('flaky'), 'ready');
 });
 
+test('start.isolated: the code of an old failure goes with it when the next one has none', async (t) => {
+  const f = fakeStart(t);
+  const fails = [new XinuError('disk_low', 'the disk is full'), new Error('no')];
+  const daemon = await f.start([
+    fakeModule('flaky', { work: () => Promise.reject(fails.shift() ?? new Error('no')) }),
+  ]);
+  await f.clock.advance(0);
+  assert.equal(daemon.health()[1]?.code, 'disk_low');
+  await f.clock.advance(MINUTE);
+  assert.deepEqual(daemon.health()[1], {
+    ...{ module: 'flaky', state: 'degraded', reason: 'flaky is off: it failed with Error.' },
+  });
+});
+
 test('start.late_answer: the answer of an old try writes nothing', async (t) => {
   const f = fakeStart(t);
   const answers: (() => void)[] = [];

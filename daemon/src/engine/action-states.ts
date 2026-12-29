@@ -209,5 +209,7 @@ export class StoredActionStates implements ActionStates {
 function orderedBy(a: Action): { ordered?: { messageId: string; text: string } } {
   const order = a.facts.order ?? a.facts.own;
   const isTheirs = GONE_OUT.has(a.state) && !isBlanked(a) && !byOwner(a);
-  return order === undefined || !isTheirs ? {} : { ordered: { messageId: order.message, text: ORDERED } };
+  // A routine whose sheet they signed has no message that ordered it.
+  if (order === undefined || order.message === '' || !isTheirs) return {};
+  return { ordered: { messageId: order.message, text: ORDERED } };
 }

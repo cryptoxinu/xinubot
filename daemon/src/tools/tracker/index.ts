@@ -93,7 +93,7 @@ import {
 import { same, shown } from '../../trackers/values.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
-import { forAnswer } from '../cards/ask-owner.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -1032,7 +1032,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const cardId = ctx.cards.create('question', body, labels);
       return {
         ...answer({ status: 'waiting', cardId }, labels),
-        wait: forAnswer(ctx, cardId),
+        wait: forAnswer(cardId),
       };
     }
   }

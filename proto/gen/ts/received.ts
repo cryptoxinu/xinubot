@@ -5624,7 +5624,7 @@ export interface SystemStepAnswer {
 
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
-  state: "pause" | "disable" | "unknown";
+  state: "pause" | "disable" | "ask_first" | "unknown";
   seen?: AutomationSeen;
 }
 
@@ -5727,6 +5727,12 @@ export interface AutomationView {
   waiting?: AutomationSheet;
   again?: AutomationSheet;
   hooks?: HookView[];
+  acts?: AutomationAct[];
+}
+
+export interface AutomationAct {
+  words: string;
+  asks: boolean;
 }
 
 export interface HookView {
@@ -10203,6 +10209,7 @@ export interface ReceivedTypes {
   "AutomationSheet": AutomationSheet;
   "AutomationLast": AutomationLast;
   "AutomationView": AutomationView;
+  "AutomationAct": AutomationAct;
   "HookView": HookView;
   "HookKey": HookKey;
   "AutomationsAnswer": AutomationsAnswer;

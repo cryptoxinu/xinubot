@@ -251,7 +251,7 @@ test('file.places: why the sheet of a tracker has a source of its own', async (t
   await x.pass(HOUR, MINUTE);
   assert.match(
     x.notices().join(' '),
-    /could not look at what starts it/,
+    /cannot look at what starts it/,
     'a closed folder is a look that fails',
   );
 });

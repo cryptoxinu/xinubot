@@ -15,6 +15,10 @@ const NEEDS_OWNER = new Set([
   ...['approval', 'question', 'secret_form', 'draft', 'challenge', 'sign_in', 'reminder', 'files'],
   ...['screen_help', 'hand_back'],
 ]);
+/** Of those: a run stands still until it is answered. An approval always speaks, and a draft has a rule of its own. */
+export const HOLDS_UP: ReadonlySet<string> = new Set(['question', 'secret_form', 'files', 'screen_help']);
+/** The notice for all the questions of one routine, once there is more than one (R-707). */
+export const QUESTIONS_WAIT = 'automation_questions';
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
   // The owner has typed it for somebody and thinks that it has gone.
@@ -40,7 +44,15 @@ const WORTH_KNOWING = new Set([
   // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it. Whoever has
   // stopped that work themself waits for nothing of it.
   'outcome_not_done',
-  ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
+  ...[
+    'approval_lapsed',
+    'approval_ran_out',
+    'budget_reached',
+    'credit_low',
+    'disk_low',
+    'overage_on',
+    'quota_full',
+  ],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
   'long_work_waits',
   // An order of the owner's has no answer, and one tap sends it again.
@@ -50,6 +62,9 @@ const WORTH_KNOWING = new Set([
   // Days before anything stops, so that there is time to make room.
   'disk_filling',
   ...['sandbox_off', 'held_summary', 'away_report'],
+  // Work that the owner has ordered did not start, stopped or stands still, and they may be far from the app (R-707).
+  ...['automation_failed', 'automation_missed', 'automation_budget', 'automation_changed', 'automation_held'],
+  ...['silence_limit', QUESTIONS_WAIT],
   // Somebody has set a PIN or changed how the apps open. It was the owner, or they have to know.
   'lock_changed',
   // A message that waited for the owner's answer does not go after all.
@@ -70,7 +85,7 @@ export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>):
   return WORTH_KNOWING.has(i.class ?? '') ? 'active' : null;
 }
 
-const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
+export const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
   ...{ time_sensitive: 'urgent', active: 'notify', passive: 'row' },
 };
 

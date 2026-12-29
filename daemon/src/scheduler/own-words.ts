@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { ownWords } from '../memory/pass/own-words.ts';
 import type { TimeTrigger } from './automation.ts';
 import { type CronMore, parseCron, wallAt } from './cron.ts';
 import { zoneOf } from './missed.ts';
@@ -14,8 +15,9 @@ export interface OwnMessage {
   deviceId: string;
 }
 /**
- * The messages of the owner that this run answers. Only what they typed counts: no file, no page, nothing that a program
- * wrote as a `cli` device, and nothing from a device that they have not called theirs.
+ * The messages of the owner that this run answers. Only what they typed or spoke counts (R-700): nothing that they pasted,
+ * quoted or forwarded, no file, no page, nothing that a program wrote as a `cli` device, and nothing from a device that they
+ * have not called theirs.
  */
 export function ownMessages(r: Reader, runId: string): OwnMessage[] {
   return r
@@ -26,9 +28,7 @@ export function ownMessages(r: Reader, runId: string): OwnMessage[] {
     )
     .all([runId])
     .map((m) => ({
-      text: (JSON.parse(String(m['blocks'])) as MessageBlock[])
-        .flatMap((b) => (b.type === 'text' ? [b.text] : []))
-        .join('\n'),
+      text: ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]),
       at: Number(m['created_at']),
       deviceId: String(m['device_id']),
     }));

@@ -4,7 +4,8 @@ import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
-import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
+import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer, notAsked } from './answer-time.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -12,6 +13,8 @@ interface AskArgs {
   options?: string[];
   allowFreeText?: boolean;
   missing?: NonNullable<QuestionCard['missing']>;
+  /** Not one of those that the answer `not_asked` has named. */
+  another?: boolean;
 }
 /** What a task that the owner taught makes of a question of its run (R-375, point 4). */
 export interface QuestionPort {
@@ -20,21 +23,6 @@ export interface QuestionPort {
   /** Reads the answer for what was missing, and says what is known now. */
   answered(ctx: ToolContext, answer: string): Promise<JsonObject | null>;
 }
-/** For a run that began by itself: the next one of its kind asks again, and must not find this one still waiting. */
-const UNATTENDED_MS = 24 * 60 * 60_000;
-const NO_END = Number.MAX_SAFE_INTEGER;
-/**
- * The wait of a run for the answer to its question on that card. What the owner has asked for waits until they answer, write something
- * else or stop it: no time takes a question from them, however long they were away.
- */
-export const forAnswer = (
-  ctx: Pick<ToolContext, 'clock' | 'attended'>,
-  card: string,
-): ToolWait & { needs: 'question' } => ({
-  needs: 'question',
-  card,
-  expiresAt: ctx.attended ? NO_END : ctx.clock.now() + UNATTENDED_MS,
-});
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
@@ -46,8 +34,7 @@ export function askOwnerTool(o: {
 }): Tool {
   return {
     name: 'ask_owner',
-    description:
-      'Ask once and wait. Answers grant no approval. List needs in missing. Use screen_help for help on your computer.',
+    description: 'Ask once. Answers never approve. List needs in missing. Use screen_help for computer help.',
     load: 'always',
     operations: {
       ask: {
@@ -62,6 +49,7 @@ export function askOwnerTool(o: {
               items: { type: 'string', minLength: 1, maxLength: 80 },
             },
             allowFreeText: { type: 'boolean' },
+            another: { type: 'boolean' },
             missing: {
               ...{ type: 'array', minItems: 1, maxItems: 4 },
               items: {
@@ -82,24 +70,29 @@ export function askOwnerTool(o: {
       screen_help: screenHelp,
     },
     run(op, args, ctx): Promise<ToolResult> {
-      if (op === 'screen_help')
-        return Promise.try(() =>
-          askForHelp({ place: o.computers?.() ?? null }, args as { question: string }, ctx),
-        );
-      const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
+      if (op === 'screen_help') {
+        const { question, another } = args as { question: string; another?: boolean };
+        const no = notAsked(o.store(), ctx, { kind: 'screen_help', words: question, another });
+        if (no !== null) return Promise.resolve(no);
+        return Promise.try(() => askForHelp({ place: o.computers?.() ?? null }, { question }, ctx));
+      }
+      const { prompt: asked, options, allowFreeText: free = true, missing, another } = args as AskArgs;
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];
       if (!allowFreeText && options === undefined)
         throw new XinuError('invalid_argument', 'without options the owner needs allowFreeText to answer');
-      const cardId = ctx.cards.create('question', {
+      const body = {
         ...{ prompt, allowFreeText },
         ...(options === undefined ? {} : { options }),
         ...(missing === undefined ? {} : { missing: missing as unknown as Json }),
-      });
+      };
+      const no = notAsked(o.store(), ctx, { kind: 'question', words: prompt, body, another });
+      if (no !== null) return Promise.resolve(no);
+      const cardId = ctx.cards.create('question', body);
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: forAnswer(ctx, cardId),
+        wait: forAnswer(cardId),
       });
     },
     async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {
@@ -151,14 +144,15 @@ export function questionEnded(
  * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code asks beside a
  * run is not among them: code acts on the answer itself, and the run is mostly over before the owner has read the question.
  */
-export function closeQuestions(t: Tx): void {
+export function closeQuestions(t: Tx, stopping?: string): void {
+  const which = stopping === undefined ? 'r.ended_at IS NOT NULL' : 'c.run_id = ?';
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
        WHERE (c.kind = 'question' AND c.created_by = 'bot' OR c.kind IN ('screen_help', 'secret_form')
            OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
-         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+         AND c.state = 'open' AND ${which}`,
     )
-    .all();
+    .all(stopping === undefined ? [] : [stopping]);
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
 }

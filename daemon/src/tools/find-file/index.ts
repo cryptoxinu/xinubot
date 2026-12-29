@@ -25,6 +25,7 @@ import { dayIn } from '../../memory/dates.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import type { Drafts } from '../../voices/drafts.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { placedName } from '../files/attachments.ts';
 import { NONE } from '../labels.ts';
 import { cardOf as waitedFor } from '../outcome.ts';
@@ -35,8 +36,6 @@ export const FIND_TOOL = 'find_file';
 const TIMEOUT_MS = 45_000;
 /** For one file of at most 50 MB. */
 const HAND_MS = 120_000;
-/** As long as a question to the owner. */
-const ANSWER_MS = 24 * 60 * 60_000;
 /** For one run, whether its card was answered, put away or replaced since (rule 1). */
 const MOST_SEARCHES = 3;
 /** The runs whose searches are remembered beside the rows, for those that are under way or have failed. */
@@ -174,7 +173,7 @@ export function findFileTool(p: FindToolParts): Tool {
       // A name is a text of whoever gave it.
       origin: labels.untrusted ? 'untrusted' : 'system',
       labels,
-      ...(isAwaited(goal, candidates) ? { wait: waitFrom(ctx, cardId) } : {}),
+      ...(isAwaited(goal, candidates) ? { wait: forAnswer(cardId) } : {}),
     };
   }
 
@@ -204,7 +203,7 @@ export function findFileTool(p: FindToolParts): Tool {
       return {
         ...plainly({ ...said, status: 'waiting' }),
         labels: ownLabels(ctx),
-        wait: waitFrom(ctx, anew),
+        wait: forAnswer(anew),
       };
     }
   }
@@ -285,9 +284,6 @@ const NEXT: Partial<Record<NotHad['why'], string>> = {
   only_there: 'Say so to the owner, with the place where it lies.',
   draft_changed: 'Look at the draft as it is now, and search again with its rev if it still needs the file.',
 };
-const waitFrom = (ctx: ToolContext, card: string): NonNullable<ToolResult['wait']> => ({
-  ...{ needs: 'question', card, expiresAt: ctx.clock.now() + ANSWER_MS },
-});
 const plainly = (o: JsonObject): Pick<ToolResult, 'content' | 'origin'> => ({
   ...{ content: [{ type: 'text', text: JSON.stringify(o) }], origin: 'system' },
 });

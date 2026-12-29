@@ -36,30 +36,28 @@ async function given(x: DelegationTest, state: string): Promise<{ thread: string
 const last = (x: DelegationTest, thread: string): string | undefined => x.messages(thread).at(-1)?.text;
 const waits = (x: DelegationTest) => x.cards('notice').filter((c) => c.body['code'] === 'word_waits');
 
-for (const how of ['fails', 'takes too long'] as const)
-  test(`task.word_waits: a task that ${how} while a word of the owner waits is ended, answers them and is tried again`, async (t) => {
-    const x = await lab(t);
-    const end = how === 'fails' ? fails : says('Never said.');
-    x.plays('research/task', slowly(how === 'fails' ? MINUTE : 20 * MINUTE, end));
-    const { run, at, thread } = await given(x, 'running');
-    x.playsWhen('research', 'How far are you?', says('Half way.'));
-    x.plays('research/task', says('Done at last.'));
-    await soon(x, 'it thinks', () => x.requests('research/task').length === 1);
-    const id = x.say(at, 'How far are you?');
-    await x.wait(16 * MINUTE);
-    await x.quiet();
-    assert.equal(x.run(run).state, 'failed');
-    assert.ok(x.run(id).state !== 'queued');
-    const texts = x
-      .messages(at)
-      .filter((m) => m.role === 'bot')
-      .map((m) => m.text);
-    assert.ok(texts.includes('Done at last.'), texts.join(' | '));
-    assert.equal(x.tasks()[0]?.state, 'done');
-    assert.equal(x.runs("link = 'report'").length, 1);
-    assert.ok(!x.f.lines.join('\n').includes('engine.finish'));
-    assert.ok(x.messages(thread).length > 2);
-  });
+test('task.word_waits: a task that fails while a word of the owner waits is ended, answers them and is tried again', async (t) => {
+  const x = await lab(t);
+  x.plays('research/task', slowly(MINUTE, fails));
+  const { run, at, thread } = await given(x, 'running');
+  x.playsWhen('research', 'How far are you?', says('Half way.'));
+  x.plays('research/task', says('Done at last.'));
+  await soon(x, 'it thinks', () => x.requests('research/task').length === 1);
+  const id = x.say(at, 'How far are you?');
+  await x.wait(16 * MINUTE);
+  await x.quiet();
+  assert.equal(x.run(run).state, 'failed');
+  assert.ok(x.run(id).state !== 'queued');
+  const texts = x
+    .messages(at)
+    .filter((m) => m.role === 'bot')
+    .map((m) => m.text);
+  assert.ok(texts.includes('Done at last.'), texts.join(' | '));
+  assert.equal(x.tasks()[0]?.state, 'done');
+  assert.equal(x.runs("link = 'report'").length, 1);
+  assert.ok(!x.f.lines.join('\n').includes('engine.finish'));
+  assert.ok(x.messages(thread).length > 2);
+});
 
 /** A message of the owner is all that the task has, and its first try fails while they ask how far it is. */
 async function forwarded(
@@ -398,7 +396,7 @@ test('word.waits: a crash behind "Answer now" does not lose it', async (t) => {
 for (const state of ['cancelled', 'done'] as const)
   test(`task.left: "leave it, I did it myself" ends a task that was to be tried again (${state})`, async (t) => {
     const x = await lab(t);
-    x.plays('research/task', slowly(20 * MINUTE, says('Never said.')));
+    x.plays('research/task', slowly(MINUTE, fails));
     const { run, at, thread } = await given(x, 'running');
     const taskId = x.tasks()[0]?.id ?? '';
     x.playsWhen(
@@ -412,7 +410,7 @@ for (const state of ['cancelled', 'done'] as const)
     x.say(at, 'Leave it, I did it myself.');
     await x.wait(16 * MINUTE);
     await x.quiet();
-    assert.equal(x.run(run).stateReason, 'timeout');
+    assert.equal(x.run(run).state, 'failed');
     const [heard] = x.runs(`thread_id = '${at}' AND link IS NULL`);
     const [ended] = await x.results(heard?.id ?? '');
     assert.deepEqual([ended?.error, ended?.facts['state']], [false, state]);

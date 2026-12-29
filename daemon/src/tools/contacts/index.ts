@@ -11,7 +11,7 @@ import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { plain } from '../../voices/normalise.ts';
 import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
-import { forAnswer } from '../cards/ask-owner.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
 import type { Operation, Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
@@ -72,7 +72,7 @@ export function contactsTool(p: ContactsParts): Tool {
     );
     const [first] = unread;
     const before = read((r) => people.find(r, { space: ctx.space }, query));
-    if (first !== undefined && got.length === 0 && before.length === 0) return notGiven(p, first, ctx);
+    if (first !== undefined && got.length === 0 && before.length === 0) return notGiven(p, first);
     return ctx.commit((t) => {
       const shared: FromCard['shared'] = [];
       const maybe = new Map<string, string[]>();
@@ -247,7 +247,7 @@ export function contactsTool(p: ContactsParts): Tool {
     return {
       ...said({ status: 'waiting', cardId }),
       labels: own(ctx),
-      wait: { ...forAnswer(ctx, cardId), shown: asked.shown },
+      wait: { ...forAnswer(cardId), shown: asked.shown },
     };
   }
   /**

@@ -13,6 +13,7 @@ enum RoutineWords {
   static let tryCheck = "Try its check"
   static let startAgain = "Start it again"
   static let approve = "Approve it"
+  static let askFirst = "Ask me each time"
   static let changeWaits =
     "A change waits for your approval. Until then it goes on as you approved it."
 
@@ -47,6 +48,14 @@ enum RoutineWords {
     case _ where cause.hasPrefix("account:"):
       "One of its connections does not work or is paused. It goes on once that works again."
     default: MarkedText.legible(said ?? "Your Mac holds it back and gave no reason.")
+    }
+  }
+
+  /// What it does to others each time, one line for each. The names in it are somebody's words.
+  static func acts(_ acts: [AutomationAct]) -> [String] {
+    acts.map {
+      let what = MarkedText.legible($0.words)
+      return $0.asks ? "Asks you each time: \(what)" : "Each time, without asking you: \(what)"
     }
   }
 

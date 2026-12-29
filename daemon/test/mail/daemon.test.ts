@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, mailDaemon } from '../support/mail-daemon.ts';
+import { type MailDaemon, mailDaemon, signIn } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -171,4 +171,27 @@ test('mail.remove_offers_purge: a removal ends the access, what was read stays, 
   assert.deepEqual(held(), []);
   assert.deepEqual(files(), []);
   assert.deepEqual(mails.writes(), []);
+});
+
+test('daemon.mail_waits: an ordered read waits for the sign-in however long that takes, and goes on by itself', async (t) => {
+  const x = await played(t);
+  const { d, mails, auth, next } = x;
+  const at = Date.now() - HOUR;
+  mails.box(sam).put({ id: 'm-1', thread: 't-1', at, subject: 'The offer', text: 'Eleven thousand.' });
+  const { suite, mail: account } = await x.connect('google', sam);
+  auth.google.end(sam);
+  const ref = { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' };
+  next.push(
+    () => mail('read', { ref }),
+    () => says('Dana offers eleven thousand.'),
+  );
+  const { runId } = await d.phone.send(await d.thread(), 'What did Dana offer?');
+  const run = String(runId);
+  const needs = () => d.rows('SELECT state, needs FROM runs WHERE id = ?', run).map((r) => ({ ...r }));
+  assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
+  await d.waited(3 * DAY);
+  assert.deepEqual(needs(), [{ state: 'needs_owner', needs: 'sign_in' }]);
+  await signIn(d, auth.google, sam, suite);
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(heard(x), /Eleven thousand/);
 });
