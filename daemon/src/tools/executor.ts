@@ -23,6 +23,7 @@ import { unionLabels } from '../store/tx.ts';
 import { botCards } from './bot-cards.ts';
 import { TOOL_CALL } from './call.ts';
 import { NONE } from './labels.ts';
+import { CHANGED, LATE_MS, changedSince } from './late-yes.ts';
 import { Lane } from './lane.ts';
 import { CallLimits, NeverBegun, Stopped } from './limits.ts';
 import { canBuild, kindOf, wordsFor } from './not-yet.ts';
@@ -340,12 +341,12 @@ export class Executor implements ToolExecutor {
     }
   }
 
-  /** The facts and the answer of the policy. Whatever goes wrong on the way is a refusal. */
-  async #judge(
+  /** The facts, as they are now. Whatever goes wrong on the way is a refusal. */
+  async #state(
     at: At,
     { tool, effect }: Ready,
-  ): Promise<{ p: ProposedAction; binding: number; epoch: number; decision: Decision } | Outcome> {
-    const { store, labels, policy, log } = this.#p;
+  ): Promise<{ p: ProposedAction; binding: number; epoch: number } | Outcome> {
+    const { store, labels } = this.#p;
     const { run } = at.ctx;
     // As they were before the facts were read, so that a sign-in meanwhile refuses the action (R-128).
     const before = store().readTx((r) => ({
@@ -384,6 +385,18 @@ export class Executor implements ToolExecutor {
       if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
     }
+    const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
+    return { p, binding, epoch: before.epoch };
+  }
+  /** The facts and the answer of the policy. */
+  async #judge(
+    at: At,
+    ready: Ready,
+  ): Promise<{ p: ProposedAction; binding: number; epoch: number; decision: Decision } | Outcome> {
+    const { policy, log } = this.#p;
+    const stated = await this.#state(at, ready);
+    if (!('p' in stated)) return stated;
+    const { p } = stated;
     let decision: Decision;
     try {
       decision = await at.limits.run(() => policy().evaluate(p));
@@ -397,8 +410,7 @@ export class Executor implements ToolExecutor {
       log().error('tools.policy', e, { step: at.stepId });
       return refused('policy_blocked', 'this could not be judged, so it is not allowed (rule hard.error)');
     }
-    const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
-    return { p, binding, epoch: before.epoch, decision };
+    return { ...stated, decision };
   }
 
   /** A run without a message of the owner or an occurrence has none; the engine refuses a send without one. */
@@ -715,7 +727,52 @@ export class Executor implements ToolExecutor {
       const given = { runId, stepId, tool, operation, target, machine, account };
       at.judged = { ...action.facts, ...given, effect: 'read', payload: new Uint8Array() };
     }
-    return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
+    const again = await this.#askedAnew(at, ready, action);
+    return this.#settle(at, ready.op, again ?? (await this.#dispatch(at, ready, action.id)));
+  }
+
+  /**
+   * The yes of the owner came late, and what they said it to is not so any more: a card says what is different and asks once
+   * more. Null: it still stands, or nobody can say, and then the tool itself looks before it does anything (`precheck`).
+   */
+  async #askedAnew(at: At, ready: Ready, action: Action): Promise<Outcome | null> {
+    const { clock, blobs, policy, log } = this.#p;
+    if (ready.effect === 'read' || !byOwner(action) || clock.now() - action.createdAt < LATE_MS) return null;
+    const stated = await this.#state(at, ready);
+    delete at.judged;
+    if (!('p' in stated)) return null;
+    const payload = await readBlob(blobs(), action.payloadBlob);
+    const changed = changedSince(action, payload, stated.p, {
+      ...{ now: clock.now(), varies: ready.tool.varies ?? [] },
+    });
+    if (changed.length === 0) return null;
+    const p = { ...stated.p, changed };
+    const takeBack = (): void =>
+      at.ctx.commit((t) => at.ctx.states.supersede(t, action.id, 'changed_since'));
+    let judged: Decision;
+    try {
+      judged = await at.limits.run(() => policy().evaluate(p));
+    } catch (e) {
+      if (e instanceof Stopped || e instanceof NeverBegun) return this.#unprepared(at, e, 'tools.policy');
+      log().error('tools.policy', e, { step: at.stepId });
+      takeBack();
+      return refused('policy_blocked', 'this could not be judged, so it is not allowed (rule hard.error)');
+    }
+    takeBack();
+    if (judged.answer === 'block')
+      return refused(policy().refusalCode(judged), policy().refusalText(judged) ?? 'this is not allowed any more');
+    const decision: Decision = {
+      ...judged,
+      ...{ answer: 'ask', floor: true, covers: [], choices: ['once', 'deny'] },
+      rules: [...judged.rules, { step: 4, ruleId: CHANGED }],
+    };
+    let next: Action;
+    try {
+      next = await this.#propose(at, this.#newAction({ ...stated, p, decision }));
+    } catch (e) {
+      return this.#unprepared(at, e, 'tools.propose');
+    }
+    return this.#ask(at, { ...p, actionId: next.id }, next);
   }
 
   async #lookedUp(at: At, id: string): Promise<void> {

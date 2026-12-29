@@ -327,11 +327,13 @@ export class Planner {
       aim.told.length === 0 && aim.rooms.length === 0 && !aim.hidesPeople && aim.act !== 'respond';
     const target = aim as unknown as JsonObject;
     const isNew = new Set(invitedAnew(aim).map(handleOf));
+    const endsAt = this.#endOf(aim);
     return {
       ...{ subject: subjectsOf(target)[0] ?? null, account: a.id, machine: 'host', target },
       risks: this.#isForGood(aim, a) ? ['permanent_delete'] : [],
       reach: isOwn ? 'own' : 'others',
       keepsEarlier: isOwn && aim.canUndo,
+      ...(endsAt === null ? {} : { endsAt }),
       ...(aim.told.length === 0
         ? {}
         : {
@@ -340,6 +342,13 @@ export class Planner {
           }),
       payload: new TextEncoder().encode(cardText(aim, a.label, this.#p.calendar.zone())),
     };
+  }
+
+  /** Of a single event that is made, moved or answered. A series has times to come. */
+  #endOf({ act, before, after }: Aim): number | null {
+    const end = after?.end ?? before?.end;
+    const repeats = (after?.recurrence ?? before?.recurrence ?? '') !== '';
+    return act === 'delete' || end === undefined || repeats ? null : utcOf(end, this.#p.calendar.zone());
   }
 
   #isForGood(aim: Aim, a: Account): boolean {

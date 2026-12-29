@@ -95,6 +95,8 @@ export interface Tool {
    * its session is over; the payload of an action that a card showed stays, as it is what the owner approved.
    */
   forgets?: readonly string[];
+  /** Fields of the target that each look makes anew: they say nothing of what the owner is asked about. */
+  varies?: readonly string[];
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /**

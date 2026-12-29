@@ -10613,19 +10613,21 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    older builds had stopped goes on from its next time; nothing of the time between is made up for.
 5. **Only a real question waits.** It comes as a push and can be answered on the notice. A question has no end while
    nobody has answered it, whoever began the work, and neither has the yes for an act. A late yes still does the work,
-   after everything is judged again. Only the yes that releases a kept sign-in has five minutes: when they are over, a
-   notice stays whose one tap has the work done then, and it asks anew. Work that needs a sign-in to an account of the
-   owner's waits until they have signed in, and goes on by itself; the next times of a routine work beside it. A
-   question for which a routine stands still is kept back by no ceiling and no daily cap. At night it goes out at the
-   end of the quiet hours, at once when the routine may ring. The question of a helper counts as one of the work that it
-   helps. The next time of a routine does not wait: it hears what is still open, asks the same thing no second time,
-   does what needs no answer and says what is left. Another question stands beside the first, and none is thrown away
-   because there are many. Only the same one, asked again by a clock's routine, takes the place of the older: a message
-   to the same people, or an act that is the same in all of it. The first question of a routine makes a sound, and one
-   notice speaks for all that come while it is open. A question ends with the work it was asked for: when the routine is
-   removed or does something else, it is closed and one line says so. Another time, name or limit of money does not
-   close it. What a check has found is told once it was shown: a run that has only asked has shown nothing, so the next
-   one finds the same again.
+   after everything is judged again. What is as the card said is simply done. When the price, the people or the thing is
+   another one, or its time has passed, a new card says what is different and asks once more; when it is gone, nothing
+   is done and the bot says so. What waits is gathered in one line of the page Today and makes no second sound. Only the
+   yes that releases a kept sign-in has five minutes: when they are over, a notice stays whose one tap has the work done
+   then, and it asks anew. Work that needs a sign-in to an account of the owner's waits until they have signed in, and
+   goes on by itself; the next times of a routine work beside it. A question for which a routine stands still is kept
+   back by no ceiling and no daily cap. At night it goes out at the end of the quiet hours, at once when the routine may
+   ring. The question of a helper counts as one of the work that it helps. The next time of a routine does not wait: it
+   hears what is still open, asks the same thing no second time, does what needs no answer and says what is left.
+   Another question stands beside the first, and none is thrown away because there are many. Only the same one, asked
+   again by a clock's routine, takes the place of the older: a message to the same people, or an act that is the same in
+   all of it. The first question of a routine makes a sound, and one notice speaks for all that come while it is open. A
+   question ends with the work it was asked for: when the routine is removed or does something else, it is closed and
+   one line says so. Another time, name or limit of money does not close it. What a check has found is told once it was
+   shown: a run that has only asked has shown nothing, so the next one finds the same again.
 6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself,
    and the owner is told why it waits. Work that began by itself waits a day from the first try that no model answered.
    A line that broke while a model answered is another thing: that request may be billed, so short work is sent again by
@@ -10663,7 +10665,7 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
 `alone.question`, `alone.helper_asks`, `alone.side_by_side`, `alone.many_questions`, `alone.outdated`, `gather.asks`,
 `notify.holds_up`, `beside.newer`,
-`run.ran_out`, `alone.late_model`, `alone.sign_in`, `daemon.mail_waits`, `watch.failures`, `counters.apart`, `push.recovered`,
+`alone.late_yes`, `late_yes.same`, `late_yes.changed`, `run.ran_out`, `alone.late_model`, `alone.sign_in`, `daemon.mail_waits`, `watch.failures`, `counters.apart`, `push.recovered`,
 `legs.no_clock`, `legs.plan_busy`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
 
 **R-708. One place says whether the owner has ordered an act, and whatever it cannot say becomes one sheet.** The port is

@@ -300,6 +300,8 @@ export function calendarTool(p: CalendarParts): Tool {
           'The owner does that in their calendar app; a calendar at Google or Microsoft can do it here.',
       },
     },
+    // Of an event that the owner wants beside a like one (`Aim.mark`).
+    varies: ['mark'],
     async facts(op, args, ctx): Promise<ActionFacts> {
       if (CHANGES.has(op) && inTheWay(op, args, ctx) === null) return planner.facts(op, args, ctx);
       const { account = null } = args as { account?: string | null };

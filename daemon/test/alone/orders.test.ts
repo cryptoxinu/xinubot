@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ApprovalCard, CardRecord, JsonObject } from '@xinu/proto';
+import type { ApprovalCard, CardRecord, JsonObject, Today } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
@@ -115,12 +116,84 @@ test('alone.asks: what needs a yes comes as a push, waits for a month, and goes 
   await until('it asks', () => x.run(id).state === 'needs_owner').catch(() => assert.fail(x.why()));
   await x.hears((p) => p.kind === 'approval');
   await x.d.waited(30 * DAY);
+  assert.equal((await x.heard()).filter((p) => p.kind === 'approval').length, 1, 'it is asked once');
+  const { parts } = (await x.d.phone.call('GET', '/today')) as unknown as Today;
+  assert.deepEqual(
+    parts.find((p) => p.name === 'needs_you')?.rows.map((r) => r.title),
+    ['One thing waits for your answer'],
+  );
   assert.deepEqual([x.run(id).state, sent], ['needs_owner', []]);
   await x.d.approve();
   assert.equal(await x.d.settled(id, 'needs_owner'), 'succeeded', x.why());
   assert.deepEqual([desk.ran.length, sent.length], [1, 1], 'each was done once');
   await x.hears((p) => p.body === 'The board knows.');
 });
+
+/** What an order is about, as the shop says it at that moment. */
+interface Offer {
+  text: string;
+  endsAt?: number;
+  isGone?: true;
+}
+for (const [what, then, shows] of [
+  ['the price is another', { text: 'The blue lamp\nPrice: 48 euros' }, /Before: "Price: 42 euros"\. Now: "Price: 48 euros"\./],
+  ['its time has passed', { text: 'The blue lamp\nPrice: 42 euros', endsAt: DAY }, /The time that it is for has passed\./],
+  ['it is not there any more', { text: '', isGone: true }, null],
+] as [string, Offer, RegExp | null][])
+  test(`alone.late_yes: ${what} when the yes comes, and nothing is done that the owner has not seen`, async (t) => {
+    const done: string[] = [];
+    let offer: Offer = { text: 'The blue lamp\nPrice: 42 euros' };
+    const gone = (): never => {
+      throw new XinuError('superseded', 'the lamp is not sold any more');
+    };
+    const shop = fakeTool(
+      'shop',
+      {
+        reserve: {
+          effect: 'external_effect',
+          does: () => (done.push(offer.text), words('It is reserved.')),
+        },
+      },
+      {
+        facts: () =>
+          Promise.try(() => {
+            if (offer.isGone) gone();
+            const { text, endsAt } = offer;
+            return factsOf({
+              ...{ target: { shop: 'lamps' }, payload: new TextEncoder().encode(text) },
+              ...(endsAt === undefined ? {} : { endsAt }),
+            });
+          }),
+        precheck: () => Promise.try(() => void (offer.isGone && gone())),
+      },
+    );
+    const x = await alone(t, [calls({ name: 'shop', args: { op: 'reserve' } }), says('That is all.')], {
+      tools: [shop],
+    });
+    const { d } = x;
+    const id = await x.orders('Reserve the blue lamp.');
+    const open = () =>
+      d.rows("SELECT id, body ->> '$.rule' AS rule FROM cards WHERE kind = 'approval' AND state = 'open'");
+    await until('it asks', () => open().length === 1).catch(() => assert.fail(x.why()));
+    const [first] = open();
+    const asked = d.host.clock.now();
+    await d.waited(3 * DAY);
+    offer = then.endsAt === undefined ? then : { ...then, endsAt: asked + then.endsAt };
+    await d.approve();
+    if (shows === null) {
+      assert.equal(await d.settled(id, 'needs_owner'), 'succeeded', x.why());
+      assert.match(textOf(d.script.seen.at(-1)), /not sold any more/);
+      return assert.deepEqual([done, open()], [[], []]);
+    }
+    await until('it asks once more', () => open().some((c) => c['id'] !== first?.['id'])).catch(() =>
+      assert.fail(x.why()),
+    );
+    assert.deepEqual([done, open().length], [[], 1]);
+    assert.match(String(open()[0]?.['rule']), shows);
+    await d.approve();
+    assert.equal(await d.settled(id, 'needs_owner'), 'succeeded', x.why());
+    assert.deepEqual([done, open()], [[then.text], []]);
+  });
 
 test('alone.rest: while a question waits for the owner, the part that does not hang on it goes on to its end', async (t) => {
   const PARTS = 10;
