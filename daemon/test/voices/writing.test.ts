@@ -432,7 +432,7 @@ test('writer.declines: another model of the owner writes what one turned down, a
       {
         ...{ runId: 'run_1', threadId: 'thr_1', key: 'k', chain: [one], withSubject: false, length: 20 },
         ...{ kept: '', prefix: 'p', request: 'r', order: 'Tell them to pay, sharply.' },
-        policy: { spaces: ['work'], dataClass: 'work', private: false },
+        policy: { spaces: ['work'], dataClass: 'work', private: false, health: false },
         behind: () => Promise.resolve([one, two]),
       },
       new AbortController().signal,

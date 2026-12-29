@@ -1,6 +1,7 @@
 import type { AutomationRef, Json, Labels, OwnerSigned, PolicyPendingAnswer } from '@xinu/proto';
-import { isLocalOnlyKey } from './settings.ts';
+import { isBrake } from './settings.ts';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { showsAutomation } from '../engine/automation-visibility.ts';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
@@ -138,7 +139,7 @@ export class PolicyChanges {
       ...(found === 'notesChecked' ? { notesChecked: true as const } : {}),
     };
     if (items.every(keepsHere)) return this.#keepHere(t, waiting, items, deviceId);
-    const automations = this.#affected(t, items);
+    const automations = this.#affected(t, items, deviceId);
     return {
       ...this.#keep(t, waiting, itemsText(t, waiting)),
       ...(automations.length === 0 ? {} : { automations }),
@@ -401,7 +402,7 @@ export class PolicyChanges {
       throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
     const items = itemsOf(waiting);
     this.#check(t, items);
-    const automations = this.#named(t, items, body.automations ?? []);
+    const automations = this.#named(t, items, body.automations ?? [], body.deviceId);
     const lines = waiting.of === 'file' ? waiting.lines : [];
     // What only takes away holds at once and is told later. A row that waits to be told keeps it over a kill.
     if (automations.length > 0 || loosenedBy(t, items).size > 0) requireHost(t);
@@ -519,10 +520,10 @@ export class PolicyChanges {
   }
 
   /** Those that wait, for `GET /policy`. `sees`: whether this device may be told of it. */
-  waiting(r: Reader, sees: (id: string) => boolean): Json[] {
+  waiting(r: Reader, sees: (id: string) => boolean, deviceId: string): Json[] {
     const rows = this.#waitingRows(r).filter(({ id }) => sees(id));
     return rows.map(({ id, w, diff, createdAt }) => {
-      const automations = this.#affected(r, itemsOf(w));
+      const automations = this.#affected(r, itemsOf(w), deviceId);
       return {
         ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
         ...(w.of === 'items'
@@ -668,8 +669,12 @@ export class PolicyChanges {
     ).run([String(version), this.#o.clock.now()]);
   }
 
-  /** The automations whose digest these items alter, as the lane of bots and that of automations see it. */
-  #affected(r: Reader, items: readonly SettingItem[]): AutomationRef[] {
+  /**
+   * The automations whose digest these items alter, as the lane of bots and that of automations see it. One of a private
+   * talk is named on its own device alone. Signed on another one, the change makes it stand still, and it says so in its
+   * own talk.
+   */
+  #affected(r: Reader, items: readonly SettingItem[], deviceId: string): AutomationRef[] {
     const digests = this.#o.digests();
     if (digests === null) return [];
     const found = new Map<string, AutomationRef>();
@@ -679,12 +684,17 @@ export class PolicyChanges {
       for (const ref of digests.affected(after.bot, { tools: after.tools, mode: after.mode }))
         found.set(`${ref.bot}/${ref.slug}`, ref);
     }
-    return [...found.values()];
+    return [...found.values()].filter((ref) => showsAutomation(r, ref, deviceId));
   }
 
   /** Rule 34: each automation that was signed is still touched by this change, and is the one that was shown. */
-  #named(r: Reader, items: readonly SettingItem[], named: readonly AutomationRef[]): AutomationRef[] {
-    const affected = named.length === 0 ? [] : this.#affected(r, items);
+  #named(
+    r: Reader,
+    items: readonly SettingItem[],
+    named: readonly AutomationRef[],
+    deviceId: string,
+  ): AutomationRef[] {
+    const affected = named.length === 0 ? [] : this.#affected(r, items, deviceId);
     if (named.some((n) => !affected.some((a) => sameJson(a, n))))
       throw new XinuError('conflict', 'an automation has changed since, or is not touched by this');
     return [...named];
@@ -709,10 +719,10 @@ const ofItself = (w: Waiting): boolean => 'again' in w || 'takenBack' in w || 'a
 const asSetting = ({ kind, key, value }: RuleItem): SettingItem[] =>
   kind === 'limit' || kind === 'denial' ? [] : [{ kind, key, value } as SettingItem];
 
-/** What only takes away from what bots may do holds from the device alone: "This Mac only", and "Ask first" (R-163). */
+/** What only takes away from what bots may do holds from the device alone: "This Mac only", the second look, and "Ask first" (R-163). */
 const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' &&
-  ((isLocalOnlyKey(key) && value === true) ||
+  ((isBrake(key) && value === true) ||
     (isAccessKey(key) && value === ASK_FIRST) ||
     (SEND_KEY.test(key) && value === 'show'));
 

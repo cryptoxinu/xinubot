@@ -171,7 +171,7 @@ export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSou
       newest: { id: newest.ts, own: newest.isOwn, at: newest.at, text: newest.text },
       people: [ref.conversation],
       newestIncomingId: all.findLast((m) => !m.isOwn)?.ts ?? null,
-      unanswered: unanswered(all, (m) => m.isOwn).map((m) => m.text),
+      unanswered: unanswered(all, (m) => m.isOwn).map((m) => ({ id: m.ts, text: m.text })),
     };
   },
   /** What the owner wrote last in this thread, and else in this conversation. */

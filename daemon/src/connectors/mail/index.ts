@@ -6,6 +6,7 @@ import { XinuError } from '../../errors.ts';
 import { AccountWork, type Under, type WorkParts, accountsOf } from '../shared/account-work.ts';
 import { parseHandle } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { ownersOf } from './bots-own.ts';
 import { lineOf } from './headers.ts';
 import { messageOf, summaryOf, withinThread } from './message.ts';
 import type {
@@ -109,6 +110,11 @@ export class MailConnector {
   /** The accounts of a space, as they are now. */
   accounts(space: string): Account[] {
     return this.#p.store().readTx((r) => accountsOf(r, 'mail', space).filter(isMail));
+  }
+
+  /** The same without those that are the own address of a bot: what is in there is nobody's mail of theirs. */
+  ownersAccounts(space: string): Account[] {
+    return this.#p.store().readTx((r) => ownersOf(r, accountsOf(r, 'mail', space).filter(isMail)));
   }
 
   /** From whom a mail of this account goes. */

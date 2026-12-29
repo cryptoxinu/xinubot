@@ -5,6 +5,7 @@ import {
   type Ledger,
   type Posted,
   bookForStep,
+  bookOf,
   bookView,
   paperDays,
   post,
@@ -77,8 +78,15 @@ test('book.orders: each limit refuses by its name, the same id counts once, and 
   const fill = (price: number, at: number): string =>
     reasonIn(() => b.run({ fills: [{ order: 'a', price, at }] }, { hours: 31 }));
   assert.match(fill(100, late), /bad_fill.*no such price/);
-  b.run({ marks: [mark('AAA', 101, late)] }, { hours: 30 });
-  assert.match(fill(101, late), /outside its limit/);
+  assert.match(
+    reasonIn(() =>
+      b.run(
+        { marks: [mark('AAA', 101, late)], fills: [{ order: 'a', price: 101, at: late }] },
+        { hours: 31 },
+      ),
+    ),
+    /outside its limit/,
+  );
   assert.match(fill(100, b.at(0)), /before the order/);
   assert.match(
     reasonIn(() =>
@@ -97,7 +105,7 @@ test('book.orders: each limit refuses by its name, the same id counts once, and 
     { marks: [mark('AAA', 99, b.at(32))], fills: [{ order: 'a', price: 99, at: b.at(32) }] },
     { hours: 33 },
   );
-  assert.deepEqual(done.lines, ['On paper: bought 10 AAA at 99.']);
+  assert.deepEqual(done.lines, ['With play money: bought 10 AAA at 99.']);
   const s = standing(PLAN, b.ledger);
   // 990 and 10 basis points of it.
   assert.equal(s.cash, 10_000_000_000n - 990_000_000n - 990_000n);
@@ -150,7 +158,7 @@ test('book.actions: a split changes no value, a dividend is cash once, and a jum
   const before = standing(PLAN, b.ledger).value;
   b.run(
     {
-      actions: [{ instrument: 'AAA', kind: 'split', ratio: 2, at: at(2) }],
+      actions: [{ instrument: 'AAA', kind: 'split', gives: 2, for: 1, at: at(2) }],
       marks: [mark('AAA', 50, at(2) + 1)],
     },
     { hours: 3 },
@@ -192,4 +200,159 @@ test('book.days: the days of a version are its own, and a price that was kept on
   assert.equal(paperDays(b.ledger, 'two'), 1);
   const seen = bookForStep(PLAN, b.ledger) as { marks: { price: number }[] };
   assert.equal(seen.marks[0]?.price, 103);
+});
+
+test('book.order_of_days: a split of a later day touches no trade before it, so nothing is sold that is not held', () => {
+  const split = (at: number) => ({ instrument: 'AAA', kind: 'split' as const, gives: 2, for: 1, at });
+  // Sold at noon of one day, split on the next, and both come with one run after a weekend.
+  const sells = runs();
+  const { at } = sells;
+  sells.run({ marks: [mark('AAA', 200, at(0))], orders: [order('buy', { limit: 210 })] });
+  sells.run({
+    marks: [mark('AAA', 200, at(1))],
+    fills: [{ order: 'buy', price: 200, at: at(1) }],
+    orders: [order('sell', { side: 'sell', limit: 190 })],
+  });
+  const { orders } = sells.run(
+    {
+      marks: [mark('AAA', 200, at(24))],
+      fills: [{ order: 'sell', price: 200, at: at(24) }],
+      actions: [split(at(48))],
+    },
+    { hours: 49 },
+  );
+  assert.deepEqual([orders[0]?.quantity, orders[0]?.fill], [10_000_000n, 200_000_000n]);
+  const s = standing(PLAN, sells.ledger);
+  // 2000 out and in again, with 10 basis points of cost each time.
+  assert.deepEqual([s.cash, s.held.get('AAA'), s.isOver], [9_996_000_000n, 0n, false]);
+
+  // An order that waits over the split is one for the new shares, and only from that day on.
+  const buys = runs();
+  buys.run({ marks: [mark('AAA', 200, at(0))], orders: [order('buy', { limit: 210 })] });
+  buys.run(
+    {
+      marks: [mark('AAA', 100, at(72))],
+      actions: [split(at(48))],
+      fills: [{ order: 'buy', price: 100, at: at(72) }],
+    },
+    { hours: 73 },
+  );
+  assert.equal(standing(PLAN, buys.ledger).held.get('AAA'), 20_000_000n);
+});
+
+test('book.short: two sells of the same shares are never both made, in whatever order they are said', () => {
+  const b = runs();
+  b.run({ marks: [mark('AAA', 100, b.at(0))], orders: [order('buy')] });
+  b.run({
+    marks: [mark('AAA', 100, b.at(1))],
+    fills: [{ order: 'buy', price: 100, at: b.at(1) }],
+    orders: [order('one', { side: 'sell', limit: 50 })],
+  });
+  assert.equal(b.run({ orders: [order('two', { side: 'sell', limit: 50 })] }).orders[0]?.refusal, 'not_held');
+  // Rows as no run of ours writes them: the check stands in the book itself.
+  const forged: Ledger = {
+    ...b.ledger,
+    orders: b.ledger.orders.map((o) => (o.id === 'two' ? { ...o, state: 'open' } : o)),
+  };
+  const price = mark('AAA', 100, b.at(5));
+  const fills = ['one', 'two'].map((id) => ({ order: id, price: 100, at: b.at(5) }));
+  const now = START + 5 * HOUR;
+  assert.match(
+    reasonIn(() =>
+      post(
+        PLAN,
+        forged,
+        { marks: [price], fills },
+        { ...{ occurrenceId: 'occ9', digest: 'one', now, day: dayOf(now) }, dayOf },
+      ),
+    ),
+    /bad_fill.*the book has not so much/,
+  );
+});
+
+test('book.ratio: one new share for three old ones leaves three of nine, and all three can be sold', () => {
+  const b = runs();
+  b.run({ marks: [mark('AAA', 100, b.at(0))], orders: [order('buy', { quantity: '9' })] });
+  b.run({ marks: [mark('AAA', 100, b.at(1))], fills: [{ order: 'buy', price: 100, at: b.at(1) }] });
+  const split = { instrument: 'AAA', kind: 'split' as const, gives: 1, for: 3, at: b.at(2) };
+  b.run({ actions: [split], marks: [mark('AAA', 300, b.at(3))] }, { hours: 3 });
+  const s = standing(PLAN, b.ledger);
+  assert.deepEqual(
+    [s.held.get('AAA'), s.last.get('AAA')?.price, s.jumped.size],
+    [3_000_000n, 300_000_000n, 0],
+  );
+  const { orders } = b.run({ orders: [order('sell', { side: 'sell', quantity: '3', limit: 290 })] });
+  assert.equal(orders[0]?.state, 'open', orders[0]?.refusal);
+});
+
+test('book.dividend: it explains the first price since that fell by about as much, and no other one', () => {
+  const after = (price: number, amount: number): number => {
+    const b = runs();
+    b.run({ marks: [mark('AAA', 100, b.at(0))] });
+    b.run(
+      {
+        marks: [mark('AAA', price, b.at(2))],
+        actions: [{ instrument: 'AAA', kind: 'dividend', amount, at: b.at(1) }],
+      },
+      { hours: 3 },
+    );
+    return standing(PLAN, b.ledger).jumped.size;
+  };
+  assert.equal(after(30, 0.5), 1, 'half a dollar explains no fall of seventy');
+  assert.equal(after(48, 50), 0, 'fifty dollars explain that it is worth fifty less');
+  assert.equal(after(200, 50), 1, 'and no dividend makes a price double');
+});
+
+test('book.hindsight: a price that an earlier run knew fills nothing, and news of a settled day are refused', () => {
+  const b = runs();
+  b.run({ marks: [mark('AAA', 100, b.at(0))], orders: [order('a', { limit: 95 })] });
+  b.run({ marks: [mark('AAA', 90, b.at(24))] }, { hours: 24 });
+  b.run({ marks: [mark('AAA', 120, b.at(20 * 24))] }, { hours: 20 * 24 });
+  assert.match(
+    reasonIn(() => b.run({ fills: [{ order: 'a', price: 90, at: b.at(24) }] }, { hours: 21 * 24 })),
+    /bad_fill.*an earlier run knew that price already/,
+  );
+  const late = b.run(
+    {
+      marks: [mark('AAA', 80, b.at(48))],
+      actions: [{ instrument: 'AAA', kind: 'split', gives: 2, for: 1, at: b.at(72) }],
+    },
+    { hours: 21 * 24 },
+  );
+  assert.deepEqual(late.entries, []);
+  assert.match(late.lines.join('\n'), /A price of AAA of 2026-01-07 was not kept: .*\n?/);
+  assert.match(late.lines.join('\n'), /A split of AAA of 2026-01-08 was not kept/);
+  // A jump has settled nothing: the split that explains it may come a day later.
+  b.run({ marks: [mark('AAA', 65, b.at(22 * 24))] }, { hours: 22 * 24 });
+  assert.equal(standing(PLAN, b.ledger).jumped.size, 1);
+  const split = { instrument: 'AAA', kind: 'split' as const, gives: 2, for: 1, at: b.at(22 * 24) - HOUR };
+  b.run({ actions: [split], marks: [mark('AAA', 66, b.at(23 * 24))] }, { hours: 23 * 24 });
+  assert.equal(standing(PLAN, b.ledger).jumped.size, 0);
+});
+
+test('book.plan: another start or currency is another book, and a later comparison changes nothing of the past', () => {
+  assert.equal(bookOf(PLAN), 'USD 10000');
+  assert.notEqual(bookOf({ ...PLAN, startCash: 20_000 }), bookOf(PLAN));
+  assert.notEqual(bookOf({ ...PLAN, currency: 'EUR' }), bookOf(PLAN));
+  const changed: BookPlan = { ...PLAN, costBps: 50, perOrder: 1, against: 'BBB' };
+  assert.equal(bookOf(changed), bookOf(PLAN));
+
+  const b = runs();
+  b.run({ marks: [mark('SPY', 500, b.at(0)), mark('BBB', 50, b.at(0))] });
+  b.run({ marks: [mark('SPY', 550, b.at(1)), mark('BBB', 65, b.at(1))] });
+  const before = standing(PLAN, b.ledger).against;
+  assert.equal(before?.instrument, 'SPY');
+  const later: BookPlan = { ...PLAN, against: 'BBB' };
+  const now = START + 2 * HOUR;
+  const { ledger } = post(
+    later,
+    b.ledger,
+    { marks: [mark('BBB', 65, b.at(2))] },
+    { ...{ occurrenceId: 'occ9', digest: 'two', now, day: dayOf(now) }, dayOf },
+  );
+  const after = standing(later, ledger).against;
+  assert.equal(after?.instrument, 'BBB');
+  // It was not in BBB while that rose: the money of then went over, less the cost of a sale and of a purchase.
+  const wanted = (Number(before.value) * 0.999) / 1.001;
+  assert.ok(Math.abs(Number(after.value) - wanted) < 20_000, `${after.value} and ${wanted}`);
 });

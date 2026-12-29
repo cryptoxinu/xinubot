@@ -1,0 +1,26 @@
+#!/bin/zsh -f
+# Register only the extension the owner loaded, and only in this user's Chrome.
+set -eu
+umask 077
+root=${1:?Give this installation’s data folder and the extension ID}
+extension=${2:?Give the ID printed by Chrome}
+[[ "$root" = /* && -d "$root/tmp" && "$root" != *$'\n'* && "$extension" =~ '^[a-p]{32}$' ]] || exit 2
+folder="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
+relay="$folder/xinu-tab"
+mkdir -p "$folder"
+printf '%s\n' "$root/tmp/chrome.sock" > "$relay.path"
+cat > "$relay" <<'RELAY'
+#!/bin/zsh -f
+set -eu
+IFS= read -r socket < "$0.path"
+[[ -S "$socket" ]] || exit 1
+exec /usr/bin/nc -U "$socket"
+RELAY
+chmod 700 "$relay"
+manifest="$folder/org.xinu.tab.json"
+cat > "$manifest" <<'JSON'
+{"name":"org.xinu.tab","description":"Share a page with Xinu","type":"stdio","allowed_origins":[]}
+JSON
+/usr/bin/plutil -insert path -string "$relay" "$manifest"
+/usr/bin/plutil -insert allowed_origins.0 -string "chrome-extension://$extension/" "$manifest"
+/usr/bin/plutil -convert json "$manifest"

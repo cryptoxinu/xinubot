@@ -1,14 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
 import { sameJson } from './case.ts';
-import {
-  DEFAULT_UNDO_SECONDS,
-  MODES,
-  SETTING_KEY,
-  isListOfFirst,
-  isLocalOnlyKey,
-  isWidening,
-} from './host-view.ts';
+import { DEFAULT_UNDO_SECONDS, MODES, SETTING_KEY, isListOfFirst, isBrake, isWidening } from './host-view.ts';
 
 const LISTS = /\.(?:spaces|tools\.allow|tools\.pinned|peers_readable)$/;
 /** From the least to the most. */
@@ -55,7 +48,7 @@ function narrowerSetting(key: string, before: Value, after: Value): Value {
     const least = Math.min(had ?? 0, has ?? 0);
     return least === 2 ? undefined : SETTINGS[least];
   }
-  if (isLocalOnlyKey(key)) return before === true || after === true ? true : undefined;
+  if (isBrake(key)) return before === true || after === true ? true : undefined;
   if (SEND_KEY.test(key)) return 'show';
   // Of two lists of full access, the one that counted already.
   if (isAccessKey(key))

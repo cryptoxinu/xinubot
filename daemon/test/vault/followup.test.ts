@@ -76,6 +76,8 @@ test('intake.pairs: a number without a unit, a made-up value, and what the messa
     ['the wifi password is marmaladejar', 'no it was marzipan', 'marzipan'],
     ['the wifi password is marmaladejar', 'no sorry, I meant marzipan', 'marzipan'],
     ['shed alarm code: 9034', 'no sorry, 9043', '9043'],
+    // "No" is a short word for a number as well.
+    ['the gate code is 55019944', 'no sorry, 55019977', '55019977'],
   ] as const) {
     const found = secretsAfter(text, before).map((f) => text.slice(f.start, f.end));
     assert.deepEqual(found, [value], `${before} | ${text}`);

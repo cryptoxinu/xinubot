@@ -60,7 +60,10 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       },
       newest: { id: newest.id, own: newest.sender === 'owner', at: newest.at, text: newest.text },
       newestIncomingId: items.find((m) => m.sender !== 'owner')?.id ?? null,
-      unanswered: unanswered(items.toReversed(), (m) => m.sender === 'owner').map((m) => m.text),
+      unanswered: unanswered(items.toReversed(), (m) => m.sender === 'owner').map(({ id, text }) => ({
+        id,
+        text,
+      })),
     };
   },
   async ownLast(account: VoiceAccount, to: string[]): Promise<string[]> {

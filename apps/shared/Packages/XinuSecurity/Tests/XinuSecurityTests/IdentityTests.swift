@@ -88,6 +88,8 @@ import XinuVerify
     identity.auditEpoch = 3
     identity.auditNote = .restored(lost: 2)
     identity.previews = true
+    identity.awaitsNotice = true
+    identity.hostedBy = "Test host"
     identity.knownDevices = ["dev_2"]
     identity.arrivals = ["dev_3": 7]
     identity.hostSignPub = "sign"

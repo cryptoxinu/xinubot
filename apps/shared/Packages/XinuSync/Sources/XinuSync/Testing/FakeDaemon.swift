@@ -77,6 +77,9 @@
     public var signsDraftsWith: String?
     public var alterPrepareAnswer: (@Sendable (inout PrepareAnswer) -> Void)?
     public var alterPrepared: (@Sendable (inout ActionContent) -> Void)?
+    /// What the look after a restore finds on X. Nil: it could not be read.
+    public var newestOnX: [XNewestPost]? = []
+    var reviewedX: [String: Int] = [:]
     /// A test delivers the saved edit and the prepared action itself, one at a time.
     public var keepsDraftsQuiet = false
     /// Lists end after so many entries, as those of a daemon with much to say.
@@ -171,6 +174,8 @@
     public internal(set) var settings = FakeSettings()
     /// What the bots know.
     public var memory = FakeMemory()
+    /// How the owner decides.
+    public var ways = FakeWays()
     /// Whom they know.
     public var people = FakePeople()
     public var exports = FakeExports()
@@ -1119,6 +1124,8 @@
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
+      case ("GET", "ways", _):
+        return try decided { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "entities", 3) where words[2] == "parts":
         return try split(
           wouldMake: words[1], query?.queryItems?.first { $0.name == "handles" }?.value ?? "")
@@ -1377,6 +1384,7 @@
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
       case ("memory", let act): return try remember(act, fields, op)
+      case ("ways", _): return try decide(read(WaysRequest.self, body))
       case ("entities", let act): return try change(person: words[1], act, fields)
       case ("home", let name):
         if let done = try change(home: name, fields, by: device) { return done }
@@ -1422,6 +1430,7 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+        if request.lost == true { settings.lost.insert(words[1]) }
       case ("vault", "setup"):
         guard case .vaultSetup(let signed) = try owner(fields, [.vaultSetup], device) else {
           throw refusal(.approvalMismatch)
@@ -1514,6 +1523,8 @@
         }
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("health-days", _): return try json(changeHealth(words, fields, body, device))
+      case ("accounts", "x-looked"):
+        return try looked(at: words[1], read(XLookedRequest.self, body), by: device)
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("bots", _): if let done = try change(bot: words, fields) { return done }
       case ("models", "choice"): return try choose(model: fields)
@@ -1923,6 +1934,30 @@
       if let card { resolve(card.id, by: device) }
     }
 
+    /// The posts of a text for X, as `daemon/src/outbound/series.ts` makes them. Nil: it is one post.
+    private func series(
+      of request: PrepareRequest, first answer: PrepareAnswer
+    ) throws -> PreparedSeries? {
+      let texts = partsOfSeries(request.text)
+      guard texts.count > 1, let account = answer.content.target["account"] else { return nil }
+      var members: [PreparedPart] = []
+      for text in texts {
+        var content = answer.content
+        content.payloadSha256 = sha256Hex(text)
+        if let before = members.last {
+          content.target = [
+            "channel": .string("x"), "account": account, "attachments": .array([]),
+            "follows": .string(before.actionId),
+          ]
+        }
+        members.append(
+          PreparedPart(
+            actionId: members.isEmpty ? answer.actionId : id("act"), content: content, text: text,
+            digest: try actionDigest(content)))
+      }
+      return PreparedSeries(seriesId: id("ser"), members: members)
+    }
+
     private func prepare(_ draft: DraftId, _ request: PrepareRequest) throws -> Data {
       try requireNotOpen(draft)
       guard case .object(let target) = try value(request.target) else {
@@ -1938,6 +1973,10 @@
         digest: try actionDigest(content), expiresAt: now().millis + 3_600_000, epoch: epoch,
         policyVersion: 3, floor: true,
         rules: .array([]), choices: [.once, .deny], covers: [], earlier: [], flags: [])
+      if case .x = request.target { answer.series = try series(of: request, first: answer) }
+      if let first = answer.series?.members.first {
+        (answer.content, answer.text, answer.digest) = (first.content, first.text, first.digest)
+      }
       alterPrepareAnswer?(&answer)
       prepared[answer.actionId] = FakePolicy.Offer(answer)
       if !keepsDraftsQuiet {

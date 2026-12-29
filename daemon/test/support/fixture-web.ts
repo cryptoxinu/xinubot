@@ -72,11 +72,14 @@ const SIGN_INS = [
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
   ...['gmail.googleapis.com', 'mail.me.com', 'mail.yahoo.com', 'people.googleapis.com'],
   'sheets.googleapis.com',
+  // X's own interface (`fake-x`), and its website.
+  ...['api.x.com', 'x.com'],
   // Calendars and address books beside those of the two suites (`fake-dav.ts`).
   'icloud.com',
 ];
 /** Where GitHub is asked, and where it keeps the logs of its runners. */
 const GITHUB_HOSTS = ['api.github.com', 'sample.blob.core.windows.net'];
+const ISSUE_HOSTS = ['api.linear.app', 'sentry.io', 'api.trello.com'];
 /** The makers of things whose accounts the house can use. */
 const MAKERS = ['api.lifx.com', 'api.smartthings.com'];
 /** Where the bots of Telegram are asked (`fake-telegram`). */
@@ -92,7 +95,7 @@ export function certificate(): { key: string; cert: string } {
   try {
     const names = [
       ...[...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...PACKAGE_HOSTS, ...SIGN_INS, ...MAKERS],
-      ...[...OPEN_SERVICES, ...CHATS, ...GITHUB_HOSTS],
+      ...[...OPEN_SERVICES, ...CHATS, ...GITHUB_HOSTS, ...ISSUE_HOSTS],
     ]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
@@ -134,6 +137,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...OPEN_SERVICES,
     ...CHATS,
     ...GITHUB_HOSTS,
+    ...ISSUE_HOSTS,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
   net.home = () => Promise.resolve([PUBLIC.home]);
