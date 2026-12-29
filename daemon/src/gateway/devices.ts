@@ -356,7 +356,8 @@ export class Devices implements DeviceService {
       "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",
     ).run([now, deviceId]);
     this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds, notMe);
-    for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: false, keyIds });
+    for (const fn of this.#hooks)
+      fn(t, deviceId, { approvalOnly: false, keyIds, isDisowned: notMe !== undefined });
     const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
@@ -408,7 +409,8 @@ export class Devices implements DeviceService {
       .all([d.id])
       .map((r) => String(r['key_id']));
     if (!isNamed || notMe !== undefined) ledger.deviceRevoked(t, d.id, keyIds, notMe);
-    for (const fn of this.#hooks) fn(t, d.id, { approvalOnly: false, keyIds });
+    for (const fn of this.#hooks)
+      fn(t, d.id, { approvalOnly: false, keyIds, isDisowned: notMe !== undefined });
     if (isNamed) return;
     if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
     const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });

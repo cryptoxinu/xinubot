@@ -17,8 +17,8 @@ const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault 
 /** The lock of the owner's apps (R-703). */
 export const NO_LOCK = 'the lock of the apps is switched off in this build';
 export const UNASKED: Readonly<Record<string, string>> = {
+  ...{ 'GET /lock': NO_LOCK, 'GET /lock/requests': NO_LOCK },
   'GET /backup/relay': 'only where the computer is that of another person',
-  ...{ 'GET /lock': NO_LOCK, 'GET /lock/held': NO_LOCK, 'GET /lock/attempts': NO_LOCK },
   'GET /pair/status': 'only for a device that is not paired yet',
   'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
   'GET /vault/items/{id}/words': NO_VAULT_KEY,

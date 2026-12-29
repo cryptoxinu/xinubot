@@ -41,6 +41,7 @@ import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
 import { brokenItems, hostMayApprove } from './signed-items.ts';
 import { endedRuns, followActions } from './transitions.ts';
+import { forgetInOrders } from './standing-purge.ts';
 import { StoredTrustFeed } from './trust-feed.ts';
 import { verifier } from './verify.ts';
 
@@ -234,6 +235,7 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
   h.extend('revocationLedger', (l) => {
     for (const thing of STOPPED_THINGS) l.onStopped(thing, (t, line) => mandates.replay(t, thing, line));
   });
+  h.extend('purger', (p) => p.onRecord(forgetInOrders));
   h.extend('devices', (d) => {
     d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds));
     d.onDisowned((t, gone) => {

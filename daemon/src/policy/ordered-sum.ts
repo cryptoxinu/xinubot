@@ -3,7 +3,8 @@ import { digitsOf, isCurrency } from '../trackers/values.ts';
 import type { Payment } from './types.ts';
 
 const SPOKEN: Readonly<Record<string, string>> = {
-  ...{ dollar: 'USD', dollars: 'USD', $: 'USD', pound: 'GBP', pounds: 'GBP', yen: 'JPY', '¥': 'JPY' },
+  ...{ dollar: 'USD', dollars: 'USD', buck: 'USD', bucks: 'USD', $: 'USD' },
+  ...{ pound: 'GBP', pounds: 'GBP', quid: 'GBP', yen: 'JPY', '¥': 'JPY' },
   ...{ franc: 'CHF', francs: 'CHF' },
 };
 /** One number with one currency before or behind it: "€1,200.50", "50 euros". */

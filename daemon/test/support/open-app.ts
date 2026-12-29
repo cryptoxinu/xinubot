@@ -20,7 +20,7 @@ export function isMine({ g }: Pick<Paired, 'g'>, device: ScriptedDevice): void {
 
 /**
  * An app of the owner that is open: written from the contract alone, not from the code of the daemon. The key of its session
- * is here and nowhere else.
+ * is here and nowhere else, so an app that closes has nothing to say to the daemon: it forgets the key.
  */
 export class OpenApp {
   readonly device: ScriptedDevice;
@@ -69,15 +69,11 @@ export class OpenApp {
     });
   }
 
-  carry(heldId: string, asks: string): Promise<JsonObject> {
+  /** "It was me", over the words as the owner read them. */
+  mine(id: string, asks: string): Promise<JsonObject> {
     const op = randomUUID();
-    return this.device.call('POST', `/lock/held/${heldId}/carry`, {
-      clientOpId: op,
-      session: this.proof(op, heldId, asks),
+    return this.device.call('POST', `/lock/requests/${id}`, {
+      ...{ clientOpId: op, isMine: true, session: this.proof(op, id, asks) },
     });
-  }
-
-  end(): Promise<JsonObject> {
-    return this.device.change('POST', '/lock/end', { sessionId: this.id });
   }
 }

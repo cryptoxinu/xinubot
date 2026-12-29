@@ -260,7 +260,12 @@ export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
  * It may hear of the same device again, and after a restore before its own module has begun its work. It must not throw:
  * that would keep the device, or stop the start.
  */
-export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
+export type OnRevoked = (
+  t: Tx,
+  deviceId: string,
+  /** `isDisowned`: the owner says in the same moment that it was never theirs. */
+  o: { approvalOnly: boolean; keyIds: string[]; isDisowned?: boolean },
+) => void;
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
   list(): DeviceRecord[];
@@ -321,12 +326,6 @@ export interface OwnerSignedCheck {
     kinds: readonly K[],
     callerId?: string,
   ): Extract<OwnerBody, { kind: K }>;
-  /** Of a body that was signed with the key which the code of the device opens. It is good for `unlock` alone. */
-  verifyCode(
-    t: Pick<Tx, 'prepare'>,
-    s: OwnerSigned,
-    device: { id: string; kind: DeviceKind; codePub: string },
-  ): Extract<OwnerBody, { kind: 'unlock' }>;
   spend(t: Tx, s: OwnerSigned, body: OwnerBody): void;
 }
 

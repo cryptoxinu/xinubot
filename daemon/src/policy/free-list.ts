@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { isLockOn } from '../unlock/settings.ts';
 import type { Case } from './case.ts';
 import { changesCalendar, isOfFew } from './calendar-limits.ts';
 import { mcpServer } from './settings.ts';
@@ -95,7 +96,7 @@ const isOrderedAtHome = ({ a, run, external }: Case): boolean =>
 /** The rule that lets this effect go unasked at step 5, or null. Steps 1 to 4 come first and win. */
 export function freeRule(c: Case): string | null {
   const { a } = c;
-  if (isOrderedAtHome(c)) return 'free.home';
+  if (isOrderedAtHome(c) && !isLockOn(c.t)) return 'free.home';
   const row = rowOf(a);
   if (row === undefined || !c.external || c.sends || !claimsOwn(a)) return null;
   if (a.store?.access !== 'only_owner' || a.risks.length > 0 || c.recipients.length > 0) return null;

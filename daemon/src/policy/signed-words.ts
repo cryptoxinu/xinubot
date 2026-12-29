@@ -309,7 +309,7 @@ export function ofBot(key: string, value: Json): string[] | null {
     case 'mode':
       if (value === 'run_everything')
         return [
-          `${name} works without asking first in work that you began, while you are there and until it has read something from outside. ${sendIfAllowed() === null ? '' : 'It then sends messages to people you have written to without your Send. '}It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
+          `${name} works without asking first in work that you began, while you are there; once it has read something from outside it asks before what you did not order. ${sendIfAllowed() === null ? '' : 'It then sends messages to people you have written to without your Send. '}It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
         ];
       if (value === 'read_only')
         return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];

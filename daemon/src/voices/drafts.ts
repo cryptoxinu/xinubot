@@ -7,6 +7,7 @@ import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
+import { isLockOn } from '../unlock/settings.ts';
 import { unionLabels } from '../store/tx.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { cardPart } from './ports.ts';
@@ -23,7 +24,8 @@ export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): 
   context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
 /** A bot is to send it by itself, and it waits for the owner alone: for their word on who writes, or in a talk of theirs. */
 export const isHeld = ({ context: c }: Pick<Draft, 'context'>): boolean =>
-  c.toGo !== undefined && (c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
+  c.toGo !== undefined &&
+  (c.toGo.closed !== undefined || c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
@@ -475,7 +477,15 @@ export class StoredDrafts implements Drafts {
         "SELECT * FROM drafts WHERE state IN ('open', 'prepared', 'handed_off') AND edited_at <= ? ORDER BY id",
       )
       .all([now - KEEPS_FOR]);
-    const due = rows.map(draftOf).filter((d) => !isBlank(d) && isAlive(this.stateOf(t, d)));
+    const locked = isLockOn(t);
+    const due = rows
+      .map(draftOf)
+      .filter(
+        (d) =>
+          !isBlank(d) &&
+          isAlive(this.stateOf(t, d)) &&
+          !(locked && d.state === 'open' && d.context.toGo?.closed === d.rev && !isOwners(d)),
+      );
     for (const old of due) {
       const d = this.changes(t, old, 'expire');
       if (d.state !== 'handed_off') this.#o.styles.record(t, d, 'discarded');

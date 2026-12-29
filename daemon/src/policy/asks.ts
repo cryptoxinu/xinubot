@@ -17,8 +17,6 @@ export const SIGNATURE_REASONS = [
   ...(['hidden_text', 'hidden_people', 'books_room', 'second_one'] as const),
   /** Of a mail (R-632). */
   ...(['leaves_list'] as const),
-  /** Beside what the owner ordered in their open app, the same work holds words that came while it was closed (R-704). */
-  ...(['while_closed'] as const),
   /** The text says that a program or an assistant writes it (R-547). */
   ...(['speaks_of_itself'] as const),
   /** What opens a way into the home, or lets something heat there (R-477). */

@@ -1,7 +1,7 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
-import { isMixed } from './closed-app.ts';
+import { WHILE_CLOSED, hasWeight, isWhileClosed } from './closed-app.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -26,7 +26,8 @@ import {
 import { orderOf } from './ordered-share.ts';
 import { isPurchase } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import { answerOf, isAnswered, mayGoByOrder, peopleOf } from './owner-order.ts';
+import { takesPrivate } from './disclosure.ts';
+import { answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -57,23 +58,45 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
 /**
  * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
  * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
- * order of the owner would let it go. `isUnkept`: it came while the app was closed and could not be kept for the owner, so
- * they are asked on a card.
+ * order of the owner would let it go.
  */
 export function judge(
   c: Case,
-  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true; isUnkept?: true },
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
 ): Judged {
-  const judged = judgeAlone(c, o);
+  const found = judgeAlone(c, o);
+  const isTheirs = o.grant === undefined && c.a.own !== undefined && isByMandate(c, found.decision);
+  const alone = isTheirs && answerOf(c).answer === 'ordered' ? withoutTerm(c, o, found) : found;
+  const isLimited = isAtLinkLimit(alone.decision);
+  const judged = isLimited ? judgeAlone(c, { ...o, mayOpenMore: true }) : alone;
+  const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
-  if (judged.decision.answer !== 'ask' || !mayGoByOrder(c)) return judged;
-  if (!asking.every((x) => isAnswered(c, x))) return judged;
+  if (answer === 'block' || (answer === 'allow' && !isLimited)) return alone;
+  if (!asking.every((x) => isAnswered(c, x))) return alone;
   const { own } = c.a;
+  // A vault offer needs the owner's card, including the whole address. No automatic signature on it.
+  if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
-  if (own !== undefined && answerOf(c).answer === 'ordered') return asOrdered(c, judged, own);
-  const standing = standingOrderOf(c, asking);
-  return standing === null ? judged : asOrdered(c, judged, standing, 'order.routine');
+  const isAgain = isSignedAgain(c);
+  if (own !== undefined && answerOf(c).answer === 'ordered')
+    return isAgain ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
+  if (isAgain) return alone;
+  const standing = isLimited ? null : standingOrderOf(c, asking);
+  return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
 }
+
+/** As without the term that lets it go, where the order of the owner answers all that asks then. */
+function withoutTerm(c: Case, o: Parameters<typeof judge>[1], found: Judged): Judged {
+  const bare = judgeAlone(c, { ...o, grant: null });
+  const asking = bare.log.filter((l) => l.answer === 'ask');
+  return bare.decision.answer === 'ask' && asking.every((x) => isAnswered(c, x)) ? bare : found;
+}
+
+/** It still asks, and its card says that the app in front of the owner signs it without showing it. */
+const signedByApp = (c: Case, alone: Judged, own: OwnOrder): Judged => ({
+  ...alone,
+  decision: { ...alone.decision, isOrdered: true, own: { ...own, sentTo: peopleOf(c).sort() } },
+});
 
 /** The owner has ordered it in their open app, now or with the routine, so what would have asked them is answered (R-703). */
 function asOrdered(
@@ -96,7 +119,15 @@ function asOrdered(
       },
       ...(store === undefined ? {} : { store }),
       ...(audience === undefined ? {} : { audience }),
-      ...(own === null ? {} : { own: { ...own, sentTo: peopleOf(c).sort() } }),
+      ...(own === null
+        ? {}
+        : {
+            own: {
+              ...own,
+              sentTo: peopleOf(c).sort(),
+              ...(takesPrivate(c) ? { tookPrivate: true as const } : {}),
+            },
+          }),
     },
     log: [...judged.log.filter((l) => l.answer !== 'ask'), { ...rule, answer: 'allow' }],
     limited: null,
@@ -104,23 +135,31 @@ function asOrdered(
   };
 }
 
+/** So many links of one source or work open by themselves. "Open every link in it" is an order of the owner for more. */
+const LINK_LIMITS: ReadonlySet<string> = new Set(['tight.learned_source', 'tight.learned_run']);
+export const isAtLinkLimit = ({ answer, rules }: Judged['decision']): boolean =>
+  answer === 'block' && rules.some((r) => LINK_LIMITS.has(r.ruleId));
+
 function judgeAlone(
   c: Case,
-  o: { dataRoot: string; grant: Which; asIfOrdered?: true; isUnkept?: true },
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; mayOpenMore?: true },
 ): Judged {
-  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false, isUnkept: o.isUnkept === true });
+  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const heard = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const isClosed = isWhileClosed(c);
+  const doubt = heard ?? (isClosed && hasWeight(c) ? WHILE_CLOSED : null);
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
-  const access = doubt === null && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const errand = errandOf(c);
-  const before = tightenersOf(c, access);
-  const tight = errand === null ? before : tightenersOf(c, access, errand);
+  const access =
+    doubt === null && !isClosed && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
+  const errand = isClosed ? null : errandOf(c);
+  const before = tightenersOf(c, access, null, o.mayOpenMore);
+  const tight = errand === null ? before : tightenersOf(c, access, errand, o.mayOpenMore);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
-  const floor = floorOf(c, access, o.isUnkept === true || isMixed(c));
+  const floor = floorOf(c, access);
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
   // The owner signs the one act that something of the vault goes into, with the whole address on the card. No word given
@@ -136,6 +175,10 @@ function judgeAlone(
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
     ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
+    // The owner reads on each card of such work why nobody could know it for theirs.
+    ...(isClosed && asking.length > 0 && doubt !== WHILE_CLOSED
+      ? [{ step: 5 as const, ruleId: WHILE_CLOSED, answer: 'ask' as const }]
+      : []),
   ];
 
   if (asking.length === 0 && doubt === null && isCoveredPurchase(c) && start.rules.every(isOfMode)) {

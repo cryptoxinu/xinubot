@@ -374,6 +374,8 @@ export interface GatewayOptions {
   listener?: Listener;
   release?: boolean;
   buildKind?: StartOptions['buildKind'];
+  /** A module may be left out of this start. */
+  mayBeShort?: true;
 }
 
 const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy', 'engine', 'views']]);
@@ -430,6 +432,7 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
     ];
     g.running = await f.start(modules, {
       ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),
+      ...(o.mayBeShort === undefined ? {} : { mayBeShort: o.mayBeShort }),
       steps: { serve: (host) => host.port('gateway').listen() },
     });
     // The address of the code is the one a client is given.

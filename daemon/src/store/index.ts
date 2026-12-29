@@ -23,7 +23,15 @@ import {
 } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
-import { forgetBody, readAgain, rewriteEvents, rewriteMessage, rewriteUnsent } from './rewrite.ts';
+import {
+  type ClosedAnswer,
+  answerClosed,
+  forgetBody,
+  readAgain,
+  rewriteEvents,
+  rewriteMessage,
+  rewriteUnsent,
+} from './rewrite.ts';
 import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
@@ -75,6 +83,8 @@ export interface Tx {
    * next run reads it, and none begins now.
    */
   readAgain(id: string, o?: { starts: boolean }): string | null;
+  /** The owner's answer to words that came while their app was closed. Of any other message the mark stays as it is. */
+  answerClosed(id: string, proof: ClosedAnswer): void;
   /** Takes content out of the stored events that hold this text, or of all, and gives their numbers. `threads`: of these alone. */
   rewriteEvents(
     holding: string | null,
@@ -248,6 +258,7 @@ function txOf(o: Open): Tx {
     putMessage: operation(putMessage),
     rewriteMessage: operation(rewriteMessage),
     readAgain: operation(readAgain),
+    answerClosed: operation(answerClosed),
     rewriteEvents: operation(rewriteEvents),
     rewriteUnsent: operation(rewriteUnsent),
     forgetBody: operation(forgetBody),

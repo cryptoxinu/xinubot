@@ -3,8 +3,10 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { readAction, readRun } from '../engine/rows.ts';
+import { readAction } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
+import { isLockOn } from '../unlock/settings.ts';
+import { ownerZone } from '../engine/zone.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -18,27 +20,38 @@ import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { takesPrivate } from './disclosure.ts';
 import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
-import { type Judged, blockedBy, judge, shownText } from './judge.ts';
+import { type Judged, blockedBy, isAtLinkLimit, judge, shownText } from './judge.ts';
+import { leavesOwner, startsByItself } from './kinds.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import type { OrderAsked, ReadOrder } from './order-reader.ts';
 import { mayBeOrdered } from './ordered-share.ts';
 import {
+  type Letter,
+  type ReadSet,
   NOBODY,
   NOT,
   WHICH,
   answerOf,
   deletes,
   isAnswered,
-  isReadEach,
+  isByMandate,
+  isOfSet,
+  isReadAlone,
+  noteOf,
   peopleOf,
   provenSaid,
   wasAskedWhich,
   whichWords,
+  WHICH_ASKER,
+  placeOf,
+  placeOfStanding,
+  reachedBy,
+  refusedSince,
 } from './owner-order.ts';
+import { botSaidBefore, routineOf, saidWhileClosed } from './owner-said.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
-import { Whom } from './whom.ts';
-import { CLOSED, CLOSED_REFUSAL, holdClosed } from './closed-app.ts';
+import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import type {
@@ -49,16 +62,18 @@ import type {
   OrderAnswer,
   OrderRead,
   OwnerOrder,
+  OwnOrder,
   Policy,
   ProposedAction,
   StoreAccess,
 } from './types.ts';
 import { readGroups } from './mandates/groups.ts';
+import { mcpServer } from './settings.ts';
 import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
 
-/** What is read for a judgement and takes longer is a block. The question about an order has a time of its own. */
+/** All of a judgement together, with the question to a model about an order. What code must read and takes longer is a block. */
 const EVALUATE_MS = 10_000;
 
 export interface PolicyParts {
@@ -77,13 +92,41 @@ export interface PolicyParts {
   readOwner: () => ReadOwner | null;
 }
 
+interface Prepared {
+  p: ProposedAction;
+  keys: SendKeys | null;
+}
+/** `isOpen`: which one they meant is a question of its own. */
+interface AsRead {
+  p: ProposedAction;
+  isOpen?: boolean;
+}
+
 const MOST_ORDERS = 200;
+/** Acts that one order can be for: the same words, the same kind of act, the same account and the same site. */
+const kindOf = (q: OwnerAsked, account: string | null): string => {
+  const newest = q.said.findLast((m) => m.isHere)?.id ?? '';
+  // A site has no others of its kind, so what was read for one says nothing about the next.
+  const site = q.place?.others.length === 0 ? q.place.name : '';
+  return [newest, q.tool, q.operation, account ?? '', site].join('\n');
+};
+const letterOf = ({ tool, target, payload }: ProposedAction, { notes = [] }: OwnOrder): Letter => {
+  const text = shownText(payload);
+  if (mcpServer(tool) !== null) return noteOf(target, text, notes);
+  const { subject, attachments = [] } = target;
+  return {
+    text: text === null ? null : `${typeof subject === 'string' ? subject : ''}\n${text}`,
+    rest: canonicalJson(attachments),
+  };
+};
 
 /** One function answers for every action of every bot (rule 1). What it cannot judge, it blocks. */
 export class StoredPolicy implements Policy, OwnerOrder {
   readonly #o: PolicyParts;
   /** What was read of the orders of late. After a start each is read again. */
   readonly #orders = new Map<string, NonNullable<OwnerRead>>();
+  /** The same of orders that are for many acts. */
+  readonly #sets = new Map<string, ReadSet>();
 
   constructor(o: PolicyParts) {
     this.#o = o;
@@ -94,11 +137,12 @@ export class StoredPolicy implements Policy, OwnerOrder {
     try {
       // A copy, so that what is judged is what was given, whatever the caller does meanwhile.
       const p = copyOf(given);
+      const until = clock.elapsed() + EVALUATE_MS;
       const late = (): Error => new XinuError('timeout', 'the action was not judged in time');
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
-      const asked = await this.#asOrdered(prepared.p, prepared.keys);
+      const { p: asked, isOpen } = await this.#inTime(until, prepared);
       return store().tx((t) => {
-        const judged = this.#kept(t, asked, prepared.keys);
+        const judged = this.#judge(t, asked, prepared.keys, isOpen);
         record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
         return judged.decision;
@@ -116,7 +160,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /** What must be read before the transaction. The send keys are those by which the engine will store the action. */
-  async #prepare(given: ProposedAction): Promise<{ p: ProposedAction; keys: SendKeys | null }> {
+  async #prepare(given: ProposedAction): Promise<Prepared> {
     const store = this.#o.store();
     const [access] = await Promise.all([
       readAccess(this.#o, given),
@@ -140,27 +184,27 @@ export class StoredPolicy implements Policy, OwnerOrder {
     return { p: { ...p, repliedTo }, keys: keysFor(store, send, new TextDecoder().decode(p.payload)) };
   }
 
-  /** What a closed app stops is kept for the owner. Where that fails they are asked on a card, so nothing is lost. */
-  #kept(t: Tx, p: ProposedAction, keys: SendKeys | null): Judged {
-    const judged = this.#judge(t, p, keys);
-    if (!judged.decision.rules.some((r) => r.ruleId === CLOSED)) return judged;
+  /** The question to a model has what is left of the time. Without an answer in it the act is judged as one that nobody read. */
+  async #inTime(until: number, { p, keys }: Prepared): Promise<AsRead> {
+    const { clock } = this.#o;
+    // Without the lock the original reader has its own eight seconds after preparation.
+    if (!this.#o.store().readTx(isLockOn)) return this.#asOrdered(p, keys);
+    const late = new Error('the order was not read in time');
     try {
-      t.savepoint(() => {
-        holdClosed(t, readRun(t, p.runId));
-      });
-      return judged;
+      return await withDeadline(clock, until - clock.elapsed(), this.#asOrdered(p, keys), () => late);
     } catch (e) {
-      this.#o.log.error('policy.keep_closed', e, { run: p.runId, tool: p.tool });
-      return this.#judge(t, p, keys, { isUnkept: true });
+      if (e !== late) throw e;
+      return { p };
     }
   }
 
   /** With what a model has read of an order, where one could answer all that asks. One reader is asked, never both. */
-  async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<ProposedAction> {
+  async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<AsRead> {
     const own = await this.#ownOf(p, keys, 'where it asks');
-    if (own !== 'not proved') return own === null || own === 'not' ? p : { ...p, own };
+    if (own === 'which') return { p, isOpen: true };
+    if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
     const order = await this.#orderOf(p, keys);
-    return order === null ? p : { ...p, order };
+    return { p: order === null ? p : { ...p, order } };
   }
 
   /** The port `ownerOrder` (R-708). */
@@ -168,10 +212,15 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const { clock, log, store } = this.#o;
     try {
       const late = (): Error => new XinuError('timeout', 'the order was not read in time');
-      const { p, keys } = await withDeadline(clock, EVALUATE_MS, this.#prepare(copyOf(given)), late);
-      const own = await this.#ownOf(p, keys, 'always');
+      const read = async (): Promise<Prepared & { own: OwnerRead | 'not proved' }> => {
+        const prepared = await this.#prepare(copyOf(given));
+        return { ...prepared, own: await this.#ownOf(prepared.p, prepared.keys, 'always') };
+      };
+      const { p, keys, own } = await withDeadline(clock, EVALUATE_MS, read(), late);
       if (own === null || own === 'not proved') return NOBODY;
-      return own === 'not' ? NOT : store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
+      return typeof own === 'string'
+        ? NOT
+        : store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
     } catch (e) {
       log.error('policy.owner_order', e, { run: String(given.runId), tool: String(given.tool) });
       return NOBODY;
@@ -190,27 +239,66 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const read = this.#o.readOwner();
     if (read === null) return 'not proved';
     try {
-      const question = this.#o.store().tx((t) => this.#ownQuestionOf(t, p, keys, when));
-      return typeof question === 'string' ? question : await this.#readOnce(read, question, p);
+      const { question, own } = this.#o.store().tx((t) => {
+        const asked = this.#ownQuestionOf(t, p, keys, when);
+        const isQuestion = asked !== null && typeof asked !== 'string';
+        return { question: asked, own: isQuestion ? this.#ofSet(t, p, keys, asked) : null };
+      });
+      if (question === null || typeof question === 'string') return question;
+      return own ?? (await this.#readOnce(read, question, p, keys));
     } catch (e) {
       this.#o.log.error('policy.read_owner', e, { run: p.runId, tool: p.tool });
       return null;
     }
   }
 
-  /** An order is read once for each kind of act in its work, however many follow. What it does not order is read for each. */
-  async #readOnce(read: ReadOwner, q: OwnerAsked, p: ProposedAction): Promise<OwnerRead> {
-    const newest = q.said.findLast((m) => m.isHere)?.id ?? '';
-    const isEach = isReadEach(p, q.deletes, q.labels.untrusted);
-    const kind = [newest, p.tool, p.operation].join('\n');
-    const thisOne = [kind, canonicalJson(p.target), sha256Hex(p.payload)].join('\n');
-    const had = (isEach ? undefined : this.#orders.get(kind)) ?? this.#orders.get(thisOne);
+  /**
+   * What was read for this very act is kept. An order that is itself for many ("write to each of them") is read once, and
+   * code has held this act against it (`#ofSet`); every other act, be it only by another text, is read by itself.
+   */
+  async #readOnce(
+    read: ReadOwner,
+    q: OwnerAsked,
+    p: ProposedAction,
+    keys: SendKeys | null,
+  ): Promise<OwnerRead> {
+    const kind = kindOf(q, p.account);
+    const thisOne = [
+      kind,
+      q.refusedId ?? '',
+      canonicalJson(p.target),
+      sha256Hex(p.payload),
+      JSON.stringify([
+        q.startsByItself,
+        q.handsOut,
+        q.tells,
+        q.routineTells,
+        q.routineStarts,
+        q.installs,
+        q.pays,
+        q.figures,
+        q.isAlone,
+      ]),
+    ].join('\n');
+    const had = this.#orders.get(thisOne);
     if (had !== undefined) return had;
     const own = await read(q);
     if (own === null) return null;
     if (this.#orders.size >= MOST_ORDERS) this.#orders.clear();
-    this.#orders.set(own === 'not' || isEach ? thisOne : kind, own);
+    this.#orders.set(thisOne, own);
+    if (q.isAlone === true || typeof own === 'string' || own.isSet !== true) return own;
+    // What code turns away, as it goes to somebody else, is no letter of the order, and nothing in it counts for the next.
+    const { answer } = this.#o.store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
+    if (answer !== 'ordered') return own;
+    if (this.#sets.size >= MOST_ORDERS) this.#sets.clear();
+    this.#sets.set(kind, { own, letters: [...(this.#sets.get(kind)?.letters ?? []), letterOf(p, own)] });
     return own;
+  }
+  /** The order for many such acts that has been read, where this act is one of them. */
+  #ofSet(t: Tx, p: ProposedAction, keys: SendKeys | null, q: OwnerAsked): OwnOrder | null {
+    const set = this.#sets.get(kindOf(q, p.account));
+    if (set === undefined || q.refusedId !== undefined || q.isAlone === true) return null;
+    return isOfSet(this.#caseOf(t, { ...p, own: set.own }, keys), set, letterOf(p, set.own)) ? set.own : null;
   }
 
   #ownQuestionOf(
@@ -218,32 +306,67 @@ export class StoredPolicy implements Policy, OwnerOrder {
     p: ProposedAction,
     keys: SendKeys | null,
     when: 'always' | 'where it asks',
-  ): OwnerAsked | 'not proved' | 'not' {
+  ): OwnerAsked | 'not proved' | 'not' | null {
     const { dataRoot } = this.#o;
     const c = this.#caseOf(t, p, keys);
     const said = provenSaid(c);
     if (said === null) return 'not proved';
     const { decision, log } = judge(c, { dataRoot, grant: undefined });
     const asking = log.filter((l) => l.answer === 'ask');
-    if (decision.answer === 'block' || !asking.every((x) => isAnswered(c, x))) return 'not';
+    if (decision.answer === 'block' && !isAtLinkLimit(decision)) return 'not';
+    if (!asking.every((x) => isAnswered(c, x))) return 'not';
     if (when === 'where it asks') {
-      if (decision.answer !== 'ask') return 'not';
+      if (decision.answer === 'allow' && !isByMandate(c, decision)) return 'not';
       if (judge(c, { dataRoot, grant: undefined, asIfInSession: true }).decision.answer !== 'allow')
         return 'not';
     }
+    const text = shownText(p.payload);
+    if (text === null) return null;
     const { id: runId, bot, space, threadId } = c.run;
-    const { kept, pays } = p;
+    const { kept, pays, installs, figures = [] } = p;
+    // What a routine is to do each time is ordered with it.
+    const { tells } = p;
+    const routineTells = p.standing?.flatMap((x) => x.only?.tells ?? []) ?? [];
+    const routineStarts = p.standing?.flatMap((x) => x.only?.startsFile ?? []) ?? [];
+    const newest = said.findLast((m) => m.isHere)?.id ?? '';
     const people = peopleOf(c);
     const whom = people.length === 0 ? null : new Whom(c);
+    const place = placeOf(c) ?? placeOfStanding(p);
+    const reached = place === null ? undefined : reachedBy(c);
+    const [refused, ...before] = refusedSince(c, newest);
+    const isThere = new Set((p.threadPeople ?? []).map(handleOf));
+    const group = groupOf(c)?.name ?? null;
+    const routine = routineOf(t, c.run);
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
+      ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
+      ...{ now: c.now, zone: ownerZone(t) },
       ...{ tool: p.tool, operation: p.operation, target: p.target, deletes: deletes(asking) },
-      people: people.map((address) => ({ address, name: whom?.nameOf(address) ?? null })),
+      people: people.map((address) => ({
+        ...{ address, name: whom?.nameOf(address) ?? null },
+        ...(isThere.has(address) ? { isThere: true as const } : {}),
+      })),
+      ...(group === null ? {} : { group }),
+      ...(routine === null ? {} : { routine }),
       ...(kept === undefined ? {} : { signsInAt: kept.at }),
+      ...(installs === undefined ? {} : { installs }),
+      ...(place === null ? {} : { place }),
+      ...(reached === undefined ? {} : { reached }),
+      ...(isReadAlone(c, asking) ? { isAlone: true as const } : {}),
+      ...(startsByItself(c) ? { startsByItself: true as const } : {}),
+      ...(leavesOwner(c) ? { handsOut: true as const } : {}),
+      ...(mcpServer(p.tool) === null ? {} : { isOnServer: true as const }),
+      ...(tells === undefined ? {} : { tells }),
+      ...(routineTells.length === 0 ? {} : { routineTells }),
+      ...(routineStarts.length === 0 ? {} : { routineStarts }),
+      ...(figures.length === 0 ? {} : { figures }),
+      ...(refused === undefined
+        ? {}
+        : { refusedId: refused.id, refused: [refused, ...before].map((x) => x.target) }),
       ...(pays === undefined
         ? {}
         : { pays: { names: pays.names, sum: amountText(BigInt(pays.minor), pays.currency) } }),
-      text: shownText(p.payload) ?? '',
+      text,
     };
   }
 
@@ -277,12 +400,18 @@ export class StoredPolicy implements Policy, OwnerOrder {
     };
   }
 
-  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null, o: { isUnkept?: true } = {}): Judged {
+  /** `isOpen`: the owner said yes to something, and nobody can say whether they mean this. */
+  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null, isOpen = false): Judged {
     const { dataRoot } = this.#o;
     const c = this.#caseOf(t, p, keys);
-    const judged = judge(c, { dataRoot, grant: undefined, ...o });
+    const judged = judge(c, { dataRoot, grant: undefined });
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
-    if (judged.decision.answer !== 'ask' || p.own === undefined) return judged;
+    if (judged.decision.answer !== 'ask') return judged;
+    if (isOpen && !wasAskedWhich(c)) {
+      const asked = blockedBy({ step: 7, ruleId: WHICH }, judged.outward);
+      return { ...asked, decision: { ...asked.decision, which: 'asker' } };
+    }
+    if (p.own === undefined) return judged;
     // Two people of that name: one question in the chat says which, and only then a card would.
     const order = answerOf(c);
     if (order.answer !== 'not' || order.which === undefined || wasAskedWhich(c)) return judged;
@@ -322,8 +451,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   refusalText(d: Decision): string | null {
-    if (d.rules.some((r) => r.ruleId === CLOSED)) return CLOSED_REFUSAL;
-    if (d.which !== undefined) return whichWords(d.which);
+    if (d.which !== undefined) return d.which === 'asker' ? WHICH_ASKER : whichWords(d.which);
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
       return d.rules.some((r) => r.ruleId === 'errand.refused')

@@ -2,6 +2,7 @@ import { begunAt } from '../engine/links.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
+import { isLockOn } from '../unlock/settings.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 
 /** The newest message of the owner that this work has read, and the device in their hand that it came from. */
@@ -48,11 +49,12 @@ export const ownersMessages = (r: Reader, runId: string): OwnersMessage[] =>
       `SELECT m.id, m.run_id, m.thread_id, m.device_id, m.created_at
        FROM json_each(?) w CROSS JOIN messages m ON m.run_id = w.value ->> '$.id'
        WHERE m.role = 'owner' AND m.source = 'owner' AND m.id NOT IN (${HIDDEN})
+         AND (? = 0 OR m.proof GLOB 'session:*' OR m.proof GLOB 'held:*')
          AND (w.value ->> '$.until' IS NULL OR w.value ->> '$.until' > (SELECT e.seq FROM events e
            WHERE e.thread_id = m.thread_id AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id))
          AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND}) ORDER BY m.n`,
     )
-    .all([JSON.stringify(cameFrom(r, runId))])
+    .all([JSON.stringify(cameFrom(r, runId)), Number(isLockOn(r))])
     .map((m) => ({
       ...{ messageId: String(m['id']), runId: String(m['run_id']), threadId: String(m['thread_id']) },
       ...{ deviceId: String(m['device_id']), at: Number(m['created_at']) },

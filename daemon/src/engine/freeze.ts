@@ -1,6 +1,7 @@
 import type { ActionContent, JsonObject, SendTarget } from '@xinu/proto';
 import { actionDigest, sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
+import { isLockOn } from '../unlock/settings.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { specOf } from './registry.ts';
@@ -62,14 +63,24 @@ export async function freeze(e: Engine, given: NewAction): Promise<Frozen> {
 export function insert(e: Engine, t: Tx, f: Frozen): Action {
   const a = f.action;
   const { store, audience, order, own, ...decision } = a.decision;
+  const run = readRun(t, a.runId);
+  // A sheet signed directly has no order from the reader. Keep the link for duplicate checks alone.
+  const asked =
+    own === undefined && isLockOn(t)
+      ? t
+          .prepare(
+            "SELECT id FROM messages WHERE role = 'owner' AND run_id IN (?, ?) ORDER BY n DESC LIMIT 1",
+          )
+          .get([run.id, run.rootId])
+      : undefined;
   const facts = {
     ...a.facts,
     ...(store === undefined ? {} : { store }),
     ...(audience === undefined ? {} : { audience }),
     ...(order === undefined ? {} : { order }),
     ...(own === undefined ? {} : { own }),
+    ...(asked === undefined ? {} : { doneFor: String(asked['id']) }),
   };
-  const run = readRun(t, a.runId);
   const account = accountOf(a.target);
   const binding =
     account === undefined

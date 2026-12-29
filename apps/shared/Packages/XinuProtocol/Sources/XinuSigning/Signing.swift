@@ -182,8 +182,6 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
   case release, rollback, restart, device, mandate, takeover, export, call, retire
   case unlock, lock, pin
-  case letBack = "let_back"
-  case unlockKey = "unlock_key"
   case hostedNotice = "hosted_notice"
   case approvalSeries = "approval_series"
   case houseRemove = "house_remove"

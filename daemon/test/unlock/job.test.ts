@@ -4,12 +4,15 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp, typed } from '../support/open-app.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
+import { FakeLabels } from '../support/policy-start.ts';
 
 // R-707: a job that the owner ordered goes on, whatever comes while their app is closed.
 
 async function lab(t: TestContext) {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const labels = fakeModule('labels', { wire: (h) => h.provide('labels', new FakeLabels()) });
+  const p = await paired(t, { modules: [labels, unlockModule()] });
   const thread = p.g.thread();
   const open = async (): Promise<OpenApp> => {
     const app = new OpenApp(p.phone, () => p.g.clock.now());
@@ -24,42 +27,71 @@ async function lab(t: TestContext) {
     x.prepare("UPDATE runs SET state = 'running' WHERE id = ?").run([job]);
     x.prepare('UPDATE messages SET run_id = ? WHERE thread_id = ?').run([job, thread]);
   });
-  await app.end();
   await p.g.clock.advance(20 * 60_000);
   return {
     ...{ ...p, thread, job, open },
     state: (id: string) => p.g.rows('SELECT state FROM runs WHERE id = ?', id)[0]?.['state'],
-    waiting: async () => (await p.phone.call('GET', '/lock/held'))['held'] as JsonObject[],
     /** What the job will read next. */
     unread: () =>
       p.g.rows("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL", thread),
   };
 }
 
-test('unlock.job: a word from a closed app waits by itself, the job goes on, and the yes lets it join', async (t) => {
+test('unlock.job: what a closed app asks at an ordered job is answered in one talk of its own, and the job goes on', async (t) => {
   const x = await lab(t);
+  const talks = new Set<unknown>();
   for (const way of ['notice', 'siri', 'widget']) {
-    const { runId } = await x.phone.send(x.thread, `also add the hotel, by ${way}`, { way });
+    const { runId, threadId } = await x.phone.send(x.thread, `also add the hotel, by ${way}`, { way });
     assert.notEqual(runId, x.job);
+    talks.add(threadId);
   }
   const steer = await x.phone.call('POST', `/runs/${x.job}/steer`, {
     ...{ clientOpId: randomUUID(), blocks: typed('and a car') as unknown as JsonObject[], way: 'siri' },
   });
-  assert.notEqual(steer['runId'], x.job);
+  talks.add(steer['threadId']);
+  const [talk, ...more] = [...talks] as string[];
+  assert.ok(talk !== undefined && talk !== x.thread);
+  assert.equal(more.length, 0, 'all of them in the same one');
+  assert.ok(x.g.engine.told.includes(`notify ${talk}`));
   assert.equal(x.state(x.job), 'running');
   assert.deepEqual(x.unread(), [], 'the job reads none of them');
-  const held = await x.waiting();
-  assert.equal(held.length, 4);
-  assert.equal(held[0]?.['asks'], 'also add the hotel, by notice');
+  const [made] = x.g.rows('SELECT forked_from, bot, space FROM threads WHERE id = ?', talk);
+  assert.deepEqual(made, { forked_from: x.thread, bot: 'primary', space: 'work' });
+  // What the owner says in their open app is a word to the job.
   const app = await x.open();
-  const carried = await app.carry(held[0]?.['id'] as string, 'also add the hotel, by notice');
-  assert.equal(carried['threadId'], x.thread);
-  assert.deepEqual(
-    x.unread().map((m) => m['id']),
-    [carried['messageId']],
-    'now it is a word to the job',
+  const mine = await app.say(x.thread, 'and take the early train');
+  assert.equal(mine['threadId'], undefined);
+  assert.equal(x.unread().length, 1);
+});
+
+test('unlock.job: what the open app says joins no work of a request that waits, and both know what was said', async (t) => {
+  const x = await lab(t);
+  const thread = x.g.thread();
+  const { runId } = await x.phone.send(thread, 'Order ten lamps', { way: 'siri' });
+  const asked = runId as string;
+  const take = (run: string, talk: string): void => {
+    x.g.host.store.tx((t) => {
+      t.prepare("UPDATE runs SET state = 'needs_owner' WHERE id = ?").run([run]);
+      t.prepare('UPDATE messages SET run_id = ? WHERE thread_id = ? AND run_id IS NULL').run([run, talk]);
+    });
+  };
+  take(asked, thread);
+  const app = await x.open();
+  const mine = await app.say(thread, 'Write Anna that I am late');
+  assert.ok(typeof mine['threadId'] === 'string' && mine['threadId'] !== thread);
+  assert.notEqual(mine['runId'], asked);
+  assert.ok(x.g.engine.told.includes(`notify ${mine['threadId']}`));
+  const own = x.g.rows("SELECT run_id FROM messages WHERE thread_id = ? AND role = 'owner'", thread);
+  assert.deepEqual(own, [{ run_id: asked }], 'nothing of theirs stands behind that run');
+  assert.match(
+    String(
+      x.g.rows("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'system'", thread)[0]?.['blocks'],
+    ),
+    /still waits here for your answer/,
   );
-  assert.equal(x.state(x.job), 'running');
+  // More of theirs goes there too, and more from outside stays with the request.
+  assert.equal((await app.say(thread, 'and Ben'))['threadId'], mine['threadId']);
+  assert.equal((await x.phone.send(thread, 'and a table', { way: 'siri' }))['threadId'], undefined);
 });
 
 test('unlock.job: a plain “stop” ends it at once by any way, also with the app closed', async (t) => {
@@ -67,21 +99,6 @@ test('unlock.job: a plain “stop” ends it at once by any way, also with the a
   const { runId } = await x.phone.send(x.thread, 'stop', { way: 'siri' });
   assert.equal(runId, x.job);
   assert.equal(x.state(x.job), 'cancelled');
-  assert.deepEqual(await x.waiting(), []);
-});
-
-test('unlock.job: “wait” by a text message stops the bot, and is not kept as a request', async (t) => {
-  const x = await lab(t);
-  const id = x.g.host.store.tx((at) =>
-    x.g.host.port('heldRequests').hold(at, {
-      ...{ way: 'text', who: 'You, by text', address: '+12125550101', bot: 'primary', space: 'work' },
-      blocks: typed('Wait!'),
-    }),
-  );
-  assert.equal(id, null);
-  await Promise.resolve();
-  assert.equal(x.state(x.job), 'cancelled');
-  assert.deepEqual(await x.waiting(), []);
 });
 
 test('unlock.job: with nothing at work a question from a closed app is taken as before', async (t) => {
@@ -90,5 +107,4 @@ test('unlock.job: with nothing at work a question from a closed app is taken as 
   await x.phone.send(other, 'what is on today', { way: 'widget' });
   await x.phone.send(other, 'and tomorrow', { way: 'widget' });
   assert.equal(x.g.rows('SELECT id FROM runs WHERE thread_id = ?', other).length, 1);
-  assert.deepEqual(await x.waiting(), []);
 });

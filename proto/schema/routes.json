@@ -1204,15 +1204,6 @@
         "pub": { "type": "string", "maxLength": 128 }
       }
     },
-    "LockedDevice": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "name"],
-      "properties": {
-        "id": { "$ref": "common.json#/$defs/DeviceId" },
-        "name": { "type": "string", "maxLength": 200 }
-      }
-    },
     "SessionProof": {
       "description": "Made while the app is open, with the key of its session, over the canonical JSON of `{at, kind: \"order\", op, session, thread, v: 1, words}`. `words` is the SHA-256 of the canonical JSON of the blocks. Without it the app counts as closed.",
       "type": "object",
@@ -1229,6 +1220,7 @@
       "enum": [
         "app",
         "siri",
+        "watch",
         "shortcut",
         "widget",
         "share",
@@ -1239,10 +1231,10 @@
         "text",
         "device"
       ],
-      "description": "By which way a request came."
+      "description": "By which way a request came. A request from Siri counts as closed unless the app itself is open and proves the words with its session key. One from the `watch` never counts as said in the open app, whatever comes with it."
     },
     "UnlockRequest": {
-      "description": "`opened`: the signed `unlock`, by the approval key or by the key that the code of the device opens. Without it the PIN stands alone, and `session` names the key.",
+      "description": "`opened`: the signed `unlock`. Without it the PIN opens, and `session` names the key.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
@@ -1254,14 +1246,14 @@
       }
     },
     "UnlockAnswer": {
-      "description": "`left`: so many tries before the device is locked.",
+      "description": "`left`: so many tries before the PIN rests on this device. The face or finger opens it all the same.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state"],
       "properties": {
         "state": {
           "type": "string",
-          "enum": ["open", "needs_pin", "wrong_pin", "wait", "locked"]
+          "enum": ["open", "wrong_pin", "wait", "rests"]
         },
         "sessionId": { "type": "string", "maxLength": 64 },
         "idleMinutes": { "type": "integer", "minimum": 0 },
@@ -1269,17 +1261,8 @@
         "left": { "type": "integer", "minimum": 0 }
       }
     },
-    "SessionRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["clientOpId", "sessionId"],
-      "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "sessionId": { "type": "string", "maxLength": 64 }
-      }
-    },
     "PinRequest": {
-      "description": "The present proof is a signature of the kind `pin`, or the PIN of before. Without `pin` there is none from now on.",
+      "description": "The present proof is a signature of the kind `pin`, the PIN of before, or the recovery key. Without `pin` there is none from now on.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
@@ -1287,6 +1270,7 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "owner": { "$ref": "signing.json#/$defs/OwnerSigned" },
         "old": { "type": "string", "maxLength": 32 },
+        "recoveryKey": { "type": "string", "maxLength": 200 },
         "pin": {
           "type": "string",
           "maxLength": 32
@@ -1300,50 +1284,32 @@
       "properties": {
         "state": {
           "type": "string",
-          "enum": ["set", "off", "wrong_pin", "wait", "locked"]
+          "enum": ["set", "off", "wrong_pin", "wait", "rests"]
         },
         "waitUntil": { "$ref": "common.json#/$defs/Millis" },
         "left": { "type": "integer", "minimum": 0 }
       }
     },
-    "LetBackRequest": {
-      "description": "By the signature of another device, or by the recovery key.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["clientOpId", "deviceId"],
-      "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
-        "owner": { "$ref": "signing.json#/$defs/OwnerSigned" },
-        "recoveryKey": { "type": "string", "maxLength": 200 }
-      }
-    },
     "LockAnswer": {
-      "description": "`harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed.",
+      "description": "`idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed.",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "isOn",
         "idleMinutes",
-        "alsoPin",
-        "passcode",
         "pausesStanding",
         "hasPin",
-        "isLocked",
-        "lockedDevices",
+        "pinRests",
         "harmless",
         "goesOn"
       ],
       "properties": {
         "isOn": { "type": "boolean" },
         "idleMinutes": { "type": "integer", "minimum": 0 },
-        "alsoPin": { "type": "boolean" },
-        "passcode": { "type": "boolean" },
         "pausesStanding": { "type": "boolean" },
         "hasPin": { "type": "boolean" },
-        "isLocked": { "type": "boolean" },
+        "pinRests": { "type": "boolean" },
         "waitUntil": { "$ref": "common.json#/$defs/Millis" },
-        "lockedDevices": { "type": "array", "items": { "$ref": "#/$defs/LockedDevice" }, "maxItems": 64 },
         "harmless": {
           "type": "array",
           "items": { "type": "string", "maxLength": 200 },
@@ -1359,48 +1325,43 @@
     "ClosedRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "way", "who", "bot", "asks", "at", "until"],
+      "required": ["id", "way", "who", "bot", "asks", "at", "threadId", "actions", "deviceId"],
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
         "way": { "$ref": "#/$defs/RequestWay" },
         "who": { "type": "string", "maxLength": 200 },
         "bot": { "type": "string", "maxLength": 64 },
-        "asks": { "type": "string", "maxLength": 200000 },
+        "asks": { "type": "string" },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "until": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "actions": { "type": "array", "items": { "$ref": "common.json#/$defs/ActionId" } },
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "ClosedRequests": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["held"],
+      "required": ["requests"],
       "properties": {
-        "held": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/ClosedRequest" },
-          "maxItems": 200
-        }
+        "requests": { "type": "array", "items": { "$ref": "#/$defs/ClosedRequest" } }
       }
     },
-    "CarryRequest": {
-      "description": "The same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as the owner read them.",
+    "ClosedAnswerRequest": {
+      "description": "`isMine`: the owner's yes, with the same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as they read them. The app then signs the approvals of `actions`. Else \"Not me\", which needs no proof.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "session"],
+      "required": ["clientOpId", "isMine"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "isMine": { "type": "boolean" },
         "session": { "$ref": "#/$defs/SessionProof" }
       }
     },
-    "CarryAnswer": {
+    "ClosedAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["threadId", "messageId"],
-      "properties": {
-        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
-        "messageId": { "$ref": "common.json#/$defs/MessageId" }
-      }
+      "required": ["threadId"],
+      "properties": { "threadId": { "$ref": "common.json#/$defs/ThreadId" } }
     },
     "Attempt": {
       "description": "One try, or several alike: `count`, and `at` is that of the last. `done`: what became of it.",
@@ -1413,7 +1374,16 @@
         "way": { "$ref": "#/$defs/RequestWay" },
         "kind": {
           "type": "string",
-          "enum": ["held", "wrong_pin", "face_failed", "new_device", "imitator", "harmful", "blocked"]
+          "enum": [
+            "while_closed",
+            "wrong_pin",
+            "face_failed",
+            "new_device",
+            "imitator",
+            "look_alike",
+            "harmful",
+            "blocked"
+          ]
         },
         "who": { "type": "string", "maxLength": 200 },
         "asked": { "type": "string", "maxLength": 4000 },
@@ -1427,8 +1397,7 @@
             "enum": ["block", "unblock", "revoke", "change_pin", "stop"]
           },
           "maxItems": 8
-        },
-        "heldId": { "type": "string", "maxLength": 64 }
+        }
       }
     },
     "AttemptsAnswer": {
@@ -1453,13 +1422,13 @@
       }
     },
     "FaceFailedRequest": {
-      "description": "Face ID or Touch ID was refused on this device, `heldId` when it was for that request.",
+      "description": "Face ID or Touch ID was refused on this device, `requestId` when it was for that request.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "heldId": { "type": "string", "maxLength": 64 }
+        "requestId": { "type": "string", "maxLength": 64 }
       }
     },
     "MessageRequest": {
@@ -1686,7 +1655,11 @@
       "properties": {
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
-        "seq": { "type": "integer", "minimum": 0 }
+        "seq": { "type": "integer", "minimum": 0 },
+        "threadId": {
+          "description": "The talk in which it goes on, when that is another one: it came while the app was closed, and work that the owner has ordered goes on in the first.",
+          "$ref": "common.json#/$defs/ThreadId"
+        }
       }
     },
     "SteerRequest": {
@@ -1712,6 +1685,7 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "answer": { "x-json": true, "x-maxSize": 200000 },
+        "session": { "$ref": "#/$defs/SessionProof" },
         "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -7977,18 +7951,6 @@
       "request": { "$ref": "#/$defs/UnlockRequest" },
       "response": { "$ref": "#/$defs/UnlockAnswer" }
     },
-    "POST /lock/used": {
-      "auth": "device",
-      "mutation": true,
-      "request": { "$ref": "#/$defs/SessionRequest" },
-      "response": { "x-json": true }
-    },
-    "POST /lock/end": {
-      "auth": "device",
-      "mutation": true,
-      "request": { "$ref": "#/$defs/SessionRequest" },
-      "response": { "x-json": true }
-    },
     "POST /lock/settings": {
       "auth": "device",
       "mutation": true,
@@ -8003,42 +7965,22 @@
       "request": { "$ref": "#/$defs/PinRequest" },
       "response": { "$ref": "#/$defs/PinAnswer" }
     },
-    "POST /lock/let-back": {
-      "auth": "device",
-      "mutation": true,
-      "approvalKey": ["let_back"],
-      "request": { "$ref": "#/$defs/LetBackRequest" },
-      "response": { "x-json": true }
-    },
-    "POST /lock/device-code": {
-      "auth": "device",
-      "mutation": true,
-      "approvalKey": ["unlock_key"],
-      "request": { "$ref": "#/$defs/SignedOperation" },
-      "response": { "x-json": true }
-    },
     "POST /lock/face-failed": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/FaceFailedRequest" },
       "response": { "x-json": true }
     },
-    "GET /lock/held": {
+    "GET /lock/requests": {
       "auth": "device",
       "mutation": false,
       "response": { "$ref": "#/$defs/ClosedRequests" }
     },
-    "POST /lock/held/{id}/carry": {
+    "POST /lock/requests/{id}": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/CarryRequest" },
-      "response": { "$ref": "#/$defs/CarryAnswer" }
-    },
-    "POST /lock/held/{id}/not-me": {
-      "auth": "device",
-      "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
-      "response": { "x-json": true }
+      "request": { "$ref": "#/$defs/ClosedAnswerRequest" },
+      "response": { "$ref": "#/$defs/ClosedAnswer" }
     },
     "GET /lock/attempts": {
       "auth": "device",

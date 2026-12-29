@@ -67,6 +67,7 @@ import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
+import { triesModule } from './tries/module.ts';
 import { unlockModule } from './unlock/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
@@ -323,8 +324,10 @@ export const modules = (o: {
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
-    // The owner opens their app, and what they order in it is theirs, also while paused: "Who tried" works then too.
-    { module: unlockModule(), whenPaused: true },
+    // "Who tried" is there while paused, too, and without the lock.
+    { module: triesModule(), whenPaused: true },
+    // The owner opens their app, and what they order in it is theirs, also while paused.
+    { module: unlockModule({ dir: o.dir }), whenPaused: true },
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },
