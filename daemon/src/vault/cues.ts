@@ -137,6 +137,8 @@ export const OTHER_BEFORE = wordSet(
   'employee meeting order ticket case user tracking booking student transaction reference product model device session',
   'call event invoice area zip post postal error exit status country promo discount coupon voucher dress qr bar source',
   'flight confirmation part po ral pantone',
+  // "The boarding pass for LH1834"
+  'boarding ski bus season',
 );
 /** Where a value of words ends: here something else begins. */
 const ENDS = wordSet(

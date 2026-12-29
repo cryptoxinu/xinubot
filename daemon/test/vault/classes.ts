@@ -430,6 +430,7 @@ export const NOTHING_BY_CLASS: readonly (readonly [text: string, before?: string
   ['My maiden aunt is coming on Friday, book a table for three'],
   ['The phrase is from an old song'],
   ['The phrase of the day was funny'],
+  ['Print the boarding pass for LH1834'],
   ['aaa card 438 009 1177 2203'],
   ['mi tarjeta del súper es la 6004 1182 0033'],
   ['meine BahnCard ist 7081 4100 2299 1133'],

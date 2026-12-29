@@ -5,9 +5,9 @@ import { fake } from './corpus.ts';
  * commit of their own, by the one who then changed the rules, so they measure the change and are no unseen set. All of it
  * is made up. `values`: the secret parts, word for word.
  *
- * `DAILY_LATER` and `DAILY_LAST` were unseen when they were first read, and a few rules were changed after each.
- * `DAILY_FRESH` was written after the last of these rules, and none was changed for it: its numbers are those of messages
- * that nobody made rules on.
+ * `DAILY_LATER`, `DAILY_LAST` and `DAILY_FRESH` were unseen when they were first read, and a rule or a few were changed
+ * after each. So none of them is an unseen set now. When it was first read, one of the 100 in `DAILY_FRESH` was taken by
+ * code, and two with a reader that fails or is slow.
  */
 export interface Daily {
   text: string;

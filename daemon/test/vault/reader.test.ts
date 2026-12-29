@@ -132,6 +132,7 @@ test('hold: only what has a clear sign of a secret stays back, and nothing aroun
     'The lock on the shed is rusty',
     'The safe word game was fun, 12 people played',
     'hulu was great last night',
+    'The word I was looking for is serendipity',
   ])
     assert.deepEqual([...back(plain, []), ...back(plain)], [], plain);
 });

@@ -154,15 +154,14 @@ function behindName(
     const word = bare(list[i]!.text);
     // In a story the name of what it opens stands sentences before: "the account was locked, emil had set it to dinosaur".
     const said = text.slice(how === 'ask' ? 0 : list[begin]!.start, list[i]!.end);
-    const isNamedThere = how === 'ask' ? isNamed(said) : canBeAWord(said, word);
-    const isLink = i > from && LINK.test(word) && (isKnown || isNamedThere);
+    const isLink = i > from && LINK.test(word) && (isKnown || isNamed(said));
     const isTold = TOLD.test(word) && (how === 'ask' || !REPORTS.test(word));
     if (isLink || (isTold && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
       let next = i + 1;
       while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
       if (how !== 'ask' && isWhereToSignIn(text.slice(list[from]!.start, list[i]!.end), list[next]!)) {
         next++;
-      } else starts.push(next);
+      } else if (how === 'ask' || !isLink || canBeAWord(said, word)) starts.push(next);
       begin = Math.min(next, to);
       i = next - 1;
     } else if (BREAKS.test(word) || /[,;]$/.test(list[i]!.text)) begin = i + 1 <= to ? i + 1 : begin;
