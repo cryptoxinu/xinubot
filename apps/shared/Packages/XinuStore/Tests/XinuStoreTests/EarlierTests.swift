@@ -55,7 +55,8 @@ import XinuProtocol
   @Test(arguments: [(1, ["new"]), (2, ["two", "new"])])
   func newWordsTakeNoneAwayAtTheStart(limit: Int, first: [String]) async throws {
     try await store.apply(two())
-    var kept = store.observeThread(otherThread, limit: limit, keepsFirst: true).makeAsyncIterator()
+    let start = PageStart()
+    var kept = store.observeThread(otherThread, limit: limit, from: start).makeAsyncIterator()
     var plain = store.observeThread(otherThread, limit: limit).makeAsyncIterator()
     #expect(await kept.next()?.all.map(MessageText.of) == first)
     #expect(await plain.next()?.all.map(MessageText.of) == first)
@@ -67,6 +68,10 @@ import XinuProtocol
       #expect(page?.more == true)
       #expect(await plain.next()?.all.map(MessageText.of) == Array(all.suffix(limit)))
     }
+    // Whoever comes back to the talk finds it as it was, and what was said since.
+    try await store.apply([said(10, "d", in: otherThread)])
+    var again = store.observeThread(otherThread, limit: limit, from: start).makeAsyncIterator()
+    #expect(await again.next()?.all.map(MessageText.of) == first + ["a", "b", "c", "d"])
   }
 
   @Test func anOrderCanOnlyLinkToItsOwnThread() async throws {

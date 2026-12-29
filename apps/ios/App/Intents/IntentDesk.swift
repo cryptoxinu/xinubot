@@ -48,8 +48,8 @@
       }
     }
 
-    /// Shows the talk with these words in its field, and below them what a step before handed over, marked as such. Without a talk the app keeps them and asks where they go. False:
-    /// neither can be done.
+    /// Shows the talk with these words in its field, and below them what a step before handed over, marked as such.
+    /// Without a talk the app keeps them and asks where they go. False: neither can be done.
     func write(_ words: String, quoted: String?, to bot: Slug?) async -> Bool {
       if let link = try? await client.capture(words, quoted: quoted, for: bot) {
         client.destination = link

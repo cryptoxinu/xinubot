@@ -19,7 +19,7 @@ public final class ThreadModel {
   let workspace: Workspace
   private(set) var content = ThreadContent()
   private(set) var items: [TimelineItem] = []
-  /// Grows each time older messages came in above the first one, and with nothing else.
+  /// Grows each time the talk begins with something else: older messages came in, or what stood there is gone.
   private(set) var page = 0
   /// Hears of a page before the list has it.
   @ObservationIgnored var pageComes: ((Int) -> Void)?
@@ -61,6 +61,8 @@ public final class ThreadModel {
   @ObservationIgnored private let catalog: Catalog
   /// What is decoded stays so from one page to the next.
   @ObservationIgnored private let cache = ThreadCache()
+  /// Where the page begins. It outlives a page that lies over the talk for a while.
+  @ObservationIgnored private var start = PageStart()
   @ObservationIgnored private var limitChanged: AsyncStream<Void>.Continuation?
   @ObservationIgnored private var seen: Set<CardId> = []
 
@@ -115,7 +117,7 @@ public final class ThreadModel {
 
   private func follow(_ limit: Int) async {
     let contents = workspace.store.observeThread(
-      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache, keepsFirst: true)
+      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache, from: start)
     for await content in contents {
       take(content)
       shownLimit = limit
@@ -123,8 +125,7 @@ public final class ThreadModel {
   }
 
   private func take(_ new: ThreadContent) {
-    let first = content.all.first?.id
-    let isOtherStart = isLoaded && new.all.first?.id != first
+    let isOtherMessage = new.all.first?.id != content.all.first?.id
     content = new
     stored = Set(new.all.map(\.id))
     let news = Self.modelNews(in: new.cards)
@@ -133,7 +134,11 @@ public final class ThreadModel {
     let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
     // The store may tell the same twice, and the second time nothing grew.
     if items != self.items {
-      if isOtherStart, let first, stored.contains(first) {
+      // Cards alone can come in above the first message too.
+      let isOtherStart =
+        isLoaded && !self.items.isEmpty
+        && (isOtherMessage || Self.first(of: items) != Self.first(of: self.items))
+      if isOtherStart {
         pageComes?(page + 1)
         page += 1
       }
@@ -155,6 +160,11 @@ public final class ThreadModel {
     // There is nothing left beside which something could be asked.
     if new.isKnown, composer.isBeside, !canStop { composer.isBeside = false }
     isLoaded = true
+  }
+
+  /// The line of a day above it comes and goes.
+  private static func first(of items: [TimelineItem]) -> String? {
+    items.first { !$0.row.isMoment }?.id
   }
 
   static func modelNews(in cards: [CardRecord]) -> CardId? {
@@ -418,6 +428,7 @@ public final class ThreadModel {
   func readToTheEnd() async {
     // Whoever is back at the end needs no longer all that was read further up.
     if reached > Self.page * 4 {
+      start = PageStart()
       limit = Self.page
       // What was said since the talk was opened can alone be so much. Then the limit is what it was.
       limitChanged?.finish()

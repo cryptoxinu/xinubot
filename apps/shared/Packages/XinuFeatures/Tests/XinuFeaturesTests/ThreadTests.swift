@@ -169,26 +169,30 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     }
   }
 
-  /// What is said while the owner reads further up comes in at the end and takes nothing away above. Only an older page
+  /// So many messages of the bot, a second apart. The last one.
+  private func say(
+    _ count: Int, in thread: ThreadId, _ demo: Demo, ago: TimeInterval
+  ) async throws -> MessageId {
+    var last: MessageId?
+    for index in 0..<count {
+      let date = Date(timeIntervalSinceNow: Double(index) - ago)
+      let id = await demo.daemon.id("msg", at: date)
+      await demo.daemon.add(
+        message: MessageRecord(
+          id: id, threadId: thread, role: .bot, source: .bot,
+          blocks: [.text(TextBlock(text: "Number \(index)"))], origin: .agent,
+          createdAt: date.millis))
+      last = id
+    }
+    return try #require(last)
+  }
+
+  /// What is said while the owner reads further up comes in at the end and takes nothing away above. An older page
   /// counts as one, and at the end of the talk all of it is let go again.
   @Test func newWordsLeaveTheStartOfThePageAlone() async throws {
     let (demo, workspace) = try await open()
     let thread = try #require(try await first("poppy", workspace))
-    func say(_ count: Int, from start: Date) async -> MessageId? {
-      var last: MessageId?
-      for index in 0..<count {
-        let date = start + Double(index)
-        let id = await demo.daemon.id("msg", at: date)
-        await demo.daemon.add(
-          message: MessageRecord(
-            id: id, threadId: thread, role: .bot, source: .bot,
-            blocks: [.text(TextBlock(text: "Number \(index)"))], origin: .agent,
-            createdAt: date.millis))
-        last = id
-      }
-      return last
-    }
-    let before = try #require(await say(200, from: Date(timeIntervalSinceNow: -2000)))
+    let before = try await say(200, in: thread, demo, ago: 2000)
     try await eventually("all of them are on this device") {
       try await workspace.store.thread(thread, limit: 1000).messages.contains { $0.id == before }
     }
@@ -198,7 +202,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("loaded") { model.isLoaded && model.content.messages.count == 60 }
     let start = try #require(model.content.all.first?.id)
 
-    let last = try #require(await say(70, from: Date(timeIntervalSinceNow: -1000)))
+    let last = try await say(70, in: thread, demo, ago: 1000)
     try await eventually("the new ones are there") { model.stored.contains(last) }
     #expect(model.content.all.first?.id == start && model.content.all.count == 130)
     #expect(model.page == 0)
@@ -215,14 +219,83 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.stored.contains(start) && model.page == 1)
     #expect(heard == [1] && rows == [shown] && model.items.count > shown)
 
-    let end = try #require(await say(70, from: Date(timeIntervalSinceNow: -500)))
+    let end = try await say(70, in: thread, demo, ago: 500)
     try await eventually("more new ones") { model.stored.contains(end) }
     #expect(model.content.all.count == 260 && model.page == 1)
     await model.readToTheEnd()
     try await eventually("back at the end the page is short again") {
       model.content.all.count == 60
     }
-    #expect(model.stored.contains(end) && model.page == 1)
+    #expect(model.stored.contains(end))
+  }
+
+  /// A page lies over the talk, and meanwhile more is said than one page has. The talk still begins where it did.
+  @Test(arguments: [5, 70]) func whoeverComesBackFindsTheStartOfThePage(new: Int) async throws {
+    let (demo, workspace) = try await open()
+    let thread = try #require(try await first("poppy", workspace))
+    let before = try await say(200, in: thread, demo, ago: 2000)
+    let model = ThreadModel(thread, workspace: workspace)
+    let away = running(model)
+    defer { away.cancel() }
+    try await eventually("loaded") {
+      model.stored.contains(before) && model.content.messages.count >= 60
+    }
+    let start = try #require(model.content.all.first?.id)
+    let count = model.content.all.count
+    away.cancel()
+    await away.value
+
+    let last = try await say(new, in: thread, demo, ago: 1000)
+    try await eventually("they are on this device") {
+      try await workspace.store.thread(thread, limit: 1).messages.contains { $0.id == last }
+    }
+    let back = running(model)
+    defer { back.cancel() }
+    try await eventually("the new ones are there") { model.stored.contains(last) }
+    #expect(model.content.all.first?.id == start && model.content.all.count == count + new)
+    #expect(model.page == 0)
+  }
+
+  /// An older message takes the place of one that was deleted for good, and another height comes with it. Cards alone
+  /// can come in above the first message too. Each time the line that is read has to be held.
+  @Test func whateverChangesTheStartOfTheTalkCountsAsAPage() async throws {
+    let (demo, workspace) = try await open()
+    let thread = try #require(try await first("poppy", workspace))
+    let before = try await say(200, in: thread, demo, ago: 2000)
+    let model = ThreadModel(thread, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") {
+      model.stored.contains(before) && model.content.messages.count >= 60
+    }
+    var heard: [Int] = []
+    model.pageComes = { heard.append($0) }
+    let start = try #require(model.content.all.first?.id)
+    await demo.daemon.append(
+      .purgeApplied(PurgeApplied(n: 1, tombstoneId: "tmb_1", refs: [start], seqs: [])), in: nil)
+    try await eventually("it is gone") { !model.stored.contains(start) }
+    #expect(model.page == 1 && heard == [1])
+
+    let whole = ThreadRecord(
+      id: await demo.daemon.id("thr"), bot: "poppy", space: "personal", title: "Short",
+      sessionNo: 1,
+      labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
+      createdAt: Date().millis)
+    await demo.daemon.add(thread: whole)
+    let only = try await say(3, in: whole.id, demo, ago: 500)
+    let short = ThreadModel(whole.id, workspace: workspace)
+    let other = running(short)
+    defer { other.cancel() }
+    try await eventually("loaded") { short.stored.contains(only) && short.stored.count == 3 }
+    let (first, page) = (short.content.all.first?.id, short.page)
+    let card = await demo.daemon.id("crd", at: Date(timeIntervalSinceNow: -5000))
+    await demo.daemon.add(
+      card: CardRecord(
+        id: card, threadId: whole.id, state: .open, createdBy: .engine,
+        body: .notice(
+          NoticeCard(code: "before", text: "Something from before.", actions: [.ack]))))
+    try await eventually("the card is there") { short.items.first?.id == card }
+    #expect(short.content.all.first?.id == first && short.page == page + 1)
   }
 
   /// After a snapshot, and with nothing but other events since its last message.

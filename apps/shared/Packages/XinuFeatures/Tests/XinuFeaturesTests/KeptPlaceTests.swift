@@ -117,6 +117,24 @@ import Testing
     }
   }
 
+  /// The first message was deleted for good. An older one of any length takes its place, or none does.
+  @Test(arguments: [false, true], [nil, 0, 40, 394] as [CGFloat?])
+  func whatTakesThePlaceOfTheFirstMessageMovesNothing(rowsFirst: Bool, height: CGFloat?) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      // Nought stands for one that is as high as the one that goes.
+      let new = height.map { $0 == 0 ? Self.heights(seed)[0] : $0 }
+      expectStill(talk) {
+        talk.drop("0.0")
+        talk.add(FakeTalk.page(1, new.map { [$0] } ?? []))
+      }
+      expectStill(talk) { talk.append([.init(id: "last", height: 300)]) }
+      expectStill(talk, by: -30)
+      expectStill(talk) { talk.add(FakeTalk.page(2, Self.heights(seed + 5))) }
+    }
+  }
+
   /// The day above the first message goes when what was said before on that day comes in.
   @Test func theLineOfADayIsNoRowToHoldOnTo() {
     let day = FakeTalk.Row(id: "day", height: 30, isMoment: true)
