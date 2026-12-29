@@ -224,7 +224,12 @@ export async function makeChange(
   const own = { runId: ctx.runId, path, old: c.before, next: c.next, mayGo };
   try {
     mayGo();
-    if (c.at.inWorkspace !== undefined) await replaceFile(path, c.next, { old: c.old, folders: true });
+    if (c.at.inWorkspace !== undefined)
+      await replaceFile(path, c.next, {
+        old: c.old,
+        folders: true,
+        carry: (from, to) => p.outside.carry(from, to),
+      });
     else if ((keeps || c.at.hostChoice) && folderId !== undefined) await p.kept.replace({ ...own, folderId });
     else await p.kept.write({ ...own, folderId: folderId ?? '' });
   } finally {

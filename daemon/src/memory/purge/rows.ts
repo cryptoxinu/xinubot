@@ -122,7 +122,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     // A question to the owner, and the line that says what was settled, keep what they are about.
     goes: `SELECT id AS ref FROM memory_audit a WHERE (op IN ('asked', 'settled') AND ${ABOUT})
              OR (op IN ('people_join', 'people_split') AND (target IN ${REFS}
-               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}))`,
+               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}
+               OR iif(json_valid(after), after ->> '$.other', NULL) IN ${REFS}))`,
     remove: "UPDATE memory_audit SET target = '', before = NULL, after = NULL WHERE id = :key",
   },
   {

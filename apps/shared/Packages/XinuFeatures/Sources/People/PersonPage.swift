@@ -116,8 +116,11 @@ struct PersonPage: View {
       SplitWords(
         person: person, picked: picked,
         after: model.preview.map {
-          PersonWords.afterSplitting($0.parts) { voices.name(of: $0) }
-        } ?? []
+          PersonWords.afterSplitting($0.parts, useFormerName: $0.usesFormerName) {
+            voices.name(of: $0)
+          }
+        } ?? [],
+        preview: model.preview, toggleName: { model.toggleFormerName() }
       ) { model.toggle($0) }
       .task(id: model.question) { await model.readPreview() }
       if model.question != nil, model.preview == nil, let problem = model.previewProblem,
@@ -356,6 +359,8 @@ struct SplitWords: View {
   let picked: Set<KnownPerson.Share>
   /// What each of the two will have. Empty until the Mac has said it.
   let after: [String]
+  var preview: PersonModel.Preview? = nil
+  var toggleName: (() -> Void)? = nil
   let toggle: (KnownPerson.Share) -> Void
 
   var body: some View {
@@ -380,6 +385,14 @@ struct SplitWords: View {
         )
         .font(Letters.second).foregroundStyle(Tint.text2).padding(.horizontal, Space.page)
         .accessibilityIdentifier("person.all_picked")
+      }
+      if let preview, let person = preview.former, let name = person.formerName, let toggleName {
+        AnswerRow(
+          Text(address: MarkedText.attributed("Formerly “\(name)”?")),
+          line: Text(address: MarkedText.attributed("Use this name for \(person.name)")),
+          isPicked: preview.usesFormerName, id: "person.former", action: toggleName
+        )
+        .padding(.horizontal, Space.page)
       }
       WhatChanges(lines: after)
     }

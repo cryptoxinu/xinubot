@@ -50,6 +50,7 @@ import { askOwner } from '../../trackers/proposals.ts';
 import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
+import { NeedsRates } from '../../trackers/one-sum.ts';
 import { isReceipts } from '../../trackers/receipts.ts';
 import { doublesIn, extrasIn } from '../../trackers/same-purchase.ts';
 import { sumsOf } from '../../trackers/sums.ts';
@@ -90,7 +91,8 @@ import {
   figureNamed,
   openQuestion,
 } from '../../voices/figure-question.ts';
-import { same, shown } from '../../trackers/values.ts';
+import { isCurrency, same, shown } from '../../trackers/values.ts';
+import type { RatesFound, RatesPort } from '../../lookups/rates.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
 import { forAnswer } from '../cards/for-answer.ts';
@@ -139,6 +141,8 @@ export interface TrackerToolParts extends DefineParts {
   pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   /** What reads a mail or a meeting that the check of a run has found. */
   extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar' | 'enclosed'>;
+  /** What one currency is worth in another today. Null: that part is off. */
+  rates: () => RatesPort | null;
   clock: Clock;
 }
 
@@ -329,16 +333,19 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
   }
 
-  function queryRows(a: JsonObject, ctx: ToolContext, ask = true): ToolResult {
+  /** `found`: the rates for the one sum that the owner has asked for. Without them it throws `NeedsRates` where it needs any. */
+  function queryRows(a: JsonObject, ctx: ToolContext, ask = true, found?: RatesFound): ToolResult {
     const slug = textOf(a['collection']);
+    const to = a['oneSumIn'] === undefined ? null : textOf(a['oneSumIn']).toUpperCase();
+    if (to !== null && !isCurrency(to)) refuse('oneSumIn', 'is the code of a currency, such as EUR');
     return read((r) => {
-      const found = findCollection(r, ctx.space, slug);
-      const template = found === null ? o.files.template(slug) : null;
+      const there = findCollection(r, ctx.space, slug);
+      const template = there === null ? o.files.template(slug) : null;
       if (template !== null && slug !== FIGURES)
         return answer({ records: [], total: 0, draftsLeftOut: 0 }, ofSpace(ctx, slug));
       const c = requireSight(
         r,
-        found ?? (template === null ? null : { space: ctx.space, slug, schema: template }),
+        there ?? (template === null ? null : { space: ctx.space, slug, schema: template }),
         slug,
         ctx.bot,
       );
@@ -377,6 +384,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const isSeen = (f: string): boolean => wanted === undefined || wanted.includes(f);
       const added =
         keeper?.adds(slug) ?? fields.flatMap((f) => (f.type === 'money' && isSeen(f.name) ? [f.name] : []));
+      if (to !== null && (added.length === 0 || slug === FIGURES))
+        refuse('oneSumIn', 'is for a tracker whose amounts of money are added up');
       const every = added.length === 0 || (keeper === null && got.total === 0) ? null : got.every();
       const shows = (data: Values): Values =>
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
@@ -404,12 +413,27 @@ export function trackerTool(o: TrackerToolParts): Tool {
             ? {}
             : sumsOf(r, every, {
                 ...{ keeper, fields: added },
+                ...(to === null ? {} : { one: { to, ...(found === undefined ? {} : { found }) } }),
                 mayBeDouble: new Set(isReceipts(c) ? extrasIn(every).map((x) => x.id) : []),
               })),
         },
         every === null ? got.labels : labelsOfRows(r, c, every),
       );
     });
+  }
+
+  /** One sum over several currencies. The bank is asked only where there are several, and only once the owner has said yes. */
+  async function withOneSum(a: JsonObject, ctx: ToolContext, end?: WaitEnd): Promise<ToolResult> {
+    try {
+      return queryRows(a, ctx);
+    } catch (e) {
+      if (!(e instanceof NeedsRates)) throw e;
+    }
+    const call = { tool: 'tracker', operation: 'query', ...(end === undefined ? {} : { end }) };
+    const found = (await o.rates()?.today(ctx, call)) ?? { why: 'Exchange rates are not to be had here.' };
+    return 'wait' in found
+      ? { ...found.wait, labels: ofSpace(ctx, textOf(a['collection'])) }
+      : queryRows(a, ctx, true, found);
   }
 
   /** What stands in a mail or a meeting, as code and one question of its own have read it. This run hears no word of it. */
@@ -1221,6 +1245,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
               ...(list(TEXT, MOST_IDS) as JsonObject),
               description: 'only these rows. Each query has the sums of all rows that fit, made by code',
             },
+            oneSumIn: {
+              ...{ type: 'string', pattern: '^[A-Za-z]{3}$' },
+              description:
+                'a currency, only when the owner asks for one sum over several: code converts at the rates of the day and names them. Else say one sum for each currency',
+            },
             ...{ limit: { type: 'integer', minimum: 1, maximum: 100 }, after: TEXT },
           },
           ['collection'],
@@ -1342,7 +1371,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     async run(op, given, ctx) {
       const a = given as JsonObject;
       if (op === 'list') return listAll(ctx);
-      if (op === 'query') return queryOrAsk(a, ctx);
+      if (op === 'query') return a['oneSumIn'] === undefined ? queryOrAsk(a, ctx) : withOneSum(a, ctx);
       if (read((r) => staysInside(r, ctx.threadId)))
         return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
       switch (op) {
@@ -1361,7 +1390,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
           throw new XinuError('unsupported', 'the tracker has no such operation');
       }
     },
-    async resume(op, given, ctx, { by, wait, asked }: WaitEnd) {
+    async resume(op, given, ctx, end: WaitEnd) {
+      const { by, wait, asked } = end;
+      if (op === 'query' && (given as JsonObject)['oneSumIn'] !== undefined)
+        return withOneSum(given as JsonObject, ctx, end);
       const slug = textOf((given as JsonObject)['collection']);
       const isOrder = op === 'upsert' || op === 'remove' || op === 'link';
       if (op !== 'fill' && op !== 'query' && !isOrder)

@@ -2,7 +2,7 @@ import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSy
 import { fromHost, placeOf, requireHost } from './host-folder.ts';
 import { cp, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, Origin } from '@xinu/proto';
 import { Quoted, XinuError, diskError } from '../../errors.ts';
 import type { FolderHold } from '../paths/folders.ts';
 import { type Resolved, isIn } from '../paths/guard.ts';
@@ -17,7 +17,6 @@ import { readWhole, sha256 } from './hash.ts';
 import { type MadeFolder, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
 import { acrossVolumes, countInside, isSameEntry, moveTo, sizeInside } from './move.ts';
-import type { Brought } from './outside.ts';
 import {
   type FileParts,
   asNamed,
@@ -231,7 +230,7 @@ async function makeQuiet(p: FileParts, from: Resolved, ctx: ToolContext): Promis
     if (next.removed === 0) continue;
     quiet.removed += next.removed;
     p.workspaces.note(ctx.runId, { relPath: at.inWorkspace, sha256: sha256(next.data), origin, labels });
-    await replaceFile(real, next.data, { old });
+    await replaceFile(real, next.data, { old, carry: (from, to) => p.outside.carry(from, to) });
   }
   return quiet;
 }
@@ -375,6 +374,11 @@ async function takeCopy(
           filter: (path) => !hold.signal.aborted && !lstatSync(path).isSymbolicLink(),
         },
       });
+    // Node copies the bytes, and a Host read gives only bytes. Keep a prior mark on the temporary copy.
+    for (const { path } of files) {
+      requireOpen(hold);
+      await p.outside.carry(path, beside + path.slice(m.from.real.length));
+    }
     // Closed meanwhile: what was copied by then goes, too.
     requireOpen(hold);
     await moveTo(beside, m.to.real);
@@ -392,7 +396,18 @@ async function takeCopy(
 async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<void> {
   if (m.to.inWorkspace !== undefined) return;
   const { folderId = '' } = m.to;
-  if (m.from.inWorkspace !== undefined) return p.outside.note(await broughtIn(p, m, ctx));
+  if (m.from.inWorkspace !== undefined) {
+    // What the bot has made itself bears no mark, whatever it had read by then (R-709).
+    const brought = await theirsUnder(p, m.from.real, ctx);
+    await p.outside.mark(brought.flatMap(({ origin, real }) => (origin === 'untrusted' ? [real] : [])));
+    return p.outside.note(
+      brought.map(({ real, digest }) => ({
+        path: m.to.real + real.slice(m.from.real.length),
+        folderId,
+        sha256: digest,
+      })),
+    );
+  }
   const files = filesUnder(m.from.real).map((from) => ({
     ...{ from, to: `${m.to.real}${from.slice(m.from.real.length)}`, folderId },
   }));
@@ -400,7 +415,7 @@ async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<voi
 }
 async function isBrought(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<boolean> {
   for (const end of new Set(endsOfLinks(m))) if (await isBroughtAt(p, end, ctx)) return true;
-  if (m.from.inWorkspace !== undefined) return (await broughtIn(p, m, ctx)).length > 0;
+  if (m.from.inWorkspace !== undefined) return (await theirsUnder(p, m.from.real, ctx)).length > 0;
   const paths = filesUnder(m.from.real);
   const digests: string[] = [];
   for (const path of paths) digests.push(await digestOf(path));
@@ -430,20 +445,12 @@ function zoneBehind(p: FileParts, end: string, ctx: ToolContext): Resolved | nul
     return null;
   }
 }
-/** Those files of a workspace that hold text from outside, by their new places. */
-async function broughtIn(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<Brought[]> {
-  return (await theirsUnder(p, m.from.real, ctx)).map(({ real, digest }) => ({
-    path: `${m.to.real}${real.slice(m.from.real.length)}`,
-    folderId: m.to.folderId ?? '',
-    sha256: digest,
-  }));
-}
 async function theirsUnder(p: FileParts, root: string, ctx: ToolContext) {
-  const found: { real: string; digest: string }[] = [];
+  const found: { real: string; digest: string; origin: Origin }[] = [];
   for (const real of filesUnder(root)) {
     const digest = await digestOf(real);
-    const { labels } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
-    if (isFromOutside(labels)) found.push({ real, digest });
+    const { labels, origin } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
+    if (isFromOutside(labels)) found.push({ real, digest, origin });
   }
   return found;
 }

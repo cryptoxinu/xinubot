@@ -13,6 +13,7 @@ import {
   MESSAGE_ID,
   decodedAs,
   decodedWords,
+  disprovedIn,
   idsIn,
   isAutomatic,
   isInlinePicture,
@@ -240,7 +241,7 @@ function headOf(box: Placed, validity: string, f: Fetched): Head {
     labels: [box.name],
     automatic: isAutomatic(lines, from),
     // No server but those of the two suites has been seen from inside yet, so nobody is taken for proved (rule 11).
-    authenticated: valuesOf(lines, 'from').length > 1 ? 'fail' : 'none',
+    authenticated: disprovedIn(lines, from),
     ...(messageId === undefined
       ? { alike: `${digestOf(bytesIn(f, /^body\[header/))} ${rest}` }
       : { sameAs: `${messageId} ${rest}` }),
