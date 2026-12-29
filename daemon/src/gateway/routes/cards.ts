@@ -1,5 +1,4 @@
 import type {
-  ApprovalBody,
   CardAnswerRequest,
   CardNotifyAnswer,
   CardRecord,
@@ -21,6 +20,7 @@ import { actOnAnswer } from '../asked.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
+import { ownerPressed } from '../owner-act.ts';
 import type { Parts } from '../parts.ts';
 import {
   type AnswerRef,
@@ -120,6 +120,7 @@ function answerNotice(
   const does = noticeActs.get(card.body.code);
   if (does === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
   const became = does.act(t, card, action, c) ?? 'final';
+  if (action === 'undo') ownerPressed(t, { kind: 'undo', ref: card.id, deviceId: c.deviceId });
   return card.state === 'open' ? became : 'stays';
 }
 
@@ -299,8 +300,9 @@ export function mountCards(p: Parts): void {
       if (decision === 'deny') decided = port.deny(t, d);
       else {
         if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
-        const signed: ApprovalBody = parseSignedBody(authority.body, ['approval']);
-        if (signed.actionId !== actionId || signed.decision !== decision) {
+        const signed = parseSignedBody(authority.body, ['approval', 'approval_series']);
+        const about = signed.kind === 'approval' ? signed.actionId : signed.members[0]?.actionId;
+        if (about !== actionId || signed.decision !== decision) {
           throw new XinuError('approval_mismatch', 'another decision was signed');
         }
         decided = port.decide(t, {

@@ -15,6 +15,7 @@ import {
   validateApprovalBody,
   validateGrantBody,
   validateOwnerBody,
+  validateSeriesApprovalBody,
   validatePairingAnswer,
   validatePairingBody,
   validateVaultAsk,
@@ -102,7 +103,12 @@ export function parseSignedBody<K extends SignedKind>(
   expected: readonly K[],
 ): Extract<SignedBody, { kind: K }> {
   const value = parseCanonical(body);
-  const signed = [validateApprovalBody, validateGrantBody, validateOwnerBody].some((is) => is(value));
+  const signed = [
+    validateApprovalBody,
+    validateSeriesApprovalBody,
+    validateGrantBody,
+    validateOwnerBody,
+  ].some((is) => is(value));
   if (!signed) throw new TypeError('not a signed body');
   const typed = value as unknown as SignedBody;
   if (!(expected as readonly string[]).includes(typed.kind)) throw new TypeError('another kind of body');

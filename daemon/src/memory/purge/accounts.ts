@@ -90,11 +90,13 @@ const CAME: Readonly<Record<string, string>> = {
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
-  ...['invited_starts', 'open_invitations', 'online_reads'],
+  ...['invited_starts', 'open_invitations', 'online_reads', 'way_past'],
   // A plan leave and its turns name a sign-in, not words; the purge ends the leave and blanks the name (`endLeavesForPurge`).
   // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
   // the waiting run falls to its chain.
   ...['plan_leaves', 'plan_turns', 'plan_waits'],
+  // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
@@ -140,13 +142,15 @@ export function cameFrom(
 
 /**
  * The digests of events and of whoever invited the owner to them, which say nothing without their calendar, and which
- * files of the account a conversation has read.
+ * files of the account a conversation has read. With them goes how fast the owner answered the mails of the account.
  */
 export function letGoOfInvitations(t: Tx, accounts: readonly string[]): void {
-  for (const table of ['invited_starts', 'open_invitations', 'online_reads'])
-    t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([
-      JSON.stringify(accounts),
-    ]);
+  const ids = JSON.stringify(accounts);
+  for (const table of ['invited_starts', 'open_invitations', 'online_reads', 'way_past'])
+    t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([ids]);
+  t.prepare("DELETE FROM way_marks WHERE state = 'looked' AND key IN (SELECT value FROM json_each(?))").run([
+    ids,
+  ]);
 }
 
 /** Which files online these conversations have read: what they knew of them has gone with their messages. */
