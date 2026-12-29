@@ -5,13 +5,21 @@ import type { Row, Tx } from '../store/index.ts';
 // card only. A later draft is not evidence of what an earlier attempt said.
 const HISTORY = `
 WITH acts AS (
-  SELECT a.id, a.space, a.bot, r.thread_id, d.card_id,
-    coalesce(a.dispatched_at, a.created_at) AS at, a.state, a.authorised_by AS authority,
+  SELECT a.id, a.space, a.bot, r.thread_id, coalesce(d.card_id,n.id) AS card_id,
+    coalesce(a.dispatched_at, a.created_at) AS at, CASE WHEN n.id IS NOT NULL AND a.state='confirmed' THEN 'calendar_undo'
+    WHEN a.tool='calendar' AND a.state='confirmed' THEN 'calendar_done'
+    WHEN a.tool='browser' AND a.state='confirmed' THEN 'web_done' ELSE a.state END AS state,
+    a.authorised_by AS authority,
     a.facts ->> 'order' AS ordered, a.receipt, a.receipt_level, a.undo_until,
     a.tool, a.operation, a.target, c.body ->> 'text' AS words
   FROM actions a JOIN runs r ON r.id = a.run_id
     LEFT JOIN drafts d ON d.action_id = a.id
     LEFT JOIN cards c ON c.id = d.card_id AND c.kind = 'draft'
+    LEFT JOIN cards n ON a.tool='calendar' AND n.action_id=a.id AND n.kind='notice' AND n.state='open'
+      AND n.body ->> 'code'='calendar_changed' AND EXISTS (
+        SELECT 1 FROM cursors u WHERE u.account_id=a.account AND u.stream='card:' || n.id
+        AND json_valid(u.position) AND u.position ->> '$.action'=a.id AND u.position ->> '$.binding'=a.binding
+        AND u.position ->> '$.asked' IS NULL)
   WHERE a.target ->> 'purged' IS NULL AND (
     a.state IN ('confirmed','dispatched','unconfirmed') OR
     (a.state = 'approved' AND a.undo_until > $now AND d.card_id IS NOT NULL)
@@ -24,7 +32,7 @@ WITH acts AS (
   SELECT h.id, d.space, d.bot, d.thread_id, d.card_id, coalesce(h.ended_at,h.at), h.state,
     'hand', NULL, NULL, NULL, NULL, 'draft_message', 'send', d.target, c.body ->> 'text'
     FROM handoffs h JOIN drafts d ON d.id = h.draft_id JOIN cards c ON c.id = d.card_id
-    WHERE h.state IN ('reported','seen','unknown') AND d.target ->> 'purged' IS NULL
+    WHERE h.state IN ('reported','seen','unknown') AND d.target ->> 'purged' IS NULL AND d.text_blob NOT LIKE 'purged:%'
 ), history AS (
   SELECT id, space, bot, thread_id, card_id, at, state, authority, ordered, receipt_level, undo_until,
     CASE tool WHEN 'browser' THEN coalesce(nullif(target ->> 'control',''), 'Web form')
@@ -45,7 +53,8 @@ WITH acts AS (
     coalesce(e.resolved, CASE WHEN e.pressed_at IS NOT NULL THEN e.state
       WHEN max(l.state = 'unknown' OR l.state = 'dispatched') THEN 'uncertain_fill' ELSE 'filled' END),
     CASE WHEN e.signed_rev IS NOT NULL THEN 'approval:' ELSE 'policy' END, NULL, NULL, NULL,
-    e.purpose, e.origin, e.reference
+    e.purpose || coalesce(' · ' || (SELECT group_concat(DISTINCT x.label) FROM errand_lines x
+        WHERE x.errand_id=e.id AND x.rev=e.rev AND x.state!='planned' AND x.label<>''),''), e.origin, e.reference
   FROM errands e LEFT JOIN errand_releases l ON l.errand_id = e.id AND l.state <> 'planned'
   WHERE e.origin <> '' AND (e.pressed_at IS NOT NULL OR l.errand_id IS NOT NULL) GROUP BY e.id
   UNION ALL
@@ -70,6 +79,9 @@ function authority(r: Row): string {
 
 const results: Record<string, string> = {
   confirmed: 'Sent',
+  calendar_undo: 'Calendar changed · Open in talk to undo',
+  calendar_done: 'Calendar changed',
+  web_done: 'Web action completed',
   dispatched: 'Started',
   approved: 'Waiting to send',
   reported: 'You said it went',
@@ -110,16 +122,14 @@ function item(r: Row): SentItem {
 
 export function sentPage(t: Tx, q: ErrandsQuery, device: string, now: number): ErrandsAnswer {
   const limit = Math.min(50, q.limit ?? 30);
-  const rows = t
-    .prepare(HISTORY)
-    .all({
-      device,
-      now,
-      space: q.space ?? null,
-      before: q.before ?? null,
-      cursor: q.cursor ?? '',
-      q: q.q?.trim() ?? '',
-      limit: limit + 1,
-    });
+  const rows = t.prepare(HISTORY).all({
+    device,
+    now,
+    space: q.space ?? null,
+    before: q.before ?? null,
+    cursor: q.cursor ?? '',
+    q: q.q?.trim() ?? '',
+    limit: limit + 1,
+  });
   return { errands: [], sent: rows.slice(0, limit).map(item), more: rows.length > limit };
 }

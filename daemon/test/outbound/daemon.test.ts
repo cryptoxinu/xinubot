@@ -167,6 +167,11 @@ test('daemon.handoff: the words come once more when the answer was lost, never f
   assert.deepEqual([over.state, over.cardState], ['sent', 'resolved']);
   await assert.rejects(tap(), (e) => e instanceof Refused && e.code === 'not_found');
   assert.deepEqual(await service.done(), [], 'nothing of ours has sent it');
+  const page = await d.phone.call('GET', '/errands?sent=all');
+  const rows = page['sent'] as JsonObject[];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.['result'], 'You said it went');
+  assert.equal(rows[0]?.['recipient'], NORA);
 });
 
 test('sent: the exact draft, receiver, authority, undo and result share one row', async (t) => {
@@ -189,4 +194,7 @@ test('sent: the exact draft, receiver, authority, undo and result share one row'
   assert.equal(rows[0]?.['undoUntil'], undefined);
   assert.equal(rows[0]?.['authority'], 'You approved it');
   assert.ok(rows[0]?.['receipt']);
+  assert.deepEqual((await d.phone.call('GET', '/errands?sent=all&q=unrelated'))['sent'], []);
+  const older = '/errands?sent=all&cursor=' + act.actionId + '&before=' + String(rows[0]?.['at']);
+  assert.deepEqual((await d.phone.call('GET', older))['sent'], []);
 });
