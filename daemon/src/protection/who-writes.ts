@@ -30,6 +30,8 @@ export interface Odd {
   isByName?: true;
   /** The address is that of somebody else, who has nothing to do with it. */
   isForged?: true;
+  /** It stands on the page alone. */
+  isQuiet?: true;
 }
 
 const WANTS: Readonly<Record<Want, string>> = {
@@ -107,13 +109,13 @@ const sameName = (people: readonly Known[], key: string): Known | undefined =>
 
 /**
  * What is odd about a mail, or null. A known address that nobody disproved is not odd, whatever it says, except where it
- * names new bank details: a mailbox can be taken over. Where the check failed it is odd once something is wanted: a list
- * and a mailbox that hands mails on change them, and the check of an honest one fails for that alone.
+ * names new bank details: a mailbox can be taken over. Where the check failed it is always odd, and the owner is told once
+ * something is wanted: a list and a mailbox that hands mails on change them, and the check of an honest one fails for that.
  */
 export function oddIn(
   r: Reader,
   a: Account,
-  m: Pick<Whole, 'from' | 'sent' | 'authenticated' | 'automatic'>,
+  m: Pick<Whole, 'from' | 'sent' | 'authenticated' | 'automatic' | 'hasAttachment'>,
   said: Pick<MailMessage, 'subject' | 'text'>,
 ): Odd | null {
   const who = m.from?.handle.value;
@@ -131,22 +133,33 @@ export function oddIn(
   });
   const from = shown(who);
   const [asks, isForged] = [wants.length > 0, m.authenticated === 'fail'];
-  const forged =
-    'and the check of its sender failed: the address is forged, or the mail was changed on its way. The real address goes on as always.';
   // Whoever is named there has nothing to do with it either.
   const byWhom = isForged ? { isForged: true as const } : {};
 
-  if (own.includes(who))
-    // What the owner has sent to a list comes back from there.
-    return isForged && (asks || !m.automatic)
-      ? { ...odd('imitator', who, `It bears your own address ${from}, ${forged}`), isForged: true }
-      : null;
   const all = [...people.flatMap((p) => p.handles), ...own];
+  const link = falseLink(said.text, [...new Set(all.map(domainOf))], wants.includes('sign_in'));
+  const leads =
+    link === null
+      ? ''
+      : `Its link leads to ${outsideName(link.host)}, which looks like ${outsideName(link.like)} and is not.`;
+  const forged = (bears: string): string =>
+    [
+      `It bears ${bears} ${from}, and the check of its sender failed: the address is forged, or the mail was changed on its way. The real address goes on as always.`,
+      ...(leads === '' ? [] : [leads]),
+      ...(m.hasAttachment ? ['The file with it can be anybody’s.'] : []),
+    ].join(' ');
+
+  if (own.includes(who))
+    return isForged
+      ? {
+          ...odd('imitator', who, forged('your own address')),
+          isForged: true,
+          // What the owner has sent to a list comes back from there.
+          ...(asks || !m.automatic ? {} : { isQuiet: true as const }),
+        }
+      : null;
   if (all.includes(who)) {
-    if (isForged)
-      return asks
-        ? { ...odd('look_alike', who, `It bears the address ${from}, ${forged}`), isForged: true }
-        : null;
+    if (isForged) return { ...odd('look_alike', who, forged('the address')), isForged: true };
     return wants.includes('bank')
       ? {
           ...odd(
@@ -212,23 +225,13 @@ export function oddIn(
         ...borrowed,
       };
   }
-  const link = falseLink(said.text, [...new Set(all.map(domainOf))], wants.includes('sign_in'));
-  return link === null
-    ? null
-    : {
-        ...odd(
-          'harmful',
-          link.like,
-          `Its link leads to ${outsideName(link.host)}, which looks like ${outsideName(link.like)} and is not.`,
-        ),
-        ...byWhom,
-      };
+  return link === null ? null : { ...odd('harmful', link.like, leads), ...byWhom };
 }
 
 /** The try behind it, for the page. The owner gets a line of it only where somebody wants something of them. */
 export function triedBy(a: Account, odd: Odd, ref: string, way: Way): Tried {
   const wants = odd.wants.map((w) => WANTS[w]).join(', and ');
-  const isDue = wants !== '' || (odd.kind === 'imitator' && odd.isForged === true);
+  const isDue = odd.isQuiet !== true && (wants !== '' || (odd.kind === 'imitator' && odd.isForged === true));
   return {
     ...{ way, kind: odd.kind, who: shortName(odd.name), address: odd.who, ref, account: a },
     ...(odd.isForged === true ? { isForged: true as const } : {}),

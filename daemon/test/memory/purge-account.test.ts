@@ -67,6 +67,16 @@ async function begun(
   await x.tell(x.chat(), 'And at the other place?', reads(OTHER), says('The pottery opens.'));
   return { x, ledger, thread };
 }
+/** What the notices "Who tried" in this state say. */
+const noticesOf = (x: MemoryTest, state: 'open' | 'resolved'): string[] =>
+  x.store.readTx((r) =>
+    r
+      .prepare(
+        "SELECT body ->> '$.text' AS text FROM cards WHERE body ->> '$.code' = 'who_tried' AND state = ? ORDER BY id",
+      )
+      .all([state])
+      .map((c) => String(c['text'])),
+  );
 async function forgetAll(x: MemoryTest): Promise<string> {
   const p = x.port('purger');
   const g = await p.gather([FROM]);
@@ -106,8 +116,9 @@ test('purge.account: what was noted as a try there goes, with its line and the w
     });
   };
   tried(OTHER, 'Ben');
-  // Both share one notice, and this one stands on it last.
+  // It has a notice of its own then, which goes with the account.
   tried(ACCOUNT, CANARY);
+  assert.equal(noticesOf(x, 'open').length, 1, 'and never a second beside it');
   assert.ok(columnsWith(x).some((c) => c.startsWith('cards.')));
   await forgetAll(x);
   assert.deepEqual(columnsWith(x), []);
@@ -115,6 +126,21 @@ test('purge.account: what was noted as a try there goes, with its line and the w
   assert.equal(x.count('SELECT count(*) FROM noted_tries WHERE account_id = ?', ACCOUNT), 0);
   assert.equal(x.count('SELECT count(*) FROM noted_tries WHERE account_id = ?', OTHER), 1);
   assert.equal(x.count("SELECT count(*) FROM owner_attempts WHERE who = 'Ben'"), 1);
+  assert.ok(noticesOf(x, 'resolved').some((text) => text.startsWith('Ben asks for money.')));
+
+  // What somebody tried at the owner's own app came from no account, so its notice stays.
+  tried(ACCOUNT, `Another ${CANARY}`);
+  x.tx((tx) => {
+    x.port('ownerAttempts').note(tx, {
+      ...{ kind: 'wrong_pin', way: 'app', who: 'The old phone', isUrgent: true },
+      done: 'The app stayed closed.',
+    });
+  });
+  const [there = ''] = noticesOf(x, 'open');
+  assert.match(there, /^The old phone typed a wrong PIN/);
+  await forgetAll(x);
+  assert.deepEqual(noticesOf(x, 'open'), [there]);
+  assert.deepEqual(columnsWith(x), []);
 });
 
 test('purge.account: a leave of the sign-in ends, its held turns are settled, and the record names it no more (R-637)', async (t) => {

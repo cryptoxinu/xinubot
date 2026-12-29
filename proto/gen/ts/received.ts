@@ -3757,7 +3757,7 @@ export interface Attempt {
   deviceId?: DeviceId;
   done: string;
   count: number;
-  next: ("block" | "unblock" | "revoke" | "change_pin" | "stop" | "unknown")[];
+  next: ("block" | "unblock" | "i_know_them" | "i_do_not_know_them" | "revoke" | "change_pin" | "stop" | "unknown")[];
 }
 
 export interface AttemptsAnswer {
@@ -3767,6 +3767,12 @@ export interface AttemptsAnswer {
 export interface BlockRequest {
   clientOpId: ClientOpId;
   blocked: boolean;
+}
+
+/** Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702). */
+export interface KnownRequest {
+  clientOpId: ClientOpId;
+  known: boolean;
 }
 
 /** Face ID or Touch ID was refused on this device, `requestId` when it was for that request. */
@@ -9060,6 +9066,7 @@ export interface ReceivedTypes {
   "Attempt": Attempt;
   "AttemptsAnswer": AttemptsAnswer;
   "BlockRequest": BlockRequest;
+  "KnownRequest": KnownRequest;
   "FaceFailedRequest": FaceFailedRequest;
   "MessageRequest": MessageRequest;
   "ViewQuery": ViewQuery;

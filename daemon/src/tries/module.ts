@@ -1,4 +1,5 @@
-import type { AttemptsAnswer, BlockRequest, JsonObject } from '@xinu/proto';
+import type { AttemptsAnswer, BlockRequest, JsonObject, KnownRequest } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
@@ -10,6 +11,8 @@ export function triesModule(): DaemonModule {
     name: 'tries',
     core: false,
     requires: ['audit'],
+    // Whether nothing but a name speaks against somebody is said by what found it odd.
+    wants: ['protection'],
     wire(h: Host) {
       const attempts = new Attempts(h.clock);
       /** Whoever notes a try has other work to do, which goes on without it. */
@@ -34,11 +37,24 @@ export function triesModule(): DaemonModule {
         block: (t, id, blocked) => block(t, id, blocked),
       });
       mount<RouteInput, AttemptsAnswer>('GET /lock/attempts', {
-        handle: (t) => ({ status: 200, response: { attempts: attempts.list(t) } }),
+        handle(t) {
+          const all = attempts.list(t);
+          const tries = h.optional('protection')?.tries;
+          const shown = tries === undefined ? all : orElse('known', all, () => tries.withKnown(t, all));
+          return { status: 200, response: { attempts: shown } };
+        },
       });
       mount<RouteInput<BlockRequest>, JsonObject>('POST /lock/attempts/{id}/block', {
         handle(t, { params, body: { blocked } }, { deviceId }) {
           block(t, params['id'] ?? '', blocked, deviceId);
+          return { status: 200, response: {} };
+        },
+      });
+      mount<RouteInput<KnownRequest>, JsonObject>('POST /lock/attempts/{id}/known', {
+        handle(t, { params, body: { known } }, c) {
+          const tries = h.optional('protection')?.tries;
+          if (tries === undefined) throw new XinuError('unsupported', 'this part is switched off');
+          tries.know(t, params['id'] ?? '', known, c);
           return { status: 200, response: {} };
         },
       });

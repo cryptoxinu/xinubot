@@ -30,19 +30,25 @@ const isMarked = (paths: readonly string[], whole: boolean): Promise<boolean> =>
     execFile(FIND, args, { env: {}, timeout: MOST_MS }, (e, out) => resolve(e !== null || out !== ''));
   });
 
-/** Puts the mark of macOS on files from outside, so that the system looks at a program before it is opened. */
-export type MarkOutside = (paths: readonly string[]) => Promise<void>;
+/**
+ * Puts the mark of macOS on files from outside, so that the system looks at a program before it is opened. `text`: one that
+ * stood on a file before, with what the owner has said of it.
+ */
+export type MarkOutside = (paths: readonly string[], text?: string) => Promise<void>;
+/** The mark that a file bears, as it stands there, and null for none. */
+export type MarkOf = (path: string) => Promise<string | null>;
 
 const XATTR = '/usr/bin/xattr';
+const MARK = 'com.apple.quarantine';
 /** The form in which browsers write it: brought from outside, and nobody has said yes to it yet. */
 const markText = (now: number): string => `0081;${Math.floor(now / 1000).toString(16)};Xinu Bot;`;
 export const macMark =
   (clock: Pick<Clock, 'now'>): MarkOutside =>
-  async (paths) => {
+  async (paths, text = markText(clock.now())) => {
     if (process.platform !== 'darwin') return;
     for (let at = 0; at < paths.length; at += BATCH)
       await new Promise<void>((resolve, reject) => {
-        const args = ['-w', 'com.apple.quarantine', markText(clock.now()), ...paths.slice(at, at + BATCH)];
+        const args = ['-w', MARK, text, ...paths.slice(at, at + BATCH)];
         execFile(XATTR, args, { env: {}, timeout: MOST_MS }, (e) => {
           if (e === null) resolve();
           else
@@ -54,6 +60,21 @@ export const macMark =
         });
       });
   };
+
+/** It ends with 1 for a file without a mark, and in another way when nobody could look. */
+export const macMarkOf: MarkOf = (path) =>
+  process.platform === 'darwin'
+    ? new Promise((resolve, reject) => {
+        execFile(XATTR, ['-p', MARK, path], { env: {}, timeout: MOST_MS }, (e, out) => {
+          if (e === null) resolve(out.trim());
+          else if (e.code === 1) resolve(null);
+          else
+            reject(
+              new XinuError('tool_failed', 'the mark of a file could not be read', { cause: e.message }),
+            );
+        });
+      })
+    : Promise.resolve(null);
 
 const DOWNLOADS = /^\/users\/[^/]+\/downloads(?:\/|$)/;
 /** Whether it lies in somebody's folder for downloads. */
@@ -84,6 +105,7 @@ export class OutsideFiles {
   readonly #clock: Clock;
   readonly #quarantined: Quarantined;
   readonly #mark: MarkOutside;
+  readonly #markOf: MarkOf;
   readonly #log: Pick<Logger, 'error'> | undefined;
 
   constructor(o: {
@@ -91,12 +113,14 @@ export class OutsideFiles {
     clock: Clock;
     quarantined: Quarantined;
     mark?: MarkOutside;
+    markOf?: MarkOf;
     log?: Pick<Logger, 'error'>;
   }) {
     this.#store = o.store;
     this.#clock = o.clock;
     this.#quarantined = o.quarantined;
     this.#mark = o.mark ?? macMark(o.clock);
+    this.#markOf = o.markOf ?? macMarkOf;
     this.#log = o.log;
   }
 
@@ -142,6 +166,20 @@ export class OutsideFiles {
       await this.#mark(paths);
     } catch (e) {
       this.#log?.error('files.unmarked', e, { count: paths.length });
+    }
+  }
+
+  /**
+   * A file that is changed is another one on the disk, so it takes along the very mark that the old one bears, before it
+   * stands in its place. What a bot knows of a file beside that says nothing here: its own files bear no mark.
+   */
+  async carry(from: string, to: string): Promise<void> {
+    if (!PROTECTION.open) return;
+    try {
+      const text = await this.#markOf(from);
+      if (text !== null) await this.#mark([to], text);
+    } catch (e) {
+      this.#log?.error('files.unmarked', e, { count: 1 });
     }
   }
 

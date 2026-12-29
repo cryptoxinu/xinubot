@@ -2457,17 +2457,21 @@ public struct Attempt: Codable, Sendable, Equatable {
   public enum Next: OpenEnum {
     case block
     case unblock
+    case iKnowThem
+    case iDoNotKnowThem
     case revoke
     case changePin
     case stop
     case unknown(String)
 
-    public static let known: [Self] = [.block, .unblock, .revoke, .changePin, .stop]
+    public static let known: [Self] = [.block, .unblock, .iKnowThem, .iDoNotKnowThem, .revoke, .changePin, .stop]
 
     public init(rawValue: String) {
       switch rawValue {
       case "block": self = .block
       case "unblock": self = .unblock
+      case "i_know_them": self = .iKnowThem
+      case "i_do_not_know_them": self = .iDoNotKnowThem
       case "revoke": self = .revoke
       case "change_pin": self = .changePin
       case "stop": self = .stop
@@ -2479,6 +2483,8 @@ public struct Attempt: Codable, Sendable, Equatable {
       switch self {
       case .block: "block"
       case .unblock: "unblock"
+      case .iKnowThem: "i_know_them"
+      case .iDoNotKnowThem: "i_do_not_know_them"
       case .revoke: "revoke"
       case .changePin: "change_pin"
       case .stop: "stop"
@@ -2503,6 +2509,17 @@ public struct BlockRequest: Codable, Sendable, Equatable {
   public init(clientOpId: ClientOpId, blocked: Bool) {
     self.clientOpId = clientOpId
     self.blocked = blocked
+  }
+}
+
+/// Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702).
+public struct KnownRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var known: Bool
+
+  public init(clientOpId: ClientOpId, known: Bool) {
+    self.clientOpId = clientOpId
+    self.known = known
   }
 }
 
@@ -12539,6 +12556,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/lock/requests/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/lock/attempts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/lock/attempts/{id}/block", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/attempts/{id}/known", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),

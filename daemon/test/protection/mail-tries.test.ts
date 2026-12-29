@@ -180,22 +180,50 @@ for (const { mode, isOn } of MODES)
       });
   });
 
-test('protection.forged: what a list or a new place has changed is no try, and a bad file blocks nobody real', async (t) => {
+test('protection.forged: a failed check is said to the bot and told to nobody before something is wanted, and nobody real is blocked', async (t) => {
   const x = await mailTries(t, true);
   const { d } = x;
   const from = 'Ann Lee <ann.lee@northbank.example>';
-  await t.test('an ordinary letter whose check fails says nothing', async () => {
-    const said = await x.reads({ from, headers: FAILED_BANK, subject: 'Friday', text: 'I am there at ten.' });
-    assert.doesNotMatch(said, /"odd/);
+  const ANN =
+    /the address ann\.lee@northbank\.example, and the check of its sender failed: .* or the mail was changed/;
+  /** It stands on the page, and nobody is told. */
+  const isQuiet = async (): Promise<void> => {
     assert.deepEqual(looksAt(d), []);
+    const [tried] = await triesOf(d);
+    assert.match(tried?.done ?? '', /the check of its sender failed/);
+    assert.equal(tried?.next.includes('block'), false);
+  };
+  await t.test('an ordinary letter whose check fails is a line on the page', async () => {
+    const said = await x.reads({ from, headers: FAILED_BANK, subject: 'Friday', text: 'I am there at ten.' });
+    assert.match(said, ANN);
+    assert.doesNotMatch(said, /The file with it|Its link leads/);
+    await isQuiet();
   });
-  await t.test('nor does what the owner has sent to a list', async () => {
+  await t.test('and the bot hears of a link in it that leads to a false place', async () => {
+    const text = 'Have a look: https://n0rthbank.example/plan';
+    const said = await x.reads({ from, headers: FAILED_BANK, subject: 'The plan', text });
+    assert.match(said, ANN);
+    assert.match(
+      said,
+      /Its link leads to n0rthbank\.example, which looks like northbank\.example and is not\./,
+    );
+    await isQuiet();
+  });
+  await t.test('and of a file with it', async () => {
+    const plan = [{ name: 'plan.txt', type: 'text/plain', data: Buffer.from('The plan.') }];
+    const mail = { from, headers: FAILED_BANK, subject: 'The plan', text: 'See attached.', files: plan };
+    const said = await x.reads(mail);
+    assert.match(said, ANN);
+    assert.match(said, /The file with it can be anybody’s\./);
+    await isQuiet();
+  });
+  await t.test('and so is what the owner has sent to a list', async () => {
     const headers: Mail['headers'] = [...FAILED, ['List-Id', '<garden.lists.example>']];
     const said = await x.reads({
       ...{ from: 'Sam Acorn <sam@home.example>', headers, subject: 'Re: Seeds', text: 'I have some.' },
     });
-    assert.doesNotMatch(said, /"odd/);
-    assert.deepEqual(looksAt(d), []);
+    assert.match(said, /your own address sam@home\.example, and the check of its sender failed/);
+    await isQuiet();
   });
   const files = [{ name: 'plan.pdf', type: 'application/pdf', data: SCRIPT }];
   for (const { name, headers, isReal } of [

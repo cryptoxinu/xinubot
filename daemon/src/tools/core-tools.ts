@@ -28,7 +28,13 @@ import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.t
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
 import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
-import { type MarkOutside, OutsideFiles, type Quarantined, macQuarantine } from './files/outside.ts';
+import {
+  type MarkOf,
+  type MarkOutside,
+  OutsideFiles,
+  type Quarantined,
+  macQuarantine,
+} from './files/outside.ts';
 import type { FileParts } from './files/parts.ts';
 import { accessAt, placeFinder } from './files/place.ts';
 import { rescueCopies } from './files/rescue.ts';
@@ -67,6 +73,8 @@ export function coreToolsModule(o: {
   quarantined?: Quarantined;
   /** Only a test gives it: what marks a file from outside. */
   markOutside?: MarkOutside;
+  /** Only a test gives it: which mark a file bears. */
+  markOf?: MarkOf;
   helper?: Pick<Helper, 'call'>;
 }): DaemonModule {
   let kept: KeptFiles | null = null;
@@ -93,7 +101,14 @@ export function coreToolsModule(o: {
       const { toTrash } = o;
       const diskOf = macVolumes(o.volumes);
       const host = (): Pick<Helper, 'call'> => o.helper ?? h.port('helper');
+      const outside = new OutsideFiles({
+        ...{ store: () => h.store, clock: h.clock, quarantined: o.quarantined ?? macQuarantine },
+        log: h.log,
+        ...(o.markOutside === undefined ? {} : { mark: o.markOutside }),
+        ...(o.markOf === undefined ? {} : { markOf: o.markOf }),
+      });
       const keeper = new KeptFiles({
+        carry: (from, to) => outside.carry(from, to),
         ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
         ...{ folders, guard, toTrash, folder: join(o.folder, 'kept') },
         async publish(p) {
@@ -120,11 +135,7 @@ export function coreToolsModule(o: {
         addresses: (threadId) =>
           h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
         room: () => h.port('quotas').assertRoom('files'),
-        outside: new OutsideFiles({
-          ...{ store: () => h.store, clock: h.clock, quarantined: o.quarantined ?? macQuarantine },
-          log: h.log,
-          ...(o.markOutside === undefined ? {} : { mark: o.markOutside }),
-        }),
+        outside,
       };
       h.provide('workspace', workspaces);
       h.provide('downloads', new Downloads(join(o.folder, 'quarantine')));

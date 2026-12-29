@@ -138,6 +138,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /lock/face-failed': 'own',
   'POST /lock/requests/{id}': 'refused',
   'POST /lock/attempts/{id}/block': 'refused',
+  'POST /lock/attempts/{id}/known': 'refused',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',

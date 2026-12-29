@@ -1,10 +1,11 @@
-import type { NoticeCard } from '@xinu/proto';
+import type { Attempt, NoticeCard } from '@xinu/proto';
 import type { Account } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { NoticeAct } from '../gateway/ports.ts';
+import { isKnown, isOnTheirWord } from '../policy/correspondents.ts';
 import type { Correspondents } from '../policy/types.ts';
-import type { Clock } from '../ports.ts';
+import type { CallContext, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { BLOCK, UNBLOCK } from '../tries/notices.ts';
 import type { OwnerAttempts, Tried as Attempted } from '../tries/ports.ts';
@@ -37,6 +38,11 @@ const KEEPS_MS = 90 * 24 * 60 * 60_000;
 const BLOCKED = 'You blocked them, so nothing was done with it.';
 const KNOWN = ' You know them, so I do not say this of that account again.';
 
+/** A bot can have a command line in its hand. */
+function mayVouch({ kind }: Pick<CallContext, 'kind'>): void {
+  if (kind === 'cli') throw new XinuError('policy_blocked', 'whom you know is said in the app');
+}
+
 /** Feeds "Who tried" with what was found in messages and files (R-702). The page, its notice and the list of blocked are one. */
 export class Tries {
   readonly #clock: Clock;
@@ -64,18 +70,15 @@ export class Tries {
     const isBlocked = address !== undefined && this.isBlocked(t, way, address);
     if (line !== undefined && !isBlocked) this.#makesWay(t);
     const id = this.#attempts().note(t, {
-      ...{ way, who, asked },
+      ...{ way, who, asked, account: x.account.id },
       ...(address === undefined || x.isForged === true ? {} : { address }),
       ...(isBlocked ? { kind: 'blocked', done: BLOCKED } : { kind: x.kind, done: x.done }),
       ...(line === undefined ? { isQuiet: true as const } : { line }),
     });
-    t.prepare('INSERT INTO noted_tries (ref, account_id, attempt_id, created_at) VALUES (?, ?, ?, ?)').run([
-      ref,
-      x.account.id,
-      id,
-      this.#clock.now(),
-    ]);
-    this.#finish(t, id, x);
+    t.prepare(
+      'INSERT INTO noted_tries (ref, account_id, attempt_id, by_name, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run([...[ref, x.account.id, id, x.isByName === true ? 1 : 0], this.#clock.now()]);
+    if (x.isByName === true) this.#offerKnown(t, id);
   }
 
   #notice(r: Reader): { id: string; body: NoticeCard } | null {
@@ -99,18 +102,37 @@ export class Tries {
     t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
   }
 
-  /** The words of the notice go with the account that they came from. "I know them" stands beside "Block sender". */
-  #finish(t: Tx, id: string, x: Tried): void {
+  /** "I know them" stands beside "Block sender". Without that one the notice is about several, or a name was borrowed. */
+  #offerKnown(t: Tx, id: string): void {
     const there = this.#notice(t);
     if (there === null || there.body.opens?.id !== id) return;
     const { actions } = there.body;
-    // Without "Block sender" the notice is about several, or about somebody whose name was only borrowed.
-    const isOffered = x.isByName === true && actions.includes('other') && !actions.includes('i_know_them');
-    const next = actions.flatMap((a) => (a === 'ack' && isOffered ? ['i_know_them' as const, a] : [a]));
-    t.updateCard(there.id, {
-      body: { ...there.body, actions: next },
-      labels: { spaces: [], private: true, untrusted: true, privateSources: [x.account.id] },
+    if (!actions.includes('other') || actions.includes('i_know_them')) return;
+    const next = actions.flatMap((a) => (a === 'ack' ? ['i_know_them' as const, a] : [a]));
+    t.updateCard(there.id, { body: { ...there.body, actions: next } });
+  }
+
+  /** The same on the row of the page, also when the notice is gone or was about several. */
+  withKnown(r: Reader, all: readonly Attempt[]): Attempt[] {
+    const named = r.prepare(
+      `SELECT DISTINCT n.account_id AS account, a.address FROM noted_tries n JOIN owner_attempts a ON a.id = n.attempt_id
+       WHERE n.attempt_id = ? AND n.by_name = 1 AND a.address IS NOT NULL`,
+    );
+    return all.map((attempt) => {
+      const by = named
+        .all([attempt.id])
+        .map((x) => ({ account: String(x['account']), address: String(x['address']) }));
+      if (by.length === 0) return attempt;
+      const isAsked = by.some((x) => !isKnown(r, x.account, x.address));
+      if (!isAsked && !by.some((x) => isOnTheirWord(r, x.account, x.address))) return attempt;
+      return { ...attempt, next: [isAsked ? 'i_know_them' : 'i_do_not_know_them', ...attempt.next] };
     });
+  }
+
+  /** The owner says it on the page. */
+  know(t: Tx, id: string, known: boolean, c: Pick<CallContext, 'kind'>): void {
+    mayVouch(c);
+    this.#setKnown(t, id, known);
   }
 
   /** The buttons of the notice about whoever tried last. Each stands there afterwards as the way back. */
@@ -126,28 +148,27 @@ export class Tries {
     }
     if (action !== 'i_know_them' && action !== 'undo')
       throw new XinuError('unsupported', 'this notice has no such button');
-    // A bot can have a command line in its hand.
-    if (c.kind === 'cli') throw new XinuError('policy_blocked', 'whom you know is said in the app');
-    const isKnown = action === 'i_know_them';
-    this.#setKnown(t, id, isKnown);
-    const actions = body.actions.map((a) => (a === action ? (isKnown ? 'undo' : 'i_know_them') : a));
-    const text = isKnown ? `${body.text}${KNOWN}` : body.text.replace(KNOWN, '');
+    mayVouch(c);
+    const known = action === 'i_know_them';
+    this.#setKnown(t, id, known);
+    const actions = body.actions.map((a) => (a === action ? (known ? 'undo' : 'i_know_them') : a));
+    const text = known ? `${body.text}${KNOWN}` : body.text.replace(KNOWN, '');
     t.updateCard(card.id, { body: { ...body, actions, text } });
     return 'stays';
   };
 
   /** The account behind this try is one that the owner knows, as if they had written there. */
-  #setKnown(t: Tx, id: string, isKnown: boolean): void {
+  #setKnown(t: Tx, id: string, known: boolean): void {
     const all = t
       .prepare(
         `SELECT DISTINCT n.account_id AS account, a.address FROM noted_tries n JOIN owner_attempts a ON a.id = n.attempt_id
-         WHERE a.id = ? AND a.address IS NOT NULL`,
+         WHERE a.id = ? AND n.by_name = 1 AND a.address IS NOT NULL`,
       )
       .all([id]);
     if (all.length === 0) throw new XinuError('conflict', 'this is too old to be changed');
     for (const x of all) {
       const [account, address] = [String(x['account']), String(x['address'])];
-      if (isKnown) this.#people().confirm(t, account, address);
+      if (known) this.#people().confirm(t, account, address);
       else this.#people().unconfirm(t, account, address);
     }
   }

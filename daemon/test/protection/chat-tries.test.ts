@@ -6,7 +6,7 @@ import { automation } from '../support/automations.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { DANA, KIM } from '../support/fake-slack/index.ts';
 import type { Somebody } from '../support/fake-telegram/bot-api.ts';
-import { connectTelegram, given, hears, idOf, telegramDesk } from '../support/fake-telegram/desk.ts';
+import { connectTelegram, given, hears, idOf, passes, telegramDesk } from '../support/fake-telegram/desk.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { switchMail } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
@@ -130,6 +130,48 @@ test('protection.known: “I know them” is said once, and that account is mark
   assert.equal(looksAt(d).length, 1);
   await d.phone.answer(id, { action: 'undo' });
   assert.match(await reads(ann, 'And $10 today, please pay it.'), ODD);
+});
+
+test('protection.known_on_page: a friend who writes again after an hour can still be vouched for, on the page', async (t) => {
+  switched(true);
+  const x = await telegramDesk(t);
+  const { d } = x;
+  knows(d, 1, 'Ann Lee', 'ann.lee@northbank.example');
+  const link = await connectTelegram(x);
+  const ann = who(14, 'Ann', 'Lee');
+  const reads = async (text: string): Promise<string> => {
+    await hears(x, link, ann, text);
+    return given(x, 'history', { account: link.id, chat: idOf(ann), limit: 1 });
+  };
+  const ODD = /whom you know as/;
+  looksAt(d);
+  await reads('Can you pay me the $30 today?');
+  await passes(x, link, 6);
+  assert.match(await reads('Please send the $30 today.'), ODD);
+  assert.deepEqual(lastNotice(d).actions, ['open', 'ack'], 'the notice is about two rows');
+  const rows = async (): Promise<string[][]> =>
+    (await triesOf(d))
+      .filter((a) => a.way === 'telegram')
+      .map((a) => a.next.filter((n) => n !== 'stop' && n !== 'block'));
+  assert.deepEqual(await rows(), [['i_know_them'], ['i_know_them']]);
+  const [{ id } = assert.fail('no row')] = await triesOf(d);
+  const vouches = (known: boolean): Promise<JsonObject> =>
+    d.phone.change('POST', `/lock/attempts/${id}/known`, { known });
+  // A command line is no owner who has looked.
+  assert.throws(
+    () => {
+      d.store.tx((tx) => {
+        d.host.port('protection').tries.know(tx, id, true, { kind: 'cli' });
+      });
+    },
+    { code: 'policy_blocked' },
+  );
+  await vouches(true);
+  assert.deepEqual(await rows(), [['i_do_not_know_them'], ['i_do_not_know_them']]);
+  assert.doesNotMatch(await reads('And $10 for the tickets today, please pay it.'), ODD);
+  await vouches(false);
+  assert.deepEqual(await rows(), [['i_know_them'], ['i_know_them']]);
+  assert.match(await reads('Send the $10 today, please.'), ODD);
 });
 
 test('protection.shown: a tap counts for whomever the owner had read of, and for nobody who came since', async (t) => {

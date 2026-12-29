@@ -36,6 +36,7 @@ const CLOSED: readonly string[] = [
     'POST /lock/requests/{id}',
     'GET /lock/attempts',
     'POST /lock/attempts/{id}/block',
+    'POST /lock/attempts/{id}/known',
     // Nor does it run what a bot has built.
     'GET /systems',
     'GET /systems/{bot}/{slug}',

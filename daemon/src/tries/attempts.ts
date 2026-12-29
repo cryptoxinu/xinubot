@@ -134,7 +134,12 @@ export class Attempts implements OwnerAttempts {
   }
 
   /** One sentence for the last, and how many there were since the owner looked. */
-  #tell(t: Tx, id: string, { who, kind, way, asked, done, line, address }: Tried, count: number): void {
+  #tell(
+    t: Tx,
+    id: string,
+    { who, kind, way, asked, done, line, address, account }: Tried,
+    count: number,
+  ): void {
     const open = t
       .prepare(
         `SELECT created_at FROM cards WHERE kind = 'notice' AND state = 'open'
@@ -155,7 +160,10 @@ export class Attempts implements OwnerAttempts {
       others === 0 ? '' : ` ${others === 1 ? 'One other try' : `${others} other tries`} came since.`;
     const first = line ?? `${who} ${WHAT[kind]} ${BY[way]}${times}.${said} ${done}`;
     const text = `${first}${more} “Who tried” shows it all, and what you can do.`;
-    tell(t, 'who_tried', text, { id, ...(address === undefined ? {} : { button: BLOCK }) });
+    tell(t, 'who_tried', text, {
+      ...{ id, from: account === undefined ? [] : [account] },
+      ...(address === undefined ? {} : { button: BLOCK }),
+    });
   }
 
   #tidy(t: Tx, now: number): void {

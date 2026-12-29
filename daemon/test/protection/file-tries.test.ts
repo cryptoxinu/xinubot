@@ -21,7 +21,7 @@ import {
   windowsProgram,
   zipOf,
 } from '../support/harmless-files.ts';
-import { papers } from '../support/papers.ts';
+import { isFree, papers } from '../support/papers.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { MODES, asksOf, looksAt, mailTries, switched } from '../support/tries-lab.ts';
 
@@ -282,12 +282,73 @@ test('protection.own_script: what the bot writes for the owner bears no mark, wh
   const c = asked.wait === undefined ? asked : await x.answer(w, asked);
   assert.equal(c.isError, false, words(c));
   assert.ok(existsSync(x.path('count.sh')));
+  const moves = async (name: string): Promise<void> => {
+    const moved = await x.call(w, 'files_write', { op: 'move', from: name, to: x.path(name) });
+    if (moved.wait !== undefined) await x.answer(w, moved);
+    assert.ok(existsSync(x.path(name)), words(moved));
+  };
+  // Made in the workspace after a stranger's text was read, and moved to where the owner wants it.
+  isFree(await x.call(w, 'files_write', { op: 'write', path: 'deploy.command', content: '#!/bin/sh\nls\n' }));
+  await moves('deploy.command');
   assert.deepEqual(marked, []);
   await x.placed(w, 'brought.sh', 'echo hello\n');
-  const moved = await x.call(w, 'files_write', { op: 'move', from: 'brought.sh', to: x.path('brought.sh') });
-  if (moved.wait !== undefined) await x.answer(w, moved);
-  assert.ok(existsSync(x.path('brought.sh')));
+  await moves('brought.sh');
   assert.equal(marked.length, 1, marked.join());
+});
+
+test('protection.mark_stays: a brought file that is edited bears the very mark that it had, also after Undo, and one of the owner none', async (t) => {
+  switched(true);
+  t.after(() => {
+    switched(false);
+  });
+  // With what the owner has said of it: they have opened it before.
+  const MARK = '00c1;00000000;Test;';
+  const put: string[] = [];
+  const x = await papers(t, {
+    marks: {
+      markOf: (path) => Promise.resolve(path.endsWith('/brought.txt') ? MARK : null),
+      markOutside: (paths, text = 'a new one') => {
+        // It lies beside its place still, so that it never stands there without the mark.
+        for (const path of paths) {
+          assert.ok(existsSync(path) && !path.endsWith('/brought.txt'), path);
+          put.push(text);
+        }
+        return Promise.resolve();
+      },
+    },
+  });
+  for (const name of ['brought.txt', 'own.txt']) writeFileSync(x.path(name), 'one\n');
+  const w = await x.p.atWork();
+  for (const name of ['brought.txt', 'own.txt']) {
+    const asked = await x.write(w, name, 'two\n');
+    const c = asked.wait === undefined ? asked : await x.answer(w, asked);
+    assert.equal(c.isError, false, words(c));
+    assert.equal(readFileSync(x.path(name), 'utf8'), 'two\n');
+  }
+  assert.deepEqual(put, [MARK]);
+  await x.undo({ all: true });
+  assert.equal(readFileSync(x.path('brought.txt'), 'utf8'), 'one\n');
+  assert.deepEqual(put, [MARK, MARK]);
+  switched(false);
+  await x.write(w, 'brought.txt', 'three\n').then((c) => (c.wait === undefined ? c : x.answer(w, c)));
+  assert.equal(readFileSync(x.path('brought.txt'), 'utf8'), 'three\n');
+  assert.deepEqual(put, [MARK, MARK], 'while the switch is off all is as before');
+});
+
+test('protection.mark_stays: on a Mac, with the marks of macOS', ON_MAC, async (t) => {
+  switched(true);
+  t.after(() => {
+    switched(false);
+  });
+  const x = await papers(t);
+  const xattr = (...args: string[]): string => execFileSync('/usr/bin/xattr', args, { encoding: 'utf8' });
+  writeFileSync(x.path('brought.txt'), 'one\n');
+  xattr('-w', 'com.apple.quarantine', '0081;00000000;Test;', x.path('brought.txt'));
+  const w = await x.p.atWork();
+  const asked = await x.write(w, 'brought.txt', 'two\n');
+  if (asked.wait !== undefined) await x.answer(w, asked);
+  assert.equal(readFileSync(x.path('brought.txt'), 'utf8'), 'two\n');
+  assert.equal(xattr('-p', 'com.apple.quarantine', x.path('brought.txt')).trim(), '0081;00000000;Test;');
 });
 
 test('protection.group: a file of a group is of whoever sent it, and one of the owner’s own of nobody', async () => {

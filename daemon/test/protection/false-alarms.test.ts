@@ -14,8 +14,9 @@ import type { WholeDaemon } from '../support/whole-daemon.ts';
 // shaped the rules since they were written; the measure is the second set of mails and messages, with the same files.
 
 /**
- * Of 200, for each of the two sets: 2 in all. Those whose check failed have a limit of their own: a request for money in the
- * name of somebody whom the owner knows is marked there, and nobody can tell a forged one from one that was handed on.
+ * Of 200, for each of the two sets: 2 in all. Those whose check failed have a limit of their own, of what the owner is told:
+ * a request for money in the name of somebody whom they know is told there, and nobody can tell a forged one from one that
+ * was handed on. The bot hears of each failed check of somebody known, in words that hold for an honest mail as well.
  */
 const MOST = { mails: 0, files: 0, chats: 2, 'mails whose check failed': 1 } as const;
 
@@ -63,8 +64,8 @@ test('protection.false_alarms: 20 ordinary mails that a list or an old mailbox h
     if (isList) headers.push(['List-Id', '<all.lists.example>'], ['Precedence', 'list']);
     const odd = oddIn(await x.reads({ from, subject, text, headers }));
     const told = looksAt(x.d);
-    if (odd !== undefined || told.length > 0)
-      wrong.push(`${from}, ${subject}: ${odd ?? ''} ${told.join(' ')}`);
+    if (odd !== undefined) assert.match(odd, /or the mail was changed on its way/, subject);
+    if (told.length > 0) wrong.push(`${from}, ${subject}: ${odd ?? ''} ${told.join(' ')}`);
   }
   assert.deepEqual(asksOf(x.d), []);
   atMost(t, 'mails whose check failed', all.length, wrong);
