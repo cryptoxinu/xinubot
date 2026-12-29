@@ -151,6 +151,63 @@ import XinuSync
     #expect(host.composed.count == 1)
   }
 
+  // MARK: On X's own page (L44)
+
+  private func givesPage(_ url: String?) {
+    var fields: JSONObject = [
+      "id": .string("hnd_1"), "participants": .array([]), "text": .string("Hello"),
+    ]
+    if let url { fields["url"] = .string(url) }
+    host.answer = .object(fields)
+  }
+  private func tapOnX() async {
+    await stage.perform(.openOnX(rev: 4), card: card)
+    await stage.composing?.value
+  }
+
+  @Test func theMacGivesTheAddressOutBeforeXOpens() async {
+    let page = "https://x.com/intent/post?text=Hello&in_reply_to=12"
+    givesPage(page)
+    await tapOnX()
+    #expect(
+      answers(host.sentNow) == [
+        .object(["action": .string("handoff"), "rev": .integer(4)])
+      ])
+    #expect(host.browsed.map(\.absoluteString) == [page])
+    #expect(host.composed.isEmpty && host.queued.isEmpty && stage.problem == nil)
+  }
+
+  /// The words of the draft are in the address, so nobody else gets them.
+  @Test func noOtherAddressIsOpened() async {
+    for bad in [
+      nil, "http://x.com/intent/post?text=a", "https://x.com.example/intent/post?text=a",
+      "https://a:@x.com/intent/post", "https://x.com:8443/intent/post", "https://x.com/home",
+      "https://example.com/intent/post",
+    ] {
+      givesPage(bad)
+      await tapOnX()
+    }
+    #expect(host.browsed.isEmpty && host.queued.count == 7)
+    #expect(stage.problem == "X could not be opened. Nothing was posted.")
+  }
+
+  /// A second tap names an earlier text. On X no tap lets a copy in doubt go.
+  @Test func aCopyInDoubtOnXIsNotNamedByASecondTap() async {
+    refuses(.duplicateUnresolved, ["hold": .object(["ref": .string("act_1")])])
+    await tapOnX()
+    #expect(stage.problem?.contains("whether it is there") == true)
+    await tapOnX()
+    #expect(
+      answers(host.sentNow).allSatisfy {
+        $0 == .object(["action": .string("handoff"), "rev": .integer(4)])
+      })
+    refuses(.policyBlocked, ["why": .string("x_must_look")])
+    await tapOnX()
+    #expect(stage.problem == Stage.lookFirst && host.browsed.isEmpty)
+    #expect(stage.problem?.contains("Review your recent posts on X") == true)
+    #expect(stage.problem?.contains("Other pauses still apply") == true)
+  }
+
   @Test func theCardIsFreeWhileMessagesIsOpen() async {
     gives("x", to: ["+12125550112"])
     await stage.perform(.openInMessages(rev: 4), card: card)

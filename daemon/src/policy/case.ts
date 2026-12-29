@@ -62,7 +62,7 @@ const texts = (v: unknown): string[] => {
 /** The target as that of a message, whatever the tool says of itself. */
 export function sendTargetOf(target: JsonObject): SendTarget | null {
   const { channel, account } = target;
-  if (channel !== 'mail' && channel !== 'slack' && channel !== 'text') return null;
+  if (channel !== 'mail' && channel !== 'slack' && channel !== 'text' && channel !== 'x') return null;
   if (typeof account !== 'string') throw new XinuError('invalid_argument', 'a send names its account');
   return target as unknown as SendTarget;
 }
@@ -93,7 +93,9 @@ export function recipientsOf(target: SendTarget | null, stated: readonly Person[
         ? [...texts(target.to), ...texts(target.cc), ...texts(target.bcc)].map(oneAddress)
         : target.channel === 'slack'
           ? texts([target.conversation])
-          : texts(target.participants);
+          : target.channel === 'x'
+            ? []
+            : texts(target.participants);
     people.push(...handles.map((handle) => ({ account, handle })));
   }
   const seen = new Map<string, Person>();
