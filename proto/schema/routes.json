@@ -4621,6 +4621,91 @@
         "word": { "$ref": "#/$defs/AttentionWord" }
       }
     },
+    "WayArea": {
+      "description": "What the owner decides about, as the page \"How I do things\" shows it (R-695).",
+      "type": "string",
+      "enum": ["scheduling", "spending", "priorities", "tone", "asking"]
+    },
+    "WayRow": {
+      "description": "One way in which the owner decides. sure: they said it themselves, or how much stands behind it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "area", "text", "evidence", "sure", "lastAt", "removed"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 100 },
+        "area": { "$ref": "#/$defs/WayArea" },
+        "text": { "type": "string" },
+        "evidence": { "type": "string" },
+        "sure": { "type": "string", "enum": ["said", "sure", "likely"] },
+        "lastAt": { "$ref": "common.json#/$defs/Millis" },
+        "removed": { "type": "boolean" },
+        "hint": {
+          "description": "What the owner can do with it, such as \"From now on\" on the next card. Nothing follows by itself.",
+          "type": "string"
+        }
+      }
+    },
+    "WayWeek": {
+      "description": "The week that begins at from, counted by code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "sent", "unchanged", "suggested", "accepted", "asked", "askedTwice"],
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "sent": { "type": "integer", "minimum": 0 },
+        "unchanged": { "type": "integer", "minimum": 0 },
+        "suggested": { "type": "integer", "minimum": 0 },
+        "accepted": { "type": "integer", "minimum": 0 },
+        "asked": { "type": "integer", "minimum": 0 },
+        "askedTwice": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "WaysAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "off", "ways", "weeks", "talk", "past"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 100 },
+        "off": { "type": "array", "items": { "$ref": "#/$defs/WayArea" }, "maxItems": 5 },
+        "ways": { "type": "array", "items": { "$ref": "#/$defs/WayRow" }, "maxItems": 500 },
+        "weeks": { "type": "array", "items": { "$ref": "#/$defs/WayWeek" }, "maxItems": 8 },
+        "talk": { "type": "string", "enum": ["new", "open", "done"] },
+        "past": {
+          "description": "The look at past mail: no account, not asked for yet, under way, done.",
+          "type": "string",
+          "enum": ["none", "new", "running", "done"]
+        },
+        "threadId": {
+          "description": "The chat in which the first talk stands.",
+          "$ref": "common.json#/$defs/ThreadId"
+        }
+      }
+    },
+    "WaysQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space"],
+      "properties": { "space": { "type": "string", "maxLength": 100 } }
+    },
+    "WaysRequest": {
+      "description": "key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "space", "act"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "type": "string", "maxLength": 100 },
+        "act": {
+          "type": "string",
+          "enum": ["correct", "remove", "restore", "clear", "area", "talk", "past"]
+        },
+        "key": { "type": "string", "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 300 },
+        "area": { "$ref": "#/$defs/WayArea" },
+        "on": { "type": "boolean" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" }
+      }
+    },
     "AttentionLessAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -6338,14 +6423,15 @@
       }
     },
     "RevokeRequest": {
-      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step.",
+      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. `lost`: the owner has lost it, or somebody has it. What was done on it teaches nothing any more.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 },
-        "stop": { "type": "boolean" }
+        "stop": { "type": "boolean" },
+        "lost": { "type": "boolean" }
       }
     },
     "DeviceWorkAnswer": {
@@ -7511,6 +7597,18 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/AttentionLessRequest" },
       "response": { "$ref": "#/$defs/AttentionLessAnswer" }
+    },
+    "GET /ways": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/WaysQuery" },
+      "response": { "$ref": "#/$defs/WaysAnswer" }
+    },
+    "POST /ways": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WaysRequest" },
+      "response": { "$ref": "#/$defs/WaysAnswer" }
     },
     "GET /accounts": {
       "auth": "device",

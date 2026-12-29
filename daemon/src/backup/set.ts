@@ -57,6 +57,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
+  // Without them a way that the owner removed would be learned again after a restore, and asked about again.
+  ...['way_marks', 'way_presses', 'way_uses', 'way_past'],
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings', 'alarms'],
   // The owner's signed leave for a plan, and the day's count against it: a restore keeps both, so the leave need not be
   // signed again and the day's turns cannot start over. A held turn left mid-run is settled by recovery at the next start.

@@ -52,7 +52,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(
     [
       ...['grants', 'denials', 'approvals', 'policy_items', 'rule_changes', 'model_choices', 'model_changes'],
-      ...['model_bounds', 'attention_rates'],
+      ...['model_bounds', 'attention_rates', 'way_marks'],
       ...['mandates', 'mandate_drafts'],
       ...['feature_switches', 'watches', 'sheet_links'],
     ],
@@ -74,7 +74,16 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('log', 'what happened, one line after another'),
   ),
   ...all(
-    ['usage', 'usage_months', 'record_history', 'recall_log', 'attention_log'],
+    [
+      'usage',
+      'usage_months',
+      'record_history',
+      'recall_log',
+      'attention_log',
+      'way_presses',
+      'way_uses',
+      'way_past',
+    ],
     out('log', 'what happened before'),
   ),
   ...all(

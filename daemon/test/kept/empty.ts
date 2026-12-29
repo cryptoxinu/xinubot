@@ -36,6 +36,8 @@ export const EMPTY: Readonly<Record<string, string>> = {
   desk_projects: 'only once a bot has worked in its own Mac, which is switched off',
   desk_jobs: 'only once a bot has worked in its own Mac, which is switched off',
   vault_keys: 'only once a device of the owner has set up the vault, which is switched off',
+  way_presses: 'only once the owner has pressed Undo or taken over, and it is one more line about that act',
+  way_past: 'only once the owner has asked for the look at their past mail',
   vault_uses: 'only once a bot has used something of the vault, which is switched off',
   vault_asks: 'only until that device is let into the vault',
 };
