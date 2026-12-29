@@ -100,7 +100,7 @@ export function xModule(o: {
       const drafting = new XDrafting(about);
       const blobs = () => h.port('blobs');
       const states = () => h.port('actionStates');
-      const lost = new LostPosts({ ...about, blobs, states, log });
+      const lost = new LostPosts({ ...about, blobs, states, log, meter });
       const sender = new XSender({ ...about, drafting, lost, meter, log, blobs });
       const drafts = () => h.port('drafts');
       const card = xCardPart({ claims: book, sender, blobs });

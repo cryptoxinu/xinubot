@@ -63,6 +63,7 @@ test('x.lost: the first post stands on X, so the same order in other words is no
     /first post of this order is on X already: https:\/\/x\.com\/\w+\/status\/\d+/,
   );
   assert.match(heard, /is on X already/);
+  assert.match(second.notSent ?? '', /up to \$0\.05 in total/);
   assert.deepEqual([holds(x), looks(x)], [[['action', 'ended', 'posted']], 1]);
   // Now they know, and one "Send" lets the second one go as well.
   await x.tap(second);
@@ -100,7 +101,11 @@ test('x.lost: X puts an address of its own in the place of a link, and the post 
   x.x.troubles.push({ on: isPosting, does: 'lost' });
   x.x.before = (r) => {
     if (r.method === 'GET')
-      for (const p of x.x.posts) if (p.text === first) p.text = 'Tea &amp; cake on Sunday: https://t.co/Ab12';
+      for (const p of x.x.posts)
+        if (p.text === first) {
+          p.text = 'Tea &amp; cake on Sunday: https://t.co/Ab12';
+          p.urls = [{ url: 'https://t.co/Ab12', expanded_url: 'https://garden.example.com/sunday' }];
+        }
     return Promise.resolve();
   };
   await x.talk(
@@ -108,6 +113,43 @@ test('x.lost: X puts an address of its own in the place of a link, and the post 
     ORDER,
   );
   assert.deepEqual([postings(x.x), holds(x)], [1, [['action', 'ended', 'posted']]]);
+});
+
+test('x.lost: another destination with the same caption proves nothing', async (t) => {
+  const x = await xDesk(t);
+  const first = 'Tea on Sunday: https://garden.example.com/Tea';
+  knowsVoice(x.d);
+  await allows(x.d, x.account);
+  x.texts.push(first, SECOND);
+  x.x.troubles.push({ on: isPosting, does: 'before' });
+  x.x.add({ by: x.me, text: 'Tea on Sunday: https://garden.example.com/tea' });
+  await x.talk(
+    [first, SECOND].map((text) => drafts(x.account, text, { goes: true })),
+    ORDER,
+  );
+  assert.deepEqual([looks(x), holds(x)], [1, [['action', 'unresolved', null]]]);
+});
+
+test('x.lost: a picture with the same caption proves nothing', async (t) => {
+  const { x } = await ordered(t, 'before', [SECOND], (x) => {
+    x.x.add({ by: x.me, text: FIRST, media: ['42'] });
+  });
+  assert.deepEqual([looks(x), holds(x)], [1, [['action', 'unresolved', null]]]);
+});
+
+test('x.lost: two orders share one recent account read', async (t) => {
+  const x = await xDesk(t);
+  const site = new Website(x);
+  await x.talk([], ORDER);
+  assert.equal(site.after(site.press(FIRST)), 'unknown');
+  await site.look(SECOND);
+  await x.talk([], 'Tell everyone about tea.');
+  assert.equal(site.after(site.press('Tea at noon.')), 'unknown');
+  await site.look('Noon tea.');
+  assert.deepEqual([holds(x).length, looks(x)], [2, 1]);
+  await x.d.waited(61_000);
+  await site.look('Noon tea.');
+  assert.equal(looks(x), 2);
 });
 
 for (const [what, before] of [
