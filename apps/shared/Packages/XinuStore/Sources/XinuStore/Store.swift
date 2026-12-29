@@ -306,6 +306,10 @@ public final class Store: Sendable {
             AND (last_error = ? OR json_extract(opened(body), '$.session.id') IS NOT NULL)
           """, arguments: [ErrorCode.needsApproval.rawValue])
     }
+    migrator.registerMigration("purge generation") { db in
+      try db.execute(
+        sql: "ALTER TABLE link ADD COLUMN purge_generation INTEGER NOT NULL DEFAULT 0")
+    }
     return migrator
   }
 }

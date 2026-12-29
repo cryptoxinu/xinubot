@@ -143,6 +143,7 @@ export function messageOf(
     if (row === undefined || row['state'] !== 'open') return null;
     const card = cardRecord(row);
     if (!visible.card(card)) return null;
+    if (card.kind === 'files' && !card.body.candidates.length) return null;
     const { title, body, ...face } = ofCard(card, botOf(r, card, find));
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {

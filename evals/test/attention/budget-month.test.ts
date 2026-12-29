@@ -107,7 +107,7 @@ test('attention.budget_month: a month at four times the normal day never rings m
   const d = await wholeDaemon(t, [], {
     ...{ apple: apple.options, secrets: { 'push.apns': PUSH_SECRET } },
     rules: () =>
-      registerJob('news', () => Promise.resolve({ result: 'report', text: `News ${(told += 1)}.` }), {
+      registerJob('test_news', () => Promise.resolve({ result: 'report', text: `News ${(told += 1)}.` }), {
         effectOf: () => 'free',
       }),
   });
@@ -130,7 +130,7 @@ test('attention.budget_month: a month at four times the normal day never rings m
           ...{ slug: `news-${hour}-${n}`, name: `News ${hour}-${n}` },
           trigger: every(`0 ${hour} * * *`, 'UTC'),
           // Nobody opens any of it, and still none of it may go quiet by itself.
-          ...{ job: { runner: 'news', params: {} }, priority: 'high' },
+          ...{ job: { runner: 'test_news', params: {} }, priority: 'high' },
         }),
       );
 

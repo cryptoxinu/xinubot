@@ -2021,6 +2021,49 @@ export interface FixedNote {
   text?: string;
 }
 
+export interface PageScript {
+  name: string;
+  text: string;
+}
+
+export interface PageField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "date";
+  max?: number;
+}
+
+export interface PageLink {
+  name: string;
+  label: string;
+  url: string;
+}
+
+export interface FreeBundle {
+  files: PageScript[];
+  fields?: PageField[];
+  links?: PageLink[];
+  digest: Sha256;
+}
+
+export interface FreeCall {
+  op: "get" | "set" | "act" | "size" | "field" | "link";
+  name?: string;
+  values?: JsonObject;
+  height?: number;
+}
+
+export interface SketchItem {
+  id: BlockId;
+  kind: "box" | "circle" | "formula" | "picture" | "bar";
+  label: string;
+  x: number;
+  y: number;
+  size?: number;
+  picture?: Sha256;
+  to?: BlockId;
+}
+
 /** What a bot shows: typed data that the apps draw (R-401). */
 export interface View {
   v: 1;
@@ -2036,6 +2079,8 @@ export interface View {
   ready?: string;
   simple?: boolean;
   fixed?: FixedNote[];
+  free?: FreeBundle;
+  sketch?: SketchItem[];
 }
 
 /** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
@@ -3166,6 +3211,16 @@ export interface PlaceAsked {
   purpose: PlacePurpose;
   revision: number;
   until: Millis;
+}
+
+/** A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent. */
+export interface MacFileRequest {
+  askId: string;
+  selection: string;
+  space: string;
+  what: "find" | "check" | "send";
+  words?: string[];
+  ref?: string;
 }
 
 /** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
@@ -4366,7 +4421,10 @@ export interface FileCandidate {
 
 export interface LookedPlace {
   label: string;
-  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
+  mac?: DeviceId;
+  seenAt?: Millis;
+  waiting?: boolean;
+  state: "searched" | "offline" | "not_allowed_yet" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
@@ -4838,6 +4896,26 @@ export interface FoundNote {
   locked?: boolean;
   shared?: boolean;
   excerpt?: string;
+}
+
+export interface MacFileMatch {
+  ref: string;
+  name: string;
+  size: number;
+  modified: Millis;
+  version: string;
+  mediaType: string;
+  inText: boolean;
+  notDownloaded?: boolean;
+}
+
+export interface MacFileAnswer {
+  askId: string;
+  matches?: MacFileMatch[];
+  namesOnly?: boolean;
+  cut?: boolean;
+  blob?: Sha256;
+  reason?: "off" | "changed" | "failed";
 }
 
 /** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
@@ -10808,7 +10886,8 @@ export type LiveFrame =
   | (LiveFields & { type: "house.now"; payload: HouseNow })
   | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
-  | (LiveFields & { type: "notes.asked"; payload: NotesAsked });
+  | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
+  | (LiveFields & { type: "files.request"; payload: MacFileRequest });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -10913,6 +10992,7 @@ export interface LiveEventPayloads {
   "house.frame": HouseFrame;
   "place.asked": PlaceAsked;
   "notes.asked": NotesAsked;
+  "files.request": MacFileRequest;
 }
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","document.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
@@ -11178,6 +11258,7 @@ export const ROUTES = {
   "POST /today/device": {"method":"POST","path":"/today/device","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/unfollow": {"method":"POST","path":"/push/unfollow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /files/answers": {"method":"POST","path":"/files/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

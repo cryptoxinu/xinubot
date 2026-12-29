@@ -109,6 +109,7 @@ async function doesMore(w: World): Promise<void> {
   const soul = 'bots/travel/SOUL.md';
   const steps: Record<string, () => Promise<unknown>> = {
     ledger: () => phone.call('POST', '/sync/ledger', { entries: [] }),
+    today: () => phone.call('POST', '/today/device', {}),
     async noticing() {
       // No mailbox is connected here. Offer one bill after packing, then answer it as the phone does.
       const finds = new Finds(d.host);

@@ -11,6 +11,7 @@ const BACK_MS = 5000;
 interface Ask<T> {
   deviceId: string;
   done: (said: T | NoAnswer) => void;
+  reconnect?: { cancel(): void };
 }
 
 /**
@@ -40,6 +41,7 @@ export class DeviceAsks<T extends object> {
       const finish = (): boolean => {
         if (!this.#asks.delete(askId)) return false;
         timer.cancel();
+        ask.reconnect?.cancel();
         o.signal.removeEventListener('abort', stop);
         withdraw?.();
         return true;
@@ -67,7 +69,8 @@ export class DeviceAsks<T extends object> {
         done('late');
       });
       o.signal.addEventListener('abort', stop);
-      this.#asks.set(askId, { deviceId: o.deviceId, done });
+      const ask: Ask<T> = { deviceId: o.deviceId, done };
+      this.#asks.set(askId, ask);
       try {
         withdraw = o.tell(askId, canSend);
         // An immediate send can have ended the question inside tell.
@@ -87,11 +90,14 @@ export class DeviceAsks<T extends object> {
 
   /** The last stream of a device has ended. What was asked of it ends too, unless it is back in a moment. */
   left(deviceId: string, isBack: () => boolean): void {
-    const open = [...this.#asks.values()].filter((a) => a.deviceId === deviceId);
-    if (open.length === 0) return;
-    this.#clock().setTimer(BACK_MS, () => {
-      if (!isBack()) for (const ask of open) ask.done('left');
-    });
+    for (const ask of this.#asks.values()) {
+      if (ask.deviceId !== deviceId) continue;
+      ask.reconnect?.cancel();
+      ask.reconnect = this.#clock().setTimer(BACK_MS, () => {
+        delete ask.reconnect;
+        if (!isBack()) ask.done('left');
+      });
+    }
   }
 
   close(): void {

@@ -2166,12 +2166,16 @@
       "required": ["label", "state", "found"],
       "properties": {
         "label": { "type": "string", "maxLength": 300 },
+        "mac": { "$ref": "common.json#/$defs/DeviceId" },
+        "seenAt": { "$ref": "common.json#/$defs/Millis" },
+        "waiting": { "type": "boolean" },
         "state": {
           "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
           "type": "string",
           "enum": [
             "searched",
             "offline",
+            "not_allowed_yet",
             "no_permission",
             "needs_sign_in",
             "not_covered",
