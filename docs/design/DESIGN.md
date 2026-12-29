@@ -530,6 +530,11 @@ These rules keep what a bot sends apart from what the app asks. They come before
    site is right": it shows the whole address and leads back to the ordinary sheet, for this once. That is logged, and the sheet
    offers no "Always".
 9. **Mail:** every recipient, the subject, the whole text and each attachment are on the sheet before the pill.
+   **What stands open and what is folded.** Open are the title, two or three sentences on what becomes possible, every
+   risk that comes with it, and how to take it back. The exact text that is signed stands letter by letter under
+   "Technical details", with digests, numbers of runs and whole paths. Where the text has no such sentences, as with a
+   change of a rule file, it stays open. The sheet for full access fits one and a half phone screens before anything is
+   unfolded.
 10. A request that ran out says so in "Needs you" and offers "Ask again". It never signs late.
 11. **One act needs no sheet:** the owner's own "Unlock" on a lock's own sheet in Rooms (section 16). He has just
     named the thing and the act himself, so that pill asks for Face ID or Touch ID at once. No bot and no text from

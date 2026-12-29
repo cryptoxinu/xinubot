@@ -125,6 +125,24 @@ test('slack.long_thread: a draft of an answer has the first message, the one it 
   await assert.rejects(x.soon(threads.excerpt(ref(other.ts), TOKENS)), /no such message/);
 });
 
+test('slack.long_thread: without its first message, which was deleted, a draft still has what it answers and the newest', async (t) => {
+  const { x, account } = await linked(t);
+  const { root, replies } = longThread(x.there, x.clock.now());
+  Object.assign(root, { user: null, text: 'This message was deleted.', subtype: 'tombstone' });
+  const read = async (ts = '') => {
+    const ref = { channel: 'slack', account, conversation: 'C0TEAM', threadTs: root.ts, ts };
+    return (await x.soon(x.slackPort.threads.excerpt(ref, 20 * TOKENS))).text;
+  };
+  assert.match(
+    await read(replies.at(-1)?.ts),
+    /^\[\d+ messages are left out here\]\n\n\[[^]*\nReply 1499\.$/,
+  );
+  assert.match(
+    await read(replies[700]?.ts),
+    /^\[messages are left out here\]\n\n\[[^\n]*\]\nReply 700\.\n\n\[messages are left out here\]\n\n[^]*\nReply 1499\.$/,
+  );
+});
+
 test('slack.long_thread: a first message that is long gives way to the newest replies, but only as far as it must', async (t) => {
   const { x, account } = await linked(t);
   const now = x.clock.now();

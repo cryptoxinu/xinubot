@@ -56,6 +56,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'b', part: 'exports', does: 'DELETE FROM exports' },
+  { letter: 'b', part: 'made pictures', does: 'DELETE FROM made_pictures' },
   // By these two nobody brings back an old conversation that the owner has had removed.
   {
     letter: 'b',
@@ -104,6 +105,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'e', part: 'errands', does: "UPDATE errands SET state = 'closed' WHERE state = 'unconfirmed'" },
   { letter: 'e', part: 'errands', does: 'UPDATE errands SET app_key = id, form_digest = id' },
   { letter: 'e', part: 'errands', does: "DELETE FROM cards WHERE kind = 'errand'" },
+  { letter: 'e', part: 'calls', does: "UPDATE calls SET state = 'closed' WHERE state = 'offered'" },
+  { letter: 'e', part: 'calls', does: 'DELETE FROM call_callbacks' },
   // One job is done, and one was cut off.
   {
     letter: 'e',

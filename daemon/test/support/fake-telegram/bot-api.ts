@@ -53,6 +53,8 @@ export class FakeBotApi {
   isDown = false;
   /** So far the clock of the service is ahead of the one here. */
   ahead = 0;
+  /** Its answers do not say when they were given. */
+  saysNoTime = false;
   #held: { method: string; go: Promise<void>; letGo: () => void } | null = null;
   readonly #bots = new Map<string, FakeBot>();
   readonly #lines = new Map<string, Line>();
@@ -63,8 +65,8 @@ export class FakeBotApi {
     web.set('api.telegram.org/*', async (_n, asked) => {
       const answer = await this.#answer(asked);
       if (this.#held !== null && asked.path.endsWith(`/${this.#held.method}`)) await this.#held.go;
-      if (this.ahead === 0) return answer;
-      const date = new Date(Date.now() + this.ahead).toUTCString();
+      if (this.ahead === 0 && !this.saysNoTime) return answer;
+      const date = this.saysNoTime ? 'unknown' : new Date(Date.now() + this.ahead).toUTCString();
       return { ...answer, headers: { ...answer.headers, date } };
     });
   }

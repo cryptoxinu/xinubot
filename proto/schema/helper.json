@@ -63,6 +63,11 @@
         "loadPerCore": { "x-json": true },
         "freeDiskBytes": { "type": "integer", "minimum": 0 },
         "freeOutsideBytes": { "type": "integer", "minimum": 0 },
+        "diskBytes": {
+          "description": "What the disk holds that freeOutsideBytes speaks of, or freeDiskBytes where that one is absent.",
+          "type": "integer",
+          "minimum": 0
+        },
         "volume": {
           "description": "The volume that the setup made for the data. Absent when it made none.",
           "type": "string",
@@ -348,7 +353,7 @@
       }
     },
     "HostPowerState": {
-      "description": "Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.",
+      "description": "Null for what could not be read. percent is that of source: the battery inside, or without one a UPS beside the Mac. A Mac that has neither names no source, and percent is null. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.",
       "type": "object",
       "additionalProperties": false,
       "required": ["onMains", "hasBattery", "percent"],
@@ -356,6 +361,7 @@
         "onMains": { "type": "boolean", "x-nullable": true },
         "hasBattery": { "type": "boolean", "x-nullable": true },
         "percent": { "type": "integer", "minimum": 0, "maximum": 100, "x-nullable": true },
+        "source": { "type": "string", "enum": ["battery", "ups"] },
         "minutesLeft": { "type": "integer", "minimum": 0 },
         "n": { "type": "integer", "minimum": 0 }
       }
@@ -1937,16 +1943,18 @@
       "properties": { "space": { "type": "string", "maxLength": 64 } }
     },
     "VmVolume": {
+      "description": "The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say.",
       "type": "object",
       "additionalProperties": false,
       "required": ["used", "free"],
       "properties": {
         "used": { "type": "integer", "minimum": 0 },
-        "free": { "type": "integer", "minimum": 0 }
+        "free": { "type": "integer", "minimum": 0 },
+        "reserved": { "type": "integer", "minimum": 0 }
       }
     },
     "VmHost": {
-      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say.",
+      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.",
       "type": "object",
       "additionalProperties": false,
       "required": ["role", "memoryMb", "place", "startDiskFree", "liveHeld", "copies", "hostOs", "shares"],
@@ -1958,11 +1966,13 @@
         "place": { "type": "string", "enum": ["data", "open", "closed", "not_made"] },
         "startDiskFree": { "type": "integer", "minimum": 0 },
         "volume": { "$ref": "#/$defs/VmVolume" },
+        "diskBytes": { "type": "integer", "minimum": 0 },
         "liveHeld": { "type": "integer", "minimum": 0 },
         "copies": { "type": "array", "items": { "type": "string", "enum": ["setup", "before_run"] } },
         "hostOs": { "type": "string", "maxLength": 32 },
         "imageOs": { "type": "string", "maxLength": 32 },
         "guestOs": { "type": "string", "maxLength": 32 },
+        "guestFits": { "type": "boolean" },
         "shares": {
           "type": "array",
           "items": {

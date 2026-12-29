@@ -24,6 +24,7 @@ import {
   neutral,
   rewrite,
 } from './withdraw-entry.ts';
+import { OF_CALLS } from './withdraw-calls.ts';
 import { OF_ERRANDS } from './withdraw-errands.ts';
 import { OF_HOUSE } from './withdraw-house.ts';
 import { isObject, isSame, parsed } from './withdraw-values.ts';
@@ -373,6 +374,7 @@ export const OF_SPACE = {
   },
   ...OF_HOUSE,
   ...OF_ERRANDS,
+  ...OF_CALLS,
   grants: {
     ...{ columns: ['subject', 'body', 'errand'], from: `grants x ${NO_TALK}`, space: 'x.space' },
     ...signed('permission'),

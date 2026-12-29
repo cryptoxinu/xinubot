@@ -102,6 +102,18 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// The page of a sign-in is given back over the line, which can take a moment. The screen does not wait for that.
+  @Test func aValueGoesBeforeThePageOfASignInIsGivenBack() async throws {
+    let (_, workspace) = try await open()
+    try await workspace.secrets.show(try #require(workspace.secrets.item("itm_1")))
+    #expect(workspace.secrets.shown != nil)
+    workspace.openSignIn = "stg_1"
+    let closing = Task { await workspace.close() }
+    while workspace.openSignIn != nil { await Task.yield() }
+    #expect(workspace.secrets.shown == nil)
+    await closing.value
+  }
+
   /// The face takes a while. What it opens must not wait on the screen for the owner to come back.
   @Test func nothingIsShownWhenTheAppWentAwayMeanwhile() async throws {
     let (device, workspace) = try await open()
@@ -428,8 +440,8 @@ let madeUpLogin = [
   @Test func aSaveAnswerWithoutAVersionDoesNotRenew() async throws {
     let (device, workspace, desk) = try await openOnAlways()
     await daemon.turn { $0.room.omitsSavedVersion = true }
-    let chip = try await desk.add(typed("Trout77!x")) { _ in "Unproven" }
-    #expect(chip.item == "itm_1")
+    let saved = try await desk.add(typed("Trout77!x")) { _ in "Unproven" }
+    #expect(saved.chip?.item == "itm_1")
     #expect(prompts(device) == ["Always"])
     #expect(await daemon.openToTheMac.isEmpty)
     try await eventually("kept without a signature") { desk.content.renewed == ["itm_1"] }
@@ -446,7 +458,7 @@ let madeUpLogin = [
     await workspace.close()
   }
 
-  @Test(arguments: ["vault_new_value", "vault_were_always"])
+  @Test(arguments: ["vault_new_value", "vault_were_always", "vault_device_gone"])
   func acknowledgingAVaultNoticeRefreshesTheOpenList(_ code: String) async throws {
     let (_, workspace, desk) = try await openOnAlways()
     if code == "vault_new_value" {
@@ -454,6 +466,11 @@ let madeUpLogin = [
     } else {
       await daemon.restoreVault()
       desk.refresh()
+    }
+    if code == "vault_device_gone" {
+      await daemon.turn { $0.room.deviceGone = ["itm_1"] }
+      desk.refresh()
+      try await eventually("the reason is known") { desk.content.deviceGone == ["itm_1"] }
     }
     let chip = FakeDaemon.chip(try #require(desk.item("itm_1")))
     await daemon.add(
@@ -472,11 +489,12 @@ let madeUpLogin = [
     await daemon.turn {
       $0.room.wereAlways = []
       $0.room.renewed = []
+      $0.room.deviceGone = []
       $0.resolve("crd_1", by: "dev_2")
     }
     try await eventually("the reminder is gone") {
       desk.content.changes > changes && desk.content.wereAlways.isEmpty
-        && desk.content.renewed.isEmpty
+        && desk.content.renewed.isEmpty && desk.content.deviceGone.isEmpty
     }
     #expect(desk.item("itm_1")?.choice == .ask)
     await workspace.close()
@@ -486,8 +504,8 @@ let madeUpLogin = [
   /// the same act, with one face.
   @Test func aNewValueOfTheOwnersOwnIsSignedForAtOnce() async throws {
     let (device, workspace, desk) = try await openOnAlways()
-    let chip = try await desk.add(typed("Trout77!x")) { "Keep \($0.title) on Always" }
-    #expect(chip.item == "itm_1")
+    let saved = try await desk.add(typed("Trout77!x")) { "Keep \($0.title) on Always" }
+    #expect(saved.chip?.item == "itm_1")
     #expect(prompts(device) == ["Always", "Keep Shop on Always"])
     #expect(await daemon.openToTheMac == ["itm_1"])
     try await eventually("in the list") {
@@ -577,7 +595,7 @@ let madeUpLogin = [
       VaultGivenItem(
         kind: .login, site: "https://shop.example",
         fields: [VaultGivenField(name: "password", value: "Trout77!x")], space: "personal"))
-    #expect(chip.kind == .login)
+    #expect(chip?.kind == .login)
     #expect(try await workspace.store.outbox().isEmpty)
     let withIt = await daemon.seen.filter {
       String(decoding: $0.body, as: UTF8.self).contains("Trout77!x")

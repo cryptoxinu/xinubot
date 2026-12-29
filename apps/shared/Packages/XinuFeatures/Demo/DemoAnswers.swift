@@ -97,7 +97,7 @@
         message: MessageRecord(
           id: id, threadId: thread, role: .bot, source: .bot,
           blocks: [.text(TextBlock(text: written))], runId: run, origin: .agent,
-          createdAt: Date().timeIntervalSince1970.millis))
+          createdAt: SampleTime.now().timeIntervalSince1970.millis))
       if !Task.isCancelled { await daemon.run(run, .succeeded, in: thread) }
     }
 
