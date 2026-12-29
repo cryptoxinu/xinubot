@@ -135,7 +135,9 @@ export function runWith(x: SlackTest, state: Json | undefined, forRun?: Json): s
     ).run([occurrence, occurrence]);
     t.prepare('UPDATE runs SET occurrence_id = ? WHERE id = ?').run([occurrence, run]);
     // As the scheduler keeps it until the run has ended well.
-    const keep = t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, 0)');
+    const keep = t.prepare(
+      'INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, 0)',
+    );
     const at = stateAccount({ bot: 'primary', slug: 'missed' });
     keep.run([at, `pending:${occurrence}`, JSON.stringify(state)]);
     if (forRun !== undefined) keep.run([at, `for_run:${occurrence}`, JSON.stringify(forRun)]);

@@ -237,7 +237,8 @@ for (const effect of ['asks', 'free'] as const)
       return { result: 'report', text: 'All of them are filed.', state: 'filed' };
     };
     const { lab, feed, seen, come } = await waiting(t, { effect, answer });
-    lose = () => void (feed.holds = (keys, when) => ({ keys, ...(when === 'delivery' ? { unknown: true } : {}) }));
+    lose = () =>
+      void (feed.holds = (keys, when) => ({ keys, ...(when === 'delivery' ? { unknown: true } : {}) }));
     await come();
     assert.deepEqual([seen.length, lab.told('text')], [1, []]);
     lose = () => {};

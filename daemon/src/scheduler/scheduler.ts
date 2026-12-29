@@ -643,9 +643,8 @@ export class Scheduler {
     const isUnsafe = found.is === 'job' && found.toldIfStopped === true;
     if (found.is === 'held' || (signal.aborted && !isUnsafe))
       return void store.tx((t) => {
-        // After a pause or a hold nobody may be there who goes on with it, so what may stand open is told now.
-        const isStopped = found.is === 'held' || isPaused(t);
-        if (!isStopped || !this.#cutOff(t, f, 'held')) giveBack(t, occurrence);
+        // After a pause nobody may be there who goes on with it, so what may stand open is told now.
+        if (!signal.aborted || !isPaused(t) || !this.#cutOff(t, f, 'held')) giveBack(t, occurrence);
       });
     if (found.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);

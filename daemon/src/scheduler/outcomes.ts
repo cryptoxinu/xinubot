@@ -227,8 +227,7 @@ export class Outcomes {
     if (why === 'failed' || why === 'not_known')
       return this.#badly(t, f, why, { mayAgain: false, isTold: true });
     const [o] = f.all;
-    if (o !== undefined)
-      move(this.#p, t, o.id, why === 'changed' ? 'gated_out' : 'skipped', { reason: why });
+    if (o !== undefined) move(this.#p, t, o.id, why === 'changed' ? 'gated_out' : 'skipped', { reason: why });
     if (why === 'missed') this.#endOnce(t, f);
   }
 

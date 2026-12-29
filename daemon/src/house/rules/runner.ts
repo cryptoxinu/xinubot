@@ -115,7 +115,11 @@ export class Runs {
     // One that a restart cut off goes on, as what it did already was right to do. After its window nobody wants the rest.
     const hasBegun = store().readTx((r) => idsOf(r, [cause]) !== null);
     const isLate = i.now - i.dueAt > (rule.window ?? WINDOW) * 1000;
-    if (hasBegun && isLate) return this.#told(i, store().readTx((r) => this.#unsaid(r, i.occurrenceId)));
+    if (hasBegun && isLate)
+      return this.#told(
+        i,
+        store().readTx((r) => this.#unsaid(r, i.occurrenceId)),
+      );
     if (!hasBegun && !asked) {
       if (isLate) return this.#missed(i);
       const isFit = store().readTx((r) => {

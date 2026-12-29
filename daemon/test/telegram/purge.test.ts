@@ -112,12 +112,13 @@ test('tg.purge_restore: an older set has the words again, the ledger takes them 
   // As the older set has it: the message with its words, and no trace of the purge.
   d.store.tx((tx) => {
     tx.prepare('DELETE FROM tombstones WHERE id = ?').run([line.tombstoneId]);
+    tx.prepare('DELETE FROM memory_audit WHERE target = ?').run([line.tombstoneId]);
     tx.prepare(
       'UPDATE telegram_messages SET sender = ?, chat_title = ?, text = ?, purged = 0 WHERE seq = ?',
     ).run([...words, seq]);
-    tx.prepare(
-      'INSERT INTO telegram_messages_fts (rowid, sender, chat_title, text) VALUES (?, ?, ?, ?)',
-    ).run([seq, ...words]);
+    tx.prepare('INSERT INTO telegram_messages_fts (rowid, sender, chat_title, text) VALUES (?, ?, ?, ?)').run(
+      [seq, ...words],
+    );
   });
   assert.deepEqual([texts(d), mirrored(x, 'canary')], [['Canary at the harbor.'], 1]);
   await purger.reapply(line);

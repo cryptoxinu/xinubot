@@ -274,7 +274,8 @@ test('digest.forget: with the account goes what a run has of it', async (t) => {
   const { state, forRun } = await unread(x, account);
   runWith(x, state, forRun);
   const words = () =>
-    x.read((r) => r.prepare("SELECT 1 AS n FROM cursors WHERE position LIKE '%Where is the key%'").all()).length;
+    x.read((r) => r.prepare("SELECT 1 AS n FROM cursors WHERE position LIKE '%Where is the key%'").all())
+      .length;
   assert.equal(words(), 1);
   x.tx((tx) => {
     x.slackPort.unread.forget(tx, account);

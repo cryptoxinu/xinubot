@@ -443,7 +443,11 @@ test('house.trouble: a door that somebody has locked by hand meanwhile rings no 
   await l.passes(1_000);
   await l.b.port('engine').resume('owner');
   await l.passes(HOUR, 10 * MINUTE);
-  assert.deepEqual([l.acts().length, l.is(DOOR, 'lock'), unsafe(l)], [1, 'locked', []], JSON.stringify(l.log()));
+  assert.deepEqual(
+    [l.acts().length, l.is(DOOR, 'lock'), unsafe(l)],
+    [1, 'locked', []],
+    JSON.stringify(l.log()),
+  );
 });
 
 test('house.trouble: a rule that something at home has started, and that a crash cut off, asks nothing after its window and tells what may stand open', async (t) => {
