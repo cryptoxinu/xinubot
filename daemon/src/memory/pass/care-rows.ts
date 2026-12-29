@@ -3,7 +3,7 @@ import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF, isTheirWord } from '
 import { SAID_DOSE, amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
 import { careAsked, standing, overIn } from '../retrieve/unsettled.ts';
 
-import { PAUSE, backOn } from '../pauses.ts';
+import { backOn, recordPause } from '../pauses.ts';
 import { isTombstoned } from '../tombstones.ts';
 import type { Fact, NewFact } from '../types.ts';
 import {
@@ -143,14 +143,8 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
       mine.until === theirs.until &&
       sameRefs(mine.refs, theirs.refs)
     ) {
-      const after = JSON.stringify({
-        from: ledger.dayOf(t, m.at),
-        at: m.at,
-        until: mine.until,
-        source: m.id,
-      });
       for (const target of mine.refs) {
-        ledger.audit(t, { op: PAUSE, target, after, origin: 'owner', runId: m.runId });
+        recordPause(t, ledger, target, m, mine.until);
         results.push({ messageId: m.id, id: target, status: 'known' });
       }
       continue;
@@ -165,6 +159,9 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
       overtaken(t, ledger, [mine.act], id);
       const { fact, over } = mine.act;
       const isNew = ledger.read(t, id)?.source === m.id;
+      // Only a renewed assertion of intake ends a pause on a retained row. A name alone says no such thing.
+      if (!isNew && care.kind === 'medication' && care.is === 'now' && !isOneName(care.name, d.words.value))
+        recordPause(t, ledger, id, m);
       const status = fact === null ? 'closed' : isNew ? 'saved' : 'known';
       results.push({ messageId: m.id, id: fact === null ? (over[0] ?? id) : id, status });
     }

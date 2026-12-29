@@ -1,3 +1,6 @@
+import type { Tx } from '../store/index.ts';
+import type { Ledger } from './ledger.ts';
+import type { Said } from './pass/apply.ts';
 import { type Day, withIsoDays } from './dates.ts';
 import { HIDDEN } from './tombstones.ts';
 import type { Reader } from './types.ts';
@@ -29,6 +32,25 @@ export function backOn(words: string, today: Day): Day | null {
     if (error instanceof RangeError) return null;
     throw error;
   }
+}
+
+/**
+ * An early return ends the pause today. Record it against the owner's new message so forgetting
+ * that message restores the previous end. Each confirmation stands even if an earlier one goes.
+ */
+export function recordPause(t: Tx, ledger: Ledger, target: string, m: Said, until?: Day): void {
+  const from = ledger.dayOf(t, m.at);
+  if (until === undefined) {
+    const prior = t
+      .prepare(
+        `SELECT 1 FROM memory_audit WHERE op = ? AND target = ?
+         AND after ->> '$.at' < ? AND after ->> '$.until' > ? LIMIT 1`,
+      )
+      .get([PAUSE, target, m.at, from]);
+    if (prior === undefined) return;
+  }
+  const after = JSON.stringify({ from, at: m.at, until: until ?? from, source: m.id });
+  ledger.audit(t, { op: PAUSE, target, after, origin: 'owner', runId: m.runId });
 }
 
 /** The dose stays on its original row. A pause expires without a timer and never transfers to a replacement. */

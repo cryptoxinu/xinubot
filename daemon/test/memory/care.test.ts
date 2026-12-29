@@ -32,7 +32,7 @@ const rows = (s: CaptureLab) =>
         ['medication', 'allergic_to', 'condition'].includes(f.predicate.split('/')[0] ?? '') &&
         f.value !== '(none)',
     );
-async function tell(s: CaptureLab, text: string, ...readings: JsonObject[]): Promise<void> {
+async function tell(s: CaptureLab, text: string, ...readings: JsonObject[]): Promise<string> {
   s.writer = () =>
     readings.map((care) =>
       item({
@@ -44,7 +44,7 @@ async function tell(s: CaptureLab, text: string, ...readings: JsonObject[]): Pro
         value: care['amount'] || care['name'] || text,
       }),
     );
-  await s.say(s.chat(), text);
+  return (await s.say(s.chat(), text)).messageId;
 }
 
 for (const words of [
@@ -439,6 +439,90 @@ test('care.pause: ask once for the missing end', async (t) => {
   assert.equal(active(s).length, 1);
   assert.match(JSON.stringify(active(s)), /pause as ending/);
 });
+async function pauseUntil(s: CaptureLab, day: string) {
+  const pause = { is: 'pauses', schedule: 'until ' + day };
+  s.judge = () => [drug('Ramipril', '', pause)];
+  await tell(s, 'Pause ramipril until ' + day, dose('', pause));
+}
+
+async function paused(s: CaptureLab) {
+  s.clock.set(Date.parse('2027-01-12T12:00Z') - s.clock.now());
+  const { id } = s.keep({
+    subject: 'owner',
+    predicate: 'medication/ramipril',
+    value: '5 mg daily',
+    knownTo: ['one'],
+  });
+  await pauseUntil(s, 'Friday');
+  s.clock.set(Date.parse('2027-01-13T12:00Z') - s.clock.now());
+  const recall = async () =>
+    (await s.find('What is my ramipril dose?')).items.find((i) => i.ref === id)?.value;
+  assert.equal(await recall(), 'Paused until 2027-01-15 — 5 mg daily');
+  return recall;
+}
+
+for (const [words, amount, schedule, name] of [
+  ["I'm taking ramipril again", '', '', 'ramipril'],
+  ['I take ramipril 5 mg daily', '5 mg', 'daily', 'ramipril'],
+  ['5 mg daily as before', '5 mg', 'daily', ''],
+] as const)
+  test('pause.resume: ' + words, async (t) => {
+    const s = captureLab(t);
+    const recall = await paused(s);
+    s.judge = () => [drug('Ramipril', amount, { schedule, name_words: name })];
+    const message = await tell(s, words, dose(amount, { schedule, name_words: name }));
+    assert.equal(await recall(), '5 mg daily');
+    assert.equal(active(s).length, 0);
+    s.store.tx((tx) =>
+      putTombstone(tx, {
+        id: s.newId('tmb'),
+        kind: 'message',
+        reason: '',
+        mode: 'suppress',
+        at: s.clock.now(),
+        match: matchOf(tx, [message]),
+      }),
+    );
+    assert.equal(await recall(), 'Paused until 2027-01-15 — 5 mg daily');
+  });
+
+test('pause.change: the latest end wins even when it comes sooner', async (t) => {
+  const s = captureLab(t);
+  const recall = await paused(s);
+  await pauseUntil(s, 'Sunday');
+  assert.equal(await recall(), 'Paused until 2027-01-17 — 5 mg daily');
+  await pauseUntil(s, 'Thursday');
+  assert.equal(await recall(), 'Paused until 2027-01-14 — 5 mg daily');
+  s.clock.set(Date.parse('2027-01-14T12:00Z') - s.clock.now());
+  assert.equal(await recall(), '5 mg daily');
+  assert.equal(active(s).length, 0);
+});
+
+test('pause.mention: a question, a name or a possible return leaves the pause in force', async (t) => {
+  const s = captureLab(t);
+  const recall = await paused(s);
+  for (const [words, is] of [
+    ['Am I taking ramipril?', 'asks'],
+    ['Ramipril', 'now'],
+    ['I might take ramipril again', 'maybe'],
+  ] as const) {
+    s.judge = () => [drug('Ramipril', '', { is })];
+    await tell(s, words, dose('', { is }));
+    assert.equal(await recall(), 'Paused until 2027-01-15 — 5 mg daily', words);
+  }
+});
+
+test('pause.replace: the new dose has no pause', async (t) => {
+  const s = captureLab(t);
+  await paused(s);
+  s.judge = () => [drug('Ramipril', '10 mg', { schedule: 'daily' })];
+  await tell(s, 'I take ramipril 10 mg daily now', dose('10 mg', { schedule: 'daily' }));
+  const [current] = rows(s);
+  assert.deepEqual(values(s), ['10 mg daily']);
+  const { items } = await s.find('What is my ramipril dose?');
+  assert.equal(items.find((i) => i.ref === current?.id)?.value, '10 mg daily');
+});
+
 test('audit.source: no borrowing from a private row', async (t) => {
   const s = captureLab(t);
   s.keep({

@@ -1,6 +1,5 @@
 import type { Day } from './dates.ts';
 import { NONE_VALUE, SAID_OF, factOf, inDoubt } from './ledger.ts';
-import { duringPause } from './pauses.ts';
 import { shownKey, spoken } from './predicates.ts';
 import { unanswered } from './retrieve/unsettled.ts';
 import { lineOf, tiesOf } from './rivals.ts';
@@ -55,13 +54,8 @@ export function standingOf(
     const isBack = inDoubt(r, [first.f.id]).size > 0;
     return [{ ...first, isOpen: isBack || sides.some(isOther) || unanswered(r, line).length > 0 }];
   });
-  return found.sort(newest).map(({ f, isOpen }) => ({
-    f:
-      q.today !== null && f.predicate.startsWith('medication/')
-        ? { ...f, value: duringPause(r, f.id, f.value, q.today) }
-        : f,
-    isOpen,
-  }));
+  // Keep the recorded value for comparisons. Recall and the owner's sheet show any pause separately.
+  return found.sort(newest).map(({ f, isOpen }) => ({ f, isOpen }));
 }
 
 const isSaidOf = (f: Fact): boolean => shownKey(f.predicate).toLowerCase() === SAID_OF;
