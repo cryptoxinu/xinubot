@@ -4,6 +4,7 @@ import { TABLES_OUT } from '../../src/backup/set.ts';
 import { hostState } from '../../src/host/state.ts';
 import { ASKS_MS } from '../../src/house/home-network.ts';
 import { readHouse } from '../../src/house/rows.ts';
+import { onEnd } from '../support/on-end.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { type FakeDriver, fakeHouse } from './support/fake-house.ts';
 
@@ -27,7 +28,7 @@ const lasting = (h: Lab): string[] => h.store.readTx((r) => readHouse(r)?.marks 
 test('house.network: nobody was asked yet, nothing runs, and a yes counts only for the network that was read of', async (t) => {
   const h = await fakeHouse(t, { confirmed: false });
   assert.deepEqual(now(h), ['unknown', 'first']);
-  assert.deepEqual(h.view().network, { mark: 'home', link: 'wifi', since: 0, asks: 'first' });
+  assert.deepEqual(h.view().network, { mark: 'home', link: 'wifi', since: h.clock.now(), asks: 'first' });
   assert.throws(() => says(h, 'cafe'), codeIs('conflict'));
   // They read that it is for this connection alone, or that it is not.
   assert.throws(() => says(h, 'home', true), codeIs('conflict'));
@@ -42,6 +43,19 @@ test('house.network: nobody was asked yet, nothing runs, and a yes counts only f
   assert.deepEqual(now(h), ['here', undefined]);
   await h.house.find();
   assert.equal(h.host.starts, 1);
+});
+
+test('house.network: it is said since when the server is there, also from before it was first looked at', async (t) => {
+  const h = await fakeHouse(t);
+  const up = h.clock.now() - 3 * ASKS_MS;
+  h.host.moves('cafe', false, up);
+  await h.house.keeper.settle();
+  assert.equal(h.view().network?.since, up);
+  // The connection breaks and comes back: it is the same place.
+  await goes(h, null);
+  await h.clock.advance(3_600_000);
+  await goes(h, 'cafe');
+  assert.ok((h.view().network?.since ?? Infinity) < h.clock.now());
 });
 
 test('house.network: another network asks and does nothing, a no is asked once, and at home there is no question', async (t) => {
@@ -114,14 +128,14 @@ test('house.network.passing: it counts for this connection alone, and not over a
   await h.house.end();
   const same = h.make();
   await same.begin();
-  t.after(same.end);
+  onEnd(t, same.end);
   assert.equal(same.keeper.place, 'here');
   await same.end();
   // The Mac started anew, and Xinu Host with it: another mark, whatever the network is.
   h.host.moves('p2', true);
   const next = h.make();
   await next.begin();
-  t.after(next.end);
+  onEnd(t, next.end);
   assert.equal(next.keeper.place, 'away');
   assert.equal(h.store.readTx((r) => hostState(r, 'networks'))?.passing, undefined);
 });

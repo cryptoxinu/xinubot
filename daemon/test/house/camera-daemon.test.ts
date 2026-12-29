@@ -53,6 +53,7 @@ async function lab(t: TestContext, turns: Turn[] = []) {
         // Its log is the log of the daemon, in which the tests look for what must not be there.
         const host = new FakeHost(
           'home',
+          clock,
           ({ stream }) => new HouseProgram({ stream, log: h.log, ...program }),
         );
         own = houseModule({ dir, host });

@@ -87,7 +87,9 @@ export function networkOf(r: Reader, seen: Seen): HouseNetwork | null {
   if (marksOf(r).includes(mark)) return null;
   const { no = [], on } = notesOf(r);
   return {
-    ...{ mark, link, since: on?.mark === mark ? on.since : seen.since },
+    ...{ mark, link },
+    // The connection may be older than the day on which it was first asked for, and it can break and come back.
+    since: on?.mark === mark ? Math.min(on.since, seen.since) : seen.since,
     asks: no.includes(mark) ? 'no' : hasHome(r) ? 'changed' : 'first',
     ...(seen.passing === true ? { passing: true } : {}),
   };
@@ -98,7 +100,7 @@ export function asksAt(r: Reader, seen: Seen): { at: number; since: number } | n
   const network = networkOf(r, seen);
   const { on } = notesOf(r);
   if (network?.asks !== 'changed' || on === undefined || on.isTold === true) return null;
-  return { at: on.since + ASKS_MS, since: on.since };
+  return { at: on.since + ASKS_MS, since: network.since };
 }
 export function hasAsked(t: Tx, now: number): void {
   const { on, ...rest } = notesOf(t);

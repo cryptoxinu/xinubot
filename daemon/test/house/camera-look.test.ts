@@ -41,6 +41,8 @@ async function lab(t: TestContext) {
     routine(task: string, found?: string): string {
       const runId = newId('run');
       h.store.tx((x) => {
+        // One run at a time in a talk.
+        x.prepare("UPDATE runs SET state = 'succeeded'").run([]);
         x.prepare(
           `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
              spent_micro, generation, automation, created_at)
