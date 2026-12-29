@@ -532,6 +532,12 @@ public final class RoomsModel {
   func saysNoHome(_ network: HouseNetwork) {
     says { [host] in try await host.isNoHome(network) }
   }
+  var homeMark: String? { canAct && !isStale ? view?.homeMark : nil }
+
+  func forgetHome(_ mark: String) {
+    says { [host] in try await host.forgetHome(mark) }
+  }
+
   private func says(_ word: @escaping @MainActor () async throws -> Void) {
     guard !isSayingHome else { return }
     homeProblem = nil

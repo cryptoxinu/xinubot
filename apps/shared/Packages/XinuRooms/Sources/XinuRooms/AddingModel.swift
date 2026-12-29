@@ -68,6 +68,9 @@ final class AddingModel {
 
   /// "6 things can be heard at home."
   var sentence: String {
+    if rooms?.view?.discoveryOff == true {
+      return "Device discovery is off. Add an account in Connections."
+    }
     if rooms?.view?.place == .away || rooms?.network != nil {
       return rooms?.view?.line ?? HouseWords.notHome
     }
@@ -80,7 +83,9 @@ final class AddingModel {
 
   /// Asks the server to listen, and returns when it has done so.
   func listen() async {
-    guard rooms?.view?.place == .here, !isListening else { return }
+    guard rooms?.view?.discoveryOff != true, rooms?.view?.place == .here, !isListening else {
+      return
+    }
     isListening = true
     problem = nil
     do {

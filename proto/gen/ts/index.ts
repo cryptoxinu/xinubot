@@ -2653,7 +2653,7 @@ export interface HouseDevice {
   room?: RoomId;
 }
 
-/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. */
+/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -2668,6 +2668,8 @@ export interface HouseView {
   often?: PartId[];
   counts: HouseCounts;
   held?: HouseHeld;
+  homeMark?: string;
+  discoveryOff?: boolean;
   network?: HouseNetwork;
 }
 
@@ -8426,10 +8428,11 @@ export interface HouseGoneAnswer {
   words?: string;
 }
 
-/** The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. */
+/** The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches. */
 export interface HouseNetworkNo {
   clientOpId: ClientOpId;
   mark: string;
+  forget?: boolean;
 }
 
 export interface HouseCandidatePatch {
@@ -9315,6 +9318,7 @@ export interface NetworkMark {
 /** Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then. */
 export interface NetworkSeen {
   mark?: NetworkMark;
+  discoveryOff?: boolean;
   unknown?: boolean;
 }
 

@@ -13511,14 +13511,16 @@ public struct HouseGoneAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing.
+/// The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches.
 public struct HouseNetworkNo: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var mark: String
+  public var forget: Bool?
 
-  public init(clientOpId: ClientOpId, mark: String) {
+  public init(clientOpId: ClientOpId, mark: String, forget: Bool? = nil) {
     self.clientOpId = clientOpId
     self.mark = mark
+    self.forget = forget
   }
 }
 

@@ -117,10 +117,16 @@ private struct Story: Decodable {
     }
     try await workspace.isHome(network, reason: "Say that the server is at your home")
     let house = try await workspace.readHouse()
-    #expect(house.place == .here && house.network == nil)
+    #expect(house.place == .here && house.network == nil && house.homeMark == network.mark)
+    await #expect(throws: HouseError.refused(.conflict)) {
+      try await workspace.forgetHome("two")
+    }
+    try await workspace.forgetHome(network.mark)
+    #expect(try await workspace.readHouse().network?.asks == .no)
     #expect(
       await daemon.house?.changes.map(\.route) == [
         "POST /house/network/no", "POST /house/network", "POST /house/network",
+        "POST /house/network/no", "POST /house/network/no",
       ])
   }
 

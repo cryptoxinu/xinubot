@@ -244,7 +244,7 @@ private struct HeardList: View {
       }
       if let network = rooms.network {
         HomeAfterAll(model: rooms, network: network).padding(.horizontal, Space.page)
-      } else if rooms.view?.place != .away {
+      } else if rooms.view?.place != .away, rooms.view?.discoveryOff != true {
         share
       }
       if let problem = model.problem {

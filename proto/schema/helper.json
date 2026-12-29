@@ -1414,6 +1414,7 @@
       "additionalProperties": false,
       "properties": {
         "mark": { "$ref": "#/$defs/NetworkMark" },
+        "discoveryOff": { "type": "boolean" },
         "unknown": { "type": "boolean" }
       }
     },

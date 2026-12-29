@@ -42,7 +42,7 @@ public struct RoomsPage: View {
       TitlePill("Rooms")
     } trailing: {
       RoundButton("Add a device", "plus", id: "rooms.add") { model.isAdding = true }
-      if home != nil || model.hasDevices || !model.connected.isEmpty {
+      if home != nil || model.hasDevices || !model.connected.isEmpty || model.homeMark != nil {
         Menu {
           if home != nil {
             Button("When I am home", systemImage: "house") { model.showsHome = true }
@@ -51,6 +51,12 @@ public struct RoomsPage: View {
             Button("Rooms and scenes", systemImage: "square.split.2x2") {
               model.arranging.isOpen = true
             }
+          }
+          if let mark = model.homeMark {
+            Button("Forget this network", systemImage: "wifi.slash", role: .destructive) {
+              model.forgetHome(mark)
+            }
+            .disabled(model.isSayingHome).accessibilityIdentifier("rooms.forgetNetwork")
           }
           if !model.connected.isEmpty {
             Button("What is connected", systemImage: "wifi.router") { model.showsConnected = true }
@@ -114,6 +120,10 @@ struct RoomsList: View {
         .padding(.horizontal, Compat.isPhone ? Space.l : Self.words).padding(.top, Space.l)
     } else if let network = model.network, network.asks == .no {
       HomeAfterAll(model: model, network: network)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
+    if model.network == nil, let problem = model.homeProblem {
+      Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
         .padding(.horizontal, Self.words).padding(.top, Space.m)
     }
     if let part = model.unconfirmed {

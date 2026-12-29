@@ -2508,10 +2508,12 @@ public struct NetworkMark: Codable, Sendable, Equatable {
 /// Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then.
 public struct NetworkSeen: Codable, Sendable, Equatable {
   public var mark: NetworkMark?
+  public var discoveryOff: Bool?
   public var unknown: Bool?
 
-  public init(mark: NetworkMark? = nil, unknown: Bool? = nil) {
+  public init(mark: NetworkMark? = nil, discoveryOff: Bool? = nil, unknown: Bool? = nil) {
     self.mark = mark
+    self.discoveryOff = discoveryOff
     self.unknown = unknown
   }
 }

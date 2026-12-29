@@ -29,7 +29,7 @@ export interface NetworkNotes {
   /** What is not their home, the last one first. */
   no?: string[];
   /** The network that is no home, and since when the server is on it. `isTold`: the chat has asked about it. */
-  on?: { mark: string; since: number; isTold?: true };
+  on?: { mark: string; since: number; pausedAt?: number; offlineMs?: number; isTold?: true };
 }
 
 const notesOf = (r: Reader): NetworkNotes => hostState(r, 'networks') ?? {};
@@ -60,6 +60,14 @@ export function callHome(t: Tx, mark: string, isPassing: boolean, now: number): 
   put(t, { ...kept, ...(hadPassing === undefined ? {} : { hadPassing }) }, now);
 }
 
+/** Only the mark on the screen. The other homes and all the paired devices stay. */
+export function forgetHome(t: Tx, mark: string, now: number): void {
+  const { passing, ...rest } = notesOf(t);
+  if (passing === mark) put(t, rest, now);
+  const marks = lastingOf(t).filter((m) => m !== mark);
+  t.prepare('UPDATE house SET marks = ? WHERE id = 1').run([JSON.stringify(marks)]);
+}
+
 export function saidNo(t: Tx, mark: string, now: number): void {
   const notes = notesOf(t);
   put(t, { ...notes, no: [mark, ...(notes.no ?? []).filter((m) => m !== mark)].slice(0, MOST_NO) }, now);
@@ -70,14 +78,18 @@ export const forgetNetworks = (t: Tx, now: number): void => setHostState(t, 'net
 
 /** Called with each network that the server gets into, and with the one that it begins in. */
 export function standsIn(t: Tx, seen: Seen, now: number): void {
-  // Nobody can say yet which one it is, so nothing is over.
-  if (seen === 'unknown') return;
   const { passing, on, ...rest } = notesOf(t);
-  const stays = passing !== undefined && passing === seen?.mark ? { passing } : {};
-  const isHome = seen !== null && (stays.passing !== undefined || lastingOf(t).includes(seen.mark));
-  // While there is no connection at all the days on the other network go on.
-  const away = seen === null || seen.mark === on?.mark ? on : { mark: seen.mark, since: now };
-  put(t, { ...rest, ...stays, ...(isHome || away === undefined ? {} : { on: away }) }, now);
+  if (seen === null || seen === 'unknown') {
+    const stays = seen === 'unknown' && passing !== undefined ? { passing } : {};
+    const paused = on === undefined ? {} : { on: { ...on, pausedAt: on.pausedAt ?? now } };
+    return put(t, { ...rest, ...stays, ...paused }, now);
+  }
+  const stays = passing === seen.mark ? { passing } : {};
+  if (passing === seen.mark || lastingOf(t).includes(seen.mark)) return put(t, { ...rest, ...stays }, now);
+  if (seen.mark !== on?.mark) return put(t, { ...rest, on: { mark: seen.mark, since: now } }, now);
+  const { pausedAt, ...active } = on;
+  const offlineMs = (on.offlineMs ?? 0) + Math.max(0, now - (pausedAt ?? now));
+  put(t, { ...rest, on: { ...active, offlineMs } }, now);
 }
 
 /** What the app asks about the network. Null: it is home, or there is none. */
@@ -99,8 +111,15 @@ export function networkOf(r: Reader, seen: Seen): HouseNetwork | null {
 export function asksAt(r: Reader, seen: Seen): { at: number; since: number } | null {
   const network = networkOf(r, seen);
   const { on } = notesOf(r);
-  if (network?.asks !== 'changed' || on === undefined || on.isTold === true) return null;
-  return { at: on.since + ASKS_MS, since: network.since };
+  if (
+    network?.asks !== 'changed' ||
+    on === undefined ||
+    on.mark !== network.mark ||
+    on.pausedAt !== undefined ||
+    on.isTold === true
+  )
+    return null;
+  return { at: on.since + (on.offlineMs ?? 0) + ASKS_MS, since: network.since };
 }
 export function hasAsked(t: Tx, now: number): void {
   const { on, ...rest } = notesOf(t);

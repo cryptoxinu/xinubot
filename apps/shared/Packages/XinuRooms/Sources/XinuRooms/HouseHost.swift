@@ -23,6 +23,7 @@ public protocol HouseHost: AnyObject, Sendable {
   /// Asks for the face, and signs that this network is the owner's home. It throws `WorkspaceError` when nothing was signed.
   func isHome(_ network: HouseNetwork, reason: String) async throws
   func isNoHome(_ network: HouseNetwork) async throws
+  func forgetHome(_ mark: String) async throws
   func check(_ part: PartId) async throws -> HouseReadAnswer
   func change(_ part: PartId, _ change: JSONObject) async throws -> String?
   func act(group: HouseGroupId, _ setting: HouseSetting) async throws -> HouseActAnswer

@@ -1294,15 +1294,7 @@
       "description": "`idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "isOn",
-        "idleMinutes",
-        "pausesStanding",
-        "hasPin",
-        "pinRests",
-        "harmless",
-        "goesOn"
-      ],
+      "required": ["isOn", "idleMinutes", "pausesStanding", "hasPin", "pinRests", "harmless", "goesOn"],
       "properties": {
         "isOn": { "type": "boolean" },
         "idleMinutes": { "type": "integer", "minimum": 0 },
@@ -7168,13 +7160,14 @@
       }
     },
     "HouseNetworkNo": {
-      "description": "The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing.",
+      "description": "The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "mark"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "mark": { "type": "string", "maxLength": 128 }
+        "mark": { "type": "string", "maxLength": 128 },
+        "forget": { "type": "boolean" }
       }
     },
     "HouseCandidatePatch": {

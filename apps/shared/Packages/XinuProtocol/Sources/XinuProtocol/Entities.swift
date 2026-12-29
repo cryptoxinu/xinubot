@@ -3025,7 +3025,7 @@ public struct HouseDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home.
+/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -3040,9 +3040,11 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var often: [PartId]?
   public var counts: HouseCounts
   public var held: HouseHeld?
+  public var homeMark: String?
+  public var discoveryOff: Bool?
   public var network: HouseNetwork?
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil, network: HouseNetwork? = nil) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil, homeMark: String? = nil, discoveryOff: Bool? = nil, network: HouseNetwork? = nil) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -3056,6 +3058,8 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.often = often
     self.counts = counts
     self.held = held
+    self.homeMark = homeMark
+    self.discoveryOff = discoveryOff
     self.network = network
   }
 

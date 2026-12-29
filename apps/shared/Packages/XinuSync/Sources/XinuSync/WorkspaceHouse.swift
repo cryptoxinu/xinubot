@@ -75,6 +75,11 @@ extension Workspace {
     let _: JSONValue = try await ask("POST /house/network/no", ["mark": .string(network.mark)])
   }
 
+  public func forgetHome(_ mark: String) async throws {
+    let _: JSONValue = try await ask(
+      "POST /house/network/no", ["mark": .string(mark), "forget": .bool(true)])
+  }
+
   /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
   public func atHome(_ mutation: Mutation) async throws {
     _ = try await askData(

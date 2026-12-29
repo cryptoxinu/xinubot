@@ -130,6 +130,7 @@ public actor NetworkWatch {
 
   /// What the daemon hears: the mark, none, or that nobody can say yet which network this is.
   public nonisolated func seen() -> NetworkSeen {
+    if network is NoNetwork { return NetworkSeen(discoveryOff: true) }
     guard let facts = network.facts() else { return NetworkSeen() }
     guard let key = try? key() else { return NetworkSeen(unknown: true) }
     return NetworkSeen(

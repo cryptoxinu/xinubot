@@ -44038,7 +44038,7 @@ return errors === 0;
 }
 
 const checkHouseView = validate896;
-const schema360 = {"type":"object","additionalProperties":false,"required":["asOf","place","line","rooms","parts","groups","links","candidates","names","counts"],"properties":{"asOf":{"$ref":"#/$defs/Millis"},"place":{"type":"string","enum":["here","away","unknown"]},"line":{"type":"string","maxLength":500},"rooms":{"type":"array","items":{"$ref":"#/$defs/HouseRoom"},"maxItems":200},"parts":{"type":"array","items":{"$ref":"#/$defs/HousePart"},"maxItems":2000},"groups":{"type":"array","items":{"$ref":"#/$defs/HouseGroup"},"maxItems":500},"links":{"type":"array","items":{"$ref":"#/$defs/HouseLink"},"maxItems":200},"candidates":{"type":"array","items":{"$ref":"#/$defs/HouseCandidate"},"maxItems":500},"names":{"type":"array","items":{"$ref":"#/$defs/HouseName"},"maxItems":5000},"bare":{"type":"array","items":{"$ref":"#/$defs/HouseDevice"},"maxItems":2000},"often":{"type":"array","items":{"$ref":"#/$defs/PartId"},"maxItems":20},"counts":{"$ref":"#/$defs/HouseCounts"},"held":{"$ref":"#/$defs/HouseHeld"},"network":{"$ref":"#/$defs/HouseNetwork"}}};
+const schema360 = {"type":"object","additionalProperties":false,"required":["asOf","place","line","rooms","parts","groups","links","candidates","names","counts"],"properties":{"asOf":{"$ref":"#/$defs/Millis"},"place":{"type":"string","enum":["here","away","unknown"]},"line":{"type":"string","maxLength":500},"rooms":{"type":"array","items":{"$ref":"#/$defs/HouseRoom"},"maxItems":200},"parts":{"type":"array","items":{"$ref":"#/$defs/HousePart"},"maxItems":2000},"groups":{"type":"array","items":{"$ref":"#/$defs/HouseGroup"},"maxItems":500},"links":{"type":"array","items":{"$ref":"#/$defs/HouseLink"},"maxItems":200},"candidates":{"type":"array","items":{"$ref":"#/$defs/HouseCandidate"},"maxItems":500},"names":{"type":"array","items":{"$ref":"#/$defs/HouseName"},"maxItems":5000},"bare":{"type":"array","items":{"$ref":"#/$defs/HouseDevice"},"maxItems":2000},"often":{"type":"array","items":{"$ref":"#/$defs/PartId"},"maxItems":20},"counts":{"$ref":"#/$defs/HouseCounts"},"held":{"$ref":"#/$defs/HouseHeld"},"homeMark":{"type":"string","maxLength":128},"discoveryOff":{"type":"boolean"},"network":{"$ref":"#/$defs/HouseNetwork"}}};
 const schema361 = {"type":"object","additionalProperties":false,"required":["alias"],"properties":{"alias":{"type":"string","maxLength":40},"part":{"$ref":"#/$defs/PartId"},"group":{"$ref":"#/$defs/HouseGroupId"}}};
 
 function validate903(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -44700,16 +44700,51 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.network !== undefined){
+if(data.homeMark !== undefined){
+let data21 = data.homeMark;
 const _errs33 = errors;
-if(!(validate912(data.network, {instancePath:instancePath+"/network",parentData:data,parentDataProperty:"network",rootData}))){
-vErrors = vErrors === null ? validate912.errors : vErrors.concat(validate912.errors);
-errors = vErrors.length;
+if(errors === _errs33){
+if(typeof data21 === "string"){
+if(data21.length > 128){
+validate896.errors = [{instancePath:instancePath+"/homeMark",schemaPath:"#/properties/homeMark/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate896.errors = [{instancePath:instancePath+"/homeMark",schemaPath:"#/properties/homeMark/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
 }
 var valid0 = _errs33 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.discoveryOff !== undefined){
+const _errs35 = errors;
+if(typeof data.discoveryOff !== "boolean"){
+validate896.errors = [{instancePath:instancePath+"/discoveryOff",schemaPath:"#/properties/discoveryOff/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs35 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.network !== undefined){
+const _errs37 = errors;
+if(!(validate912(data.network, {instancePath:instancePath+"/network",parentData:data,parentDataProperty:"network",rootData}))){
+vErrors = vErrors === null ? validate912.errors : vErrors.concat(validate912.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs37 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -164418,7 +164453,7 @@ return errors === 0;
 }
 
 const checkHouseNetworkNo = validate3881;
-const schema1350 = {"type":"object","additionalProperties":false,"required":["clientOpId","mark"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"mark":{"type":"string","maxLength":128}}};
+const schema1350 = {"type":"object","additionalProperties":false,"required":["clientOpId","mark"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"mark":{"type":"string","maxLength":128},"forget":{"type":"boolean"}}};
 
 function validate3881(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -164433,7 +164468,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "clientOpId") || (key0 === "mark"))){
+if(!(((key0 === "clientOpId") || (key0 === "mark")) || (key0 === "forget"))){
 validate3881.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -164471,6 +164506,19 @@ var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.forget !== undefined){
+const _errs5 = errors;
+if(typeof data.forget !== "boolean"){
+validate3881.errors = [{instancePath:instancePath+"/forget",schemaPath:"#/properties/forget/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -177864,7 +177912,7 @@ return errors === 0;
 }
 
 const checkNetworkSeen = validate4173;
-const schema1503 = {"type":"object","additionalProperties":false,"required":[],"properties":{"mark":{"$ref":"#/$defs/NetworkMark"},"unknown":{"type":"boolean"}}};
+const schema1503 = {"type":"object","additionalProperties":false,"required":[],"properties":{"mark":{"$ref":"#/$defs/NetworkMark"},"discoveryOff":{"type":"boolean"},"unknown":{"type":"boolean"}}};
 
 function validate4173(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -177873,7 +177921,7 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "mark") || (key0 === "unknown"))){
+if(!(((key0 === "mark") || (key0 === "discoveryOff")) || (key0 === "unknown"))){
 validate4173.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -177892,16 +177940,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.unknown !== undefined){
+if(data.discoveryOff !== undefined){
 const _errs3 = errors;
-if(typeof data.unknown !== "boolean"){
-validate4173.errors = [{instancePath:instancePath+"/unknown",schemaPath:"#/properties/unknown/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.discoveryOff !== "boolean"){
+validate4173.errors = [{instancePath:instancePath+"/discoveryOff",schemaPath:"#/properties/discoveryOff/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.unknown !== undefined){
+const _errs5 = errors;
+if(typeof data.unknown !== "boolean"){
+validate4173.errors = [{instancePath:instancePath+"/unknown",schemaPath:"#/properties/unknown/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

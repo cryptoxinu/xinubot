@@ -1271,7 +1271,7 @@
       }
     },
     "HouseView": {
-      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home.",
+      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1300,6 +1300,8 @@
         "often": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 20 },
         "counts": { "$ref": "#/$defs/HouseCounts" },
         "held": { "$ref": "#/$defs/HouseHeld" },
+        "homeMark": { "type": "string", "maxLength": 128 },
+        "discoveryOff": { "type": "boolean" },
         "network": { "$ref": "#/$defs/HouseNetwork" }
       }
     },

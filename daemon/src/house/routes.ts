@@ -322,7 +322,7 @@ export function mountHouse(o: {
   });
   mount<RouteInput<HouseNetworkNo>, Done>('POST /house/network/no', {
     handle(t, { body }) {
-      house().isNoHome(t, body.mark);
+      house().isNoHome(t, body.mark, body.forget);
       return ok({ ok: true });
     },
   });

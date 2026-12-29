@@ -51,6 +51,7 @@ export interface HouseModuleOptions {
 }
 /** What starts the house program, where nothing can: no network is known, so none is ever home. */
 const NO_HOST: HostSide = {
+  discoveryOff: () => true,
   mark: () => Promise.resolve(null),
   onMark: () => undefined,
   start: () => Promise.reject(new XinuError('house_not_home', 'nothing here can start the house')),
@@ -64,6 +65,7 @@ export function xinuHost(h: Pick<Host, 'extend'>): HostSide {
     host = p;
   });
   return {
+    discoveryOff: () => host.discoveryOff?.() === true,
     mark: () => host.mark(),
     onMark: (fn) => host.onMark(fn),
     start: (mark) => host.start(mark),

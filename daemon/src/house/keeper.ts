@@ -186,6 +186,18 @@ export class Keeper {
     return at;
   }
 
+  /** Revoking a home ends its searches and looks even if the connection hasn't changed. */
+  forgotten(mark: string): void {
+    if (this.mark !== mark || this.place === 'here') return;
+    this.#changes += 1;
+    this.#searchEnd?.cancel();
+    this.#searchEnd = null;
+    this.#o.onMoved();
+    this.#o.onDown('away');
+    this.#o.onOther();
+    void this.settle();
+  }
+
   /** Starts or stops it as things are now. One step at a time, however many ask. */
   settle(): Promise<void> {
     this.#turn = this.#turn

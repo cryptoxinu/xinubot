@@ -40,6 +40,7 @@ enum HouseWords {
 
   /// Without `others` only what a speaker does is said, and not what plays.
   private static func facts(_ part: HousePart, with others: [String]? = nil) -> [String] {
+    if let camera = part.look { return [camera.picture ? "Picture on" : "Picture off"] }
     if part.isBlank { return [] }
     if let lock = part.told(.lock)?.word { return [capital(lock)] }
     if let position = part.position { return [part.isMoving ? "Moving" : open(position)] }
@@ -105,7 +106,6 @@ enum HouseWords {
     if let humidity = told["humidity"]?.whole { words.append("\(Percent.words(humidity)) humid") }
     if let light = told["light"]?.whole { words.append("\(light) lx") }
     if words.isEmpty, told["press"]?.word != nil { words.append("Pressed") }
-    if words.isEmpty, part.told(.camera) != nil { words.append("Watching") }
     return Array(words.prefix(2))
   }
 

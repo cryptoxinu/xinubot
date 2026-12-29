@@ -18,6 +18,11 @@ export function houseHost(o: {
   let tell: (m: Seen) => void = () => undefined;
   /** What came last, also before anybody listened: Xinu Host takes it for heard and does not say it twice. */
   let last: Seen | undefined;
+  let discoveryOff = false;
+  function seenIn(seen: NetworkSeen): Seen {
+    discoveryOff = seen.discoveryOff === true;
+    return discoveryOff ? null : seen.unknown === true ? 'unknown' : (seen.mark ?? null);
+  }
   const program = new Handed({ run: o.run, door: HOUSE, what: 'the program of the house' });
   client.handle('daemon.network_moved', (seen) => {
     last = seenIn(seen);
@@ -26,6 +31,7 @@ export function houseHost(o: {
   });
 
   return {
+    discoveryOff: () => discoveryOff,
     async mark() {
       try {
         return seenIn(await client.call('system.network_mark', {}));
@@ -46,5 +52,3 @@ export function houseHost(o: {
     },
   };
 }
-
-const seenIn = ({ mark, unknown }: NetworkSeen): Seen => (unknown === true ? 'unknown' : (mark ?? null));

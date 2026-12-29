@@ -126,7 +126,12 @@
       guard signs == true else { throw WorkspaceError.notSigned }
       if let homeFails { throw homeFails }
       homes.append(network)
-      (view.place, view.network) = (.here, nil)
+      (view.place, view.network, view.homeMark) = (.here, nil, network.mark)
+    }
+    public func forgetHome(_ mark: String) async throws {
+      guard view.homeMark == mark, var network = homes.last else { throw HouseError.notSent }
+      network.asks = .no
+      (view.place, view.network, view.homeMark) = (.away, network, nil)
     }
     public func isNoHome(_ network: HouseNetwork) async throws {
       if let homeFails { throw homeFails }

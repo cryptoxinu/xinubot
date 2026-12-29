@@ -35,7 +35,9 @@ export interface HelperPort {
   secretStore(name: string, value: Uint8Array): Promise<void>;
   secretRead(name: string): Promise<Uint8Array | null>;
 }
-export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
+export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'> & {
+  discoveryOff?(): boolean;
+};
 /** What else Xinu Host starts: `xinu-near`, one process for each device at home that a connector of a bot speaks to (R-631). */
 export interface NearSide {
   /**

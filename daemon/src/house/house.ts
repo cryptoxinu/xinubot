@@ -55,6 +55,7 @@ import {
   callHome,
   forgetNetworks,
   hasAsked,
+  forgetHome,
   hasHome,
   isIn,
   marksOf,
@@ -645,10 +646,16 @@ export class House {
     });
   }
   /** It is not, and nobody asks about it again. */
-  isNoHome(t: Tx, mark: string): void {
+  isNoHome(t: Tx, mark: string, forget = false): void {
+    if (forget) {
+      if (this.keeper.mark !== mark || !marksOf(t).includes(mark))
+        throw new XinuError('conflict', words.OTHER_NETWORK);
+      forgetHome(t, mark, this.#o.clock.now());
+      queueMicrotask(() => this.keeper.forgotten(mark));
+    }
     saidNo(t, mark, this.#o.clock.now());
     changed(t, {});
-    queueMicrotask(() => this.#asksLater());
+    if (!forget) queueMicrotask(() => this.#asksLater());
   }
   #isElsewhere(): void {
     this.#stands();
@@ -689,6 +696,7 @@ export class House {
     const { hubs, speakers } = this.#heard.counted;
     const held = this.#held(r, deviceId);
     const network = networkOf(r, this.keeper.seen);
+    const homeMark = this.keeper.place === 'here' ? this.keeper.mark : null;
     const often = this.#use.often(r, this.#o.clock.now(), new Set(parts.map((p) => p.id)));
     return {
       ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
@@ -697,6 +705,8 @@ export class House {
       ...(often.length === 0 ? {} : { often }),
       ...(held === null ? {} : { held }),
       ...(network === null ? {} : { network }),
+      ...(homeMark === null ? {} : { homeMark }),
+      ...(this.#o.host.discoveryOff?.() === true ? { discoveryOff: true } : {}),
       ...{ rooms: readRooms(r), groups: readGroups(r), links: readLinks(r), names: readNames(r) },
       counts: {
         ...{ on, candidates: candidates.length, hubs, speakers },
@@ -738,6 +748,8 @@ export class House {
   #line(r: Reader, rows: readonly PartRow[], parts: readonly HousePart[]): string {
     const isAway = this.keeper.place === 'away';
     if (parts.length === 0) {
+      if (this.#o.host.discoveryOff?.() === true)
+        return 'Device discovery is off. Add an account in Connections.';
       const bare = readBare(r).length;
       if (bare > 0) return words.saysNothingYet(bare);
       if (isAway || networkOf(r, this.keeper.seen)?.asks === 'no') return words.NEVER_HOME;
