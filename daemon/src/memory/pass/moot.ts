@@ -21,14 +21,21 @@ export function whyMoot(r: Reader, cardId: string, answer?: string): string | nu
     const isThere = instead === undefined || standing(r, [instead]).length > 0;
     return isThere && !isTombstoned(r, p.fact) ? null : CHANGED;
   }
+  if (p.do === 'care') {
+    const acts = answer === undefined ? null : p.options[answer];
+    if (acts === undefined) return null;
+    const isPast = acts?.some(
+      ({ fact, over }) => standing(r, over).length < over.length || (fact !== null && isTombstoned(r, fact)),
+    );
+    return standing(r, [p.beside]).length > 0 && isPast !== true ? null : CHANGED;
+  }
   const options: Record<string, string | string[]> = p.options;
   const named = answer === undefined ? Object.values(options).flat() : options[answer];
   if (named === undefined) return null;
   if (p.do === 'sheet') return standing(r, [p.ref]).length > 0 ? null : CHANGED;
   const ids = [named].flat();
   if (p.do === 'forget') return ids.some((id) => isKept(r, id)) ? null : CHANGED;
-  const isMoot = p.do === 'amend' && standing(r, [p.beside]).length === 0;
-  return !isMoot && standing(r, ids).length > 0 ? null : CHANGED;
+  return standing(r, ids).length > 0 ? null : CHANGED;
 }
 /** Also one that is over can be forgotten. */
 const isKept = (r: Reader, id: string): boolean =>

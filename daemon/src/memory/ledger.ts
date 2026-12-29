@@ -40,6 +40,7 @@ export const ENDED_BY_ANSWER = 'ended_by_answer';
  * knows whether this still is, until the owner says it again.
  */
 const IN_DOUBT = 'in_doubt';
+const TOO_LATE = 'you have said something new of this since, so it stays as it is';
 /**
  * What holds now in the place of a row, also under another key. Where a purge removed an intermediate row, its
  * replacement is still recorded by id. Never infer succession from a later statement with the same value.
@@ -183,7 +184,7 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
+    const rivals = owner && clean.validTo === undefined && clean.alone !== true ? this.#rivals(t, clean) : [];
     let there =
       (owner ? null : this.#counts(t, this.#sides(t, clean), clean)) ??
       this.inForce(t, clean) ??
@@ -497,30 +498,34 @@ export class Ledger {
     return { status: 'applied', id, replaced: there.id };
   }
   /**
-   * The owner takes an end back: what was, holds again just as it was, and what had taken its place stands beside it. A
-   * row that was replaced stays, so both are copies. `stood`: the row that stood beside it until then, which comes back
-   * instead, under its own subject and key, where the other one got something from it.
+   * An end was none: what was, holds again just as it was, and what had taken its place stands beside it. A row that was
+   * replaced stays, so both are copies.
    */
-  restore(t: Tx, was: string, now: string, stood = now): { back: string; beside: string | null } {
-    const [old, there, own] = [this.read(t, was), this.read(t, now), this.read(t, stood)];
+  restore(t: Tx, was: string, now: string): { back: string; beside: string | null } {
+    const [old, there] = [this.read(t, was), this.read(t, now)];
     if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
-      throw new XinuError('conflict', 'it has changed since');
+      throw new XinuError('conflict', TOO_LATE);
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
     // What the owner has had forgotten in between does not come back beside it.
-    const isGone =
-      there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
+    const isGone = there.value === NONE_VALUE || this.isHidden(t, there.id);
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
     this.#staysInDoubt(t, old.id, id);
     if (isGone) return { back: id, beside: null };
-    const next = asNew(own);
-    // About somebody or something else it was over by a row of its own.
-    const over = own.id === there.id ? null : this.current(t, own.id);
-    const beside =
-      over?.value === NONE_VALUE && own.supersededBy === over.id
-        ? this.#succeed(t, over, next, Math.max(own.validFrom, over.validFrom)).id
-        : this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null);
-    this.#staysInDoubt(t, own.id, beside);
+    const next = asNew(there);
+    const beside = this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null);
+    this.#staysInDoubt(t, there.id, beside);
     return { back: id, beside };
+  }
+  /** The owner takes an end back: what was, holds again, and what had taken its place is told to nobody as a value of theirs. */
+  takeBack(t: Tx, was: string, now: string): void {
+    const [old, there] = [this.read(t, was), this.read(t, now)];
+    if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
+      throw new XinuError('conflict', TOO_LATE);
+    if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
+    // It is over at the very moment at which it began.
+    const { id } = this.#succeed(t, there, asNew(old), there.validFrom);
+    this.untie(t, was, now);
+    this.#staysInDoubt(t, old.id, id);
   }
   /** A row that is made of another one, and says no more than it, is as much in doubt. */
   #staysInDoubt(t: Tx, was: string, now: string): void {

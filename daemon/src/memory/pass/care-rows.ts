@@ -1,0 +1,382 @@
+import type { Tx } from '../../store/index.ts';
+import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF } from '../ledger.ts';
+import { amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
+import { careAsked, standing } from '../retrieve/unsettled.ts';
+import { tiesOf } from '../rivals.ts';
+import type { Fact, NewFact } from '../types.ts';
+import {
+  type Group,
+  type Placed,
+  type Result,
+  type Said,
+  apply,
+  factOf,
+  finish,
+  isRefused,
+  keep,
+  question,
+  settled,
+} from './apply.ts';
+import {
+  type Care,
+  doseOf,
+  inWords,
+  isDoseSaid,
+  isIn,
+  isNamed,
+  isOneName,
+  isRowOf,
+  isSameCare,
+  mayBeRowOf,
+  nameIn,
+  saysDose,
+} from './care.ts';
+import type { Decision } from './decide.ts';
+import { isBorneOut } from './evidence.ts';
+import { isOneSubject } from './matter.ts';
+import { thingsOf } from './pointed.ts';
+
+type OfCare = Extract<Decision, { do: 'care' }>;
+
+/** What becomes of the rows, as two readings that agree say it or as the owner taps it. */
+export interface Act {
+  /** Null: something is only over. */
+  fact: NewFact | null;
+  /** The rows that are over by it. */
+  over: string[];
+}
+interface Proposal extends Act {
+  /** What the owner reads on its button. */
+  label: string;
+}
+/** `ask`: the words can mean each of these. `words`: they change nothing, and the owner's sentence says it. */
+type Plan = { do: 'act'; act: Proposal } | { do: 'ask'; acts: Proposal[] } | { do: 'words' | 'nothing' };
+
+interface Scene {
+  t: Tx;
+  ledger: Ledger;
+  g: Group;
+  m: Said;
+  /** What the bot had said last. */
+  previous: string;
+  d: OfCare;
+}
+
+const MOST_BUTTONS = 4;
+const ALL = 'All of these';
+const NEITHER = 'Neither of these';
+const NO = 'No, change nothing';
+
+/** Writes all that was decided, in the caller's transaction. */
+export function carryOut(
+  t: Tx,
+  ledger: Ledger,
+  g: Group,
+  decisions: readonly Decision[],
+): { results: Result[]; dropped: number; placed: Placed[] } {
+  const { results, dropped, placed } = apply(t, ledger, g, decisions);
+  const last = g.messages.at(-1);
+  const care = decisions.flatMap((d) => (d.do === 'care' ? [d] : []));
+  let lost = 0;
+  for (const all of Map.groupBy(care, (d) => d.from?.message ?? last?.id).values()) {
+    const m = g.messages.find((x) => x.id === all[0]?.from?.message) ?? last;
+    if (m === undefined) continue;
+    try {
+      const kept = t.savepoint(() => careSaid(t, ledger, g, all, m));
+      results.push(...kept);
+      for (const { from } of all)
+        for (const { id } of kept) if (from?.place != null) placed.push({ id, place: from.place });
+    } catch (e) {
+      if (!isRefused(e)) throw e;
+      lost += all.length;
+    }
+  }
+  return { results, dropped: dropped + lost, placed };
+}
+
+/**
+ * What the owner said in one message of medicines, allergies and illnesses. Where both readings say the same, and the name
+ * and the dose stand in the owner's words, it is written at once. All else changes no row: the owner's sentence is kept as
+ * it stands, and one card asks what is right.
+ */
+function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Said): Result[] {
+  const [first] = all;
+  if (first === undefined) return [];
+  const { said, previous } = first.second ?? { said: null, previous: '' };
+  const scene = (d: OfCare): Scene => ({ t, ledger, g, m, previous, d });
+  const left = [...(said ?? [])];
+  const results: Result[] = [];
+  const open: { d: OfCare; plan: Plan }[] = [];
+  for (const d of all) {
+    const { care } = d;
+    const at = care === null ? -1 : left.findIndex((x) => isSameCare(x, care));
+    const [other] = at < 0 ? [] : left.splice(at, 1);
+    const mine: Plan = care === null ? { do: 'ask', acts: [] } : planOf(scene(d), care);
+    if (other === undefined || care === null) {
+      open.push({ d, plan: mine });
+      continue;
+    }
+    const theirs = planOf(scene(d), other);
+    if (mine.do !== 'act' || asText(mine) !== asText(theirs)) {
+      open.push({ d, plan: mine }, { d, plan: theirs });
+      continue;
+    }
+    const id = perform(t, ledger, g, mine.act, m);
+    if (id === null) open.push({ d, plan: mine });
+    else {
+      overtaken(t, ledger, mine.act, id);
+      const { fact, over } = mine.act;
+      const isNew = ledger.read(t, id)?.source === m.id;
+      const status = fact === null ? 'closed' : isNew ? 'saved' : 'known';
+      results.push({ messageId: m.id, id: fact === null ? (over[0] ?? id) : id, status });
+    }
+  }
+  // What only the second reading saw is as open as what only the first one did.
+  for (const c of left) open.push({ d: first, plan: planOf(scene(first), c) });
+  const kept = ask(scene(first), open);
+  return kept === null ? results : [...results, kept];
+}
+
+/** One card for all of a message that is open. Where nothing can be asked, the sentence alone is kept. */
+function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | null {
+  const { t, ledger, g, m } = s;
+  const said = open.filter(({ plan }) => plan.do !== 'nothing');
+  if (said.length === 0) return null;
+  const acts = new Map<string, Proposal>();
+  for (const { plan } of said)
+    for (const act of plan.do === 'act' ? [plan.act] : plan.do === 'ask' ? plan.acts : [])
+      if (changes(t, ledger, act) && !acts.has(act.label)) acts.set(act.label, act);
+  const shown = [...acts.values()].slice(0, MOST_BUTTONS);
+  const over = [...new Set(shown.flatMap((a) => a.over))];
+  const words = [...new Set(said.map(({ d }) => d.words.value))].join(' ').slice(0, 500);
+  const sentence = {
+    ...{ ...s.d.words, value: words, predicate: `${SAID_OF}_${valueKey(words)}` },
+    of: standing(t, over),
+  };
+  const kept = keep(t, ledger, g, sentence, m);
+  if (kept === null || g.threadId === '') return kept;
+  if (shown.length === 0) {
+    if (said.some((x) => x.plan.do === 'ask')) {
+      question(
+        t,
+        ledger,
+        g,
+        `You said "${words.slice(0, 200)}". Which item did you mean?`,
+        ['I’ll tell you in chat', NO],
+        { do: 'care', options: {}, beside: kept.id, messageId: m.id },
+      );
+    }
+    return kept;
+  }
+  overtaken(t, ledger, { fact: shown[0]?.fact ?? null, over }, kept.id);
+  const options: Record<string, Act[]> = Object.fromEntries(
+    shown.map(({ label, fact, over }) => [label, [{ fact, over }]]),
+  );
+  if (shown.length > 1 && areApart(shown)) options[ALL] = Object.values(options).flat();
+  const no = shown.length > 1 ? NEITHER : NO;
+  const prompt = `You said: "${words.slice(0, 200)}". What is right?`;
+  question(t, ledger, g, prompt, [...Object.keys(options), no], {
+    ...{ do: 'care', options, beside: kept.id, messageId: m.id },
+  });
+  return kept;
+}
+/** Whether each of these is about another thing, so that all of them can be right. */
+const areApart = (acts: readonly Act[]): boolean => {
+  const things = acts.map((a) =>
+    JSON.stringify(a.fact === null ? a.over : [a.fact.subject, a.fact.predicate]),
+  );
+  const over = acts.flatMap((a) => a.over);
+  return new Set(things).size === acts.length && new Set(over).size === over.length;
+};
+const changes = (t: Tx, ledger: Ledger, { fact, over }: Act): boolean =>
+  over.length > 0 || (fact !== null && fact.validTo === undefined && !isThere(t, ledger, fact));
+function isThere(t: Tx, ledger: Ledger, fact: NewFact): boolean {
+  const row = ledger.inForce(t, fact);
+  return row !== null && !ledger.isHidden(t, row.id) && ledger.same(t, row.value, fact.value);
+}
+const asText = (p: Plan): string =>
+  JSON.stringify(
+    p.do === 'act' ? [p.act.over, p.act.fact?.predicate, p.act.fact?.value, p.act.fact?.validTo] : p.do,
+  );
+
+/** What a statement comes to beside what is known. It picks a row only where no second one can be meant. */
+function planOf(s: Scene, c: Care): Plan {
+  if (c.is === 'asks') return { do: 'nothing' };
+  const { t, ledger, g, m, previous } = s;
+  if (c.is === 'maybe') return { do: 'words' };
+  if (!isDoseSaid(c, m.words)) return { do: 'ask', acts: [] };
+  const all = ledger
+    .ofKind(t, g, c.kind)
+    .filter((f) => isOneSubject(f.subject, c.whose) && f.value !== NONE_VALUE);
+  const rows = all.filter((f) => ledger.saidAt(t, f) <= m.at);
+  if (!isMeant(s, c, rows)) {
+    const things = [...new Map(rows.map((f) => [nameIn(f).toLowerCase(), f])).values()];
+    const each = things.flatMap((f) => actsOf(planFor(s, { ...c, name: nameIn(f), how: 'all' }, rows)));
+    const isNew = isIn(c.name, `${m.words}\n${previous}`) && !things.some((f) => isRowOf(c, f));
+    return { do: 'ask', acts: [...each, ...(isNew ? actsOf(planFor(s, c, rows)) : [])] };
+  }
+  // What they have said of it since stands.
+  if (all.some((f) => !rows.includes(f) && isRowOf(c, f))) return { do: 'nothing' };
+  return planFor(s, c, rows);
+}
+const actsOf = (p: Plan): Proposal[] => (p.do === 'act' ? [p.act] : p.do === 'ask' ? p.acts : []);
+
+/**
+ * Whether the words can only mean this thing and this person: they name it, or the bot had just named it and no other one
+ * that is known, or no other one is known at all.
+ */
+function isMeant({ m, previous }: Scene, c: Care, rows: readonly Fact[]): boolean {
+  if (c.name === '') return false;
+  if (c.whose !== 'owner' && !isIn(c.whose, `${m.words}\n${previous}`) && rows.length === 0) return false;
+  if (isNamed(c, m.words)) return true;
+  if (c.nameWords !== '') return false;
+  const others = rows.filter((f) => !isRowOf(c, f));
+  return isIn(c.name, previous)
+    ? !others.some((f) => isIn(nameIn(f), previous))
+    : others.length === 0 && rows.length > 0;
+}
+
+function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
+  const { t, m } = s;
+  const isBare = c.amount === '' && c.schedule === '';
+  const own = rows.filter((f) => isRowOf(c, f));
+  const near = rows.filter((f) => mayBeRowOf(c, f));
+  const exact = own.filter((f) => saysDose(f, c));
+  if (c.is === 'stops' || c.is === 'denies' || c.is === 'past') {
+    const hit = isBare ? own : exact;
+    if (c.is === 'past' && hit.length === 0) return { do: 'act', act: writes(s, c) };
+    if (c.is === 'stops' && hit.length > 0) return { do: 'act', act: ends(s, hit, own) };
+    // That it was so before, or is not this dose, only says of a row with it that it may be wrong.
+    const may = c.is === 'stops' ? [...own, ...near] : hit;
+    return may.length === 0 ? { do: 'words' } : { do: 'ask', acts: may.map((f) => ends(s, [f], may)) };
+  }
+  // Two doses in one breath are two, and neither takes the place of the other.
+  const before = own.filter((f) => f.source !== m.id);
+  const [is] = exact;
+  if (is !== undefined) {
+    const rivals = before.filter((f) => f.id !== is.id);
+    if (c.how !== 'all' || isBare || rivals.length === 0) return { do: 'act', act: again(s, is, []) };
+    const act = again(s, is, rivals);
+    const isTied = (f: Fact): boolean => tiesOf(t, [f.id]).some((x) => [x.older, x.newer].includes(is.id));
+    return rivals.every(isTied) ? { do: 'act', act } : { do: 'ask', acts: [act] };
+  }
+  if (before.length === 0 && near.length === 0) return { do: 'act', act: writes(s, c) };
+  const [row, ...more] = before;
+  const instead = [...before, ...near].map((f) => writes(s, c, f));
+  if (c.how === 'beside') return { do: 'act', act: writes(s, c, undefined, before.length > 0) };
+  const isFirstDose = row !== undefined && inWords(doseOf(row)) === '';
+  if (row !== undefined && more.length === 0 && near.length === 0 && (c.how === 'all' || isFirstDose))
+    return { do: 'act', act: writes(s, c, row) };
+  return { do: 'ask', acts: [...instead, ...(c.how === 'all' ? [] : [writes(s, c, undefined, true)])] };
+}
+const capital = (text: string): string => `${text[0]?.toUpperCase() ?? ''}${text.slice(1)}`;
+function thingOf({ whose, kind, name }: Care): string {
+  const own = whose === 'owner' ? '' : `${whose}'s `;
+  return capital(kind === 'allergic_to' ? `${own === '' ? 'the ' : own}allergy to ${name}` : `${own}${name}`);
+}
+/** `instead`: the row whose place it takes. */
+function writes(s: Scene, c: Care, instead?: Fact, isAlso = false): Proposal {
+  const { t, ledger, g, m, d } = s;
+  const was = instead === undefined ? undefined : doseOf(instead);
+  // Only a reading that has all of the intake in mind comes here with a row and no time of day.
+  const dose = {
+    amount: c.amount || (was?.amount ?? ''),
+    schedule: c.schedule || (was?.schedule ?? ''),
+  };
+  // "Peanuts, badly" says more than the name does.
+  const own = d.base.quote;
+  const isOwn =
+    own !== '' &&
+    isOneName(c.name, d.care?.name ?? '') &&
+    amountsIn(own).length === 0 &&
+    isBorneOut(m.words, own, WHOLE, ledger.dayOf(t, m.at));
+  const value = inWords(dose) || (isOwn ? own : c.name);
+  const predicate = predicateKey(`${c.kind}/${slug(c.name)}`, value);
+  const base = { ...d.base, subject: instead?.subject ?? c.whose, predicate, value, past: c.is === 'past' };
+  const fact: NewFact = { ...factOf(t, ledger, g, base, m), alone: true };
+  if (instead === undefined || was === undefined) {
+    const label = inWords(dose) === '' ? thingOf(c) : `${thingOf(c)}: ${value}${isAlso ? ' as well' : ''}`;
+    return { fact, over: [], label };
+  }
+  const { kind, scope, space, sensitive } = instead;
+  const [{ thing, isKnown } = { thing: '', isKnown: false }] = thingsOf([instead], g.bot);
+  const before = isKnown ? inWords(was) : '';
+  return {
+    fact: {
+      ...{ ...fact, kind, scope, space, sensitive, instead: instead.id },
+      knownTo: scope.startsWith('space:') ? fact.knownTo : null,
+    },
+    over: [instead.id],
+    label: `${isKnown ? thingOf(c) : capital(thing)}: ${before === '' ? '' : `${before} → `}${value}`,
+  };
+}
+const WHOLE = { at: null, place: null };
+/** It says what a row says already. */
+function again(s: Scene, row: Fact, rivals: readonly Fact[]): Proposal {
+  const { t, ledger, g, m, d } = s;
+  const { kind, scope, space, subject, predicate, value, sensitive } = row;
+  const base = { ...d.base, subject, predicate, value };
+  const fact = { ...factOf(t, ledger, g, base, m), kind, scope, space, sensitive, alone: true as const };
+  const [{ thing } = { thing: '' }] = thingsOf([row], g.bot);
+  return { fact, over: rivals.map((f) => f.id), label: `${capital(thing)}: only ${inWords(doseOf(row))}` };
+}
+/** `among`: where another one has the same name, the dose tells them apart. */
+function ends({ g }: Scene, rows: readonly Fact[], among: readonly Fact[]): Proposal {
+  const all = thingsOf(among, g.bot).flatMap((x) => (rows.includes(x.row) ? [x.thing] : []));
+  return { fact: null, over: rows.map((f) => f.id), label: `${capital(all.join(', '))} is over` };
+}
+
+/**
+ * Writes it, each end with its line and an undo. Null where one of its rows has changed since. `isTap`: the owner has
+ * chosen it on a card, so nothing brings a row back when their words are forgotten.
+ */
+export function perform(
+  t: Tx,
+  ledger: Ledger,
+  g: Pick<Group, 'threadId' | 'bot'>,
+  { fact, over }: Act,
+  m: Pick<Said, 'id' | 'runId' | 'at'>,
+  isTap = false,
+): string | null {
+  const rows = standing(t, over);
+  if (rows.length < over.length) return null;
+  const kept = fact === null ? null : ledger.write(t, fact).id;
+  let last = kept;
+  for (const row of rows) {
+    const isReplaced = kept !== null && ledger.read(t, row.id)?.validTo !== null;
+    const end = isReplaced ? kept : finish(t, ledger, row, m);
+    if (isReplaced) ledger.tie(t, row.id, kept);
+    if (!isTap) ledger.audit(t, { op: ENDED_BY_ANSWER, target: row.id, after: end, origin: 'system' });
+    settled(t, ledger, g, row, end);
+    last ??= end;
+  }
+  return last;
+}
+/** An older card about the same thing has its answer, or a newer card asks it now. Its sentence gives way. */
+function overtaken(t: Tx, ledger: Ledger, { fact, over }: Act, by: string): void {
+  const isAbout = (a: Act): boolean =>
+    a.over.some((id) => over.includes(id)) ||
+    (a.fact !== null &&
+      fact !== null &&
+      isOneSubject(a.fact.subject, fact.subject) &&
+      a.fact.space === fact.space &&
+      isOneName(nameIn(a.fact), nameIn(fact)));
+  for (const q of careAsked(t)) {
+    const acts = Object.values(q.pending.options).flat();
+    if (!acts.some(isAbout)) continue;
+    if (q.isOpen) t.updateCard(q.cardId, { state: 'superseded' });
+    ledger.audit(t, { op: 'answered', target: q.cardId, origin: 'system' });
+    if (q.pending.beside !== by) givesWay(t, ledger, q.pending.beside, acts, [by]);
+  }
+}
+/** The sentence that stood beside the rows has done its work: it is told neither as a doubt nor as an earlier value. */
+export function givesWay(
+  t: Tx,
+  ledger: Ledger,
+  sentence: string,
+  acts: readonly Act[],
+  by: readonly string[],
+): void {
+  for (const id of acts.flatMap((a) => a.over)) ledger.untie(t, id, sentence);
+  ledger.giveWay(t, sentence, by);
+}

@@ -6,10 +6,12 @@ import type { Store, Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
-import { withAmount } from '../predicates.ts';
+import { CARE_KINDS } from './care.ts';
+import { readAgain } from './care-read.ts';
+import { carryOut, perform, givesWay } from './care-rows.ts';
 import { holdsSecret } from '../secrets.ts';
 import type { Stems } from '../retrieve/stems.ts';
-import type { Audience, Fact, NewFact, Reader } from '../types.ts';
+import type { Audience, Fact, Reader } from '../types.ts';
 import {
   type Group,
   NONE_OF_THEM,
@@ -17,11 +19,7 @@ import {
   REPLACE,
   type Result,
   type Said,
-  apply,
-  finish,
-  isInstead,
   question,
-  settled,
 } from './apply.ts';
 import { type AskParts, type PassItem, piecesOf, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
@@ -199,14 +197,14 @@ export class Capture {
       (read.items ?? []).map((i) => (i.about === 'work' ? { ...i, about: 'person' as const } : i)),
       turn,
     ).decisions.filter((d) => d.do !== 'teach');
-    const found = await this.#settle(group, turn, made, 'turn', o.run?.id);
+    const found = await this.#review(group, turn, made, 'turn', o.run?.id);
     const whole = [first, ...others].map((s): Phrase => ({
       ...{ class: 'fact', sentence: s, about: [s], rest: s.text, said: '' },
     }));
     const asItStands = byCode({ ...turn, phrases: whole }, (s) => stems.predicates(s));
     return (t) => {
-      const kept = apply(t, ledger, group, found).results;
-      return kept.length > 0 ? kept : apply(t, ledger, group, asItStands).results;
+      const kept = carryOut(t, ledger, group, found).results;
+      return kept.length > 0 ? kept : carryOut(t, ledger, group, asItStands).results;
     };
   }
 
@@ -266,13 +264,15 @@ export class Capture {
       read.items !== null
         ? decide(read.items, turn)
         : { decisions: byCode(turn, (s) => stems.predicates(s)), dropped: 0 };
-    const decisions = await this.#settle(group, turn, made, 'turn');
+    const decisions = await this.#review(group, turn, made, 'turn');
     const results = store().tx((t) => {
       // Another start, or the turn that was held, may have been faster, and the owner may have had it removed.
       if (!standsAsRead(t, 'first', group, turn.previous)) return null;
-      const mine = decisions.filter((d) => d.do !== 'keep' || !this.#isElsewhere(t, group, d));
+      const mine = decisions.filter(
+        (d) => (d.do !== 'keep' && d.do !== 'care') || !this.#isElsewhere(t, group, d),
+      );
       const steered = decisions.some((d) => d.do === 'forget' || d.do === 'audience');
-      const done = apply(t, ledger, group, mine);
+      const done = carryOut(t, ledger, group, mine);
       for (const m of messages) {
         const kept = done.results.filter((x) => x.messageId === m.id);
         ledger.audit(t, {
@@ -331,6 +331,71 @@ export class Capture {
    * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. The
    * model is shown those words and the rows, and nothing of what else was read in the talk.
    */
+  async #review(
+    g: Group,
+    turn: Turn & { heard?: string },
+    decisions: Decision[],
+    what: 'turn' | 'session',
+    runId = g.messages.at(-1)?.runId ?? '',
+  ): Promise<Decision[]> {
+    const [settled, second] = await Promise.all([
+      this.#settle(g, turn, decisions, what, runId),
+      this.#second(g, decisions, what, runId),
+    ]);
+    return settled.map((d) => {
+      if (d.do !== 'care') return d;
+      const read = second.get(d.from?.message ?? g.messages.at(-1)?.id ?? '');
+      return read === undefined ? d : { ...d, second: read };
+    });
+  }
+
+  /** Read each message once in isolation. The first model's guesses never enter this request. */
+  async #second(g: Group, decisions: readonly Decision[], what: string, runId: string) {
+    const { store, ledger } = this.#p;
+    const ids = new Set(
+      decisions.flatMap((d) => (d.do === 'care' ? [d.from?.message ?? g.messages.at(-1)?.id] : [])),
+    );
+    const results = new Map<string, NonNullable<Extract<Decision, { do: 'care' }>['second']>>();
+    for (const m of g.messages) {
+      if (!ids.has(m.id)) continue;
+      const { previous, shown } = store().readTx((r) => ({
+        previous: m.runId === '' ? '' : (lastOfBot(r, g.threadId, m.id)?.text ?? '').slice(-2000),
+        shown: shownTo(
+          r,
+          g,
+          CARE_KINDS.flatMap((kind) => ledger.ofKind(r, g, kind)),
+        )
+          .filter((f) => f.source !== m.id)
+          .slice(0, SHOWN),
+      }));
+      const parts = piecesOf(m.words);
+      const said =
+        parts.length !== 1
+          ? null
+          : await readAgain(
+              this.#p.ask,
+              {
+                runId,
+                key: `care:${what}:${m.id}`,
+                labels: g.labels,
+                bot: g.bot,
+                space: g.space,
+                threadId: g.threadId,
+                previous,
+                shown,
+                words: m.words,
+              },
+              this.#stop.signal,
+            ).catch((e: unknown) => {
+              this.#p.log().error('memory.care', e, { thread: g.threadId });
+              return null;
+            });
+      this.#stop.signal.throwIfAborted();
+      results.set(m.id, { said, previous });
+    }
+    return results;
+  }
+
   async #settle(
     g: Group,
     turn: Turn & { heard?: string },
@@ -599,44 +664,24 @@ export class Capture {
           this.#p.note(t, fact, pages, String(card['resolved_by']));
         return [];
       }
-      if (p.do === 'over') {
-        const at = this.#p.clock.now();
-        for (const id of p.options[answer] ?? []) {
-          const row = ledger.read(t, id);
-          if (row?.validTo !== null) continue;
-          settled(t, ledger, g, row, finish(t, ledger, row, { id: p.messageId, runId: '', at }));
+      if (p.do === 'care') {
+        const acts = Object.values(p.options).flat();
+        const chosen = Object.hasOwn(p.options, answer) ? p.options[answer] : undefined;
+        if (chosen === undefined) {
+          for (const id of acts.flatMap((a) => a.over)) ledger.untie(t, id, p.beside);
+          return [];
         }
+        const m = { id: p.messageId, runId: '', at: this.#p.clock.now() };
+        const refs = chosen.map((a) => {
+          const id = perform(t, ledger, g, a, m, true);
+          if (id === null) throw new XinuError('conflict', 'What I know has changed since.');
+          return id;
+        });
+        givesWay(t, ledger, p.beside, acts, refs);
+        t.append({ type: 'memory.kept', threadId, payload: { threadId, messageId: p.messageId, refs } });
         return [];
       }
       const ref = p.options[answer];
-      if (p.do === 'amend') {
-        const [row, beside] = [ref === undefined ? null : ledger.read(t, ref), ledger.read(t, p.beside)];
-        // The owner keeps both.
-        if (ref === undefined) for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
-        if (row === null || beside === null) return [];
-        // Another thing in the place of the first: it has a row already, and the first is over.
-        if (answer === p.over || isInstead(row, p.fact)) {
-          ledger.end(t, row.id, beside.id);
-          ledger.tie(t, row.id, beside.id);
-          if (ledger.read(t, row.id)?.supersededBy === beside.id)
-            settled(t, ledger, g, row, beside.id, p.fact);
-          return [];
-        }
-        const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
-        ledger.tie(t, row.id, kept.id);
-        // What stands beside it may say just that already.
-        ledger.end(t, beside.id, kept.id);
-        // One about somebody else is not replaced by it, and over all the same.
-        if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
-          finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
-        if (ledger.read(t, row.id)?.supersededBy === kept.id)
-          settled(t, ledger, g, row, kept.id, p.fact, beside);
-        t.append({
-          ...{ type: 'memory.kept', threadId },
-          payload: { threadId, messageId: p.messageId, refs: [kept.id] },
-        });
-        return [];
-      }
       if (ref === undefined) return [];
       messageId = p.messageId;
       if (p.do === 'forget') return [ref];
@@ -697,12 +742,14 @@ export class Capture {
     const read = await this.#ask(group, { ...turn, previous: promisesOf(said) }, 'session');
     if (read.items === null) return 'no_model';
     const { decisions: made, dropped } = decide(read.items, { ...turn, previous: said });
-    const decisions = await this.#settle(group, turn, made, 'session');
+    const decisions = await this.#review(group, turn, made, 'session');
     return store().tx((t) => {
       if (!standsAsRead(t, 'second', group, said)) return 'changed';
       const kept = sentencesKept(t, ledger, turn);
-      const mine = decisions.filter((d) => d.do !== 'keep' || !this.#isElsewhere(t, group, d));
-      const done = apply(t, ledger, group, asTheOwnerSaid(mine, kept, group.space));
+      const mine = decisions.filter(
+        (d) => (d.do !== 'keep' && d.do !== 'care') || !this.#isElsewhere(t, group, d),
+      );
+      const done = carryOut(t, ledger, group, asTheOwnerSaid(mine, kept, group.space));
       giveWay(t, ledger, turn, kept, done.placed);
       t.prepare(
         'DELETE FROM memory_due WHERE read = 1 AND message_id IN (SELECT value FROM json_each(?))',
@@ -737,15 +784,6 @@ const isAsideAlone = (words: string, phrases: readonly Phrase[]): boolean =>
   sentencesOf(words).length === 1 && phrases.some((p) => p.class === 'only_you' && saysLittle(p.rest));
 
 const SAID_SO = 'the owner said so';
-
-/** The new amount in the row that the owner chose. */
-const amended = (row: Fact, f: NewFact): NewFact => ({
-  ...f,
-  ...{ kind: row.kind, scope: row.scope, space: row.space, subject: row.subject, predicate: row.predicate },
-  ...{ value: withAmount(row.value, f.value) ?? f.value, sensitive: row.sensitive },
-  ...(row.due === null ? {} : { due: row.due }),
-  knownTo: row.scope.startsWith('space:') ? f.knownTo : null,
-});
 
 /** Where the words of a message begin among those of its group. */
 const offsetOf = (g: Group, m: Said): number =>

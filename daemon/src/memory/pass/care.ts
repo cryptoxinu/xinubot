@@ -1,0 +1,131 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Json, JsonObject } from '@xinu/proto';
+import { PREDICATES, amountsIn, nameOf, predicateOf, secondOf } from '../predicates.ts';
+import { holds, plain } from '../tombstones.ts';
+import type { Fact } from '../types.ts';
+import { bears, placeIn } from './evidence.ts';
+
+/*
+ * Medicines, allergies and illnesses. Of these several hold at once, and one that is changed or ended by mistake is
+ * missed. So two readings say in the same fields what the owner's words state, the second without seeing the first, and
+ * code compares them (`care-rows.ts`). It understands no sentence itself.
+ */
+
+export const isOfCare = (key: string): boolean => {
+  const kind = predicateOf(key);
+  return kind?.sensitive === 'health' && kind.many;
+};
+export const CARE_KINDS = PREDICATES.filter((p) => isOfCare(p.slug)).map((p) => p.slug);
+const IS = ['now', 'stops', 'maybe', 'asks', 'denies', 'past'] as const;
+const HOW = ['all', 'beside', 'unclear'] as const;
+
+/** What one reading makes of the owner's words about one thing. The fields stand in `care-fields.md`. */
+export interface Care {
+  kind: string;
+  whose: string;
+  name: string;
+  /** The words that name it. Empty: they do not. */
+  nameWords: string;
+  amount: string;
+  schedule: string;
+  is: (typeof IS)[number];
+  how: (typeof HOW)[number];
+}
+
+const FIELDS: JsonObject = {
+  kind: { type: 'string', enum: CARE_KINDS },
+  ...{ whose: { type: 'string' }, name: { type: 'string' }, name_words: { type: 'string' } },
+  ...{ amount: { type: 'string' }, schedule: { type: 'string' } },
+  ...{ is: { type: 'string', enum: [...IS] }, how: { type: 'string', enum: [...HOW] } },
+};
+export const CARE: JsonObject = {
+  ...{ type: 'object', properties: FIELDS, required: Object.keys(FIELDS), additionalProperties: false },
+};
+export const CARE_WORDS = readFileSync(join(import.meta.dirname, 'care-fields.md'), 'utf8').trim();
+
+/** Null for what does not have the form. */
+export function careIn(v: Json | undefined): Care | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const words = (k: string): string | null => {
+    const s = v[k];
+    return typeof s === 'string' ? s.trim() : null;
+  };
+  const [kind, whose, name] = [words('kind'), words('whose'), words('name')];
+  const [nameWords, amount, schedule] = [words('name_words'), words('amount'), words('schedule')];
+  const [is, how] = [IS.find((x) => x === v['is']), HOW.find((x) => x === v['how'])];
+  if (kind === null || !CARE_KINDS.includes(kind) || whose === null || whose === '') return null;
+  if (name === null || nameWords === null || amount === null || schedule === null) return null;
+  if (is === undefined || how === undefined) return null;
+  return { kind, whose, name, nameWords, amount, schedule, is, how };
+}
+
+// -- What code compares
+
+const wordsOf = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+(?:[.,]\d+)*/gu) ?? [];
+const isAlike = (a: string, b: string): boolean => plain(a) === plain(b);
+/** The whole name counts: milk is not almond milk, and vitamin C not vitamin D. */
+export const isOneName = (a: string, b: string): boolean => wordsOf(a).length > 0 && isAlike(a, b);
+const isOneAmount = (a: string, b: string): boolean =>
+  plain(a).replace(/\s/g, '') === plain(b).replace(/\s/g, '');
+
+/** Whether both readings say the same of the same thing of the same person. */
+export const isSameCare = (a: Care, b: Care): boolean =>
+  a.kind === b.kind &&
+  a.is === b.is &&
+  plain(a.whose) === plain(b.whose) &&
+  isAlike(a.name, b.name) &&
+  isOneAmount(a.amount, b.amount) &&
+  isAlike(a.schedule, b.schedule);
+
+/** Whether the owner's words name the thing themselves. */
+export const isNamed = (c: Care, words: string): boolean =>
+  isOneName(c.nameWords, c.name) && holds(plain(words), plain(c.nameWords));
+/** Whether the dose that a reading gives stands in the owner's words, digit for digit. */
+export const isDoseSaid = (c: Care, words: string): boolean =>
+  (c.amount === '' || bears(words, c.amount)) && (c.schedule === '' || placeIn(words, c.schedule) !== null);
+export const isIn = (name: string, text: string): boolean =>
+  wordsOf(name).length > 0 && wordsOf(name).every((w) => holds(plain(text), w));
+
+// -- What a row says
+
+/** A dose as it stands in a row: what is left of its value without the name. */
+export interface Dose {
+  amount: string;
+  schedule: string;
+}
+export const nameIn = (f: Pick<Fact, 'predicate' | 'value'>): string => {
+  const second = secondOf(f.predicate).replaceAll('_', ' ');
+  return second === '' ? nameOf(f.value) : second;
+};
+export const isRowOf = (c: Pick<Care, 'name'>, f: Pick<Fact, 'predicate' | 'value'>): boolean =>
+  isOneName(c.name, nameIn(f)) || isOneName(c.name, f.value);
+/** A row from words that name a thing in the middle of its dose: it may be this very thing or another one. */
+export const mayBeRowOf = (c: Pick<Care, 'name'>, f: Pick<Fact, 'predicate' | 'value'>): boolean =>
+  !isRowOf(c, f) && amountsIn(f.value).length > 0 && isIn(c.name, f.value);
+export function doseOf(f: Pick<Fact, 'predicate' | 'value'>): Dose {
+  if (predicateOf(f.predicate)?.each !== true) return { amount: '', schedule: '' };
+  const amounts = amountsIn(f.value);
+  const left = [...amounts, nameIn(f)].reduce((text, w) => without(text, w), f.value);
+  const schedule = left
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:[\s,;.:]|of(?!\p{L}))+|[\s,;.:]+$/giu, '')
+    .replace(/\s+,/g, ',');
+  return { amount: amounts.join(' and '), schedule };
+}
+function without(text: string, part: string): string {
+  const at = part === '' ? -1 : text.toLowerCase().indexOf(part.toLowerCase());
+  return at < 0 ? text : `${text.slice(0, at)} ${text.slice(at + part.length)}`;
+}
+export const inWords = ({ amount, schedule }: Dose): string =>
+  [amount, schedule].filter((x) => x !== '').join(' ');
+/** Whether a row says all that a statement says of the dose. */
+export function saysDose(f: Fact, c: Dose): boolean {
+  const dose = doseOf(f);
+  const isAll = isAlike(inWords(dose), inWords(c));
+  return (
+    isAll ||
+    ((c.amount === '' || isOneAmount(c.amount, dose.amount)) &&
+      (c.schedule === '' || isAlike(c.schedule, dose.schedule)))
+  );
+}

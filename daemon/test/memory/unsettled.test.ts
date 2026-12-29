@@ -22,6 +22,7 @@ test('unsettled.who: a side that a bot may not know is not told to it, and that 
   const s = captureLab(t);
   s.writer = () => [dose('5 mg Quokkaril')];
   await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril');
+  s.judge = () => null;
   s.writer = () => [dose('30 mg')];
   await s.say(s.chat({ bot: 'two' }), 'My Quokkaril is 30 mg now');
   for (const [bot, own, other] of [
@@ -54,19 +55,18 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
   const s = captureLab(t);
   s.writer = () => [dose('5 mg Quokkaril')];
   await s.say(s.chat(), 'I take 5 mg Quokkaril');
-  s.writer = () => [
-    dose('', { stance: 'denied', span: 'I stopped the Quokkaril', updates: row('5 mg Quokkaril') }),
-  ];
+  s.writer = () => [dose('', { stance: 'denied', span: 'I stopped the Quokkaril', updates: row('5 mg') })];
   await s.say(s.chat(), 'I stopped the Quokkaril');
   assert.match(await given(s, ASKS), /not settled: it may have changed or be over/);
 
   const forgets = captureLab(t);
   forgets.writer = () => [dose('5 mg Quokkaril')];
   await forgets.say(forgets.chat(), 'I take 5 mg Quokkaril');
-  forgets.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg Quokkaril') })];
+  forgets.judge = () => null;
+  forgets.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg') })];
   await forgets.say(forgets.chat(), 'My Quokkaril was changed to 10 mg Quokkaril');
   assert.match(await given(forgets, ASKS), MARK);
-  forgets.writer = () => [forget('5 mg Quokkaril', row('5 mg Quokkaril'))];
+  forgets.writer = () => [forget('5 mg Quokkaril', row('5 mg'))];
   await forgets.say(forgets.chat(), 'Forget that I take 5 mg Quokkaril');
   const block = await given(forgets, ASKS);
   assert.deepEqual([MARK.test(block), block.includes('5 mg'), block.includes('10 mg')], [false, false, true]);
@@ -77,7 +77,8 @@ test('unsettled.cost: the mark costs few tokens, a tool gives it too, and only a
   s.writer = () => [dose('5 mg Quokkaril')];
   await s.say(s.chat(), 'I take 5 mg Quokkaril');
   const plain = tokensOf(await given(s, ASKS));
-  s.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg Quokkaril') })];
+  s.judge = () => null;
+  s.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg') })];
   await s.say(s.chat(), 'My Quokkaril was changed to 10 mg Quokkaril');
   assert.ok(tokensOf(await given(s, ASKS)) - plain < 220);
 

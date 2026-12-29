@@ -10,7 +10,9 @@ import { PREDICATES, shownKey } from '../predicates.ts';
 import type { About } from '../place.ts';
 import type { Fact } from '../types.ts';
 
-const MOST_OUTPUT = 400;
+import { CARE, CARE_WORDS, type Care, careIn } from './care.ts';
+
+const MOST_OUTPUT = 700;
 const MOST_MS = 60_000;
 /** The end of what the bot had said, where its question stands. */
 const PREVIOUS = 2_000;
@@ -53,6 +55,7 @@ export interface PassItem {
   who?: Who;
   updates?: string;
   span: string;
+  care?: Care;
 }
 
 export interface Asked {
@@ -95,11 +98,12 @@ const ITEM: JsonObject = {
     ...{ reason: text, due: text },
     stance: one('affirmed', 'guessed', 'asked', 'past', 'denied', 'done', 'forget'),
     ...{ sensitive: { type: 'boolean' }, updates: text, span: { type: 'string' } },
+    care: { anyOf: [CARE, { type: 'null' }] },
     who: { type: ['string', 'null'], enum: ['only_you', 'everyone', 'every_space', null] },
   },
   required: [
     ...['kind', 'by', 'about', 'subject', 'predicate', 'value', 'reason', 'due', 'stance', 'sensitive'],
-    ...['who', 'updates', 'span'],
+    ...['who', 'updates', 'span', 'care'],
   ],
   additionalProperties: false,
 };
@@ -110,6 +114,8 @@ const OUTPUT: JsonObject = {
   additionalProperties: false,
 };
 const SYSTEM = `${readFileSync(join(import.meta.dirname, 'prompt.md'), 'utf8').trim()}
+
+${CARE_WORDS}
 
 Known words for \`predicate\`: ${PREDICATES.map((p) => p.slug).join(', ')}.`;
 
@@ -222,6 +228,7 @@ function itemOf(v: Json): PassItem[] {
     const s = v[k];
     return typeof s === 'string' ? s.trim() : '';
   };
+  const care = careIn(v['care']);
   const { kind, stance, about, by, who } = v;
   if (typeof kind !== 'string' || !KINDS.includes(kind)) return [];
   if (typeof stance !== 'string' || !STANCES.includes(stance)) return [];
@@ -234,6 +241,7 @@ function itemOf(v: Json): PassItem[] {
       ...(words('due') === '' ? {} : { due: words('due') }),
       ...(typeof who === 'string' && WHO.includes(who) ? { who: who as Who } : {}),
       ...(words('updates') === '' ? {} : { updates: words('updates') }),
+      ...(care === null ? {} : { care }),
       // Without a clear no, it is.
       ...{ sensitive: v['sensitive'] !== false, span: words('span') },
     },
