@@ -286,7 +286,7 @@ final class ComposerState {
   var holdsSend: Bool { typed.hasWords || attaching > 0 }
 
   /// The blocks of what is typed, or nil when there is nothing.
-  private func blocks() -> [MessageBlock]? {
+  func blocks() -> [MessageBlock]? {
     guard canSend else { return nil }
     let (typed, typedSpans) = Composition.trimmed(text, ranges)
     let (words, spans) = Composition.addressed(typed, typedSpans, to: about)

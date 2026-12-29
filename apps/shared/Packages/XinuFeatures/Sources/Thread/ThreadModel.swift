@@ -385,6 +385,10 @@ public final class ThreadModel {
     defer { isAsking = false }
     let meant = composer.canSend ? composer.typed : nil
     let (task, beside) = (composer.about, composer.isBeside)
+    // Before there is a new talk, which would stay behind empty.
+    if meant != nil, let blocks = composer.blocks(), await !composer.isOpen(for: blocks) {
+      return nil
+    }
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
       if let meant, composer.canSend, composer.typed == meant, composer.about == task,

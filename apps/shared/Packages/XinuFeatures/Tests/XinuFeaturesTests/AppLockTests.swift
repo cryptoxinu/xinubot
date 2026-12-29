@@ -34,8 +34,10 @@ import XinuVerify
     }
   }
 
-  private func scene(_ set: (inout FakeLock) -> Void = { _ in }) async throws -> Scene {
-    let (demo, workspace) = try await open(.empty)
+  private func scene(
+    _ scenario: Demo.Scenario = .empty, _ set: (inout FakeLock) -> Void = { _ in }
+  ) async throws -> Scene {
+    let (demo, workspace) = try await open(scenario)
     var lock = FakeLock()
     set(&lock)
     await demo.daemon.turn { [lock] in $0.lock = lock }
@@ -228,6 +230,21 @@ import XinuVerify
     await model.deny(all[1])
     #expect(it.faces() == asked && model.requests?.map(\.id) == [all[0].id])
     #expect(await it.demo.daemon.lock?.denied == [all[1].id])
+  }
+
+  @Test func noEmptyTalkIsLeftWhereTheFaceWasNotShown() async throws {
+    let it = try await scene(.talks)
+    let id = try #require(try await first("poppy", it.workspace))
+    let model = ThreadModel(id, workspace: it.workspace)
+    let task = Task { await model.follow() }
+    defer { task.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    model.composer.text = "Book the boat"
+    it.answer(.cancel)
+    #expect(await model.askInNewThread() == nil)
+    #expect(model.composer.text == "Book the boat" && model.composer.wasNotOpened)
+    #expect(
+      await it.demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" } == false)
   }
 
   // MARK: Ordered
