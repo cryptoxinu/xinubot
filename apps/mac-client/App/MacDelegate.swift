@@ -12,6 +12,7 @@ import XinuSync
 final class MacDelegate: NSObject, NSApplicationDelegate {
   let client: Client
   let files: MacFiles
+  let journal: WorkJournal
   /// What the window shows. It is here because the menu bar and the quick question lead there without a window too.
   let window = Desk()
   /// Of the demo, which has a client of its own.
@@ -31,6 +32,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   override init() {
     let keys = MacKeys.standard
     files = MacFiles(vault: keys.mirror)
+    journal = WorkJournal(vault: keys.mirror)
     client = Client(
       platform: .mac(keys: keys.vault, mirror: keys.mirror, files: files),
       identities: keys.identities,
@@ -68,6 +70,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     desk.open()
     keepFresh()
     presence.start()
+    journal.start(client)
     // Opened by the login, it waits in the menu bar.
     if Self.isOpenedByLogin, presence.around.options.showsItem { NSApp.hide(nil) }
   }
@@ -102,6 +105,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !Self.isOnlyShown else { return .terminateNow }
     presence.stop()
+    journal.close()
     Task {
       await client.quit()
       sender.reply(toApplicationShouldTerminate: true)
