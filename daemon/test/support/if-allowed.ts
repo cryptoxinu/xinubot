@@ -54,24 +54,28 @@ export const account = (x: OutboundTest, set: string): void =>
   void x.tx((tx) => tx.prepare(`UPDATE accounts SET ${set} WHERE kind = 'mail'`).run());
 
 /** A daemon that knows who is in a thread. */
-export const knowsThreads = (t: Parameters<typeof outboundStart>[0]): Promise<OutboundTest> => {
+export const knowsThreads = (
+  t: Parameters<typeof outboundStart>[0],
+  threadPeople = [MIRA],
+): Promise<OutboundTest> => {
   const wire = (): void =>
     registerSendFacts('mail', (target) => {
       const talk = target.channel === 'mail' ? target.replyTo?.threadId : undefined;
       const destination = talk === undefined ? null : sourceRef(target.account, talk);
-      return Promise.resolve({ threadPeople: [MIRA], destination });
+      return Promise.resolve({ threadPeople, destination });
     });
   return outboundStart(t, { modules: [fakeModule('mail-facts', { wire })] });
 };
 /** The same with a thread with Mira, and the owner's grant to answer there. */
 export async function withThread(
   t: Parameters<typeof outboundStart>[0],
+  people = [MIRA],
 ): Promise<{ x: OutboundTest; thread: ThreadRef; talk: FixtureThread }> {
-  const x = await knowsThreads(t);
+  const x = await knowsThreads(t, people);
   x.hasVoice();
   const at = x.clock.now() - HOUR;
   const messages = [{ id: 'm1', from: MIRA, at, text: 'When does the plan come?' }];
-  const talk: FixtureThread = { conversation: 'c1', subject: 'plan', people: [MIRA], messages };
+  const talk: FixtureThread = { conversation: 'c1', subject: 'plan', people, messages };
   const thread = x.channel.thread('mail', 'work', talk);
   x.grants({ ...toMira, replyTo: { threadId: 'c1', messageId: 'm1' } }, COVERS);
   return { x, thread, talk };

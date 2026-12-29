@@ -224,7 +224,7 @@
         "intent_id": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "channel": { "type": "text", "values": ["mail", "slack", "text"], "mark": "metadata" },
+        "channel": { "type": "text", "values": ["mail", "slack", "text", "x"], "mark": "metadata" },
         "account_id": { "type": "text", "mark": "metadata" },
         "target": { "type": "json", "mark": "content" },
         "text_blob": { "type": "text", "mark": "content" },
@@ -1623,6 +1623,61 @@
       },
       "primaryKey": ["id"]
     },
+    "x_holds": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "from": { "type": "text", "values": ["action", "handoff", "browser"], "mark": "metadata" },
+        "ref": { "type": "text", "mark": "metadata" },
+        "intent_id": { "type": "text", "mark": "metadata" },
+        "text_digest": { "type": "text", "mark": "metadata" },
+        "answers": { "type": "text", "optional": true, "mark": "metadata" },
+        "edits": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": { "type": "text", "values": ["claimed", "unresolved", "ended"], "mark": "metadata" },
+        "opened_at": { "type": "integer", "mark": "metadata" },
+        "ended": {
+          "type": "text",
+          "optional": true,
+          "values": ["posted", "refused", "there", "not_there"],
+          "mark": "metadata"
+        },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "post_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "taken_back_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "x_post_versions": {
+      "columns": {
+        "post_id": { "type": "text", "mark": "metadata" },
+        "original_id": { "type": "text", "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["post_id"]
+    },
+    "send_series": {
+      "columns": {
+        "series_id": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "action_id": { "type": "text", "mark": "metadata" },
+        "draft_id": { "type": "text", "mark": "metadata" },
+        "approval_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "used_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["series_id", "n"]
+    },
+    "x_looks": {
+      "columns": {
+        "who": { "type": "text", "mark": "metadata" },
+        "epoch": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["who"]
+    },
     "style_events": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1630,7 +1685,7 @@
         "run_id": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "channel": { "type": "text", "values": ["mail", "slack", "text"], "mark": "metadata" },
+        "channel": { "type": "text", "values": ["mail", "slack", "text", "x"], "mark": "metadata" },
         "kind": {
           "type": "text",
           "values": ["accepted", "edited", "rewritten", "discarded"],

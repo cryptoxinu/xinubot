@@ -72,6 +72,8 @@ const SIGN_INS = [
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
   ...['gmail.googleapis.com', 'mail.me.com', 'mail.yahoo.com', 'people.googleapis.com'],
   'sheets.googleapis.com',
+  // X's own interface (`fake-x`), and its website.
+  ...['api.x.com', 'x.com'],
   // Calendars and address books beside those of the two suites (`fake-dav.ts`).
   'icloud.com',
 ];
