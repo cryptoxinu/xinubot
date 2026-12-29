@@ -162,6 +162,8 @@ export class FileJobs {
   readonly rows: JobRows;
   readonly #p: JobParts;
   readonly #open = new Map<string, Running>();
+  /** Those that are being taken up again at this moment. */
+  readonly #goings = new Map<string, Promise<'going' | 'later'>>();
   #last: Promise<void> = Promise.resolve();
   #isClosed = false;
   #timer: { cancel(): void } | null = null;
@@ -241,12 +243,17 @@ export class FileJobs {
    * a new start of the daemon. Does nothing for a job that is over or at it already. `later`: the Mac is locked, and the job
    * goes on by itself once it is not.
    */
-  async goOn(id: string): Promise<'going' | 'later'> {
-    try {
-      return await this.#goOn(id);
-    } finally {
+  goOn(id: string): Promise<'going' | 'later'> {
+    // The look at what waits and the run that waits can ask in the same moment. The slower of two would clear the folder
+    // under the job that the other one has begun.
+    const own = this.#goings.get(id);
+    if (own !== undefined) return own;
+    const going = this.#goOn(id).finally(() => {
+      this.#goings.delete(id);
       this.#watch();
-    }
+    });
+    this.#goings.set(id, going);
+    return going;
   }
   async #goOn(id: string): Promise<'going' | 'later'> {
     if (this.#isClosed) throw new XinuError('tool_failed', 'the daemon is ending');

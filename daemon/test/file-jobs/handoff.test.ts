@@ -5,6 +5,7 @@ import { type TestContext, describe, it } from 'node:test';
 import type { FileHandoffCard, JsonObject, Labels } from '@xinu/proto';
 import { REQUEST } from '../../src/documents/request.ts';
 import { APPS } from '../../src/file-jobs/routes.ts';
+import type { Helper } from '../../src/helper/client.ts';
 import type { Called } from '../../src/tools/types.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
@@ -91,6 +92,30 @@ describe('handoff.return', () => {
     assert.deepEqual([checked, returned?.name], ['passed', 'done.pdf']);
     // The card on which it came back shows it, so there is no second one.
     assert.deepEqual(x.shown(), []);
+  });
+  it('taken up from two sides at once, it is looked at once, and nothing is cleared under it', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const c = await asksFor(x, w, 'acrobat', BLACKOUT);
+    x.replies('file_handoff', {
+      ...{ action: 'give_back', blob: await x.sent(await good(), 'application/octet-stream') },
+      name: 'done.pdf',
+    });
+    const call = x.desk.helper.call.bind(x.desk.helper);
+    const isAtWork = Promise.withResolvers<void>();
+    let looks = 0;
+    const held: Helper['call'] = async (method, params) => {
+      if (method === 'docs.start') isAtWork.resolve();
+      // The second one is slow, and comes to the folder when the first has begun.
+      if (method === 'system.session_state' && ++looks === 2) await isAtWork.promise;
+      return call(method, params);
+    };
+    x.desk.helper.call = held;
+    const id = String(x.rows()[0]?.['id']);
+    await Promise.all([x.jobs.goOn(id), x.jobs.goOn(id)]);
+    const done = await x.goOn(w, c);
+    assert.deepEqual([answerOf(done)['state'], failedIn(done), looks], ['done', [], 1], words(done));
+    assert.equal(cardOf(x).checked, 'passed');
   });
   it('a blacked-out file with something left over stays private, and the card names what failed', async (t) => {
     const REST = 'the rest looks the same';
