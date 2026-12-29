@@ -23,7 +23,6 @@ import {
   movesRows,
   startsByItself,
 } from './kinds.ts';
-import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { type Asking, answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { PURCHASE, isPaidByRoutine } from './routine-pays.ts';
@@ -56,7 +55,7 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
 
 /**
  * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
- * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
+ * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfInSession`: only to learn whether an
  * order of the owner would let it go. `sheet`: the hard blocks that the owner is asked about in place of a refusal (R-711).
  */
 export function judge(
@@ -64,7 +63,6 @@ export function judge(
   o: {
     dataRoot: string;
     grant: Which;
-    asIfOrdered?: true;
     asIfInSession?: true;
     sheet?: readonly Fired[];
   },
@@ -148,7 +146,6 @@ function judgeAlone(
   o: {
     dataRoot: string;
     grant: Which;
-    asIfOrdered?: true;
     mayOpenMore?: true;
     sheet?: readonly Fired[];
   },
@@ -194,6 +191,8 @@ function judgeAlone(
 
   const asks = asksOf(asking);
   const isHome = isHomeSheet(sheet);
+  // R-732: even opening the page without sending anything needs a fresh yes in either kind of chat.
+  const homeOnce = isHome && (c.a.labels.private || c.a.labels.untrusted);
   const onFloor = (sheet.length > 0 && !isHome) || asks.some((a) => a.list === 'signature');
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
@@ -207,11 +206,9 @@ function judgeAlone(
     tight.carries &&
     !onFloor &&
     (ownerWords || isPromised(c, { ...start, tainted: tight.untrusted, conditions }));
-  const order = isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null;
-  const isAsTold = isHeldBack && (o.asIfOrdered === true || order !== null);
   const need: Need = {
     tainted: tight.untrusted,
-    disclosure: !told && (tight.disclosure === 'ask' || (isHeldBack && !isAsTold)),
+    disclosure: !told && (tight.disclosure === 'ask' || isHeldBack),
     conditions,
   };
   // What runs by itself, reaches others through a file, takes rows out online, is a picture that nobody ordered, or cannot
@@ -226,7 +223,9 @@ function judgeAlone(
     tight.typed === 'ask' || tight.control || doubt !== null || isEachTime || (ownerWords && need.disclosure);
   const wanted = isHome || start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
-    onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
+    onFloor || homeOnce || uncovered || !wanted
+      ? { grant: null, limited: null }
+      : matchGrant(c, need, o.grant);
   const isLetIn = isHome && match.grant !== null;
   // What the term itself would cover is no other reason to ask, so that the card names the limit.
   const body = (match.grant ?? match.limited?.grant)?.body;
@@ -243,7 +242,6 @@ function judgeAlone(
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
-    ['order.owner', false, isAsTold],
   ];
   for (const [ruleId, asks, noted] of step7)
     if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
@@ -271,11 +269,10 @@ function judgeAlone(
       ...choicesFor(c, allowed, {
         ...{ onFloor, uncovered, conditions, stopped, taskFirst },
         isErrand: errand !== null,
-        ...(isHome ? { home: need.tainted || need.disclosure ? 'once' : 'always' } : {}),
+        ...(isHome ? { home: homeOnce || need.tainted || need.disclosure ? 'once' : 'always' } : {}),
       }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
       ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
-      ...(order === null ? {} : { order }),
     },
     log: isLetIn ? log.map((l) => (l.step === 1 ? { ...l, answer: 'allow' } : l)) : log,
     limited: match.limited,

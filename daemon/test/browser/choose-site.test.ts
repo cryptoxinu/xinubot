@@ -46,6 +46,27 @@ test('choose.one: of several accounts the one that this bot may use, and no word
   assert.deepEqual(await asks(`Look at ${SITE}`), { account: mine }, 'a pause makes no second one');
 });
 
+test('choose.end: after a choice only the account on the sheet is signed out', async (t) => {
+  const { x, put } = await lab(t);
+  const one = put('mine', 'Mine', ['primary']);
+  const two = put('office', 'At work', ['primary']);
+  const w = await x.p.atWork({ words: 'Stop using my login at shop.example.org' });
+  const first = await x.call(w, 'sign_in', { op: 'sign_out', site: SITE });
+  const which = await x.answer(w, first);
+  assert.match(words(which), /At work/);
+  assert.match(words(which), /Mine/);
+  const selected = await x.call(w, 'sign_in', { op: 'sign_out', account: two });
+  assert.equal(selected.wait?.needs, 'approval', words(selected));
+  assert.equal(x.actionOf(selected).target['account'], two);
+  assert.match(JSON.stringify(x.p.card(x.actionOf(selected).id).body), /At work/);
+  const state = (id: string) =>
+    x.p.read((r) => r.prepare('SELECT state FROM accounts WHERE id = ?').get([id]))?.['state'];
+  assert.deepEqual([state(one), state(two)], ['ok', 'ok']);
+  await x.answer(w, selected);
+  assert.deepEqual([state(one), state(two)], ['ok', 'needs_sign_in']);
+  await w.end();
+});
+
 test('choose.several: the one that the owner named, and else they are asked by the names of this bot alone', async (t) => {
   const { x, put, rows, asks } = await lab(t);
   const [mine, work] = [put('mine', 'Mine', ['primary']), put('work', 'At work', ['primary', 'second'])];

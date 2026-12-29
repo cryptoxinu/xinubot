@@ -192,11 +192,21 @@ export function signInTool(p: SignInParts): Tool {
     const target = account === null ? { site } : { account };
     const isEnd = op === 'sign_out';
     if (isEnd || account === null) {
-      const origin = siteIn(args, ctx);
+      const chosen =
+        account === null
+          ? null
+          : browser.sites.need(account, { runId: ctx.runId, space: ctx.space, signingIn: true });
+      const origin = chosen?.origin ?? site;
       const { door, place } = browser.doorTo({ space: ctx.space, origin, runId: ctx.runId, another });
       const at = place === null ? {} : { sites: place };
-      if (isEnd)
-        return { ...factsOf({ ...target, ends: true }, `Your login at ${origin} is no longer used`), ...at };
+      if (isEnd) {
+        const where = chosen === null ? origin : nameOf({ origin, name: chosen.label });
+        return {
+          ...factsOf({ ...target, ends: true }, `Your login at ${where} is no longer used`),
+          account,
+          ...at,
+        };
+      }
       if (door === 'new')
         return { ...factsOf({ ...target, isNew: true }, `You sign in at ${origin} for this bot`), ...at };
     }

@@ -9,7 +9,7 @@ import { type Call, open } from '../fakes/fixture-tools.ts';
 import { HOME } from '../support/example-home.ts';
 import { isRoutine, joins } from '../support/joins.ts';
 import { mandateLab } from '../support/mandate-lab.ts';
-import { TAINTED } from '../support/policy-start.ts';
+import { PRIVATE, TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { routineTools } from '../support/routine-tools.ts';
 
@@ -97,6 +97,19 @@ test('home_device.outside: after outside text only an order opens it, and "alway
   model.says = 'ordered';
   const d = await p.judge(later.ctx, device());
   assert.deepEqual([d.answer, d.choices], ['ask', ['once', 'deny']], 'the owner wants it');
+});
+
+test('home_device.private: a private chat needs a new sheet even without outside text', async (t) => {
+  const { p } = await lab(t);
+  const first = await p.atWork({ words: 'Open my NAS' });
+  const { action } = await p.propose(first.ctx, device());
+  p.decide(action?.id ?? assert.fail('there is no sheet'), 'always');
+  await first.end();
+  const later = await p.atWork({ words: 'Open my NAS again' });
+  p.tx((x) => p.labels.add(x, later.run.threadId, PRIVATE, 'stp_mail'));
+  const d = await p.judge(later.ctx, device());
+  assert.deepEqual([d.answer, d.choices], ['ask', ['once', 'deny']]);
+  await later.end();
 });
 
 test('home_device.always: it holds for this number and port, whatever it is called, and asks no model', async (t) => {

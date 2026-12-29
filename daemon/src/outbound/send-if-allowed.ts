@@ -396,7 +396,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (d.rev !== by.rev) return MOVED;
       // Whoever asked who writes can have the owner's answer since, and what could not be read may be there now: it is looked at.
       const kept = keptFor({ ...d, context: without(d.context, 'asksWho', 'unread') });
-      if (kept !== null) return { came: not(kept.code, kept.why) };
+      if (kept !== null && kept.why !== 'answers_elsewhere') return { came: not(kept.code, kept.why) };
       return { noted: note(r, draftId), text: o.drafts().textOf(r, d) };
     });
     if ('came' in first) return first;
@@ -414,7 +414,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
     }
     const d = asNoted(noted);
     const kept = keptFor(d);
-    if (kept !== null) return { came: not(kept.code, kept.why), card: heldFor(d.context) };
+    if (kept !== null && kept.why !== 'answers_elsewhere')
+      return { came: not(kept.code, kept.why), card: heldFor(d.context) };
 
     const j = await judged({ ...noted, d }, text, by);
     if ('refused' in j) return j.refused;
@@ -425,6 +426,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
         : { came: not('needs_approval', 'who gets it has changed, so the owner has to see it first') };
     }
     const { decision, action } = j;
+    // R-601: the reply address goes through policy too, but only the owner's Send on this draft releases it.
+    if (kept !== null) return { came: not(kept.code, kept.why), card: heldFor(d.context) };
     if (decision.isOrdered === true)
       return {
         came: not('needs_approval', 'the app of the owner signs it'),

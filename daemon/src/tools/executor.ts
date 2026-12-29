@@ -450,7 +450,9 @@ export class Executor implements ToolExecutor {
     const { decision, p } = j;
     // What another bot is told by the owner's order has a row like what they allow on a card: the tool looks at it when it
     // tells, and "Undo" finds it.
-    const isPlain = ready.effect !== 'external_effect' && p.tells === undefined;
+    // A new login needs its order on record when the site checks whether this run may use it.
+    const opensSite = p.tool === 'sign_in' && p.operation === 'sign_in' && p.target['isNew'] === true;
+    const isPlain = ready.effect !== 'external_effect' && p.tells === undefined && !opensSite;
     if (decision.answer === 'allow' && isPlain) return this.#attempt(at, ready);
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');

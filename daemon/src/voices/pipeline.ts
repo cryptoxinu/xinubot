@@ -121,7 +121,7 @@ export class Pipeline {
     });
     if (done !== null) return done;
 
-    const a = await this.#whereItBelongs(given, by);
+    const { a, reply } = await this.#whereItBelongs(given, by);
     const account = await this.#account(a, by);
     const builder = targetBuilder(account.kind);
     if (builder === null) throw new NoWay('channel');
@@ -148,9 +148,13 @@ export class Pipeline {
         ...placing.find(r, at, to, by.runId, chosen),
       };
     });
-    const answersTo = thread === undefined ? [] : ((await builder.answersTo?.(thread)) ?? []);
+    // R-601, R-709: show the other address on the draft. Only the owner's Send can use it, even in a new mail.
+    const elsewhere = reply ?? (thread === undefined ? [] : ((await builder.answersTo?.(thread)) ?? []));
     const seen = await this.#p.answersSeen(by.threadId);
-    this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
+    const answersTo = [...elsewhere];
+    for (const { handle, entity } of place.recipients)
+      if (entity === undefined && isAmong(seen, handle) && !isAmong(answersTo, handle))
+        answersTo.push(handle);
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const waiting = await this.#waiting(source, account, handles, thread);
@@ -211,9 +215,9 @@ export class Pipeline {
    * (rule 38). Anybody else, another conversation, account or channel, is for the owner to name in their own words, and then
    * it is a draft as any other. No text from outside turns an answer into a message to somebody else.
    */
-  async #whereItBelongs(a: DraftArgs, by: Asker): Promise<DraftArgs> {
+  async #whereItBelongs(a: DraftArgs, by: Asker): Promise<{ a: DraftArgs; reply?: string[] }> {
     const home = this.#p.store().readTx((r) => repliesTo(r, by.threadId));
-    if (home === null) return a;
+    if (home === null) return { a };
     const { thread } = a;
     const isPlain = thread === undefined && a.account === undefined && a.channel === home.channel;
     const account = await this.#account(isPlain ? { ...a, account: home.account } : a, by);
@@ -226,6 +230,8 @@ export class Pipeline {
         isDeepStrictEqual({ ...thread }, { ...home }) ||
         (await source?.excerpt(thread, THREAD_TOKENS))?.conversation === there.conversation);
     const inside = isSame ? (there.people ?? []) : [];
+    // The reply address of this conversation may be put on its card. It is not a participant.
+    const reply = isSame ? ((await targetBuilder(account.kind)?.answersTo?.(thread ?? home)) ?? []) : [];
     const { recipients, others } = this.#p.store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
       const at = { space: by.space, bot: by.bot, channel: a.channel, account, tapped: by.tapped ?? [] };
@@ -237,7 +243,7 @@ export class Pipeline {
         old?.accountId === account.id &&
         (thread === undefined || isDeepStrictEqual({ ...thread }, { ...old.context.thread }));
       const before = stays ? old.context.recipients.map((p) => p.handle) : [];
-      const known = [...inside, ...before, ...at.tapped];
+      const known = [...inside, ...reply, ...before, ...at.tapped];
       const said = ownerWords(r, by.runId);
       const people = peopleOf(r, by.space);
       const isNamed = (p: Recipient): boolean =>
@@ -255,8 +261,9 @@ export class Pipeline {
         'this chat was opened to answer one conversation, and only the owner can name somebody else or another place, in their own words. Draft to those whom `conversation` shows, or ask the owner',
         { field: 'recipients' },
       );
-    const isAnswer = isSame && recipients.some((p) => isAmong(inside, p.handle));
-    return isAnswer && thread === undefined ? { ...a, thread: home } : a;
+    const isAnswer = isSame && recipients.some((p) => isAmong(inside, p.handle) || isAmong(reply, p.handle));
+    if (!isAnswer) return { a };
+    return { a: thread === undefined ? { ...a, thread: home } : a, reply };
   }
 
   /** The conversation that this chat was opened for. No other can be named, so a ref from outside reads nothing. */
@@ -333,30 +340,6 @@ export class Pipeline {
       recipients.map((x) => x.handle),
     );
     return accounts.find((x) => x.id === id);
-  }
-  /**
-   * A message can ask for its answers at an address of somebody else. A bot that has read it does not write there by
-   * itself, in an answer or in a new message: the owner names the address, or puts it on the card. `seen`: of what was
-   * read in this chat. Somebody whom the owner knows may have such an address, and a new message to them is none to that.
-   */
-  #onlyTheOwner(
-    { answersTo, seen }: { answersTo: readonly string[]; seen: ReadonlySet<string> },
-    to: readonly Recipient[],
-    old: Draft | null,
-    by: Asker,
-  ): void {
-    const there = to.filter(
-      (p) => isAmong(answersTo, p.handle) || (p.entity === undefined && isAmong(seen, p.handle)),
-    );
-    if (there.length === 0) return;
-    const before = (old?.context.recipients ?? []).map((p) => p.handle);
-    const said = this.#p.store().readTx((r) => ownerWords(r, by.runId));
-    if (there.every((p) => isAmong(before, p.handle) || namesHandle(said, p.handle))) return;
-    throw new XinuError(
-      'invalid_argument',
-      'a message that was read here asks for answers at one of these addresses, which is not who wrote it. Draft to who wrote it: the card tells the owner, and only they can choose the other address',
-      { field: 'recipients' },
-    );
   }
   #replaced(r: Reader, q: { draftId: string; rev: number }, by: Asker): Draft {
     const d = this.#p.drafts.read(r, q.draftId);

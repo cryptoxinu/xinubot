@@ -127,6 +127,24 @@ describe('the tool browser', { skip: noChrome }, () => {
     await w.end();
   });
 
+  test('act.signature: the fee on the sheet must still be the fee on the agreement', async () => {
+    x.web.set('/agreement', {
+      body: `<title>Agreement</title><p id=fee>Fee 49.80 EUR</p>
+      <form method=post action="/accepted"><button>Sign agreement</button></form>`,
+    });
+    x.web.set('/accepted', { body: page('Thanks', 'Signed') });
+    const w = await x.p.atWork({ words: 'Sign the agreement' });
+    const { facts, outline } = await x.open(w, at('/agreement'));
+    const press = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Sign agreement') });
+    assert.equal(press.wait?.needs, 'approval', words(press));
+    assert.match(JSON.stringify(x.p.card(x.actionOf(press).id).body), /Fee 49\.80 EUR/);
+    const [o] = x.browser.tabs.ofRun(w.run.id);
+    await o?.page?.page.evaluate(`document.getElementById('fee').textContent = 'Fee 498.00 EUR'`);
+    refusedWith(await x.answer(w, press), 'approval_mismatch', /changed since the owner was asked/);
+    assert.equal(x.web.hits('/accepted'), 0);
+    await w.end();
+  });
+
   test('act.field_only: a space typed on a button sends nothing, orders nothing and asks nobody', async () => {
     x.web.set('/shop', {
       body: `<title>Shop</title><form method=post action="/ordered"><button>Place order</button></form>

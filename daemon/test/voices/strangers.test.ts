@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
+import { namesHandle } from '../../src/voices/addresses.ts';
 import { calledIn, ownerWords } from '../../src/voices/relations.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { voicesStart } from '../support/voices-start.ts';
@@ -109,7 +110,8 @@ test('voice.called: a word for somebody else says nothing of who gets the messag
 });
 
 const [ONE, TWO] = ['one@post.example', 'two@post.example'];
-const REFUSED = /only they can choose the other address/;
+const needsReview = (card: { noGrant?: string; grantMaySend: boolean }) =>
+  assert.deepEqual([card.grantMaySend, card.noGrant], [false, 'answers_elsewhere']);
 
 test('voice.answers_elsewhere: each address that a mail asks for needs a word of the owner of its own', async (t) => {
   const x = await voicesStart(t);
@@ -125,16 +127,13 @@ test('voice.answers_elsewhere: each address that a mail asks for needs a word of
       { handle: ONE, kind: 'to' },
       { handle: TWO, kind },
     ];
-    for (const to of [both, both.toReversed()])
-      assert.match(await x.call(mail(to, { thread }), { said }), REFUSED, `${kind} ${to[0]?.handle}`);
+    for (const to of [both, both.toReversed()]) {
+      const d = await x.draft(mail(to, { thread }), { said });
+      needsReview(x.card(d).body);
+      assert.deepEqual(d.context.recipients.map((p) => p.handle).sort(), [ONE, TWO]);
+    }
   }
-  // A part of a longer address is another one.
-  x.channel.answers = ['x@post.example'];
-  assert.match(
-    await x.call(mail([{ handle: 'x@post.example' }], { thread }), { said: 'Answer max@post.example.' }),
-    REFUSED,
-  );
-  assert.deepEqual(x.drafts(), []);
+  assert.equal(namesHandle('Answer max@post.example.', 'x@post.example'), false);
   x.channel.answers = [ONE, TWO];
   const d = await x.draft(mail([{ handle: ONE }, { handle: TWO, kind: 'cc' }], { thread }), {
     said: `Answer them at ${ONE} and ${TWO}.`,
@@ -175,10 +174,11 @@ test('voice.answers_elsewhere: an address is named by itself alone, whole, and h
   ];
   for (const [n, [asked, named]] of others.entries()) {
     x.channel.answers = [asked];
-    const told = await x.call(to(asked, kinds[n % 3] ?? 'to'), { said: `Answer them at ${named}, please.` });
-    assert.match(told, REFUSED, `${named} is not ${asked}`);
+    const said = `Answer them at ${named}, please.`;
+    assert.equal(namesHandle(said, asked), false, `${named} is not ${asked}`);
+    const d = await x.draft(to(asked, kinds[n % 3] ?? 'to'), { said });
+    needsReview(x.card(d).body);
   }
-  assert.deepEqual(x.drafts(), []);
   // And each of these is the same one.
   for (const [n, [asked, named]] of (
     [
@@ -202,6 +202,7 @@ test('voice.answers_elsewhere: an address is named by itself alone, whole, and h
     ] as const
   ).entries()) {
     x.channel.answers = [asked];
+    assert.equal(namesHandle(`Answer them at ${named}.`, asked), true);
     const d = await x.draft(to(asked, kinds[n % 3] ?? 'to'), { said: `Answer them at ${named}.` });
     assert.ok(x.card(d).body.flags.includes('answers_elsewhere'), `${named} is ${asked}`);
   }
@@ -276,8 +277,8 @@ test('voice.answers_elsewhere: nobody writes a new mail while it is not known wh
   const told = await x.call(...ask);
   assert.match(told, /it cannot be read now/);
   isDown = false;
-  assert.match(await x.call(...ask), REFUSED);
   assert.deepEqual(x.drafts(), []);
+  needsReview(x.card(await x.draft(...ask)).body);
 });
 
 test('voice.answers_elsewhere: nobody writes a new mail where nobody keeps what was read before', async (t) => {
@@ -297,8 +298,7 @@ test('voice.answers_elsewhere: a new mail is no way around it, and somebody the 
   const x = await voicesStart(t, { modules: [seen] });
   x.writes(PLAN);
   const fresh = mail([{ handle: ONE }]);
-  assert.match(await x.call(fresh, { said: 'Ask them for the plan.' }), REFUSED);
-  assert.deepEqual(x.drafts(), []);
+  needsReview(x.card(await x.draft(fresh, { said: 'Ask them for the plan.' })).body);
   const named = await x.draft(fresh, { said: `Ask ${ONE} for the plan.` });
   assert.deepEqual(
     named.context.recipients.map((r) => r.handle),

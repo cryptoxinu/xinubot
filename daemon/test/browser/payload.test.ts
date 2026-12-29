@@ -74,6 +74,13 @@ test('card.order: what the page says of money stands on the sheet of an order, a
   const shown = (now: Judged): string =>
     new TextDecoder().decode(shownAct({ act: click, now, url, files: [], downloads: false }));
   const cart = 'One blue tent\nShipping 4.90 EUR\nTotal 49.80 EUR';
+  const signature = (fee: string): Judged => ({
+    ...order(fee),
+    class: 'sign',
+    facts: control('Sign agreement'),
+  });
+  assert.match(shown(signature('Fee 49.80 EUR')), /Fee 49\.80 EUR/);
+  assert.notEqual(shown(signature('Fee 49.80 EUR')), shown(signature('Fee 498.00 EUR')));
   const lines = shown(order(cart)).split('\n');
   assert.ok(lines.includes('The page says of money: “Total 49.80 EUR”'), lines.join('|'));
   assert.ok(lines.includes('The page says of money: “Shipping 4.90 EUR”'), lines.join('|'));

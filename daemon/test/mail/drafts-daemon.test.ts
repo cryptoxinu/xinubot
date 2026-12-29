@@ -141,17 +141,39 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
     ...{ brief: 'the key is at the front desk', thread },
   });
   const text = "The key's at the front desk, so just ask there.";
-  await x.ask('Tell Dana where the key is.', drafts(to(other)), says('I cannot write there.'));
-  assert.match(x.heard(), /only they can choose the other address/);
-  // Nor in a mail of its own, after one that asks for it was read.
+  // R-547, R-709: the owner can refer to the reply address without copying it. The message cannot approve it.
+  const run = await x.begin(
+    'Reply to the address she gave.',
+    drafts({ ...to(other), intent: 'send_if_allowed' }),
+    written(text),
+    says('Review the address.'),
+  );
+  assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
+  const reply = x.card();
+  assert.notEqual(reply.ordered, true);
+  assert.ok(
+    d.rows(
+      "SELECT n FROM audit_log WHERE kind = 'decision' AND body ->> '$.runId' = ? AND body ->> '$.operation' = 'send'",
+      run,
+    ).length > 0,
+  );
+  assert.deepEqual(target(reply)['to'], [other]);
+  assert.deepEqual([reply.grantMaySend, reply.noGrant], [false, 'answers_elsewhere']);
+  assert.match(JSON.stringify(reply.notes), /dana@firm-mail\.example/);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft'").length, 1);
+  assert.deepEqual(mails.writes(), []);
+  // A new draft to an address just read in mail needs the same review.
   await x.ask(
     'Tell Dana where the key is.',
     call('tool_call', { op: 'call', name: 'mail', operation: 'read', args: { ref: thread } }),
     drafts({ recipients: [{ handle: other }], brief: 'the key is at the front desk', subject: 'The key' }),
-    says('I cannot write there.'),
+    written(text),
+    says('Review the address.'),
   );
-  assert.match(x.heard(), /only they can choose the other address/);
-  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'draft'"), []);
+  const fresh = x.card();
+  assert.notEqual(fresh.id, reply.id);
+  assert.deepEqual([target(fresh)['to'], fresh.noGrant], [[other], 'answers_elsewhere']);
+  assert.deepEqual(mails.writes(), []);
 
   await x.ask('Tell Dana where the key is.', drafts(to(DANA)), written(text), says('It is on the card.'));
   const card = x.card();

@@ -180,7 +180,7 @@ export interface Judged extends Classed {
   facts: ControlFacts | null;
   raw: RawControl | null;
   url: string | null;
-  /** Of an order: what the page says of money at this moment. */
+  /** Of an order or signature: what the page says of money at this moment. */
   money?: MoneyLines;
 }
 
@@ -704,7 +704,9 @@ export class Tab {
     this.#look.known.set(ref, known);
     const now = this.#judge(known, a);
     if (isStricter(now.class, then.class)) throw stale();
-    return now.class === 'order' ? { ...now, money: moneyLines(documents.said.map((d) => d.text)) } : now;
+    return now.class === 'order' || now.class === 'sign'
+      ? { ...now, money: moneyLines(documents.said.map((d) => d.text)) }
+      : now;
   }
 
   /**

@@ -54,7 +54,7 @@ export function shownAct({ act, now, url, files, downloads }: Shown): Uint8Array
         `and ${hidden.length} hidden ${hidden.length === 1 ? 'field' : 'fields'}: ${namesOf(hidden)}`,
       );
   }
-  if (now.class === 'order') lines.push(...costOf(now.money));
+  if (now.class === 'order' || now.class === 'sign') lines.push(...costOf(now.money));
   for (const f of files) lines.push(`File: ${quoted(one(f.name))}, ${f.size} bytes, ${f.sha256}`);
   return new TextEncoder().encode(lines.join('\n'));
 }

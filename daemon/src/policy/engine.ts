@@ -5,7 +5,6 @@ import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { readAction } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
-import { isLockOn } from '../unlock/settings.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -17,14 +16,11 @@ import { type Case, type SendKeys, caseOf, findAccount, handleOf, sendTargetOf }
 import { closedWay } from './closed-way.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
-import { takesPrivate } from './disclosure.ts';
 import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, isAtLinkLimit, judge, shownText } from './judge.ts';
 import { leavesOwner, startsByItself } from './kinds.ts';
 import { joinLabels, labelsAround } from './labels.ts';
-import type { OrderAsked, ReadOrder } from './order-reader.ts';
-import { mayBeOrdered } from './ordered-share.ts';
 import {
   type Asking,
   type Letter,
@@ -70,7 +66,6 @@ import type {
   Decision,
   LabelStore,
   OrderAnswer,
-  OrderRead,
   OwnerOrder,
   OwnOrder,
   Policy,
@@ -97,8 +92,6 @@ export interface PolicyParts {
   approvals: Approvals;
   verify: Verify;
   /** Says which words of the owner order an act. Null: there is no model to ask. */
-  readOrder: () => ReadOrder | null;
-  /** The same for what they said in their open app. */
   readOwner: () => ReadOwner | null;
 }
 
@@ -199,8 +192,6 @@ export class StoredPolicy implements Policy, OwnerOrder {
   /** The question to a model has what is left of the time. Without an answer in it the act is judged as one that nobody read. */
   async #inTime(until: number, { p, keys }: Prepared): Promise<AsRead> {
     const { clock } = this.#o;
-    // Without the lock the original reader has its own eight seconds after preparation.
-    if (!this.#o.store().readTx(isLockOn)) return this.#asOrdered(p, keys);
     const late = new Error('the order was not read in time');
     try {
       return await withDeadline(clock, until - clock.elapsed(), this.#asOrdered(p, keys), () => late);
@@ -210,13 +201,12 @@ export class StoredPolicy implements Policy, OwnerOrder {
     }
   }
 
-  /** With what a model has read of an order, where one could answer all that asks. One reader is asked, never both. */
+  /** With what a model has read of an order, where one could answer all that asks. */
   async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<AsRead> {
     const own = await this.#ownOf(p, keys, 'where it asks');
     if (own === 'which') return { p, isOpen: true };
-    if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
-    const order = await this.#orderOf(p, keys);
-    return { p: order === null ? p : { ...p, order } };
+    // R-709: uncertainty leaves the original sheet. No second reader judges the words.
+    return { p: own === null || typeof own === 'string' ? p : { ...p, own } };
   }
 
   /**
@@ -399,36 +389,6 @@ export class StoredPolicy implements Policy, OwnerOrder {
         ? {}
         : { pays: { names: pays.names, sum: amountText(BigInt(pays.minor), pays.currency) } }),
       text,
-    };
-  }
-
-  /**
-   * Which words of the owner order this, as a model reads them. It is asked only where such an order is all that is missing
-   * and its words can be there at all. No answer, in time or at all, leaves the question to the owner.
-   */
-  async #orderOf(p: ProposedAction, keys: SendKeys | null): Promise<OrderRead | null> {
-    const read = this.#o.readOrder();
-    if (read === null) return null;
-    const question = this.#o.store().tx((t) => this.#questionOf(t, p, keys));
-    if (question === null) return null;
-    try {
-      return await read(question);
-    } catch (e) {
-      this.#o.log.error('policy.read_order', e, { run: p.runId, tool: p.tool });
-      return null;
-    }
-  }
-  #questionOf(t: Tx, p: ProposedAction, keys: SendKeys | null): OrderAsked | null {
-    const { dataRoot } = this.#o;
-    const c = this.#caseOf(t, p, keys);
-    if (!takesPrivate(c)) return null;
-    const found = mayBeOrdered(c);
-    if (found === null || judge(c, { dataRoot, grant: undefined }).decision.answer !== 'ask') return null;
-    if (judge(c, { dataRoot, grant: undefined, asIfOrdered: true }).decision.answer !== 'allow') return null;
-    const { id: runId, bot, space, threadId } = c.run;
-    return {
-      ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels },
-      ...{ ...found, tool: p.tool, operation: p.operation },
     };
   }
 

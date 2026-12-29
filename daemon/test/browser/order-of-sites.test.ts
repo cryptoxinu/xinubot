@@ -412,10 +412,14 @@ test('sites.joined: what the owner writes to a routine at work is their order at
 
   // The login that they ordered serves this work, and the next run of the routine needs their list.
   model.says = yes;
-  const done = await x.p.propose(w.ctx, await callOf(w.run.id, 'in', SHOP));
-  assert.equal(done.action?.state, 'approved');
-  const chosen = x.browser.chooseSite(SPACE, SHOP, { runId: w.run.id });
-  const account = chosen !== null && 'account' in chosen ? chosen.account : assert.fail('nothing was chosen');
+  // Only the page is played. The executor must keep the order before the site checks this run.
+  const checked = t.mock.method(x.browser, 'siteFor');
+  t.mock.method(x.browser, 'take', () => Promise.resolve({ id: 'tab_shop' }));
+  t.mock.method(x.browser, 'isSignedIn', () => Promise.resolve(true));
+  const done = await x.call(w, 'sign_in', { op: 'sign_in', site: SHOP });
+  assert.match(JSON.stringify(done.content), /already_signed_in/);
+  assert.equal(x.actionOf(done).state, 'confirmed');
+  const account = checked.mock.calls[0]?.arguments[0] ?? assert.fail('no account was checked');
   const uses = (runId: string): string =>
     x.browser.sites.need(account, { runId, space: SPACE, signingIn: true }).account;
   assert.equal(uses(w.run.id), account);

@@ -24,8 +24,6 @@ export interface Errand {
   yes: Yes | null;
   /** The owner has said no to the question in this task, and has written nothing since. */
   isRefused: boolean;
-  /** Text for a field, and no press. */
-  isText: boolean;
 }
 
 /** What a grant for looking things up names: the site. The class of an act is code's word, never the page's. */
@@ -50,7 +48,7 @@ export function errandOf(c: Case): Errand | null {
   const { origin } = subject;
   if (typed !== undefined && (toldTo(c, origin) + typed.text.length > MOST_TOLD || !isTold(c, typed)))
     return null;
-  return { origin, yes: yesFor(c, origin), isRefused: isRefused(c, origin), isText: typed !== undefined };
+  return { origin, yes: yesFor(c, origin), isRefused: isRefused(c, origin) };
 }
 
 function toldTo(c: Case, origin: string): number {
