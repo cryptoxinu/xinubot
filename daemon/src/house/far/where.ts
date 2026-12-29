@@ -1,6 +1,6 @@
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
-import type { Whereabouts } from '../rules/presence.ts';
+import type { Known } from '../rules/presence.ts';
 
 /** The house of the server, beside the ids of those elsewhere. */
 export const OWN = 'own';
@@ -15,7 +15,7 @@ export const homeName = (r: Reader, id: string): string =>
 /** The last word of a phone on one house elsewhere. An older one that comes later changes nothing. */
 export const writeWhereabouts = (
   t: Tx,
-  w: { device: string; home: string; state: Whereabouts; at: number },
+  w: { device: string; home: string; state: Known; at: number },
   now: number,
 ): void =>
   void t

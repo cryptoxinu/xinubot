@@ -128,7 +128,12 @@ export class HouseTalk {
     const row = t.prepare('SELECT bot FROM threads WHERE id = ?').get([card.threadId]);
     this.last.keep(card.threadId, home);
     const at = { threadId: card.threadId, card: card.id };
-    this.#carryOut(t, one, at, { cause, age: 0, isFree: worksByMode(t, { bot: String(row?.['bot']) }) });
+    this.#carryOut(t, one, at, {
+      cause,
+      age: 0,
+      isPlain: isPlain(words),
+      isFree: worksByMode(t, { bot: String(row?.['bot']) }),
+    });
     return 'stays' as const;
   }
 

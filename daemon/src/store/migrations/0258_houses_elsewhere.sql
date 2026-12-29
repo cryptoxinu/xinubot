@@ -13,7 +13,7 @@ ALTER TABLE house_doing ADD COLUMN home TEXT;
 CREATE TABLE house_whereabouts (
   device_id TEXT NOT NULL REFERENCES devices ON DELETE CASCADE,
   home TEXT NOT NULL REFERENCES house_homes ON DELETE CASCADE,
-  state TEXT NOT NULL CHECK (state IN ('home', 'away')),
+  state TEXT NOT NULL CHECK (state IN ('home', 'away', 'unknown')),
   at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (device_id, home)

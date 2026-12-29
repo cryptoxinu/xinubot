@@ -51,7 +51,7 @@ private struct Bench {
         hasProfile
           ? LaunchPlan(house: ["/bin/x", "house"], profile: "(version 1)", data: data) : nil
       }, isOurs: { true }, secrets: Secrets(vault: vault), run: run, table: launcher.table,
-      clock: clock, network: { NetworkNow() }, log: { _ in })
+      clock: clock, network: { NetworkNow() }, approvals: { HouseApprovals(HelperState()) }, log: { _ in })
     parts.launcher = launcher
     house = HelperHouse(data: data, vault: vault, network: network, parts)
   }

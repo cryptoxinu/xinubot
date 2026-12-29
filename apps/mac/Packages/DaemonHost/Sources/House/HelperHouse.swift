@@ -56,7 +56,7 @@ public actor HelperHouse {
       data: data, vault: vault, network: network,
       .init(
         plan: plan, isOurs: isOurs, secrets: Secrets(vault: vault), run: run, table: table,
-        clock: clock, network: { NetworkNow() }, log: log))
+        clock: clock, network: { NetworkNow() }, approvals: { HouseApprovals(HelperState()) }, log: log))
   }
   init(
     data: URL, vault: any SecretVault, network: any NetworkReading, _ parts: HouseKeeper.Parts
