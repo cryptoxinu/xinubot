@@ -137,10 +137,19 @@ const over = async (x: Alone): Promise<void> => {
 };
 /** Its time comes, and what it wrote waits for the owner. */
 const waits = async (x: Alone): Promise<void> => {
+  const runs = () => x.d.rows("SELECT state, needs FROM runs WHERE automation = 'friday' ORDER BY rowid");
+  const before = runs().length;
   await x.due('friday');
-  const isWaiting = (): boolean =>
-    x.d.rows("SELECT 1 FROM runs WHERE automation = 'friday' AND state = 'needs_owner'").length === 1;
-  await until('its draft waits', isWaiting, 60_000).catch(() => assert.fail(x.why()));
+  await until(
+    'this Friday rests',
+    () => {
+      const state = runs()[before]?.['state'];
+      return state !== undefined && state !== 'queued' && state !== 'running';
+    },
+    60_000,
+  ).catch(() => assert.fail(x.why()));
+  const run = runs()[before];
+  assert.deepEqual([run?.['state'], run?.['needs']], ['needs_owner', 'draft_review'], x.why());
 };
 
 test('alone.sends: a routine ordered in the open app sends ten Fridays in a row with nobody there and nobody asked', async (t) => {
@@ -188,9 +197,14 @@ test('alone.sends_copy: a report that still copies the last one after revision s
   writes.repeat = true;
   await waits(x);
   assert.equal(mails.taken.length, 1);
-  assert.equal(waiting('draft').length, 1);
-  const [draft] = x.d.rows("SELECT lint FROM drafts WHERE state = 'open'");
-  assert.match(String(draft?.['lint']), /LN-10/);
+  const cards = waiting('draft') as { body: string }[];
+  assert.equal(cards.length, 1);
+  const draft = JSON.parse(cards[0]?.body ?? '{}') as DraftCard;
+  assert.ok(draft.text.includes(report(0)));
+  assert.match(draft.notSent ?? '', /failed its check twice/);
+  const lint = draft.lint as { revised: boolean; failures: { rule: string }[] };
+  assert.equal(lint.revised, true);
+  assert.ok(lint.failures.some((f) => f.rule === 'LN-10'));
 });
 
 test('alone.sends_after: the right outlives the daemon', async (t) => {

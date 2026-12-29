@@ -1,5 +1,7 @@
 import type { ErrorCode, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { beganAll } from '../engine/links.ts';
+import { readRun } from '../engine/rows.ts';
 import type { Budget } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { Unlogged, XinuError } from '../errors.ts';
@@ -114,9 +116,10 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
   const ownSource = `voice:${q.resolved.voice}`;
-  const { set, zone, owner, people, isOurs, isKnownHere } = p.store().readTx((r) => ({
+  const { set, zone, owner, people, isOurs, isKnownHere, isRoutine } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     isOurs: ours(r, q.space),
+    isRoutine: beganAll(r, readRun(r, q.runId)).automation !== undefined,
     isKnownHere: mayKnowSamples(r, q.threadId, q.resolved.voice, q.labels.privateSources.includes(ownSource)),
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null, p.clock.now()),
   }));
@@ -202,7 +205,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const clean = (t: string): string => p.redactor().redact(t, 'store', { thread: q.threadId }).text;
 
   const input: Omit<LintInput, 'text'> = {
-    ...{ voice: taught, exemplars, ownLast: own, mirror, language, opensThread, task, length },
+    ...{ voice: taught, exemplars, ownLast: own, mirror, language, opensThread, task, length, isRoutine },
     ...{ antislop: set.antislop, taken: lessons.taken, earlier: [...lessons.texts, ...bots], people },
     sources: {
       brief: [ask.brief, ...figures.map((c) => `${c.metric} ${c.value} ${c.unit} ${c.asOf}`)].join('\n'),
