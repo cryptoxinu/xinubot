@@ -123,10 +123,23 @@ export class Hands {
     if (work?.lease !== lease) return;
     this.#work = null;
     const { runId, seen, allowed } = work;
-    this.#left = { runId, allowed, ...this.#stillThere(seen) };
+    const kept = this.#across(seen, () => this.#p.source().worked());
+    this.#left = { runId, allowed, ...this.#stillThere(kept) };
     work.letGo();
-    this.#p.source().worked();
     for (const go of [...this.#waiting]) go();
+  }
+  /**
+   * That a bot lets go of the Mac or takes hold of it moves the number of the control on, as the owner's take does. Its look
+   * goes with that one step, and with no other: whatever the owner did meanwhile still makes it an old one.
+   */
+  #across(seen: Seen | null, step: () => void): Seen | null {
+    const [info] = this.#p.source().list();
+    const gate = info === undefined ? undefined : this.#p.computers()?.get(info.id).gate;
+    const before = gate?.state().gen;
+    step();
+    return seen === null || gate === undefined || seen.gen !== before
+      ? seen
+      : { ...seen, gen: gate.state().gen };
   }
   /** A look counts for the Mac that is awake now, and for no later one. */
   #stillThere(seen: Seen | null): Pick<Left, 'seen' | 'attempt'> {
@@ -288,13 +301,14 @@ export class Hands {
     const { id: lease } = this.#p.leases().acquire({
       ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
     });
-    this.#work = {
+    const work: AtWork = {
       ...{ runId, bot, lease, letGo: this.#p.life().hold() },
       ...{ seen, progress: new Progress(), allowed },
     };
+    this.#work = work;
     this.#left = null;
-    this.#p.source().worked();
-    return this.#work;
+    work.seen = this.#across(seen, () => this.#p.source().worked());
+    return work;
   }
 
   async #awake(who: Caller, { id }: ComputerInfo): Promise<void> {

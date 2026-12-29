@@ -228,7 +228,7 @@ extension HelperFailure {
 }
 
 extension Touch {
-  init(_ event: InputEvent) throws {
+  public init(_ event: InputEvent) throws {
     let strange = HelperFailure(.invalidArgument, "this Mac does not know this input")
     switch event {
     case .pointer(let p):

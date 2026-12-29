@@ -165,8 +165,8 @@ test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bo
     [
       () => mac('see'),
       () => uses('hold', { op: 'wait' }),
-      act('click', 'Copy to me'),
-      act('click', 'Copy to me'),
+      // It waits for the owner and comes back undone, the next one meets an old look, and the last one a new one.
+      ...Array.from({ length: 3 }, () => act('click', 'Copy to me')),
       () => says('Ticked.'),
     ],
     {
@@ -198,7 +198,6 @@ test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bo
   line.say({ kind: 'hand_back' });
   await line.holds('none');
   assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded');
-  // The first press was meant for a window of before, so the bot has looked again and pressed once.
   assert.deepEqual(guest.steps, ['click Copy to me']);
   assert.match(d.script.seen.map(said).join('\n'), /the owner has had this Mac since your last look/);
 });
@@ -300,7 +299,8 @@ test('hands.files: a file goes from the workspace into the Mac and another one c
   await reachesDesktop(x);
   assert.equal(await d.settled(runId as string), 'succeeded');
   assert.equal(String(guest.folder.get('list.txt')), 'milk\n', laid.join('\n').slice(-600));
-  const path = /"path":\\*"([^"\\]*answer\.txt)/.exec(d.script.seen.map(said).join('\n'))?.[1] ?? '';
+  const texts = d.script.seen.map(said).join('\n');
+  const [, path = ''] = /path\\*":\\*"([^"\\]*answer\.txt)/.exec(texts) ?? assert.fail(texts.slice(-1200));
   const place = d.host.port('pathGuard').resolve(path, runId as string);
   assert.deepEqual([place.zone, existsSync(join(place.real))], ['workspace', true]);
   assert.equal(d.host.port('computers').get(MAC).info()?.work, undefined, 'it is free again');
@@ -314,8 +314,7 @@ test('hands.point: the owner points at a thing on the screen and says "press thi
       return mac('see', { at: { x: Number(at[1]), y: Number(at[2]) } });
     },
     (seen) => {
-      const [, ref] =
-        /\[(\d+\.\d+)\][^\n]*<- the place/.exec(said(seen)) ?? assert.fail('nothing lies there');
+      const [, ref] = /\[(\d+\.\d+)\][^[]*<- the place/.exec(said(seen)) ?? assert.fail('nothing lies there');
       return mac('act', { step: 'click', ref });
     },
     () => says('Pressed.'),
