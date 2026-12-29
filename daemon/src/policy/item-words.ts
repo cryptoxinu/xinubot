@@ -1,13 +1,14 @@
 import type { Json } from '@xinu/proto';
 import { modelName, vendorName } from '../models/names.ts';
 import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
-import { isLocalOnlyKey } from './host-view.ts';
+import { SECOND_LOOK, isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
-import { mailSwitchIn } from './mail-items.ts';
+import { mailSwitchIn, mailboxIn, mailboxOf } from './mail-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 import { slackItemIn } from './slack-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
+import { wikiIn } from './wiki-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -136,6 +137,10 @@ function setting(key: string, value: Json, called?: string): string {
       ? `Nothing from ${space} goes to a search outside this Mac`
       : `What stands in ${space} may go to a search outside this Mac`;
   }
+  if (key === SECOND_LOOK)
+    return value === true
+      ? 'A second model looks at what goes to others before it goes'
+      : 'What may go to others without asking goes without a second look';
   if (key === 'mac_approval_on_host')
     return value === 'allow' ? 'This Mac may approve too' : 'Only your other devices approve';
   if (key.startsWith('mcp:')) return connector(key, value);
@@ -151,6 +156,10 @@ function setting(key: string, value: Json, called?: string): string {
       ? `Mail ${isOn ? 'may go out from one of your accounts' : 'no longer goes out from one of your accounts'}`
       : `New mail in one of your accounts ${isOn ? 'may start work' : 'starts no work any more'}`;
   }
+  if (mailboxIn(key) !== null)
+    return value === null
+      ? 'A mailbox is yours again, and not the address of a bot'
+      : `One of your mailboxes is the own address of ${upper(named(mailboxOf(value)?.bot ?? ''))}`;
   if (key.startsWith(TELEGRAM_KEYS))
     return value === null
       ? 'Xinu Bot may no longer read the chats of your Telegram bot'
@@ -159,6 +168,9 @@ function setting(key: string, value: Json, called?: string): string {
     return value === null
       ? `Your bots may no longer read notes through ${called ?? 'this Notes connection'}`
       : "Your bots may read your notes in Apple's Notes";
+  const wiki = wikiIn(key);
+  if (wiki !== null)
+    return `The wiki of ${upper(wiki)} is ${value === null ? 'switched off' : 'kept from what you choose'}`;
   const slack = slackItemIn(key);
   if (slack?.of === 'starts_work')
     return `New messages in one of your Slack accounts ${value === true ? 'may start work' : 'start no work any more'}`;

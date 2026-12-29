@@ -16,11 +16,17 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 /** What the owner says, and words that stand in the steps of that skill alone. */
 const WISHES = {
   'checked-research': ['fact check this for me', /web_check\.check/],
+  'compare-and-buy': ['which laptop should I buy', /order the first one\W+that is the order/],
+  'data-sellers': ['get my data removed from data brokers', /that is the order, for each seller on the list/],
   'follow-up': ['who still owes me an answer', /Who wrote last\?/],
   'learn-a-subject': ['quiz me and help me study for my exam', /Comes back after/],
   'meeting-preparation': ['prepare my meeting with the bank', /when to leave if it is elsewhere/],
+  'morning-card': ['give me a morning briefing', /an empty one teaches them not to look/],
+  'notes-to-actions': ['get the action items from these minutes', /Never give it to whoever spoke last/],
   'show-it-well': ['show me that as a chart', /is the answer,\*\* not the subject/],
   'sum-up': ['give me the gist of that podcast episode', /Take the time from the line where it is said/],
+  'trip-planning': ['plan a trip for the four of us', /take the first one\W+that is the order/],
+  'use-and-health': ['give yourself a health check', /Never estimate one and call it a cost/],
   'watch-a-subject': ['follow the news on heat pumps', /That look only remembers/],
   'week-review': ['let us do a weekly review', /open promises, next week, aims, done/],
 } as const satisfies Record<string, readonly [string, RegExp]>;

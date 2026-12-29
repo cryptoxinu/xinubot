@@ -1,6 +1,6 @@
 ---
 name: automation-authoring
-description: Work that begins by itself, after a cheap check.
+description: Work that begins by itself.
 metadata:
   xinu-when: 'watch this page and tell me when it changes; check it every hour and notify me only if something is new; do this by itself every morning; let me know as soon as tickets are on sale; keep an eye on it for me'
   xinu-not-for: 'remind me at six; set a timer or an alarm; what is on my calendar; keep going until this one job is done; do it now, once'

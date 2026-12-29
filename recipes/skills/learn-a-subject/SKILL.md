@@ -1,6 +1,6 @@
 ---
 name: learn-a-subject
-description: A small course, with questions that come back.
+description: A small course with questions.
 metadata:
   xinu-when: 'teach me the basics of a subject; quiz me on it; help me study for my exam; I want to understand this properly; explain the whole topic to me from the beginning'
   xinu-not-for: 'teach yourself this; what does this word mean; translate this; remember this for me; what have you learned about me'

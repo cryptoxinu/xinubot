@@ -3517,9 +3517,9 @@ export interface NoticeCodes {
   sender: string;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen" | "wiki";
   id?: string;
   values?: JsonObject;
 }
@@ -5817,6 +5817,18 @@ export interface TaskRow {
 export interface TaskList {
   bot: Slug;
   tasks: TaskRow[];
+  learnt?: LearntRow[];
+}
+
+/** One thing that a bot learned, changed or let go, the newest first. way: the owner told it, it read it somewhere, or it noticed it at work. from: where it read it, as the bot named it. task: the id of the task as the list has it, when it is one the owner taught. shared: all bots have it. */
+export interface LearntRow {
+  at: Millis;
+  title: string;
+  what: "new" | "changed" | "gone" | "back";
+  way: "told" | "read" | "noticed";
+  from?: string;
+  shared?: boolean;
+  task?: Slug;
 }
 
 /** addedAt: when it came in, for a line that was not there at first. */
@@ -6152,45 +6164,141 @@ export interface WikiQuery {
   q?: string;
 }
 
-export type WikiPageRequest = WikiPersonPage | WikiCompanyPage | WikiProjectPage | WikiTripPage;
+export type WikiKind = "mail" | "added" | "said" | "slack" | "telegram" | "text" | "event" | "found";
 
-export interface WikiPersonPage {
+export type WikiPageKind = "person" | "company" | "project";
+
+/** name: starts a page. pageId with kind, title, alias or domain: changes that one. */
+export interface WikiPageRequest {
   clientOpId: ClientOpId;
-  kind: "person";
-  entityId: EntityId;
+  name?: string;
+  pageId?: WikiPageId;
+  kind?: WikiPageKind;
+  title?: string;
+  alias?: string;
+  domain?: string;
 }
 
-export interface WikiCompanyPage {
+/** The offer to read these kinds is over for this space. */
+export interface WikiOfferRequest {
   clientOpId: ClientOpId;
-  kind: "company";
-  title: string;
-  domains: string[];
+  kinds: WikiKind[];
 }
 
-export interface WikiProjectPage {
-  clientOpId: ClientOpId;
-  kind: "project";
-  title: string;
-  aliases?: string[];
+export interface WikiOfferAnswer {
+  kinds: WikiKind[];
 }
 
-export interface WikiTripPage {
-  clientOpId: ClientOpId;
-  kind: "trip";
+/** kinds: those that the owner would sign with it, the ones that are on among them. */
+export interface WikiOffer {
+  kinds: WikiKind[];
+  adds: WikiKind[];
   title: string;
-  aliases?: string[];
+  why: string;
+}
+
+/** waiting: sources that no night has carried yet. nights: how many it takes at most for these. */
+export interface WikiNight {
+  day?: string;
+  calls: number;
+  costMicro: number;
+  waiting: number;
+  refused: number;
+  failed: number;
+  nights: number;
+}
+
+export interface WikiRow {
+  id: WikiPageId;
+  kind: WikiPageKind;
+  title: string;
+  lines: number;
+  writtenAt?: Millis;
+}
+
+/** opens: false when it is gone where it came from, or its account has left this space. */
+export interface WikiSourceRow {
+  id: WikiSourceId;
+  kind: WikiKind;
+  at: Millis;
+  opens: boolean;
+  title?: string;
+  by?: string;
+}
+
+export interface WikiAnswer {
+  on: boolean;
+  kinds: WikiKind[];
+  offer?: WikiOffer;
+  pages: WikiRow[];
+  unplaced: WikiSourceRow[];
+  night: WikiNight;
+}
+
+/** said: whose words and when, or that the owner corrected it. contested: a later source says otherwise. */
+export interface WikiLine {
+  id: WikiLineId;
+  section: string;
+  text: string;
+  sources: WikiSourceId[];
+  byOwner: boolean;
+  said?: string;
+  contested?: boolean;
+}
+
+/** known: the owner's own facts, which win over the lines. waits: what a page without lines waits for. held: why lines are hidden. forgotten: the sources that hide them, each with what takes that back. */
+export interface WikiPageView {
+  id: WikiPageId;
+  kind: WikiPageKind;
+  title: string;
+  aliases: string[];
+  rev: number;
+  writtenAt?: Millis;
+  lines: WikiLine[];
+  sources: WikiSourceRow[];
+  known: string[];
+  next?: string;
+  related: WikiRow[];
+  waits?: string;
+  held?: string;
+  forgotten?: WikiForgotten[];
+}
+
+/** Nothing of what it said, and not its title either. */
+export interface WikiForgotten {
+  tombstoneId: TombstoneId;
+  sourceId: WikiSourceId;
+  kind: WikiKind;
+  at: Millis;
+}
+
+export interface WikiSourceView {
+  id: WikiSourceId;
+  kind: WikiKind;
+  state: "present" | "gone" | "fetching";
+  changed: boolean;
+  at: Millis;
+  title?: string;
+  by?: string;
+  to?: string[];
+  text?: string;
+  from?: string;
+  pages: WikiRow[];
 }
 
 export interface WikiPageAnswer {
   pageId: WikiPageId;
+  kind: WikiPageKind;
 }
 
 export interface WikiSourceRequest {
   clientOpId: ClientOpId;
   pages?: WikiPageId[];
   blob?: Sha256;
+  name?: string;
   url?: string;
   source?: WikiSourceId;
+  message?: MessageId;
 }
 
 export interface WikiSourceAnswer {
@@ -6854,9 +6962,9 @@ export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss";
 
 export type TodayMore = "not_right" | "less" | "open_source";
 
-/** What a row stands for. inbox and held_back are screens. */
+/** What a row stands for. inbox, held_back and wiki are screens; itemId is the space of a wiki. */
 export interface TodayPlace {
-  screen?: "inbox" | "held_back";
+  screen?: "inbox" | "held_back" | "wiki";
   threadId?: ThreadId;
   cardId?: CardId;
   itemId?: string;
@@ -10086,6 +10194,7 @@ export const ROUTES = {
   "GET /wiki/{space}": {"method":"GET","path":"/wiki/{space}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /wiki/{space}/pages/{id}": {"method":"GET","path":"/wiki/{space}/pages/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /wiki/{space}/sources/{id}": {"method":"GET","path":"/wiki/{space}/sources/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /wiki/{space}/offer": {"method":"POST","path":"/wiki/{space}/offer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /wiki/{space}/pages": {"method":"POST","path":"/wiki/{space}/pages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /wiki/{space}/sources": {"method":"POST","path":"/wiki/{space}/sources","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /wiki/{space}/pages/{id}/lines/{line}": {"method":"PUT","path":"/wiki/{space}/pages/{id}/lines/{line}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

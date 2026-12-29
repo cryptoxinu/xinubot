@@ -243,6 +243,10 @@ function isNamed(said: string, name: string): boolean {
   return forms.some((form) => new RegExp(form).test(said));
 }
 
+/** The short way to call one that ships: `/learn` and the address of a page. */
+const CALLED: Readonly<Record<string, string>> = { learn: 'learn-from-a-page' };
+const SHORT = /(?:^|\s)\/(learn)(?=$|[\s:,.])/;
+
 /**
  * Which skills the words of the owner ask for. It is made of plain rules, costs no request and says nothing when it is
  * not sure: what it names is a hint for the model, which reads the words itself.
@@ -253,6 +257,10 @@ export function findSkills(said: string, skills: readonly Findable[], near: Near
   const words = plain(text);
   const named = skills.filter(({ name }) => isNamed(words, name));
   if (named.length > 0) return named.slice(0, MOST).map(({ name }) => ({ name, named: true }));
+  // A skill of the owner that is called like that itself has gone before.
+  const short = SHORT.exec(words)?.[1];
+  const [called] = skills.filter(({ name }) => name === (short === undefined ? '' : CALLED[short]));
+  if (called !== undefined) return [{ name: called.name, named: true }];
 
   const { scores, asks } = wordsOf(text, skills);
   const [first, ...second] = near === null ? [] : meant(scores, near, asks);

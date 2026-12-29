@@ -128,6 +128,8 @@ const KNOWN: Record<string, readonly string[]> = {
     'tools/tracker/extract.ts plainName(n)',
   ],
   'letters, digits and a few signs are all that it can hold': [
+    // A SQLite full-text prefix, never displayed. earlierOf passes aboutOf tokens, only letters and digits from wordsOf.
+    'skills/learn/corrections.ts w',
     'house/describe/own.ts legacy ? id : outsideName(id)',
     "skills/library.ts name.replace(/[^\\w:/ -]/g, '').slice(0, 80)",
     'skills/proposing.ts title',
