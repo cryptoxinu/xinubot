@@ -70,6 +70,8 @@ export interface Sought {
 export interface Allowed {
   name: string;
   most: number;
+  /** The same for "louder" to one on mute, where that is less: it begins in silence, however loud it stands. */
+  onMute?: number;
 }
 export interface SonosWish {
   /** Shared only by rooms of one request. */
@@ -491,9 +493,9 @@ export class Sonos {
   async #do(p: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
     const { value } = w;
     if (isObject(value)) {
-      const { most } = w.allowed(p.ref);
+      const { most, onMute = most } = w.allowed(p.ref);
       if (typeof value['volume'] === 'number') return this.#loud(p, Math.min(value['volume'], most));
-      if (typeof value['step'] === 'number') return this.#step(p, value['step'], most);
+      if (typeof value['step'] === 'number') return this.#step(p, value['step'], most, onMute);
       const other = value['with'];
       return typeof other === 'string' && isRef(other)
         ? this.#join(p, new Player(other, ask), ask, w)
@@ -620,13 +622,13 @@ export class Sonos {
       () => p.setVolume(n),
       async () => (await p.volume()) === n,
     );
-  async #step(p: Player, step: number, most: number): Promise<Said> {
+  async #step(p: Player, step: number, most: number, onMute: number): Promise<Said> {
     const now = await p.volume();
     const to = stepped(now, step, most);
     // On mute it is as quiet as it gets, and stays so.
     if (step < 0) return this.#setTo(p, to);
     // How loud one on mute stands nobody has heard, so it does not come back louder than it may be.
-    if (await p.isMuted()) return this.#loud(p, Math.min(to, most));
+    if (await p.isMuted()) return this.#loud(p, Math.min(to, onMute));
     return to === now ? 'confirmed' : this.#setTo(p, to);
   }
   async #join(p: Player, other: Player, ask: AskPlayer, w: Attempt): Promise<Said> {

@@ -520,9 +520,9 @@ export class Accounts {
             ...{ name: ANOTHER_SPEAKER, loudest: loudestOf({}), part: null },
           };
           if (m.isOrdered === true) {
-            if (m.most === undefined && of === ref) return { name, most: 100 };
             const level = part === null ? 0 : this.#o.store().readTx((r) => levelOf(r, part));
-            return { name, most: Math.max(loudest, level) };
+            const onMute = Math.max(loudest, level);
+            return { name, most: m.most === undefined && of === ref ? 100 : onMute, onMute };
           }
           const most = m.isNight === true ? byNight(loudest) : loudest;
           return { name, most: of === ref && m.most !== undefined ? Math.min(m.most, most) : most };
