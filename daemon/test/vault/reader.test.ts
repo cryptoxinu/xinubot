@@ -243,8 +243,19 @@ test('hold: the site where somebody signs in is told, and nothing that stands be
       assert.ok(said.includes('dinosaur') && !said.includes('shop'), `${behind}: ${said}`);
     }
   }
-  for (const part of ['?key=peppermint', '/peppermint'])
-    assert.ok(back(`sign in to https://shop.example.com${part}`).join().includes('peppermint'), part);
+  // An address that names a key gives that away, and nothing else of it: the bot still learns where to go.
+  for (const part of [
+    '?key=peppermint',
+    '/start?page=2&access_token=peppermint',
+    '/start?pin=peppermint#top',
+  ])
+    assert.deepEqual(back(`sign in to https://shop.example.com${part}`, []), ['peppermint'], part);
+  assert.deepEqual(back('sign in to shop.example.com/start with peppermint', []), ['peppermint']);
+  for (const plain of [
+    'sign in to https://shop.example.com/orders and check my orders',
+    'log in to shop.example.com/orders?page=2 for me and download the last invoice',
+  ])
+    assert.deepEqual(back(plain), [], plain);
 });
 
 test('hold: the words behind the name of a secret, and not behind the first "is" of the sentence (LC-12, LC-19)', () => {

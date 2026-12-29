@@ -17,17 +17,30 @@ import {
 import { OTHER_AFTER, isPasswordWord } from './cues.ts';
 import { isOrdinary } from './ordinary.ts';
 import { OTHER_WAY } from './phrases.ts';
-import { NUMBER_WORDS, type Token, bare, isAddress, span, wordSet } from './text.ts';
+import { NUMBER_WORDS, type Token, bare, isAddress, span, trimmed, wordSet } from './text.ts';
 
 /*
  * "Sign in to shop.example.com with …": what stands behind the site can be the login for it, and far more often it is the
  * rest of an order: "for me and check my messages". Only what is given for the sign-in is a value.
  */
 
-/** The site itself is no value. An address with a path, a question or a name in it may hold one. */
+const SIGN_IN = /(?<!\p{L})(?:sign|log) ?in to$/iu;
+/** The site itself is no value. */
 export const isWhereToSignIn = (before: string, t: Token): boolean =>
-  /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) &&
+  SIGN_IN.test(before) &&
   /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?\/?[.,;!?]?$/i.test(t.text);
+
+/** Any page of a site: "shop.example.com/orders?page=2". */
+const PAGE = /^(?:https?:\/\/\S|(?:[a-z\d-]+\.)+[a-z]{2,}[:/?#])/i;
+/** "…?key=peppermint": the address names what lets somebody in. A path alone is no sign, and goes on. */
+const KEY_IN_IT =
+  /[?&#;](?:[a-z]+[_-])?(?:key|token|password|passwd|pwd|pass|passcode|pin|code|secret)=([^&#;\s]+)/i;
+function keyIn(t: Token): Token[] {
+  const found = KEY_IN_IT.exec(t.text);
+  if (found === null) return [];
+  const start = t.start + found.index + found[0].length - found[1]!.length;
+  return [trimmed({ text: found[1]!, start, end: start + found[1]!.length })];
+}
 
 /** What else a value is given with: "and put marigold in". Things are taken and tried all day. */
 const PUTS = /^(?:as|put|key|punch|pop|paste)$/;
@@ -196,12 +209,14 @@ export function givenForSite(
 ): Token[] {
   const behind = new Behind(list, to);
   for (let i = from + 1; i <= to; i++) {
-    if (!isWhereToSignIn(text.slice(list[from]!.start, list[i - 1]!.end), list[i]!)) continue;
+    const before = text.slice(list[from]!.start, list[i - 1]!.end);
+    if (!isWhereToSignIn(before, list[i]!) && !(SIGN_IN.test(before) && PAGE.test(list[i]!.text))) continue;
     const at = behind.begins(i + 1);
-    if (at === null) continue;
-    return list
-      .slice(at, behind.ends(at) + 1)
-      .flatMap((t, n) => (isAddress(t.text) ? [] : [span(list, at + n, at + n)]));
+    const given = at === null ? [] : list.slice(at, behind.ends(at) + 1);
+    return [
+      ...keyIn(list[i]!),
+      ...given.flatMap((t, n) => (isAddress(t.text) ? [] : [span(list, at! + n, at! + n)])),
+    ];
   }
   return [];
 }
