@@ -127,6 +127,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ],
     out(null, 'work under way'),
   ),
+  ...all(
+    ['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
+    out(null, 'which posts may stand on X, without their words'),
+  ),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
   ...all(
     ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods', 'plan_turns'],
