@@ -620,5 +620,11 @@
       "ee9ad2cc307afe50",
       "f2899c964e168e2d"
     ]
+  },
+  {
+    "rule": "email",
+    "path": "daemon/test/protection/rules.test.ts",
+    "reason": "Two invented people at the public domain of Google's mail, one of them misspelt, put together from parts since",
+    "commits": ["a81035a2bd95b67a6707ecd9772bf5507e4fb9ce"]
   }
 ]

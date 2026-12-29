@@ -349,12 +349,29 @@ export function partedOf(g: Group, picked: readonly Handle[], named: readonly st
   };
   const somebody: Original = {
     ...{ ...now, id: '', entries: going, cardNames: namesFor(now.cardNames, going, staying) },
-    ...{ name: nameFor(now, going), audience: null, audienceConfirmed: false, voicePin: null },
+    ...{ ...newName(now, going, staying), audience: null, audienceConfirmed: false, voicePin: null },
   };
   return {
     ...{ isTurned, stays: side(remaining, staying, going) },
     goes: leaving.length === 0 ? alone(somebody) : side(leaving, going, staying),
   };
+}
+
+/**
+ * How somebody new is called, of whom the owner says that they are not the one who had these addresses until now. So the name
+ * of that one is not theirs. A book names them that has cards of them alone, and else the address stands there until somebody
+ * does.
+ */
+function newName(
+  now: Original,
+  going: readonly Entry[],
+  staying: readonly Entry[],
+): Pick<Original, 'name' | 'origin' | 'beforeCard'> {
+  const theirs = accountsOf(going).filter((account) => !accountsOf(staying).includes(account));
+  const [named] = theirs.flatMap((account) => now.cardNames[account] ?? []);
+  const { origin, beforeCard } = now;
+  if (named === undefined) return { name: going[0]?.value ?? now.name, origin, beforeCard };
+  return { name: named, origin: 'imported', beforeCard: isBelowCards(origin) ? origin : beforeCard };
 }
 
 /** Gives each of these records those of `mine` that are its own, and the others to the first of them. */

@@ -29,6 +29,7 @@ import { ownTexts } from './own-texts.ts';
 import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
 import { DEVICE } from './temp-store.ts';
 import { type VoicesTest, voicesStart } from './voices-start.ts';
+import { rest } from './engine-start.ts';
 
 const ROUTE = 'POST /drafts/{id}/prepare';
 /** The owner's undo time (contracts, section 11). */
@@ -63,6 +64,8 @@ export interface OutboundTest extends Omit<VoicesTest, 'send'> {
   hasVoice(o?: { texts?: number }): string;
   /** The owner has signed that this bot may send there without them. */
   grants(target: JsonObject, o?: Partial<GrantBody>): string;
+  /** Nobody lets the undo time of a bot's own send pass: the test does. */
+  staysInUndo: boolean;
   /** What the card said when `mail` or `text` had made it. */
   shown(d: Draft): string;
   /** A draft of a mail to one known person, or of what `args` say. */
@@ -132,6 +135,31 @@ export async function outboundStart(
     x.sign(p, p.earlier.length === 0 ? {} : { despite: p.earlier.map((e) => e.id) });
     await x.wait(UNDO_MS);
     return p;
+  };
+  const draft = x.draft.bind(x);
+  x.staysInUndo = false;
+  x.draft = async (args, o) => {
+    const call = { isOver: false };
+    const work = draft(args, o).finally(() => (call.isOver = true));
+    // Whoever asked for it hears of its failure below.
+    work.catch(() => undefined);
+    const isWaiting = (): boolean => {
+      try {
+        return (
+          x.count(
+            "SELECT count(*) AS n FROM actions WHERE state = 'approved' AND undo_until IS NOT NULL AND authorised_by NOT GLOB 'approval:*'",
+          ) > 0
+        );
+      } catch {
+        // The daemon has been killed meanwhile, and its call never comes back.
+        return false;
+      }
+    };
+    while (!call.isOver && !x.staysInUndo) {
+      await rest(1);
+      if (!call.isOver && isWaiting()) await x.wait(UNDO_MS);
+    }
+    return work;
   };
   x.now = (d) => x.port('drafts').get(d.id);
   x.states = (d, actionId) => {

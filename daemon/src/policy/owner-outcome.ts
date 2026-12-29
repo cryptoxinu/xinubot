@@ -1,7 +1,7 @@
 import type { NoticeAction } from '@xinu/proto';
 import { isPaused, readAction } from '../engine/rows.ts';
 import { findSpec } from '../engine/registry.ts';
-import type { ActionStates } from '../engine/types.ts';
+import { type ActionStates, comesLate } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { NoticeAct } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
@@ -24,7 +24,7 @@ export function ownerOutcome(o: {
   return (t, card, action, c) => {
     const of = t.prepare('SELECT action_id FROM cards WHERE id = ?').get([card.id])?.['action_id'];
     const a = typeof of === 'string' ? readAction(t, of) : null;
-    if (a === null || findSpec(a.tool, a.operation)?.comesLate !== true)
+    if (a === null || !comesLate(findSpec(a.tool, a.operation), a))
       throw new XinuError('unsupported', 'this notice has no such button');
     if (action === 'look_again') {
       if (isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused, so nothing is looked up now');

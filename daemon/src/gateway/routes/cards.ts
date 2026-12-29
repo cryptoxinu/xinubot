@@ -97,7 +97,8 @@ function answerQuestion(t: Tx, card: CardRecord, answer: Json, c: CallContext): 
 
 /** Notices also accept a plain acknowledgement unless the owner must decide an uncertain outcome. */
 function noticeAction(card: CardRecord, answer: Json) {
-  if (card.kind !== 'notice' || !isObject(answer) || Object.keys(answer).length !== 1) return undefined;
+  if (card.kind !== 'notice' || !isObject(answer)) return undefined;
+  if (Object.keys(answer).filter((key) => key !== 'about').length !== 1) return undefined;
   const { text } = answer;
   const said = typeof text === 'string' ? text.trim() : answer['action'];
   const { code, actions } = card.body;
@@ -113,6 +114,10 @@ function answerNotice(
   c: CallContext,
 ): 'final' | 'stays' {
   const action = noticeAction(card, answer);
+  // What the button is about goes along with the tap: a notice that several share can be about another one by now.
+  const about = isObject(answer) ? answer['about'] : undefined;
+  if (card.kind === 'notice' && about !== undefined && about !== card.body.opens?.id && action !== 'ack')
+    throw new XinuError('conflict', 'something else has come since. Look again');
   if (card.kind !== 'notice' || action === undefined) return wrongForm();
   if (card.body.device !== undefined && action !== 'not_me') newcomers.vouches(t, card.body.device, c);
   if (action === 'ack' || action === 'keep') return 'final';

@@ -9,7 +9,7 @@ import type { DaemonModule } from '../../src/host.ts';
 import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { GONE, onEnd } from '../support/on-end.ts';
-import { OpenApp } from '../support/open-app.ts';
+import { OpenApp, isMine } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
 
 // The lock is an addition. Where a part of it fails, everything is as it was before there was one: an order is taken, and
@@ -103,10 +103,38 @@ test('unlock.off: the owner switches the lock off by a signature, and every orde
   await set(p, true);
   await new OpenApp(p.phone, () => p.g.clock.now()).open();
 });
+test('unlock.settings: two devices edit one revision and the later save shows what won', async (t) => {
+  const { p } = await opened(t);
+  const mac = await p.add('mac');
+  isMine(p, mac);
+  const sheet = await mac.call('GET', '/lock');
+  assert.equal(sheet['rev'], 0);
+  await set(p, false);
+  const save = (rev: number) =>
+    mac.change('POST', '/lock/settings', {
+      authority: mac.own({
+        kind: 'lock',
+        rev,
+        isOn: true,
+        idleMinutes: 30,
+        pausesStanding: false,
+      }) as unknown as JsonObject,
+    });
+  const latest = { rev: 1, isOn: false, idleMinutes: 15, pausesStanding: true };
+  await assert.rejects(save(sheet['rev']), { code: 'conflict', details: latest });
+  const refreshed = await mac.call('GET', '/lock');
+  assert.deepEqual({ ...refreshed, ...latest }, refreshed);
+  await save(latest.rev);
+  const current = await p.phone.call('GET', '/lock');
+  assert.equal(current['rev'], 2);
+  assert.equal(current['idleMinutes'], 30);
+});
+
 const sessionsOf = (p: Paired) => p.g.host.port('ownerSessions');
-const set = (p: Paired, isOn: boolean): Promise<JsonObject> =>
+const set = async (p: Paired, isOn: boolean): Promise<JsonObject> =>
   p.phone.change('POST', '/lock/settings', {
     authority: p.phone.own({
       ...{ kind: 'lock', isOn, idleMinutes: 15, pausesStanding: true },
+      rev: Number((await p.phone.call('GET', '/lock'))['rev']),
     }) as unknown as JsonObject,
   });

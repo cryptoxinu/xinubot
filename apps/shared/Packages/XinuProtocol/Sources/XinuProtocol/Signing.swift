@@ -3816,7 +3816,7 @@ public struct OwnerUnlock: Codable, Sendable, Equatable {
   }
 }
 
-/// How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open.
+/// How the lock of the apps works. `rev` is the revision shown when the owner made the change. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open.
 public struct OwnerLock: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -3824,28 +3824,30 @@ public struct OwnerLock: Codable, Sendable, Equatable {
   public var epoch: Int
   public var deviceId: String
   public var nonce: String
+  public var rev: Int
   public var isOn: Bool
   public var idleMinutes: Int
   public var pausesStanding: Bool
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, isOn: Bool, idleMinutes: Int, pausesStanding: Bool) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, rev: Int, isOn: Bool, idleMinutes: Int, pausesStanding: Bool) {
     self.v = 1
     self.kind = "lock"
     self.expiresAt = expiresAt
     self.epoch = epoch
     self.deviceId = deviceId
     self.nonce = nonce
+    self.rev = rev
     self.isOn = isOn
     self.idleMinutes = idleMinutes
     self.pausesStanding = pausesStanding
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, isOn, idleMinutes, pausesStanding
+    case v, kind, expiresAt, epoch, deviceId, nonce, rev, isOn, idleMinutes, pausesStanding
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "isOn", "idleMinutes", "pausesStanding"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "rev", "isOn", "idleMinutes", "pausesStanding"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -3859,6 +3861,8 @@ public struct OwnerLock: Codable, Sendable, Equatable {
     try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
     self.nonce = try values.decode(String.self, forKey: .nonce)
     try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.rev = try values.decode(Int.self, forKey: .rev)
+    try decoder.require((0...9007199254740991).contains(self.rev), "rev")
     self.isOn = try values.decode(Bool.self, forKey: .isOn)
     self.idleMinutes = try values.decode(Int.self, forKey: .idleMinutes)
     try decoder.require((1...240).contains(self.idleMinutes), "idleMinutes")

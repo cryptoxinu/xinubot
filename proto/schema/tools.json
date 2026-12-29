@@ -371,7 +371,11 @@
       "load": "deferred",
       "lane": "L23",
       "labels": ["private", "untrusted"],
-      "operations": { "search": { "effect": "read" }, "history": { "effect": "read" } }
+      "operations": {
+        "chats": { "effect": "read" },
+        "search": { "effect": "read" },
+        "history": { "effect": "read" }
+      }
     },
     "telegram": {
       "load": "deferred",
@@ -467,6 +471,16 @@
       "lane": "L36d",
       "labels": ["per_result"],
       "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
+    },
+    "finds": {
+      "load": "deferred",
+      "lane": "L91b",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "why": { "effect": "read" },
+        "act": { "effect": "internal_write" }
+      }
     },
     "house": {
       "load": "deferred",

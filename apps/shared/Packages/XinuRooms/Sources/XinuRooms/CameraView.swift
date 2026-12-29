@@ -40,7 +40,7 @@ struct CameraView: View {
     if let picture = looking.picture {
       Image(picture, scale: 1, label: Text("Live picture of \(part.name)"))
         .resizable().scaledToFit()
-        .clipShape(.rect(cornerRadius: Corner.screen))
+        .clipped(to: .field)
         .accessibilityIdentifier("camera.picture")
     } else {
       KindDisc(look.symbol, look.look, isWaiting: looking.state == .opening, place: .sheet)

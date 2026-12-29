@@ -42,7 +42,7 @@ const KINDS: Record<string, SignedKind[]> = {
 const KEYED = new Set(['HostTag', 'SuccessorProof', 'ResumeProof']);
 
 /** Their signatures are good, and yet no version takes their shape any more. */
-const RETIRED = new Set(['offer, with a link key', 'offer, another link key']);
+const RETIRED = new Set(['offer, with a link key', 'offer, another link key', 'owner, how the app locks']);
 
 function accepts(body: string, type: string): boolean {
   try {

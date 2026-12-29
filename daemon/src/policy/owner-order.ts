@@ -124,6 +124,7 @@ export async function readLook(
 
 /** The reasons to ask that the owner's order answers. Any other is about something that they do not see in their words. */
 const ANSWERS: ReadonlySet<string> = new Set([
+  'text_signature',
   ...['automation', 'first_contact', 'several_people', 'group', 'invitation', 'text', 'same_text', 'new_bot'],
   ...['desktop_commit', 'bulk_trash', 'bulk_move', 'shared_calendar', 'permanent_delete'],
   ...['answers_invitation', 'whole_series', 'many_events', 'no_way_back', 'books_room', 'leaves_list'],

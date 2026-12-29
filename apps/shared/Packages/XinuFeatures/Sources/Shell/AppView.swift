@@ -174,7 +174,18 @@ public struct AppView: View {
       } else {
         WelcomeScreen(wasRevoked: client.wasRevoked, start: pair)
       }
-    case .locked: LockScreen { Task { await client.unlock() } }
+    case .locked:
+      LockScreen(
+        hasPin: client.lock.isOn && client.lock.known?.hasPin == true
+          && client.lock.known?.pinRests == false,
+        hasCode: client.lock.isOn
+      ) {
+        Task { await client.unlock() }
+      } byCode: {
+        Task { await client.unlock(byCode: true) }
+      } byPin: {
+        await client.unlock(pin: $0)
+      }
     case .open(let workspace):
       if workspace.awaitsNotice {
         NoticeGate(workspace: workspace) { await client.leave(about: $0) }
@@ -240,7 +251,13 @@ struct Cover: View {
 }
 
 struct LockScreen: View {
+  /// Without a lock both are false, and the page has its one button.
+  var hasPin = false
+  var hasCode = false
   let unlock: () -> Void
+  var byCode: () -> Void = {}
+  var byPin: @MainActor (String) async -> PinTry = { _ in .failed }
+  @State private var question: PinQuestion?
 
   var body: some View {
     Steps {
@@ -249,8 +266,23 @@ struct LockScreen: View {
       Pill("Unlock", symbol: Compat.isPhone ? "faceid" : nil, size: .large, id: "lock.unlock") {
         unlock()
       }
+      if hasPin {
+        WordButton("Use your PIN", .ink, id: "lock.pin", action: ask).frame(minHeight: Size.touch)
+      }
+      if hasCode {
+        WordButton(
+          Compat.isPhone ? "Use the code of this iPhone" : "Use the password of this Mac", .ink,
+          id: "lock.code", action: byCode
+        )
+        .frame(minHeight: Size.touch)
+      }
     }
+    .sheet(item: $question) { PinSheet(question: $0).sheetLook() }
     .accessibilityElement(children: .contain).accessibilityIdentifier("lock")
+  }
+
+  private func ask() {
+    question = PinQuestion(check: byPin) { _, _ in question = nil }
   }
 }
 
@@ -308,6 +340,7 @@ struct WorkspaceView: View {
     .task { await rooms.follow() }
     .task { await kept.follow() }
     .modifier(HoldsReminders(workspace))
+    .modifier(SignsOrdered(workspace: workspace, stage: stage))
     .modifier(OpensToTalk(workspace: workspace, stage: stage, roster: roster, jump: $jump))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .task(id: workspace.link.isLive) {
@@ -317,6 +350,7 @@ struct WorkspaceView: View {
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
     }
+    .rereads(workspace, stage, on: workspace.news.today) { await roster.today.load() }
     .onChange(of: destination, initial: true) { follow(destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner, stage: stage))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))

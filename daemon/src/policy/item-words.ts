@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { modelName, vendorName } from '../models/names.ts';
 import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
-import { SECOND_LOOK, isLocalOnlyKey } from './host-view.ts';
+import { REPLIES_PER_DAY, SECOND_LOOK, isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn, mailboxIn, mailboxOf } from './mail-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
@@ -130,6 +130,8 @@ function access(key: string, value: Json): string {
 
 function setting(key: string, value: Json, called?: string): string {
   if (isAccessKey(key) || SEND_KEY.test(key)) return access(key, value);
+  if (key === REPLIES_PER_DAY)
+    return `At most ${said(value)} messages a day go out without being shown to you`;
   if (key === 'undo_seconds') return `What is sent waits ${said(value)} seconds, so that you can undo it`;
   if (isLocalOnlyKey(key)) {
     const space = upper(named(key.slice(key.indexOf('.') + 1)));

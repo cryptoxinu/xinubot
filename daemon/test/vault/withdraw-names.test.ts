@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
+import { putNotice } from '../../src/engine/health.ts';
 import { idMaker } from '../../src/ids.ts';
 import { openOf } from '../../src/store/index.ts';
 import { finds } from '../support/spellings.ts';
@@ -72,6 +73,37 @@ test('the house is called by nothing that is in the vault, and no name of an ite
     d.rows('SELECT alias FROM house_names').map((x) => x['alias']),
     ['tall one'],
   );
+});
+
+test('vault.shared_notices: the page of tries follows the vault across spaces, unlike other notices', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')], { spaces: ['personal', 'work'] });
+  const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const threadId = (thread as { id: string }).id;
+  const text = `Orla wrote: ${VALUE}`;
+  d.store.tx((tx) => {
+    const id = putNotice(tx, { threadId, code: 'who_tried', text });
+    assert.ok(id);
+    tx.updateCard(id, { state: 'resolved', resolvedBy: null });
+    putNotice(tx, { threadId, code: 'who_tried', text });
+    putNotice(tx, { threadId, code: 'long_work_waits', text });
+  });
+  const notices = () =>
+    d.rows("SELECT body FROM cards WHERE thread_id = ? AND body ->> '$.code' = 'who_tried'", threadId);
+  assert.equal(notices().length, 2);
+  assert.match(JSON.stringify(notices()), /Heron#Lamp/);
+  await taken(d);
+  for (const row of notices()) assert.match(String(row['body']), /Orla wrote: \[removed: password\]/);
+  const events = d.rows(
+    "SELECT payload FROM events WHERE thread_id = ? AND payload ->> '$.card.body.code' = 'who_tried'",
+    threadId,
+  );
+  assert.ok(events.length >= 3);
+  assert.doesNotMatch(JSON.stringify(events), /Heron#Lamp|\[vault:/);
+  const other = d.rows(
+    "SELECT body FROM cards WHERE thread_id = ? AND body ->> '$.code' = 'long_work_waits'",
+    threadId,
+  );
+  assert.match(JSON.stringify(other), /Heron#Lamp/);
 });
 
 test('“Who tried” and what a routine may do without a question say nothing of it, and the right stays (R-545, R-704)', async (t) => {

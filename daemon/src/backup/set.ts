@@ -87,10 +87,14 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['sheet_links', 'sheet_base'],
   // Without it work of a bot would start the bot again after a restore, as nobody knew any more that it was its own.
   'work_behind',
+  // Without them the same bill would be told of once more, and what the owner called wrong would come back.
+  ...['finds', 'find_history'],
   // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.
   ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
+  // What was told once is not told again.
+  'noted_tries',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],

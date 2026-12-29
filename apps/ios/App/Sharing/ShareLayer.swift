@@ -87,6 +87,7 @@ struct ShareSheet: View {
       .padding(.top, Space.m)
     }
     .interactiveDismissDisabled(desk.isSending)
+    .modifier(PinLayer(desk.pin))
   }
 
   /// It always names the bot, also when there is only one.

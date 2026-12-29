@@ -145,6 +145,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /lock/face-failed': 'own',
   'POST /lock/requests/{id}': 'refused',
   'POST /lock/attempts/{id}/block': 'refused',
+  'POST /lock/attempts/{id}/known': 'refused',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
@@ -250,6 +251,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.
   'POST /attention/less': 'refused',
+  // It puts a thing away for good, or makes a reminder or a draft of it.
+  'POST /finds/{id}/state': 'refused',
+  // Off, the owner would hear of nothing any more that the bot finds.
+  'POST /finds/noticing': 'refused',
   // What the owner says of how they decide holds for every bot.
   'POST /ways': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.
