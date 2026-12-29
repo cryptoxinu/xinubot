@@ -232,7 +232,7 @@ test('unlock.requests: switching the lock off takes its notices away and leaves 
   const { asks, notices, phone, g } = await lab(t);
   const q = await asks('pay the plumber');
   const authority = phone.own({
-    ...{ kind: 'lock', isOn: false, idleMinutes: 15, pausesStanding: false },
+    ...{ kind: 'lock', rev: 0, isOn: false, idleMinutes: 15, pausesStanding: false },
   }) as unknown as JsonObject;
   await phone.change('POST', '/lock/settings', { authority });
   await g.clock.advance(LOOK);

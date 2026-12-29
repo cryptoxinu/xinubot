@@ -15,6 +15,7 @@ import {
   signature,
   term,
 } from '../../policy/index.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -78,7 +79,7 @@ export function slackModule(o: {
     name: 'slack',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'grants'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -108,12 +109,21 @@ export function slackModule(o: {
       registerDigestCheck('slack', unread.checked);
       registerDigestThread('slack', threadOfRef);
       registerDigestGaps(unread.gaps);
-      registerTriggerSource('message:slack', new SlackSource({ clock, store, slack }));
+      registerTriggerSource(
+        'message:slack',
+        new SlackSource({
+          ...{ clock, store, slack },
+          protection: () => h.optional('protection'),
+        }),
+      );
       h.extend('healthParts', (parts) =>
         parts.also(() => store().readTx((r) => readingHealth(r, clock.now())), ['reading']),
       );
 
-      const tool = slackTool({ store, slack, unread, refused: () => h.port('refusedSearches') });
+      const tool = slackTool({
+        ...{ store, slack, unread, refused: () => h.port('refusedSearches') },
+        protection: () => h.optional('protection'),
+      });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(SLACK_TOOL, '*', []);
       // An address in a message is one that somebody else chose, so no page is opened by itself to show it.
