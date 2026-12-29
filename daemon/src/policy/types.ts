@@ -136,6 +136,8 @@ export interface OwnOrder {
   figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
+  /** The ordered act actually took something private to its site. */
+  tookPrivate?: true;
 }
 
 /** The use of a login, a card or a code that is kept, stated by the code that holds the item and never by a model (R-708). */
@@ -180,6 +182,8 @@ export interface StandingAct {
 }
 /** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
 export interface StandingOnly {
+  /** The path of the file that starts by itself. */
+  startsFile?: string;
   /** The name of the site, without `www.`: where it goes, types or signs in. */
   site?: string;
   /** The same names, in this currency, and never more than this. */

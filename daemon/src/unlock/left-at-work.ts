@@ -1,6 +1,7 @@
 import { audienceOfAutomation } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { orderedOn } from '../policy/standing-order.ts';
 import type { Tx } from '../store/index.ts';
 import { tell } from '../tries/notices.ts';
@@ -23,6 +24,6 @@ export function tellLeft(t: Tx, h: Host, deviceId: string, isDisowned: boolean):
   }
   const name = String(t.prepare('SELECT name FROM devices WHERE id = ?').get([deviceId])?.['name']);
   const [what, them] = count === 1 ? ['One routine', 'it'] : [`${count} routines`, 'them'];
-  const text = `${what} that you ordered on “${name}” will go on as before. Open your routines to look at ${them} or to stop ${them}.`;
+  const text = `${what} that you ordered on “${outsideName(name)}” will go on as before. Open your routines to look at ${them} or to stop ${them}.`;
   tell(t, h, 'routines_go_on', text);
 }

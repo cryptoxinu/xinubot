@@ -120,6 +120,10 @@ const sendAnswers = new Registry<'send', SendAnswer>('way to send an answer of t
 export const registerSendAnswer = (fn: SendAnswer): void => sendAnswers.add('send', fn);
 export const sendAnswer = (): SendAnswer | null => sendAnswers.get('send') ?? null;
 
+const releases = new Registry<'held', () => Promise<void>>('way to recheck held drafts');
+export const registerReleaseHeld = (fn: () => Promise<void>): void => releases.add('held', fn);
+export const releaseHeld = (): void => void releases.get('held')?.();
+
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 
 export interface VoicesPort {

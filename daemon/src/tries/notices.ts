@@ -61,8 +61,8 @@ export function tell(
     ...(button === undefined ? {} : { other: { label: button } }),
   };
   if (there !== null && there.at >= since) {
-    const { text: was } = JSON.parse(there.body) as NoticeCard;
-    if (was !== text) t.updateCard(there.id, { body: { code, text, ...said } });
+    const { text: was, opens: showed } = JSON.parse(there.body) as NoticeCard;
+    if (was !== text || showed?.id !== id) t.updateCard(there.id, { body: { code, text, ...said } });
     return;
   }
   if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });

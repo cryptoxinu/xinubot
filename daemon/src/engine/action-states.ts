@@ -6,7 +6,7 @@ import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
 import { tellFound } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
-import { byOwner, goesByItself, hooksOf, sentByEngine } from './registry.ts';
+import { byOwner, goesByItself, hooksOf, isOrdered, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { Action, ActionStates, Authority, Gen, Receipt } from './types.ts';
@@ -52,7 +52,11 @@ export class StoredActionStates implements ActionStates {
     if (isFreed && isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
     const undo =
       isFreed || (goesByItself({ ...a, authorisedBy: by }) && !isPaused(t))
-        ? { undo_until: this.#e.clock.now() + (isFreed ? 0 : undoSeconds(t) * 1000) }
+        ? {
+            undo_until:
+              this.#e.clock.now() +
+              (isFreed && !isOrdered({ ...a, authorisedBy: by }) ? 0 : undoSeconds(t) * 1000),
+          }
         : {};
     this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
   }

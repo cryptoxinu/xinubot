@@ -9,7 +9,7 @@ import { takesPrivate } from './disclosure.ts';
 import { isNamedByOwner, siteKey } from './named-sites.ts';
 import { type Case, handleOf, recipientsOf, sameJson, sendTargetOf } from './case.ts';
 import { WHILE_CLOSED } from './closed-app.ts';
-import { isOwn } from './kinds.ts';
+import { isOwn, startsByItself } from './kinds.ts';
 import { isWithin } from './ordered-sum.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
@@ -53,7 +53,8 @@ export function provenSaid(c: Case): Said[] | null {
   const all = ownerSaid(t, run, c.now);
   if (all === null || !all.every((m) => m.isProved || !m.isHere)) return null;
   const said = all.filter((m) => m.isProved);
-  return said.some((m) => m.isHere) ? said.slice(-MOST_SAID) : null;
+  const here = said.filter((m) => m.isHere);
+  return here.length === 0 ? null : [...said.filter((m) => !m.isHere).slice(-MOST_SAID), ...here];
 }
 
 // -- What an order answers
@@ -92,8 +93,15 @@ export const deletes = (asking: readonly Asking[]): boolean =>
   asking.some((x) => x.step === 4 && DELETING.has(reasonOf(x)));
 const FOR_GOOD: ReadonlySet<string> = new Set(['permanent_delete', 'no_way_back']);
 /** What cannot be brought back, and what takes something private to somebody: each is read, however many were ordered. */
-export const isReadAlone = (asking: readonly Asking[]): boolean =>
-  asking.some((x) => (x.step === 4 && FOR_GOOD.has(reasonOf(x))) || x.ruleId === 'tight.disclosure');
+export const isReadAlone = (c: Case, asking: readonly Asking[]): boolean =>
+  c.sends ||
+  startsByItself(c) ||
+  c.a.standing?.some(({ only }) => only?.startsFile !== undefined || only?.tells !== undefined) === true ||
+  asking.some(
+    (x) =>
+      (x.step === 4 && (FOR_GOOD.has(reasonOf(x)) || ANSWERS_TELLING.has(reasonOf(x)))) ||
+      x.ruleId === 'tight.disclosure',
+  );
 
 /** Filled in at the very site it is saved for, unseen, and no other item could be meant. */
 const isInPlace = (k: KeptUse | undefined): boolean =>
@@ -359,7 +367,8 @@ export function reachedBy(c: Case): Reached | undefined {
     .prepare(
       `SELECT 1 AS n FROM actions INDEXED BY actions_by_site WHERE target ->> '$.origin' IN (?, ?)
          AND target ->> '$.origin' IS NOT NULL AND state = 'confirmed' AND space = ?
-         AND (authorised_by GLOB 'approval:*' OR decision LIKE '%"order.session"%') LIMIT 1`,
+         AND (authorised_by GLOB 'approval:*' OR (authorised_by = 'policy' AND facts ->> '$.own.tookPrivate' = 1
+           AND decision LIKE '%"order.session"%')) LIMIT 1`,
     )
     .get([key, key.replace('://', '://www.'), c.run.space]);
   return before === undefined ? 'new' : 'used before';
@@ -430,13 +439,24 @@ function wasDone(c: Case, message: string): boolean {
   return c.t
     .prepare(
       `SELECT target, payload_blob, facts FROM actions INDEXED BY actions_by_order
-       WHERE facts ->> '$.own.message' = ? AND facts ->> '$.own.message' IS NOT NULL AND id <> ? AND tool = ? AND operation = ?
+       WHERE facts ->> '$.own.message' = ?2 AND facts ->> '$.own.message' IS NOT NULL AND id <> ?3 AND tool = ?4 AND operation = ?5
+         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+       UNION ALL SELECT target, payload_blob, facts FROM actions
+       WHERE ${OF_WORK} AND facts ->> '$.doneFor' = ?2 AND id <> ?3 AND tool = ?4 AND operation = ?5
          AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')`,
     )
-    .all([message, a.actionId ?? '', a.tool, a.operation])
+    .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation])
     .some((x) => {
-      const { own, pays } = JSON.parse(String(x['facts'])) as Pick<ProposedAction, 'own' | 'pays'>;
-      if (c.sends) return (own?.sentTo ?? []).join('\n') === mine;
+      const { own, pays, recipients = [] } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
+      if (c.sends) {
+        const target = JSON.parse(String(x['target'])) as JsonObject;
+        const sent =
+          own?.sentTo ??
+          recipientsOf(sendTargetOf(target), recipients)
+            .map((p) => handleOf(p.handle))
+            .sort();
+        return sent.join('\n') === mine;
+      }
       if (a.pays !== undefined) return sameJson(pays ?? null, a.pays);
       return (
         x['payload_blob'] === sha256Hex(a.payload) && sameJson(JSON.parse(String(x['target'])), a.target)

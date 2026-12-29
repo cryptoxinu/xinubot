@@ -1,6 +1,7 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
+import { orderedWork } from '../unlock/ordered-work.ts';
 import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
@@ -124,7 +125,7 @@ function mayUse(c: Case, bot: string): boolean {
 /** Rule 27: nobody is there, and the owner has been silent for too long, or the clock cannot say for how long (rule 26). */
 function silence(c: Case): Fired | null {
   if (!c.external || c.run.attended) return null;
-  if (isSetBack(c.t, c.now)) return fired(3, 'clock');
+  if (isSetBack(c.t, c.now) && !orderedWork(c.t, c.run)) return fired(3, 'clock');
   return unattendedGate()(c.run, c.t, actOf(c)) ? null : fired(3, 'silence_limit');
 }
 /** The same for one act each time that it is judged. */

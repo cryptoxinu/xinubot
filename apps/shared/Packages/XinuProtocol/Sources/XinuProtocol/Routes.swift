@@ -2303,7 +2303,7 @@ public struct SessionProof: Codable, Sendable, Equatable {
   }
 }
 
-/// By which way a request came. One from the `watch` never counts as said in the open app, whatever comes with it.
+/// By which way a request came. A request from Siri counts as closed unless the app itself is open and proves the words with its session key. One from the `watch` never counts as said in the open app, whatever comes with it.
 public enum RequestWay: OpenEnum {
   case app
   case siri

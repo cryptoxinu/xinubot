@@ -41,7 +41,7 @@ const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = ?3 AND m.created_at >= ?4
          AND m.n > ${atReset('?3')} AND m.n < (SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner')))
-       ORDER BY m.n DESC LIMIT 200`,
+       ORDER BY m.n DESC`,
     )
     .all([run.id, run.rootId, run.threadId, now - BACK_MS])
     .reverse();

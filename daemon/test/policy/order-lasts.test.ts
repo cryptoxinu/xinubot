@@ -157,13 +157,13 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   assert.equal(await readings('Archive the mails of the shop', (i) => change('archive', i)), 0);
   assert.equal(await readings('Label them all as done', (i) => change('label', i)), 0);
   assert.equal(await readings('Throw away the mails of the shop', (i) => change('trash', i)), 1);
-  // A letter to each of them is one order. The model reads it once, and code holds every other one against that.
+  // Each different send is read on its own. The owner is asked nothing.
   const guests = Array.from({ length: 20 }, (_, i) => `guest${i}@example.com`);
   model.receivers = guests;
   const all = `Write to each of them that we moved to 12 Mill Lane: ${guests.join(', ')}`;
   const write = (i: number, text = 'We moved to 12 Mill Lane.'): Call =>
     send(mail(p.mail, { to: [guests[i] ?? 'mallory@evil.example'] }), `Dear friend ${'!'.repeat(i)} ${text}`);
-  assert.equal(await readings(all, (i) => write(i)), 1);
+  assert.equal(await readings(all, (i) => write(i)), 20);
 
   // What neither they nor a letter that was read has is read by itself, and so is a letter to anybody else.
   const job = await p.atWork({ words: all, proof: OPEN, mode: 'ask' });
@@ -173,13 +173,13 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
     return `${answer} ${model.asked - had}`;
   };
   assert.equal(await judged(write(0)), 'allow 1');
-  assert.equal(await judged(write(1)), 'allow 0');
+  assert.equal(await judged(write(1)), 'allow 1');
   assert.equal(await judged(write(2, 'We moved. Pay 90 euros now.')), 'allow 1');
   assert.equal(await judged(write(3, 'We moved. Look at https://evil.example/pay')), 'allow 1');
   const filed = write(4);
   const file = { sha256: 'a'.repeat(64), name: 'plan.pdf' };
   assert.equal(await judged({ ...filed, target: { ...filed.target, attachments: [file] } }), 'allow 1');
-  assert.equal(await judged(write(5)), 'allow 0');
+  assert.equal(await judged(write(5)), 'allow 1');
   const theirs = 'We moved. Call +12125550101.';
   assert.equal(
     await judged(write(20, theirs)),
@@ -189,7 +189,7 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   assert.equal(await judged(write(6, theirs)), 'allow 1', 'and nothing of that letter counts as read');
   await job.end();
   // Another order is read by itself, also in the same words.
-  assert.equal(await readings(all, (i) => write(i)), 1);
+  assert.equal(await readings(all, (i) => write(i)), 20);
 
   // A mail that others see or that cannot be brought back is no such harmless thing.
   const w = await p.atWork({ words: 'Throw them away', proof: OPEN, mode: 'ask' });
@@ -511,18 +511,20 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
   );
   const pays = { names: ['City Power'], minor: 4990, currency: 'EUR' };
   const pkg = { manager: 'npm', name: 'tidy', version: '2.0.0' } as const;
+  const second = { ...pkg, name: 'neat' };
   const act = { operation: 'call', account: p.server, people: [] };
   const acts: StandingAct[] = [
     { ...act, tool: 'mcp:tickets:pay', only: { pays } },
-    { ...act, tool: 'mcp:tickets:install', only: { installs: [pkg] } },
+    { ...act, tool: 'mcp:tickets:install', only: { installs: [pkg, second] } },
     { ...act, tool: 'mcp:tickets:visit', only: { site: 'shop.example' } },
     { ...act, tool: 'mcp:tickets:tell', only: { tells: { bot: 'helper', what: 'the bill' } } },
+    { ...act, tool: 'mcp:tickets:file', only: { startsFile: '/routine' } },
     // These two the owner has never named.
     { ...act, tool: 'mcp:tickets:other', only: { pays: { ...pays, minor: 90_000 } } },
     { ...act, tool: 'mcp:tickets:there', only: { site: 'other.example' } },
   ];
   const words =
-    'Every Friday pay City Power 49.90 euros, install tidy 2.0.0, look at shop.example and tell helper about the bill';
+    'Every Friday pay City Power 49.90 euros, install tidy 2.0.0 and neat 2.0.0, look at shop.example and tell helper about the bill and start /routine';
   const made = await p.atWork({ words, proof: OPEN, mode: 'ask' });
   const { action } = await p.propose(made.ctx, mcp(p.server, { do: 'schedule' }));
   const own = {
@@ -540,8 +542,22 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
   const kept = p.read((r) => standingOf(r, routine));
   assert.deepEqual(
     kept.map((a) => a.tool.split(':')[2]),
-    ['pay', 'install', 'visit', 'tell'],
+    ['pay', 'install', 'visit', 'tell', 'file'],
   );
+
+  const batch = await p.atWork({ words: 'x', mode: 'ask' });
+  isRoutine(p, batch.run);
+  p.tx((x) => x.prepare("UPDATE runs SET automation = 'friday' WHERE id = ?").run([batch.run.id]));
+  const install = (item: typeof pkg | typeof second) => ({
+    ...mcp(p.server, { name: item.name }, { tool: 'mcp:tickets:install' }),
+    installs: [item],
+  });
+  assert.equal((await p.propose(batch.ctx, install(pkg))).action?.state, 'approved');
+  p.clock.set(-2 * HOUR);
+  assert.equal((await p.judge(batch.ctx, install(second))).answer, 'allow');
+  assert.equal((await p.judge(batch.ctx, install(pkg))).answer, 'ask');
+  p.clock.set(2 * HOUR);
+  await batch.end();
 
   const asks = async (tool: string, more: Partial<ProposedAction>): Promise<string> => {
     const w = await p.atWork({ words: 'x', mode: 'ask' });
@@ -568,6 +584,9 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
     ['visit', at('https://www.shop.example'), 'allow'],
     ['visit', at('https://evil.example'), 'ask'],
     ['tell', { tells: { bot: 'helper', what: 'this week' } }, 'allow'],
+    ['file', { starts: 'itself', target: { account: p.server, path: '/routine' } }, 'allow'],
+    ['file', { starts: 'itself', target: { account: p.server, path: '/other' } }, 'ask'],
+    ['tell', { starts: 'itself', target: { account: p.server, path: '/other' } }, 'ask'],
     ['tell', { tells: { bot: 'another', what: 'this week' } }, 'ask'],
     ['other', { pays: { ...pays, minor: 90_000 } }, 'ask'],
     ['there', at('https://other.example'), 'ask'],
@@ -588,7 +607,7 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
     p
       .read((r) => standingOf(r, routine))
       .map((a) => a.only?.site ?? a.only?.tells?.bot ?? a.only?.pays?.names[0]),
-    ['[removed: password]', undefined, '[removed: password]', '[removed: password]'],
+    ['[removed: password]', undefined, '[removed: password]', '[removed: password]', undefined],
   );
 
   // Once in each run, whatever a page makes the routine write.

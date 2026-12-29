@@ -1,12 +1,15 @@
-import type { ClosedRequest, MessageBlock, RequestWay, SessionProof } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import type { ClosedRequest, MessageBlock, NoticeCard, RequestWay, SessionProof } from '@xinu/proto';
+import { type Reader, isActive, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Host } from '../host.ts';
 import { ASKED_WORDS, WHILE_CLOSED } from '../policy/closed-app.ts';
 import { insideQuotes, outsideName } from '../policy/outside-name.ts';
-import type { Tx } from '../store/index.ts';
+import { isOwners } from '../voices/drafts.ts';
+import { releaseHeld } from '../voices/ports.ts';
+import { without } from '../voices/without.ts';
+import { openOf, type Tx } from '../store/index.ts';
 import { BY } from '../tries/attempts.ts';
 import { LABELS, lastNotice, putSure, short, tell } from '../tries/notices.ts';
 import type { Sessions } from './sessions.ts';
@@ -40,8 +43,9 @@ interface Request {
   asks: string;
   /** Those that have a sheet now. */
   actions: string[];
-  /** Since when the newest of its acts waits. */
-  since: number;
+  drafts: string[];
+  /** Order of receipt, independent of the clock. */
+  n: number;
   isPutAway: boolean;
 }
 
@@ -52,7 +56,7 @@ interface Request {
 function waiting(r: Reader): Request[] {
   const acts = r
     .prepare(
-      `SELECT id, run_id, state, created_at FROM actions INDEXED BY actions_while_closed
+      `SELECT id, run_id, state FROM actions INDEXED BY actions_while_closed
        WHERE decision LIKE '%"${WHILE_CLOSED}"%' ORDER BY rowid`,
     )
     .all();
@@ -65,14 +69,30 @@ function waiting(r: Reader): Request[] {
     if (request === null) continue;
     const at = found.get(request.id) ?? { request, last: '' };
     at.last = String(act['state']);
-    at.request.since = Number(act['created_at']);
     if (at.last === 'proposed') at.request.actions.push(String(act['id']));
     found.set(request.id, at);
   }
+  // Sending a draft can stop before a sheet is made. Only the revision the bot left can still go.
+  const drafts = r
+    .prepare(
+      "SELECT id, run_id FROM drafts WHERE state = 'open' AND action_id IS NULL AND context ->> '$.toGo.closed' = rev AND context ->> '$.untouched' = 1 AND context ->> '$.touched' IS NOT 1",
+    )
+    .all();
+  for (const d of drafts) {
+    const runId = String(d['run_id']);
+    const request = byRun.get(runId) ?? requestOf(r, runId);
+    if (request === null || request.messages.every((m) => m.isTheirs)) continue;
+    const at = found.get(request.id) ?? { request, last: '' };
+    at.request.drafts.push(String(d['id']));
+    found.set(request.id, at);
+  }
   return [...found.values()]
-    .filter(({ request, last }) => request.actions.length > 0 || isLeftOver(request, last))
+    .filter(
+      ({ request, last }) =>
+        request.actions.length > 0 || request.drafts.length > 0 || isLeftOver(request, last),
+    )
     .map(({ request }) => request)
-    .sort((a, b) => a.at - b.at);
+    .sort((a, b) => a.n - b.n);
 }
 /** The owner has put the talk away in which it was asked, and nothing of it is at work. */
 const isOver = (q: Request): boolean => q.isPutAway && q.actions.length === 0;
@@ -83,7 +103,7 @@ const isLeftOver = ({ messages }: Request, last: string): boolean =>
 function requestOf(r: Reader, runId: string): Request | null {
   const rows = r
     .prepare(
-      `SELECT m.id, m.run_id, m.blocks, m.proof, m.created_at, m.thread_id, m.device_id, d.name, h.bot, h.private_to, h.archived_at
+      `SELECT m.id, m.n, m.run_id, m.blocks, m.proof, m.created_at, m.thread_id, m.device_id, d.name, h.bot, h.private_to, h.archived_at
        FROM messages m JOIN threads h ON h.id = m.thread_id LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.id IN (${ASKED_WORDS}) ORDER BY m.n`,
     )
@@ -105,7 +125,8 @@ function requestOf(r: Reader, runId: string): Request | null {
     ...{
       deviceId: String(last['device_id']),
       actions: [],
-      since: 0,
+      drafts: [],
+      n: Number(last['n']),
       isPutAway: last['archived_at'] !== null,
     },
     asks: messages
@@ -153,8 +174,19 @@ export class Requests {
     const q = this.#find(t, id, deviceId);
     this.#sessions.proofOf(t, { deviceId, op, threadId: id, words: q.asks, session });
     for (const m of q.messages) if (!m.isTheirs) t.answerClosed(m.id, `held:${session.id}:${q.way}`);
-    const isNew = q.actions.length === 0;
+    this.#drafts(t, q, true);
+    const isNew = q.actions.length === 0 && q.drafts.length === 0;
     if (isNew) {
+      const last = q.messages.at(-1);
+      if (last !== undefined && !isActive(readRun(t, last.runId).state)) {
+        const next = this.#h().port('signals').goOn(t, last.runId);
+        if ('runId' in next) {
+          this.tell(t);
+          return { threadId: q.threadId, isNew };
+        }
+        if (next.not === 'unknown')
+          throw new XinuError('outcome_unknown', 'Check whether the last step took effect first');
+      }
       t.putMessage({
         ...{ threadId: q.threadId, role: 'system', source: 'system', origin: 'system' },
         blocks: [{ type: 'text', text: GO_ON }],
@@ -165,11 +197,27 @@ export class Requests {
     return { threadId: q.threadId, isNew };
   }
 
+  /** Release the unchanged drafts through the usual policy check, or leave them for manual review. */
+  #drafts(t: Tx, q: Request, mine: boolean): void {
+    if (q.drafts.length === 0) return;
+    const drafts = this.#h().port('drafts');
+    for (const id of q.drafts) {
+      const d = drafts.read(t, id);
+      if (d.context.toGo?.closed !== d.rev || isOwners(d)) continue;
+      const context = mine
+        ? { ...d.context, toGo: { since: this.#h().clock.now(), held: true as const } }
+        : without(d.context, 'toGo');
+      drafts.save(t, { ...d, context });
+    }
+    if (mine) openOf(t).afterCommit.push(releaseHeld);
+  }
+
   /** "Not me". Whoever holds a device of the owner may say so: it takes something away and gives nothing. */
   notMe(t: Tx, id: string, deviceId: string): { threadId: string; ended: string[] } {
     const q = this.#find(t, id, deviceId);
     const ended = [...new Set(q.messages.map((m) => m.runId))].filter((run) => isAlone(t, run));
     for (const m of q.messages) t.answerClosed(m.id, `denied:${q.way}`);
+    this.#drafts(t, q, false);
     for (const action of q.actions) this.#h().port('signals').replaced(t, action);
     for (const run of ended) this.#h().port('linkedRuns').cancelIn(t, run, deviceId);
     this.#h()
@@ -193,6 +241,7 @@ export class Requests {
   #endOver(t: Tx, all: readonly Request[]): Request[] {
     for (const q of all.filter(isOver)) {
       for (const m of q.messages) t.answerClosed(m.id, `over:${q.way}`);
+      this.#drafts(t, q, false);
       const text = `${byWhom(q)}. You have put that talk away, so nothing more is done about it.`;
       // What it quotes goes with the message in a purge.
       const opens = { place: 'closed_requests' as const, id: q.id };
@@ -210,10 +259,13 @@ export class Requests {
       tell(t, this.#h(), WHILE_CLOSED, null);
       return;
     }
-    // "Got it" is an answer: it speaks again when something new waits, and else once a day.
+    // The same notice can be updated many times before "Got it". Its link names the last request shown.
     const before = lastNotice(t, WHILE_CLOSED);
-    const isHeard = before?.isPutAway === true && now - before.at < DAY_MS;
-    if (isHeard && all.every((q) => q.since <= before.at)) return;
+    if (before?.isPutAway === true) {
+      const { opens } = JSON.parse(before.body) as NoticeCard;
+      const shown = t.prepare('SELECT n FROM messages WHERE id = ?').get([opens?.id ?? '']);
+      if (shown !== undefined && last.n <= Number(shown['n'])) return;
+    }
     const isLate = now - last.at >= DAY_MS;
     const by = byWhom(last);
     const end = 'Open it to say yes, or that it was not you.';

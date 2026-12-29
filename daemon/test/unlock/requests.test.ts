@@ -33,7 +33,13 @@ async function lab(t: TestContext): Promise<Lab> {
   const ended: string[] = [];
   const engine = fakeModule('signals', {
     wire: (h) => {
-      h.provide('signals', { replaced: (_t: Tx, id: string) => ended.push(id) } as unknown as EngineSignals);
+      h.provide('signals', {
+        replaced: (_t: Tx, id: string) => ended.push(id),
+        goOn: (_t: Tx, id: string) => {
+          ended.push(id);
+          return { runId: 'continued' };
+        },
+      } as unknown as EngineSignals);
     },
   });
   const p = await paired(t, { modules: [engine, triesModule(), unlockModule()] });
@@ -137,6 +143,18 @@ test('unlock.requests: nothing is lost when its sheet has ended, and a late yes 
   assert.deepEqual(await waiting(), []);
 });
 
+test('unlock.requests: a late yes continues the original order with its completed steps', async (t) => {
+  const { app, asks, end, g, ended, waiting } = await lab(t);
+  const q = await asks('make both tickets');
+  end(q.act, 'expired');
+  g.host.store.tx((x) => x.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([q.run]));
+  await app.open();
+  await app.mine(q.id, 'make both tickets');
+  assert.deepEqual(ended, [q.run]);
+  assert.equal(g.rows('SELECT run_id FROM messages WHERE id = ?', q.id)[0]?.['run_id'], q.run);
+  assert.deepEqual(await waiting(), []);
+});
+
 test('unlock.requests: a sheet lasts as long as its request, and no other sheet does', async (t) => {
   const { app, asks, g, end, waiting } = await lab(t);
   const q = await asks('send Anna the times');
@@ -152,9 +170,12 @@ test('unlock.requests: a sheet lasts as long as its request, and no other sheet 
   assert.deepEqual(await waiting(), []);
 });
 
-test('unlock.requests: “Got it” is an answer until something new waits or a day is over', async (t) => {
+test('unlock.requests: “Got it” covers all requests shown until something new waits', async (t) => {
   const { asks, notices, phone, g } = await lab(t);
   await asks('one');
+  await g.clock.advance(LOOK);
+  await asks('also shown');
+  await g.clock.advance(LOOK);
   const open = (): number => notices('while_closed').filter((n) => n.state === 'open').length;
   const gotIt = async (): Promise<void> => {
     const [card] = g.rows("SELECT id FROM cards WHERE kind = 'notice' AND state = 'open'");
@@ -170,7 +191,7 @@ test('unlock.requests: “Got it” is an answer until something new waits or a 
   await g.clock.advance(23 * HOUR);
   assert.equal(open(), 0);
   await g.clock.advance(2 * HOUR);
-  assert.equal(open(), 1, 'and once a day it is said again');
+  assert.equal(open(), 0, 'even after a day');
 });
 
 test('unlock.requests: one whose talk was put away goes from the list, and one line says so', async (t) => {

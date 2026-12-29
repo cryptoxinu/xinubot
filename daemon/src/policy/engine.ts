@@ -263,14 +263,30 @@ export class StoredPolicy implements Policy, OwnerOrder {
     keys: SendKeys | null,
   ): Promise<OwnerRead> {
     const kind = kindOf(q, p.account);
-    const thisOne = [kind, q.refusedId ?? '', canonicalJson(p.target), sha256Hex(p.payload)].join('\n');
+    const thisOne = [
+      kind,
+      q.refusedId ?? '',
+      canonicalJson(p.target),
+      sha256Hex(p.payload),
+      JSON.stringify([
+        q.startsByItself,
+        q.handsOut,
+        q.tells,
+        q.routineTells,
+        q.routineStarts,
+        q.installs,
+        q.pays,
+        q.figures,
+        q.isAlone,
+      ]),
+    ].join('\n');
     const had = this.#orders.get(thisOne);
     if (had !== undefined) return had;
     const own = await read(q);
     if (own === null) return null;
     if (this.#orders.size >= MOST_ORDERS) this.#orders.clear();
     this.#orders.set(thisOne, own);
-    if (typeof own === 'string' || own.isSet !== true) return own;
+    if (q.isAlone === true || typeof own === 'string' || own.isSet !== true) return own;
     // What code turns away, as it goes to somebody else, is no letter of the order, and nothing in it counts for the next.
     const { answer } = this.#o.store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
     if (answer !== 'ordered') return own;
@@ -309,7 +325,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const { id: runId, bot, space, threadId } = c.run;
     const { kept, pays, installs, figures = [] } = p;
     // What a routine is to do each time is ordered with it.
-    const tells = p.tells ?? p.standing?.find((x) => x.only?.tells !== undefined)?.only?.tells;
+    const { tells } = p;
+    const routineTells = p.standing?.flatMap((x) => x.only?.tells ?? []) ?? [];
+    const routineStarts = p.standing?.flatMap((x) => x.only?.startsFile ?? []) ?? [];
     const newest = said.findLast((m) => m.isHere)?.id ?? '';
     const people = peopleOf(c);
     const whom = people.length === 0 ? null : new Whom(c);
@@ -334,11 +352,13 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(installs === undefined ? {} : { installs }),
       ...(place === null ? {} : { place }),
       ...(reached === undefined ? {} : { reached }),
-      ...(isReadAlone(asking) ? { isAlone: true as const } : {}),
+      ...(isReadAlone(c, asking) ? { isAlone: true as const } : {}),
       ...(startsByItself(c) ? { startsByItself: true as const } : {}),
       ...(leavesOwner(c) ? { handsOut: true as const } : {}),
       ...(mcpServer(p.tool) === null ? {} : { isOnServer: true as const }),
       ...(tells === undefined ? {} : { tells }),
+      ...(routineTells.length === 0 ? {} : { routineTells }),
+      ...(routineStarts.length === 0 ? {} : { routineStarts }),
       ...(figures.length === 0 ? {} : { figures }),
       ...(refused === undefined
         ? {}

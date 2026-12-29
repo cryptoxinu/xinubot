@@ -16,6 +16,7 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
+import { hasClosedRequest } from '../policy/closed-app.ts';
 import { sameJson } from '../policy/case.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { isEnoughSaid } from '../policy/typed-answer.ts';
@@ -240,7 +241,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       const made = await allowed(draftId, by, null);
       if ('id' in made) return o.signals().decided(made.id);
       const { came, card, isBehind } = made;
-      if ('sent' in came || isBehind) return;
+      if (!('notSent' in came) || isBehind) return;
       const { code, why } = came.notSent;
       if (FOR_THEIR_WORD.has(why)) tell(draftId, d.rev, card, true);
       else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card);
@@ -362,10 +363,12 @@ export function sendIfAllowedBy(o: SendIfParts): {
         // Another call has written it again meanwhile, and what is to become of that text is not known here.
         if (card === undefined && d.rev !== rev) return;
         const { toGo } = d.context;
+        const closed = d.rev === rev && hasClosedRequest(t, d.runId);
         const context = {
           ...without(d.context, 'toGo', ...(card === undefined ? [] : (['canSend', 'copies'] as const))),
           ...card,
           ...(isHeld && toGo !== undefined ? { toGo: { ...toGo, held: true as const } } : {}),
+          ...(closed ? { toGo: { since: clock.now(), closed: rev } } : {}),
         };
         if (!isDeepStrictEqual(context, d.context)) o.drafts().save(t, { ...d, context });
       });

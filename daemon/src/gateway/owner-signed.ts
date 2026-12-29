@@ -62,7 +62,7 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     }
     // One device lets in another as before: that one is asked about too, and goes with it.
     if (body.kind !== 'device') requireTheirs(t, { id: String(row['id']), kind: row['kind'] as DeviceKind });
-    if (row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
+    if (body.kind !== 'unlock' && row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
       throw new XinuError('policy_blocked', 'approving on the Mac that runs Xinu Host is switched off');
     }
     this.#requireNow(t, s, body, String(row['id']));

@@ -25,6 +25,7 @@ import {
 } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
+import { takesPrivate } from './disclosure.ts';
 import { answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
@@ -117,7 +118,15 @@ function asOrdered(
       },
       ...(store === undefined ? {} : { store }),
       ...(audience === undefined ? {} : { audience }),
-      ...(own === null ? {} : { own: { ...own, sentTo: peopleOf(c).sort() } }),
+      ...(own === null
+        ? {}
+        : {
+            own: {
+              ...own,
+              sentTo: peopleOf(c).sort(),
+              ...(takesPrivate(c) ? { tookPrivate: true as const } : {}),
+            },
+          }),
     },
     log: [...judged.log.filter((l) => l.answer !== 'ask'), { ...rule, answer: 'allow' }],
     limited: null,

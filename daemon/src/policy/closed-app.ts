@@ -14,6 +14,9 @@ const BEHIND = `WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT x.value FROM 
     json_each(json_array(r.root_id, r.parent_id)) x WHERE x.value IS NOT NULL)
   SELECT id FROM messages WHERE run_id IN (SELECT id FROM up) AND role = 'owner'`;
 const CLOSED_WORDS = `${BEHIND} AND proof NOT GLOB 'session:*' AND proof NOT GLOB 'held:*'`;
+export const hasClosedRequest = (r: Pick<Case['t'], 'prepare'>, runId: string): boolean =>
+  isLockOn(r) && r.prepare(`${BEHIND} AND proof GLOB 'closed:*' LIMIT 1`).get([runId]) !== undefined;
+
 /** Those that make up a request: nobody has answered them, or the owner has said that they were theirs. */
 export const ASKED_WORDS = `${BEHIND} AND (proof GLOB 'closed:*' OR proof GLOB 'held:*:*')`;
 

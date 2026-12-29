@@ -2,6 +2,7 @@ import type { MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
+import { IN_FORCE } from '../unlock/ordered-work.ts';
 import { LOCK } from '../unlock/open.ts';
 import { type Case, handleOf } from './case.ts';
 import { sessionKeyOf } from './session-key.ts';
@@ -26,11 +27,6 @@ export interface Routine {
   /** The slug of the automation. */
   automation: string;
 }
-
-const IN_FORCE = `standing_orders s
-  JOIN automations a ON a.bot = s.bot AND a.slug = s.automation AND a.own_id = s.own_id AND a.approved_digest = s.digest
-  JOIN approval_keys k ON k.key_id = s.key_id JOIN devices d ON d.id = k.device_id
-  WHERE s.revoked_at IS NULL AND d.disowned_at IS NULL`;
 
 /** The routines that were ordered on this device and do something by such a right. */
 export const orderedOn = (r: Reader, deviceId: string): Routine[] =>
@@ -108,6 +104,8 @@ function isOnly(c: Case, only: StandingOnly): boolean {
   const isSame = sameAs(c.t);
   const isIt = (stored: string | undefined, now: string | undefined): boolean =>
     stored === undefined || now === undefined ? stored === now : isSame(stored, now);
+  const path = c.a.target['path'];
+  if (c.a.starts === 'itself' && (typeof path !== 'string' || !isIt(only.startsFile, path))) return false;
   if (needsSite && !isIt(only.site, siteOf(c))) return false;
   if (tells !== undefined && (only.tells === undefined || !isIt(only.tells.bot, tells.bot))) return false;
   const { installs: ordered = [] } = only;
@@ -184,12 +182,22 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | 
 const isDoneHere = (c: Case, message: string, people: string, places: readonly string[]): boolean =>
   c.t
     .prepare(
-      `SELECT 1 AS n FROM actions WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) AND id <> ? AND tool = ?
+      `SELECT facts FROM actions WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) AND id <> ? AND tool = ?
          AND operation = ? AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
          AND facts ->> '$.own.message' = ? AND json(facts -> '$.own.sentTo') = json(?)
-         AND json(ifnull(facts -> '$.own.places', '[]')) = json(?) LIMIT 1`,
+         AND account IS ? AND json(ifnull(facts -> '$.own.places', '[]')) = json(?)`,
     )
-    .get([
+    .all([
       ...[c.run.rootId, c.a.actionId ?? '', c.a.tool, c.a.operation],
-      ...[message, people, JSON.stringify(places)],
-    ]) !== undefined;
+      ...[message, people, c.a.account, JSON.stringify(places)],
+    ])
+    .some((row) => {
+      const { installs } = c.a;
+      if (!installs?.length) return true;
+      const past = JSON.parse(String(row['facts'])) as Partial<ProposedAction>;
+      return (
+        past.installs?.some((x) =>
+          installs.some((item) => item.manager === x.manager && item.name === x.name),
+        ) === true
+      );
+    });
