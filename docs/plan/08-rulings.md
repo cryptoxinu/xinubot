@@ -10617,4 +10617,6 @@ lock off, everything is as it was before there was one.
    account, this plan, and where it goes to a site, pays, installs or tells another bot, the very site, sum, package and bot that
    the order named. In each run it goes once. The owner can take it back. When its phone is replaced or lost the routine goes on, and one line says
    so; what a device ordered that was never the owner's ends with it.
-7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock.
+7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock. A field that
+   nobody asked for is left out of an answer and counts for nothing. One that is missing, has a wrong value or stands there with
+   two values makes it no answer.

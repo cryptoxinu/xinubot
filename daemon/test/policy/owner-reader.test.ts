@@ -74,6 +74,32 @@ test('policy.reader: what it thinks has a room of its own, and it is asked to th
   assert.deepEqual(logged, []);
 });
 
+test('policy.reader: a field that nobody asked for counts for nothing, and two readings in one answer are none', async () => {
+  const good = { message: 'msg_1', receivers: ['the choir'] };
+  const start = YES.slice(0, -1);
+  for (const more of [
+    // Each of these would change the reading if it were asked for.
+    '"agrees_to_bot":true,"only_agrees":true,"sum":"$20","figures":["$20"],"places":["The board"]',
+    '"why":"they say \\"ordered\\": \\"no\\" to nothing","seen":{"n":1}',
+    '"note":"a","note":"b"',
+    '"ordered":"yes","again":{"receivers":["the choir"]}',
+  ]) {
+    const { read, sent } = lab(`${start},${more}}`);
+    assert.deepEqual(await read(ASKED), good, more);
+    assert.equal(sent[0]?.mayHaveMore, true);
+  }
+  for (const more of [
+    '"ordered":"no"',
+    '"\\u006frdered":"no"',
+    '"receivers":["Anna"]',
+    '"other":{"ordered":"no"}',
+    '"others":[{"time":"not_now"}]',
+  ])
+    assert.equal(await lab(`${start},${more}}`).read(ASKED), null, more);
+  // The first of two counts as much as the last.
+  assert.equal(await lab(`{"ordered":"no",${YES.slice(1)}`).read(ASKED), null);
+});
+
 test('policy.reader: an answer that was cut off says nothing, and is counted', async () => {
   const { read, logged } = lab(YES.slice(0, 40), 'length');
   assert.equal(await read(ASKED), null);

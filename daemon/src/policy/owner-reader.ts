@@ -1,5 +1,6 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
+import { onlyAsked } from '../models/schema.ts';
 import { type OneCall, askOnce } from '../tasks/teach/one-call.ts';
 import type { WriterParts } from '../tasks/teach/writer.ts';
 import type { Said } from './owner-said.ts';
@@ -274,6 +275,7 @@ export const ownerReader =
         ...(isAgain ? [REFUSED] : []),
         ...(isMixed ? [WHILE_CLOSED] : []),
       ].join(''),
+      mayHaveMore: true as const,
       output: objectOf({
         ...FIELDS,
         ...(q.botSaid === null ? {} : AGREED),
@@ -287,7 +289,8 @@ export const ownerReader =
     };
     try {
       const answer = await withDeadline(p.clock, MOST_MS, askOnce(p, q.of, asked, stop.signal), () => late);
-      return answer === null ? null : ownOrderIn(answer);
+      const said = answer === null ? null : onlyAsked(answer, asked.output);
+      return said === null ? null : ownOrderIn(said);
     } catch (e) {
       if (e === late) return null;
       throw e;
