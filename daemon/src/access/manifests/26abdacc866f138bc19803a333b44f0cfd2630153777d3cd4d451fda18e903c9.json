@@ -551,6 +551,15 @@
       "lane": "W36"
     },
     {
+      "rowId": "health.read",
+      "kind": "operation",
+      "tool": "health_numbers",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L25e"
+    },
+    {
       "rowId": "mail.search",
       "kind": "operation",
       "tool": "mail",
@@ -857,6 +866,15 @@
       "lane": "L12"
     },
     {
+      "rowId": "skills.learned",
+      "kind": "operation",
+      "tool": "skill_admin",
+      "operation": "learned",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L27b"
+    },
+    {
       "rowId": "skills.propose",
       "kind": "operation",
       "tool": "skill_admin",
@@ -873,6 +891,15 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L27b"
+    },
+    {
+      "rowId": "plug_ins.add",
+      "kind": "operation",
+      "tool": "plug_in",
+      "operation": "add",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L28b"
     },
     {
       "rowId": "bots.read",
@@ -909,6 +936,15 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L11"
+    },
+    {
+      "rowId": "bots.bring_over",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "bring_over",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L27b"
     },
     {
       "rowId": "bots.design",
@@ -972,6 +1008,60 @@
       "reach": "own",
       "effect": "read",
       "lane": "L12"
+    },
+    {
+      "rowId": "wiki.index",
+      "kind": "operation",
+      "tool": "wiki",
+      "operation": "index",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L38"
+    },
+    {
+      "rowId": "wiki.page",
+      "kind": "operation",
+      "tool": "wiki",
+      "operation": "page",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L38"
+    },
+    {
+      "rowId": "wiki.source",
+      "kind": "operation",
+      "tool": "wiki",
+      "operation": "source",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L38"
+    },
+    {
+      "rowId": "wiki.start",
+      "kind": "operation",
+      "tool": "wiki",
+      "operation": "start",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L38b"
+    },
+    {
+      "rowId": "wiki.name",
+      "kind": "operation",
+      "tool": "wiki",
+      "operation": "name",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L38b"
+    },
+    {
+      "rowId": "wiki.add",
+      "kind": "operation",
+      "tool": "wiki",
+      "operation": "add",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L38b"
     },
     {
       "rowId": "vault.catch",
@@ -1406,6 +1496,42 @@
       "lane": "L41a"
     },
     {
+      "rowId": "x.mine",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "mine",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L44"
+    },
+    {
+      "rowId": "x.replies",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "replies",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L44"
+    },
+    {
+      "rowId": "x.conversation",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "conversation",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L44"
+    },
+    {
+      "rowId": "x.hand_off",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "hand_off",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L44"
+    },
+    {
       "rowId": "mandate.see",
       "kind": "operation",
       "tool": "mandate",
@@ -1559,6 +1685,10 @@
     },
     {
       "what": "slack.delete_own",
+      "rule": "R-154"
+    },
+    {
+      "what": "x.delete_own",
       "rule": "R-154"
     },
     {

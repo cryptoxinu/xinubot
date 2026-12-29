@@ -26,6 +26,7 @@ export function volatileTexts(o: {
   capture?: string;
   house?: string;
   meeting?: string;
+  ways?: string;
 }): VolatileText[] {
   const part = (title: string, text: string): string[] =>
     text.trim() === '' ? [] : ['', `${title}:`, text.trim()];
@@ -34,6 +35,7 @@ export function volatileTexts(o: {
     ...part('Your mandate', o.mandate ?? ''),
     ...part('Your skills', o.skills ?? ''),
     ...part('Remembered, and perhaps of use', o.recall),
+    ...part('How the owner decides', o.ways ?? ''),
     ...part('Still open', o.openLoops),
     ...part('Writing down what they tell of', o.capture ?? ''),
     ...part('About the things of this maker', o.house ?? ''),

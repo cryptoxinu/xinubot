@@ -27,7 +27,6 @@ import XinuStore
     await daemon.add(thread: plainThread())
     let phone = try await Device(
       daemon, id: "dev_1", mirror: vault, clock: StoppedClock(), shelf: shelf)
-    phone.client.marksWays = true
     return phone
   }
 
@@ -44,7 +43,6 @@ import XinuStore
     try await read(try await before.open())
     await before.client.take(.locked)
     let after = before.relaunched()
-    after.client.marksWays = true
     lock(true)
     return after
   }
@@ -147,18 +145,23 @@ import XinuStore
 
   // MARK: By which way they came
 
-  /// The app stands open in front of the owner as the words are sent, so they are as those of the app.
-  @Test func withTheAppOpenInFrontTheyCarryNoMark() async throws {
+  /// An open iPhone says nothing about who spoke on the wrist.
+  @Test func theWatchKeepsItsMarkEvenInFrontOfTheOwner() async throws {
     let phone = try await phone()
     let workspace = try await phone.open()
     try await read(workspace)
     await phone.client.take(.active)
     #expect(await say(on: phone) == .sent(in: thread))
-    #expect(try await ways() == [nil])
+    #expect(try await ways() == [.string("watch")])
+    for request in await daemon.seen
+    where request.path.hasSuffix("/messages") && request.method == "POST" {
+      let body = try JSONDecoder().decode(JSONObject.self, from: request.body)
+      #expect(body["session"] == nil)
+    }
     await workspace.close()
   }
 
-  /// It was in front when the wrist spoke, and is not when they are sent. That moment counts.
+  /// The phone can go to sleep while the wrist speaks.
   @Test(arguments: [SessionEvent.inactive, .behind, .sleep])
   func behindAnythingElseTheySayWatch(_ event: SessionEvent) async throws {
     let phone = try await phone()
@@ -203,12 +206,11 @@ import XinuStore
     await workspace.close()
   }
 
-  /// Until the lock of the app is there the Mac would refuse the field.
-  @Test func withoutALockNothingIsSaidOfTheWay() async throws {
+  @Test func wordsOnANoticeSayWhereTheyCameFrom() async throws {
     let phone = try await pocketed()
-    phone.client.marksWays = false
-    #expect(await say(on: phone) == .sent(in: thread))
-    #expect(try await ways() == [nil])
+    let reply = Client.message("Feed the cat", in: thread)
+    #expect(try await phone.client.carry(reply, id: id))
+    #expect(try await ways() == [.string("notice")])
   }
 
   // MARK: What the Watch shows

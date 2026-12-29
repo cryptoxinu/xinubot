@@ -613,15 +613,20 @@ import XinuVerify
   /// The row "Your first question" is done with a finished answer, and the page stops opening by itself.
   @Test func theFirstAnswerEndsIt() async throws {
     let (demo, workspace) = try await open(.fresh)
+    let before = workspace.news.health
     await demo.daemon.set {
       $0.limits = ["day": .init(10), "month": .init(100)]
       $0.answers = ["personal"]
     }
+    // That moves rows as well, and is told of a moment later. Else it is taken for the news of the first answer.
+    try await eventually("the limits are told of") { workspace.news.health > before }
     let (roster, end) = follow(workspace)
     defer { end() }
     try await eventually("a bot") { !(roster.pinned + roster.others).isEmpty }
     let bot = try #require((roster.pinned + roster.others).first).bot
     let thread = try await roster.newThread(with: bot, in: "personal")
+    await roster.setUp.read(from: workspace)
+    #expect(roster.setUp.isUnfinished)
     let news = workspace.news.health
     try await workspace.send([.text(TextBlock(text: "hello", inputKind: .typed))], in: thread)
     try await eventually("told") { workspace.news.health > news }

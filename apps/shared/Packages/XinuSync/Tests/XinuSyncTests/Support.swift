@@ -193,6 +193,7 @@ struct Device {
   let keys: KeyRef
   let notifier = TestNotifier()
   let session = TestSession()
+  let whereabouts = TestWhereabouts()
   let identities: MemoryIdentityStore
   let mirror: any MirrorVault
   let client: Client
@@ -203,7 +204,7 @@ struct Device {
   private let ways: Ways
   private let locks: LockRules
   private let notices: NoticeWay
-  private let whereabouts: (any Whereabouts)?
+  private let health: TestHealth?
   private let notes: (any OwnerNotes)?
   private let meetings: (any OwnerMeetings)?
   private let shelf: (any AnswerShelf)?
@@ -213,9 +214,8 @@ struct Device {
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
-    notices: NoticeWay = .push, whereabouts: (any Whereabouts)? = nil,
-    notes: (any OwnerNotes)? = nil, meetings: (any OwnerMeetings)? = nil,
-    shelf: (any AnswerShelf)? = nil, home: HomeWatch? = nil,
+    notices: NoticeWay = .push, health: TestHealth? = nil, notes: (any OwnerNotes)? = nil,
+    meetings: (any OwnerMeetings)? = nil, shelf: (any AnswerShelf)? = nil, home: HomeWatch? = nil,
     now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -236,14 +236,14 @@ struct Device {
     self.setsUpVault = setsUpVault
     self.locks = locks
     self.notices = notices
-    self.whereabouts = whereabouts
+    self.health = health
     self.notes = notes
     self.meetings = meetings
     self.shelf = shelf
     self.home = home
     client = Self.app(
-      self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, notes,
-      meetings, shelf, home, clock, now, setsUpVault)
+      self.ways, vault, mirror, notifier, session, whereabouts, health, notes, identities, locks,
+      notices, meetings, shelf, home, clock, now, setsUpVault)
   }
 
   private init(_ before: Device, _ ways: @escaping Ways) {
@@ -251,12 +251,11 @@ struct Device {
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
-    (locks, notices, whereabouts) = (before.locks, before.notices, before.whereabouts)
-    (notes, meetings, shelf) = (before.notes, before.meetings, before.shelf)
-    home = before.home
+    (locks, notices, health, notes) = (before.locks, before.notices, before.health, before.notes)
+    (meetings, shelf, home) = (before.meetings, before.shelf, before.home)
     client = Self.app(
-      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, notes,
-      meetings, shelf, home, clock, now, setsUpVault)
+      ways, vault, mirror, notifier, session, whereabouts, health, notes, identities, locks,
+      notices, meetings, shelf, home, clock, now, setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -267,10 +266,10 @@ struct Device {
 
   private static func app(
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
-    _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
-    _ locks: LockRules, _ notices: NoticeWay,
-    _ whereabouts: (any Whereabouts)?, _ notes: (any OwnerNotes)?,
-    _ meetings: (any OwnerMeetings)?, _ shelf: (any AnswerShelf)?,
+    _ notifier: TestNotifier, _ session: TestSession, _ whereabouts: TestWhereabouts,
+    _ health: TestHealth?, _ notes: (any OwnerNotes)?, _ identities: MemoryIdentityStore,
+    _ locks: LockRules, _ notices: NoticeWay, _ meetings: (any OwnerMeetings)?,
+    _ shelf: (any AnswerShelf)?,
     _ home: HomeWatch?, _ clock: any Clock<Duration>,
     _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
@@ -278,7 +277,8 @@ struct Device {
       Client(
         platform: Platform(
           keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
-          whereabouts: whereabouts, notes: notes, meetings: meetings, shelf: shelf, home: home),
+          whereabouts: whereabouts, notes: notes, meetings: meetings, shelf: shelf, health: health,
+          home: home),
         identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
         now: now, setsUpVault: setsUpVault))
   }

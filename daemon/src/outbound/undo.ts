@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import { byOwner } from '../engine/registry.ts';
+import { goesByItself } from '../engine/registry.ts';
 import { type Reader, readAction } from '../engine/rows.ts';
 import type { Action, ActionStates, Effects, EngineSignals } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -52,7 +52,7 @@ export function sendTaps(o: TapParts): Record<'undo' | 'send_now' | 'check_again
   return {
     undo(t, d, answer) {
       const a = linked(t, d, answer);
-      if (a.state !== 'approved' || !byOwner(a))
+      if (a.state !== 'approved' || !goesByItself(a))
         throw new XinuError('conflict', 'this cannot be taken back any more', { state: a.state });
       o.states().supersede(t, a.id, 'undone');
       return 'stays';

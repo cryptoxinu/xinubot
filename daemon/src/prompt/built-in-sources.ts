@@ -131,7 +131,7 @@ export function builtInSources(d: Deps): PromptSources {
     volatile: () =>
       Promise.resolve({
         ...{ task: '', mandate: '', skills: '', recall: '', openLoops: '' },
-        ...{ capture: '', house: '', meeting: '', labels: NONE },
+        ...{ capture: '', house: '', meeting: '', ways: '', labels: NONE },
       }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
     kept: () => Promise.resolve({ text: '', labels: NONE }),
@@ -233,6 +233,7 @@ const EMPTY: Readonly<Record<string, unknown>> = {
     capture: '',
     house: '',
     meeting: '',
+    ways: '',
     text: '',
     labels: NONE,
     throughTseq: -1,

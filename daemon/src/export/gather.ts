@@ -12,6 +12,7 @@ import type { Row } from '../store/driver.ts';
 import { linesOf, readMeeting } from '../meetings/rows.ts';
 import { pageOf } from '../meetings/text.ts';
 import { visibleBlocks } from '../vault/chip.ts';
+import { VISIBLE } from '../wiki/rows.ts';
 import { type CardWords, wordsOf } from './cards.ts';
 import { type EarlierChat, earlierChatsOf } from './earlier.ts';
 import { Names } from './names.ts';
@@ -458,11 +459,11 @@ export class Content {
   /** The pages that a wiki of the space has, line by line. */
   pages(): { title: string; lines: string[] }[] {
     const lines = this.#r.prepare(
-      'SELECT text FROM wiki_lines WHERE page_id = ? AND hidden_by IS NULL ORDER BY section, n, id',
+      `SELECT l.text FROM wiki_lines l WHERE l.page_id = ? AND ${VISIBLE} ORDER BY l.section, l.n, l.id`,
     );
     return this.#r
       .prepare(
-        `SELECT id, title FROM wiki_pages w WHERE space = $space AND state <> 'candidate'
+        `SELECT id, title FROM wiki_pages w WHERE space = $space AND state = 'live'
            AND NOT ${elsewhere('w.labels')} AND id NOT IN (${HIDDEN}) ORDER BY title, id`,
       )
       .all({ space: this.#who.space })

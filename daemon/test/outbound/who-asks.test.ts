@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardRecord, QuestionCard } from '@xinu/proto';
+import { LOCK } from '../../src/unlock/open.ts';
 import { readAction } from '../../src/engine/rows.ts';
 import { WHO_WRITES } from '../../src/gateway/asked.ts';
 import { Visibility } from '../../src/gateway/private.ts';
@@ -8,7 +9,7 @@ import { itemOfCard, messageOf } from '../../src/gateway/push/words.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { isEnoughSaid, mustBeTyped } from '../../src/policy/typed-answer.ts';
 import { rest, soon } from '../support/engine-start.ts';
-import { HOUR, IF_ALLOWED, actions, again } from '../support/if-allowed.ts';
+import { HOUR, IF_ALLOWED, actions, again, withThread } from '../support/if-allowed.ts';
 import {
   MIRA,
   OTHER,
@@ -22,6 +23,16 @@ import { DEVICE } from '../support/temp-store.ts';
 import { ASKED, MINE, type Question, asks, only, own, questions, says, told } from '../support/who-asks.ts';
 
 /* They ask outright who is writing, and the owner answers on the card of that question (R-547, point 6). */
+
+test('who.answer: a reply from a closed app waits on its draft', async (t) => {
+  const { x } = await asks(t);
+  t.mock.property(LOCK, 'open', true);
+  says(x, MINE);
+  await x.wait(UNDO_MS + 1);
+  assert.deepEqual(x.service.texts(), []);
+  assert.equal(own(x).state, 'open');
+  assert.match(told(x).join(), /app was closed/);
+});
 
 test('who.answer: what the owner types goes to who asked, as they typed it, and the draft of the bot stays', async (t) => {
   const { x, d, write } = await asks(t);
@@ -75,6 +86,33 @@ test('who.answer: asked in a talk that the draft does not name, it is answered i
   says(x, MINE);
   await x.wait(1);
   assert.deepEqual((own(x).target as { replyTo?: object }).replyTo, { threadId: 'c9', messageId: 'q1' });
+});
+
+test('who.answer: of several in a thread the one who asked gets it, whether the draft goes to them or not', async (t) => {
+  const ANN = 'ann@holt.example';
+  for (const copied of [[{ handle: ANN, kind: 'cc' }], []]) {
+    const { x, thread, talk } = await withThread(t, [MIRA, ANN]);
+    x.person({ name: 'Ann Holt', handles: [ANN], audience: 'customer' });
+    talk.messages.push({ id: 'm2', from: ANN, at: x.clock.now(), text: ASKED });
+    // Mira has written since, and has asked nothing of the kind.
+    talk.messages.push({ id: 'm3', from: MIRA, at: x.clock.now(), text: 'And the plan?' });
+    const recipients = [...IF_ALLOWED.recipients, ...copied];
+    const d = await x.mail({ ...IF_ALLOWED, thread, subject: undefined, recipients });
+    const card = only(x);
+    assert.match(
+      card.body.prompt,
+      copied.length > 0 ? /is sent to Ann Holt as/ : /is sent to ann@holt\.example as/,
+    );
+    // The owner looks at the draft, so its thread is read once more: it is the same question.
+    await x.seen(d);
+    assert.equal(only(x).id, card.id);
+    says(x, MINE);
+    await x.wait(1);
+    const { to, cc, replyTo } = own(x).target as { to?: string[]; cc?: string[]; replyTo?: object };
+    assert.deepEqual([to, cc, replyTo], [[ANN], [], { threadId: 'c1', messageId: 'm2' }]);
+    await x.wait(UNDO_MS);
+    assert.deepEqual([x.service.texts()[0], told(x)], [MINE, []]);
+  }
 });
 
 test('who.take_over: the talk is the owner’s until they send a draft there', async (t) => {

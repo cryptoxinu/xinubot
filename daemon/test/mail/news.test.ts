@@ -20,6 +20,30 @@ const DAY = 24 * 60 * MINUTE;
 /** From when on a mail is news. No clock of a service stands at a whole second then. */
 const BEGAN = 1_800_000_000_400;
 
+cloudTest(
+  'mail.watch: a filter sees the words around a hidden code in the subject and body',
+  async ({ x, box }, id) => {
+    const watch = (field: string, value: string) => new MailWatch(x, id, [{ field, op: 'contains', value }]);
+    const watches = [
+      watch('subject', '482913'),
+      watch('subject', 'The parcel'),
+      watch('text', '551204'),
+      watch('text', 'Bring the key'),
+    ];
+    for (const w of watches) await w.look();
+    box.put({
+      at: x.clock.now(),
+      subject: 'The parcel. Your login code is 482913.',
+      text: 'Your login code is 551204. Bring the key.',
+    });
+    for (const w of watches) await w.look();
+    assert.deepEqual(
+      watches.map((w) => w.got.length),
+      [0, 1, 0, 1],
+    );
+  },
+);
+
 type Given = Parameters<typeof judged>[0][number];
 const mail = (more: Partial<Given> = {}): Given => ({
   ...{ date: BEGAN + MINUTE, sent: false, draft: false, away: false, ...more },

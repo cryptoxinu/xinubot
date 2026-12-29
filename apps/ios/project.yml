@@ -68,10 +68,13 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots and the pictures that you give them.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone hears you while you talk to your bots. Your words become text on this phone, and the sound never leaves it.
-        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: When you ask for the weather or for a place near you, your bot needs to know where you are. This phone says it for that one question. When you say in Rooms that you are home, it remembers that place and keeps it to itself.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: When you ask for the weather or for a place near you, this phone tells your Mac about where you are, for that one question. Your Mac gives the rough area to the weather service Open-Meteo or to the map OpenStreetMap, never with your name. When you say in Rooms that you are home, this phone remembers that place and keeps it to itself.
         INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: With “When I am home” turned on in Rooms, this phone notices when you leave and come home, also while the app is closed. Your server hears only “home” or “away”, never where you are.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: 'Four numbers a day, if you switch it on: steps, sleep, resting pulse and training. They go to your own Mac, and no model in a cloud ever sees them.'
+        # Nothing is written. An upload is looked through for HealthKit as a whole, so the sentence for that stands here too.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Xinu Bot writes nothing into Apple Health. It only reads the numbers that you switch on.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     info:
       path: Config/XinuPhone-Info.plist
@@ -93,6 +96,8 @@ targets:
       properties:
         aps-environment: $(XINU_PUSH_ENVIRONMENT)
         com.apple.developer.usernotifications.time-sensitive: true
+        # Only to read, and four kinds of it: `Platform/PhoneHealth.swift`.
+        com.apple.developer.healthkit: true
         # The first one is the app's own. The second holds the pairing and the key of the pushes, for the extension.
         keychain-access-groups:
           - $(XINU_TEAM).$(XINU_PHONE_ID)
@@ -122,6 +127,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         XinuSharedGroup: $(XINU_SHARED_GROUP)
+        # It looks whether the alarm of the app stands, and asks for nothing itself.
+        NSAlarmKitUsageDescription: A notice makes no second sound when the real alarm for the same reminder rings on this phone.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NoticeService

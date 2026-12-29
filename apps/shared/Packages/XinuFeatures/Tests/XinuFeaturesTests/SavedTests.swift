@@ -102,6 +102,38 @@ import XinuSync
     }
   }
 
+  /// The end of a password was in doubt. One tap says which reading holds, and another one takes that back.
+  @Test func theOwnerSaysWhereAPasswordEnds() async throws {
+    let (demo, workspace, id) = try await talk()
+    let stage = Stage(host: workspace, catalog: Catalog(registrations))
+    let doubtful = VaultChip(
+      item: "itm_3", kind: .login, title: "Hulu", hint: VaultHint(doubtful: true, edge: .sign))
+    #expect(doubtful.isToCheck)
+    let message = await demo.daemon.say(
+      "It is not-a-password.", hiding: "not-a-password.", as: doubtful, in: id)
+    for reads in [VaultHint.Reads.longer, .shorter] {
+      await stage.perform(VaultAct.read(doubtful.item, as: reads, in: message), card: nil)
+      #expect(stage.problem == nil)
+      try await eventually("the choice") {
+        let after = try await workspace.store.thread(id).messages.first { $0.id == message }
+        let chip = after?.chips?.first
+        return chip?.hint.reads == reads && chip?.isToCheck == false
+      }
+    }
+    #expect(try await text(message, workspace, id) == "It is [vault: Hulu]")
+  }
+
+  /// The chip leads to the page of its item, where Face ID shows both readings.
+  @Test func theChipLeadsToItsItem() {
+    #expect(Catalog(registrations).hasSurface(VaultItemSurface.id))
+    guard case .open(let surface, let parameters) = VaultItemSurface.open("itm_3") else {
+      Issue.record("it opens nothing")
+      return
+    }
+    #expect(surface == VaultItemSurface.id && parameters == ["id": "itm_3"])
+    #expect(VaultWords.field("longer") != VaultWords.field("password"))
+  }
+
   /// After ten minutes only the Mac knows how to go on, so its own sentence is shown.
   @Test func undoAfterTenMinutesSaysWhatToDo() async throws {
     let (demo, workspace, id) = try await talk()

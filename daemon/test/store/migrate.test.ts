@@ -21,7 +21,7 @@ const TYPES = { text: 'TEXT', json: 'TEXT', integer: 'INTEGER', flag: 'INTEGER',
 
 /** The values that a CHECK of this table allows in a column. */
 function allowed(sql: string, column: string): (string | number)[] | undefined {
-  const list = new RegExp(`\\b${column} IN \\(([^)]*)\\)`).exec(sql)?.[1];
+  const list = new RegExp(`\\b${column}"? IN \\(([^)]*)\\)`).exec(sql)?.[1];
   return list?.split(',').map((v) => {
     const value = v.trim();
     return value.startsWith("'") ? value.slice(1, -1) : Number(value);
@@ -274,7 +274,10 @@ test('migrate.sheets_online: a tracker that followed a file in a folder follows 
 test('migrate.drafts_know_more: a filled database keeps its drafts, and what is new begins empty', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name.endsWith('_drafts_know_more.sql'));
-  const s = tempStore(t, { migrations: shipped.filter((_, i) => i !== at) });
+  assert.ok(at > 0);
+  // A later one makes `drafts` anew with what this one brings, so none of them has run yet.
+  const s = tempStore(t, { migrations: shipped.slice(0, at) });
+  const thread = s.thread();
   s.close();
   const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
   const states = ['open', 'prepared', 'sent'];
@@ -301,7 +304,7 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
   const before = s.raw((db) => {
     db.exec('PRAGMA foreign_keys = OFF');
     for (const [i, state] of states.entries()) {
-      fill(db, 'drafts', i, { id: id('drf', i), state, account_id: id('acc', 1) });
+      fill(db, 'drafts', i, { id: id('drf', i), state, account_id: id('acc', 1), thread_id: thread });
       // Two corrections of one draft, and one of another.
       fill(db, 'style_events', i, { id: id('sty', i), draft_id: id('drf', Math.floor(i / 2)) });
     }

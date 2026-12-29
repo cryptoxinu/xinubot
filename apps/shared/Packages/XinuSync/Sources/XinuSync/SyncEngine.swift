@@ -46,7 +46,6 @@ public actor SyncEngine {
   /// When the Mac is expected back from the restart that is prepared. The same as `News.macBackAt`.
   private var macBackAt: Millis?
   private let house: HouseFeed
-  private let whereabouts: (any Whereabouts)?
   private let notes: (any OwnerNotes)?
   private let meetings: (any OwnerMeetings)?
   /// Called when the daemon's own signature says that this device was revoked.
@@ -88,14 +87,16 @@ public actor SyncEngine {
   private var numbered: Set<ThreadId> = []
   private var onLive: [@Sendable () async -> Void] = []
   private var onLink: @Sendable (LinkView) async -> Void = { _ in }
+  private var onNumbers: @Sendable (HealthState) async -> Void = { _ in }
+  private var onPlace: @Sendable (PlaceAsked, Millis) async -> Void = { _, _ in }
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   let transfers: Transfers
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
-    notes: (any OwnerNotes)? = nil, meetings: (any OwnerMeetings)? = nil,
+    house: HouseFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
+    meetings: (any OwnerMeetings)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
@@ -107,7 +108,6 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
-    self.whereabouts = whereabouts
     self.meetings = meetings
     self.notes = notes
     self.uploads = uploads
@@ -149,6 +149,13 @@ public actor SyncEngine {
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
   func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
+  func whenNumbersChange(_ work: @escaping @Sendable (HealthState) async -> Void) {
+    onNumbers = work
+  }
+  /// A bot needs to know where this phone is, for one question. `Millis`: when the daemon asked.
+  func whenPlaceIsAsked(_ work: @escaping @Sendable (PlaceAsked, Millis) async -> Void) {
+    onPlace = work
+  }
 
   /// Says that a connection changed. Which one it was is read again with all others.
   func connectionChanges() -> AsyncStream<Void> {
@@ -677,10 +684,12 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    // The phone takes seconds to find out where it is, and the stream goes on meanwhile.
+    case .placeAsked(let ask):
+      if let at = frame.at { Task { [onPlace] in await onPlace(ask, at) } }
     // To the one view that looks, and to no table either.
     case .houseFrame(let frame): await house.show(frame)
     // The owner may have to allow it first, and the stream goes on meanwhile.
-    case .placeAsked(let ask): Task { await answer(ask) }
     case .notesAsked(let ask): Task { await answer(ask) }
     case .meetingAsked(let ask): Task { await answer(ask) }
     case .unknown: break
@@ -689,10 +698,8 @@ public actor SyncEngine {
 
   /// Says where this device is, for this one question. Without an answer the Mac waits for a while and asks in words, so
   /// one that gets lost is not sent again.
-  private func answer(_ ask: PlaceAsked) async {
-    let here = await whereabouts?.now()?.rounded
-    let answer = PlaceAnswer(
-      askId: ask.askId, place: here.map { PhonePoint(lat: $0.lat, lon: $0.lon) })
+  func answer(_ askId: String, place: PhonePoint?) async {
+    let answer = PlaceAnswer(askId: askId, place: place)
     let _: JSONObject? = try? await daemon.call("POST", "/place/answers", answer)
   }
 
@@ -741,6 +748,7 @@ public actor SyncEngine {
       case .systemResumed: setPaused(false)
       case .purgeApplied: Task { await uploads.look() }
       case .linkChanged(let change): await onLink(change.link)
+      case .numbersChanged(let change): await onNumbers(change.state)
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
@@ -809,7 +817,7 @@ public actor SyncEngine {
   }
 
   private func withdraw(_ ids: [String]) async {
-    if !ids.isEmpty { await notifier.withdraw(ids) }
+    await notifier.withdraw(answered: ids)
   }
 
   /// The notice of an answer stands under its talk, and what was forgotten is a message or a run. Of one that is not
@@ -985,6 +993,10 @@ public actor SyncEngine {
       try? await store.askForSnapshot()
       reconnect()
       return true
+    }
+    if item.mutation.kind == .message, body.isAppClosed {
+      try? await store.waitForOwner(item.id)
+      return false
     }
     if body.retryable {
       later(lane)

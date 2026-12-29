@@ -11,14 +11,15 @@ extension Client {
   /// By which way words of the owner came that were not written in the app. The names are those of `RequestWay`.
   public enum OutsideWay: String, Sendable { case watch, notice }
 
-  /// A message says by which way it came (R-715), so that nobody takes it for words of the open app. `way`: nil when the
-  /// app was open in front of the owner as it was sent. Until the lock of the app is in this version a Mac would refuse
-  /// the field, so `marksWays` is off. `tools/test/watch` sees to it that the two come together.
-  func marked(_ mutation: Mutation, by way: OutsideWay?) -> Mutation {
-    guard marksWays, let way, mutation.kind == .message else { return mutation }
+  /// Words from a Watch or notice never carry the session of the iPhone, even when its app is open (R-715).
+  func marked(_ mutation: Mutation, by way: OutsideWay) -> Mutation {
+    guard mutation.kind == .message else { return mutation }
+    let source: RequestWay = way == .watch ? .watch : .notice
+    var body = mutation.body
+    body["way"] = .string(source.rawValue)
+    body["session"] = nil
     return Mutation(
-      kind: mutation.kind, route: mutation.route,
-      body: mutation.body.merging(["way": .string(way.rawValue)]) { $1 },
+      kind: mutation.kind, route: mutation.route, body: body,
       expiresAt: mutation.expiresAt, threadId: mutation.threadId, cardId: mutation.cardId)
   }
 

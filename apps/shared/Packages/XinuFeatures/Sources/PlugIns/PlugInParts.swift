@@ -4,113 +4,91 @@ import XinuCards
 import XinuCompat
 import XinuProtocol
 
-/// Each thing that a plug-in brings. A skill has a switch of its own, and what cannot be on says why in its place.
+/// What the bots can do with a plug-in, each thing by itself, and what it may touch.
 struct PlugInParts: View {
   let one: ExtensionShown
   let model: PlugInsModel
   let connect: () -> Void
 
   private var skills: [ExtensionSkill] { PlugInWords.skills(one.items) }
-  private var others: [ExtensionItem] {
-    one.items.filter { if case .skill = $0 { false } else { true } }
-  }
-  /// Before the signature, and while its files are not the signed ones, nothing of it can be turned on.
-  private var hasSwitches: Bool { one.state == .installed }
 
   var body: some View {
     if !skills.isEmpty {
-      GroupLabel("Skills")
+      GroupLabel("Your bots can")
+      if skills.contains(where: { !$0.description.isEmpty }) {
+        Text(verbatim: PlugInWords.makersWords).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true).padding(.horizontal, Space.page)
+      }
       ForEach(skills, id: \.id) { skill in
         SkillRow(
-          skill: skill, hasSwitch: hasSwitches,
+          skill: skill,
+          // Before the signature, and while its files are not the signed ones, nothing of it can be turned on.
+          hasChoice: one.state == .installed,
           canTurn: model.canAct && model.workspace.canApprove
         ) { isOn in Task { await model.turn([skill], on: isOn) } }
       }
-      let off = skills.filter { !$0.enabled }
-      if hasSwitches, off.count > 1 {
-        WordButton(id: "plug_in.all") {
-          Task { await model.turn(off, on: true) }
-        } words: {
-          Text(
-            off.count > PlugInsModel.atOnce
-              ? "Turn on the first \(PlugInsModel.atOnce)" : "Turn on all \(off.count)")
+    }
+    let touches = PlugInWords.touches(one)
+    let servers = PlugInWords.servers(one.items)
+    if !touches.isEmpty || !servers.isEmpty {
+      GroupLabel("What it may touch")
+      VStack(alignment: .leading, spacing: Space.ten) {
+        ForEach(touches, id: \.self) { Text(verbatim: $0) }
+        ForEach(servers, id: \.id) { server in
+          VStack(alignment: .leading, spacing: Space.s) {
+            Text(MarkedText.attributed(PlugInWords.reaches(server))).exactly()
+            WordButton("Connect it", .ink, id: "plug_in.connect.\(server.name)") { connect() }
+          }
         }
-        .disabled(!model.canAct || !model.workspace.canApprove)
-        .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
       }
+      .font(Letters.message).foregroundStyle(Tint.ink)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, Space.page).padding(.top, Space.xs)
+      .accessibilityElement(children: .contain).accessibilityIdentifier("plug_in.touches")
     }
-    if !others.isEmpty {
-      GroupLabel("Stays off")
-      ForEach(others, id: \.id) { OtherRow(item: $0, connect: connect) }
-    }
-    if let variables = one.variables, !variables.isEmpty {
-      GroupLabel("Would ask you for")
-      ForEach(Array(variables.enumerated()), id: \.offset) { _, variable in
-        row("character.cursor.ibeam", variable.name, [variable.text])
-      }
-    }
-    // Hooks stand first, as the daemon lists them.
-    folded(
-      "Never runs", "plug_in.never", one.unsupported.map { ($0.path, PlugInWords.never($0.kind)) })
-    folded("Left out", "plug_in.skipped", one.skipped.map { ($0.path, $0.reason) })
-  }
-
-  @ViewBuilder private func folded(
-    _ title: LocalizedStringKey, _ id: String, _ all: [(String, String)]
-  ) -> some View {
-    if !all.isEmpty {
-      GroupLabel(title, note: "\(all.count)")
-      Folded(id: id, count: all.count) {
-        ForEach(Array(all.enumerated()), id: \.offset) { _, one in row("doc", one.0, [one.1]) }
-      }
-    }
-  }
-
-  private func row(_ symbol: String, _ title: String, _ lines: [String]) -> some View {
-    PartRow(symbol: symbol, title: title, lines: lines)
-  }
-}
-
-/// Words of somebody else, each letter as it is.
-private struct PartRow: View {
-  let symbol: String
-  let title: String
-  let lines: [String]
-
-  var body: some View {
-    TileRow(
-      symbol, title: Text(MarkedText.attributed(title)).exactly(),
-      line: Text(MarkedText.attributed(lines.filter { !$0.isEmpty }.joined(separator: "\n")))
-        .exactly()
-    )
-    .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
   }
 }
 
 private struct SkillRow: View {
   let skill: ExtensionSkill
-  let hasSwitch: Bool
+  let hasChoice: Bool
   let canTurn: Bool
   let turn: (Bool) -> Void
 
   var body: some View {
-    Group {
-      if hasSwitch {
-        // It moves once the owner has signed, and stays where it is until then.
-        Toggle(isOn: Binding(get: { skill.enabled }, set: turn)) { words }
-          .disabled(!canTurn)
-      } else {
-        words
+    let name = PlugInWords.named(skill.name)
+    Abreast(alignment: .firstTextBaseline, spacing: Space.card) {
+      words(name).frame(maxWidth: .infinity, alignment: .leading)
+      if hasChoice {
+        // It says the other word once the owner has signed, and stays as it is until then.
+        WordMenu(id: "plug_in.skill.\(skill.name)") {
+          choice("On", true)
+          choice("Off", false)
+        } words: {
+          ChoiceWord(skill.enabled ? "On" : "Off")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(MarkedText.attributed(name)).exactly())
+            .accessibilityValue(Text(skill.enabled ? "On" : "Off"))
+        }
+        .disabled(!canTurn)
       }
     }
     .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
     .frame(minHeight: Size.touch)
-    .accessibilityIdentifier("plug_in.skill.\(skill.name)")
   }
 
-  private var words: some View {
+  @ViewBuilder private func choice(_ title: LocalizedStringKey, _ isOn: Bool) -> some View {
+    Button {
+      if skill.enabled != isOn { turn(isOn) }
+    } label: {
+      if skill.enabled == isOn { Label(title, systemImage: "checkmark") } else { Text(title) }
+    }
+  }
+
+  private func words(_ name: String) -> some View {
     VStack(alignment: .leading, spacing: Space.hair) {
-      Text(MarkedText.attributed(skill.name)).exactly().font(Letters.message.medium)
+      Text(MarkedText.attributed(name)).exactly().font(Letters.message.medium)
         .foregroundStyle(Tint.ink)
       if !skill.description.isEmpty {
         Text(MarkedText.attributed(skill.description)).exactly().font(Letters.second)
@@ -121,54 +99,11 @@ private struct SkillRow: View {
       }
     }
     .fixedSize(horizontal: false, vertical: true)
-    .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
   }
 }
 
-private struct OtherRow: View {
-  let item: ExtensionItem
-  let connect: () -> Void
-
-  var body: some View {
-    switch item {
-    case .script(let script):
-      PartRow(symbol: "terminal", title: script.path, lines: [PlugInWords.notYet])
-    case .localServer(let server):
-      PartRow(
-        symbol: "terminal", title: server.name,
-        lines: PlugInWords.wants(server) + [PlugInWords.notYet])
-    case .remoteServer(let server):
-      VStack(alignment: .leading, spacing: 0) {
-        PartRow(symbol: "network", title: server.name, lines: PlugInWords.wants(server))
-        WordButton("Add it under Connections", id: "plug_in.connect.\(server.name)") { connect() }
-          .padding(.horizontal, Space.page)
-      }
-    case .skill: EmptyView()
-    case .unknown(let kind, _):
-      PartRow(symbol: "questionmark", title: kind, lines: ["A newer version of this app knows it."])
-    }
-  }
-}
-
-/// A long list behind one tap. A short one stands open.
-struct Folded<Rows: View>: View {
-  let id: String
-  let count: Int
-  @ViewBuilder let rows: Rows
-  @State private var isOpen = false
-  private static var few: Int { 3 }
-
-  var body: some View {
-    if count <= Self.few || isOpen { rows }
-    if count > Self.few {
-      QuietAction(to: Text(isOpen ? "Hide them" : "Show them"), id: id) { isOpen.toggle() }
-        .frame(minHeight: Size.touch).padding(.horizontal, Space.page)
-    }
-  }
-}
-
-/// Another version that waits: what it brings, what it changes and what it takes away.
+/// Another version that waits: what the bots could do then, and what they no longer could.
 struct PlugInUpdateView: View {
   let update: ExtensionUpdate
   let now: ExtensionShown
@@ -177,30 +112,15 @@ struct PlugInUpdateView: View {
     VStack(alignment: .leading, spacing: Space.xs) {
       GroupLabel("\(PlugInWords.way(update))")
       VStack(alignment: .leading, spacing: Space.xs) {
-        let changes = PlugInWords.changes(update, of: now)
-        ForEach(changes, id: \.self) { line in
+        ForEach(PlugInWords.changes(update, of: now), id: \.self) { line in
           Text(MarkedText.attributed(line)).exactly().foregroundStyle(Tint.ink)
         }
         Text("All else stays as you have it.").foregroundStyle(Tint.text2)
-        if let git = update.git {
-          Text(MarkedText.attributed("From \(PlugInWords.from(update.source, git))")).exactly()
-            .foregroundStyle(Tint.text2)
-        }
-        Text(verbatim: PlugInWords.files(update)).foregroundStyle(Tint.text2)
+        Text(MarkedText.attributed(PlugInWords.cameFrom(update.source, update.git))).exactly()
+          .foregroundStyle(Tint.text2)
       }
-      .font(Letters.second).fixedSize(horizontal: false, vertical: true)
+      .font(Letters.message).fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page)
-      if let all = update.differences, !all.isEmpty {
-        Folded(id: "plug_in.differences", count: all.count) {
-          ForEach(Array(all.enumerated()), id: \.offset) { _, one in
-            PartRow(symbol: "doc", title: one.path, lines: [PlugInWords.what(one.what)])
-          }
-          if let more = update.moreDifferences {
-            Text("And \(more) more, which stand in the text that you sign.").font(Letters.small)
-              .foregroundStyle(Tint.text2).padding(.horizontal, Space.page)
-          }
-        }
-      }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("plug_in.update")
   }

@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Json, JsonObject, Labels, SendTarget } from '@xinu/proto';
+import type { Json, JsonObject, Labels, SendTarget, SignedAttachment } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { SpaceContext } from '../bots/space-context.ts';
 import { SPACE_NAMES } from '../bots/names.ts';
 import { sourceRef } from '../connections/registry.ts';
+import { isLooked } from '../connectors/x/looked.ts';
 import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -16,6 +17,7 @@ import { NONE } from '../tools/labels.ts';
 import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
 import { accountOf } from './editing.ts';
+import { filesHere } from './chat-files.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
@@ -63,7 +65,7 @@ export interface DraftArgs {
   verbatim?: string[];
   subject?: string;
   thread?: ThreadRef;
-  attachments?: Attachment[];
+  attachments?: (Attachment & { description?: string })[];
   replaces?: { draftId: string; rev: number };
   intent?: 'review' | 'send_if_allowed';
   desk?: string;
@@ -127,7 +129,8 @@ export class Pipeline {
     const { thread } = a;
     const source = threadSource(account.kind);
     if (thread !== undefined && source === null) throw new NoWay('thread');
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const excerpt =
+      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, by)) ?? null);
     const conversation = excerpt?.conversation ?? null;
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
@@ -140,7 +143,7 @@ export class Pipeline {
       // They said something since they saw it, and this is the answer.
       const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
       return {
-        ...{ old, files: this.#filesHere(r, a.attachments ?? [], by.threadId) },
+        ...{ old, files: this.#filesHere(r, a, by.threadId) },
         isAskedAgain: words !== '',
         remark: aboutStyle(words),
         ...placing.find(r, at, to, by.runId, chosen),
@@ -363,26 +366,17 @@ export class Pipeline {
     this.#p.drafts.mustBeAt(r, d, q.rev);
     return d;
   }
-  /**
-   * A file goes along only when this very chat shows it: its labels are those of the chat. How large it is the store knows,
-   * and whatever the call says of that counts for nothing.
-   */
-  #filesHere(r: Reader, files: readonly Attachment[], threadId: string): Attachment[] {
-    return files.map((f, n) => {
-      const there = r
-        .prepare(
-          `SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND body ->> 'blob' = ?2
-           UNION ALL SELECT 1 FROM messages m, json_each(m.blocks) b WHERE m.thread_id = ?1 AND b.value ->> 'blob' = ?2`,
-        )
-        .get([threadId, f.sha256]);
-      const kept = r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([f.sha256]);
-      if (there === undefined || kept === undefined)
-        // By its place and not by its name, which can be a stranger's word and would stand in the log.
-        throw new XinuError(
-          'not_found',
-          `this chat has no such file as attachments[${n}]; show it on a card first`,
-        );
-      return { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
+  /** The files of this chat that go along. Of a picture for X the owner's description and who made it are signed too. */
+  #filesHere(r: Reader, a: DraftArgs, threadId: string): SignedAttachment[] {
+    const asked = a.attachments ?? [];
+    const files = filesHere(r, asked, threadId);
+    if (a.channel !== 'x') return files;
+    return files.map((file, n) => {
+      const description = asked[n]?.description?.trim();
+      if (!description || description.length > 1000)
+        throw new XinuError('invalid_argument', 'give each X picture a short description');
+      const kept = r.prepare('SELECT origin FROM blobs WHERE sha256 = ?').get([file.sha256]);
+      return { ...file, xPicture: { description, madeWithAi: kept?.['origin'] === 'agent' } };
     });
   }
 
@@ -453,6 +447,7 @@ export class Pipeline {
       ...byHandOf(account.kind, q.channel),
       ...(a.thread === undefined ? {} : { thread: a.thread }),
       ...(excerpt === null ? {} : { conversation: excerpt.conversation }),
+      ...(excerpt?.shown === undefined ? {} : { shown: excerpt.shown }),
       ...(q.subject === undefined ? {} : { subject: q.subject }),
       ...(place.same === null ? {} : { samePerson: place.same }),
       ...(q.block === null ? {} : { signature: q.block }),
@@ -609,6 +604,7 @@ export class Pipeline {
       d.state === 'open' && d.context.stale === true && d.context.untouched;
     const now = store().readTx((r) => {
       const d = drafts.read(r, id);
+      if (!isDue(d) || refreshPaused(r, d)) return null;
       const account = accountOf(r, d.accountId);
       return {
         d,
@@ -617,11 +613,12 @@ export class Pipeline {
         resolved: placing.voiceFor(r, d, d.context.recipients),
       };
     });
+    if (now === null) return;
     const { d, account, resolved, labels } = now;
-    if (!isDue(d)) return;
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const excerpt =
+      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, forStep(d))) ?? null);
     const handles = recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const w = await compose(
@@ -679,23 +676,28 @@ export class Pipeline {
    */
   async look(id: string, also?: 'place' | 'people'): Promise<void> {
     const { store, drafts } = this.#p;
-    const { d, account } = store().readTx((r) => {
-      const found = drafts.read(r, id);
-      return { d: found, account: accountOf(r, found.accountId) };
+    const now = store().readTx((r) => {
+      const d = drafts.read(r, id);
+      if (refreshPaused(r, d)) return null;
+      return { d, account: accountOf(r, d.accountId) };
     });
+    if (now === null) return;
+    const { d, account } = now;
     const { thread, recipients, subject } = d.context;
+    const replyOnX = d.channel === 'x' && thread !== undefined && thread['as'] !== 'correction';
     const failed =
       (what: string) =>
       (e: unknown): null => {
+        if (replyOnX) throw e;
         this.#p.log().error(`voices.${what}`, e, { draftId: id });
         return null;
       };
     const excerpt =
       thread === undefined
         ? undefined
-        : await Promise.resolve(threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS) ?? null).catch(
-            failed('thread'),
-          );
+        : await Promise.resolve(
+            threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, forStep(d)) ?? null,
+          ).catch(failed('thread'));
     const handles = recipients.map((x) => x.handle);
     const waiting =
       also === 'people'
@@ -703,7 +705,7 @@ export class Pipeline {
         : undefined;
     const files = (d.target as { attachments?: Attachment[] }).attachments ?? [];
     const target =
-      also === 'place'
+      also === 'place' || replyOnX
         ? await Promise.resolve(
             targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
           ).catch(failed('target'))
@@ -711,13 +713,20 @@ export class Pipeline {
     store().tx((t) => {
       const stored = drafts.read(t, id);
       if (!['open', 'prepared'].includes(drafts.stateOf(t, stored))) return;
+      if (replyOnX && stored.rev !== d.rev) return;
       let there = excerpt === undefined ? stored : readWithAnswer(t, stored, excerpt);
       const read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
       const { asks, isRead } = askedSince(there.context, excerpt, waiting);
-      const context = { ...without(read, 'asksWho', 'askedIn', 'unread'), ...asks };
+      const context = {
+        ...without(read, 'asksWho', 'askedIn', 'unread'),
+        ...asks,
+        ...(excerpt?.shown === undefined ? {} : { shown: excerpt.shown }),
+      };
       // Who has said yes to it said it to this text for this place, so another place is another revision.
       const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
-      const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
+      // While writing, a parallel lookup may have put a newer target beside an older question.
+      const newQuestion = replyOnX && !isDeepStrictEqual(context.shown, there.context.shown);
+      const isMoved = there.rev === d.rev && (newQuestion || !isDeepStrictEqual(place, there.target));
       if (isMoved) there = drafts.changes(t, there, 'edit');
       const next = {
         ...{ ...there, context },
@@ -731,6 +740,12 @@ export class Pipeline {
   }
 }
 
+/** Both the card refresh and a later rewrite can pay X to read the thread. */
+const refreshPaused = (r: Reader, d: Draft): boolean =>
+  d.channel === 'x' && d.context.thread !== undefined && !isLooked(r, d.accountId);
+
+/** Under which a reading for a draft counts that its run has not asked for. */
+const forStep = (d: Draft): { runId: string; stepId: string } => ({ runId: d.runId, stepId: d.id });
 const reasonOf = (text: string, learnt: Composed['learnt']): string =>
   learnt === null
     ? text

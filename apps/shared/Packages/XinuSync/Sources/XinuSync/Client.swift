@@ -79,8 +79,6 @@ public final class Client {
   /// The device is awake and the app does not end, so there is somebody to tell.
   @ObservationIgnored private var mayListen = true
   @ObservationIgnored let clock: any Clock<Duration>
-  /// See `marked(_:by:)`.
-  @ObservationIgnored var marksWays = false
   @ObservationIgnored let now: @Sendable () -> Date
   @ObservationIgnored private let setsUpVault: Bool
   @ObservationIgnored private var leftAt: Date?
@@ -401,7 +399,7 @@ public final class Client {
     isKept: @escaping @MainActor () -> Void = {}
   ) async throws -> Workspace.Outcome {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
-    let mutation = mutation.said(at: now())
+    let mutation = marked(mutation.said(at: now()), by: way)
     if let workspace = present {
       return try await carry(mutation, id, way, over: workspace, isKept)
     }
@@ -416,11 +414,11 @@ public final class Client {
           outcome = try await self.carry(mutation, id, way, over: workspace, stands)
         } else {
           (wasRevoked, outcome) = try await self.carryQuietly(
-            self.marked(mutation, by: way), id, stands)
+            mutation, id, stands)
         }
       }
     } catch  where platform.shelf != nil && !isInOutbox {
-      return try await pass(marked(mutation, by: way), id, isKept) ? .arrived : .waits
+      return try await pass(mutation, id, isKept) ? .arrived : .waits
     }
     if wasRevoked { await wipe(revoked: true) }
     return outcome
@@ -430,8 +428,7 @@ public final class Client {
     _ mutation: Mutation, _ id: UUID, _ way: OutsideWay, over workspace: Workspace,
     _ isKept: @MainActor () -> Void
   ) async throws -> Workspace.Outcome {
-    try await workspace.keep(
-      marked(mutation, by: isBeforeOwner(workspace) ? nil : way), as: id)
+    try await workspace.keep(mutation, as: id)
     isKept()
     guard isAway || resting === workspace else {
       // In front of the owner the app itself shows what waits. Someone who looks at the Watch does not see that.
@@ -495,13 +492,6 @@ public final class Client {
     }
     if wasRevoked { await wipe(revoked: true) }
     return isDone
-  }
-
-  /// The app is open and in front at this moment, and what is put into the outbox now leaves at once. Only then do words
-  /// from outside it count as said in it. It is asked when they are sent, and not when they were spoken.
-  private func isBeforeOwner(_ workspace: Workspace) -> Bool {
-    guard case .open(let open) = phase, open === workspace else { return false }
-    return isInFront && !isAway && !isCovered && workspace.link.isLive
   }
 
   private func wake(
@@ -591,7 +581,7 @@ public final class Client {
   /// A push that shows nothing: it takes notices away that were answered on another device.
   public func tookBack(_ body: PushBody) async {
     guard body.kind == PushReader.withdraw else { return }
-    await platform.notifier.withdraw(body.ids ?? [])
+    await platform.notifier.withdraw(answered: body.ids ?? [])
     await platform.notifier.withdraw(body.held ?? [])
     if let badge = body.badge { await platform.notifier.setBadge(badge) }
   }

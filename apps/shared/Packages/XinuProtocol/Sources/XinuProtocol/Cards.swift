@@ -381,9 +381,10 @@ public enum NoGrant: OpenEnum {
   case answersElsewhere
   case fromOutside
   case mayHaveGone
+  case `public`
   case unknown(String)
 
-  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere, .fromOutside, .mayHaveGone]
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere, .fromOutside, .mayHaveGone, .`public`]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -396,6 +397,7 @@ public enum NoGrant: OpenEnum {
     case "answers_elsewhere": self = .answersElsewhere
     case "from_outside": self = .fromOutside
     case "may_have_gone": self = .mayHaveGone
+    case "public": self = .`public`
     default: self = .unknown(rawValue)
     }
   }
@@ -411,23 +413,125 @@ public enum NoGrant: OpenEnum {
     case .answersElsewhere: "answers_elsewhere"
     case .fromOutside: "from_outside"
     case .mayHaveGone: "may_have_gone"
+    case .`public`: "public"
     case .unknown(let value): value
     }
   }
 }
 
-/// How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.
+/// `waits` has not gone, `going` is on its way, `unknown`: nobody knows whether it stands there.
+public enum XPostState: OpenEnum {
+  case waits
+  case going
+  case stands
+  case refused
+  case unknown(String)
+
+  public static let known: [Self] = [.waits, .going, .stands, .refused]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "waits": self = .waits
+    case "going": self = .going
+    case "stands": self = .stands
+    case "refused": self = .refused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .waits: "waits"
+    case .going: "going"
+    case .stands: "stands"
+    case .refused: "refused"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// A link of the text, as it is written there and where it really leads.
+public struct XLink: Codable, Sendable, Equatable {
+  public var text: String
+  public var host: String
+
+  public init(text: String, host: String) {
+    self.text = text
+    self.host = host
+  }
+}
+
+/// One post exactly as it will stand. `length` counts as X counts.
+public struct XPostView: Codable, Sendable, Equatable {
+  public var text: String
+  public var length: Int
+  public var limit: Int
+  public var links: [XLink]
+  public var names: [String]
+  public var cashtags: [String]
+  public var state: XPostState
+  public var url: String?
+
+  public init(text: String, length: Int, limit: Int, links: [XLink], names: [String], cashtags: [String], state: XPostState, url: String? = nil) {
+    self.text = text
+    self.length = length
+    self.limit = limit
+    self.links = links
+    self.names = names
+    self.cashtags = cashtags
+    self.state = state
+    self.url = url
+  }
+}
+
+/// The post that is answered or corrected, as X gave it: text from outside.
+public struct XAnswered: Codable, Sendable, Equatable {
+  public var postId: String
+  public var author: String
+  public var text: String
+
+  public init(postId: String, author: String, text: String) {
+    self.postId = postId
+    self.author = author
+    self.text = text
+  }
+}
+
+/// What a draft for X shows beside its text. `was` is the text that a correction replaces. `says`: what X would refuse or may refuse, and what holds it, in words for the owner. `priceMicro` is there from ten cents on. `mustLook`: the data are older than a restore or a way back, so nothing goes out on X until the owner has looked at the newest posts once (`POST /accounts/{id}/x-looked`).
+public struct DraftOnX: Codable, Sendable, Equatable {
+  public var handle: String?
+  public var posts: [XPostView]
+  public var answers: XAnswered?
+  public var was: XAnswered?
+  public var says: [String]
+  public var priceMicro: Int?
+  public var mustLook: Bool?
+
+  public init(handle: String? = nil, posts: [XPostView], answers: XAnswered? = nil, was: XAnswered? = nil, says: [String], priceMicro: Int? = nil, mustLook: Bool? = nil) {
+    self.handle = handle
+    self.posts = posts
+    self.answers = answers
+    self.was = was
+    self.says = says
+    self.priceMicro = priceMicro
+    self.mustLook = mustLook
+  }
+}
+
+/// How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `x` opens X's own page, filled in, the same way, `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.
 public enum ByHand: OpenEnum {
   case messages
   case copy
+  case x
   case unknown(String)
 
-  public static let known: [Self] = [.messages, .copy]
+  public static let known: [Self] = [.messages, .copy, .x]
 
   public init(rawValue: String) {
     switch rawValue {
     case "messages": self = .messages
     case "copy": self = .copy
+    case "x": self = .x
     default: self = .unknown(rawValue)
     }
   }
@@ -436,6 +540,7 @@ public enum ByHand: OpenEnum {
     switch self {
     case .messages: "messages"
     case .copy: "copy"
+    case .x: "x"
     case .unknown(let value): value
     }
   }
@@ -550,6 +655,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var grantMaySend: Bool
   public var undoUntil: Millis?
   public var held: Bool?
+  public var ordered: Bool?
   public var handoff: Handoff?
   public var settles: Settles?
   public var canSend: CanSend?
@@ -558,6 +664,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var warnings: [String]?
   public var accountName: String?
   public var byHand: ByHand?
+  public var x: DraftOnX?
   public var noGrant: NoGrant?
   public var notes: [DraftNote]?
   public var facts: [DraftFact]?
@@ -565,7 +672,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, facts: [DraftFact]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, ordered: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, x: DraftOnX? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, facts: [DraftFact]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -584,6 +691,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.grantMaySend = grantMaySend
     self.undoUntil = undoUntil
     self.held = held
+    self.ordered = ordered
     self.handoff = handoff
     self.settles = settles
     self.canSend = canSend
@@ -592,6 +700,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.warnings = warnings
     self.accountName = accountName
     self.byHand = byHand
+    self.x = x
     self.noGrant = noGrant
     self.notes = notes
     self.facts = facts
@@ -646,10 +755,11 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
   public var choices: [ApprovalDecision]
   public var grant: GrantBody?
   public var covers: [GrantSwitch]
+  public var ordered: Bool?
   public var selection: MandateOffer?
   public var vault: VaultUseShown?
 
-  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil, vault: VaultUseShown? = nil) {
+  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], ordered: Bool? = nil, selection: MandateOffer? = nil, vault: VaultUseShown? = nil) {
     self.actionId = actionId
     self.summary = summary
     self.target = target
@@ -668,6 +778,7 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
     self.choices = choices
     self.grant = grant
     self.covers = covers
+    self.ordered = ordered
     self.selection = selection
     self.vault = vault
   }
@@ -1648,7 +1759,7 @@ public struct NoticeCodes: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1670,9 +1781,13 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     case lostDevice
     case vaultTurnOn
     case vaultUnseen
+    case closedRequests
+    case attempts
+    case routines
+    case wiki
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultUnseen]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultUnseen, .closedRequests, .attempts, .routines, .wiki]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1685,6 +1800,10 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case "lost_device": self = .lostDevice
       case "vault_turn_on": self = .vaultTurnOn
       case "vault_unseen": self = .vaultUnseen
+      case "closed_requests": self = .closedRequests
+      case "attempts": self = .attempts
+      case "routines": self = .routines
+      case "wiki": self = .wiki
       default: self = .unknown(rawValue)
       }
     }
@@ -1700,6 +1819,10 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case .lostDevice: "lost_device"
       case .vaultTurnOn: "vault_turn_on"
       case .vaultUnseen: "vault_unseen"
+      case .closedRequests: "closed_requests"
+      case .attempts: "attempts"
+      case .routines: "routines"
+      case .wiki: "wiki"
       case .unknown(let value): value
       }
     }

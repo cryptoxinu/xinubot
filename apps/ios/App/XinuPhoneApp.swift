@@ -106,7 +106,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: session, buildEnds: BuildPaper.ends(of: .main),
         whereabouts: PhoneWhereabouts(), alarms: alarms,
-        shelf: PhoneShelf(folder: PhoneShelf.standard),
+        shelf: PhoneShelf(folder: PhoneShelf.standard), health: PhoneHealth(),
         home: HomeWatch(
           region: PhoneRegion(), records: KeychainHomeRecords(service: PhoneKeychain.service))),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))

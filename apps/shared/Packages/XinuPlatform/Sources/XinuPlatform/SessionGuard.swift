@@ -43,6 +43,8 @@ public struct Platform: Sendable {
   public let alarms: (any AlarmSetter)?
   /// Nil where the store can always be opened, as on a Mac.
   public let shelf: (any AnswerShelf)?
+  /// Nil where there is no Apple Health, as on a Mac.
+  public let health: (any DayNumbers)?
   /// Nil on a device that stays where it is, as a Mac.
   public let home: HomeWatch?
 
@@ -51,7 +53,7 @@ public struct Platform: Sendable {
     session: any SessionGuard, buildEnds: Date? = nil,
     whereabouts: (any Whereabouts)? = nil, notes: (any OwnerNotes)? = nil,
     meetings: (any OwnerMeetings)? = nil, alarms: (any AlarmSetter)? = nil,
-    shelf: (any AnswerShelf)? = nil, home: HomeWatch? = nil
+    shelf: (any AnswerShelf)? = nil, health: (any DayNumbers)? = nil, home: HomeWatch? = nil
   ) {
     self.keys = keys
     self.mirror = mirror
@@ -64,6 +66,7 @@ public struct Platform: Sendable {
     self.meetings = meetings
     self.alarms = alarms
     self.shelf = shelf
+    self.health = health
     self.home = home
   }
 }

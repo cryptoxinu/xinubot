@@ -121,6 +121,9 @@ extension Workspace {
     }
   }
 
+  /// The owner's first bot, for what is asked of no other by name. Nil while there is none.
+  public func mainBot() async -> BotRecord? { try? await active(nil) }
+
   func roster() async throws -> RosterContent {
     for await content in store.observeRoster() { return content }
     throw CancellationError()

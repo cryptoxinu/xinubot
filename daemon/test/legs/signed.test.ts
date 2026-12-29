@@ -129,8 +129,8 @@ test('signed_limit.card: the button of a card only raises, whatever the figure o
   const { id, body } = x.cardOf(w.run.id);
   assert.deepEqual(body.raise, { limit: 'day', ceilingMicro: 6 * DOLLAR });
   // All places are taken, and the owner gives more in the settings. Their other device still shows the button of before.
-  const others: AtWork[] = [];
-  for (let i = 0; i < 4; i++) others.push(await x.p.atWork());
+  const first = await x.p.atWork();
+  for (let i = 1; i < 4; i++) await x.p.atWork();
   await x.signs('day', 10);
   const rows = (): number =>
     Number(x.p.read((r) => r.prepare('SELECT count(*) AS n FROM rule_changes').get())?.['n']);
@@ -148,9 +148,11 @@ test('signed_limit.card: the button of a card only raises, whatever the figure o
     7 * DOLLAR,
   );
   await assert.rejects(x.signs('day', 9, { card: 'crd_01JZ0000000000000000000000' }), codeIs('not_found'));
-  const again = await next(x, () => others[0]?.end());
+  // The next worker can start before the first one's end() has read its final state from the store.
+  let ended: ReturnType<AtWork['end']> | undefined;
+  const again = await next(x, () => (ended = first.end()));
+  assert.equal((await ended)?.state, 'succeeded');
   assert.equal(again.run.id, w.run.id);
-  await rest();
 });
 
 test('signed_limit.goes_on: one tap gives the money and the word that work without progress waits for', async (t) => {

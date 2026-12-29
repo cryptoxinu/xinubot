@@ -11,8 +11,8 @@ import { ownerOf } from '../support/engine-start.ts';
 import { type Lab, modelLab } from '../support/model-lab.ts';
 import { putItem, signItem } from '../support/signer.ts';
 
-const SPEAKS: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: true };
-const OPEN: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false };
+const SPEAKS: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: true, health: false };
+const OPEN: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false, health: false };
 const CHECKED = { on: '2026-12-01', sources: [] };
 const micro = (dollars: number): number => dollars * 1_000_000;
 

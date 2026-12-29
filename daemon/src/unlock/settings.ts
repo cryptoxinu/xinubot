@@ -1,0 +1,44 @@
+import type { Reader } from '../engine/rows.ts';
+import { readMeta, writeMeta } from '../gateway/meta.ts';
+import type { Tx } from '../store/index.ts';
+import { LOCK } from './open.ts';
+import type { LockSettings } from './ports.ts';
+
+const FIRST: LockSettings = {
+  ...{ isOn: true, idleMinutes: 15, pausesStanding: false },
+};
+
+export const lockSettings = (r: Reader): LockSettings => ({
+  ...FIRST,
+  ...readMeta<Partial<LockSettings>>(r, 'owner_lock', {}),
+});
+
+/** Whether the lock works at all: in this build, and by the owner's choice. One that nobody can read is off (R-708). */
+export function isLockOn(r: Reader): boolean {
+  if (!LOCK.open) return false;
+  try {
+    return lockSettings(r).isOn;
+  } catch {
+    return false;
+  }
+}
+
+export const setLock = (t: Tx, { isOn, idleMinutes, pausesStanding }: LockSettings, now: number): void => {
+  writeMeta(t, 'owner_lock', { isOn, idleMinutes, pausesStanding }, now);
+};
+
+/** What a request may do while the app is closed: it reads, and answers. */
+export const HARMLESS = [
+  'Reading and answering on your own paired phone or Mac: “what is on today”, “what did Anna write”.',
+  'Notes, lists and drafts that a bot keeps for you and shows to nobody else.',
+  'Stopping something: “stop”, “pause everything”, “that was not me”.',
+];
+export const GOES_ON = [
+  'Routines and standing permissions that you signed before.',
+  'Reminders and alarms.',
+  'Rules of your home.',
+  'A job that you ordered while the app was open goes on to its end.',
+];
+/** What the switch "Pause these too" leaves alone. */
+export const RINGS =
+  'With “Pause these too”, scheduled work stops while no app of yours is open. Reminders and alarms still ring.';

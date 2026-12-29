@@ -24,6 +24,7 @@ const WHY: Readonly<Record<string, string>> = {
   paused: 'This account is paused.',
   needs_approval: 'Something has changed since, so look at it before you send it.',
   run_ended: 'Xinu Bot was stopped before it could go.',
+  series: 'It is a series of posts, and one Send from you lets all of it go.',
 };
 
 /**

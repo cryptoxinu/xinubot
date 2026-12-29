@@ -39,7 +39,7 @@ function isInWords(c: Case, site: string): boolean {
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
-         AND d.is_owners = 1
+         AND d.is_owners = 1 AND (m.proof IS NULL OR m.proof GLOB 'session:*' OR m.proof GLOB 'held:*')
        ORDER BY m.n DESC LIMIT ?`,
     )
     .all([...threads, MAX_MESSAGES])
