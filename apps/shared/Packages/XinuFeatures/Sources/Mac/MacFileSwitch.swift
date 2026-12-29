@@ -3,6 +3,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// Only the Mac supplies a folder panel. The resulting rule follows the same sheet as other settings.
