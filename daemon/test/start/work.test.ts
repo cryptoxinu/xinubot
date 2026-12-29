@@ -68,7 +68,7 @@ test('start.isolated: core modules begin first, the others over the first minute
   const names = ['a', 'b', 'c', 'd'];
   const daemon = await f.start([
     ...names.map((n) => fakeModule(n, { work: work(n) })),
-    { ...fakeModule('line', { work: work('line') }), atOnce: true },
+    { module: fakeModule('line', { work: work('line') }), atOnce: true },
     fakeModule('engine', { core: true, work: work('engine') }),
   ]);
   await f.clock.advance(0);
