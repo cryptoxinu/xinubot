@@ -533,12 +533,103 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(lab.screen?.steps.last == .button(.left, isDown: true, at))
     #expect(await lab.ask(.freeze(gen: 1, isFrozen: true)) == .done)
     lab.clock.advance(GuestDesk.touchPause)
-    #expect(await click.value == .refused(.conflict))
+    guard case .refused(let why) = await click.value else {
+      Issue.record("An interrupted click was confirmed")
+      return
+    }
+    #expect(why.rawValue == "outcome_unknown")
     #expect(
       lab.screen?.steps == [
         .move(at, holding: nil), .button(.left, isDown: true, at),
         .button(.left, isDown: false, at),
       ])
+  }
+
+  @Test func aPointAndADropMustStillBelongToTheSameWindowAndControl() async {
+    let save = button("Save")
+    var end = button("Folder")
+    end.x = 300
+    end.ref = 4
+    let app = InsideProgram(id: "example.notes", name: "Notes", isRunning: true)
+    let seen = InsideSight(
+      number: 1, app: app, window: "Letter", elements: [save, end], isCut: false)
+    let point = BotAct.Target.point(x: 130, y: 50)
+    let wrong = [
+      InsideAim(element: save, app: "Other", window: "Letter"),
+      InsideAim(element: save, app: "Notes", window: "Another"),
+      InsideAim(element: button("Remove"), app: "Notes", window: "Letter"),
+    ]
+    for changed in wrong {
+      for drag in [false, true] {
+        lab.machine.inside = {
+          switch $0 {
+          case .sight: return .sight(seen)
+          case .under(let x, _):
+            if drag && x == 130 {
+              return .aimed(InsideAim(element: save, app: "Notes", window: "Letter"))
+            }
+            return .aimed(changed)
+          default: return nil
+          }
+        }
+        #expect(await lab.ask(.bot(gen: 0, ask: .sight)) == .says(.sight(seen)))
+        let act = BotAct(
+          target: point, doing: drag ? .drag(toX: 330, toY: 50) : .click(.left, count: 1))
+        let answer = Kept<DeskAnswer?>(nil)
+        lab.desk.take(.bot(gen: 0, ask: .act(act))) { answer.value = $0 }
+        await lab.inTime { answer.value != nil }
+        #expect(answer.value == .refused(.conflict))
+      }
+    }
+    #expect(lab.screen?.steps.isEmpty != false)
+  }
+
+  @Test func aShortcutChecksFocusAndTypingCannotClickAButton() async {
+    let save = button("Save")
+    lab.machine.inside = { _ in .aimed(InsideAim(element: save, app: "Notes", window: "Letter")) }
+    for doing in [BotAct.Doing.keys(["MetaLeft", "KeyS"]), .text("hi", replaces: false)] {
+      var act = press("Save")
+      act.doing = doing
+      let answer = Kept<DeskAnswer?>(nil)
+      lab.desk.take(.bot(gen: 0, ask: .act(act))) { answer.value = $0 }
+      await lab.inTime { answer.value != nil }
+      #expect(answer.value == .refused(.conflict))
+    }
+    #expect(lab.screen?.steps.isEmpty != false)
+  }
+
+  @Test func aPauseInTextNeverLeavesAKeyOrShiftDown() async {
+    #expect(await lab.ask(.touch(.key(code: "MetaLeft", isDown: true))) == .done)
+    let text = Task { await lab.ask(.touch(.text(String(repeating: "A", count: 100)))) }
+    await lab.eventually { lab.clock.waits(GuestDesk.stepPause) }
+    _ = await lab.ask(.releaseAll)
+    lab.clock.advance(1)
+    #expect(await text.value == .refused(.conflict))
+    var down = Set<UInt16>()
+    var flags: Modifiers = []
+    for step in lab.screen?.steps ?? [] {
+      switch step {
+      case .key(let code, let isDown, _, _):
+        if isDown { down.insert(code) } else { down.remove(code) }
+      case .modifier(_, let now): flags = now
+      default: break
+      }
+    }
+    #expect(down.isEmpty && flags.isEmpty)
+  }
+
+  @Test func longUnicodeTextWaitsForEachPart() async {
+    let parts = Kept<[String]>([])
+    lab.machine.inside = {
+      guard case .type(let piece) = $0 else { return nil }
+      parts.value.append(piece)
+      return .done
+    }
+    let text = String(repeating: "é", count: 4000)
+    #expect(await lab.ask(.touch(.text(text))) == .done)
+    #expect(parts.value.joined() == text)
+    #expect(parts.value.count > 1)
+    #expect(parts.value.allSatisfy { $0.count <= 512 })
   }
 
   @Test func aPasswordIsNeverTypedByTheBot() async {
