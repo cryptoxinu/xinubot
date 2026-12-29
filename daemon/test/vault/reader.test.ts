@@ -225,6 +225,32 @@ test('hold: ordinary words around an address are never taken for a secret', () =
     );
 });
 
+// Written after the rule and set aside from it: none of them was looked at while it was made.
+test('hold: ordinary words around an address that nobody had in mind are not taken for a secret either', () => {
+  const wrong = [
+    'Open https://shop.example.com and compare both kettles by weight.',
+    'Go to https://shop.example.com, put two lamps in the basket but do not order yet.',
+    'Log in at https://shop.example.com again, the page had crashed.',
+    'Sign in to https://shop.example.com only if the bakery is closed tomorrow.',
+    'Could you log in to https://shop.example.com while I drive and read me the news?',
+    'Sign in to https://shop.example.com once more; yesterday it was slow.',
+    'Sign in to https://shop.example.com under my name and book a table for four.',
+    'My sister uses https://shop.example.com every week and likes it a lot.',
+    'Log in to shop.example.com before the sale ends, then write to Kim about it.',
+    'Sign in to https://shop.example.com\nGreen lamp, size two\nDeliver on Monday',
+    'Sign in to https://shop.example.com and see if grandma got her flowers.',
+    'After you sign in to https://shop.example.com turn off all newsletters.',
+    'Sign in to https://shop.example.com without buying anything, just look around.',
+    'Is https://shop.example.com down, or does signing in fail for me alone?',
+  ].flatMap((text) =>
+    (['late', 'unread'] as const).flatMap((how) => {
+      const { all } = outOf(text, how);
+      return all === '' ? [] : [`${how}: ${text} => ${all}`];
+    }),
+  );
+  assert.deepEqual(wrong, []);
+});
+
 test('hold: a name and a password that stand beside an address are still caught', () => {
   const site = 'Sign in to https://shop.example.com';
   const missed = [
