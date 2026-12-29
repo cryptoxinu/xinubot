@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { registerSystemJob } from '../engine/registry.ts';
+import { onActionState, registerSystemJob } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
 import { acknowledged } from '../gateway/ports.ts';
@@ -22,6 +22,7 @@ import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide, NearSide } from './ports.ts';
 import { MediaTalk } from './media/talk.ts';
+import { LateReceipts } from './receipts.ts';
 import { mountHouse } from './routes.ts';
 import { readRooms } from './rows.ts';
 import { simulatedHost, simulatedNear } from './simulated-host.ts';
@@ -94,7 +95,7 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
   return {
     name: 'house',
     core: false,
-    requires: ['toolRegistry', 'labels'],
+    requires: ['toolRegistry', 'labels', 'actionStates'],
     wants: ['connections'],
     wire(h) {
       let host = given ?? xinuHost(h);
@@ -166,6 +167,10 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     copy: (t, slug, text) => copy(h, t, connectorFile(slug), text),
     thingAtHome: (thing) => house.thingAtHome(thing),
   });
+
+  const late = new LateReceipts({ states: () => h.port('actionStates'), clock, log });
+  house.acts.onEnd((t, row) => late.ended(t, row));
+  for (const op of ['act', 'scene']) onActionState('house', op, (t, a) => late.noted(t, a));
 
   h.provide('house', house);
   h.provide('houseTalk', talk);

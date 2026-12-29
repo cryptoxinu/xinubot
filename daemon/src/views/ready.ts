@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { Registry } from '../registry.ts';
 import type { EventRow } from '../store/index.ts';
@@ -15,7 +15,15 @@ export interface Reads {
 }
 export interface ReadyView {
   /** As a bot might send it. `none`: words for the bot when there is nothing to show yet. */
-  make(r: Reader, at: Reads): { view: JsonObject; none?: string };
+  make(
+    r: Reader,
+    at: Reads,
+  ): {
+    view: JsonObject;
+    none?: string;
+    /** Of what it has read itself. What comes through a source of the view has its labels from there. */
+    labels?: Labels;
+  };
   /** Whether this event is about what it shows, also where it has shown nothing of it so far. */
   touches(e: Pick<EventRow, 'type' | 'payload'>, at: Reads): boolean;
 }

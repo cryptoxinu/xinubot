@@ -6,6 +6,7 @@ import type { EngineContent, EventRow, OwnerStateRow, Tx } from '../store/index.
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
+import { goesOnThere } from '../voices/reply-to.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import type { StoredHolds } from './holds.ts';
 import { labelsOfAll } from './occurrences.ts';
@@ -29,10 +30,11 @@ function isFor(r: Reader, threadId: string, its: Audience): boolean {
 }
 /**
  * The thread of an automation: the one it has, unless the owner has put that away or others see it too, else a new one for
- * the same devices as the talk that asked. Reminders that were made in no chat share one.
+ * the same devices as the talk that asked. Reminders that were made in no chat share one. One that was
+ * removed while it was at work may still have a last word.
  */
 export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name' | 'job'>): string {
-  const now = readStored(t, s);
+  const now = findAutomation(t, s) ?? s;
   const [own, its] = [now.threadId, audienceOf(t, now)];
   if (own !== null && isOpenThread(t, own) && isFor(t, own, its)) return own;
   const privateTo = its === 'space' ? null : its === 'nobody' ? NOBODY : its.device;
@@ -54,6 +56,8 @@ export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'
     shared === null ? t.clean(titleInShort(a.name, LONGEST_TITLE), null) : 'Reminders',
     ...[JSON.stringify(NONE), privateTo, p.clock.now()],
   ]);
+  // The one that all reminders share is of no work, and no model runs there.
+  if (shared === null) goesOnThere(t, id, now.originThread, p.clock.now());
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
   t.append({ type: 'thread.created', threadId: id, payload: { thread } });
   patchStored(t, s, { threadId: id });
@@ -113,6 +117,14 @@ export const openResults = (r: Reader, runId: string): string[] =>
   resultsOf(r, runId)
     .filter((c) => c.state === 'open')
     .map((c) => c.id);
+/** Whether a message of this run that was to go by itself waits for the owner. It is no result, and not nothing either. */
+export const leftWaiting = (r: Reader, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM drafts d JOIN runs r ON r.id = d.run_id
+       WHERE r.root_id = ? AND d.state = 'open' AND d.context ->> '$.toGo.held' = 1`,
+    )
+    .get([runId]) !== undefined;
 /** What a run has shown the owner, by the cards. */
 export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): string[] {
   const cards = resultsOf(t, runId);

@@ -1,6 +1,6 @@
 import type { SendTarget } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { findRow, rootOf, signInOf, stateOf } from '../connections/rows.ts';
+import { findRow, mustBeSignIn, rootOf, rowOf, signInOf, stateOf } from '../connections/rows.ts';
 import { type Account, mayPass } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type Action, EffectNotApplied, type EffectSpec } from '../engine/types.ts';
@@ -62,6 +62,13 @@ function whyNotReady(r: Reader, a: Account): XinuError | null {
     : new XinuError('needs_sign_in', 'this account needs you to sign in again');
 }
 
+// A binding survives signing in again. A send prepared before the revision was kept needs a new approval too.
+function preparedUnder(r: Reader, a: Action): Account {
+  const row = rowOf(r, a.account ?? '');
+  mustBeSignIn(r, row, a.facts.sendSignIn ?? '');
+  return row;
+}
+
 /** The one way in which a message leaves for somebody else, and the only call of a `Sender.send` (R-105). */
 export function sendEffect(o: {
   store: () => Store;
@@ -75,7 +82,8 @@ export function sendEffect(o: {
     async precheck(a) {
       const { kind, why } = o.store().readTx((r) => {
         mustBeAsShown(r, o.drafts(), draftOfAction(r, o.drafts(), a.id), a);
-        return accountRow(r, a.account ?? '');
+        const row = preparedUnder(r, a);
+        return { kind: row.kind, why: whyNotReady(r, row) };
       });
       if (why !== null) throw why;
       const ways = waysOf(kind);
@@ -86,9 +94,16 @@ export function sendEffect(o: {
       if (!sameJson(live, a.target))
         throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
     },
-    still: (r, a) => senderOf(accountRow(r, a.account ?? '').kind)?.mayLeave?.(r, a),
+    still: (r, a) => senderOf(preparedUnder(r, a).kind)?.mayLeave?.(r, a),
     async run(a, key, signal, payload) {
-      const sender = senderOf(kindOf(a));
+      // A change after the dispatch transaction is still a known non-send until the connector takes over.
+      let kind: AccountKind;
+      try {
+        kind = o.store().readTx((r) => preparedUnder(r, a).kind);
+      } catch (e) {
+        throw Object.assign(new EffectNotApplied('the sign-in could not be confirmed'), { cause: e });
+      }
+      const sender = senderOf(kind);
       if (sender === null) throw new EffectNotApplied('nobody can send there');
       holdBytes(a, payload);
       return sender.send(a, key, o.policy().authority(a.id), signal);

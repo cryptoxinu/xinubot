@@ -4,7 +4,10 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
+import { putQuestion } from '../../gateway/asked.ts';
+import type { QuestionKind } from '../../gateway/ports.ts';
 import { TALK } from '../route/cues.ts';
+import { LIMITS } from '../schema/check.ts';
 import {
   ADDRESS,
   addressedTo,
@@ -26,14 +29,22 @@ import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wish, known } from './keep.ts';
 import { isTainted } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
-import type { Proposal } from './proposal.ts';
+import { type Proposal, missedBy } from './proposal.ts';
 import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
 import { type Did, wentWell } from './from-run.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
-import { type TaughtRow, askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
+import {
+  type TaughtRow,
+  askedBy,
+  earlierQuestions,
+  markTaught,
+  openCards,
+  openRows,
+  taughtOf,
+} from './taught.ts';
 import { wordsAt } from './evidence.ts';
 import { pointsAtWork, savesWork } from './undoing.ts';
-import { type Brief, type WriterParts, isOfUse, writeUp } from './writer.ts';
+import { type Brief, WRITER_MS, type WriterParts, isOfUse, writeUp } from './writer.ts';
 
 /** The homes that this part writes. The others have an owner of their own: memory, the vault, the routines. */
 const OURS = new Set<Home>(['task', 'task_rule', 'bot_rule', 'all_bots_rule']);
@@ -57,6 +68,20 @@ export interface Taught {
 export type Doubted = Doubt & { messageId: string; words: string };
 
 const REDO_MS = 7 * 86_400_000;
+/** In less than this no model answers. */
+const LEAST_MS = 500;
+/** The words of a statement alone, as the writer sees them. */
+function partOf(s: Said, { start, end }: Pick<Placed, 'start' | 'end'>): Said {
+  const moved = <T extends { start: number; end: number }>(all: readonly T[]): T[] =>
+    all
+      .filter((x) => x.start >= start && x.end <= end)
+      .map((x) => ({ ...x, start: x.start - start, end: x.end - start }));
+  return { ...s, words: s.words.slice(start, end), items: moved(s.items), masked: moved(s.masked) };
+}
+const lettersIn = (parts: readonly string[]): number => parts.join('').length;
+/** The kind of the questions of this part. */
+export const TAUGHT = 'taught';
+const GONE = 'What this was about is not there any more, so nothing was changed.';
 /** After the transaction that is under way, which no promise can cut into. */
 const later = (work: () => Promise<void>): void => void Promise.resolve().then(work);
 
@@ -178,22 +203,36 @@ export class Teacher {
             did === null || did.task !== null ? null : await this.#ofDone(w, did, names, signal),
           ] as const;
         }
-        const own = said
-          .filter((x) => x.messageId === s.messageId)
-          .map((x) => ({ ...x, words: x.words.slice(s.start, s.end) }));
+        const own = said.filter((x) => x.messageId === s.messageId).map((x) => partOf(x, s));
         const task = this.#p
           .store()
           .readTx((r) => this.#p.keep.around(r, w).tasks.find((t) => t.name === s.task) ?? null);
-        const p = await writeUp(this.#p.writer, { ...w, said: own, task, ...names }, signal).catch(
-          (e: unknown) => {
-            this.#p.log().error('tasks.writer', e, { run: w.runId });
-            return null;
-          },
-        );
-        return [s, p !== null && isOfUse(p) ? p : null] as const;
+        return [s, await this.#wholly({ ...w, said: own, task, ...names }, signal)] as const;
       }),
     );
     return new Map(found);
+  }
+
+  /**
+   * What the writer makes of a statement. Words of the owner that are not in it go back to it once, within the same time,
+   * and the answer that holds more of them counts. What is missing even then is kept as it was said (`madeOf`).
+   */
+  async #wholly(brief: Brief, signal: AbortSignal): Promise<Proposal | null> {
+    const { clock, writer, log } = this.#p;
+    const ask = async (b: Brief): Promise<Proposal | null> => {
+      const p = await writeUp(writer, b, signal).catch((e: unknown) => {
+        log().error('tasks.writer', e, { run: b.runId });
+        return null;
+      });
+      return p !== null && isOfUse(p) ? p : null;
+    };
+    const began = clock.elapsed();
+    const first = await ask(brief);
+    const missed = first === null ? [] : missedBy(first, brief.said);
+    const ms = WRITER_MS - (clock.elapsed() - began);
+    if (missed.length === 0 || ms < LEAST_MS) return first;
+    const second = await ask({ ...brief, missed, ms: Math.min(ms, WRITER_MS) });
+    return second !== null && lettersIn(missedBy(second, brief.said)) < lettersIn(missed) ? second : first;
   }
 
   /** The proposal for work that is done: of the words that asked for it, and with no item of the vault to name. */
@@ -232,7 +271,7 @@ export class Teacher {
       const reply = this.#kept(t, w, said, s, written.get(s) ?? null);
       if (reply === null) continue;
       replies.push(reply);
-      const card = reply.ask === undefined ? undefined : this.#ask(t, w, reply.ask);
+      const card = reply.ask === undefined ? undefined : this.#ask(t, w, said, reply.ask);
       markTaught(
         t,
         {
@@ -267,16 +306,29 @@ export class Teacher {
       return { text: notKept(e), home: s.home, isLeft: true };
     }
   }
-  #ask(t: Tx, w: Where, ask: NonNullable<Reply['ask']>): { id: string; options: typeof ask.options } {
-    const id = t.putCard({
-      ...{
-        kind: 'question',
-        threadId: w.threadId,
-        runId: w.runId,
-        createdBy: 'engine',
-        labels: this.#labels(w),
-      },
-      body: { prompt: ask.prompt, options: Object.keys(ask.options), allowFreeText: false },
+  #ask(
+    t: Tx,
+    w: Where,
+    said: readonly Said[],
+    ask: NonNullable<Reply['ask']>,
+  ): { id: string; options: typeof ask.options } {
+    const { prompt } = ask;
+    const options = Object.keys(ask.options);
+    // The preview may be shortened. Compare the full instruction and its target, even on a repeat in a new message.
+    const key = (buttons: Record<string, Wish>, messages: readonly Said[]): string => {
+      const wishes = Object.values(buttons).map((wish) => {
+        if (!('messageId' in wish)) return wish;
+        const { messageId, start, end, ...action } = wish;
+        return { ...action, words: wordsAt(messages, { messageId, start, end }) };
+      });
+      return JSON.stringify([w.bot, w.space, prompt, Object.keys(buttons), wishes]);
+    };
+    const asks = key(ask.options, said);
+    for (const old of earlierQuestions(t, w.bot, w.space, prompt))
+      if (key(old.options, [old.said]) === asks) t.updateCard(old.id, { state: 'superseded' });
+    const id = putQuestion(t, {
+      ...{ kind: TAUGHT, asks, prompt, options },
+      ...{ threadId: w.threadId, runId: w.runId, labels: this.#labels(w) },
     });
     return { id, options: ask.options };
   }
@@ -459,7 +511,9 @@ export class Teacher {
     const of = all.filter((x) => !x.isPickedUp);
     if (of.length === 0) return;
     const seen = store().readTx((r) => {
-      const w = tooOld(r, messageId, clock.now()) ? null : whereOf(r, messageId);
+      // Who has just tapped for it wants it now, however long ago they said it.
+      const isOld = !of.some((x) => x.isTapped) && tooOld(r, messageId, clock.now());
+      const w = isOld ? null : whereOf(r, messageId);
       if (w === null) return null;
       const { said, statements } = this.read(r, w, [messageId]);
       const { tasks } = this.#p.keep.around(r, w);
@@ -509,6 +563,21 @@ export class Teacher {
     });
   }
 
+  /** Over when the message is gone, or every task and rule that a button names. */
+  readonly question: QuestionKind = {
+    ...{ tells: true, inTalk: true },
+    over: (r, { cardId }) => {
+      const row = askedBy(r, cardId);
+      const w = row === null ? null : whereOf(r, row.messageId);
+      const isThere =
+        row !== null &&
+        w !== null &&
+        Object.entries(row.options).some(
+          ([option, wish]) => wish.do !== 'nothing' && this.#p.keep.isThere(r, w, { wish, option }),
+        );
+      return isThere ? null : GONE;
+    },
+  };
   /** The owner has answered a card of this part. The answer of a device in question waits like what it says (R-541). */
   answered(cardId: string): void {
     this.#p.store().tx((t) => {
@@ -517,7 +586,8 @@ export class Teacher {
       const w = whereOf(t, row.messageId);
       const card = t
         .prepare(
-          `SELECT c.state, c.body, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by WHERE c.id = ?`,
+          `SELECT c.state, c.body, c.thread_id, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by
+           WHERE c.id = ?`,
         )
         .get([cardId]);
       if (card?.['is_owners'] === 0) return;
@@ -549,6 +619,12 @@ export class Teacher {
         { ...row, state: reply === null ? 'left' : 'done', task: reply?.task ?? row.task },
         this.#p.clock.now(),
       );
+      // A tap is answered, also when what it was for is gone.
+      if (reply === null && card?.['state'] === 'resolved' && wish !== undefined && wish.do !== 'nothing')
+        t.putMessage({
+          ...{ role: 'bot', source: 'bot', origin: 'system', threadId: String(card['thread_id']) },
+          blocks: [{ type: 'text', text: GONE }],
+        });
       if (reply === null || w === null) return;
       this.#say(t, w, [reply]);
       this.#tell(t, w, [reply], row.messageId);
@@ -599,7 +675,9 @@ export function saved(
 /** Why something was not kept, in one line and without a word of what it was. */
 function notKept(e: XinuError): string {
   if (/ skills of its own that are on/u.test(e.message)) return SO_MANY;
-  const { field, limit } = e.details ?? {};
+  const { field, limit, taskLimit } = e.details ?? {};
+  if (taskLimit === 'steps' || taskLimit === 'rules')
+    return `I couldn’t save this teaching. A task can have up to ${LIMITS[taskLimit]} ${taskLimit}. Please split it into smaller tasks.`;
   if (limit !== undefined)
     return 'I could not keep that: the list of your rules is full. Take one out first.';
   if (field === 'the file')

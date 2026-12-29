@@ -308,7 +308,7 @@ test('settled.quote: code believes an answer only with a clause of this very mes
   }
 });
 
-test('settled.one_request: all that a message may change is asked about at once, and nothing of health', async (t) => {
+test('settled.one_request: all that a message may change is asked about at once, their own health too', async (t) => {
   const s = captureLab(t);
   s.writer = () => [PORTO[1], HALDEN[1], grave('medication/ramipril', '5 mg')];
   await s.say(s.chat(), 'I live in Porto. I work at Halden. I take ramipril, 5 mg.');
@@ -320,9 +320,8 @@ test('settled.one_request: all that a message may change is asked about at once,
   s.settles = ({ value }, words) => ({ answer: value === 'Porto' ? 'settled' : 'not_said', quote: words });
   await s.say(s.chat(), 'I moved to York. I work at Elba. I take ramipril, 10 mg.');
   assert.equal(s.overs.length, 1);
-  for (const value of ['Porto', 'Halden'])
+  for (const value of ['Porto', 'Halden', '5 mg'])
     assert.ok(s.overs[0]?.split('<new_words>')[0]?.includes(`| ${value} | said on`), value);
-  assert.doesNotMatch(s.overs[0]?.split('<new_words>')[0] ?? '', /ramipril/);
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => f.value),
     ['Halden', '5 mg', 'York', 'Elba', '10 mg'],
@@ -354,25 +353,37 @@ test('settled.units: an amount is kept with what the owner said it is for', asyn
   }
 });
 
-test('settled.health: every medicine and allergy that a message speaks of is on its one card and marked', async (t) => {
-  const s = captureLab(t);
+test('settled.health: every medicine and allergy that a message says is over ends at once, and is marked where nobody could say so', async (t) => {
   const med = (name: string, value: string, more: JsonObject = {}): JsonObject =>
     grave(`medication/${name}`, value, more);
-  s.writer = () => [med('ramipril', '5 mg'), med('metformin', '500 mg'), grave('allergic_to', 'penicillin')];
-  await s.say(s.chat(), 'I take ramipril, 5 mg, and metformin, 500 mg. I am allergic to penicillin.');
-  const text = 'I stopped taking ramipril. I stopped taking metformin.';
-  s.writer = () => [
-    med('ramipril', '', { stance: 'denied', span: 'I stopped taking ramipril', updates: row('5 mg') }),
-    med('metformin', '', { stance: 'denied', span: 'I stopped taking metformin', updates: row('500 mg') }),
-  ];
-  await s.say(s.chat(), text);
-  const [card, ...more] = s.cards();
-  assert.deepEqual(more, []);
-  assert.deepEqual(card?.body['options'], [
-    ...['ramipril is over', 'metformin is over', 'All of them are over', 'None of them is over'],
-  ]);
-  for (const f of s.facts().slice(0, 2)) assert.match((await toldOf(s, f)).block, /not settled: /, f.value);
-  assert.equal(s.overs.length, 0);
+  for (const answer of ['settled', 'none'] as const) {
+    const s = captureLab(t);
+    s.writer = () => [
+      ...[med('ramipril', '5 mg'), med('metformin', '500 mg'), grave('allergic_to', 'penicillin')],
+    ];
+    await s.say(s.chat(), 'I take ramipril, 5 mg, and metformin, 500 mg. I am allergic to penicillin.');
+    s.writer = () => [
+      med('ramipril', '', { stance: 'denied', span: 'I stopped taking ramipril', updates: row('5 mg') }),
+      med('metformin', '', { stance: 'denied', span: 'I stopped taking metformin', updates: row('500 mg') }),
+    ];
+    s.settles = (_, words) => ANSWERS[answer]?.(words) ?? {};
+    await s.say(s.chat(), 'I stopped taking ramipril. I stopped taking metformin.');
+    const [ramipril, metformin, allergy] = s.facts();
+    const isEnded = answer === 'settled';
+    assert.deepEqual(
+      [ramipril, metformin].map((f) => f?.validTo !== null),
+      [isEnded, isEnded],
+      answer,
+    );
+    assert.deepEqual([allergy?.validTo, s.cards()], [null, []], answer);
+    assert.deepEqual(
+      s.notices().map((n) => n.body['text']),
+      isEnded ? ['Ramipril is over.', 'Metformin is over.'] : [],
+    );
+    if (!isEnded)
+      for (const f of s.facts().slice(0, 2))
+        assert.match((await toldOf(s, f)).block, /not settled: /, f.value);
+  }
 
   // No known word is needed, and nor is it needed that the reading names the row.
   for (const words of ['My penicillin allergy was ruled out', 'Ich vertrage Penicillin wieder'])
@@ -385,9 +396,8 @@ test('settled.health: every medicine and allergy that a message speaks of is on 
       await a.say(a.chat(), words);
       const [allergy] = a.facts();
       assert.ok(allergy !== undefined);
-      assert.equal(allergy.validTo, null, words);
-      assert.equal(a.cards().length, 1, words);
-      assert.match((await toldOf(a, allergy)).block, /not settled: /, words);
+      assert.notEqual(allergy.validTo, null, words);
+      assert.deepEqual([a.cards().length, a.notices().length], [0, 1], words);
     }
 });
 

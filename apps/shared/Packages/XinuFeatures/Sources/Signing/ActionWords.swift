@@ -189,6 +189,28 @@ enum ActionWords {
     return nil
   }
 
+  /// Everybody in one field of a message, as they are signed. Empty for a field that is no plain list.
+  static func people(_ target: JSONObject, in key: String?) -> [String] {
+    guard let key, ["to", "cc", "bcc", "participants"].contains(key),
+      case .array(let list)? = target[key]
+    else { return [] }
+    let people: [String] = list.compactMap { entry in
+      if case .string(let handle) = entry { handle } else { nil }
+    }
+    return people.count == list.count ? people : []
+  }
+
+  /// One card and one yes for all of them, however many they are. Nil where one gets it.
+  static func oneYes(_ target: JSONObject) -> String? {
+    let count = ["to", "cc", "bcc", "participants"].reduce(0) {
+      $0 + people(target, in: $1).count
+    }
+    return count > 1 ? oneYes(count) : nil
+  }
+  static func oneYes(_ count: Int) -> String {
+    count == 2 ? "One yes sends it to both of them." : "One yes sends it to all \(count) of them."
+  }
+
   private static func isMailingList(_ target: JSONObject) -> Bool {
     target["listName"] != nil && target["sender"] != nil && target["addressDigest"] != nil
   }
@@ -245,7 +267,7 @@ enum ActionWords {
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     if sender(target) != nil { shownElsewhere.insert("from") }
     let known = names.filter { !shownElsewhere.contains($0.key) }.compactMap { key, name in
-      target[key].flatMap { time(key, $0) ?? value($0) }
+      target[key].flatMap { time(key, $0) ?? site(key, $0) ?? value($0) }
         .map { Field(id: key, name: name, value: $0) }
     }
     let rest = target.keys.sorted()
@@ -256,6 +278,12 @@ enum ActionWords {
         }
       }
     return known + rest
+  }
+
+  /// The website of an act by its name.
+  private static func site(_ key: String, _ value: JSONValue) -> String? {
+    guard key == "origin", case .string(let origin) = value, !origin.isEmpty else { return nil }
+    return PlainPlace.site(origin)
   }
 
   /// A time in words. One that holds more than its known parts is shown as it is, so that nothing is left out.

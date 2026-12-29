@@ -41,23 +41,33 @@ const json = (body: unknown): Answer => ({ type: 'application/json', body: JSON.
 const RUN = {
   ...{ id: 50, run_attempt: 2, run_number: 15, workflow_id: 8, name: 'Checks', display_title: 'Add a page' },
   ...{ repository: { id: 11 }, head_repository: { id: 11 }, actor: { id: 7 } },
-  ...{ head_branch: 'topic', head_sha: SHA },
+  ...{ head_branch: 'topic', head_sha: SHA, event: 'pull_request' },
   pull_requests: [{ number: 4, base: { sha: BASE, repo: { id: 11 } }, head: { sha: SHA, repo: { id: 11 } } }],
   ...{ created_at: '2026-12-24T09:00:00Z', status: 'completed', conclusion: 'failure' },
 };
 
+/** Failed checks on the default branch that comments of somebody unknown have caused. */
+const STRANGE = [60, 61, 62, 63, 64].map((id) => ({
+  ...{ ...RUN, id, actor: { id: 9 }, head_branch: 'main', event: 'issue_comment', pull_requests: [] },
+}));
+
 /** As GitHub is by now: whether the newest check of its repository has failed, and which repository has that name. */
 interface Now {
   fails: boolean;
+  strange: boolean;
   id: number;
 }
 function gitHub(web: FixtureWeb): Now {
-  const now: Now = { fails: false, id: 11 };
+  const now: Now = { fails: false, strange: false, id: 11 };
   const run = () => ({ ...RUN, repository: { id: now.id }, head_repository: { id: now.id } });
   web.set('api.github.com/user', json({ id: 7, login: 'sample' }));
   web.set(API, json({ id: 11, full_name: REPO, default_branch: 'main' }));
   web.set(`${API}/actions/runs`, (_, { path }) =>
-    json({ workflow_runs: now.fails && path.includes('status=failure') ? [run()] : [] }),
+    json({
+      workflow_runs: path.includes('status=failure')
+        ? [...(now.fails ? [run()] : []), ...(now.strange ? STRANGE : [])]
+        : [],
+    }),
   );
   web.set('api.github.com/user/repos', json([{ full_name: REPO, private: true }]));
   web.set(`${API}/commits`, json([]));
@@ -98,10 +108,10 @@ function gitHub(web: FixtureWeb): Now {
   return now;
 }
 
-const notices = (account: string, more: JsonObject = {}, perRunMicro = 100_000) =>
+const notices = (account: string, more: JsonObject = {}) =>
   automation({
     ...{ slug: 'checks', name: 'Failed checks', prompt: 'Say why it failed.' },
-    budget: { perRunMicro, perDayMicro: 5_000_000 },
+    budget: { perRunMicro: 100_000, perDayMicro: 5_000_000 },
     trigger: {
       kind: 'event_source',
       source: {
@@ -133,18 +143,14 @@ async function start(t: TestContext, turns: Turn[], isOn: boolean, more: Options
 type Started = Awaited<ReturnType<typeof start>>;
 
 /** The owner connects GitHub and signs an automation that begins with a failed check. Gives the account. */
-async function follow(
-  { d, accounts, app }: Started,
-  more: JsonObject = {},
-  perRunMicro?: number,
-): Promise<string> {
+async function follow({ d, accounts, app }: Started, more: JsonObject = {}): Promise<string> {
   const { id } = await accounts.add(SERVICE, 'personal');
   await accounts.enter(id, 'token', TOKEN);
   const connected = (await accounts.check(id)) as unknown as SignInAnswer;
   assert.ok(connected.status === 'connected', JSON.stringify(connected));
   assert.equal(connected.proof?.item, 'GitHub lets it read checks, pull requests and commits.');
   // The owner reads the repositories by name, and signs what GitHub said that they are.
-  const { ref, free } = await app.put(notices(id, { maxRunsPerDay: 3, ...more }, perRunMicro));
+  const { ref, free } = await app.put(notices(id, { maxRunsPerDay: 3, ...more }));
   assert.equal(free, false);
   await app.enable(ref);
   const state = (): unknown =>
@@ -283,6 +289,29 @@ test('daemon.github_off: switched off again, what was found waits and nothing is
   back.d.script.check();
 });
 
+test('daemon.github: what strangers cause on the default branch starts nothing and leaves the day to the checks of the owner', async (t) => {
+  const x = await start(t, [says('One is not two.')], true);
+  const { d, github, toGitHub } = x;
+  await follow(x, { maxRunsPerDay: 1 });
+  github.strange = true;
+  const next = () => d.rows("SELECT next_at FROM watches WHERE source = 'registered:github'")[0]?.['next_at'];
+  for (let i = 0; i < 2; i++) {
+    const [before, asked] = [next(), toGitHub().length];
+    await d.waited(5 * MINUTE + 1000);
+    await until('it has looked and written down when it looks again', () => next() !== before);
+    assert.ok(toGitHub().length > asked);
+  }
+  assert.deepEqual(firingsOf(d), []);
+  assert.ok(toGitHub().every(({ path }) => !/\/runs\/6\d/.test(path)));
+
+  github.fails = true;
+  await d.waited(5 * MINUTE + 1000);
+  await until('the one of the owner is told', () => firingsOf(d)[0]?.['state'] === 'done');
+  assert.equal(firingsOf(d).length, 1);
+  assert.deepEqual(cardsOf(d), [['One is not two.', 'engine']]);
+  d.script.check();
+});
+
 test('daemon.github: another repository under the signed name starts nothing, and nothing of it is read', async (t) => {
   const x = await start(t, [], true);
   const { d, github, toGitHub } = x;
@@ -307,8 +336,14 @@ test('daemon.github_purge: everything from the account goes, with a run that too
   const { d, github, web } = x;
   web.set(`api.github.com/repos/${OTHER}`, json({ id: 12, full_name: OTHER, default_branch: 'main' }));
   web.set(`api.github.com/repos/${OTHER}/actions/runs`, json({ workflow_runs: [] }));
-  // It is too little for a first request, so the run ends before its first step.
-  const id = await follow(x, { repos: [REPO, OTHER] }, 1);
+  const id = await follow(x, { repos: [REPO, OTHER] });
+  // On a low battery nothing begins that nobody waits for, so the run keeps its place and takes no step.
+  const isFed = async (onMains: boolean, percent: number): Promise<void> => {
+    Object.assign(d.mac.power, { onMains, hasBattery: true, percent });
+    await d.mac.call('daemon.power_changed', { ...d.mac.power });
+    await until('it is known', () => d.host.port('hostPower').allowsBackground() === onMains);
+  };
+  await isFed(false, 15);
   github.fails = true;
   web.set(`api.github.com/repos/${OTHER}/actions/runs`, { status: 404 });
   await d.waited(5 * MINUTE + 1000);
@@ -316,13 +351,27 @@ test('daemon.github_purge: everything from the account goes, with a run that too
   const texts = () =>
     JSON.stringify([d.rows('SELECT blocks FROM messages'), d.rows('SELECT body FROM cards')]);
   await until('both are there', () => FROM_THERE.every((words) => texts().includes(words)));
-  const [run] = d.rows("SELECT id FROM runs WHERE automation = 'checks'");
-  const steps = () => d.rows('SELECT id FROM steps WHERE run_id = ?', String(run?.['id']));
-  assert.deepEqual(steps(), []);
+  const runs = () => d.rows("SELECT id, state FROM runs WHERE automation = 'checks'");
+  const steps = () =>
+    d.rows("SELECT s.id FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.automation = 'checks'");
+  assert.deepEqual(
+    runs().map((r) => r['state']),
+    ['queued'],
+  );
+  // The owner stops it there. Only once it is over does the test go on, and by then nothing has asked a model.
+  await d.phone.change('POST', `/runs/${String(runs()[0]?.['id'])}/cancel`, {});
+  await until('the run is over', () => runs()[0]?.['state'] === 'cancelled');
+  await until('its firing is over', () => !['due', 'running'].includes(String(firingsOf(d)[0]?.['state'])));
+  assert.deepEqual([steps(), d.script.seen], [[], []]);
+  assert.ok(
+    FROM_THERE.every((words) => texts().includes(words)),
+    'both are still there before the purge',
+  );
+  await isFed(true, 90);
 
   await purges(d.phone, `from:${id}`);
   await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length > 0);
-  assert.deepEqual(steps(), []);
+  assert.deepEqual([runs().length, steps(), d.script.seen], [1, [], []]);
   const none = (where: string, text: string) => {
     for (const words of FROM_THERE) assert.ok(!text.includes(words), `${where}: ${words}`);
   };

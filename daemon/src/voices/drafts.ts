@@ -8,17 +8,20 @@ import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import type { ClaimState } from './claims.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { statedOf } from './stated.ts';
+import { lastEvent } from './owner-acts.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { without } from './without.ts';
 
 /** Seven days from the last edit (contracts, section 11). */
 export const KEEPS_FOR = 7 * 86_400_000;
-/** The owner has had a hand in it on its card, so what it says is theirs: no bot is told of it, and only they send it. */
-export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): boolean =>
-  context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
+export { isOwners } from './owner-acts.ts';
+/** A bot is to send it by itself, and it waits for the owner alone: for their word on who writes, or in a talk of theirs. */
+export const isHeld = ({ context: c }: Pick<Draft, 'context'>): boolean =>
+  c.toGo !== undefined && (c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
@@ -357,7 +360,7 @@ export class StoredDrafts implements Drafts {
     return { d, body };
   }
   #updateGroup(t: Tx, before: Draft, next: Draft): Draft {
-    const moved = !isDeepStrictEqual(groupOf(before), groupOf(next));
+    const moved = !isDeepStrictEqual(groupOf(before), groupOf(next)) || isHeld(before) !== isHeld(next);
     // Both queries exclude this draft. Its old peers lose it and its new peers see it in this transaction.
     if (moved && isAlive(before.state)) this.#relate(t, before, false);
     // Superseding a proposal reopens its draft without changing the group. Do not recurse on that save.
@@ -387,13 +390,17 @@ export class StoredDrafts implements Drafts {
       },
     });
   }
-  /** Two drafts for one conversation know of each other, and one alone knows of none. */
+  /**
+   * Two drafts for one conversation know of each other, and one alone knows of none. One that is held stands in the way of no
+   * other: each was to go. What the owner has typed to who asked for them is no other text for the same thing.
+   */
   #relate(t: Tx, d: Draft, include = isAlive(d.state)): Draft {
-    const peers = this.others(t, d);
+    const isTyped = (x: Draft): boolean => x.context.ownAnswer !== undefined;
+    const peers = isTyped(d) ? [] : this.others(t, d).filter((o) => !isTyped(o));
     const group = include ? [d, ...peers] : peers;
     let mine = d;
     for (const one of group) {
-      const other = group.find((o) => o.id !== one.id);
+      const other = group.find((o) => o.id !== one.id && !isHeld(o));
       const text =
         other === undefined
           ? undefined
@@ -442,6 +449,15 @@ export class StoredDrafts implements Drafts {
   changes(t: Tx, d: Draft, change: Change): Draft {
     for (const fn of this.#listeners) fn(t, d, change);
     return this.read(t, d.id);
+  }
+
+  /** The owner has stopped a run: what it wrote and nobody sent, they have stopped with it (rule 32). */
+  stopped(t: Tx, runId: string): void {
+    t.prepare(
+      `UPDATE drafts SET context = json_set(context, '$.acted', ?1)
+       WHERE state IN ('open', 'prepared')
+         AND (run_id = ?2 OR context ->> '$.step' IN (SELECT id FROM steps WHERE run_id = ?2))`,
+    ).run([lastEvent(t), runId]);
   }
 
   /** Those that nobody has touched for a week. Of one that is with the owner nobody knows whether it went (R-130). */
@@ -500,6 +516,14 @@ export function flagged(
         : [...c.notes.filter((n) => n !== said), ...(note === undefined ? [] : [note])],
   };
 }
+/** With what is open of its figures and facts, or with nothing of that. */
+export const claimed = (
+  c: DraftContext,
+  { open, figures }: Pick<ClaimState, 'open' | 'figures'>,
+): DraftContext => ({
+  ...flagged(without(c, 'openFigures'), 'claim_open', open.length > 0, open.join('. ')),
+  ...(figures.length === 0 ? {} : { openFigures: figures }),
+});
 
 /**
  * What an answer in a thread is an answer to (R-102): whatever message of it the caller named, and whether it was seen

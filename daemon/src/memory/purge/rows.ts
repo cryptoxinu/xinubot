@@ -6,6 +6,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
@@ -15,7 +16,7 @@ import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { systemRows } from '../../systems/purge.ts';
-import { trackerRows } from '../../trackers/purge.ts';
+import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -201,11 +202,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR ${TELLS_OF_LINK}
+             OR ${TELLS_OF_AIM}
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
              OR id IN (SELECT i.report ->> '$.card' FROM imports i WHERE i.id IN ${REFS})
              OR (kind = 'notice' AND body ->> '$.opens.values.import' IN ${REFS})
+             OR (kind = 'call' AND 'cll:' || (body ->> 'callId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -256,7 +259,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
     at: 'x.created_at',
-    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}`,
+    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}
+             OR ${SHOWS_AIMS}`,
     remove: `UPDATE views SET title = '', body = '{}', name = NULL, kept_at = NULL,
                removed_at = coalesce(removed_at, :now) WHERE id = :key`,
   },
@@ -437,6 +441,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...houseRows,
   ...documentRows,
   ...errandRows,
+  ...callRows,
   ...fileJobRows,
   ...systemRows,
   ...foundRows,
@@ -501,8 +506,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
            telegram_messages.attachment`.replace(/\s+/g, ' '),
     ...{ table: 'telegram_messages', kind: 'message', ids: 'tgm:', key: 'x.seq', at: 'x.at' },
     says: 'x.text',
-    remove: `UPDATE telegram_messages SET sender = '', chat_title = '', text = '', attachment = NULL
-             WHERE seq = :key`,
+    remove: `UPDATE telegram_messages SET sender = '', chat_title = '', text = '', attachment = NULL,
+               purged = 1 WHERE seq = :key`,
   },
   {
     ...{ name: 'folders.label folders.path folders.body', table: 'folders', kind: 'permission' },

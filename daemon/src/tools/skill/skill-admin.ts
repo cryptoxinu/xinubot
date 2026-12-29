@@ -41,11 +41,13 @@ export const skillAdminTool = (o: {
     },
     learn: {
       effect: 'internal_write',
+      deletes: false,
       labels: { readsPrivate: false, returnsUntrusted: false },
       schema: { type: 'object', properties: {}, additionalProperties: false },
     },
     propose: {
       effect: 'internal_write',
+      deletes: false,
       labels: { readsPrivate: false, returnsUntrusted: false },
       schema: {
         type: 'object',

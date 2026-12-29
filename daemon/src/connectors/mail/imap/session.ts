@@ -205,8 +205,9 @@ export class Session {
         if (second === 'EXPUNGE' || first === 'VANISHED') at.isGone = true;
       },
       (line) => {
-        const [, there = '', n = ''] = /\[COPYUID (\d{1,20}) \d+ (\d{1,10})\]/i.exec(line) ?? [];
-        if (n !== '') at.is = { validity: there, uid: Number(n) };
+        const match = /\[COPYUID ([1-9]\d{0,19}) (\d{1,10}) ([1-9]\d{0,9})\]/i.exec(line);
+        if (match !== null && Number(match[2]) === uid)
+          at.is = { validity: match[1] ?? '', uid: Number(match[3]) };
       },
     );
     // For a number that is not there any more a server says OK as well, and nothing has left the mailbox.

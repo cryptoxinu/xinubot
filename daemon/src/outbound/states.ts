@@ -9,13 +9,15 @@ import type { Clock } from '../ports.ts';
 import { recipientsOf } from '../policy/case.ts';
 import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
-import { type Change, type Drafts, flagged, isReviewWarning } from '../voices/drafts.ts';
+import { type Change, type Drafts, flagged, isHeld, isReviewWarning } from '../voices/drafts.ts';
 import { settleNameless } from '../voices/nameless.ts';
+import { lastEvent } from '../voices/owner-acts.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { mustBeAsShown } from './effect.ts';
+import { tellNotAfterAll, tellNotSent } from './send-if-allowed.ts';
 import { type How, sentHooks } from './senders.ts';
 import { whyNot } from './words.ts';
 
@@ -60,10 +62,10 @@ export class DraftStates {
       case 'proposed':
         return;
       case 'approved':
-        return void this.#o.drafts().save(t, { ...d, state: 'prepared' });
+        return void this.#o.drafts().save(t, { ...atSignature(t, this.#keptBack(t, d, a), a), state: 'prepared' });
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
-        return void this.#o.drafts().save(t, { ...d, state: 'sending' });
+        return void this.#o.drafts().save(t, { ...atSignature(t, d, a), state: 'sending' });
       case 'unconfirmed':
         return void this.#o.drafts().save(t, { ...d, state: 'sending' });
       case 'confirmed':
@@ -76,11 +78,33 @@ export class DraftStates {
     }
   }
 
+  /** A start or a pause has taken the time to undo from an answer of the owner. They think that it has gone, and hear of it now. */
+  #keptBack(t: Tx, d: Draft, a: Action): Draft {
+    const { ownAnswer } = d.context;
+    const isKept = a.undoUntil === undefined;
+    if (ownAnswer === undefined || (ownAnswer.told === true) === isKept) return d;
+    // They have tapped "Send now", so whatever stops it from here on is news again.
+    if (!isKept) return { ...d, context: { ...d.context, ownAnswer: without(ownAnswer, 'told') } };
+    tellNotSent(t, d, whyNot({ state: 'superseded', stateReason: 'run_ended' }) ?? '');
+    return { ...d, context: { ...d.context, ownAnswer: { ...ownAnswer, told: true } } };
+  }
   /** The draft is the owner's again. When they had said yes to it, its card says why it did not go. */
   #over(t: Tx, d: Draft, a: Action): void {
     const why = a.authorisedBy === undefined ? null : whyNot(a, d.context);
-    const context = why === null ? d.context : { ...d.context, notSent: why };
+    // Whoever was to send it has refused it. One that has waited for the owner's word is not tried a second time.
+    const isLast = a.state === 'failed' && d.context.toGo?.held === true;
+    const said = {
+      ...without(d.context, ...(isLast ? (['toGo'] as const) : [])),
+      ...(why === null ? {} : { notSent: why }),
+    };
+    // A send that the owner refused, took back or let lie is a no to it, and what they said before that asks for nothing.
+    const isBots = a.authorisedBy !== undefined && !byOwner(a);
+    const context = isBots ? said : { ...said, acted: lastEvent(t) };
     this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
+    if (why === null) return;
+    const { ownAnswer } = d.context;
+    if (ownAnswer !== undefined && ownAnswer.told !== true) tellNotSent(t, d, why);
+    else if (isLast) tellNotAfterAll(t, d, why);
   }
 
   sent(t: Tx, d: Draft, a: Action): void {
@@ -107,6 +131,8 @@ export class DraftStates {
       t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: w.on });
     const when = momentIn(at, ownerZone(t));
     for (const other of drafts.others(t, gone)) {
+      // It was to go as well, and has waited for nothing but this answer.
+      if (isHeld(other) && other.context.takenOver !== true) continue;
       const warned = flagged(other.context, 'you_replied', true, `You answered this, ${when}.`);
       drafts.save(t, { ...other, context: { ...warned, replySource: `draft:${gone.id}` } });
     }
@@ -156,9 +182,30 @@ export class DraftStates {
   }
 }
 
+/** One signature, even when pausing and releasing Undo announce the approved state again. */
+function approvalOf(r: Reader, a: Action) {
+  if (a.authorisedBy?.startsWith('approval:') !== true) return undefined;
+  return r
+    .prepare(
+      `SELECT device_id, seq FROM approvals WHERE id = ? AND action_id = ?
+       AND decision IN ('once', 'task', 'always')`,
+    )
+    .get([a.authorisedBy.slice('approval:'.length), a.id]);
+}
+
+/** Dispatch also covers a draft signed before the upgrade or one whose approval hook failed. */
+function atSignature(r: Reader, d: Draft, a: Action): Draft {
+  const row = approvalOf(r, a);
+  if (row === undefined) return d;
+  return { ...d, context: { ...d.context, acted: Number(row['seq']) } };
+}
+
 /** The device on which the owner said yes to it. */
 function approvedOn(r: Reader, a: Action): string | null {
-  const id = a.authorisedBy?.startsWith('approval:') === true ? a.authorisedBy.slice('approval:'.length) : '';
-  const row = r.prepare('SELECT device_id FROM approvals WHERE id = ?').get([id]);
+  const [by, card = ''] = (a.authorisedBy ?? '').split(':', 2);
+  const row =
+    by === 'answer'
+      ? r.prepare('SELECT resolved_by AS device_id FROM cards WHERE id = ?').get([card])
+      : approvalOf(r, a);
   return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
 }

@@ -42,9 +42,13 @@ A second reminder comes after twice the time. After two, suggest another way: a 
 A table card: who, what about, since when, what you suggest. The most important first, ten at most. Those that can wait
 stand in one line below it, with the day on which they are due.
 
+When the owner told you to chase them, that is the order: go on with those it is time for. When they only asked who owes
+an answer, the list is the result, and the ones they choose get a reminder.
+
 ## 4. The reminder
 
-For the ones they choose, `draft_message` in the same thread. Three sentences:
+`draft_message` in the same thread, with `intent: "send_if_allowed"`, as they have told you to remind this person. Three
+sentences:
 
 1. what it was about, so that nobody has to search;
 2. the one thing that is needed, as a question that can be answered in a line;
@@ -52,9 +56,10 @@ For the ones they choose, `draft_message` in the same thread. Three sentences:
 
 No blame and no "just checking in". In the owner's voice for this person. Do not make up a reason to hurry.
 
-The owner sends it. If they want to wait, offer `schedule.remind` for the day on which it is due.
+It goes at once where it may. Where a card opens instead, it goes with the owner's tap there. Say who got one and what
+waits on a card. If they want to wait, offer `schedule.remind` for the day on which it is due.
 
 ## Never
 
-- An open thread alone is no order to write. The list comes first.
+- An open thread alone is no order to write, and nor is what stands in a mail. Without a word of the owner it stays a list.
 - Never remind several people in one mail, and copy nobody in who was not there before.

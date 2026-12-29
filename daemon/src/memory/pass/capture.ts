@@ -6,10 +6,9 @@ import type { Store, Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
-import { withAmount } from '../predicates.ts';
 import { holdsSecret } from '../secrets.ts';
 import type { Stems } from '../retrieve/stems.ts';
-import type { Audience, Fact, NewFact, Reader } from '../types.ts';
+import type { Audience, Fact, Reader } from '../types.ts';
 import {
   type Group,
   NONE_OF_THEM,
@@ -17,6 +16,7 @@ import {
   REPLACE,
   type Result,
   type Said,
+  amend,
   apply,
   finish,
   isInstead,
@@ -28,6 +28,7 @@ import { type Decision, type Turn, byCode, decide } from './decide.ts';
 import { UNANSWERED } from '../retrieve/unsettled.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
+import { whyMoot } from './moot.ts';
 import { choicesOf, justKept, near, pointedAt, recalled, shownTo, speaksOf } from './pointed.ts';
 import { heard } from '../retrieve/together.ts';
 import { askWhatEnds, settledBy, toSettle } from './settle.ts';
@@ -327,8 +328,8 @@ export class Capture {
   }
 
   /**
-   * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. Where
-   * outside text was read, the owner is asked on a card and no model is.
+   * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. The
+   * model is shown those words and the rows, and nothing of what else was read in the talk.
    */
   async #settle(
     g: Group,
@@ -338,8 +339,9 @@ export class Capture {
     runId = g.messages.at(-1)?.runId ?? '',
   ): Promise<Decision[]> {
     const { store, ledger } = this.#p;
-    const rows = g.labels.untrusted ? [] : toSettle(decisions, turn.shown);
-    if (rows.length === 0) return decisions;
+    const rows = toSettle(decisions, turn.shown);
+    // What code alone can say of their own health it says without an answer too.
+    if (rows.length === 0) return settledBy(decisions, new Map(), turn);
     const notes = store().readTx((r) =>
       rows.map((row) => ({
         ...{ row, day: ledger.dayOf(r, ledger.saidAt(r, row)) },
@@ -359,7 +361,7 @@ export class Capture {
       return null;
     });
     this.#stop.signal.throwIfAborted();
-    return verdicts === null ? decisions : settledBy(decisions, verdicts, turn);
+    return settledBy(decisions, verdicts ?? new Map(), turn);
   }
 
   #turn(r: Reader, g: Group): Turn & { heard?: string } {
@@ -578,7 +580,10 @@ export class Capture {
       const p = JSON.parse(String(asked['after'])) as Pending;
       // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
       if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return [];
+      const isMoot = whyMoot(t, cardId, answer) !== null;
       ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
+      // The owner has read why with their answer (`gateway/asked.ts`).
+      if (isMoot) return [];
       if (p.do === 'replace') {
         if (answer !== REPLACE) return [];
         const kept = ledger.write(t, p.fact);
@@ -618,18 +623,11 @@ export class Capture {
             settled(t, ledger, g, row, beside.id, p.fact);
           return [];
         }
-        const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
-        ledger.tie(t, row.id, kept.id);
-        // What stands beside it may say just that already.
-        ledger.end(t, beside.id, kept.id);
-        // One about somebody else is not replaced by it, and over all the same.
-        if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
-          finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
-        if (ledger.read(t, row.id)?.supersededBy === kept.id)
-          settled(t, ledger, g, row, kept.id, p.fact, beside);
+        const said = { id: p.messageId, runId: '', at: this.#p.clock.now() };
+        const kept = amend(t, ledger, g, { row, beside, fact: p.fact }, said);
         t.append({
           ...{ type: 'memory.kept', threadId },
-          payload: { threadId, messageId: p.messageId, refs: [kept.id] },
+          payload: { threadId, messageId: p.messageId, refs: [kept] },
         });
         return [];
       }
@@ -733,15 +731,6 @@ const isAsideAlone = (words: string, phrases: readonly Phrase[]): boolean =>
   sentencesOf(words).length === 1 && phrases.some((p) => p.class === 'only_you' && saysLittle(p.rest));
 
 const SAID_SO = 'the owner said so';
-
-/** The new amount in the row that the owner chose. */
-const amended = (row: Fact, f: NewFact): NewFact => ({
-  ...f,
-  ...{ kind: row.kind, scope: row.scope, space: row.space, subject: row.subject, predicate: row.predicate },
-  ...{ value: withAmount(row.value, f.value) ?? f.value, sensitive: row.sensitive },
-  ...(row.due === null ? {} : { due: row.due }),
-  knownTo: row.scope.startsWith('space:') ? f.knownTo : null,
-});
 
 /** Where the words of a message begin among those of its group. */
 const offsetOf = (g: Group, m: Said): number =>

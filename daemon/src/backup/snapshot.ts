@@ -84,18 +84,23 @@ export function dropHandedOver(db: Pick<SqlDriver, 'prepare'>): void {
   for (const sha of files) drop.run([sha]);
 }
 
-/** The rows that are in no set go, but for `keeps`, with the references that they held, and then the files that nobody refers to. */
-function dropRows(db: SqlDriver, keeps: readonly string[]): void {
+/**
+ * The rows that are in no set go, with the references that they held, and then the files that nobody refers to. The tables
+ * `whole` stay as they are.
+ */
+function dropRows(db: SqlDriver, whole: readonly string[]): void {
   db.transaction(() => {
     dropHandedOver(db);
-    for (const [table, { blob }] of Object.entries(TABLES_OUT)) {
-      if (keeps.includes(table) || !hasTable(db, table)) continue;
+    for (const [table, { blob, keeps }] of Object.entries(TABLES_OUT)) {
+      if (whole.includes(table) || !hasTable(db, table)) continue;
       if (blob !== undefined)
         db.prepare(
           `UPDATE blobs SET refs = max(0, refs - (SELECT count(*) FROM ${table} WHERE ${blob} = blobs.sha256))
            WHERE sha256 IN (SELECT ${blob} FROM ${table})`,
         ).run();
-      db.prepare(`DELETE FROM ${table}`).run();
+      const rest = keeps === undefined ? '' : ` WHERE (${keeps.where}) IS NOT TRUE`;
+      db.prepare(`DELETE FROM ${table}${rest}`).run();
+      if (keeps !== undefined) db.prepare(`UPDATE ${table} SET ${keeps.without}`).run();
     }
     db.prepare('DELETE FROM blobs WHERE refs = 0').run();
   });

@@ -31,7 +31,8 @@ export interface SendId extends SendKeys {
  * It had its yes when a backup was made, and a restore has ended it: it can have gone after that backup (R-102). Nobody
  * ever settles it, so it counts for the same message alone.
  */
-const MAY_HAVE_GONE = "state = 'expired' AND state_reason = 'restore' AND authorised_by LIKE 'approval:%'";
+const MAY_HAVE_GONE =
+  "state = 'expired' AND state_reason = 'restore' AND (authorised_by LIKE 'approval:%' OR authorised_by LIKE 'answer:%')";
 /** As many as one yes can name (`ApprovalBody.despite`). */
 const MOST_NAMED = 100;
 

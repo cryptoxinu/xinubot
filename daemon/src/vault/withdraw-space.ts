@@ -24,6 +24,7 @@ import {
   neutral,
   rewrite,
 } from './withdraw-entry.ts';
+import { OF_CALLS } from './withdraw-calls.ts';
 import { OF_ERRANDS } from './withdraw-errands.ts';
 import { OF_HOUSE } from './withdraw-house.ts';
 import { isObject, isSame, parsed } from './withdraw-values.ts';
@@ -218,6 +219,10 @@ export const OF_SPACE = {
            LEFT JOIN threads th ON th.id = r.thread_id`,
     ...{ space: 'k.space', at: 'x.at', change: changeRevision },
   },
+  aims: {
+    ...{ columns: ['what', 'before'], from: `aims x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x, swaps) => void rewrite(t, 'aims', x, ['what', 'before'], swaps),
+  },
   sheet_base: {
     ...{ columns: ['key', 'data', 'was'], from: `sheet_base x ${NO_TALK}`, space: 'x.space' },
     ...{ at: 'x.created_at', change: endsLink },
@@ -364,6 +369,7 @@ export const OF_SPACE = {
   },
   ...OF_HOUSE,
   ...OF_ERRANDS,
+  ...OF_CALLS,
   grants: {
     ...{ columns: ['subject', 'body', 'errand'], from: `grants x ${NO_TALK}`, space: 'x.space' },
     ...signed('permission'),

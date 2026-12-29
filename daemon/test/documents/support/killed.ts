@@ -80,7 +80,11 @@ export interface Place {
   change?: JsonObject[];
   /** What the bot has to tell the owner of taking it back. */
   back: RegExp;
-  put(web: FixtureWeb): Promise<{
+  /** `sets`: what else is so at OneDrive. */
+  put(
+    web: FixtureWeb,
+    sets?: (one: FakeOneDrive) => void,
+  ): Promise<{
     connect: (d: WholeDaemon) => Promise<unknown>;
     /** How often something was written at the service, as that counts it, and whether all of it is right there. */
     written: () => { times: number; isRight: boolean };
@@ -166,8 +170,9 @@ export const EXCEL_IN_PART: Place = {
 /** In a OneDrive of one person, where a changed copy is all that can be made. */
 export const ONEDRIVE_BOOK: Place = {
   ...{ source: { fileId: BOOK.id }, back: BESIDE },
-  put(web) {
+  put(web, sets) {
     const world = oneDriveWorld(web);
+    sets?.(world.one);
     const written = copiesIn(world.one, world.one.add(BOOK));
     return Promise.resolve({ connect: (d) => connectOneDrive(d, world), written });
   },
@@ -200,7 +205,8 @@ export async function killedAt(t: TestContext, point: string, place: Place) {
   assert.deepEqual(
     await Promise.race([first.ended, isOver]),
     { code: null, signal: 'SIGKILL' },
-    'it ends where it was told to',
+    // What the bot was told says why it never came there.
+    `it ends where it was told to: ${JSON.stringify([resultsIn(d.script.seen.at(-1)), first.lines().slice(-12)])}`,
   );
   const atDeath = written();
   meanwhile?.();

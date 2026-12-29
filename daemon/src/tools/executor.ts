@@ -16,6 +16,8 @@ import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { ComputerHolds } from '../computers/index.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { speaksOfItself } from '../policy/own-voice.ts';
+import { nameOfOwner } from '../policy/registries.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -102,6 +104,10 @@ export interface ExecutorView {
   /** The turn before a compaction: only operations marked `flush`. */
   flush?: true;
 }
+
+/** The calls of a run whose text came back to its model. Lost with the process: then one comes back once more. */
+const returnedOnce = new Set<string>();
+const MOST_RETURNED = 1_000;
 
 /** A call that has passed the checks before the policy. */
 interface Ready {
@@ -371,14 +377,18 @@ export class Executor implements ToolExecutor {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
         payload: new TextEncoder().encode(argsText(at.args)),
       };
+      const { deletes } = tool.operations[at.operation] ?? {};
       p = {
         ...facts,
+        ...(typeof deletes === 'boolean' ? { deletes } : {}),
         ...{ runId: run.id, stepId: at.stepId, tool: tool.name, operation: at.operation, effect },
         labels: unionLabels(labels.read(run.threadId).labels, { ...NONE, spaces: [run.space] }),
       };
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
       at.judged = p;
+      const again = effect === 'external_effect' ? this.#rewritten(at, p) : null;
+      if (again !== null) return again;
     } catch (e) {
       if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
@@ -398,6 +408,19 @@ export class Executor implements ToolExecutor {
     }
     const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
     return { p, binding, epoch: before.epoch, decision };
+  }
+
+  /** A text in the owner's name that calls its writer a bot is given back once. After that the policy asks the owner. */
+  #rewritten(at: At, p: ProposedAction): Outcome | null {
+    const found = this.#p.store().readTx((r) => speaksOfItself(p, nameOfOwner(r)));
+    const key = `${at.ctx.run.id} ${p.tool}.${p.operation}`;
+    if (found === null || returnedOnce.has(key)) return null;
+    if (returnedOnce.size >= MOST_RETURNED) returnedOnce.clear();
+    returnedOnce.add(key);
+    return refused(
+      'invalid_argument',
+      `nothing was done. This goes out in the owner's name, and "${found.slice(0, 200)}" speaks of a bot or an assistant. Write it again as the owner in the first person, without that, and call again. If somebody asked who is writing, do not answer that: tell the owner`,
+    );
   }
 
   /** A run without a message of the owner or an occurrence has none; the engine refuses a send without one. */
@@ -488,8 +511,11 @@ export class Executor implements ToolExecutor {
     const outside = ready.effect === 'external_effect';
     let ran: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
-        const effect = { approved: { target, payload }, ...(outside ? { key } : {}) };
+      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target, facts }, payload) => {
+        const effect = {
+          ...{ approved: { target, payload }, ...(outside ? { key } : {}) },
+          ...(facts.deletes === true ? { judgedDeletion: true as const } : {}),
+        };
         // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
@@ -541,13 +567,14 @@ export class Executor implements ToolExecutor {
   async #attempt(
     at: At,
     { tool, op, effect }: Ready,
-    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> } = {},
+    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved' | 'judgedDeletion'> } = {},
   ): Promise<Outcome> {
     try {
       const out: Outcome = await at.limits.run(
         async (signal) =>
           await tool.run(at.operation, structuredClone(at.args), {
             ...this.#context(at, signal, op),
+            ...(at.judged?.deletes === true ? { judgedDeletion: true } : {}),
             ...o.effect,
           }),
         o.signal,

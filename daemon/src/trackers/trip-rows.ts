@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { onQuestion, putQuestion } from '../gateway/asked.ts';
+import type { CodeQuestion, QuestionAct } from '../gateway/ports.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -206,33 +207,55 @@ function ask(t: Tx, w: From, { id, part, trips }: { id: string; part: Booked; tr
   const all = segmentsIn(t, w.space);
   const when = part.start ?? part.end;
   const on = when === null ? '' : ` on ${dayWords(dayOfWhen(when))}`;
-  putQuestion(
-    t,
-    {
-      ...{ kind: WHICH, threadId: w.threadId, runId: w.runId, labels: w.item.labels },
-      prompt: `Which trip does ${nameOf(part)}${on} belong to?`,
-      options: [...asked, ALL, OWN],
-      // The rows and not their words, so that nothing of a mail is kept beside the card.
-      kept: {
-        space: w.space,
-        row: id,
-        of: asked.map((name) => ofTrip(name, all)[0]?.id ?? ''),
-      },
+  putQuestion(t, {
+    ...{ kind: WHICH, asks: id, threadId: w.threadId, runId: w.runId, labels: w.item.labels },
+    legacyAsks: (k) => (typeof k['row'] === 'string' ? k['row'] : ''),
+    prompt: `Which trip does ${nameOf(part)}${on} belong to?`,
+    options: [...asked, ALL, OWN],
+    // The rows and not their words, so that nothing of a mail is kept beside the card.
+    kept: {
+      space: w.space,
+      row: id,
+      of: asked.map((name) => ofTrip(name, all)[0]?.id ?? ''),
     },
-    w.now,
-  );
+  });
+}
+interface WhichKept {
+  space: string;
+  row: string;
+  of: string[];
+}
+/** What the answer names, by the places of the options. */
+const chosenBy = (answer: string, options: readonly string[], of: readonly string[]): string[] => {
+  const index = options.indexOf(answer);
+  return answer === ALL ? [...of] : index < 0 ? [] : of.slice(index, index + 1);
+};
+/** The booking or each of the trips is gone, or the owner has put it into a trip by hand. */
+function whichIsOver(r: Reader, { cardId, kept, answer }: CodeQuestion): string | null {
+  if (answer === OWN) return null;
+  const { space, row, of } = kept as unknown as WhichKept;
+  const c = findCollection(r, space, TRIPS);
+  const moved = c === null ? null : segmentIn(r, c, row);
+  if (c === null || moved === null) return 'That booking is not there any more, so nothing was changed.';
+  const { options = [] } = JSON.parse(
+    String(r.prepare('SELECT body FROM cards WHERE id = ?').get([cardId])?.['body'] ?? '{}'),
+  ) as { options?: string[] };
+  const named = answer === undefined ? of : chosenBy(answer, options, of);
+  if (named.every((id) => segmentIn(r, c, id) === null))
+    return `${named.length === 1 ? 'That trip is not' : 'None of these trips is'} there any more, so the booking stays where it is.`;
+  const first = revisionsOf(r, row)[0]?.after?.['trip'];
+  const isPut = typeof first === 'string' && folded(first) !== folded(moved.trip);
+  return isPut ? 'That booking has its trip by now.' : null;
 }
 
 /** In `wire`. The answer of the owner is their word: the parts have the name of the journey that they have chosen. */
 export function onWhichTrip(store: () => RecordStore, clock: Clock): void {
-  onQuestion(WHICH, (t, card, { answer, kept }, { deviceId }) => {
+  const act: QuestionAct = (t, card, { answer, kept }, { deviceId }) => {
     if (card.kind !== 'question' || answer === OWN) return;
-    const index = card.body.options?.indexOf(answer) ?? -1;
-    if (index < 0) return;
-    const { space, row, of } = kept as { space: string; row: string; of: string[] };
+    const { space, row, of } = kept as unknown as WhichKept;
     const c = findCollection(t, space, TRIPS);
     if (c === null) return;
-    const chosen = answer === ALL ? of : of.slice(index, index + 1);
+    const chosen = chosenBy(answer, card.body.options ?? [], of);
     const selected = chosen.flatMap((id) => segmentIn(t, c, id) ?? []);
     const [into] = selected;
     const moved = segmentIn(t, c, row);
@@ -251,7 +274,8 @@ export function onWhichTrip(store: () => RecordStore, clock: Clock): void {
           ...{ origin: 'owner', deviceId, labels },
           evidence: [{ kind: 'owner', ref: deviceId, digest: '', observedAt: clock.now() }],
         });
-  });
+  };
+  onQuestion(WHICH, { act, over: whichIsOver });
 }
 const segmentIn = (r: Reader, c: Collection, id: string) => {
   const row = id === '' ? null : findRow(r, id);

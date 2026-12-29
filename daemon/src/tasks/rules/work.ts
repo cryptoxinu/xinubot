@@ -1,8 +1,8 @@
 import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeView } from '../../bots/home-repo.ts';
 import { sentByEngine } from '../../engine/registry.ts';
-import { type Reader, atReset, findRun, readRun } from '../../engine/rows.ts';
-import { type Action, type Run, endedUnseen } from '../../engine/types.ts';
+import { type Reader, readRun } from '../../engine/rows.ts';
+import { type Action, endedUnseen, openEnd } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { FIRST, WORK } from '../../policy/asks.ts';
 import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
@@ -10,57 +10,39 @@ import { type InputValue, doubtOf } from '../inputs/resolve.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
 import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeNote, writeReached } from '../pick/runs.ts';
 import type { SaidWhy } from '../plan-types.ts';
+import type { Act, TaskJson } from '../schema/types.ts';
 import type { Tx } from '../../store/index.ts';
-import { taskOf } from '../teach/files.ts';
+import { isUnreadable, taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
+import { rowsAtWork } from './at-work.ts';
 import { type HeldTask, verdictOf } from './before.ts';
 import { isInOrder } from './order.ts';
 import { type NotClosed, closedByWord, reachedAfter } from './progress.ts';
 import { standing } from './so-far.ts';
 
-/** So long after a task the messages of its chat may still be about what it found. */
-const LATER_MS = 24 * 60 * 60_000;
-
 interface AtWork extends HeldTask {
   row: TaskRun;
-}
-
-/** The runs from this one up to the one that a message began. */
-function familyOf(r: Reader, runId: string): Run[] {
-  const all = [readRun(r, runId)];
-  for (let up = all[0]?.parentId; up !== undefined;) {
-    const above = findRun(r, up);
-    if (above === null) break;
-    all.push(above);
-    up = above.parentId;
-  }
-  return all;
-}
-
-/** The task runs whose rules hold for a run: its own, those of the runs above it, else what the chat did right before. */
-function rowsAtWork(r: Reader, runId: string, now: number): { row: TaskRun; isLater: boolean }[] {
-  const family = familyOf(r, runId);
-  const own = family.flatMap((run) => taskRunsOf(r, run.id));
-  if (own.length > 0) return own.map((row) => ({ row, isLater: false }));
-  const top = family.at(-1);
-  if (top?.source !== 'owner') return [];
-  // A reset starts anew, as for whatever else a chat has heard.
-  const last = r
-    .prepare(
-      `SELECT t.run_id FROM task_runs t JOIN runs x ON x.id = t.run_id
-       WHERE x.thread_id = ?1 AND x.id <> ?2 AND t.created_at > ?3
-         AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = x.id AND m.n > ${atReset('?1')})
-       ORDER BY t.rowid DESC LIMIT 1`,
-    )
-    .get([top.threadId, top.id, now - LATER_MS]);
-  return last === undefined
-    ? []
-    : taskRunsOf(r, String(last['run_id'])).map((row) => ({ row, isLater: true }));
 }
 
 /** The rule and, where it wants to be asked once for a place, a digest of that place. No id has a dot in it. */
 const idOf = (row: TaskRun, rule: string, origin?: string): string =>
   [`${WORK}${row.id}`, rule, ...(origin === undefined ? [] : [sha256Hex(origin).slice(0, 16)])].join('.');
+
+/** Behind a rule: the act that the call may be, for all that code can tell. */
+const UNSURE = 'unsure_';
+const MAY_BE: Readonly<Record<Act, string>> = {
+  delete: 'takes something away',
+  buy: 'buys something',
+  book: 'books something',
+  send: 'sends something to somebody',
+  submit: 'hands something in',
+};
+const unsureIn = (part: string | undefined): string | undefined => {
+  const act = part?.startsWith(UNSURE) === true ? part.slice(UNSURE.length) : '';
+  return Object.hasOwn(MAY_BE, act)
+    ? `Nobody can tell beforehand whether this ${MAY_BE[act as Act]}, so you are asked.`
+    : undefined;
+};
 
 /** In the place of a rule: the step that has to be over first, and the one that may be done already. */
 const AGAIN = 'again';
@@ -88,12 +70,11 @@ function noteCame(t: Tx, tasks: readonly AtWork[], p: Proposed, how: WorkCame, a
   }
 }
 /** What the end of an action says of the step that it was for. Undefined: it is not over, or it was taken back. */
-function cameOf(a: Action): WorkCame | undefined {
+export function cameOf(a: Action): WorkCame | undefined {
   switch (a.state) {
     case 'confirmed': {
       // Of one that was done in part nobody knows here whether the step is over.
-      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown } | undefined;
-      const isOpen = ref?.outcome === 'unverified' || ref?.part === true || endedUnseen(a);
+      const isOpen = openEnd(a.receipt) !== null || a.receipt?.ref['part'] === true || endedUnseen(a);
       return isOpen ? { is: 'unknown' } : { is: 'done' };
     }
     case 'unconfirmed':
@@ -126,6 +107,12 @@ export interface GivenUp {
   task?: string;
 }
 
+const unread = (): XinuError =>
+  new XinuError(
+    'unsupported',
+    "the owner's rules for this work cannot be read now, so nothing of it is done or given away without them",
+    { reason: 'task_rules' },
+  );
 /** Whether the owner has said yes in this run, or in one beside it, to an action for which this rule asked. */
 const saidYes = (r: Reader, rootId: string, ruleId: string): boolean =>
   r
@@ -146,26 +133,43 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
   acted(t: Tx, a: Action, payload: () => Uint8Array, now: number): void;
   /** Closes a step of the work of a run by the bot's word, or says why not. */
   close(t: Tx, runId: string, said: GivenUp, now: number): void;
+  /**
+   * The tasks whose rules go along with whatever a run gives to another bot or run, whichever way it goes. It throws when
+   * one of them cannot be read.
+   */
+  given(r: Reader, runId: string, now: number): TaskJson[];
+  /** Of those, the tasks that this run was not asked for itself: it is told their rules, as nobody else tells it. */
+  above(r: Reader, runId: string, now: number): TaskJson[];
 } {
-  const tasksAt = (r: Reader, runId: string, now: number): AtWork[] => {
+  /** `isStrict`: a task that is there and that nobody can read is an error, and not one less. */
+  const tasksAt = (r: Reader, runId: string, now: number, isStrict = false): AtWork[] => {
     const rows = rowsAtWork(r, runId, now);
     if (rows.length === 0) return [];
     const home = view(r);
     // Not to know the rules is not to have none.
-    if (home === null) throw new XinuError('unsupported', 'the tasks of this run cannot be read');
+    if (home === null) throw unread();
     return rows.flatMap(({ row, isLater }): AtWork[] => {
       const json = taskOf(home, row.bot, row.task);
-      if (json === null) return [];
+      if (json === null) {
+        if (isStrict && !isLater && isUnreadable(home, row.bot, row.task)) throw unread();
+        return [];
+      }
       if (!isLater) return [{ row, json, ...(row.reached === undefined ? {} : { reached: row.reached }) }];
       // "Not that one": what was taken for this task had nothing to do with it.
       return isNotFor(json, wordsThatBegan(r, row.runId) ?? '') ? [] : [{ row, json, isLater }];
     });
+  };
+  const given = (r: Reader, runId: string, now: number, but: ReadonlySet<string> = new Set()): TaskJson[] => {
+    const held = tasksAt(r, runId, now, true).filter((x) => x.isLater !== true && !but.has(x.row.id));
+    return [...new Map(held.map(({ row, json }) => [`${row.bot}/${json.id}`, json])).values()];
   };
   const came: WorkRules['came'] = (t, a, how, now) => {
     noteCame(t, tasksAt(t, a.runId, now), a, how);
   };
   return {
     came,
+    given: (r, runId, now) => given(r, runId, now),
+    above: (r, runId, now) => given(r, runId, now, new Set(taskRunsOf(r, runId).map((x) => x.id))),
     holds: (r, runId, now) =>
       tasksAt(r, runId, now).some(({ json }) => json.rules.length > 0 || isInOrder(json)),
     stands(t, runId, now) {
@@ -219,7 +223,7 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
       noteCame(t, tasks, p, how, a.id);
     },
     of(r, a, now): WorkSays | null {
-      const tasks = tasksAt(r, a.runId, now);
+      const tasks = tasksAt(r, a.runId, now, true);
       if (tasks.length === 0) return null;
       const { rootId } = readRun(r, a.runId);
       const rowOf = (task: string): TaskRun => {
@@ -231,7 +235,6 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
       const doubts = STAYS_HERE.has(a.effect)
         ? []
         : tasks
-            .filter((x) => x.isLater !== true)
             .flatMap(({ row }) => openOf(row).map((i) => ofDoubt(row, i)))
             .filter((id) => !saidYes(r, rootId, id));
       const asks = (ruleIds: string[]): WorkSays => ({ answer: 'ask', ruleIds: [...ruleIds, ...doubts] });
@@ -253,8 +256,10 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
           return asks([ofStep(rowOf(v.task), AGAIN, v.step.n)]);
         case 'asks':
           return asks(
-            v.rules.flatMap(({ task, rule, origins, each }) => [
-              ...(each ? [idOf(rowOf(task), rule.id)] : []),
+            v.rules.flatMap(({ task, rule, origins, each, unsure }) => [
+              ...(each
+                ? [`${idOf(rowOf(task), rule.id)}${unsure === undefined ? '' : `.${UNSURE}${unsure}`}`]
+                : []),
               ...origins.map((origin) => idOf(rowOf(task), rule.id, origin)),
             ]),
           );
@@ -275,7 +280,10 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
         return step === undefined ? null : { work, sentence: SAYS[rule](n ?? '', flat(step.text)) };
       }
       const words = task.rules.find((x) => x.id === rule)?.words;
-      return words === undefined ? null : { work, rule: flat(words) };
+      const unsure = unsureIn(n);
+      return words === undefined
+        ? null
+        : { work, rule: flat(words), ...(unsure === undefined ? {} : { unsure }) };
     },
   };
 }

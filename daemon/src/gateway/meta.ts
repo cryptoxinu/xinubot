@@ -13,6 +13,8 @@ export type MetaKey =
   | `push_again:${string}`
   | `notices_heard:${string}`
   | 'device_notices'
+  /** What parts that were missing have still to take back of devices that were never the owner's (R-665). */
+  | 'take_back_owed'
   /** The highest number of a command about an alarm to this phone, and what it last said of its alarms (R-641). */
   | `alarm_command:${string}`
   | `alarms_said:${string}`
@@ -36,6 +38,8 @@ export type MetaKey =
   | `blob_upload:${string}`
   /** Which conversation a chat was opened to answer (L13b). */
   | `reply_to:${string}`
+  /** The owner answers this person themself, since when (R-547). By a digest of the account and the address. */
+  | `taken_over:${string}`
   /** Whatever is drafted in this chat the owner sees first (L13b). */
   | `see_first:${string}`;
 

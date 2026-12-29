@@ -41,7 +41,7 @@ import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
-import { answersIn, linksIn } from './links.ts';
+import { linksIn } from './links.ts';
 import { mailGaps, resumeNotices } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
@@ -88,7 +88,7 @@ export function mailModule(o: {
   return {
     name: 'mail',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
+    requires: ['policy', 'toolRegistry', 'redactor', 'quotas', 'actionStates'],
     wants: ['connections', 'guardedDialer', 'refusedSearches'],
     wire(h) {
       const { clock } = h;
@@ -137,6 +137,7 @@ export function mailModule(o: {
 
       const tool = mailTool({
         ...{ store, mail: connector, changes, mask, http },
+        states: () => h.port('actionStates'),
         refused: () => h.port('refusedSearches'),
         room: () => h.port('quotas').assertRoom('files'),
       });
@@ -145,7 +146,7 @@ export function mailModule(o: {
       // A mail asks for this itself, so it is the owner's own word each time, whatever the mode and the permissions are.
       registerFloor(MAIL_TOOL, LEAVE, null, () => [signature('leaves_list')]);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
-      registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
+      registerLinks(MAIL_TOOL, linksIn, { opens: false });
       registerAccountTool('mail', MAIL_TOOL);
 
       const reading = new Set<string>();

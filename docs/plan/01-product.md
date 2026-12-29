@@ -913,7 +913,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 30 | Built-in document editor | Skip | Ordinary files are enough | Files in a workspace |
 | 31 | Library of skills, notes and files | Should | Helps browsing once content grows | A view over the home folder and blobs |
 | 32 | Tasks with status | Must | Long work must be visible from the phone | `tasks`, runs, `progress` card |
-| 33 | Owned outcomes with success criteria | Later | Trackers and automations come first | A tracker plus an automation |
+| 33 | Owned outcomes with success criteria | Should | "20 books this year" is a sentence, and what it needs is counted already | An aim with a number on a tracker: one card, and a word when it falls behind or is reached (R-653) |
 | 34 | Inbox of things that need the owner | Must | One place to act | Inbox |
 | 35 | Search and command palette | Should | Bots can search from day one; app search follows | `session_search`, full-text index |
 | 36 | Separate chat window | Must | A thread or the inbox opens in a window of its own in the Mac app | L35b |
@@ -1045,7 +1045,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | X24 | Telegram through the owner's own bot | Should | Private chats the owner chooses, from the day of connecting; every message asks (R-100) | The `telegram` tool, the `message` trigger, sends as texts |
 | X25 | Telegram as the whole account | Later | Groups and old history, at a risk to the account that the owner must sign for | L37b, built on request |
 | X26 | One set-up screen | Must | The first evening decides whether the product is used (S11) | "Set up" in both apps, with an answer before any account |
-| X27 | Undo after Send | Must | A wrong send is noticed in the first seconds | 10 seconds, or 0 to 30; `delete_own` for a Slack message of the last hour |
+| X27 | Undo after Send | Must | A wrong send is noticed in the first seconds | 10 seconds, or 0 to 30; `delete_own` for a Slack message that a bot posted |
 | X28 | Put a bot away | Should | A roster that grows needs a drawer; Phase 2 | An archived bot: out of roster and prefix, automations off, memory kept, no signature |
 | X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
@@ -1059,7 +1059,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | X54 | A file found from a few words | Must | "The contract from last spring" should not need a path; Phase 3 | `find_file`, the system's own search, a pick by the owner (lane L47); the owner's own Mac after spike E21 |
 | X55 | Files and pictures from every source, read once | Must | A photo of a receipt or a whiteboard is a daily input; Phase 2 | The outbox that owns its files; one request for the answer and the note (lane L48) |
 | X56 | A sheet in step with a tracker; text for a form that the owner has not read; a PDF laid out like a Word file | Later | Each needs a second truth, a guess at meaning or an office app; none blocks the first release | None yet |
-| X57 | Pictures made by a model | Later | A bot can always send a picture it has or draws with code; generation waits for a connected provider | None yet |
+| X57 | Pictures made by a model | Later, built since (L48c, entry 1397) | "Make me a picture of …" and "change this photo so that …", in words, with an API key of OpenAI or Google that is connected already; the picture comes back in the chat with its model and its cost. A bot can still send a picture it has or draws with code | The whole daemon against two played vendors; one live picture with each key is open |
 | X60 | Checked work on files | Must | Owner ask: pages taken and joined, scans made searchable, names blacked out; Phase 3 | `file_job`: a library does it, a second reader checks the result, nothing unchecked is given out; a vendor's app only by the owner's own hand (R-190 to R-192) |
 | X61 | A document from an idea to a finished file | Must | Owner ask: letters, reports, contracts; Phase 4 | `document`: typed blocks, house style and templates, figures taken from their sources, fixed clauses, pages checked and looked at, versions; only the owner signs (R-193) |
 | X62 | Sign-in with a login from Apple Passwords | Must | Owner ask; Phase 4 | "Fill from Passwords" with the system's own picker, kept in the vault unless the owner unticks "Keep it", the repair card; nothing reads Passwords (R-194) |

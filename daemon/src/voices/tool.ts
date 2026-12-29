@@ -8,9 +8,12 @@ import { requireSizes } from '../tools/memory/index.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { flagsOf } from './card.ts';
 import { isOwners } from './drafts.ts';
+import { toldFree } from './from-samples.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
+import type { Draft } from './types.ts';
 import { Ambiguous } from './who.ts';
+import { isAsked } from './who-asks.ts';
 
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
 const TIMEOUT_MS = 300_000;
@@ -86,6 +89,13 @@ const ON_CARD =
 /** Whatever stands there by now is the owner's, and no bot is told of it. */
 const THEIRS =
   'The owner has had a hand in this draft on its card, so what it says is theirs. Do not write it again unless they ask.';
+const ASKED_WHO =
+  'It has not gone out. They ask whether a person or a program writes to them. The owner has that question on a card and answers it themself: say nothing about it to anybody. Once they have, this text goes by itself: do not write it again. Go on with everything else now.';
+/** Nobody of those who get it is to be answered, so there is no such card. */
+const WAITS_FOR_WHO =
+  'It has not gone out. Somebody there asks whether a person or a program writes to them, and only the owner answers that: say nothing about it to anybody. The owner is told that this text waits on its card: do not write it again. Go on with everything else now.';
+const TAKEN_OVER =
+  'It has not gone out. The owner writes to these people themself for now, so this text waits on its card. Go on with everything else.';
 const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
@@ -177,6 +187,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     // Of one that nobody knows the outcome of the run ends, and one that is over ends no wait any more.
     const isOver =
       came.notSent.code === 'outcome_unknown' || ['sent', 'discarded', 'expired'].includes(state);
+    // The owner has the question on a card of its own, so nothing else of this work waits for it.
+    if (came.notSent.why === 'who_writes' || came.notSent.why === 'taken_over')
+      return told(made, came, came.notSent.why === 'taken_over' ? TAKEN_OVER : whoNote(made.draft, ctx));
     return {
       ...told(made, came),
       ...(isOver
@@ -184,6 +197,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         : { wait: { needs: 'draft_review', draftId: id, expiresAt: ctx.clock.now() + REVIEW_MS } }),
     };
   }
+  const whoNote = (d: Draft, { clock }: ToolContext): string =>
+    o.store().readTx((r) => isAsked(r, d, clock.now())) ? ASKED_WHO : WAITS_FOR_WHO;
   function told({ draft: d, text, labels }: Made, came?: SentOrNot, note = ON_CARD): ToolResult {
     if (isOwners(d)) {
       const status = { draftId: d.id, cardId: d.cardId, status: d.state };
@@ -202,7 +217,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         },
         text,
       ),
-      ...{ origin: 'agent', labels },
+      ...{ origin: 'agent', labels: toldFree(d, labels) },
     };
   }
   /** What became of the draft that the run waited for. It is told by code: the text is the owner's by now. */
@@ -233,7 +248,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     isOffered: hasChannel,
     operations: {
       draft: {
-        ...{ effect: 'internal_write', schema: SCHEMA, timeoutMs: TIMEOUT_MS },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMA, timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       conversation: {

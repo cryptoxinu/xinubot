@@ -160,6 +160,34 @@ export const isUnseen = (r: Pick<Receipt, 'ref'> | undefined): boolean => r?.ref
 export const endedUnseen = ({ receipt, receiptLevel, target }: Action): boolean =>
   isUnseen(receipt) ||
   (target['online'] === true && receiptLevel === 'submitted' && receipt?.ref['part'] !== true);
+/**
+ * What the receipt of a confirmed action says of its end, where it says that nobody knows it. No run ends for one of these and
+ * no card asks the owner. `unverified`: a site has it, and the page shows the rest. `asked`: somebody was asked to do it, and no
+ * look can ever show whether they did. `awaited`: things of the home have not said yet that they did it, and `ref.awaits`
+ * names what is still to come (`ActionStates.correct`).
+ */
+export type OpenEnd = 'unverified' | 'asked' | 'awaited';
+export function openEnd(r: Pick<Receipt, 'ref'> | undefined): OpenEnd | null {
+  const { outcome, awaits }: JsonObject = r?.ref ?? {};
+  if (Array.isArray(awaits)) return 'awaited';
+  return outcome === 'unverified' || outcome === 'asked' ? outcome : null;
+}
+
+/** What a look has found that an effect did beside its own work, as its receipt names it. */
+const STRAYED = {
+  hit: 'It came into other rows than its own',
+  misplaced: 'The new rows stand between others than they were meant for',
+  notKnown: 'Nobody can say what became of',
+} as const;
+/**
+ * The places that it hit, in words. They hold names and values out of a file, so whatever says them is as private and as
+ * untrusted as the action.
+ */
+export const strayedIn = ({ receipt }: Pick<Action, 'receipt'>): string[] =>
+  Object.entries(STRAYED).flatMap(([key, says]) => {
+    const all = receipt?.ref[key];
+    return Array.isArray(all) && all.length > 0 ? [`${says}: ${all.map(String).join('; ')}`] : [];
+  });
 
 export interface NewAction {
   runId: string;
@@ -300,9 +328,11 @@ export interface Effects {
 /** The lease behind a transition, if any. With `runId` it is good for the actions of that run alone. */
 export type Gen = { run: number; runId?: string } | { actionLease: string } | null;
 
+export type Authority = 'policy' | `grant:${string}` | `approval:${string}` | `answer:${string}`;
 /** The only writer of `actions.state`. Any other transition throws `conflict`. */
 export interface ActionStates {
-  approve(t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen): void;
+  /** `answer:`: the words that the owner has typed on the card of a question, for those whom it names. */
+  approve(t: Tx, id: string, by: Authority, gen: Gen): void;
   refuse(t: Tx, id: string, reason: string, gen: Gen): void;
   expire(t: Tx, id: string): void;
   supersede(t: Tx, id: string, reason: string): void;
@@ -311,6 +341,10 @@ export interface ActionStates {
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
   resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref?: JsonObject): void;
+  /** Of a confirmed action whose receipt is `awaited`: more of it has shown itself since. */
+  correct(t: Tx, id: string, r: Receipt): void;
+  /** Of a mail that is being labelled: the ids of labels that had to be made for it, before the mail itself changes. */
+  keepLabelIds(t: Tx, id: string, ids: readonly (string | null)[]): void;
 }
 
 export interface ActionPurge {
@@ -369,6 +403,8 @@ export interface EngineSignals {
   nextLeg(t: Tx, runId: string): number;
   /** In the transaction in which the owner answers the card with which long work waits. `by`: their device. */
   answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void;
+  /** In the transaction of the signature that the button `raise` of this card gave. `limitChanged` comes after it. */
+  raiseTapped(t: Tx, card: CardRecord): void;
   /** In the transaction that changes what a stored message says: long work is named by its first words. */
   reworded(t: Tx, messageId: string): void;
   /**
@@ -432,6 +468,9 @@ export interface RunPlan {
   stepLimit?: number;
   /** A limit of its steps ends a leg and not the run (R-338). When absent, it ends the run. */
   inLegs?: boolean;
+  /** The plan sign-in the chosen way resolved to, stamped on the run when it starts on the plan lane (R-637 point 5).
+   * Absent on a native-lane run. Recorded at the choice, not derived from the settings later. */
+  planAccount?: string;
 }
 export interface RunPlanner {
   plan(run: Run): RunPlan;
@@ -649,6 +688,13 @@ export interface PauseSwitch {
   /** Before the transaction of a pause: from here on nothing goes out. A resume has no need of it. */
   begin(): void;
   /**
+   * The pause that the disk did not take. It stands in memory, is written as soon as there is room, and a mark in a file
+   * makes the next start begin paused. Only a resume of the owner ends it before that.
+   */
+  hold(by: string): void;
+  /** Whether such a pause stands, of which the store does not know. */
+  readonly isHeld: boolean;
+  /**
    * In the caller's transaction: the switch, what a pause holds back, the audit row and the event. The owner, an update, a
    * restart of the Mac and an empty battery each have a hold of their own. `by` says whose this is, and a resume lets go
    * of that one alone: the barrier falls after the commit that ends the last, or when a pause is rolled back.
@@ -686,12 +732,14 @@ export interface HostProbe {
 }
 /**
  * `freeDiskBytes`: where the data lies, within the limit of its volume. `freeOutsideBytes`: what the whole start disk has
- * free, when the data shares it from a volume of its own.
+ * free, when the data shares it from a volume of its own. `diskBytes`: how much the disk holds that the last of the two speaks
+ * of, or the first where there is no second. Without it nobody is told early that the disk fills up.
  */
 export interface HostSample {
   loadPerCore: number;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  diskBytes?: number;
   memory?: HostMemory;
 }
 /** `freeBytes`: free pages with the file cache. `pressure`: the system's own sign; 1 is normal. `swappedOutBytes`: since its start. */
@@ -705,12 +753,14 @@ export type MemoryLevel = 'calm' | 'tight' | 'short';
 /** `machine`: a bot's own Mac. `reader`: a local model that reads. */
 export type Piece = 'try' | 'machine' | 'browser' | 'reader' | 'embedder';
 /**
- * `diskBytes`: what its files may still take. `besideBytes`: what goes to the start disk for a while, wherever they lie.
+ * `diskBytes`: what its files may still take. `keptBytes`: what of that their volume keeps for them already, so that nobody
+ * else sees it as free. `besideBytes`: what goes to the start disk for a while, wherever they lie.
  * `volumeFreeBytes`: what is free where they lie, when they have a volume of their own (R-561).
  */
 export interface Need {
   memoryBytes: number;
   diskBytes?: number;
+  keptBytes?: number;
   besideBytes?: number;
   volumeFreeBytes?: number;
   /** It stays for good, as the owner chose (R-586, point 3): then it is not the one heavy job of this host. */

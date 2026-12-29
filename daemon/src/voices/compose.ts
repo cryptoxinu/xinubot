@@ -13,11 +13,12 @@ import type { HomeRepo } from '../bots/home-repo.ts';
 import type { VoiceBook } from './book.ts';
 import { type Claim, type MetricClaims, figuresFor } from './claims.ts';
 import { lengthOf, pickExemplars } from './exemplars.ts';
-import { hasOfSamples, mayKnowSamples } from './from-samples.ts';
+import { hasOfSamples } from './from-samples.ts';
 import { habitWords } from './habits.ts';
 import { languageOf, wantedLanguage } from './language.ts';
 import { type Lessons, lessonsFrom } from './lessons.ts';
 import { type LintInput, hasList, lint, profileOf } from './lint.ts';
+import { OF_ITSELF } from './lint-rules.ts';
 import { mend } from './mend.ts';
 import { addressedAs, closingOf, mirrorOf, openingOf } from './mirror.ts';
 import { wordsOf } from './normalise.ts';
@@ -87,7 +88,9 @@ export interface Composed {
   model: string;
   /** What the owner has changed before showed here. */
   learnt: Lessons['teaches'];
-  /** Nothing in the text is from a sample of the voice, as far as code can tell. */
+  /** The chat already had sample words that may no longer be among the examples for this call. */
+  inherited: boolean;
+  /** Nothing in the text is from the samples seen by this call. */
   isFree: boolean;
   /** Of all that went into the request, the examples and the corrections with it. */
   labels: Labels;
@@ -114,12 +117,14 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
   const ownSource = `voice:${q.resolved.voice}`;
-  const { set, zone, owner, people, isOurs, isKnownHere } = p.store().readTx((r) => ({
+  const { set, zone, owner, people, isOurs } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     isOurs: ours(r, q.space),
-    isKnownHere: mayKnowSamples(r, q.threadId, q.resolved.voice, q.labels.privateSources.includes(ownSource)),
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null, p.clock.now()),
   }));
+  // The bot may know something of the samples already: then what it asks for is no proof that a word is not theirs. A draft that
+  // is free of them leaves another mark in the chat (`toldFree`), so this one came with something else, whatever was free since.
+  const isKnownHere = q.labels.privateSources.includes(ownSource);
   const voice = set.voices.get(q.resolved.voice);
   if (voice === undefined) throw new Unlogged('not_found', `there is no voice "${q.resolved.voice}"`);
   const lessons = lessonsFrom(
@@ -211,6 +216,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       ...(excerpt === null ? {} : { thread: excerpt.text }),
       ...(excerpt === null || excerpt.newest.own ? {} : { answers: excerpt.newest.text }),
       names: [...recipients.map((r) => r.name ?? ''), first ?? '', owner ?? ''],
+      ...(owner === null ? {} : { owner }),
     },
   };
   const finish = (w: Written) => {
@@ -269,6 +275,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     if (!last.checked.passed) last = { ...last, ...mend(last.given) };
   }
   const { checked, text, missing, model } = last;
+  // Whether the voice is the owner's, no slip of this kind says. Once it is out of the text, that counts as written well.
+  const slipped = drafted.checked.failures.every((f) => f.rule === OF_ITSELF) && revised && checked.passed;
   const { brief, points, verbatim, thread = '', answers = '' } = input.sources;
   const line = last.subject ?? (excerpt === null ? ask.subject : undefined);
   const written = { text, ...(line === undefined ? {} : { subject: line }) };
@@ -281,17 +289,17 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ...{ text, missing, figures, language, hasList: isKnown, voice, model },
     ...(last.subject === undefined ? {} : { subject: last.subject }),
     lint: {
-      ...{ ...checked, firstPass: isClean, revised, modelTextBlob: sha256Hex(text) },
+      ...{ ...checked, firstPass: isClean || slipped, revised, modelTextBlob: sha256Hex(text) },
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
-    ...{ learnt: lessons.teaches, isFree, labels },
+    ...{ learnt: lessons.teaches, isFree, inherited: isKnownHere, labels },
   };
 }
 
 const hasEnds = (f: Features): boolean => [...f.greeting, ...f.signOff].some((form) => form !== '');
-/** What nobody said, or what another message said. No fault of style weighs as much. */
-const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12']);
+/** What nobody said, what another message said, and whoever speaks as somebody else. No fault of style weighs as much. */
+const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12', OF_ITSELF]);
 /** Whether a revision made it worse than it was. */
 function isWorse(now: Pick<LintReport, 'failures'>, before: Pick<LintReport, 'failures'>): boolean {
   const untrue = (l: typeof now): number => l.failures.filter((f) => UNTRUE.has(f.rule)).length;

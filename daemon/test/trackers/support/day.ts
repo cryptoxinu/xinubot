@@ -44,7 +44,10 @@ export async function trackerDay(
     templates?: Template[];
     /** So often a sheet online is asked whether it is another one. */
     asksEveryMs?: number;
-  } & Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'root' | 'tools' | 'web' | 'rules'> = {},
+  } & Pick<
+    NonNullable<Parameters<typeof wholeDaemon>[2]>,
+    'root' | 'tools' | 'web' | 'rules' | 'clockOff' | 'backup'
+  > = {},
 ): Promise<TrackerDay> {
   const { templates = [], asksEveryMs, ...rest } = o;
   const d = (await wholeDaemon(t, turns, {

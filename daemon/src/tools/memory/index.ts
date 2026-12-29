@@ -236,11 +236,12 @@ export function memoryTool(o: MemoryToolParts): Tool {
           },
           ['kind', 'value'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result', flush: true },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result', flush: true },
       },
       forget_request: {
         schema: object({ refs: { type: 'array', items: TEXT }, reason: TEXT }, ['refs', 'reason']),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        // It only asks: what is forgotten goes by the owner's own tap.
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
     },
     notYet: {

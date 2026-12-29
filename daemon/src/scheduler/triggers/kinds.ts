@@ -115,15 +115,20 @@ function privateOf(t: Trigger): string | null {
   if (t.kind === 'event_source' && t.source.type === 'file') return `folder:${t.source.path.folderId}`;
   return t.kind === 'webhook' ? `hook:${t.hook}` : accountOf(t);
 }
+/**
+ * Whether its source says of which conversation a message is. Then nothing else of the account is in the event, and an answer
+ * there tells its people nothing that they did not have.
+ */
+const isOfOneTalk = (t: Trigger, from: string, { privateSources }: Labels): boolean =>
+  t.kind === 'message' && privateSources.length > 0 && privateSources.every((s) => s.startsWith(`${from}/`));
 /** An event from outside is untrusted, and one of the owner's own things is private, whatever its source says (rule 34). */
 export function labelsFrom(name: SourceName, w: Watch, given: Labels): Labels {
   if (OURS.includes(name)) return given;
   const from = privateOf(w.trigger);
   const own = { ...NONE, untrusted: true };
-  return unionLabels(
-    given,
-    from === null ? own : { ...own, spaces: [w.space], private: true, privateSources: [from] },
-  );
+  if (from === null) return unionLabels(given, own);
+  const privateSources = isOfOneTalk(w.trigger, from, given) ? [] : [from];
+  return unionLabels(given, { ...own, spaces: [w.space], private: true, privateSources });
 }
 
 interface FiredMember {
@@ -260,7 +265,7 @@ export function watchedParts(o: {
         }),
       );
     },
-    async confirm(id, a, keys, signal, onGone) {
+    async confirm(id, a, keys, signal) {
       const fired = o.store().readTx((r) => {
         const all = firedOf(r, id, a, keys);
         // It asks with the sign-in of the account, so that is judged as before a look (rules 34 and 36).
@@ -276,19 +281,12 @@ export function watchedParts(o: {
         fired.map(async (f): Promise<[FiredMember, Confirmed]> => {
           const { w, own, source } = f;
           if (isAway(f)) return [f, { keys: [], later: own }];
-          const gone = new Set<string>();
-          const lost = (key: string): void => {
-            if (signal.aborted || !own.includes(key)) return;
-            gone.add(key);
-            onGone?.(f.prefix + key);
-          };
           try {
-            const now = (await source?.confirm?.(w, own, signal, lost)) ?? { keys: own };
-            return [gone.size === 0 ? f : { ...f, own: own.filter((key) => !gone.has(key)) }, now];
+            return [f, (await source?.confirm?.(w, own, signal)) ?? { keys: own }];
           } catch (e) {
             // A member that does not answer keeps no other from its work.
             errors.push(e);
-            return [f, { keys: [], later: own.filter((key) => !gone.has(key)) }];
+            return [f, { keys: [], later: own }];
           }
         }),
       );

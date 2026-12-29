@@ -1,12 +1,14 @@
 import type { Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import { putNotice } from '../../engine/health.ts';
+import { putQuestion } from '../../gateway/asked.ts';
 import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf, thingsOf } from './pointed.ts';
 import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE } from '../ledger.ts';
-import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
+import { amountsIn, secondOf, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
@@ -110,13 +112,19 @@ export function apply(
   };
   // One card for a message, and none where there is no talk to put it in. What may be over goes first, with every row that
   // it is said of. What no card can ask about is kept beside its row, so that recall tells of both.
-  const overs = decisions.flatMap((d) => (d.do === 'over' ? [{ d, m: sourceOf(d, d.statement.quote) }] : []));
-  for (const all of Map.groupBy(overs, ({ m }) => m.id).values()) {
-    const [first] = all;
+  // What the owner's own words have settled needs no card.
+  const all = decisions.flatMap((d) => (d.do === 'over' ? [{ d, m: sourceOf(d, d.statement.quote) }] : []));
+  const [ended, overs] = [true, false].map((is) => all.filter((x) => isSettled(x.d) === is)) as [
+    typeof all,
+    typeof all,
+  ];
+  for (const { d, m } of ended) write(d, () => areOver(t, ledger, g, d.refs, m));
+  for (const same of Map.groupBy(overs, ({ m }) => m.id).values()) {
+    const [first] = same;
     if (first === undefined) continue;
     const { d, m } = first;
-    const refs = [...new Set(all.flatMap((x) => x.d.refs))];
-    if (g.threadId === '') for (const x of all) write(x.d, () => keep(t, ledger, g, x.d.statement, m));
+    const refs = [...new Set(same.flatMap((x) => x.d.refs))];
+    if (g.threadId === '') for (const x of same) write(x.d, () => keep(t, ledger, g, x.d.statement, m));
     else {
       asked.add(m.id);
       write(d, () => whichIsOver(t, ledger, g, refs, m));
@@ -126,7 +134,8 @@ export function apply(
     if (d.do !== 'keep' && d.do !== 'which') continue;
     const statement = d.do === 'which' ? d.statement : d;
     const m = sourceOf(d, statement.quote);
-    if (d.do === 'keep' || asked.has(m.id) || g.threadId === '')
+    if (d.do === 'which' && isSettled(d)) write(d, () => change(t, ledger, g, d, m));
+    else if (d.do === 'keep' || asked.has(m.id) || g.threadId === '')
       write(d, () => keep(t, ledger, g, statement, m));
     else {
       asked.add(m.id);
@@ -135,6 +144,8 @@ export function apply(
   }
   return { results, dropped, placed };
 }
+const isSettled = (d: Extract<Decision, { do: 'which' | 'over' }>): boolean =>
+  (d.statement.settled ?? []).length > 0;
 const KEPT: ReadonlySet<Result['status']> = new Set(['saved', 'known', 'closed']);
 
 /** Parts of what a row says, each as a row of its own. Null, and none of them, when the ledger does not take one. */
@@ -161,6 +172,44 @@ export function finish(t: Tx, ledger: Ledger, row: Fact, m: Pick<Said, 'id' | 'r
   if (row.kind !== 'promise') return ledger.write(t, isOver(row, m)).id;
   ledger.close(t, row.id, 'owner');
   return row.id;
+}
+/** The owner has said that these are over: each ends as by a tap, with its line and an undo. */
+function areOver(t: Tx, ledger: Ledger, g: Group, refs: readonly string[], m: Said): Result | null {
+  const rows = standing(t, ledger, refs, m);
+  for (const row of rows) {
+    const end = finish(t, ledger, row, m);
+    ledger.audit(t, { op: ENDED_BY_ANSWER, target: row.id, after: end, origin: 'system' });
+    settled(t, ledger, g, row, end);
+  }
+  const [first] = rows;
+  return first === undefined ? null : { messageId: m.id, id: first.id, status: 'closed' };
+}
+/** The new amount in the row that it is said of. */
+const amended = (row: Fact, f: NewFact): NewFact => ({
+  ...f,
+  ...{ kind: row.kind, scope: row.scope, space: row.space, subject: row.subject, predicate: row.predicate },
+  ...{ value: withAmount(row.value, f.value) ?? f.value, sensitive: row.sensitive },
+  ...(row.due === null ? {} : { due: row.due }),
+  knownTo: row.scope.startsWith('space:') ? f.knownTo : null,
+});
+/** A new amount takes the place of the one that a row has. `beside`: the row that holds it as it was said. */
+export function amend(
+  t: Tx,
+  ledger: Ledger,
+  g: Pick<Group, 'threadId' | 'bot'>,
+  { row, beside, fact }: { row: Fact; beside: Fact; fact: NewFact },
+  m: Pick<Said, 'id' | 'runId' | 'at'>,
+): string {
+  const kept = ledger.write(t, { ...amended(row, fact), instead: row.id });
+  ledger.tie(t, row.id, kept.id);
+  // What stands beside it may say just that already.
+  ledger.end(t, beside.id, kept.id);
+  // It says the same in fewer words, so it is no earlier value of it.
+  if (beside.id !== kept.id) ledger.untie(t, row.id, beside.id);
+  // One about somebody else is not replaced by it, and over all the same.
+  if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null) finish(t, ledger, beside, m);
+  if (ledger.read(t, row.id)?.supersededBy === kept.id) settled(t, ledger, g, row, kept.id, fact, beside);
+  return kept.id;
 }
 /**
  * An end about health is told in one line under the talk, with an undo. `fact`: what the owner was asked about, for when
@@ -192,8 +241,11 @@ export function settled(
 function lineOfHealth(row: Fact, now: Fact, bot: string): string {
   const [{ thing, isKnown } = { thing: '', isKnown: false }] = thingsOf([row], bot);
   if (!isKnown && now.value !== NONE_VALUE) return `Changed: ${thing}.`;
-  const [is, was] = isNewAmount(row, now) ? [amountOf(now), amountOf(row)] : [];
-  return `${thing[0]?.toUpperCase() ?? ''}${thing.slice(1)}${is === undefined ? ' is over' : ` is now ${is}, not ${was ?? ''}`}.`;
+  const name = `${thing[0]?.toUpperCase() ?? ''}${thing.slice(1)}`;
+  if (!isNewAmount(row, now)) return `${name} is over.`;
+  // The same dose at another time.
+  const [is, was] = amountOf(now) === amountOf(row) ? [now.value, row.value] : [amountOf(now), amountOf(row)];
+  return `${name}: ${was ?? ''} before, ${is ?? ''} now.`;
 }
 export const SETTLED = 'memory_settled';
 /**
@@ -242,41 +294,32 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   const of = (s.unsure ? [] : s.of)
     .flatMap((f) => ledger.current(t, f.id) ?? [])
     .filter((f) => !ledger.isHidden(t, f.id));
-  const there = of[0] ?? (s.isEnd === true ? null : ledger.inForce(t, s));
-  const other =
-    there !== null &&
-    !ledger.isHidden(t, there.id) &&
-    !ledger.same(t, there.value, s.value) &&
-    ledger.saidAt(t, there) <= m.at;
-  if (s.unsure && other && !s.past) return null;
+  const next = factOf(t, ledger, g, s, m);
+  const there = of[0] ?? (s.isEnd === true ? null : ledger.matching(t, next));
+  const same = there !== null && ledger.same(t, there.value, s.value);
+  const other = there !== null && !same && !ledger.isHidden(t, there.id) && ledger.saidAt(t, there) <= m.at;
+  // A guess neither changes a value nor confirms one that a forget brought back.
+  if (s.unsure && !s.past && (other || same)) return null;
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
   const starts = s.starts === undefined ? {} : { from: s.starts };
   // "It is over" is history itself once the owner has said the thing anew.
   const isStale = s.isEnd === true && of.length > 0 && of.every((f) => ledger.saidAt(t, f) > m.at);
   const fact = {
-    ...{ ...factOf(t, ledger, g, s, m), beside: of.map((f) => f.id), ...starts },
+    ...{ ...next, beside: of.map((f) => f.id), ...starts },
     ...(isStale ? { validTo: m.at } : {}),
   };
-  if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)
-    return doubted(
-      t,
-      ledger,
-      g,
-      there,
-      s.isEnd === true
-        ? isOver(there, m)
-        : { ...fact, beside: [...new Set([there.id, ...fact.beside])], instead: there.id },
-      m,
-    );
   // What was said after these words stands.
   const over = of.filter((f) => s.settled?.includes(f.id) === true && ledger.saidAt(t, f) <= m.at);
   const instead = s.isEnd === true ? undefined : over[0];
   const kept = ledger.write(t, instead === undefined ? fact : { ...fact, instead: instead.id });
-  for (const f of over) if (ledger.read(t, f.id)?.validTo === null) finish(t, ledger, f, m);
-  // For when the owner has what they said here forgotten: then it was no end of these.
-  for (const { id } of over)
-    if (id !== kept.id)
-      ledger.audit(t, { op: ENDED_BY_ANSWER, target: id, after: kept.id, origin: 'system' });
+  for (const f of over) {
+    if (f.id === kept.id) continue;
+    const isOpen = ledger.read(t, f.id)?.validTo === null;
+    const end = isOpen ? finish(t, ledger, f, m) : kept.id;
+    // For when the owner has what they said here forgotten: then it was no end of these.
+    ledger.audit(t, { op: ENDED_BY_ANSWER, target: f.id, after: kept.id, origin: 'system' });
+    settled(t, ledger, g, f, end, isOpen ? undefined : fact);
+  }
   const isClosed = s.isEnd === true && over.length > 0;
   const status = { applied: 'saved', duplicate: 'known', queued: 'waiting' } as const;
   return { messageId: m.id, id: kept.id, status: isClosed ? 'closed' : status[kept.status] };
@@ -301,6 +344,18 @@ function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact
 }
 
 type Which = Extract<Decision, { do: 'which' }>;
+/** The owner's words say themselves what they change: the same as by a tap, and no question. */
+function change(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Result | null {
+  const [row, ...more] = standing(t, ledger, d.statement.settled ?? [], m);
+  const fact = { ...factOf(t, ledger, g, d.statement, m), value: d.value };
+  if (row === undefined || more.length > 0 || isInstead(row, fact)) return keep(t, ledger, g, d.statement, m);
+  const kept = keep(t, ledger, g, { ...d.statement, of: [], settled: [] }, m);
+  const beside = kept === null ? null : ledger.read(t, kept.id);
+  if (beside === null) return kept;
+  const id = amend(t, ledger, g, { row, beside, fact }, m);
+  ledger.audit(t, { op: ENDED_BY_ANSWER, target: row.id, after: id, origin: 'system' });
+  return { messageId: m.id, id, status: 'saved' };
+}
 /** "It is 10 mg now", and nothing says of what: it is kept beside what is known, and the owner says what it changes. */
 function which(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Result | null {
   const said = saidAgain(t, ledger, g, d, m);
@@ -409,17 +464,17 @@ const KEEP_BOTH = 'Keep both';
 const KEEP_ALL = 'Keep all of them';
 export const NONE_OF_THEM = 'None of them';
 
+/** The yes on a card of an earlier version, which asked before a new value took the place of an old one. */
 export const REPLACE = 'Replace';
-const LEAVE = 'Leave it';
-/** The one question that a statement of the owner can bring (R-305): outside text was read before they said it. */
-function doubted(t: Tx, ledger: Ledger, g: Group, there: Fact, fact: NewFact, m: Said): Result {
-  const what = `${there.subject === 'owner' ? 'your' : `${there.subject},`} ${spoken(there.predicate)}`;
-  const prompt =
-    fact.value === NONE_VALUE
-      ? `I know of ${what}: "${there.value}". Is that no longer so?`
-      : `I know of ${what}: "${there.value}". Replace it with "${fact.value}"?`;
-  const id = question(t, ledger, g, prompt, [REPLACE, LEAVE], { do: 'replace', fact, messageId: m.id });
-  return { messageId: m.id, id, status: 'asked' };
+/** The kind of all questions of this part. */
+export const MEMORY = 'memory';
+/** What a question is about: the rows that it may change, and to what. */
+function about(p: Pending): unknown[] {
+  if (p.do === 'replace') return [p.do, p.fact.instead ?? '', p.fact.value];
+  if (p.do === 'sheet') return [p.do, p.ref];
+  const ids = [...new Set(Object.values(p.options).flat())].sort();
+  if (p.do === 'amend') return [p.do, ids, p.fact.value];
+  return [p.do, ids, ...(p.do === 'audience' ? [p.to] : [])];
 }
 /** A card whose answer goes on with what waits. */
 export function question(
@@ -430,10 +485,16 @@ export function question(
   options: string[],
   pending: Pending,
 ): string {
-  const id = t.putCard({
-    ...{ kind: 'question', threadId: g.threadId, createdBy: 'engine', labels: g.labels },
-    body: { prompt, options, allowFreeText: false },
-  });
+  const asks = JSON.stringify([g.threadId, about(pending)]);
+  const older = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN cursors x ON x.stream = 'card:' || c.id AND x.account_id = 'question:${MEMORY}'
+       WHERE c.state = 'open' AND x.position ->> '$.asks' = ?`,
+    )
+    .all([sha256Hex(asks)]);
+  const id = putQuestion(t, { kind: MEMORY, asks, threadId: g.threadId, labels: g.labels, prompt, options });
+  // The new card asks it now, so nobody waits for a word on the older one.
+  for (const c of older) ledger.audit(t, { op: 'answered', target: String(c['id']), origin: 'system' });
   ledger.audit(t, { op: 'asked', target: id, after: JSON.stringify(pending), origin: 'owner' });
   return id;
 }

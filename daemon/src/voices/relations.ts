@@ -1,5 +1,9 @@
-import type { Json } from '@xinu/proto';
+import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { dayIn } from '../memory/dates.ts';
+import { isSettled } from '../memory/now.ts';
+import { ownWords } from '../memory/pass/own-words.ts';
 import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { isRentalDesk } from '../trackers/rental.ts';
@@ -23,26 +27,46 @@ export interface Known {
   by: KnownBy;
 }
 
+/** A message of the owner themself, on a device of theirs that is in their hand. */
+const BY_HAND = "m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1";
+type Message = readonly MessageBlock[];
+const blocksOf = (rows: readonly Record<string, unknown>[]): Message[] =>
+  rows.map((row) => JSON.parse(String(row['blocks'])) as MessageBlock[]);
 /**
  * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
- * those since then.
+ * those since then. `talk`: in the whole talk that it belongs to. What they pasted, quoted or forwarded is somebody else's.
  */
-export function ownerWords(r: Reader, runId: string, after = -1): string {
-  return r
-    .prepare(
-      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
-         AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
-       ORDER BY m.rowid`,
-    )
-    .all([runId, after])
-    .flatMap(
-      (row) => JSON.parse(String(row['blocks'])) as { type: string; text?: string; inputKind?: string }[],
-    )
-    .flatMap((b) =>
-      b.type === 'text' && ['typed', 'spoken'].includes(b.inputKind ?? '') ? [b.text ?? ''] : [],
-    )
-    .join('\n');
+export const ownerWords = (r: Reader, runId: string, after = -1, scope: 'talk' | 'run' = 'run'): string =>
+  blocksOf(
+    r
+      .prepare(
+        `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
+           JOIN runs root ON root.id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1)
+         WHERE ${BY_HAND} AND m.created_at > ?2 AND m.thread_id = root.thread_id AND (?3 = 'talk' OR m.run_id = root.id)
+         ORDER BY m.rowid`,
+      )
+      .all([runId, after, scope]),
+  )
+    .map(ownWords)
+    .join('\n')
+    .replaceAll(/[^\S\n]{2,}/g, ' ')
+    .trim();
+/** Whether the owner has said something after the event, in the talk or just to this run, and nothing but their own words. */
+export function spokeAlone(r: Reader, runId: string, seq: number, scope: 'talk' | 'run'): boolean {
+  const said = blocksOf(
+    r
+      .prepare(
+        `SELECT m.blocks FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
+           JOIN devices d ON d.id = m.device_id
+           JOIN runs root ON root.id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1)
+         WHERE e.type = 'message.created' AND e.seq > ?2 AND ${BY_HAND}
+           AND e.thread_id = root.thread_id AND (?3 = 'talk' OR m.run_id = root.id)
+         ORDER BY e.seq`,
+      )
+      .all([runId, seq, scope]),
+  );
+  const isOwn = (b: MessageBlock): boolean => b.type === 'text' && ownWords([b]) === b.text;
+  return said.some((m) => ownWords(m).trim() !== '') && said.every((m) => m.every(isOwn));
 }
 
 type Word = { word: string; audience: string };
@@ -142,14 +166,14 @@ const PREDICATES: Readonly<Record<string, string>> = {
  * What memory holds of this person, as the owner once said it: "Karl Berg, relation, landlord", or "owner, sibling,
  * Maya". Only rows of this space or of the owner everywhere, that every bot may know and nothing says is private.
  */
-function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences): string | null {
+function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences, now: number): string | null {
   const [whole = '', first = whole] = namesOf(whom.name);
   if (whole === '' || certain(whom, [whole]).length === 0) return null;
   const words = wordList(audiences);
   const known = new Set(audiences.audiences.map((a) => a.slug));
   const rows = r
     .prepare(
-      `SELECT subject, predicate, value FROM facts
+      `SELECT id, subject, predicate, value FROM facts
        WHERE kind = 'fact' AND valid_to IS NULL AND origin = 'owner' AND sensitivity = 'normal' AND known_to IS NULL
          AND unsure = 0 AND scope IN ('owner', 'space:' || ?1) AND id NOT IN (${HIDDEN})
          AND (instr(lower(subject), ?2) > 0 OR (lower(subject) = 'owner' AND instr(lower(value), ?2) > 0))
@@ -167,8 +191,10 @@ function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences): s
   );
   if (whole === first && [...people].filter((p) => p.split(' ')[0] === first && p !== first).length > 1)
     return null;
+  const today = dayIn(now, ownerZone(r));
   for (const f of rows) {
     const [subject, predicate, value] = [String(f['subject']), String(f['predicate']), String(f['value'])];
+    if (!isSettled(r, { subject, predicate, id: String(f['id']) }, today)) continue;
     const [head = ''] = predicate.split('/');
     const spoken = plain(head.replaceAll('_', ' '));
     const named = (text: string): string | undefined =>
@@ -222,6 +248,7 @@ export function audienceFor(
   q: {
     space: string;
     whom: Whom;
+    now: number;
     said: string;
     isOnly: boolean;
     audiences: Audiences;
@@ -233,7 +260,7 @@ export function audienceFor(
   const called = calledIn(q.said, q.whom, q.audiences, q.isOnly);
   if (called?.by === 'said') return called;
   if (q.suggested !== undefined) return { audience: q.suggested, by: 'suggested' };
-  const fact = inMemory(r, q.space, q.whom, q.audiences);
+  const fact = inMemory(r, q.space, q.whom, q.audiences, q.now);
   if (fact !== null) return { audience: fact, by: 'fact' };
   const last = before(r, q.space, q.whom);
   if (last !== null) return { audience: last, by: 'before' };

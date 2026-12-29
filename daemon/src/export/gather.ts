@@ -2,9 +2,11 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { type Finder, finderOf } from '../memory/purge/texts.ts';
+import { inDoubt } from '../memory/ledger.ts';
 import { tiesOf } from '../memory/rivals.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { promptOf } from '../pictures/make/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Row } from '../store/driver.ts';
@@ -64,6 +66,7 @@ export interface FactOut {
   replacedBy: string | null;
   /** What else was said of the same matter and holds too: nobody has said which of them is so now. */
   unsettledWith?: string[];
+  unsure?: true;
 }
 export interface PersonOut {
   name: string;
@@ -299,6 +302,9 @@ export class Content {
           this.#skip('other_spaces', id);
           return [];
         }
+        // A picture that a model has made says with what words, beside its file.
+        const prompt = card.kind === 'file' ? promptOf(this.#r, id) : null;
+        if (prompt !== null) words.lines.push(`Made by a model: ${prompt}`);
         const { title, lines, table } = words;
         const name = card.kind === 'file' ? card.body.name : '';
         const all = [title, name, ...lines, ...(table?.columns ?? []), ...(table?.rows.flat() ?? [])].join(
@@ -393,12 +399,18 @@ export class Content {
     const facts = this.#facts(false);
     const there = new Set(facts.map((f) => f.id));
     const open = new Set(facts.filter((f) => f.to === null).map((f) => f.id));
+    const back = inDoubt(this.#r, [...open]);
     const ties = tiesOf(this.#r, [...open]).filter((x) => open.has(x.older) && open.has(x.newer));
     // What is not in the export is not named in it either.
     return facts.map((f) => {
       const beside = ties.flatMap((x) => (x.older === f.id ? [x.newer] : x.newer === f.id ? [x.older] : []));
       const replacedBy = f.replacedBy !== null && there.has(f.replacedBy) ? f.replacedBy : null;
-      return { ...f, replacedBy, ...(beside.length === 0 ? {} : { unsettledWith: beside }) };
+      return {
+        ...f,
+        replacedBy,
+        ...(back.has(f.id) ? { unsure: true } : {}),
+        ...(beside.length === 0 ? {} : { unsettledWith: beside }),
+      };
     });
   }
 

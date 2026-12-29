@@ -104,13 +104,18 @@ export class LiveViews {
     if (sources.length === 0 && ready === undefined) return ALL_READ;
     const seen = this.#changes.get(id);
     let composed: View | undefined;
+    let own: Labels | undefined;
     try {
       // A newly composed source can fail before it ever appears in the stored view.
       const part = ready === undefined ? undefined : readyViews.get(ready);
-      if (part !== undefined) composed = store.readTx((r) => part.make(r, before)).view as unknown as View;
+      if (part !== undefined) {
+        const made = store.readTx((r) => part.make(r, before));
+        [composed, own] = [made.view as unknown as View, made.labels];
+      }
       const read = await this.#read(before, composed);
       if (!('unread' in read)) {
-        store.tx((t) => this.#put(t, before, read, seen));
+        const labels = own === undefined ? read.labels : unionLabels(read.labels, own);
+        store.tx((t) => this.#put(t, before, { ...read, labels }, seen));
         this.#shut.delete(id);
         return ALL_READ;
       }

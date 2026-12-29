@@ -99,7 +99,7 @@ import XinuProtocol
     #expect(OwnerWords.title(login(false, alike)) == "Sign in to \(alike)")
     #expect(
       OwnerWords.fields(login(true, plain)).map(\.value) == [
-        "https://accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
+        "accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
       ])
     #expect(OwnerWords.fields(login(false, plain)).last?.value == "No")
   }
@@ -111,7 +111,8 @@ import XinuProtocol
     }
     let new = relay("https://relay.example/")
     #expect(OwnerWords.act(new) == "Use this relay")
-    #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
+    #expect(OwnerWords.fields(new).first?.value == "relay.example")
+    #expect(OwnerWords.technical(new).map(\.value) == ["https://relay.example/"])
     let seen = OwnerWords.fields(new).first { $0.name == "What it learns" }?.value
     #expect(seen?.contains("internet addresses") == true && seen?.contains("No content") == true)
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")
@@ -147,6 +148,23 @@ import XinuProtocol
     let everyone = try #require(
       ActionWords.place(["to": .array([.string("a@one.example"), .string("b@two.example")])]))
     #expect(everyone.words == "a@one.example\nb@two.example")
+  }
+
+  @Test func aMessageToManyIsOneYesAndNamesEverybody() {
+    let all = (1...12).map { "person\($0)@one.example" }
+    let target: JSONObject = [
+      "to": .array(all.map(JSONValue.string)), "cc": .array([.string("copy@one.example")]),
+      "subject": .string("Lunch"),
+    ]
+    #expect(ActionWords.people(target, in: "to") == all)
+    #expect(ActionWords.people(target, in: "subject").isEmpty)
+    #expect(ActionWords.oneYes(target) == "One yes sends it to all 13 of them.")
+    #expect(ActionWords.oneYes(["to": .array([.string("a@one.example")])]) == nil)
+    let few = FirstOfMany.lines(all, isWhole: false)
+    #expect(few.hasPrefix("12 people\nperson1@") && !few.contains("person7@"))
+    let whole = FirstOfMany.lines(all, isWhole: true)
+    #expect(all.allSatisfy(whole.contains))
+    #expect(!FirstOfMany.isLong(Array(all.prefix(6))) && FirstOfMany.isLong(all))
   }
 
   @Test func aPermissionNamesItsExactConversation() {

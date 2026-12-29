@@ -17,6 +17,7 @@ export interface HelpPort {
 
 export const screenHelp: Operation = {
   effect: 'internal_write',
+  deletes: false,
   labels: { readsPrivate: false, returnsUntrusted: false },
   schema: {
     type: 'object',
