@@ -14,6 +14,9 @@ export interface Part {
   /** As it is sent. */
   octets: number;
   isAttached: boolean;
+  /** `attachment`, `inline` or nothing. */
+  disposition: string;
+  contentId: string;
 }
 const MOST_PARTS = 500;
 
@@ -90,7 +93,7 @@ export function partsOf(structure: Value | undefined): Part[] {
       name: fileNameOf(given === '' ? paramOf(params, 'name') : given),
       charset: params.get('charset'),
       ...{ encoding: wordIn(v[5]).toLowerCase(), octets: Number(v[6] ?? 0) || 0 },
-      isAttached: how === 'attachment',
+      ...{ isAttached: how === 'attachment', disposition: how, contentId: wordIn(v[3]) },
     });
   };
   walk(structure, '');

@@ -45,6 +45,8 @@ public final class HelperService: Sendable {
     /// How the Mac is set and fed. Reading them changes nothing.
     public var readiness: @Sendable () async -> ReadinessResult
     public var power: any PowerReading
+    /// Nil in a build that sends no texts.
+    public var texts: TextProof?
     /// Whose computer this is.
     public var installation: ThisInstallation
 
@@ -62,7 +64,7 @@ public final class HelperService: Sendable {
       signer: (any HostSigning)? = nil,
       network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() },
       readiness: @escaping @Sendable () async -> ReadinessResult = { .unread },
-      power: any PowerReading = UnreadPower(),
+      power: any PowerReading = UnreadPower(), texts: TextProof? = nil,
       installation: ThisInstallation = ThisInstallation()
     ) {
       self.state = state
@@ -88,6 +90,7 @@ public final class HelperService: Sendable {
       self.network = network
       self.readiness = readiness
       self.power = power
+      self.texts = texts
       self.installation = installation
     }
   }
@@ -116,7 +119,8 @@ public final class HelperService: Sendable {
     parts.prompts = UnlockedPrompts(inner: given.prompts, clock: given.clock, isLocked: isLocked)
     self.parts = parts
     switches = Switches(
-      state: parts.state, permissions: parts.permissions, prompts: parts.prompts)
+      state: parts.state, permissions: parts.permissions, prompts: parts.prompts, texts: parts.texts
+    )
     enrolment = Enrolment(state: parts.state)
     policy = PolicyRules(state: parts.state)
     pairing = PairingDesk(

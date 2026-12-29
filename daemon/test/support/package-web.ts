@@ -10,6 +10,7 @@ export const OLD = 30;
 /** One version of a made-up package of npm. `days`: how long it is out. */
 export interface NpmVersion {
   days?: number;
+  published?: string;
   /** More fields of its `package.json`, such as `dependencies`. */
   says?: JsonObject;
   files?: Record<string, string>;
@@ -17,6 +18,7 @@ export interface NpmVersion {
 /** One version of a made-up package of pip. */
 export interface PipVersion {
   days?: number;
+  published?: string;
   needs?: string[];
   /** The end of the name of its file. */
   tags?: string;
@@ -66,7 +68,9 @@ export class PackageWeb {
     }
     this.#json(`registry.npmjs.org/${name.replace('/', '%2f')}`, {
       ...{ name, 'dist-tags': { latest }, versions: all },
-      time: Object.fromEntries(Object.entries(versions).map(([v, { days }]) => [v, this.#day(days)])),
+      time: Object.fromEntries(
+        Object.entries(versions).map(([v, x]) => [v, x.published ?? this.#day(x.days)]),
+      ),
     });
   }
   npmPath(name: string, version: string): string {
@@ -99,7 +103,7 @@ export class PackageWeb {
       this.#json(`pypi.org/pypi/${name}/${version}/json`, { info: { requires_dist: v.needs ?? null } });
       return {
         ...{ filename, url: `https://files.pythonhosted.org/packages/${filename}` },
-        ...{ hashes: { sha256: sha256.toString('hex') }, 'upload-time': this.#day(v.days) },
+        ...{ hashes: { sha256: sha256.toString('hex') }, 'upload-time': v.published ?? this.#day(v.days) },
         ...{ 'requires-python': v.python ?? null, yanked: v.yanked ?? false },
       };
     });

@@ -1,4 +1,5 @@
-import { basename, extname } from 'node:path';
+import { basename, extname, isAbsolute } from 'node:path';
+import { under } from './directories.ts';
 import { type PackageRef, packagesOf } from './packages.ts';
 import type { ParsedCommand, ShellParser, SimpleCommand, Word } from './parse.ts';
 import { isReadOnly } from './read-only-list.ts';
@@ -104,8 +105,17 @@ const BUILD_FILE = [
 
 const MAX_DEPTH = 4;
 
-export function classify(command: string, parse: ShellParser): CommandReport {
-  const found = new Findings(parse);
+export interface ScriptStart {
+  name: string;
+  cwd: string | null;
+}
+
+export function classify(
+  command: string,
+  parse: ShellParser,
+  track?: { cwd: string | null; starts: ScriptStart[] },
+): CommandReport {
+  const found = new Findings(parse, track);
   const parsed = found.read(command, 0);
   const report = { reason: '', packages: found.packages, starts: [...found.starts], opaque: found.opaque };
   const [only] = parsed.commands;
@@ -134,14 +144,31 @@ class Findings {
   opaque = false;
   readonly #parse: ShellParser;
 
-  constructor(parse: ShellParser) {
+  #cwd: string | null;
+  readonly #located: ScriptStart[] | undefined;
+
+  constructor(parse: ShellParser, track?: { cwd: string | null; starts: ScriptStart[] }) {
     this.#parse = parse;
+    this.#cwd = track === undefined ? '.' : track.cwd;
+    this.#located = track?.starts;
+  }
+
+  #file(name: string): void {
+    this.starts.add(name);
+    if (this.#cwd === null && !isAbsolute(name)) this.opaque = true;
+    this.#located?.push({ name, cwd: this.#cwd });
   }
 
   read(text: string, depth: number): ParsedCommand {
     const parsed = this.#parse(text);
     if (parsed.unread || depth > MAX_DEPTH) this.opaque = true;
-    if (depth <= MAX_DEPTH) for (const c of parsed.commands) this.#command(c, depth);
+    const base = this.#cwd;
+    if (depth <= MAX_DEPTH)
+      for (const c of parsed.commands) {
+        this.#cwd = c.directory === null ? null : under(base, c.directory ?? '.');
+        this.#command(c, depth);
+      }
+    this.#cwd = base;
     return parsed;
   }
 
@@ -154,7 +181,7 @@ class Findings {
     }
     // The disk ignores case, so `SUDO` is `sudo` too.
     const name = basename(first.text).toLowerCase();
-    if (first.text.includes('/')) this.starts.add(first.text);
+    if (first.text.includes('/')) this.#file(first.text);
     if (MORE_RIGHTS.has(name)) this.refused ??= name;
     if (Object.hasOwn(WRAPPERS, name)) return this.#wrapped(name, args, input, depth);
     if (name === 'eval') return this.#text(args, depth);
@@ -168,7 +195,7 @@ class Findings {
 
   #start(w: Word | undefined): void {
     if (w === undefined) return;
-    if (w.sure) this.starts.add(w.text);
+    if (w.sure) this.#file(w.text);
     else this.opaque = true;
   }
 
@@ -220,10 +247,10 @@ class Findings {
       const given = value === undefined ? args[at + 1] : { text: value, sure: w.sure };
       if (given?.sure !== true) this.opaque ||= given !== undefined;
       else if (/^(?:-C|--dir(?:ectory)?|--prefix)$/.test(option)) folders.push(given.text);
-      else this.starts.add(given.text);
+      else this.#file(given.text);
     }
     for (const folder of folders)
-      for (const file of files) this.starts.add(folder === '.' ? file : `${folder}/${file}`);
+      for (const file of files) this.#file(folder === '.' ? file : `${folder}/${file}`);
   }
 
   #interpreter(
@@ -268,6 +295,6 @@ class Findings {
     this.packages.push(...packagesOf(module.text, args));
     this.#builds(module.text, args);
     // A module of the folder itself has the name of its file.
-    if (extname(module.text) === '') this.starts.add(`${module.text.replaceAll('.', '/')}.py`);
+    if (extname(module.text) === '') this.#file(`${module.text.replaceAll('.', '/')}.py`);
   }
 }

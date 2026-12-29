@@ -268,8 +268,8 @@ import XinuVerify
     ]
     #expect(real.allSatisfy { $0.isRealOnly })
     let there: [XinuFeatures.Place] = [
-      .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits, .people("personal"),
-      .ways("personal"),
+      .thread("thr_1"), .bot("poppy"), .inbox, .today, .heldBack, .activity, .you, .memory(nil),
+      .limits, .people("personal"), .ways("personal"),
     ]
     #expect(there.allSatisfy { !$0.isRealOnly })
     let surface = { (id: String) in XinuFeatures.Place.surface(SurfaceRoute(surface: id)).isRealOnly

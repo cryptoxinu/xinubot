@@ -77,7 +77,8 @@ export function sendingOf(r: Reader, d: Draft): Sending {
     return { ...(handoff === undefined ? {} : { handoff }), earlier: copies.map((id) => copyOf(r, id)) };
   }
   const { id: actionId, state, undoUntil } = a;
-  const isGoing = state === 'approved' && goesByItself(a);
+  // What a bot sends by itself can be taken back too. It is never held: then it is an ordinary draft again.
+  const isGoing = state === 'approved' && (goesByItself(a) || undoUntil !== undefined);
   return {
     ...(isGoing && undoUntil !== undefined ? { undoUntil } : {}),
     ...(isGoing && undoUntil === undefined ? { held: true } : {}),
