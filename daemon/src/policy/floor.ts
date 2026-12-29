@@ -2,7 +2,7 @@ import { reasonsIn } from './asks.ts';
 import { ownerZone, dayOf } from '../engine/zone.ts';
 import type { Case } from './case.ts';
 import { isFirstContact } from './correspondents.ts';
-import { type Copy, earlierCopies, reachesTooMany } from './duplicates.ts';
+import { type Copy, earlierCopies, pressCopies, reachesTooMany } from './duplicates.ts';
 import type { AccessAnswer } from './kinds.ts';
 import { speaksOfItself } from './own-voice.ts';
 import { floorRules, nameOfOwner } from './registries.ts';
@@ -71,8 +71,8 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
     };
     if (reachesTooMany(t, id, c.recipients, now)) add('same_text');
     copies = earlierCopies(t, id, now);
-    for (const copy of copies) reasons.add(copy.rule);
-  }
+  } else if (a.xPosts !== undefined) copies = pressCopies(t, a.intentId, a.actionId);
+  for (const copy of copies) reasons.add(copy.rule);
 
   if (c.work?.answer === 'ask') for (const id of c.work.ruleIds) reasons.add(id);
   for (const fn of floorRules(c.where)) {

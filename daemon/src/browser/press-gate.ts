@@ -28,6 +28,8 @@ export interface WatchedPress {
  */
 export interface PressGate {
   watches(host: string): boolean;
+  /** At proposal, before the approval or the order reader sees a press on X. */
+  xPosts?(p: WatchedPress): string[] | undefined;
   /** Before the page is asked for anything: what only the site can answer. It throws to keep the page from being touched. */
   look?(p: WatchedPress): Promise<void>;
   before(p: WatchedPress): void;

@@ -12,7 +12,6 @@ import {
   type Hold,
   type OtherWords,
   UNKNOWN_TEXT,
-  alreadyPosted,
   digestOfPost,
   forOrder,
   pressOf,
@@ -78,7 +77,6 @@ export class LostPosts {
    */
   async look(q: OtherWords, accounts: readonly string[], by: Payer): Promise<void> {
     const prior = this.#p.store().readTx((r) => forOrder(r, q.intentId, q.writtenAt));
-    if (prior.length > 0 && prior.every((h) => h.state === 'ended')) alreadyPosted();
     const lost = prior.filter(
       (h) =>
         h.state === 'unresolved' &&
@@ -87,7 +85,7 @@ export class LostPosts {
         !q.texts.includes(h.textDigest),
     );
     const { clock, store, log, meter, x } = this.#p;
-    const found: string[] = [];
+    const found: { ref: string; url: string }[] = [];
     let total = 0;
     let checked = 0;
     for (const account of new Set(lost.flatMap((h) => (h.account === null ? accounts : [h.account])))) {
@@ -128,13 +126,15 @@ export class LostPosts {
           );
           const [post] = matches;
           if (matches.length !== 1 || post === undefined) continue;
-          if (this.#settle(hold, post.id)) found.push(`https://x.com/${me.handle}/status/${post.id}`);
+          if (this.#settle(hold, post.id))
+            found.push({ ref: pressOf(hold.ref), url: `https://x.com/${me.handle}/status/${post.id}` });
         }
       } catch (e) {
         log().error('x.look_for_lost', e, { account, holds: here.length });
       }
     }
-    const [url] = found;
+    const url = found.find((one) => !q.despite?.includes(one.ref))?.url;
+    if (url === undefined && found.length > 0) return;
     const cost =
       checked === 0
         ? ''
@@ -142,7 +142,7 @@ export class LostPosts {
     if (url !== undefined)
       throw new XinuError(
         'duplicate_unresolved',
-        `The first post of this order is on X already: ${url}. Ask for another post to send it again.${cost}`,
+        `The first post of this order is on X already: ${url}.${cost}`,
         { stands: url },
       );
     if (checked > 0)

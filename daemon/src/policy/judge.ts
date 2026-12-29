@@ -72,7 +72,7 @@ export function judge(
   const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
   if (answer === 'block' || (answer === 'allow' && !isLimited)) return alone;
-  if (!asking.every((x) => isAnswered(c, x))) return alone;
+  if (!asking.every((x) => isAnswered(c, x, judged.decision.earlier))) return alone;
   const { own } = c.a;
   // A vault offer needs the owner's card, including the whole address. No automatic signature on it.
   if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
@@ -80,7 +80,7 @@ export function judge(
   const isAgain = isSignedAgain(c);
   if (own !== undefined && answerOf(c).answer === 'ordered')
     return isAgain ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
-  if (isAgain) return alone;
+  if (isAgain || asking.some((x) => x.ruleId === 'dup.recent')) return alone;
   const standing = isLimited ? null : standingOrderOf(c, asking);
   return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
 }

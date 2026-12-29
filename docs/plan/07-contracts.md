@@ -275,10 +275,11 @@ On X the same words count as a copy. One order can be for several posts, and eac
 own place. The owner can also send separate drafts written before the first one went (CHANGES 2084, 2170, 2217).
 A live claim for that order counts for every bot, even with different words or another account. The check and the
 new claim are one transaction. After a lost answer the newest posts of the account are read (`Sender.lookFirst`).
-A match settles the hold and its action. The second draft shows the address of the first. That order is done, even
-after a restart. The owner can ask again in a new message. If nobody can tell, the owner can name the uncertain
-copy in `despite` on the one approval for the new wording. In the browser the press waits for the owner's word
-on the first one.
+A match settles the hold and its action. The second draft shows the address of the first. For a different post
+after a confirmed one from this run or its helpers, the same reader of the owner's order counts what went out
+and checks that they asked for this one too. This holds in the browser as well. If in doubt, one card names the
+earlier copy. The owner can sign for the new wording with the uncertain or confirmed copy in `despite`.
+That signature does not allow the same words twice or pass a claim still under way.
 
 An approval given on such a card lists the ids of the earlier actions and hand-offs in `ApprovalBody.despite`. At
 dispatch an earlier one that is not in that list refuses the send as `duplicate_unresolved`, whatever else was signed.

@@ -17,6 +17,7 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
+import { earlierCopies } from '../policy/duplicates.ts';
 import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
 import { recipientsOf, sameJson } from '../policy/case.ts';
 import { isEnoughSaid } from '../policy/typed-answer.ts';
@@ -652,13 +653,38 @@ export function sendIfAllowedBy(o: SendIfParts): {
     if (partsOf(account.kind, target, text).length > 1)
       return { refused: { came: not('needs_approval', 'series'), card: { notSent: heldBack('series') } } };
     const who = { runId: by.runId, stepId: by.stepId, typedAnswer: d.context.ownAnswer !== undefined };
-    const { textDigest } = keysFor(o.store(), target, new TextDecoder().decode(payload));
+    const keys = keysFor(o.store(), target, new TextDecoder().decode(payload));
+    const { textDigest } = keys;
     const written = { account: account.id, target, intentId: d.intentId, textDigest, writtenAt: d.editedAt };
+    // Even where the reading itself has held the draft, the owner sees what they would be signing over.
+    const withCopies = (held: Came): Came => {
+      if (target.channel !== 'x' || target.replyTo !== undefined || target.edits !== undefined) return held;
+      const copies = o.store().readTx((r) =>
+        earlierCopies(
+          r,
+          {
+            ...keys,
+            intentId: d.intentId,
+            writtenAt: d.editedAt,
+            bare: null,
+            actionId: null,
+            send: target,
+          },
+          clock.now(),
+        ).map((copy) => copy.id),
+      );
+      return copies.length === 0 ? held : { ...held, card: { ...held.card, copies } };
+    };
     try {
       await service(async () => ways?.lookFirst?.(written, who));
     } catch (e) {
       if (!(e instanceof XinuError) || e.details?.['stands'] === undefined) throw e;
-      return { refused: { came: not(e.code, e.message), card: { notSent: heldBack(e.message) } } };
+      return {
+        refused: withCopies({
+          came: not(e.code, e.message + ' Ask for another post to send it again.'),
+          card: { notSent: heldBack(e.message) },
+        }),
+      };
     }
     const canSend: CanSend =
       ways === null
@@ -687,7 +713,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     asNoted(noted);
     // What the owner has typed themself waits for no word of theirs. Only the rules judge it.
     const kept = isTheirs ? null : o.store().readTx((r) => keptFor(r, d, by.runId, order));
-    if (kept !== null) return { refused: heldAs(kept, d.context) };
+    if (kept !== null) return { refused: withCopies(heldAs(kept, d.context)) };
     // Nothing keeps it any more, and the rules hear so.
     p.draftHolds = d.context.untouched;
     const decision = await o.policy().evaluate(p);

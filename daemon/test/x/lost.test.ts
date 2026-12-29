@@ -88,11 +88,16 @@ test('x.lost: the first post stands on X, so the same order in other words is no
   waitsForDraft(x, second);
   assert.match(second.notSent ?? '', /up to \$0\.05 in total/);
   assert.deepEqual([holds(x), looks(x)], [[['action', 'ended', 'posted']], 1]);
-  await assert.rejects(x.prepare(second), isDoubt);
+  assert.doesNotMatch(second.notSent ?? '', /Ask for another post/);
+  const p = await x.prepare(second);
+  assert.deepEqual(
+    p.earlier.map((one) => one.id),
+    [x.d.rows('SELECT ref FROM x_holds')[0]?.['ref']],
+  );
   assert.deepEqual([standing(x), looks(x)], [[FIRST], 1]);
 });
 
-test('x.lost: "Send" on the card of the second one looks as well, says where the first one is, and keeps the order closed', async (t) => {
+test('x.lost: "Send" on the card of the second one looks as well, says where the first one is, and a signed yes names it', async (t) => {
   const { x, heard, cards } = await ordered(t, 'lost', { next: 'draft' });
   const [, second] = cards;
   assert.ok(second !== undefined, heard);
@@ -101,8 +106,15 @@ test('x.lost: "Send" on the card of the second one looks as well, says where the
   assert.deepEqual([standing(x), looks(x)], [[FIRST], 1]);
   const now = x.card(second);
   assert.match(now.notSent ?? '', /^It was not sent\. The first post of this order is on X already/);
-  await assert.rejects(x.prepare(now), isDoubt);
-  assert.deepEqual([standing(x), postings(x.x)], [[FIRST], 1]);
+  assert.doesNotMatch(now.notSent ?? '', /Ask for another post/);
+  const approved = await x.prepare(now);
+  assert.deepEqual(
+    approved.earlier.map((one) => one.id),
+    [x.d.rows('SELECT ref FROM x_holds')[0]?.['ref']],
+  );
+  await sign(x.d, approved);
+  await x.out();
+  assert.deepEqual([standing(x), postings(x.x)], [[FIRST, SECOND], 2]);
 });
 
 test('x.lost: X puts an address of its own in the place of a link, and the post is found all the same', async (t) => {
@@ -220,7 +232,8 @@ test('x.lost: on the website a recovered order stays done until the owner asks a
   assert.deepEqual(holds(x), [['action', 'ended', 'posted']]);
   assert.equal(x.cards()[0]?.state, 'sent');
   assert.throws(() => site.press(SECOND), isDoubt);
-  await assert.rejects(site.look(SECOND), isDoubt);
+  await assert.doesNotReject(site.look(SECOND));
+  assert.throws(() => site.press(SECOND), isDoubt);
   assert.throws(() => site.press(FIRST), isDoubt);
   assert.deepEqual([postings(x.x), looks(x), holds(x).length], [1, 1, 1]);
   await x.talk([], 'Post the invitation again in other words.');

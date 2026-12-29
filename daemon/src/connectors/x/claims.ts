@@ -1,5 +1,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { XTarget } from '@xinu/proto';
+import { parseSignedBody } from '@xinu/proto/signing';
+import { isOrdered } from '../../engine/registry.ts';
+import type { Action } from '../../engine/types.ts';
 import { type Reader, meta } from '../../engine/rows.ts';
 import { keysUnder } from '../../engine/send-keys.ts';
 import { XinuError } from '../../errors.ts';
@@ -20,6 +23,7 @@ export interface Like {
   /** Only the owner can send a separately drafted post or name a copy that may have gone. */
   writtenAt?: number;
   despite?: readonly string[];
+  afterPosts?: readonly string[];
   intentId: string;
   textDigest: string;
   answers?: string | undefined;
@@ -93,6 +97,8 @@ export const pressOf = (ref: string): string => ref.split(':post:', 1)[0] ?? ref
 /** A post that is about to go: for which order, what it says, and since when it says that. */
 export interface OtherWords {
   intentId: string;
+  /** In a browser the approval can precede the lookup. */
+  despite?: readonly string[];
   /** The digests of its text. Of a thread each post has its own. */
   texts: readonly string[];
   writtenAt: number;
@@ -120,11 +126,21 @@ export function forOrder(r: Reader, intentId: string, writtenAt?: number): Hold[
     .map(holdOf);
 }
 
-export function alreadyPosted(): never {
-  throw new XinuError(
-    'duplicate_unresolved',
-    'This order has already been posted on X. Ask for another post to send it again.',
-  );
+// Dispatch verified this action. A further post can pass only the receipts the reader saw,
+// or the copies named on the approval. Neither permission applies to a new claim.
+export function permissionFor(r: Reader, a: Action): Pick<Like, 'despite' | 'afterPosts' | 'writtenAt'> {
+  if (isOrdered(a) && a.facts.own?.isSet === true && a.facts.own.afterPosts !== undefined)
+    return { afterPosts: a.facts.own.afterPosts };
+  if (a.authorisedBy?.startsWith('approval:') !== true) return {};
+  const row = r
+    .prepare('SELECT body FROM approvals WHERE id = ? AND action_id = ?')
+    .get([a.authorisedBy.slice('approval:'.length), a.id]);
+  if (typeof row?.['body'] !== 'string') return {};
+  const body = parseSignedBody(row['body'], ['approval', 'approval_series']);
+  return {
+    despite: body.despite ?? [],
+    ...(a.facts.writtenAt === undefined ? {} : { writtenAt: a.facts.writtenAt }),
+  };
 }
 
 // Compare the full decimal ids as text. Neither JS numbers nor SQLite integers cover every X id.
@@ -376,17 +392,23 @@ export class Claims {
   /** The last check is in the transaction that writes the claim, after any lookups or approvals. */
   #mustBeFirst(r: Reader, self: Ref, like: Like): void {
     if (like.answers !== undefined || like.edits !== undefined) return;
-    for (const h of forOrder(r, like.intentId, like.writtenAt)) {
+    for (const h of forOrder(r, like.intentId)) {
       if (
         h.from === self.from &&
         (h.ref === self.ref || (self.from === 'browser' && pressOf(h.ref) === pressOf(self.ref)))
       )
         continue;
-      if (h.state === 'ended') alreadyPosted();
-      // An owner can name an uncertain earlier send on the approval. Hand-offs check the same list
-      // in this transaction, before the address is given out. A browser has no such permission.
-      if (h.state === 'unresolved' && (self.from === 'handoff' || like.despite?.includes(pressOf(h.ref))))
-        continue;
+      if (h.state !== 'claimed' && h.textDigest !== like.textDigest) {
+        if (like.writtenAt !== undefined && like.writtenAt < h.at) continue;
+        // Hand-offs compare the complete list in this transaction before returning the address.
+        if (self.from === 'handoff' || like.despite?.includes(pressOf(h.ref))) continue;
+        if (h.state === 'ended' && like.afterPosts?.includes(h.ref)) continue;
+      }
+      if (h.state === 'ended')
+        throw new XinuError(
+          'duplicate_unresolved',
+          'This post is already on X. Check the earlier post on its card.',
+        );
       alike(h, h.state === 'claimed' && this.#own.has(h.id));
     }
   }

@@ -1,5 +1,4 @@
 import type { CanSend, Receipt, SendTarget, XTarget } from '@xinu/proto';
-import { parseSignedBody } from '@xinu/proto/signing';
 import { mustBeSignIn, signInOf, stateOf } from '../../connections/rows.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
@@ -11,7 +10,7 @@ import type { Logger } from '../../log.ts';
 import { type ByRun, type Outgoing, type Sender, type Written, bytesOf } from '../../outbound/senders.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import type { Going, XPost } from './api.ts';
-import { type Ref, likeOf } from './claims.ts';
+import { type Ref, likeOf, permissionFor } from './claims.ts';
 import { type DraftingParts, type XDrafting, questionShown } from './drafting.ts';
 import { type XWho, hasNamed, whoOf, xRow } from './index.ts';
 import { LOOK_FIRST, isLooked, mustBeLooked } from './looked.ts';
@@ -247,18 +246,7 @@ export class XSender implements Sender {
         // The last word before the first byte: the same sign-in, the newest posts looked at, and no other like it.
         mustBeSignIn(t, xRow(t, target.account), q.signIn);
         mustBeLooked(t, target.account);
-        // The approval was verified at dispatch. Only the exact earlier copies it names may
-        // be passed here, never a new claim that arrived while the request was being prepared.
-        if (a.authorisedBy?.startsWith('approval:') === true) {
-          const row = t
-            .prepare('SELECT body FROM approvals WHERE id = ? AND action_id = ?')
-            .get([a.authorisedBy.slice('approval:'.length), a.id]);
-          if (typeof row?.['body'] === 'string') {
-            like.despite = parseSignedBody(row['body'], ['approval', 'approval_series']).despite ?? [];
-            if (a.facts.writtenAt !== undefined) like.writtenAt = a.facts.writtenAt;
-          }
-        }
-        claims.claim(t, refOf(a), target.account, like);
+        claims.claim(t, refOf(a), target.account, { ...like, ...permissionFor(t, a) });
         line.isOut = true;
       });
     const post = {

@@ -10,7 +10,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { askedBy, placeOf, wordsFor } from './card-words.ts';
 import { findAccount, omit, sameJson, sendTargetOf } from './case.ts';
-import { type Copy, type SendId, earlierCopies, olderCopy } from './duplicates.ts';
+import { type Copy, type SendId, earlierCopies, olderCopy, pressCopies } from './duplicates.ts';
 import { floodOf, holdBehind, noteLimit } from './flood.ts';
 import { DISCLOSE, accountOf, bindingOf, longestGrant, toldServer, toolDigestOf } from './grants.ts';
 import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
@@ -66,6 +66,12 @@ export const sendIdOf = (a: Action): SendId | null =>
         ...{ bare: a.facts.bare ?? null, send: sendTargetOf(a.target) },
         ...(a.facts.writtenAt === undefined ? {} : { writtenAt: a.facts.writtenAt }),
       };
+
+export function copiesOfAction(t: Reader, a: Action, now: number): Copy[] {
+  const send = sendIdOf(a);
+  if (send !== null) return earlierCopies(t, send, now);
+  return a.facts.xPosts === undefined ? [] : pressCopies(t, a.intentId, a.id);
+}
 
 /** The only maker of `approval` cards (rule 12), and of what any surface may offer for an action. */
 export class Approvals {
@@ -191,8 +197,7 @@ export class Approvals {
 
   /** Those of now, not of the judgement: a copy that did not go leaves the list, and dispatch looks the same way. */
   #copies(t: Tx, a: Action): Copy[] {
-    const send = sendIdOf(a);
-    return send === null ? [] : earlierCopies(t, send, this.#o.clock.now());
+    return copiesOfAction(t, a, this.#o.clock.now());
   }
 
   #where(t: Tx, a: Action): { tool: string; operation: string; kind: string | null } {

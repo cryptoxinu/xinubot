@@ -181,11 +181,13 @@ export function browserTool(p: BrowserToolParts): Tool {
     const leads = (act.kind === 'click' || act.kind === 'key') && now.url !== null ? now.url : null;
     const isPage = leads !== null && /^https?:/.test(leads);
     const target = targetOf(now, { account, url });
+    const xPosts = pressGateFor(url)?.xPosts?.(watched(o, act, now, url, ctx));
     const looksUp = op === 'act' && target['class'] === 'lookup';
     const found = looksUp && act.kind === 'type' && (await p.addresses().holds(ctx.threadId, act.text));
     return {
       ...{ subject: looksUp ? (siteOfLookup(target)[0] ?? null) : null, risks: risksOf(act, now.class) },
       ...{ machine: 'host', account, target },
+      ...(xPosts === undefined ? {} : { xPosts }),
       payload: shownAct({ act, now, url, files, downloads: op === 'download' }),
       ...(text === null
         ? {}

@@ -1,6 +1,6 @@
 import type { PressGate, WatchedPress } from '../../browser/press-gate.ts';
 import { intentOrNone } from '../../engine/intent.ts';
-import { type Reader, readRun } from '../../engine/rows.ts';
+import { type Reader, actionOf, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
@@ -12,6 +12,7 @@ import {
   digestOfPoll,
   digestOfPost,
   partOf,
+  permissionFor,
 } from './claims.ts';
 import { mustBeLookedEverywhere } from './looked.ts';
 import type { LostPosts } from './lost.ts';
@@ -95,8 +96,8 @@ export function xPressGate(p: {
     };
   };
   /** The posts that this press sends: several of a thread, `['']` when nobody can read it. Null: it sends none. */
-  function postsOf({ tab, url, actionId, isHarmless, fields, labels = [], ...press }: WatchedPress) {
-    if (isHarmless || actionId === undefined || !isSending(press)) return null;
+  function postsOf({ tab, url, isHarmless, fields, labels = [], ...press }: WatchedPress) {
+    if (isHarmless || !isSending(press)) return null;
     const { path, compose, initial } = addressIn(url);
     const last = written.get(tab);
     const previous = last?.url === url ? last : undefined;
@@ -139,18 +140,45 @@ export function xPressGate(p: {
     texts: texts.map((text) => (text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(r, text))),
     writtenAt: p.clock.now(),
   });
+  function allowed(r: Reader, runId: string, actionId: string, asked: OtherWords) {
+    const row = r
+      .prepare(
+        "SELECT * FROM actions WHERE id = ? AND run_id = ? AND tool = 'browser' AND state = 'dispatched'",
+      )
+      .get([actionId, runId]);
+    if (row === undefined) return {};
+    const sent = actionOf(row);
+    const judged = sent.facts.xPosts;
+    if (judged === undefined) return {};
+    if (
+      (sent.intentId ?? `run:${runId}`) !== asked.intentId ||
+      judged.length !== asked.texts.length ||
+      judged.some((text, n) => text !== asked.texts[n])
+    )
+      throw new XinuError('conflict', 'the post changed before it was sent');
+    return permissionFor(r, sent);
+  }
   return {
     watches: isOnX,
+    xPosts(press) {
+      if (press.typed !== undefined || addressIn(press.url).answers !== undefined) return undefined;
+      const posts = postsOf(press);
+      if (posts === null) return undefined;
+      return p.store().readTx((r) => [...askedBy(r, press.runId, posts.texts).texts]);
+    },
     async look(press) {
       const { runId, actionId, url, typed } = press;
       if (typed !== undefined || actionId === undefined || addressIn(url).answers !== undefined) return;
       const posts = postsOf(press);
       if (posts === null) return;
       const { texts } = posts;
-      const { asked, accounts } = p.store().readTx((r) => ({
-        asked: askedBy(r, runId, texts),
-        accounts: p.accounts(r, readRun(r, runId).space),
-      }));
+      const { asked, accounts } = p.store().readTx((r) => {
+        const q = askedBy(r, runId, texts);
+        return {
+          asked: { ...q, ...allowed(r, runId, actionId, q) },
+          accounts: p.accounts(r, readRun(r, runId).space),
+        };
+      });
       await p.lost.look(asked, accounts, { runId, stepId: actionId });
     },
     before(press) {
@@ -177,6 +205,7 @@ export function xPressGate(p: {
         }
         const { answers } = addressIn(url);
         const asked = askedBy(t, runId, texts);
+        const permission = allowed(t, runId, actionId, asked);
         const held = p.claims.ofPress(t, actionId);
         if (held.length > 0 && held.length !== texts.length)
           throw new XinuError('conflict', 'the number of posts changed before they were sent');
@@ -185,6 +214,7 @@ export function xPressGate(p: {
           const text = texts[n] ?? '';
           p.claims.claim(t, { from: 'browser', ref: partOf(actionId, n) }, null, {
             ...{ intentId: asked.intentId, textDigest },
+            ...permission,
             browserContent: contentOf(text, uploads.has(tab) || textDigest === UNKNOWN_TEXT),
             ...(choices === undefined ? {} : { pollDigest: digestOfPoll(t, choices) }),
             ...(n === 0 ? { answers } : {}),
