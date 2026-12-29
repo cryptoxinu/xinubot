@@ -135,6 +135,22 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
   wentAlone(x, 'routine');
 });
 
+test('daemon.long_mailbox: three thousand old mails and four hundred recent threads still let the reply go', async (t) => {
+  const x = await desk(t);
+  const box = x.mails.box(samAtWork);
+  const now = x.d.host.clock.now();
+  for (let n = 0; n < 3000; n += 1)
+    box.put({ at: now - 120 * 24 * HOUR - n * MINUTE, text: 'Are you a bot?' });
+  for (let n = 0; n < 400; n += 1) box.put({ at: now - 2 * HOUR - n * MINUTE, text: 'Thanks.' });
+  const before = x.mails.asked.length;
+  x.answers('m-1');
+  await x.make(answering('large', { kind: 'once', at: now + 5000 }));
+  assert.deepEqual(await x.over('large', 1), [TOLD_NOTHING], x.d.lines.slice(-8).join(''));
+  wentAlone(x, 'large');
+  const asked = x.mails.asked.length - before;
+  assert.ok(asked < 160, String(asked));
+});
+
 test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Dana asks whether a bot writes', async (t) => {
   const x = await desk(t);
   const { d, mails, account } = x;
