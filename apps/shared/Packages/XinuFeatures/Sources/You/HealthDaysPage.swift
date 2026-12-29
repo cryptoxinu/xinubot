@@ -131,7 +131,7 @@ struct HealthDaysSection: View {
     VStack(alignment: .leading, spacing: Space.s) {
       note(
         health.isOn
-          ? HealthDaysWords.stays : "It is off. What came until now is still on your Mac, and nobody uses it.")
+          ? HealthDaysWords.stays : "It is off. The numbers stay on your Mac. Nobody uses them.")
       WordButton("Delete the numbers", .danger, id: "health_days.delete") {
         stage.surface = SurfaceRoute(
           surface: PurgeSurface.id, parameters: ["refs": HealthDaysWords.all])
