@@ -10,6 +10,8 @@ import { TOOL, keyOf } from '../../errands/parts.ts';
 import { shownErrand, shownMap, shownPlan } from '../../errands/words-of.ts';
 import { isProvedUndone, isSentByItself } from '../../errands/fill.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
+import type { OrderAnswer, OwnerOrder } from '../../policy/types.ts';
+import { domainOf } from '../../connectors/shared/handles.ts';
 import { result } from '../browser/browser-tool.ts';
 import { NONE } from '../labels.ts';
 import { NeverBegun } from '../limits.ts';
@@ -25,6 +27,7 @@ export interface ErrandToolParts {
   parts: ErrandParts;
   errands: Errands;
   addresses(): AddressRecord;
+  ownerOrder(): OwnerOrder | null;
 }
 interface IdArgs {
   errandId: string;
@@ -87,8 +90,26 @@ export function errandTool(o: ErrandToolParts): Tool {
   };
   const open = async (args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const a = args as { address: string; purpose: string; for?: string };
-    const { learnedFrom } = await o.addresses().facts(ctx.threadId, a.address);
-    const e = errands.begin(a, ctx, learnedFrom);
+    const record = o.addresses();
+    const address = await record.facts(ctx.threadId, a.address);
+    const mail = await record.formMail(ctx.threadId, a.address);
+    const judge = o.ownerOrder();
+    const sender = mail?.sender;
+    const origin = URL.parse(a.address)?.origin ?? '';
+    const order: OrderAnswer = (await judge?.of({
+      ...{ runId: ctx.runId, stepId: ctx.stepId, tool: TOOL, operation: 'open', effect: 'read' },
+      ...{ subject: null, risks: [], machine: 'host', account: null },
+      target: { url: a.address, origin, ...(sender === undefined ? {} : { sender: domainOf(sender) }) },
+      address: mail === undefined ? address : { ...address, learnedFrom: mail.from },
+      payload: new TextEncoder().encode(
+        `Open the form ${a.address}${sender === undefined ? '' : ` from ${sender}`}`,
+      ),
+    })) ?? { answer: 'nobody could say' };
+    const from = mail === undefined ? address.learnedFrom : (sender ?? 'a mail');
+    const e = errands.begin(a, ctx, {
+      ...(from === undefined ? {} : { from }),
+      ...(mail !== undefined || order.answer !== 'nobody could say' ? { order } : {}),
+    });
     if (e.state === 'proposed')
       return waits(ctx, e, 'the owner did not ask for this: they decide on the card whether it is opened');
     if (e.state !== 'planning') return status(e, ctx);

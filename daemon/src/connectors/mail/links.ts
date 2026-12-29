@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { type AnswersOf, type Link, type LinksOf, addressesIn } from '../../web/address-record.ts';
+import { mailAddress } from '../shared/mail-address.ts';
 
 const isObject = (x: Json | undefined): x is JsonObject =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -35,7 +36,16 @@ export const linksIn: LinksOf = ({ result }): Link[] => {
       const block = typeof n === 'number' ? result.content[n] : undefined;
       if (block?.type === 'text') texts.push(block.text);
     }
-    return texts.flatMap(addressesIn).map((url) => ({ url, from: `mail:${id}` }));
+    // personOf puts the actual mailbox last, after any display name. Never take an address out of the name.
+    const from = m['from'];
+    const shown = typeof from === 'string' && !from.startsWith('[no address]') ? from : '';
+    const mailbox = shown.endsWith('>') ? shown.slice(shown.lastIndexOf('<') + 1, -1) : shown;
+    const sender = mailAddress(mailbox.split(' (', 1)[0] ?? '');
+    return texts.flatMap(addressesIn).map((url) => ({
+      url,
+      from: `mail:${id}`,
+      ...(sender === null ? {} : { sender }),
+    }));
   });
 };
 

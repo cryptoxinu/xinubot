@@ -54,7 +54,14 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
       const errands: Errands = new Errands(p);
       if (isOpen)
         h.extend('toolRegistry', (r) =>
-          r.register(errandTool({ parts: p, errands, addresses: () => h.port('addressRecord') })),
+          r.register(
+            errandTool({
+              parts: p,
+              errands,
+              addresses: () => h.port('addressRecord'),
+              ownerOrder: () => h.optional('ownerOrder'),
+            }),
+          ),
         );
       registerFacts(TOOL, 'open', ['address']);
       registerFacts(TOOL, '*', []);

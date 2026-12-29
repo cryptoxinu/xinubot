@@ -204,6 +204,31 @@ export interface Decision {
   order?: OrderRead;
 }
 
+/** The owner's words for somebody, and everybody whom they can mean. `places`: it is about where, and not about whom. */
+export interface Which {
+  said: string;
+  people: { name: string; handles: string[] }[];
+  places?: string[];
+}
+/**
+ * Whether the owner has ordered an act in their own proved words (R-708).
+ * `ordered`: by this message of theirs. `not`: their words do not order it, or order something else. `nobody could say`: the lock
+ * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
+ */
+export type OrderAnswer =
+  /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
+  | { answer: 'ordered'; message: string; figures?: string[] }
+  | { answer: 'not'; which?: Which }
+  | { answer: 'nobody could say' };
+/** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
+export interface OwnerOrder {
+  /**
+   * `act`: as for `Policy.evaluate`; a send has its `intentId`. Never inside a transaction, as a model may be asked, once for each
+   * message and kind of act.
+   */
+  of(act: ProposedAction): Promise<OrderAnswer>;
+}
+
 export type ApprovalOutcome =
   { actionId: string; cardId: string; expiresAt: number } | { held: 'flood'; noticeCard: string };
 

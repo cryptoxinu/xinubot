@@ -13,6 +13,8 @@ export interface Link {
   url: string;
   /** `owner`, `search`, the origin of a page, or a stable id as `mail:<id>`. Without white space. */
   from: string;
+  /** Address from the mail header, separate from the message id and its display name. */
+  sender?: string;
 }
 /** A tool step as it was stored. */
 export interface ReadStep {
@@ -54,6 +56,8 @@ const readerOf = (tool: string): ReaderOfLinks | undefined =>
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
   facts(threadId: string, url: string): Promise<AddressFacts>;
+  /** A form offered by a mail. Its link gives no permission to open a page. */
+  formMail(threadId: string, url: string): Promise<Link | undefined>;
   /** The names on X, in small letters, that the owner wrote or a source linked to in this thread. */
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
@@ -178,6 +182,13 @@ export class StoredAddresses implements AddressRecord {
       ...{ url, unchanged: nearest.composed === 0, siteGiven: true, composedLength: nearest.composed },
       ...{ ownerNamed: given.some((g) => g.from === 'owner'), learnedFrom: nearest.from, masked: false },
     };
+  }
+
+  async formMail(threadId: string, url: string): Promise<Link | undefined> {
+    const asked = plainAddress(url);
+    if (asked === null) return undefined;
+    const links = await this.#given(threadId, { all: true });
+    return links.find((l) => l.from.startsWith('mail:') && plainAddress(l.url)?.href === asked.href);
   }
 
   async handles(threadId: string): Promise<ReadonlySet<string>> {

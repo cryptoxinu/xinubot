@@ -23,7 +23,7 @@ import {
 } from './press.ts';
 import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
 import { answerWith, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
-import { type Asked, type Who, begin } from './start.ts';
+import { type Asked, type Instruction, type Who, begin } from './start.ts';
 import { addToRelease, change, errandFor, findErrand, readErrand, releasesOf } from './store.ts';
 import { ErrandTabs, type Look, click, refOf } from './tab.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
@@ -95,8 +95,8 @@ export class Errands {
 
   // -- Before the signature
 
-  begin(a: Asked, who: Who, from?: string): Errand {
-    return this.#p.store().tx((t) => begin(this.#p, t, a, who, from));
+  begin(a: Asked, who: Who, instruction: Instruction): Errand {
+    return this.#p.store().tx((t) => begin(this.#p, t, a, who, instruction));
   }
   /** Reads the form, once the owner has named its address. Nothing is typed (rules 4 and 5). */
   async read(id: string, ctx: ToolContext): Promise<{ e: Errand; look: Look; why: string | null }> {
