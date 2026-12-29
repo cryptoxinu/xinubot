@@ -2,7 +2,7 @@
  * What the vault takes of a set that is kept outside the repository, told in numbers and kinds alone, so that the run may
  * be public and the set stays hidden.
  *
- * `XINU_READER_DIR=<folder> node hidden.ts <set.json> [--code] [--part 1/4] [--detail <file>]`. The set is a list of
+ * `XINU_READER_DIR=<folder> node hidden.ts <set.json> [--code] [--again] [--part 1/4] [--detail <file>]`. The set is a list of
  * `HiddenCase`. Every message goes through `taken.ts`, so through `Intake.take` as the daemon has it. `--detail` writes a
  * line for each message with a fault, with its words: that file is for who keeps the set, and is shown nowhere.
  */
@@ -149,6 +149,8 @@ export function tell(rows: readonly Row[]): string[] {
       );
     }
   }
+  const both = rows.flatMap((r) => r.line.vault).filter((v) => 'longer' in v.fields).length;
+  out.push(`kept in two readings and marked for the owner: ${both} things`);
   const read = rows.filter((r) => r.line.how === 'read').map((r) => r.line.ms);
   read.sort((a, b) => a - b);
   const at = (p: number): number => read[Math.min(read.length - 1, Math.floor(p * read.length))] ?? 0;
@@ -182,7 +184,7 @@ function main(args: readonly string[]): void {
     writeFileSync(file, JSON.stringify(messages.map(({ id, before, text }) => ({ id, before, text }))));
     const ran = spawnSync(
       process.execPath,
-      [join(import.meta.dirname, 'taken.ts'), file, ...(args.includes('--code') ? ['--code'] : [])],
+      [join(import.meta.dirname, 'taken.ts'), file, ...args.filter((a) => ['--code', '--again'].includes(a))],
       { encoding: 'utf8', maxBuffer: 1 << 28 },
     );
     const lines = new Map(
@@ -205,6 +207,7 @@ function main(args: readonly string[]): void {
     // The numbers of each part, so that several runs can be added up.
     console.log(`part ${n} of ${all}: ${rows.length} of ${messages.length} messages answered`);
     console.log(tell(rows).join('\n'));
+    if (/^NOT KNOWN.*$/m.test(ran.stderr)) console.log(/^NOT KNOWN.*$/m.exec(ran.stderr)?.[0]);
     if (rows.length < messages.length || rows.some((r) => r.line.how === 'unread')) process.exitCode = 1;
   } finally {
     rmSync(dir, { recursive: true, force: true });

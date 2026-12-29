@@ -148,6 +148,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /systems/{bot}/{slug}': 'read',
   'POST /systems/{bot}/{slug}/state': 'write',
   'POST /systems/{bot}/{slug}/steps/{step}/run': 'write',
+  'GET /systems/{bot}/{slug}/pages/{page}': 'read',
   'GET /automations': 'read',
   'GET /automations/ready': 'read',
   'POST /automations/ready/{id}': 'write',
@@ -248,6 +249,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   // Each rewrites or removes what the owner said, so it is a tap in an app.
   'POST /vault/items/{id}/put-back': 'write',
   'POST /vault/items/{id}/use': 'write',
+  'POST /vault/items/{id}/edge': 'write',
   'POST /vault/items/{id}/forget': 'write',
   'POST /vault/throw-away': 'write',
   'POST /vault/save': 'write',

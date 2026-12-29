@@ -1854,6 +1854,7 @@ export interface Action {
   id: ViewActionId;
   label: string;
   role?: "main" | "soft" | "quiet";
+  confirm?: boolean;
   does: Does;
 }
 
@@ -1926,6 +1927,8 @@ export interface VaultHint {
   brand?: string;
   ending?: string;
   doubtful?: boolean;
+  edge?: "sign" | "words";
+  reads?: "shorter" | "longer";
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -2488,7 +2491,7 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed";
 }
 
-/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is. */
 export interface HouseLimits {
   min?: number;
   max?: number;
@@ -4926,12 +4929,13 @@ export interface ViewActRequest {
   digest?: Sha256;
 }
 
-/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+/** Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits. */
 export interface ViewActAnswer {
   messageId?: MessageId;
   runId?: RunId;
   seq?: number;
   held?: ViewHeld;
+  fired?: string;
 }
 
 export interface ViewHeld {
@@ -6273,6 +6277,25 @@ export interface SystemBook {
   note: string;
 }
 
+/** A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back. */
+export interface SystemPagePlace {
+  name: string;
+  title: string;
+  step: string;
+  viewId?: ViewId;
+  removed?: boolean;
+  writtenAt?: Millis;
+}
+
+/** One page as the version in force has drawn it last. */
+export interface SystemPage {
+  name: string;
+  title: string;
+  digest: Sha256;
+  writtenAt?: Millis;
+  view?: View;
+}
+
 /** A system that a bot has built (L41). */
 export interface SystemView {
   bot: Slug;
@@ -6290,6 +6313,8 @@ export interface SystemView {
   inputs: string[];
   steps: SystemStep[];
   book?: SystemBook;
+  pages?: SystemPagePlace[];
+  closedBooks?: SystemBook[];
   canRollBack: boolean;
   threadId?: ThreadId;
   removedAt?: Millis;
@@ -6317,6 +6342,7 @@ export interface SystemAnswer {
 export interface SystemStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore";
+  evenSo?: boolean;
 }
 
 export interface SystemStateAnswer {
@@ -7502,6 +7528,14 @@ export interface VaultUseRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
+}
+
+/** Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way. */
+export interface VaultEdgeRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  reads: "shorter" | "longer";
 }
 
 export interface VaultPutBackAnswer {
@@ -10061,6 +10095,7 @@ export const ROUTES = {
   "GET /systems/{bot}/{slug}": {"method":"GET","path":"/systems/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /systems/{bot}/{slug}/state": {"method":"POST","path":"/systems/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /systems/{bot}/{slug}/steps/{step}/run": {"method":"POST","path":"/systems/{bot}/{slug}/steps/{step}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /systems/{bot}/{slug}/pages/{page}": {"method":"GET","path":"/systems/{bot}/{slug}/pages/{page}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations/ready": {"method":"GET","path":"/automations/ready","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /automations/ready/{id}": {"method":"POST","path":"/automations/ready/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -10155,6 +10190,7 @@ export const ROUTES = {
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/items/{id}/edge": {"method":"POST","path":"/vault/items/{id}/edge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /vault/items": {"method":"GET","path":"/vault/items","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

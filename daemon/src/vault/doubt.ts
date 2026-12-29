@@ -3,7 +3,7 @@ import { withoutMark } from './asked.ts';
 import { cueOf } from './cues.ts';
 import type { Found } from './kinds.ts';
 import { isOrdinary } from './ordinary.ts';
-import { CHAT, REMARK } from './phrases.ts';
+import { CHAT, OTHER_WAY, REMARK } from './phrases.ts';
 import { NUMBER_WORDS, type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from './text.ts';
 
 /*
@@ -17,7 +17,7 @@ const AND = /^(?:and|&|und|sowie|y|e|et|plus)$/;
 /** The Dutch "and" is the Spanish "in", so it counts only before a Dutch order. */
 const DUTCH_AND = 'en';
 /** One of these alone says that something comes after it. */
-const THEN =
+export const THEN =
   /^(?:then|afterwards|dann|danach|anschließend|luego|después|entonces|puis|ensuite|poi|depois|dan)$/;
 /** Between the two and the job: "and also please check". */
 const POLITE =
@@ -148,6 +148,9 @@ const isOfTalk = (word: string): boolean =>
     isOrdinary(word));
 /** These give a value, and as often they do something else: "as soon as", "take the list to Kim". */
 const LOOSE = /^(?:as|take|try|put|fill|provide|supply|submit)$/;
+const ACCOUNT =
+  /^(?:accounts?|logins?|profile|credentials|details|passwords?|e-?mail|username|address|card|one)$/;
+const INTO = /^(?:in|into|to|on|onto|at|for|under)$/;
 /** "Today", "again": never a value, also alone. */
 const isNever = (word: string): boolean => CHAT.has(word) || ABOUT_A_VALUE.has(word);
 
@@ -187,7 +190,12 @@ export function givenBehind(
   const wordsFrom = (n: number): string[] => list.slice(n, to + 1).map((t) => bare(t.text));
   for (; i <= to; i++) {
     const isJoin = isAnd(list[i]) || THEN.test(wordAt(i)) || wordAt(i) === DUTCH_AND;
-    if (!isJoin && !POLITE.test(wordAt(i))) break;
+    if (!isJoin && !POLITE.test(wordAt(i))) {
+      // "Again and check": the word belongs to the sign-in. Read the order for a value of its own.
+      const word = wordAt(i);
+      if (i === to || !isNever(word) || gives(word) || namesWord(word) || goesOn(list, i + 1) !== 'job')
+        break;
+    }
     isAsked = true;
   }
   if (i > to || (i === to && /^thanks$/.test(wordAt(i)))) return null;
@@ -206,10 +214,34 @@ export function givenBehind(
   while (i <= to && !isGiver(i) && !namesWord(wordAt(i))) i++;
   const isSaid = IS.test(wordAt(i));
   const isLoose = LOOSE.test(wordAt(i));
+  const by = wordAt(i);
   if (isGiver(i)) i++;
   const article = i;
   while (i <= to && ARTICLE.test(wordAt(i))) i++;
   if (i > to) return null;
+  // "Use my work account" and "with Google" say how to sign in. Check what follows them separately.
+  const account =
+    i > article
+      ? list.findIndex((t, n) => n >= i && n <= Math.min(i + 2, to) && ACCOUNT.test(bare(t.text)))
+      : -1;
+  const way = OTHER_WAY.has(wordAt(i)) && !NUMBER_WORDS.has(wordAt(i)) ? i : account;
+  if (way >= 0 && (way === to || isAnd(list[way + 1]) || /,$/.test(list[way]!.text)))
+    return way === to ? null : afterObject(list, way + 1, to);
+  // A search or a form can also be the object of the order.
+  if (isAsked && /^(?:type|put|enter|fill|use)$/.test(by)) {
+    const target = list.findIndex(
+      (t, n) => n >= i && n < to && INTO.test(bare(t.text)) && ARTICLE.test(wordAt(n + 1)),
+    );
+    if (
+      target >= i &&
+      !wordsFrom(i)
+        .slice(0, target - i)
+        .some(namesWord)
+    )
+      return afterObject(list, target + 1, to);
+    if (i > article && wordAt(i + 1) === 'to' && beginsOrder(list, i + 2))
+      return givenBehind(list, i + 2, to, true);
+  }
   // "Use my password and check my orders". Else a second word can be the value itself.
   if (namesWord(wordAt(i))) return i === to ? null : behindIts(list, i, to);
   const isThing = i > article && WHOSE.test(wordAt(i - 1));
@@ -227,6 +259,14 @@ export function givenBehind(
   // "As soon as you can", "with all my orders", "what is new". A passphrase begins with no such word: "with let it snow".
   const isBuilt = isThing || isLoose || isJoinery(next) || (isSaid && (i === to || !JOBS.has(next)));
   return isBuilt ? behindTalk(list, i, to) : i;
+}
+/** An order after a named account or a field can use a verb that is not in the list of jobs. */
+function afterObject(list: readonly Token[], from: number, to: number): number | null {
+  const next = list.findIndex(
+    (t, i) => i >= from && i <= to && (gives(bare(t.text)) || namesWord(bare(t.text))),
+  );
+  if (next >= 0) return givenBehind(list, next, to);
+  return isAnd(list[from]) && from + 1 === to ? to : null;
 }
 /** The same behind the word for a secret: its value, which one it is, or what else is to be done. */
 function behindIts(list: readonly Token[], name: number, to: number): number | null {
@@ -257,7 +297,7 @@ function mayGoOn(word: string, after: string): boolean {
 
 /** So many words of a password nobody has linked to it are looked at for the job behind them. */
 const MOST_BEFORE_A_JOB = 6;
-const GIVES =
+export const GIVES =
   /^(?:with|using|use|via|enter|type|try|take|mit|nimm|gib|gebe|tippe?|benutze?|verwende|con|usa|usando|avec|utilise|com|use|met|gebruik)$/;
 /** "The password from the vault", "I gave you", "zurücksetzen": which password it is, or what is done with it. */
 const SAYS_WHICH =
