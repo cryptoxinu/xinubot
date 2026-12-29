@@ -51,9 +51,8 @@ test('forget.live: a call is forgotten while it runs, and what comes after that 
   await until('it is said', () => x.line.now().said.includes('I see.'));
 
   // Nothing here is quicker than the purge: the line tells of its end only after it.
-  x.line.before = async (q) => {
+  x.line.before = (q) => {
     if (q === 'hangUp') x.line.they('One more word on the quokka.');
-    return Promise.resolve();
   };
   await forgets(x, `cli:${idOf(x)}`);
   await until('the line lets go of it', () => x.line.asked.includes('forget'));

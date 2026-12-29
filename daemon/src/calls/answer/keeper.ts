@@ -85,7 +85,7 @@ export class Keeper {
         ...{ days: times.zone, signal },
         ...(but === undefined
           ? {}
-          : { but: (e) => e.calendarId === but.calendarId && ownId(e) === ownId(but) }),
+          : { but: (e: CalendarEvent) => e.calendarId === but.calendarId && ownId(e) === ownId(but) }),
       });
       // What could not be read is not free.
       return failed.length > 0 || partly.length > 0 ? null : busy;
