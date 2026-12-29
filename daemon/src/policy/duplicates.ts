@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { EarlierCopy, JsonObject, SendTarget } from '@xinu/proto';
-import { lostBefore, pressOf } from '../connectors/x/claims.ts';
+import { forOrder, pressOf } from '../connectors/x/claims.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { placesUnder } from '../engine/send-keys.ts';
 import type { Row } from '../store/index.ts';
@@ -90,14 +90,20 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   return withinOneYes([...sent, ...older, ...inOtherWords(r, s)]);
 }
 
-/** On X a post of the same order in other words is a copy where nobody knows whether the first one stands there. */
-function inOtherWords(r: Reader, { send, intentId, textDigest, writtenAt }: SendId): Copy[] {
+/** On X the same order in other words counts even while another bot is sending it. */
+function inOtherWords(r: Reader, { send, intentId, textDigest, writtenAt, actionId }: SendId): Copy[] {
   if (send?.channel !== 'x' || writtenAt === undefined) return [];
   if (send.replyTo !== undefined || send.edits !== undefined || send.byHand !== undefined) return [];
-  const lost = lostBefore(r, { intentId, texts: [textDigest], writtenAt, account: send.account });
-  // A thread that went out with one press is one copy, and the owner says of the press what became of it.
-  const at = new Map(lost.map((h) => [pressOf(h.ref), h.at]));
-  return [...at].map(([id, at]) => ({ id, state: 'unconfirmed', at, rule: 'dup.unresolved' }));
+  const copies = new Map<string, Copy>();
+  // One press, one earlier copy, even for a thread.
+  for (const h of forOrder(r, intentId, writtenAt)) {
+    const id = pressOf(h.ref);
+    if (id === actionId || h.textDigest === textDigest) continue;
+    const state = h.state === 'claimed' ? 'dispatched' : h.state === 'ended' ? 'confirmed' : 'unconfirmed';
+    if (!copies.has(id) || h.state !== 'ended')
+      copies.set(id, { id, state, at: h.at, rule: h.state === 'ended' ? 'dup.recent' : 'dup.unresolved' });
+  }
+  return [...copies.values()];
 }
 
 const saysSame = (s: SendId, ...digests: unknown[]): boolean =>

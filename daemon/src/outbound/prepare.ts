@@ -335,7 +335,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       // The owner can have switched it on while the service was asked, and then nothing else would take the word back.
       if (p.canSend === 'switched_off' && mayLeaveNow(t, p.noted.account) === true) return refuse(MOVED);
       if (p.canSend !== undefined) cannot(p.canSend);
-      // Once it is said, the next "Send" lets this one go as well.
+      // Keep the address on the draft so the owner can read the post that completed the order.
       if (p.refused.details?.['stands'] !== undefined)
         o.drafts().save(t, {
           ...d,

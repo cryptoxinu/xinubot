@@ -7,7 +7,16 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import type { XPost } from './api.ts';
-import { type Claims, type Hold, type OtherWords, digestOfPost, lostBefore, pressOf } from './claims.ts';
+import {
+  type Claims,
+  type Hold,
+  type OtherWords,
+  UNKNOWN_TEXT,
+  alreadyPosted,
+  digestOfPost,
+  forOrder,
+  pressOf,
+} from './claims.ts';
 import { type XConnector, whoOf, xRow } from './index.ts';
 import { type Meter, type Payer, dollars } from './meter.ts';
 import { hasLink } from './text.ts';
@@ -63,12 +72,20 @@ export class LostPosts {
   }
 
   /**
-   * Throws where the first post of this order stands on X, and says where. The next time the owner or the bot sends the second
-   * one, it goes: then they know. Where nobody can tell it returns, and the ordinary question about an earlier copy is asked.
+   * A receipt settles the order for every later try. When nobody can tell, leave the earlier
+   * copy on the owner's approval. A partial thread still needs evidence for its remaining positions.
    * `accounts`: where to look for one that went out through the browser.
    */
   async look(q: OtherWords, accounts: readonly string[], by: Payer): Promise<void> {
-    const lost = this.#p.store().readTx((r) => lostBefore(r, q));
+    const prior = this.#p.store().readTx((r) => forOrder(r, q.intentId, q.writtenAt));
+    if (prior.length > 0 && prior.every((h) => h.state === 'ended')) alreadyPosted();
+    const lost = prior.filter(
+      (h) =>
+        h.state === 'unresolved' &&
+        h.from !== 'handoff' &&
+        h.textDigest !== UNKNOWN_TEXT &&
+        !q.texts.includes(h.textDigest),
+    );
     const { clock, store, log, meter, x } = this.#p;
     const found: string[] = [];
     let total = 0;
@@ -111,8 +128,7 @@ export class LostPosts {
           );
           const [post] = matches;
           if (matches.length !== 1 || post === undefined) continue;
-          this.#settle(hold, post.id);
-          found.push(`https://x.com/${me.handle}/status/${post.id}`);
+          if (this.#settle(hold, post.id)) found.push(`https://x.com/${me.handle}/status/${post.id}`);
         }
       } catch (e) {
         log().error('x.look_for_lost', e, { account, holds: here.length });
@@ -126,7 +142,7 @@ export class LostPosts {
     if (url !== undefined)
       throw new XinuError(
         'duplicate_unresolved',
-        `The first post of this order is on X already: ${url}. If this one is to be there as well, send it again.${cost}`,
+        `The first post of this order is on X already: ${url}. Ask for another post to send it again.${cost}`,
         { stands: url },
       );
     if (checked > 0)
@@ -181,16 +197,17 @@ export class LostPosts {
     return bytes !== null && new TextDecoder().decode(bytes).trim() === said.trim();
   }
   /** The claim and its action together, so that its card says that it stands. Of a thread every post has to be there. */
-  #settle({ from, ref }: Hold, postId: string): void {
+  #settle({ from, ref }: Hold, postId: string): boolean {
     const { claims, states, store } = this.#p;
-    store().tx((t) => {
-      if (claims.of(t, { from, ref })?.state !== 'unresolved') return;
+    return store().tx((t) => {
+      if (claims.of(t, { from, ref })?.state !== 'unresolved') return false;
       claims.end(t, { from, ref }, 'posted', postId);
       const id = pressOf(ref);
-      if (from === 'browser' && claims.ofPress(t, id).some((h) => h.state !== 'ended')) return;
+      if (from === 'browser' && claims.ofPress(t, id).some((h) => h.state !== 'ended')) return false;
       const row = t.prepare('SELECT state FROM actions WHERE id = ?').get([id]);
       if (row?.['state'] === 'unconfirmed')
         states().resolve(t, id, 'confirmed', 'lookup', { providerMessageId: postId });
+      return true;
     });
   }
 }

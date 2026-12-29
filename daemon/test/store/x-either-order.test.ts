@@ -85,8 +85,8 @@ const rowsOf = (db: DatabaseSync): Row[][] => ANEW.map((x) => all(db, `SELECT * 
 test('x.either_order: 0111 by its number and 0111 after all later ones make the same database, and lose no part and no row', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name === OURS);
-  // 0216 only adds a column to x_holds, a table that first exists with 0111.
-  const withoutX = shipped.filter((m) => m.name !== OURS && m.version !== 216);
+  // 0216 and 0305 extend x_holds, a table that first exists with 0111.
+  const withoutX = shipped.filter((m) => m.name !== OURS && m.version !== 216 && m.version !== 305);
   // An index that came after 0111 is one that no installation has had without it, and 0111 cannot make it again.
   const others = withoutX.filter((m) => m.version < 111 || !INDEXES.test(m.sql));
   assert.ok(at > 0 && at < shipped.length - 1, 'later ones are here already');
@@ -186,14 +186,28 @@ test('x.versions: existing drafts supply the ids of an edited question across a 
 
 test('x.holds: an older browser claim has no evidence that it was text alone', (t) => {
   const shipped = shippedMigrations();
-  const old = tempStore(t, { migrations: shipped.filter((m) => m.version !== 216) });
+  const old = tempStore(t, { migrations: shipped.filter((m) => m.version !== 216 && m.version !== 305) });
   old.raw((db) =>
     db.exec(`INSERT INTO x_holds (id, "from", ref, intent_id, text_digest, state, opened_at, created_at)
     VALUES ('old', 'browser', 'press', 'order', 'caption', 'unresolved', 1, 1)`),
   );
   const next = tempStore(t, { dir: old.dir, migrations: shipped });
   assert.deepEqual(
-    next.raw((db) => all(db, 'SELECT browser_content, state FROM x_holds')),
-    [{ browser_content: null, state: 'unresolved' }],
+    next.raw((db) => all(db, 'SELECT browser_content, poll_digest, state FROM x_holds')),
+    [{ browser_content: null, poll_digest: null, state: 'unresolved' }],
+  );
+});
+
+test('x.holds: a caption from before poll choices were recorded stays open on upgrade', (t) => {
+  const shipped = shippedMigrations();
+  const old = tempStore(t, { migrations: shipped.filter((m) => m.version !== 305) });
+  old.raw((db) =>
+    db.exec(`INSERT INTO x_holds (id, "from", ref, intent_id, text_digest, state, opened_at, created_at, browser_content)
+    VALUES ('poll', 'browser', 'press', 'order', 'caption', 'unresolved', 1, 1, 'text')`),
+  );
+  const next = tempStore(t, { dir: old.dir, migrations: shipped });
+  assert.deepEqual(
+    next.raw((db) => all(db, 'SELECT text_digest, browser_content, poll_digest, state FROM x_holds')),
+    [{ text_digest: 'caption', browser_content: null, poll_digest: null, state: 'unresolved' }],
   );
 });

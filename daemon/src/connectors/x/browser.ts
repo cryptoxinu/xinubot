@@ -9,6 +9,7 @@ import {
   type Claims,
   type OtherWords,
   UNKNOWN_TEXT,
+  digestOfPoll,
   digestOfPost,
   partOf,
 } from './claims.ts';
@@ -28,6 +29,7 @@ const COMPOSE = /^\/(?:compose|(?:compose\/(?:post|tweet)|intent\/(?:tweet|post|
 const AMONG_POSTS = /^\/(?:home\/?|[^/]+\/status\/\d+.*|i\/(?:communities|decks)\/.*)?$/i;
 /** What X calls the editor of a post, wherever it stands. */
 const EDITOR = /^(?:post|tweet) ?text/i;
+const CHOICE = /^(?:poll )?(?:choice|option)\s*\d+\b/i;
 /**
  * What X calls the button that sends it, or a button without a name. "Schedule" is the last press of a post that goes out
  * later. A picture, a poll, one more post and "Schedule post", which only asks for the time, send nothing.
@@ -99,34 +101,52 @@ export function xPressGate(p: {
     const last = written.get(tab);
     const previous = last?.url === url ? last : undefined;
     if (!compose && !AMONG_POSTS.test(path) && !EDITOR.test(previous?.field ?? '')) return null;
-    const filled = fields
-      .map((text, n) => ({ text, label: labels[n] ?? '' }))
-      .filter((f) => f.text.trim() !== '');
-    // What else stands around them, as the choices of a poll, is no post.
-    const editors = filled.filter((f) => EDITOR.test(f.label));
-    const visible = (editors.length > 0 ? editors : filled).map((f) => f.text);
+    // An empty editor can hold a picture. Keep its position, but never count a poll choice as a post.
+    const editors: string[] = [];
+    const other: string[] = [];
+    const polls = new Map<number, string[]>();
+    for (const [i, text] of fields.entries()) {
+      const label = labels[i] ?? '';
+      if (EDITOR.test(label)) editors.push(text);
+      else if (CHOICE.test(label)) {
+        const n = Math.max(0, editors.length - 1);
+        const choices = polls.get(n) ?? [];
+        choices.push(text);
+        polls.set(n, choices);
+      } else if (text.trim() !== '') other.push(text);
+    }
     const isThread =
       editors.length > 1 && (press.kind === 'key' || SENDS_ALL.test(press.control?.trim() ?? ''));
+    const visible = editors.length > 0 ? editors : other;
     // With several populated fields we cannot identify the editor. Earlier typing may have changed.
     if (visible.length > 1 && !isThread) {
       written.delete(tab);
       throw new XinuError('ambiguous_target', 'Show just the post editor and review its text before posting');
     }
     const texts = visible.length > 0 ? visible : [previous?.text ?? initial];
-    return !compose && visible.length === 0 && texts.every((text) => text.trim() === '') ? null : texts;
+    if (
+      !compose &&
+      visible.length === 0 &&
+      polls.size === 0 &&
+      !uploads.has(tab) &&
+      texts.every((text) => text.trim() === '')
+    )
+      return null;
+    return { texts, polls };
   }
   const askedBy = (r: Reader, runId: string, texts: readonly string[]): OtherWords => ({
     intentId: intentOrNone(r, readRun(r, runId)) ?? `run:${runId}`,
     texts: texts.map((text) => (text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(r, text))),
-    ...{ writtenAt: p.clock.now(), account: null },
+    writtenAt: p.clock.now(),
   });
   return {
     watches: isOnX,
     async look(press) {
       const { runId, actionId, url, typed } = press;
       if (typed !== undefined || actionId === undefined || addressIn(url).answers !== undefined) return;
-      const texts = postsOf(press);
-      if (texts === null) return;
+      const posts = postsOf(press);
+      if (posts === null) return;
+      const { texts } = posts;
       const { asked, accounts } = p.store().readTx((r) => ({
         asked: askedBy(r, runId, texts),
         accounts: p.accounts(r, readRun(r, runId).space),
@@ -145,8 +165,9 @@ export function xPressGate(p: {
         note(tab, { url, field, stepId, text: typed.replace ? typed.text : prefix + typed.text });
         return;
       }
-      const texts = postsOf(press);
-      if (texts === null || actionId === undefined) return;
+      const posts = postsOf(press);
+      if (posts === null || actionId === undefined) return;
+      const { texts, polls } = posts;
       p.store().tx((t) => {
         try {
           mustBeLookedEverywhere(t);
@@ -156,14 +177,19 @@ export function xPressGate(p: {
         }
         const { answers } = addressIn(url);
         const asked = askedBy(t, runId, texts);
-        // The site was asked before (`look`). Where nobody can tell, the card of the first one asks the owner.
-        if (answers === undefined) p.claims.mustBeFirst(t, asked);
-        for (const [n, textDigest] of asked.texts.entries())
+        const held = p.claims.ofPress(t, actionId);
+        if (held.length > 0 && held.length !== texts.length)
+          throw new XinuError('conflict', 'the number of posts changed before they were sent');
+        for (const [n, textDigest] of asked.texts.entries()) {
+          const choices = polls.get(n);
+          const text = texts[n] ?? '';
           p.claims.claim(t, { from: 'browser', ref: partOf(actionId, n) }, null, {
             ...{ intentId: asked.intentId, textDigest },
-            browserContent: contentOf(texts[n] ?? '', uploads.has(tab)),
+            browserContent: contentOf(text, uploads.has(tab) || textDigest === UNKNOWN_TEXT),
+            ...(choices === undefined ? {} : { pollDigest: digestOfPoll(t, choices) }),
             ...(n === 0 ? { answers } : {}),
           });
+        }
       });
       pressed.set(actionId, { tab, texts, isLater: LATER.test(press.control?.trim() ?? '') });
     },
@@ -183,13 +209,15 @@ export function xPressGate(p: {
           return 'refused';
         }
         const at = { url: done.url, was, outline, handles: handlesIn(t), since: first.at };
-        const isDue = isLater && isScheduled(outline);
+        const isDue = isLater && isScheduled(outline) && holds.length === 1 && first.pollDigest === null;
         // An article in a feed gives no proof of a reply to its predecessor. Only X's reply ids can join the rest.
         const thread = holds.length > 1;
         for (const [n, hold] of holds.entries()) {
           const text = texts[n] ?? '';
           const id =
-            isNo || n !== 0 ? null : newOwnPost({ ...at, text, allowArticle: !thread && hold.textOnly });
+            isNo || n !== 0 || hold.pollDigest !== null
+              ? null
+              : newOwnPost({ ...at, text, allowArticle: !thread && hold.textOnly });
           if (id === null && !isDue) p.claims.doubt(t, hold);
           else p.claims.end(t, hold, 'posted', id ?? undefined);
         }

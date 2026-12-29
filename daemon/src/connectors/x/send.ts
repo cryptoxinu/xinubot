@@ -1,4 +1,5 @@
 import type { CanSend, Receipt, SendTarget, XTarget } from '@xinu/proto';
+import { parseSignedBody } from '@xinu/proto/signing';
 import { mustBeSignIn, signInOf, stateOf } from '../../connections/rows.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
@@ -88,7 +89,7 @@ export class XSender implements Sender {
   async lookFirst({ account, target, intentId, textDigest, writtenAt }: Written, by: ByRun): Promise<void> {
     const { replyTo, edits, byHand } = xIn(target);
     if (replyTo !== undefined || edits !== undefined || byHand !== undefined) return;
-    await this.#p.lost.look({ intentId, texts: [textDigest], writtenAt, account }, [account], by);
+    await this.#p.lost.look({ intentId, texts: [textDigest], writtenAt }, [account], by);
   }
 
   /** What X would refuse for certain is said before anybody is asked for a yes, and so is a price that nobody knows. */
@@ -246,6 +247,17 @@ export class XSender implements Sender {
         // The last word before the first byte: the same sign-in, the newest posts looked at, and no other like it.
         mustBeSignIn(t, xRow(t, target.account), q.signIn);
         mustBeLooked(t, target.account);
+        // The approval was verified at dispatch. Only the exact earlier copies it names may
+        // be passed here, never a new claim that arrived while the request was being prepared.
+        if (a.authorisedBy?.startsWith('approval:') === true) {
+          const row = t
+            .prepare('SELECT body FROM approvals WHERE id = ? AND action_id = ?')
+            .get([a.authorisedBy.slice('approval:'.length), a.id]);
+          if (typeof row?.['body'] === 'string') {
+            like.despite = parseSignedBody(row['body'], ['approval', 'approval_series']).despite ?? [];
+            if (a.facts.writtenAt !== undefined) like.writtenAt = a.facts.writtenAt;
+          }
+        }
         claims.claim(t, refOf(a), target.account, like);
         line.isOut = true;
       });

@@ -88,13 +88,11 @@ test('x.lost: the first post stands on X, so the same order in other words is no
   waitsForDraft(x, second);
   assert.match(second.notSent ?? '', /up to \$0\.05 in total/);
   assert.deepEqual([holds(x), looks(x)], [[['action', 'ended', 'posted']], 1]);
-  // Now they know, and one "Send" lets the second one go as well.
-  await x.tap(second);
-  await x.out();
-  assert.deepEqual([standing(x), looks(x)], [[FIRST, SECOND], 1]);
+  await assert.rejects(x.prepare(second), isDoubt);
+  assert.deepEqual([standing(x), looks(x)], [[FIRST], 1]);
 });
 
-test('x.lost: "Send" on the card of the second one looks as well, says where the first one is, and then sends', async (t) => {
+test('x.lost: "Send" on the card of the second one looks as well, says where the first one is, and keeps the order closed', async (t) => {
   const { x, heard, cards } = await ordered(t, 'lost', { next: 'draft' });
   const [, second] = cards;
   assert.ok(second !== undefined, heard);
@@ -103,9 +101,8 @@ test('x.lost: "Send" on the card of the second one looks as well, says where the
   assert.deepEqual([standing(x), looks(x)], [[FIRST], 1]);
   const now = x.card(second);
   assert.match(now.notSent ?? '', /^It was not sent\. The first post of this order is on X already/);
-  await x.tap(now);
-  await x.out();
-  assert.deepEqual(standing(x), [FIRST, SECOND]);
+  await assert.rejects(x.prepare(now), isDoubt);
+  assert.deepEqual([standing(x), postings(x.x)], [[FIRST], 1]);
 });
 
 test('x.lost: X puts an address of its own in the place of a link, and the post is found all the same', async (t) => {
@@ -216,13 +213,17 @@ test('x.lost: what was written before the first one went is a post of its own, a
   assert.deepEqual(standing(x), [FIRST, SECOND]);
 });
 
-test('x.lost: on the website the same order waits as well, and goes once the first one is known', async (t) => {
+test('x.lost: on the website a recovered order stays done until the owner asks anew', async (t) => {
   const { x } = await ordered(t, 'lost', { next: 'website' });
   const site = new Website(x);
   await assert.rejects(site.look(SECOND), /is on X already/);
   assert.deepEqual(holds(x), [['action', 'ended', 'posted']]);
   assert.equal(x.cards()[0]?.state, 'sent');
-  await site.look(SECOND);
+  assert.throws(() => site.press(SECOND), isDoubt);
+  await assert.rejects(site.look(SECOND), isDoubt);
+  assert.throws(() => site.press(FIRST), isDoubt);
+  assert.deepEqual([postings(x.x), looks(x), holds(x).length], [1, 1, 1]);
+  await x.talk([], 'Post the invitation again in other words.');
   site.press(SECOND);
   assert.deepEqual(holds(x).at(-1), ['browser', 'claimed', null]);
 });
@@ -338,7 +339,6 @@ test('x.thread: a thread written on the website goes with one press, and each of
   const thread: [string, string][] = [
     ['Post text', FIRST],
     ['Post text', 'There is cake by the gate.'],
-    ['Post text', ''],
   ];
   assert.doesNotThrow(
     () => press('thread', 'Post all', thread),
@@ -366,7 +366,8 @@ test('x.thread: a thread written on the website goes with one press, and each of
   assert.deepEqual(holds(x)[1], ['browser', 'ended', 'not_there']);
 
   // X says beside the page that it was sent, and names the first post.
-  press('again', 'Post all', [
+  const again = await pressing(x);
+  again('again', 'Post all', [
     ['Post text', 'The gate opens at nine.'],
     ['Post text', 'It closes at five.'],
   ]);
@@ -377,6 +378,42 @@ test('x.thread: a thread written on the website goes with one press, and each of
     ['browser', 'ended', 'posted'],
     ['browser', 'unresolved', null],
   ]);
+});
+
+test('x.thread: an empty editor still holds the position of a picture without a caption', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const site = new Website(x);
+  press('pictures', 'Post all', [
+    ['Post text', FIRST],
+    ['Post text', ''],
+    ['Post text', SECOND],
+  ]);
+  const url = `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}`;
+  assert.equal(site.after('pictures', { url }), 'unknown');
+  assert.deepEqual(holds(x), [
+    ['browser', 'ended', 'posted'],
+    ['browser', 'unresolved', null],
+    ['browser', 'unresolved', null],
+  ]);
+  const middle = x.d.rows("SELECT text_digest, browser_content FROM x_holds WHERE ref = 'pictures:post:1'");
+  assert.deepEqual(
+    middle.map((r) => [r['text_digest'], r['browser_content']]),
+    [['unknown', 'media']],
+  );
+  assert.throws(() => site.press('Reworded invitation.'), isDoubt);
+});
+
+test('x.thread: a picture alone after the caption keeps a single new address from confirming the press', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  press('both', 'Post all', [
+    ['Post text', FIRST],
+    ['Post text', ''],
+  ]);
+  const url = `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}`;
+  assert.equal(new Website(x).after('both', { url }), 'unknown');
+  assert.deepEqual(holds(x)[1], ['browser', 'unresolved', null]);
 });
 
 test('x.thread: one new address proves only the first position', async (t) => {
@@ -467,6 +504,39 @@ test('x.thread: "Post" beside two editors is no thread, and the choices of a pol
   await refused(x.prepare(await x.draft(FIRST)), 'duplicate_unresolved');
 });
 
+test('x.poll: the same words in an ordinary post do not settle a poll on the page or in a lookup', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const site = new Website(x);
+  const fields: [string, string][] = [
+    ['Post text', FIRST],
+    ['Choice 1', 'Saturday'],
+    ['Choice 2', 'Sunday'],
+  ];
+  press('vote', 'Post', fields);
+  assert.equal(site.after('vote', {}, article(x, FIRST)), 'unknown');
+  x.x.add({ by: x.me, text: FIRST });
+  await assert.doesNotReject(site.look(SECOND), /is on X already/);
+  assert.deepEqual(holds(x), [['browser', 'unresolved', null]]);
+  assert.throws(() => site.press(SECOND), isDoubt);
+});
+
+test('x.poll: changing the choices between checks changes the post', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const vote = (a: string, b: string): void =>
+    press('vote', 'Post', [
+      ['Post text', FIRST],
+      ['Choice 1', a],
+      ['Choice 2', b],
+    ]);
+  vote('Saturday', 'Sunday');
+  assert.throws(() => vote('Sunday', 'Saturday'), { code: 'conflict' });
+  assert.throws(() => vote('SATURDAY', 'Sunday'), { code: 'conflict' });
+  assert.match(String(x.d.rows('SELECT poll_digest FROM x_holds')[0]?.['poll_digest']), /^[a-f0-9]{64}$/);
+  assert.equal(holds(x).length, 1);
+});
+
 test('x.schedule: the last press of a post that goes out later is claimed, and X says that it has it', async (t) => {
   const x = await xDesk(t);
   const press = await pressing(x);
@@ -477,16 +547,17 @@ test('x.schedule: the last press of a post that goes out later is claimed, and X
   assert.deepEqual(holds(x), [['browser', 'claimed', null]]);
   const said = 'status [ref=e8]\n  text "Your post will be sent on Mon, Jan 4, 2027 at 9:00 AM"';
   assert.equal(site.after('later', {}, said), 'done');
-  press('other', 'Schedule', [['Post text', SECOND]]);
+  const another = await pressing(x);
+  another('other', 'Schedule', [['Post text', SECOND]]);
   assert.equal(site.after('other'), 'unknown');
   assert.deepEqual(holds(x), [
     ['browser', 'ended', 'posted'],
     ['browser', 'unresolved', null],
   ]);
-  assert.throws(() => press('again', 'Post', [['Post text', 'There is cake.']]), isDoubt);
+  assert.throws(() => another('again', 'Post', [['Post text', 'There is cake.']]), isDoubt);
   site.settle('other', 'failed');
   // The message about a later post says nothing of one that goes now.
-  press('now', 'Post', [['Post text', 'There is cake.']]);
+  another('now', 'Post', [['Post text', 'There is cake.']]);
   assert.equal(site.after('now', {}, said), 'unknown');
 });
 

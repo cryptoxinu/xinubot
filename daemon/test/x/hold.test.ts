@@ -329,8 +329,42 @@ test('x.hold: each button that sends is claimed, one without a name and a key in
     const at = { runId, tab: 'one', url: COMPOSE, fields: [actionId], isHarmless: false };
     gate.before({ ...at, actionId, kind, control: name });
     assert.ok(gate.waits(actionId), actionId);
+    assert.equal(new Website(x).after(actionId, { sent: { is: 'refused', status: 403 } }), 'refused');
   }
   assert.equal(holds(x).length, 6);
+});
+
+test('x.hold: the draft names a live press of the same order in other words before asking for a yes', async (t) => {
+  const x = await xDesk(t);
+  const draft = await x.draft('The garden opens on Sunday.');
+  const site = new Website(x);
+  x.d.later(1000);
+  const press = site.press('Come to the garden on Sunday.');
+  const approval = await x.prepare(draft);
+  assert.deepEqual(
+    approval.earlier.map((copy) => copy.id),
+    [press],
+  );
+  assert.equal(postings(x.x), 0);
+});
+
+test('x.hold: two bots with one order claim once, even across accounts and after a restart', async (t) => {
+  const { d } = await xDesk(t);
+  const claim = (book: Claims, ref: string, text: string): void =>
+    d.store.tx((tx) => {
+      book.claim(tx, { from: 'action', ref }, ref, { intentId: 'order', textDigest: digestOfPost(tx, text) });
+    });
+  const first = new Claims(systemClock);
+  claim(first, 'one', 'The garden opens on Sunday.');
+  const second = new Claims(systemClock);
+  assert.throws(() => claim(second, 'two', 'On Sunday come to the garden.'), isDoubt);
+  second.recover(d.store);
+  assert.throws(() => claim(second, 'again', 'Come by on Sunday.'), isDoubt);
+  d.store.tx((tx) => {
+    second.end(tx, { from: 'action', ref: 'one' }, 'posted', '9876');
+  });
+  assert.throws(() => claim(new Claims(systemClock), 'later', 'Visit us on Sunday.'), isDoubt);
+  assert.equal(d.rows('SELECT id FROM x_holds').length, 1);
 });
 
 test('x.hold: two posts of one order are two, and the same one never goes twice', async (t) => {
@@ -345,7 +379,7 @@ test('x.hold: two posts of one order are two, and the same one never goes twice'
   d.store.tx((tx) => {
     book.doubt(tx, { from: 'action', ref: 'one' });
   });
-  claim('two', 'order', 'There is cake by the gate.');
+  claim('two', 'order:post:1', 'There is cake by the gate.');
   for (const intentId of ['order', 'another'])
     assert.throws(() => claim(`again ${intentId}`, intentId, 'The garden is  OPEN on Sunday.'), isDoubt);
 });
