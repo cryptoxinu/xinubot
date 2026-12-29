@@ -92,11 +92,26 @@ export function split(
     if (job.estimateMicro * 5 > cap * 4) throw Error(id + ' cannot fit with the reserve');
   }
   jobs.push(job);
+  // Leave room for the last job's per-request holds. Move whole cases, keeping manifest order.
+  for (let i = jobs.length - 1; i > 0; i--) {
+    const left = jobs[i - 1],
+      right = jobs[i];
+    if (!left || !right) throw Error('Missing job');
+    while (left.ids.length > 1) {
+      const id = left.ids.at(-1) ?? '';
+      const cost = price(prices.get(id), id);
+      if (right.estimateMicro + cost >= left.estimateMicro) break;
+      left.ids.pop();
+      left.estimateMicro -= cost;
+      right.ids.unshift(id);
+      right.estimateMicro += cost;
+    }
+  }
   if (jobs.reduce((sum, j) => sum + Math.ceil((j.estimateMicro * 5) / 4), 0) > ROUND)
     throw Error('The round would pass $10 with the reserve');
   return jobs.map((j) => ({
     ...j,
-    capMicro: Math.min(cap, Math.max(1_000_000, Math.ceil((j.estimateMicro * 5) / 4))),
+    capMicro: Math.max(1, Math.ceil((j.estimateMicro * 5) / 4)),
   }));
 }
 /** Stop before starting a job when what remains cannot cover its estimate plus the reserve. */

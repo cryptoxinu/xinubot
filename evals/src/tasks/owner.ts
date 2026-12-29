@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
+import { keptElsewhere } from '../../../daemon/src/memory/pass/turns.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { calls } from '../../../daemon/test/documents/support/talk.ts';
 import { type Draw, type DrawnTask, type Outcome, asks, call, says } from './task.ts';
@@ -104,6 +105,8 @@ export function k08(draw: Draw): DrawnTask {
             message,
             since,
           ]);
+          // The history already has its facts. A restart must not read these messages as new work.
+          keptElsewhere(tx, message);
         }
       });
     },

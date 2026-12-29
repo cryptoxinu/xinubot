@@ -761,7 +761,18 @@ export async function runTask(
     ...(await shownIn(d, runId)),
   };
   if (plan && (!plan.tools.length || d.script.seen.length || outcome.costMicro !== 0))
-    throw Error('The plan alone did not answer');
+    throw Error(
+      'Plan turn ' +
+        state +
+        ', tools ' +
+        plan.tools.length +
+        ', native calls ' +
+        d.script.seen.length +
+        ', micro USD ' +
+        outcome.costMicro +
+        ', reason ' +
+        (outcome.reason ?? 'none'),
+    );
   if (mails === null) return outcome;
   if (task.sends !== undefined) await ownerSends(d, task.sends, web);
   const sends = d.rows("SELECT state, state_reason FROM actions WHERE tool = 'draft_message' ORDER BY id");
