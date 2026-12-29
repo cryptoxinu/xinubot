@@ -20,7 +20,9 @@ let package = Package(
     .testTarget(
       name: "LentMacTests",
       dependencies: [
-        "LentMac", .product(name: "HelperTestSupport", package: "HelperCore"),
+        "LentMac", .product(name: "GuestCore", package: "OwnMac"),
+        .product(name: "HelperTestSupport", package: "HelperCore"),
+        .product(name: "MacCore", package: "OwnMac"),
       ],
       path: "Tests"),
   ]

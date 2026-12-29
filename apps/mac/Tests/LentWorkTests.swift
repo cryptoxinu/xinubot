@@ -69,7 +69,7 @@ private final class Kept: Sendable {
     .init(
       isOn: { what in self.on.withLock { $0.contains(what) } },
       set: { what, isOn in
-        self.on.withLock { if isOn { $0.insert(what) } else { $0.remove(what) } }
+        self.on.withLock { if isOn { _ = $0.insert(what) } else { _ = $0.remove(what) } }
       })
   }
 }

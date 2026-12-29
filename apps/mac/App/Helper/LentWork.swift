@@ -40,18 +40,18 @@ import XinuSync
   }
 
   /// By the names under which that bot looks for them (`OPERATIONS` in `daemon/src/nodes/registry.ts`).
-  private static let desks: [String: HelperMethod] = [
+  nonisolated private static let desks: [String: HelperMethod] = [
     "desk_lend": .nodeDeskLend, "desk_end": .nodeDeskEnd, "desk_sight": .nodeDeskSight,
     "desk_programs": .nodeDeskPrograms, "desk_launch": .nodeDeskLaunch, "desk_act": .nodeDeskAct,
     "desk_look": .nodeDeskLook, "desk_unlook": .nodeDeskUnlook,
     "desk_freeze": .nodeDeskFreeze, "desk_input": .nodeDeskInput,
     "desk_release": .nodeDeskRelease,
   ]
-  private static let shells: [String: HelperMethod] = [
+  nonisolated private static let shells: [String: HelperMethod] = [
     "desk_lend": .nodeDeskLend, "desk_end": .nodeDeskEnd, "shell_start": .nodeShellStart,
     "shell_look": .nodeShellLook, "shell_stop": .nodeShellStop,
   ]
-  static func knows(_ method: HelperMethod) -> Bool {
+  nonisolated static func knows(_ method: HelperMethod) -> Bool {
     desks.values.contains(method) || shells.values.contains(method)
   }
 

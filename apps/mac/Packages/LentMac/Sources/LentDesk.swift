@@ -171,7 +171,7 @@ import Observation
     return sees
   }
   private func whileItsOwn<T: Sendable>(
-    _ number: Int, _ gen: Int, _ work: (Loan.Sees) async throws(LentFault) -> T
+    _ number: Int, _ gen: Int, _ work: @MainActor (Loan.Sees) async throws(LentFault) -> T
   ) async throws(LentFault) -> T {
     let sees = try isBots(number, gen)
     let cut = cuts
@@ -188,7 +188,7 @@ import Observation
   // MARK: What a bot reads
 
   public func sight(_ number: Int, _ gen: Int) async throws(LentFault) -> InsideSight {
-    try await whileItsOwn(number, gen) { sees throws(LentFault) in
+    try await whileItsOwn(number, gen) { sees async throws(LentFault) in
       try await comesForward(sees)
       let sight = try await ask { system throws(DeskFault) in try system.sight() }
       // Another one may have come to the front while it was read.
@@ -207,7 +207,7 @@ import Observation
   }
 
   public func programs(_ number: Int, _ gen: Int) async throws(LentFault) -> [InsideProgram] {
-    try await whileItsOwn(number, gen) { sees throws(LentFault) in
+    try await whileItsOwn(number, gen) { sees async throws(LentFault) in
       let all = try await ask { system throws(DeskFault) in system.programs() }
       return all.filter { one in
         if case .program(let lent) = sees { return one.id == lent.id }
@@ -217,7 +217,7 @@ import Observation
   }
 
   public func launch(_ number: Int, _ gen: Int, _ id: String) async throws(LentFault) {
-    try await whileItsOwn(number, gen) { sees throws(LentFault) in
+    try await whileItsOwn(number, gen) { sees async throws(LentFault) in
       guard parts.never.allows(id, in: sees), id.lowercased() != NeverLent.panels else {
         throw .never
       }
@@ -230,7 +230,7 @@ import Observation
   public func act(
     _ number: Int, _ gen: Int, _ act: BotAct
   ) async throws(LentFault) -> InsideAim? {
-    try await inTurn { () throws(LentFault) in
+    try await inTurn { () async throws(LentFault) in
       let sees = try self.isBots(number, gen)
       // What was done is said to be done, also when somebody came right after it.
       do throws(LentFault) { return try await self.play(act, sees) } catch {
@@ -336,7 +336,7 @@ import Observation
   // MARK: The owner in the view
 
   public func touch(_ number: Int, _ touch: Touch) async throws(LentFault) {
-    try await inTurn { () throws(LentFault) in
+    try await inTurn { () async throws(LentFault) in
       let sees = try self.lent(number)
       guard !self.isHeld else { throw .held }
       try await self.play(touch, sees)
@@ -453,7 +453,7 @@ import Observation
   private func ask<T: Sendable>(
     _ work: @escaping @Sendable (any DeskSystem) throws(DeskFault) -> T
   ) async throws(LentFault) -> T {
-    let (system, asking) = (parts.system, asking)
+    let (system, asking) = (parts.system, self.asking)
     let answer: Result<T, LentFault> = await withCheckedContinuation { one in
       asking.async {
         do throws(DeskFault) { one.resume(returning: .success(try work(system))) } catch {
@@ -464,7 +464,7 @@ import Observation
     return try answer.get()
   }
   private func place(_ work: @escaping @Sendable (any LentPlaces) -> String?) async -> String? {
-    let (places, asking) = (parts.places, asking)
+    let (places, asking) = (parts.places, self.asking)
     return await withCheckedContinuation { one in
       asking.async { one.resume(returning: work(places)) }
     }

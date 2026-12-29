@@ -180,7 +180,7 @@ final class FakePlaces: LentPlaces {
 }
 
 /// Why it was refused. Nil: it was not.
-@MainActor func fault(_ work: () async throws -> Void) async -> LentFault? {
+@MainActor func fault(_ work: @MainActor () async throws -> Void) async -> LentFault? {
   do {
     try await work()
     return nil
