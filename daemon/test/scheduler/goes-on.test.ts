@@ -86,6 +86,30 @@ test('goes_on.budget: its own limit ends that run and not the routine, and is to
   assert.equal(lab.stored().budgetHits, 0);
 });
 
+test('goes_on.repair: a second failed check tells once and the next checks go on without an answer', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.scripts.answer = () => Promise.reject(new Error('no'));
+  const budget = { perRunMicro: 50_000, perDayMicro: 250_000 };
+  await lab.make(automation({ trigger: every('0 * * * *'), budget }));
+  lab.b.worker.next.push(tells('The check failed. Three are left.'));
+  await lab.pass(2 * HOUR, HOUR);
+  assert.deepEqual(lab.states(), ['done', 'failed']);
+  assert.deepEqual(lab.stored().holds, []);
+  const notice = lab.b.cards('notice').filter((c) => c.body['code'] === 'automation_failed');
+  assert.deepEqual(
+    notice.map((c) => c.body['actions']),
+    [['open', 'ack']],
+  );
+  await lab.pass(2 * HOUR, HOUR);
+  assert.equal(lab.notices('automation_failed').length, 1);
+  lab.scripts.answer = () => report('Two are left.');
+  await lab.pass(HOUR);
+  assert.deepEqual(lab.states(), ['done', 'failed', 'failed', 'failed', 'done']);
+  assert.equal(lab.runs().length, 1, 'only one paid repair in a day');
+  assert.equal(lab.stored().failures, 0);
+  assert.ok(lab.told('text').includes('Two are left.'));
+});
+
 test('goes_on.failures: after ten it is tried less and less often, up to once a day, until it works', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => Promise.reject(new Error('no'));

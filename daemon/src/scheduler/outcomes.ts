@@ -393,7 +393,7 @@ export class Outcomes {
           ...([t, s, 'automation_failed'] as const),
           `The check of “${a.name}” failed again after a repair. It is tried again at its next time.`,
         );
-      this.#badly(t, f, reason);
+      this.#badly(t, f, reason, { isTold: true });
       return null;
     }
     t.prepare(
