@@ -175,6 +175,8 @@ export function outcomeLine(all: readonly Happened[], says?: Says): string {
   const silent = [...new Map(failed.filter(isSilent).map((h) => [h.part.name, h.part])).values()];
   const words = [...new Set(failed.filter((h) => !isSilent(h)).flatMap((h) => h.outcome?.words ?? []))];
   if (silent.length > 0) lines.push(noAnswer(together(silent)));
+  // What else came of what was done, as a room that was turned down for it.
+  lines.push(...new Set(all.filter(isDone).flatMap((h) => h.outcome?.words ?? [])));
   return [...lines, ...(words.length > 3 ? [`${words.length} things did not do it.`] : words)].join(' ');
 }
 

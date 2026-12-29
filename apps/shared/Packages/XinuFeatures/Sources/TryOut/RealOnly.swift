@@ -8,7 +8,7 @@ extension Place {
     switch self {
     case .rooms, .vault, .vaultItem, .vaultAdd, .leftOver, .mac, .connection, .ownRelay, .device,
       .helper, .setUp, .waiting, .folder, .kept,
-      .update, .export:
+      .update, .export, .fromPhone, .nearMe:
       true
     case .surface(let route): route.isRealOnly
     case .thread, .bot, .botEdit, .card, .view, .inbox, .you, .mandates, .access, .rules, .rule,
@@ -23,6 +23,7 @@ extension SurfaceRoute {
   private static let realOnly: Set<String> = [
     UpdateSurface.id, OfferSurface.id, ConnectionsSurface.id, SignInsSurface.id, PutBackSurface.id,
     ComputersSurface.id, ImportSurface.id, Desk.vault, Desk.computer,
+    SystemsSurface.id, SystemSurface.id,
     HostedSurface.id, RecoverySurface.id,
   ]
   var isRealOnly: Bool { Self.realOnly.contains(surface) }

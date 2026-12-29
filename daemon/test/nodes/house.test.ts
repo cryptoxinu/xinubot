@@ -5,7 +5,7 @@ import { setTimeout } from 'node:timers/promises';
 import type { HouseCard, HousePairAnswer, JsonObject, PartId } from '@xinu/proto';
 import { type SimulatedHouse, simulatedHouse } from '../../../fakes/house/index.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { until, untilTold } from '../support/model-lab.ts';
+import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { now, pair, withHouse } from '../house/support/with-daemon.ts';
 import { type FakeNode, houseKey, nodeOf, pairs, signs, signsHouse } from './fake-node.ts';
@@ -195,12 +195,9 @@ test('offline_is_not_host, daemon.house_node: an order waits for a Mac that is a
   d.later(11 * 60_000);
   await laptop.comes();
   await until('it is back', () => placeOf(d) === 'here');
-  // Its program says what it holds a moment later, and from then on the order has its time.
-  await untilTold('the late order was looked at', async () => {
-    await d.waited(25_000);
-    return d.rows('SELECT part_id FROM house_waiting').length === 0;
-  });
-  await setTimeout(500);
+  // Expiry needs no state from the lamp, only the clock of the host.
+  assert.deepEqual(d.rows('SELECT part_id FROM house_waiting'), []);
+  assert.match(last(d).body.line, /time for this order ran out/);
   assert.equal(isOn(there), false, 'an order of eleven minutes ago was carried out');
 });
 

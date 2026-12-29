@@ -10,6 +10,7 @@ import { tempStore } from '../support/temp-store.ts';
  */
 const OURS = '0111_x.sql';
 const ANEW = ['drafts', 'style_events'];
+const INDEXES = /INDEX \w+ ON (drafts|style_events)\b/;
 const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
 type Row = Record<string, unknown>;
 const all = (db: DatabaseSync, sql: string, ...values: string[]): Row[] =>
@@ -84,7 +85,8 @@ const rowsOf = (db: DatabaseSync): Row[][] => ANEW.map((x) => all(db, `SELECT * 
 test('x.either_order: 0111 by its number and 0111 after all later ones make the same database, and lose no part and no row', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name === OURS);
-  const others = shipped.filter((m) => m.name !== OURS);
+  // An index that came after 0111 is one that no installation has had without it, and 0111 cannot make it again.
+  const others = shipped.filter((m, i) => i < at || (i > at && !INDEXES.test(m.sql)));
   assert.ok(at > 0 && at < shipped.length - 1, 'later ones are here already');
 
   const filled = (migrations: typeof shipped): { before: Row[][]; made: Row; after: Row[][]; now: Row } => {
@@ -133,8 +135,9 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
     );
     assert.deepEqual(after, before);
   }
+  const without = tempStore(t, { migrations: shipped.filter((m) => m.name !== OURS) }).raw(madeOf);
   // Against the newest database without it: one word more in one check of each, and nothing else is different.
-  const [was, is] = [last.made, last.now].map((x) => JSON.stringify(ANEW.map((name) => x[name])));
+  const [was, is] = [without, last.now].map((x) => JSON.stringify(ANEW.map((name) => x[name])));
   assert.equal(
     is,
     was?.replaceAll("channelIN('mail','slack','text')", "channelIN('mail','slack','text','x')"),
@@ -142,14 +145,14 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
   assert.notEqual(is, was);
   const rest = (x: Row): Row =>
     Object.fromEntries(Object.entries(x).filter(([name]) => !ANEW.includes(name)));
-  const added = Object.keys(last.now).filter((name) => !(name in last.made));
+  const added = Object.keys(last.now).filter((name) => !(name in without));
   assert.deepEqual(added.sort(), ['send_series', 'x_holds', 'x_looks']);
   assert.deepEqual(
     rest(Object.fromEntries(Object.entries(last.now).filter(([name]) => !added.includes(name)))),
-    rest(last.made),
+    rest(without),
   );
   // Whoever points at one of them would lose that when it goes.
-  const pointed = Object.entries(last.made).filter(([, x]) =>
+  const pointed = Object.entries(without).filter(([, x]) =>
     (x as { points: Row[] }).points.some((p) => ANEW.includes(String(p['table']))),
   );
   assert.deepEqual(pointed, []);

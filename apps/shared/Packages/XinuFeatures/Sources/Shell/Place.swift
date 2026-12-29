@@ -24,6 +24,10 @@ public enum Place: Hashable, Sendable {
   case mac
   case connection
   case ownRelay
+  /// What the owner's phone tells their own Mac of itself.
+  case fromPhone
+  /// Whether this phone may say roughly where it is.
+  case nearMe
   case device
   /// A further Mac that helps, and what it may do.
   case helper(DeviceId)
@@ -131,6 +135,11 @@ struct PhoneShell: View {
       stage.page = nil
       go(.card(card))
     }
+    .onChange(of: stage.pageView) { _, view in
+      guard let view else { return }
+      stage.pageView = nil
+      if path.last != .view(view) { go(.view(view)) }
+    }
     .onChange(of: stage.pageSurface) { _, route in
       guard let route else { return }
       stage.pageSurface = nil
@@ -226,6 +235,8 @@ struct PhoneShell: View {
       case "mac": return .mac
       case "connection": return .connection
       case "relay": return .ownRelay
+      case "from_phone": return .fromPhone
+      case "near_me": return .nearMe
       case "device": return .device
       case "vault", VaultOpeners.id, VaultTurnOn.id, VaultUnseenSheet.id, VaultCopy.id:
         return .vault
@@ -273,7 +284,8 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "vault",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "from_phone", "near_me",
+    /// "device", "vault",
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "ways", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
@@ -370,6 +382,8 @@ struct PlaceView: View {
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
+    case .fromPhone: FromPhonePage(workspace: workspace, stage: stage)
+    case .nearMe: NearMePage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster, go: go)
     case .helper(let id):
       HelperPage(id, workspace: workspace, stage: stage, roster: roster, close: back).id(id)

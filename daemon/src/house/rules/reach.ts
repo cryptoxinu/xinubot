@@ -31,8 +31,7 @@ export function openings({ do: first, then }: HouseRule, h: Pick<RuleHouse, 'par
 
 /** "Everything" never holds a thing whose plain use needs a signature, nor one that he wants left alone (R-475, point 3). */
 function isAmongMany(p: HousePart, ability: Ability, value: Value, isEverything: boolean): boolean {
-  if (p.leaveAlone || p.untried === true || !can(p, ability, value) || isGuarded(p, ability, value))
-    return false;
+  if (p.leaveAlone || !can(p, ability, value) || isGuarded(p, ability, value)) return false;
   return !isEverything || ability === 'lock' || classOfPart(p.kind, p.limits) !== 'guarded';
 }
 

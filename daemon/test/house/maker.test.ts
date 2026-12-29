@@ -76,13 +76,13 @@ test('daemon.house_maker: with his key typed on the form his lamps are tiles, mo
   const { runId } = await d.phone.send(await d.thread(), 'turn off the desk lamp');
   assert.equal(await d.settled(runId as string), 'succeeded');
   await until('the lamp is off', () => lifx.lamps.get(DESK)?.power === 'off');
-  await until('the card says it', () => cards(d).at(-1) === 'Desk lamp: off.');
+  await until('the card says it', () => cards(d).at(-1) === '“Desk lamp”: off.');
   assert.equal(d.server.calls().length, 0);
 
   const silent = await tap(d, shelf.id, 'power', 'on');
   assert.deepEqual(
     [silent.code, silent.outcomes[0]?.words],
-    ['house_no_answer', 'Shelf lamp did not answer.'],
+    ['house_no_answer', '“Shelf lamp” did not answer.'],
   );
 
   // Somebody uses the app of the maker. Nobody asks until a screen opens, and then once for all of its things.

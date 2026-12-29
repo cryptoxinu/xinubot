@@ -77,20 +77,33 @@ for (const playback of ['unavailable', 'changing'])
 test('daemon.speaker_dispatch: a lower limit stops a queued SetVolume', async (t) => {
   const { d, kitchen, gate, tap, id } = await rooms(t);
   const path = `/house/parts/${id(kitchen)}`;
+  // By night a bot may go half as far.
+  const night = () => d.store.readTx((r) => quietUntil(r, d.host.clock.now())) !== null;
+  for (let i = 0; i < 24 && night(); i++) d.setClock(60 * 60_000);
+  assert.ok(!night());
   await d.phone.change('PATCH', path, { loudest: 40 });
+  assert.equal((await tap({ volume: 28 }))?.result, 'confirmed');
+  const house = d.host.port('house');
+  // A bot by itself: the limit is for that one, and no hand of the owner ends at it.
+  const louder = async () => {
+    const targets = [{ part: id(kitchen), ability: 'media' as const, value: { step: 3 } }];
+    return (await house.ended(d.store.tx((x) => house.start(x, targets, 'bot:gone'))))[0];
+  };
   let queued = 0;
   gate.before = async (name) => {
     if (name !== 'SetVolume') return;
     queued++;
     await d.phone.change('PATCH', path, { loudest: 30 });
   };
-  const answer = await tap({ volume: 40 });
+  const answer = await louder();
   assert.equal(queued, 1);
-  assert.equal(kitchen.volume, 20);
+  assert.equal(kitchen.volume, 28);
   assert.equal(answer?.result, 'refused');
   delete gate.before;
-  assert.equal((await tap({ volume: 40 }))?.result, 'confirmed');
+  assert.equal((await louder())?.result, 'confirmed');
   assert.equal(kitchen.volume, 30);
+  assert.equal((await tap({ volume: 80 }))?.result, 'confirmed');
+  assert.equal(kitchen.volume, 80, 'a number that they name counts as it is');
 });
 
 for (const lowered of [false, true])
@@ -117,14 +130,14 @@ for (const lowered of [false, true])
 
 test('daemon.speaker_dispatch: a limit cut after SetVolume leaves the speaker muted', async (t) => {
   const { d, kitchen, gate, tap, id } = await rooms(t);
-  kitchen.muted = true;
+  Object.assign(kitchen, { muted: true, volume: 27 });
   gate.before = async (name) => {
     if (name === 'SetMute') await d.phone.change('PATCH', `/house/parts/${id(kitchen)}`, { loudest: 30 });
   };
-  const answer = await tap({ volume: 40 });
+  const answer = await tap({ step: 3 });
   assert.deepEqual(
     kitchen.asked.filter((a) => a.startsWith('Set')),
-    ['SetVolume 40'],
+    ['SetVolume 41'],
   );
   assert.equal(kitchen.muted, true);
   assert.equal(answer?.result, 'failed');
@@ -189,18 +202,16 @@ test('daemon.speaker_dispatch: group contradicts a standalone source during Undo
   await rejoinDuringUndo(t, true);
 });
 
-for (const change of ['regroup', 'source only', 'topology only', 'lower limit', 'none'])
+for (const change of ['regroup', 'source only', 'topology only', 'none'])
   test(`daemon.speaker_dispatch: Undo rejoins Study before restoring volume, ${change}`, async (t) => {
-    const { d, speakers, kitchen, hall, study, id, gate, before, undo } = await nightJoin(t, 'study');
+    const { speakers, kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
     const queued: string[] = [];
-    gate.before = async (action) => {
+    gate.before = (action) => {
       if (action !== 'SetVolume') return;
       queued.push(kitchen.lead);
       if (change === 'regroup') speakers.joins(kitchen, hall);
       if (change === 'source only') kitchen.uri = `x-rincon:${hall.ref}`;
       if (change === 'topology only') kitchen.lead = hall.ref;
-      if (change === 'lower limit')
-        await d.phone.change('PATCH', `/house/parts/${id(kitchen)}`, { loudest: 30 });
     };
     const line = await undo();
     assert.deepEqual(queued, [study.ref], line);
@@ -309,7 +320,7 @@ for (const [value, action] of [
     assert.match(answer.words ?? '', /Not mine/);
   });
 
-test('daemon.speaker_dispatch: an unchecked loud room joins during rediscovery for Play', async (t) => {
+test('daemon.speaker_dispatch: a loud room that joins during rediscovery for Play is turned down before the music starts', async (t) => {
   const { speakers, kitchen, hall, study, gate, tap } = await rooms(t);
   speakers.parts(hall);
   study.volume = 90;
@@ -322,27 +333,31 @@ test('daemon.speaker_dispatch: an unchecked loud room joins during rediscovery f
   assert.equal(study.lead, kitchen.ref);
   assert.deepEqual(
     kitchen.asked.filter((a) => a.startsWith('SetVolume') || a === 'Play'),
-    ['SetVolume 50'],
+    ['SetVolume 50', 'Play'],
   );
-  assert.equal(study.volume, 90);
-  assert.equal(answer?.result, 'failed');
-  assert.match(answer.words ?? '', /group changed/);
-  assert.match(answer.words ?? '', /turned down Kitchen/);
+  assert.deepEqual([answer?.result, study.volume], ['confirmed', 50]);
+  assert.equal(answer?.words, 'Kitchen speaker and Study speaker turned down to 50.');
 });
 
-test('daemon.speaker_dispatch: a follower swaps sides during a queued join', async (t) => {
+test('daemon.speaker_dispatch: a follower swaps sides during a queued join, and the join goes on', async (t) => {
   const { speakers, kitchen, hall, study, gate, tap, id } = await rooms(t);
   gate.before = (name) => {
     if (name === 'SetAVTransportURI') speakers.joins(hall, study);
   };
   const answer = await tap({ with: id(study) });
   assert.equal(hall.lead, study.ref);
-  assert.equal(
-    kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')),
-    false,
-  );
-  assert.equal(answer?.result, 'refused');
-  assert.match(answer.words ?? '', /group changed/);
+  assert.deepEqual([answer?.result, kitchen.lead], ['confirmed', study.ref]);
+});
+
+test('daemon.speaker_dispatch: a room that joins while a skip waits leaves it one skip', async (t) => {
+  const { speakers, kitchen, study, gate, tap } = await rooms(t);
+  kitchen.play = 'PLAYING';
+  gate.before = (name) => {
+    if (name === 'Next' && study.lead !== kitchen.ref) speakers.joins(study, kitchen);
+  };
+  const answer = await tap('next');
+  assert.deepEqual([answer?.result, study.lead], ['confirmed', kitchen.ref]);
+  assert.deepEqual([kitchen.at, kitchen.asked.filter((a) => a === 'Next').length], [1, 1]);
 });
 
 test('daemon.speaker_dispatch: a failed group read stops the queued skip without retrying', async (t) => {

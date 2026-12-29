@@ -45,7 +45,7 @@ export function endDrafts(t: Tx): number {
       isBlank || context.recipients === undefined
         ? context
         : {
-            ...without(context, 'notSent', 'canSend', 'copies'),
+            ...without(context, 'notSent', 'canSend', 'copies', 'toGo'),
             ...{ mayHaveGone: true, was: wasOf(key, d, context) },
           };
     // The action still needs its own answer. Later posts could have gone after this backup too.
@@ -59,7 +59,14 @@ export function endDrafts(t: Tx): number {
     set.run([JSON.stringify(next), rev, String(d['id'])]);
     if (d['card'] === null || isBlank) continue;
     const now: DraftCard = {
-      ...without(JSON.parse(String(d['body'])) as DraftCard, 'notSent', 'canSend', 'undoUntil', 'held'),
+      ...without(
+        JSON.parse(String(d['body'])) as DraftCard,
+        'notSent',
+        'canSend',
+        'undoUntil',
+        'held',
+        'ordered',
+      ),
       ...{ rev, state: 'expired', earlier: [], mayHaveGone: MAY_HAVE_GONE },
       ...{ grantMaySend: false, noGrant: 'may_have_gone' },
     };

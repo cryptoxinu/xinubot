@@ -159,6 +159,7 @@ test('daemon.house_makers: a Home Assistant at home waits for the token that the
   ha.tokens.add(TOKEN);
   ha.has('light.desk', 'off', { friendly_name: 'Desk', supported_color_modes: ['brightness'] }, 'Study');
   ha.has('lock.front', 'locked', { friendly_name: 'Front door' });
+  ha.has('media_player.den', 'playing', { friendly_name: 'Den', volume_level: 0.2 });
   await hears(await ha.on(), 'home_assistant:Home');
   const said = await adds('home_assistant:Home');
   assert.equal(said.state, 'failed');
@@ -168,9 +169,12 @@ test('daemon.house_makers: a Home Assistant at home waits for the token that the
   assert.equal(account?.service, 'house_maker.hass');
   await a.enter(account.id, 'key', TOKEN);
   assert.equal((await a.check(account.id))['status'], 'connected');
-  await until('its lamp is in the house', () => now(d).parts.length === 1);
+  await until('its lamp and its player are in the house', () => now(d).parts.length === 2);
   assert.equal((await tap(d, named(d, 'Desk'), 'level', 40)).outcomes[0]?.result, 'confirmed');
   assert.deepEqual(ha.acts, ['light.turn_on {"entity_id":"light.desk","brightness_pct":40}']);
+  // A number that the owner sets counts as it is, above what others may ask for too.
+  await tap(d, named(d, 'Den'), 'media', { volume: 80 });
+  assert.equal(ha.entities.get('media_player.den')?.attributes['volume_level'], 0.8);
   assert.equal(
     now(d).candidates.some((c) => c.sign === 'home_assistant'),
     false,

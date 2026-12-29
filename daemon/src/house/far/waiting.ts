@@ -51,7 +51,7 @@ const rowOf = (x: Record<string, unknown>): Row => ({
     ...(x['quiet'] === 1 ? { quiet: true as const } : {}),
     ...(x['require_group'] === null
       ? {}
-      : { requireGroup: JSON.parse(String(x['require_group'])) as string | null }),
+      : { requireGroup: JSON.parse(x['require_group'] as string) as string | null }),
     ...{ part: String(x['part_id']), ability: x['ability'] as Ability },
     value: JSON.parse(String(x['value'])) as Json,
   },
@@ -119,7 +119,10 @@ export class Waiting {
   check(t: Tx, home: string): void {
     if (!this.#o.allowed(t, home))
       t.prepare("UPDATE house_waiting SET state='ended' WHERE state='waiting' AND home=?").run([home]);
+    const now = this.#o.clock.now();
     for (const row of this.#rows(t, home)) {
+      if (row.state === 'waiting' && row.until < now)
+        this.#finish(t, row, 'The time for this order ran out. Nothing was sent.');
       if (row.state === 'sent' && (row.dispatch === null || !this.#o.acts.isUnderWay(row.dispatch)))
         this.#tell(t, row);
       if (row.state === 'ended')
@@ -134,11 +137,8 @@ export class Waiting {
   }
 
   sweep(t: Tx): void {
-    const now = this.#o.clock.now();
     for (const { home } of t.prepare('SELECT DISTINCT home FROM house_waiting').all([]))
       this.check(t, String(home));
-    for (const row of t.prepare("SELECT * FROM house_waiting WHERE state='waiting' AND until < ?").all([now]))
-      this.#finish(t, rowOf(row), 'The time for this order ran out. Nothing was sent.');
   }
 
   #rows = (r: Reader, home: string): Row[] =>

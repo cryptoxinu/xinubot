@@ -25,6 +25,10 @@ import { NO_LABELS } from '../support/temp-store.ts';
 const ITEMS: readonly [tool: string, op: string, rule: string][] = [
   ['mail', 'label', 'free.label'],
   ['mail', 'archive', 'free.archive'],
+  ['mail', 'save_draft', 'free.draft'],
+  ['things', 'add', 'free.todo'],
+  ['bear', 'add', 'free.note'],
+  ['bear', 'change', 'free.note'],
   ['calendar', 'create', 'free.event'],
   ['reminders', 'create', 'free.reminder'],
 ];

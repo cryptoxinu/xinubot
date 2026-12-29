@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { registerJob } from '../../src/scheduler/registries.ts';
-import type { JobOutput } from '../../src/scheduler/registries.ts';
+import type { JobOutput, JobParts } from '../../src/scheduler/registries.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { MINUTE } from '../support/scheduler-lab.ts';
@@ -26,7 +26,10 @@ const LOOKS: Tool = {
 };
 
 /** `job`: what it answers, and what it is to the owner's things. */
-async function waiting(t: TestContext, job?: { effect: 'free' | 'asks'; answer: () => JobOutput }) {
+async function waiting(
+  t: TestContext,
+  job?: { effect: 'free' | 'asks'; answer: () => JobOutput; parts?: Pick<JobParts, 'cutOff' | 'hasBegun'> },
+) {
   const feed = new Feed();
   const seen: { events: readonly { [key: string]: unknown }[]; state: unknown }[] = [];
   const lab = await triggersLab(
@@ -40,7 +43,7 @@ async function waiting(t: TestContext, job?: { effect: 'free' | 'asks'; answer: 
           seen.push(i);
           return Promise.resolve(job.answer());
         };
-        registerJob('acts', run, { effectOf: () => job.effect });
+        registerJob('acts', run, { ...job.parts, effectOf: () => job.effect });
       },
     },
   );
@@ -225,6 +228,79 @@ for (const [what, holds] of Object.entries<Feed['holds']>({
       [1, ['The door may be open.'], []],
     );
   });
+
+for (const effect of ['asks', 'free'] as const)
+  test(`lost.kept_back: when nobody can check before the report goes out, a job that is ${effect === 'free' ? 'free finds the same again' : 'not free keeps what it saved'}`, async (t) => {
+    let lose = (): void => {};
+    const answer = (): JobOutput => {
+      lose();
+      return { result: 'report', text: 'All of them are filed.', state: 'filed' };
+    };
+    const { lab, feed, seen, come } = await waiting(t, { effect, answer });
+    lose = () =>
+      void (feed.holds = (keys, when) => ({ keys, ...(when === 'delivery' ? { unknown: true } : {}) }));
+    await come();
+    assert.deepEqual([seen.length, lab.told('text')], [1, []]);
+    lose = () => {};
+    feed.holds = (keys) => ({ keys });
+    feed.add('four');
+    await lab.tell('message:slack');
+    assert.deepEqual([seen.length, seen[1]?.state], [2, effect === 'free' ? null : 'filed']);
+  });
+
+/** What it had begun before a restart may have left something open. */
+const OPEN = {
+  cutOff: () => ({
+    result: 'report',
+    card: {
+      kind: 'notice',
+      body: { code: 'house_not_safe', text: 'The door may be open.', actions: ['ack'] },
+    },
+    labels: NO_LABELS,
+  }),
+  hasBegun: () => true,
+} satisfies Pick<JobParts, 'cutOff' | 'hasBegun'>;
+
+for (const [what, end] of Object.entries({
+  'it breaks': ['failed', 'failed'],
+  'what started it has gone': ['gated_out', 'changed'],
+  'nobody can say whether that holds': ['failed', 'not_known'],
+  'it is held': ['skipped', 'held'],
+}))
+  test(`lost.cut_off: what had begun and does not go on tells at once what may stand open, when ${what}`, async (t) => {
+    const answer = (): JobOutput => {
+      throw new Error('it broke in the middle');
+    };
+    const { lab, feed, come, state } = await waiting(t, { effect: 'asks', answer, parts: OPEN });
+    if (what === 'what started it has gone') feed.holds = () => ({ keys: [] });
+    if (what === 'nobody can say whether that holds') feed.holds = (keys) => ({ keys, unknown: true });
+    if (what === 'it is held')
+      feed.confirm = (_, keys) => {
+        lab.b.tx((x) => void lab.b.port('holds').add(x, { bot: 'primary', slug: 'waiting' }, 'owner'));
+        return Promise.resolve({ keys });
+      };
+    await come();
+    assert.deepEqual(lab.notices('house_not_safe'), ['The door may be open.']);
+    assert.deepEqual(state('one'), end);
+    await lab.pass(5 * MINUTE, MINUTE);
+    assert.equal(lab.notices('house_not_safe').length, 1, 'and once');
+    assert.deepEqual(lab.notices('automation_failed'), [], 'one card says it');
+  });
+
+test('lost.cut_off: a hold on what waits after a restart does not keep back what may stand open', async (t) => {
+  let isOpen = false;
+  const parts = { ...OPEN, cutOff: () => (isOpen ? OPEN.cutOff() : null) };
+  const answer = (): JobOutput => ({ result: 'nothing' });
+  const { lab, feed, seen, come, state } = await waiting(t, { effect: 'asks', answer, parts });
+  feed.holds = (keys) => ({ keys, unknown: true });
+  await come();
+  assert.equal(state('one')[0], 'due');
+  isOpen = true;
+  lab.b.tx((x) => void lab.b.port('holds').add(x, { bot: 'primary', slug: 'waiting' }, 'owner'));
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([lab.notices('house_not_safe'), seen.length], [['The door may be open.'], 0]);
+  assert.deepEqual(state('one'), ['skipped', 'held']);
+});
 
 test('lost.missed: work that did nothing says so of those that still hold, and never that it has run', async (t) => {
   let lose = (): void => {};

@@ -28,7 +28,7 @@ test('house.tool: a bot does what the owner named, and reads back what the devic
   assert.equal((facts.target as { what: string }).what, 'Kitchen lamp: off');
   assert.deepEqual([result.receipt?.level, result.isError], ['read_back', undefined]);
   assert.equal((json['outcomes'] as { result: string }[])[0]?.result, 'confirmed');
-  assert.deepEqual([h.last().body.line, h.last().body.undo?.before.length], ['Kitchen lamp: off.', 1]);
+  assert.deepEqual([h.last().body.line, h.last().body.undo?.before.length], ['“Kitchen lamp”: off.', 1]);
   assert.equal(h.log_().find((r) => String(r['cause']).startsWith('bot:run_'))?.['value_to'], '"off"');
 });
 
@@ -207,7 +207,7 @@ test('house.tool: what never left is an error that did nothing, and what is sile
   h.driver.answers.set(prt(1), () => Promise.resolve('no_answer'));
   const silent = await h.calls('act', { parts: [prt(1)], ...OFF }, { said });
   assert.deepEqual([silent.result.receipt?.level, silent.result.applied], ['submitted', undefined]);
-  assert.equal(h.last().body.line, 'Kitchen lamp did not answer.');
+  assert.equal(h.last().body.line, '“Kitchen lamp” did not answer.');
   h.host.moves('elsewhere');
   await h.clock.advance(10);
   const away = await h.calls('act', { parts: [prt(1)], ...OFF }, { said });
@@ -343,6 +343,19 @@ test('house.tool: a search says what was heard, how it is added, and no address'
   assert.equal(result.labels?.untrusted, true);
   assert.equal((json['heard'] as unknown[]).length, 1);
   assert.doesNotMatch(JSON.stringify(json), /127\.0\.0\.1|A1B2/);
+});
+
+test('house.elsewhere.tool: a wish without a part still has to stay in one house', async (t) => {
+  const h = await chatHouse(
+    t,
+    some,
+    (d) => void d.has(11, { name: 'Reading lamp', kind: 'light', told: { power: 'on' } }, THERE),
+  );
+  const args = { parts: [prt(11)], ...OFF };
+  const unclear = await h.calls('act', args, { said: 'make it cosy' });
+  assert.deepEqual([unclear.json['asked'], acts(h.lake)], [true, []]);
+  const there = await h.calls('act', args, { said: 'make it cosy at the lake house' });
+  assert.deepEqual([there.effect, acts(h.lake)], ['external_effect', ['act power "off"']]);
 });
 
 test('house.elsewhere.tool: a scene stays in the named house', async (t) => {

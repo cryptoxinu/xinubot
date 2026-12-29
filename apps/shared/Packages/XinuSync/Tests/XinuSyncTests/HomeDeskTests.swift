@@ -212,11 +212,14 @@ import XinuSecurity
     let phone = Phone(
       [daemon], folder: Opened.folder(), home: HomeWatch(region: region, records: records))
     await phone.client.start()
-    _ = try await phone.pair(.first, daemon)
+    let first = try await phone.pair(.first, daemon).deviceId
     await phone.client.home?.turnOn()
     #expect(heard.bodies.withLock { $0.count } == 1)
-    _ = try await phone.pair(.newKeys, daemon)
+    await daemon.showCode()
+    let second = try await phone.pair(.newKeys, daemon).deviceId
+    #expect(second != first)
     try await eventually("the new device says it") { heard.bodies.withLock { $0.count == 2 } }
+    #expect(await daemon.seen.last { $0.path == "/house/presence" }?.device == second)
     #expect(heard.bodies.withLock { $0.last?["state"] } == .string("home"))
     await phone.client.wipe()
   }

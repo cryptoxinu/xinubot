@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
+import { withoutHealth } from '../backup/without-health.ts';
 import { HELD_BY } from '../engine/rows.ts';
 import type { SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
@@ -55,6 +56,8 @@ const META = [
   ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
   // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
   'expected_back_at',
+  // Where the owner is, their phone says to the real bots alone.
+  'owner_place',
   TRY_WANTED,
 ];
 
@@ -62,6 +65,8 @@ const META = [
 export function strip(db: SqlDriver): void {
   // What is taken out is written over, and not only forgotten.
   db.exec('PRAGMA secure_delete = ON');
+  // Before the files are listed, so that none with such a number is cloned.
+  withoutHealth(db);
   db.exec('PRAGMA foreign_keys = OFF');
   db.transaction(() => {
     // Here a row may go that is never deleted elsewhere. What forbids it stands there again afterwards.

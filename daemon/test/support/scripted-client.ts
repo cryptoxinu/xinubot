@@ -58,10 +58,12 @@ export interface Forged {
 export class Refused extends Error {
   readonly answer: Answer;
   readonly code: string;
+  readonly details: unknown;
 
   constructor(answer: Answer) {
     super(`${answer.status} ${answer.bytes.toString()}`);
     this.answer = answer;
+    this.details = answer.body['details'];
     this.code = answer.body['code'] as string;
   }
 }

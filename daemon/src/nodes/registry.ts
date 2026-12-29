@@ -1,4 +1,5 @@
 import type { JsonObject, NodeCapabilities, NodeLentNow } from '@xinu/proto';
+import { othersFirst } from '../clock.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { epochOf } from '../gateway/meta.ts';
@@ -215,7 +216,7 @@ export class Registry implements Nodes, SocketHandler {
               ? {}
               : await this.#trust(deviceId, challenge);
           if (this.#lines.get(deviceId) !== line) throw offline();
-          setImmediate(() => {
+          void othersFirst().then(() => {
             if (this.#lines.get(deviceId) === line) void this.#ask(deviceId, line);
           });
           return { epoch: this.#store().readTx(epochOf), approved, approvers: [] };

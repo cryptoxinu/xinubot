@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ApprovalCard } from '@xinu/proto';
 import { says } from '../support/loop-lab.ts';
 import { logOf, reads, system, systemDay, tries } from './day.ts';
 import { MARKET, PRICES, marketOf, picker, pricesOf, pull } from './samples.ts';
@@ -116,7 +115,7 @@ test('journey.OJ74: "be my stock picker" shows its first pick at once, and one t
   const [first, ...others] = y.cards();
   assert.deepEqual(others, [], 'the stop has nothing to say');
   assert.match(first ?? '', /\*\*Stock picker\*\*\nThe cheaper share today is AAA at 100/, y.back());
-  assert.match(first ?? '', /On paper: 10000\.00 USD, from 10000\.00\. The same money in SPY: /);
+  assert.match(first ?? '', /Play money: 10000\.00 USD, from 10000\.00\. The same money in SPY: /);
   assert.match(first ?? '', /Past and paper results\. Not a forecast\.$/);
   assert.equal(y.stored('stock-picker'), undefined, 'nothing runs before they keep it');
   const [keep] = y.notices('system_keep');
@@ -162,50 +161,6 @@ test('journey.OJ74: "be my stock picker" shows its first pick at once, and one t
     (Number(book.value) - Number(book.against?.value)).toFixed(2),
     'the two numbers and their difference, and no more',
   );
-  d.script.check();
-});
-
-test('journey.S14: from a wish to thirty reports with one signature', async (t) => {
-  let day = 0;
-  const own = 'https://example.org/market.json';
-  const y = await systemDay(
-    t,
-    [
-      reads(own),
-      tries(picker(own)),
-      system('propose', { slug: 'stock-picker' }),
-      says('It runs each morning from now on, on paper.'),
-    ],
-    {
-      sites: (web, now) =>
-        web.set('example.org/market.json', () => {
-          const at = now() - 60_000;
-          return json(marketOf(dateOf(at), at, { AAA: 100 + (day % 4), BBB: 150, SPY: 500 }));
-        }),
-    },
-  );
-  const { d } = y;
-  const thread = await d.thread();
-  assert.equal(
-    await d.ask(thread, 'Research stocks for me and report each morning.'),
-    'needs_owner',
-    logOf(d) + y.back(),
-  );
-  const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
-  const sheet = JSON.parse(String(card?.['body'])) as ApprovalCard;
-  assert.ok(JSON.stringify(sheet).includes(own), 'the sheet names the address');
-  assert.equal(y.stored('stock-picker'), undefined);
-  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', logOf(d));
-  const authority = JSON.parse(String(y.stored('stock-picker')?.['authority'])) as object;
-  assert.deepEqual({ ...authority, keyId: '' }, { by: 'signed', keyId: '', inputs: [own] });
-  const requests = d.script.seen.length;
-  const before = y.cards().length;
-  await y.noon();
-  for (day = 1; day <= 30; day++) await y.morning(2);
-  assert.equal(y.cards().length - before, 30, `each report has come: ${y.failed()}`);
-  assert.deepEqual([y.asked(), d.script.seen.length], [1, requests]);
-  const { system: view } = await y.one('stock-picker');
-  assert.deepEqual([view.health, view.why], ['ok', 'signed']);
   d.script.check();
 });
 

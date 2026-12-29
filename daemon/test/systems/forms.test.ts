@@ -7,7 +7,7 @@ import { type Draft, type System, digestOf, readDraft } from '../../src/systems/
 import { readResult } from '../../src/systems/result.ts';
 import { cardText } from '../../src/systems/words.ts';
 import { NONE } from '../../src/tools/labels.ts';
-import { PRICES, type Sample, picker, pull } from './samples.ts';
+import { PRICES, type Sample, picker, pull, runLog } from './samples.ts';
 
 const FULL = { space: 'personal', runtime: { language: 'js' }, inputs: [] };
 const draftOf = ({ manifest, files }: Sample, more: JsonObject = {}): Draft =>
@@ -25,7 +25,7 @@ const why = (fn: () => unknown): string => {
 test('system.manifest: what no build has yet is refused by its name, and never left out in silence', () => {
   const later: JsonObject = {
     ...{ uses: [{ url: 'https://example.com/' }], feeds: ['a'], reads: { trackers: ['x'] } },
-    ...{ writes: { trackers: ['x'] }, pages: [{ name: 'p' }] },
+    writes: { trackers: ['x'] },
   };
   for (const [field, value] of Object.entries(later))
     assert.match(
@@ -74,6 +74,32 @@ test('system.manifest: what no build has yet is refused by its name, and never l
     why(() => draftOf({ ...pull(), files: { ...files, 'src/big.txt': 'x'.repeat(65_537) } })),
     /64 KB/,
   );
+});
+
+test('system.manifest: a page names the step that draws it, and a form the page that it stands on', () => {
+  const s = runLog();
+  assert.equal(
+    why(() => draftOf(s)),
+    'taken',
+  );
+  const [log = {}, week = {}] = s.manifest['steps'] as JsonObject[];
+  const [page = {}] = s.manifest['pages'] as JsonObject[];
+  const form = { kind: 'form', page: 'log', form: 'add' };
+  const wrong: [JsonObject, RegExp][] = [
+    [{ pages: [{ ...page, step: 'none' }] }, /no step "none" draws log/],
+    [{ pages: [page, page] }, /two pages have the same name/],
+    [{ pages: [{ ...page, name: '../x' }] }, /manifest/],
+    [{ steps: [{ ...log, trigger: { ...form, page: 'none' } }, week] }, /there is no page "none"/],
+    [{ steps: [log, { ...week, trigger: form }] }, /two steps start by the same form/],
+    [{ steps: [{ ...log, trigger: { ...form, more: 1 } }, week] }, /a form is/],
+    [{ steps: [{ ...log, trigger: { kind: 'form', page: 'log' } }, week] }, /a form is/],
+  ];
+  for (const [more, what] of wrong)
+    assert.match(
+      why(() => draftOf(s, more)),
+      what,
+      JSON.stringify(more),
+    );
 });
 
 test('system.digest: another line of code, another test or another word of the manifest is another version', () => {
@@ -126,7 +152,7 @@ test('result.shapes: a result holds as a whole, or none of it is kept', () => {
     [{ ...good, state: 'x'.repeat(33_000) }, /32 KB/],
     [{ ...good, because: [] }, /no_reason/],
     [{ ...good, marks: [{ instrument: 'AAA', price: 1, at: 1 }] }, /no_book/],
-    ...['files', 'pages', 'wake'].map((k): [JsonObject, RegExp] => [{ ...good, [k]: [] }, /not_built/]),
+    ...['files', 'wake'].map((k): [JsonObject, RegExp] => [{ ...good, [k]: [] }, /not_built/]),
   ];
   for (const [r, what] of wrong) assert.match(read(PULL, r), what, JSON.stringify(r).slice(0, 80));
 });
@@ -167,7 +193,7 @@ test('result.labels: what a page may have written stays marked, and it makes no 
   const still = { ...version, draft: { ...version.draft, system: { ...version.draft.system, inputs: [] } } };
   assert.equal(labelsOf(still).untrusted, false);
   const card = cardText({
-    ...{ system: PULL, step: PULL.steps[0] ?? assert.fail(), lines: [] },
+    ...{ system: PULL, step: PULL.steps[0] ?? assert.fail(), lines: [], from: ['example.com'] },
     r: {
       ...{ v: 1, result: 'report', because: [{ field: '[x](https://example.net)', value: '![p](u)' }] },
       text: '# Big\n[tap](https://example.net) <img src=x>',

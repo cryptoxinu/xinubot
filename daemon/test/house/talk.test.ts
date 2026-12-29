@@ -24,11 +24,11 @@ const acts = (d: FakeDriver): string[] => d.asked.filter((a) => a.startsWith('ac
 test('house.talk: a plain sentence is carried out by code, and its card says what came of it (rule 26)', async (t) => {
   const h = await chatHouse(t, some);
   assert.equal(h.says('turn off the kitchen lamp'), true);
-  assert.equal(h.last().body.line, 'Kitchen lamp: off, sent and not confirmed yet.');
+  assert.equal(h.last().body.line, '“Kitchen lamp”: off, sent and not confirmed yet.');
   await h.clock.advance(10);
   const { body, labels } = h.last();
   assert.equal(h.cards().length, 1);
-  assert.equal(body.line, 'Kitchen lamp: off.');
+  assert.equal(body.line, '“Kitchen lamp”: off.');
   assert.deepEqual(body.parts[0]?.state, { ability: 'power', value: 'off' });
   assert.deepEqual(body.undo?.before, [{ part: prt(1), ability: 'power', value: 'on' }]);
   // The device gave the name itself, so the card is text from outside (rule 8).
@@ -52,7 +52,7 @@ test('house.talk: "everything off" leaves what must not go off, and names it (ru
   h.store.tx((x) => h.house.edits.patchPart(x, prt(3), { leaveAlone: true }));
   assert.equal(h.says('turn everything off'), true);
   await h.clock.advance(10);
-  assert.match(h.last().body.line, /^Kitchen lamp and Desk lamp: off\. Left as they are: .*Freezer/);
+  assert.match(h.last().body.line, /^“Kitchen lamp” and “Desk lamp”: off\. Left as they are: .*Freezer/);
   assert.deepEqual([h.part(3)?.state[0]?.value, h.part(4)?.state[0]?.value], ['on', 'locked']);
 });
 
@@ -146,7 +146,7 @@ test('house.talk: a scene is run by its name, and what is silent is named', asyn
   assert.equal(h.says('movie night'), true);
   assert.equal(h.last().body.line, 'Movie night: sent and not confirmed yet.');
   await h.clock.advance(10);
-  assert.equal(h.last().body.line, 'Movie night: done. Desk lamp did not answer.');
+  assert.equal(h.last().body.line, 'Movie night: done. “Desk lamp” did not answer.');
   assert.deepEqual(
     h.last().body.undo?.before.map((b) => b.part),
     [prt(1)],

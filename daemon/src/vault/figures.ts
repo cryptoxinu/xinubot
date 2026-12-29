@@ -60,6 +60,7 @@ const SIGN =
 export const isSign = (t: Token | undefined): boolean =>
   t !== undefined &&
   (SIGN.test(t.text.toLowerCase().replace(/[.,;!?]+$/, '')) || /^[#*]\d{1,3}$/.test(t.text));
+const AND_THEN = /^(?:then|dann|danach|luego|después|puis|ensuite|poi|and|und|y|et|e)$/;
 /** "star 4471 pound", "*77 4471", "# 5582 *": the signs beside a code are typed with it. */
 export function withSigns(list: readonly Token[], f: Found): Found {
   if (f.kind !== 'code') return f;
@@ -67,8 +68,19 @@ export function withSigns(list: readonly Token[], f: Found): Found {
   let last = list.findLastIndex((t) => t.start < f.end && f.end <= t.end);
   if (first < 0 || last < 0) return f;
   const [from, to] = [first, last];
-  while (isSign(list[first - 1]) && !endsClause(list[first - 1]!)) first--;
-  while (isSign(list[last + 1]) && !/[.,;!?]$/.test(list[last]!.text)) last++;
+  const isOpen = (i: number): boolean => !/[.;!?]$/.test(list[i]?.text ?? '.');
+  // "star, then 4471", "4471 then star": the word that joins them goes along.
+  const joins = (i: number): boolean => AND_THEN.test(at(list, i));
+  while (first > 0 && isOpen(first - 1)) {
+    if (isSign(list[first - 1])) first--;
+    else if (joins(first - 1) && isSign(list[first - 2]) && isOpen(first - 2)) first -= 2;
+    else break;
+  }
+  while (isOpen(last)) {
+    if (isSign(list[last + 1]) && !list[last]!.text.endsWith(',')) last++;
+    else if (joins(last + 1) && isOpen(last + 1) && isSign(list[last + 2])) last += 2;
+    else break;
+  }
   return {
     ...f,
     start: first < from ? list[first]!.start : f.start,

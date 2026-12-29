@@ -41,7 +41,8 @@ final class PhoneAlarms: AlarmSetter {
   }
 
   func cancel(_ id: UUID) {
-    // It throws for one that is not there any more, and that is what was asked for.
+    // One that sounds is stopped, and one that waits is taken away. Each throws for what is not so, or not there.
+    try? AlarmManager.shared.stop(id: id)
     try? AlarmManager.shared.cancel(id: id)
   }
 
@@ -53,23 +54,32 @@ final class PhoneAlarms: AlarmSetter {
         text: "In 10 minutes", textColor: .white, systemImageName: "clock.arrow.circlepath"),
       secondaryButtonBehavior: .custom)
     return .alarm(
-      schedule: .fixed(alarm.at),
+      schedule: schedule(alarm),
       attributes: AlarmAttributes(
         presentation: AlarmPresentation(alert: alert), metadata: ReminderAlarm(), tintColor: .gray),
       stopIntent: StopAlarm(alarm.id), secondaryIntent: PutOffAlarm(alarm.id))
   }
 
+  /// By the clock the system knows only an hour and a minute, and takes the next time that the phone shows them.
+  private static func schedule(_ alarm: RealAlarm) -> Alarm.Schedule {
+    guard let hour = alarm.clock?.hour, let minute = alarm.clock?.minute else {
+      return .fixed(alarm.at)
+    }
+    return .relative(.init(time: .init(hour: hour, minute: minute), repeats: .never))
+  }
+
   /// The owner has heard it: it is noted first, and then the notice behind it goes.
   func heard(_ id: UUID) throws -> AlarmRecord? {
     let one = try records.change { book -> AlarmRecord? in
-      guard let one = book.alarms.values.first(where: { $0.alarm == id }) else { return nil }
+      guard let one = book.alarms.values.first(where: { $0.all.contains(id) }) else { return nil }
       book.alarms[one.firing]?.state = .stopped
       return one
     }
-    if let one {
-      UNUserNotificationCenter.current().removePendingNotificationRequests(
-        withIdentifiers: [one.net])
-    }
+    guard let one else { return nil }
+    for other in one.all where other != id { cancel(other) }
+    let center = UNUserNotificationCenter.current()
+    center.removePendingNotificationRequests(withIdentifiers: [one.net])
+    center.removeDeliveredNotifications(withIdentifiers: [one.net])
     return one
   }
 

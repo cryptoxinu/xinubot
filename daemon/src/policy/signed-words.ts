@@ -5,17 +5,19 @@ import { findRow, signInOf } from '../connections/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey, spaceOfReadyKey } from './mac-items.ts';
-import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
+import { type MailSwitch, mailSwitchIn, mailboxIn, mailboxOf } from './mail-items.ts';
+import { replacedBy } from './own-mailboxes.ts';
 import { type SlackItem, slackItemIn } from './slack-items.ts';
-import { calledIn } from './registries.ts';
+import { calledIn, nameOfBot } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
-import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import { SECOND_LOOK, isLocalOnlyKey, mcpServer } from './settings.ts';
 import { LENDING_WORDS, houseIn, houseWords, isLending, mayLendIn, nodeIn } from './node-items.ts';
 import { notesIn, notesKey, notesWords, scopeIn } from './notes-items.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 import { sendIfAllowed } from '../voices/ports.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
+import { wikiIn, wikiWords } from './wiki-items.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -75,6 +77,12 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
       ? [`Nothing from ${space} goes to a search or a page reader outside this Mac.`]
       : [`What stands in ${space} may go to a search and a page reader outside this Mac.`];
   }
+  if (key === SECOND_LOOK)
+    return value === true
+      ? [
+          'Before something goes to others without a question, a second model looks at it. Where it objects, or does not answer, you are asked. It allows nothing.',
+        ]
+      : ['What may go to others without a question goes without the look of a second model.'];
   if (key === MAC_LICENCE) {
     const { text } = fields(value);
     return [
@@ -114,6 +122,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   }
   const mail = mailSwitchIn(key);
   if (mail !== null) return ofMail(r, mail, value);
+  const mailbox = mailboxIn(key);
+  if (mailbox !== null) return ofMailbox(r, mailbox, value);
   const telegram = setupIn(key);
   if (telegram !== null) return ofTelegram(r, telegram, value);
   const notes = notesIn(key);
@@ -122,6 +132,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   if (node !== null) return ofNode(r, node, value);
   const slack = slackItemIn(key);
   if (slack !== null) return ofSlack(r, slack, value);
+  const wiki = wikiIn(key);
+  if (wiki !== null) return wikiWords(capital(wiki), value);
   if (key.startsWith(SHEET_KEYS)) {
     if (value === null) return ['A tracker follows this sheet only while nobody else can open it.'];
     // Its own lane says which sheet, and which tracker.
@@ -148,6 +160,15 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
     : [ofTool(who, space, tool, value)];
 }
 
+function mailboxName(r: Reader, row: NonNullable<ReturnType<typeof findRow>>): string {
+  const { address, readUnder } = row.config;
+  // Two accounts of one service look alike, and what is signed is meant for this address. One that was read under an
+  // earlier sign-in may be that of somebody else, and is not named.
+  const isOfNow = typeof address === 'string' && address !== '' && readUnder === signInOf(r, row);
+  const at = isOfNow && address !== row.label ? ` (${address})` : '';
+  return `${quote(row.label)}${at} in ${capital(row.space)}`;
+}
+
 /** Whether new messages of a workspace start work, and what bots may do in one of its conversations. */
 function ofSlack(r: Reader, item: SlackItem, value: Json): string[] | null {
   const row = findRow(r, item.account);
@@ -172,6 +193,34 @@ function ofSlack(r: Reader, item: SlackItem, value: Json): string[] | null {
   return value === null ? [`Your bots only read in ${place}.`] : null;
 }
 
+/** Whether a mailbox is the own address of a bot. */
+function ofMailbox(r: Reader, account: string, value: Json): string[] | null {
+  const row = findRow(r, account);
+  if (row === null)
+    return value === null ? ['What was signed for a mail account that is gone counts no more.'] : null;
+  const name = mailboxName(r, row);
+  if (value === null)
+    return [`The mailbox ${name} is yours again. What you send to it starts no work of a bot by itself.`];
+  const own = mailboxOf(value);
+  if (own === null) return null;
+  const old = findRow(r, replacedBy(r, account, row.space, own) ?? '');
+  return [
+    `The mailbox ${name} is the own address of the bot ${quote(nameOfBot(r, own.bot) ?? own.bot)}.`,
+    ...(own.from.length === 0
+      ? ['No mail in it starts anything before you name an address from which only you write.']
+      : [
+          `Nobody but you writes from: ${listed(own.from)}. The bot reads a mail from there and tells you what it could do with it.`,
+          ...(old === null
+            ? []
+            : [
+                `It takes the place of the mailbox ${mailboxName(r, old)}: work of the bot that starts with your mail there starts with your mail here from now on, and no longer there.`,
+              ]),
+          'No mail is an order. The bot does nothing with one before you say so in the chat, and mail from anywhere else starts nothing.',
+        ]),
+    'Nothing in it counts as yours: the morning mail, the wiki and how you write leave it out.',
+  ];
+}
+
 /** Whether mail leaves from an account, and whether new mail in it starts work. */
 function ofMail(
   r: Reader,
@@ -181,12 +230,7 @@ function ofMail(
   const row = findRow(r, account);
   if (row === null)
     return value === null ? ['What was signed for a mail account that is gone counts no more.'] : null;
-  const { address, readUnder } = row.config;
-  // Two accounts of one service look alike, and what is signed is meant for this address. One that was read under an
-  // earlier sign-in may be that of somebody else, and is not named.
-  const isOfNow = typeof address === 'string' && address !== '' && readUnder === signInOf(r, row);
-  const at = isOfNow && address !== row.label ? ` (${address})` : '';
-  const name = `${quote(row.label)}${at} in ${capital(row.space)}`;
+  const name = mailboxName(r, row);
   if (of === 'sends')
     return value === true
       ? [
@@ -327,7 +371,7 @@ export function ofBot(key: string, value: Json): string[] | null {
     case 'mode':
       if (value === 'run_everything')
         return [
-          `${name} works without asking first in work that you began, while you are there and until it has read something from outside. ${sendIfAllowed() === null ? '' : 'It then sends messages to people you have written to without your Send. '}It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
+          `${name} works without asking first in work that you began, while you are there; once it has read something from outside it asks before what you did not order. ${sendIfAllowed() === null ? '' : 'It then sends messages to people you have written to without your Send. '}It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
         ];
       if (value === 'read_only')
         return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];

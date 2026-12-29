@@ -5,6 +5,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import { FORWARDED } from '../memory/pass/own-words.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { GIVEN_BACK } from '../tools/labels.ts';
 import type { Target } from './acts.ts';
 import { houseCommands, languageOf } from './commands.ts';
@@ -49,6 +50,8 @@ export interface OrderAt {
  * `ownerOrder`, which takes its place. So it knows no more words: what it cannot read for certain is one card, no refusal.
  */
 export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
+  // An app order is read by the policy. Leave the old wording check out of that path.
+  if (requiresProof(r)) return 'perhaps';
   const { said, isAbove } = wordsAround(r, at.runId);
   // All that they typed: a message that also brings a mail along is no plain one.
   const all = isAbove ? '' : ownWords(r, at.runId);
@@ -83,7 +86,7 @@ function isPlainOrder(house: House, r: Reader, said: string, { part, ability, va
   );
 }
 /** One order is one act: what this order has asked of the thing already is not asked of it again by itself. */
-function isCarriedOut(r: Reader, runId: string, { part, ability, value }: Target): boolean {
+export function isCarriedOut(r: Reader, runId: string, { part, ability, value }: Target): boolean {
   return r
     .prepare(
       `SELECT ability, value_to FROM house_log WHERE part_id = ?2 AND ability = ?3
@@ -196,12 +199,17 @@ export const namedIn = (house: House, r: Reader, said: string): Set<string> =>
  * The same of what the owner said in this run, in the one house of which it speaks. Where nobody can tell which house that
  * is, it names none, and a card lists what would be done. `last`: the house that the talk was about before.
  */
-export function namedByOwner(house: House, r: Reader, runId: string, last: string | null): Set<string> {
-  const { readings } = readIn(ownWords(r, runId), housesIn(house.view(r)), (words, { view }) => {
+export function namedByOwner(house: House, r: Reader, runId: string, last: string | null) {
+  const homes = housesIn(house.view(r));
+  const said = ownWords(r, runId);
+  const { readings } = readIn(said, homes, (words, { view }) => {
     const found = namedBy(new Names(view, languageOf('en')), wordsOf(words));
     return found.size === 0 ? null : [...found];
   });
-  return new Set(chosen(r, readings, { device: deviceOf(r, runId), last })?.means);
+  // Even a wish that names no part, such as “make it cosy”, belongs to just one house.
+  const choices = readings.length > 0 ? readings : readIn(said, homes, (): string[] => []).readings;
+  const one = chosen(r, choices, { device: deviceOf(r, runId), last });
+  return { home: one?.house.id, named: new Set(one?.means) };
 }
 /** The device on which the owner said it. */
 export const deviceOf = (r: Reader, runId: string): string =>

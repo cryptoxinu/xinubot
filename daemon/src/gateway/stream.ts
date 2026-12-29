@@ -287,13 +287,15 @@ export class Streams implements DeltaSink {
   ask(deviceId: string, q: DeviceQuestion): void | (() => void) {
     const { type, payload } = q;
     const text = JSON.stringify({ type, payload, at: this.#h.clock.now() });
+    // Two runs can ask one phone at a time, and neither question takes the place of the other.
+    const key = q.type === 'place.asked' ? `${type} ${q.payload.askId}` : type;
     const canSend = q.type === 'notes.asked' ? q.canSend : undefined;
     for (const client of this.#clients) {
-      if (client.device.id === deviceId) client.latest(type, text, canSend);
+      if (client.device.id === deviceId) client.latest(key, text, canSend);
     }
     if (canSend === undefined) return;
     return () => {
-      for (const client of this.#clients) if (client.device.id === deviceId) client.withdraw(type, canSend);
+      for (const client of this.#clients) if (client.device.id === deviceId) client.withdraw(key, canSend);
     };
   }
 
