@@ -1,8 +1,8 @@
 import Foundation
 
-/// Where `xinu-near` runs (`docs/plan/lanes/L92-near-seam.md`). It reads its own file, writes none, starts nothing, listens
-/// nowhere, and dials one port over TCP and IPv4, never one of this Mac. A profile can name no address but "localhost", so
-/// which device is dialled is held by the program alone.
+/// Where `xinu-near` runs (`docs/plan/lanes/L92-near-seam.md`). It reads its own file, writes none, starts nothing and
+/// listens nowhere. The profile names one TCP port over IPv4. The program checks the device address before connecting
+/// and checks the peer address again before sending the request.
 enum NearSandbox {
   static func plan(node: String, script: String, port: Int, data: URL) -> LaunchPlan {
     let (node, script) = (SandboxText.real(node), SandboxText.real(script))
@@ -19,7 +19,7 @@ enum NearSandbox {
     return given.reduce(rules) { text, one in text.replacing(one.key, with: one.value) }
   }
 
-  /// The last rule that fits wins.
+  /// The host fills in the two paths and the device port before launch.
   static let rules = """
     (version 1)
     (deny default)
@@ -45,10 +45,8 @@ enum NearSandbox {
     (allow file-read-metadata (literal "/etc") (literal "/var") (literal "/tmp"))
     (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
     (allow system-socket)
-    ; Of IPv4 alone: with IPv6 open too, the mapped addresses of this Mac get past the refusal. A rule with "local" in it
-    ; would refuse the device as well.
-    ; This Mac is asked about first: once the port fits, the system takes "localhost" for false.
-    (allow network-outbound (require-all (require-not (remote tcp4 "localhost:*")) (remote tcp4 "*:@PORT@")))
-    (deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
+    ; The exception names the same port as the permission. All other ports are closed by default.
+    (allow network-outbound (remote tcp4 "*:@PORT@"))
+    (deny network-outbound (remote tcp4 "localhost:@PORT@") (remote tcp6 "localhost:@PORT@"))
     """
 }

@@ -49,6 +49,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   mandates: { state: 'stopped', purpose_by: 'owner', report: 'each', away_days: 3, version: 1, revision: 1 },
   mandate_drafts: { why: 'new', state: 'open' },
   automations: { bot: 'primary', slug: 'planted', priority: 'normal', provenance: 'user' },
+  owner_attempts: { id: 'try_1', way: 'siri', kind: 'while_closed', count: 1 },
+  standing_orders: { bot: 'primary', automation: 'planted', people: JSON.stringify([CANARY]) },
   watches: { bot: 'primary', automation: 'planted' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
   rule_changes: { kind: 'text_rule', key: 'k' },
@@ -73,6 +75,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok' },
   collections: { space: 'work', slug: 'planted' },
+  finds: { kind: 'bill', state: 'told', stage: 'found' },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
   model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },
@@ -191,6 +194,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     doc_edits: 'dce',
     file_jobs: 'fjb',
     find_picks: 'fpk',
+    finds: 'fnd',
     wishes: 'wsh',
   },
 };
@@ -222,6 +226,8 @@ export const tablesOfAccounts = (x: MemoryTest): string[] => [
 function plantRows(x: MemoryTest, t: Tx, from?: string): void {
   const only = from === undefined ? null : new Set(tablesOfAccounts(x));
   const { db } = openOf(t);
+  // An order of a routine comes before the routine in the list of tables.
+  db.prepare('PRAGMA defer_foreign_keys = ON').run();
   const run =
     x.count('SELECT count(*) FROM runs') > 0 ? String(db.prepare('SELECT id FROM runs').get()?.['id']) : '';
   const thread = String(db.prepare('SELECT thread_id FROM runs').get()?.['thread_id']);

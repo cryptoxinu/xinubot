@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
 import { attentionModule } from './attention/module.ts';
+import { findersModule } from './finders/module.ts';
 import { attentionRulesModule } from './attention/rules.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
@@ -34,6 +35,7 @@ import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { appleMessagesModule } from './connectors/apple-messages/module.ts';
 import { moreConnections } from './connectors/more/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
@@ -56,10 +58,13 @@ import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
 import { systemsModule } from './systems/module.ts';
 import { trackersModule } from './trackers/module.ts';
+import { transcriptsModule } from './transcripts/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
+import { protectionModule } from './protection/module.ts';
+import { PROTECTION } from './protection/open.ts';
 import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
@@ -67,6 +72,8 @@ import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
+import { triesModule } from './tries/module.ts';
+import { unlockModule } from './unlock/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
 import { secondOpinionModule } from './second-opinion/module.ts';
@@ -216,6 +223,8 @@ export const modules = (o: {
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // What is said in films, podcasts and recordings (W37). Beside the pages it needs the files, and the recogniser of this Mac.
+    ...(o.waits === undefined ? [{ module: transcriptsModule({ folder: o.dir.root }) }] : []),
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
     // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
@@ -291,12 +300,16 @@ export const modules = (o: {
             }),
             whenPaused: true as const,
           },
+          // Who claims to be the owner or somebody they know, and what kind a file from outside really is.
+          ...(PROTECTION.open ? [{ module: protectionModule(), whenPaused: true as const }] : []),
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           { module: moreConnections(o.dir.temp, o.web?.ca) },
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them, each after a signature.
+          { module: appleMessagesModule() },
           // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
           { module: notesModule() },
           // The owner's calendars at the same services (L21).
@@ -318,6 +331,10 @@ export const modules = (o: {
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // "Who tried" is there while paused, too, and without the lock.
+    { module: triesModule(), whenPaused: true },
+    // The owner opens their app, and what they order in it is theirs, also while paused.
+    { module: unlockModule({ dir: o.dir }), whenPaused: true },
     // The owner's own four numbers a day (L25e). Off and the days themselves need no run, so they count while paused too.
     ...(o.waits === undefined ? [{ module: healthDaysModule(), whenPaused: true as const }] : []),
     // What the owner's choice "Full access" turns on (L53).
@@ -365,6 +382,8 @@ export const modules = (o: {
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
+          // What the bots notice by themselves (L91b), told by the way above.
+          { module: findersModule() },
           // How the owner decides, read from what they do (L98), above memory and the parts that hold those acts.
           { module: waysModule() },
         ]

@@ -85,10 +85,16 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],
+  // Without it work of a bot would start the bot again after a restore, as nobody knew any more that it was its own.
+  'work_behind',
+  // Without them the same bill would be told of once more, and what the owner called wrong would come back.
+  ...['finds', 'find_history'],
   // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.
   ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
+  // What was told once is not told again.
+  'noted_tries',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
@@ -107,6 +113,10 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
   'find_picks',
+  // On which device the PIN rests, who tried, and whom the owner has blocked.
+  ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
+  // What the owner ordered with a routine. It hangs on a key, which is judged each time.
+  'standing_orders',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
   // With what words a model made a picture, and what it cost. The picture lies with its card.
@@ -115,6 +125,11 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
 export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
+  // An open app does not survive a restore: the owner opens it again with their face or finger.
+  unlock_sessions: { why: 'which apps are open now' },
+  owner_pin: {
+    why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
+  },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
   mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },

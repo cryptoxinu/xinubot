@@ -47,6 +47,14 @@ import XinuStore
     #expect(workspace.entriesLost(by: view(2)) == nil)
   }
 
+  @Test func theRestoreShowsTheCurrentPauseEvenAfterSettingsChange() async throws {
+    let workspace = try await open()
+    await daemon.cameBack(view(2))
+    await daemon.set { $0.isPaused = false }
+    #expect(try await workspace.restore()?.paused == false)
+    #expect(try await workspace.restore()?.seen == false)
+  }
+
   @Test func aResumeIsTakenOnlyAfterThisRestoreWasRead() async throws {
     let workspace = try await open()
     await daemon.cameBack(view(2))

@@ -28,6 +28,17 @@ const CLOSED: readonly string[] = [
     'GET /devices/{id}/work',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
+    // How the owner opens their apps, and who tried.
+    'GET /lock',
+    'POST /lock/unlock',
+    'POST /lock/settings',
+    'POST /lock/pin',
+    'POST /lock/face-failed',
+    'GET /lock/requests',
+    'POST /lock/requests/{id}',
+    'GET /lock/attempts',
+    'POST /lock/attempts/{id}/block',
+    'POST /lock/attempts/{id}/known',
     // Nor does it run what a bot has built.
     'GET /systems',
     'GET /systems/{bot}/{slug}',

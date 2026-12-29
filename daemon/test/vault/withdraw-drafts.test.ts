@@ -57,7 +57,7 @@ async function drafted(d: WholeDaemon, word: string): Promise<void> {
   await d.phone.answer(id, { action: 'edit', rev: body.rev, text: `Ask for ${word} at the back door.` });
   assert.equal(items(d).length, 0, 'nobody takes it for a secret there');
 }
-const options = { swap: withChannels, without: ['mail', 'slack'] };
+const options = { swap: withChannels, without: ['mail', 'slack', 'apple-messages'] };
 
 test('a draft loses it in its text, in what was asked for, and in what the owner changed, and goes on (R-545)', async (t) => {
   const d = await wholeDaemon(t, writes(VALUE), options);

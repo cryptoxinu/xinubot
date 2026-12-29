@@ -530,9 +530,10 @@ export class Incoming {
     const { m, files } = await this.#knownFiles(open, key);
     const beside = besideOf(open.set).filter((name) => !there.has(name));
     return {
+      // After any partial file, ask for what blocks the restore before files the device may never have had.
       wanted: [
-        ...beside.map((name) => ({ name, mayLack: true as const })),
         ...[...files.values()].filter((f) => there.get(f.name) !== f.size),
+        ...beside.map((name) => ({ name, mayLack: true as const })),
       ],
       lost: (m.lost ?? []).length,
     };

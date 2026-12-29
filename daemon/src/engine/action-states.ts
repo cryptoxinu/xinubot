@@ -6,7 +6,7 @@ import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
 import { tellFound } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
-import { byOwner, hooksOf, sentByEngine } from './registry.ts';
+import { byOwner, goesByItself, hooksOf, isOrdered, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { Action, ActionStates, Authority, Gen, Receipt } from './types.ts';
@@ -41,7 +41,9 @@ export class StoredActionStates implements ActionStates {
     this.#announce(t, a, null);
   }
 
-  approve(t: Tx, id: string, by: Authority, gen: Gen): void {
+  approve(
+    ...[t, id, by, gen, waits = false]: [t: Tx, id: string, by: Authority, gen: Gen, waits?: boolean]
+  ): void {
     FAULT: fault('before_approve_commit');
     const a = readAction(t, id);
     const signed = byOwner({ authorisedBy: by });
@@ -50,11 +52,17 @@ export class StoredActionStates implements ActionStates {
     // Allowed for no run, a draft that has waited for its owner goes at once, and the engine sends it.
     const isFreed = !signed && gen === null && sentByEngine(a);
     if (isFreed && isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
+    const approved = { ...a, authorisedBy: by };
     const undo =
-      isFreed || (signed && sentByEngine(a) && !isPaused(t))
-        ? { undo_until: this.#e.clock.now() + (isFreed ? 0 : undoSeconds(t) * 1000) }
-        : {};
+      isFreed && !isOrdered(approved) ? { undo_until: a.createdAt } : this.#undoOf(t, approved, waits);
     this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
+  }
+
+  /** Even at zero the engine needs a due time for a signed or ordered send. A run can send at once without one. */
+  #undoOf(t: Tx, a: Action, waits: boolean): { undo_until?: number } {
+    const ms = undoSeconds(t) * 1000;
+    const has = goesByItself(a) || (waits && ms > 0 && sentByEngine(a));
+    return has && !isPaused(t) ? { undo_until: this.#e.clock.now() + ms } : {};
   }
 
   refuse(t: Tx, id: string, reason: string, gen: Gen): void {
@@ -101,10 +109,10 @@ export class StoredActionStates implements ActionStates {
 
   /**
    * Takes the undo time away, so that nothing sends it by itself; the card then offers "Send now" (rule 32). What the owner
-   * has not approved has no such card: it is over, and its draft waits as before.
+   * has neither approved nor ordered has no such card: it is over, and its draft waits as before.
    */
   hold(t: Tx, id: string): void {
-    if (byOwner(readAction(t, id))) this.#setUndo(t, id, null);
+    if (goesByItself(readAction(t, id))) this.#setUndo(t, id, null);
     else this.supersede(t, id, 'run_ended');
   }
 
@@ -196,14 +204,14 @@ export class StoredActionStates implements ActionStates {
   }
 
   #isAnswer(a: Action): boolean {
-    if (a.state === 'approved') return byOwner(a);
+    if (a.state === 'approved') return byOwner(a) || goesByItself(a);
     return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
   }
 }
 
 /** Not where they signed a card after all: then that was their yes. */
 function orderedBy(a: Action): { ordered?: { messageId: string; text: string } } {
-  const { order } = a.facts;
+  const order = a.facts.order ?? a.facts.own;
   const isTheirs = GONE_OUT.has(a.state) && !isBlanked(a) && !byOwner(a);
   return order === undefined || !isTheirs ? {} : { ordered: { messageId: order.message, text: ORDERED } };
 }

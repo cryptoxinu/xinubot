@@ -9,6 +9,7 @@ import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerFloor,
+  registerNames,
   registerRepliedTo,
   registerSubjectRule,
   signature,
@@ -27,6 +28,7 @@ import { Http } from '../../web/http.ts';
 import { sourceRef } from '../shared/handles.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { accessOf, registerSlackSettings, setAccess } from './access.ts';
+import { namesSeen } from './audience-record.ts';
 import { SlackApi } from './api.ts';
 import { READ_SCOPES, WRITE_SCOPES, slackDescriptor } from './descriptor.ts';
 import { SlackUnread, UNREAD_GATE, threadOfRef } from './digest.ts';
@@ -74,7 +76,7 @@ export function slackModule(o: {
     name: 'slack',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'grants'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'protection'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -104,12 +106,21 @@ export function slackModule(o: {
       registerDigestCheck('slack', unread.checked);
       registerDigestThread('slack', threadOfRef);
       registerDigestGaps(unread.gaps);
-      registerTriggerSource('message:slack', new SlackSource({ clock, store, slack }));
+      registerTriggerSource(
+        'message:slack',
+        new SlackSource({
+          ...{ clock, store, slack },
+          protection: () => h.optional('protection'),
+        }),
+      );
       h.extend('healthParts', (parts) =>
         parts.also(() => store().readTx((r) => readingHealth(r, clock.now())), ['reading']),
       );
 
-      const tool = slackTool({ store, slack, unread, refused: () => h.port('refusedSearches') });
+      const tool = slackTool({
+        ...{ store, slack, unread, refused: () => h.port('refusedSearches') },
+        protection: () => h.optional('protection'),
+      });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(SLACK_TOOL, '*', []);
       // An address in a message is one that somebody else chose, so no page is opened by itself to show it.
@@ -132,6 +143,7 @@ export function slackModule(o: {
         });
       });
       registerRepliedTo('slack', () => Promise.resolve([]));
+      registerNames('slack', namesSeen);
       registerSubjectRule(...SEND, slackSubjects);
       registerFloor(...SEND, ({ target, payload }) => {
         const { account, conversation } = target as unknown as SlackTarget;

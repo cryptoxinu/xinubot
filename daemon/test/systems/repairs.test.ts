@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { occurrencesWhere } from '../../src/scheduler/rows.ts';
-import { StepJob, paramsOf } from '../../src/systems/job.ts';
-import { findSystem } from '../../src/systems/rows.ts';
+import { StepJob, automationOf, paramsOf } from '../../src/systems/job.ts';
+import { findSystem, findVersion } from '../../src/systems/rows.ts';
 import { StepRunner } from '../../src/systems/runner.ts';
 import { redirect } from '../support/fixture-web.ts';
 import { says } from '../support/loop-lab.ts';
@@ -226,10 +226,13 @@ test('step.book: of two that have read the same book, the second looks again bef
     occurrencesWhere(r, "automation = 'sys-counter-count'")[0] ?? assert.fail(),
   ]);
   const params = paramsOf(s, 'count');
+  const manifest = store.readTx((r) => findVersion(r, s, s.digest)?.draft.system) ?? assert.fail();
+  const step = manifest.steps.find((x) => x.name === 'count') ?? assert.fail();
+  const { trigger } = automationOf(s, manifest, step);
   const now = host.clock.now();
   const at = {
     ...{ v: 1 as const, bot: 'primary', automation: o.slug, events: [] },
-    ...{ key: 'n:x', dueAt: now, now, missed: 0, state: null },
+    ...{ key: 'n:x', trigger, dueAt: now, now, missed: 0, state: null },
   };
   for (const id of ['occ_one', 'occ_two'])
     await job.run({ ...at, occurrenceId: id }, params, AbortSignal.timeout(60_000));

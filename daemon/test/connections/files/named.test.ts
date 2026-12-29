@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { whoIsNamed as atGoogle } from '../../../src/connections/files/google.ts';
+import { whoIsNamed as atGoogle, writersIn } from '../../../src/connections/files/google.ts';
 import { whoIsNamed as atMicrosoft } from '../../../src/connections/files/microsoft.ts';
 import { addressIn } from '../../../src/connections/files/types.ts';
 import { itemWords } from '../../../src/policy/item-words.ts';
@@ -56,6 +56,26 @@ test('named.microsoft: the same of a file in OneDrive, where a link for some peo
     assert.equal(of(owner, other), 'open', JSON.stringify(other));
   assert.equal(of(to(dana)), 'unknown');
   assert.equal(atMicrosoft({ value: [owner], '@odata.nextLink': 'https://next.example' }), 'unknown');
+});
+
+test('named.writers: the versions after a state name who wrote them, by the time or by the version', () => {
+  const at = (minute: number): string => `2026-03-01T10:0${minute}:00Z`;
+  const v = (n: number, who?: JsonObject): JsonObject => ({
+    ...{ id: `v${n}`, modifiedTime: at(n) },
+    ...(who === undefined ? {} : { lastModifyingUser: who }),
+  });
+  const me = { me: true, emailAddress: 'sam@example.com' };
+  const dana = { me: false, emailAddress: 'Dana@example.com' };
+  const all = [v(1, dana), v(2, me), v(3, dana), v(4, me)];
+  const since = (n: number): string => `changed ${Date.parse(at(n))}`;
+  for (const state of [since, (n: number): string => `v${n}`]) {
+    assert.deepEqual(writersIn(all, state(2)), { people: ['dana@example.com'] });
+    assert.deepEqual(writersIn(all, state(3)), { people: [] });
+    assert.deepEqual(writersIn(all, state(4)), { people: [] });
+    assert.equal(writersIn([...all, v(5)], state(4)), 'open', 'somebody who is not signed in');
+    assert.equal(writersIn([...all, v(5, { me: false })], state(4)), 'open', 'nobody says who it was');
+  }
+  assert.equal(writersIn(all, 'v0'), 'unknown', 'that version is not kept any more');
 });
 
 test('named.signed: only a list in order with each address once is one, and the rule names no file', () => {

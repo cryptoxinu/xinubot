@@ -49,9 +49,7 @@ struct OtherDevices: View {
       }
     }
     .rereads(workspace, stage, on: workspace.news.devices) { await read() }
-    .sheet(item: $removal) { removal in
-      RemoveDevicePage(model: removal, roster: roster) { self.removal = nil }.sheetLook()
-    }
+    .asksToRemoveDevice($removal) { roster.entry($0)?.face }
   }
 
   private func read() async { await answer.read("/devices", of: workspace) }
@@ -85,15 +83,27 @@ struct OtherDevices: View {
   }
 }
 
+extension View {
+  func asksToRemoveDevice(_ selection: Binding<DeviceRemoval?>, face: @escaping (Slug) -> BotFace?)
+    -> some View
+  {
+    self.sheet(item: selection) { removal in
+      RemoveDevicePage(model: removal, face: face) {
+        selection.wrappedValue = nil
+      }.sheetLook()
+    }
+  }
+}
+
 /// Asks why a device goes, and says what it leaves at work.
 struct RemoveDevicePage: View {
   let model: DeviceRemoval
-  let roster: RosterModel
+  let face: (Slug) -> BotFace?
   let close: () -> Void
 
   var body: some View {
     Steps {
-      RemoveDeviceContent(model: model) { roster.entry($0)?.face }
+      RemoveDeviceContent(model: model, face: face)
     } buttons: {
       Pill("Remove", .danger, size: .large, id: "remove.do") {
         Task { await model.remove() }

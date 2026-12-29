@@ -48,9 +48,9 @@ export function wikiModule(): DaemonModule {
   return {
     name: 'wiki',
     core: false,
-    requires: ['homeRepo', 'budget', 'toolRegistry', 'redactor', 'policy'],
+    requires: ['homeRepo', 'budget', 'toolRegistry', 'redactor', 'policy', 'purger', 'promptSources'],
     wants: [
-      ...(['memoryService', 'purger', 'people', 'modelClient', 'promptSources', 'fetchPage'] as const),
+      ...(['memoryService', 'people', 'modelClient', 'fetchPage'] as const),
       ...(['mail', 'slack', 'telegram', 'calendar'] as const),
     ],
     wire(h) {

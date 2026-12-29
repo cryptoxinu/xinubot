@@ -80,6 +80,9 @@ enum OwnerWords {
     case .restore(let copy):
       copy.step == .place ? "Put your copy in place" : "Bring your copy to this computer"
     case .call(let call): "Call \(call.sheet.business) once"
+    case .unlock: "Open Xinu Bot"
+    case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
+    case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
     }
   }
 
@@ -127,6 +130,9 @@ enum OwnerWords {
     case .retire: "Leave for good"
     case .restore(let copy): copy.step == .place ? "Put it in place" : "Bring it"
     case .call: CallWords.act
+    case .unlock: "Open"
+    case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
+    case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
     }
   }
 
@@ -315,6 +321,13 @@ enum OwnerWords {
             copy.step == .place && copy.without > 0 ? copy.without.formatted() : nil
           ),
         ]
+      case .unlock, .pin: []
+      case .lock(let lock):
+        lock.isOn
+          ? [
+            ("Closes by itself", "After \(lock.idleMinutes) min without use"),
+            ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
+          ] : [("From then on", "Each act asks for a signature of its own")]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }

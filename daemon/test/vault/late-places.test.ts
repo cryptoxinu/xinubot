@@ -46,13 +46,14 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
+  finds: ['title', 'why', 'quote', 'fields', 'evidence', 'prepared'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
   audit_log: ['body', 'salt'],
   // Trip bookings and company metrics share these tracker rows and their history.
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
   sheet_links: ['rel_path', 'place', 'columns'],
-  sheet_base: ['key', 'data', 'was'],
+  sheet_base: ['key', 'data', 'was', 'sent', 'marks'],
   system_versions: ['manifest', 'files', 'given'],
   system_runs: ['as_of', 'because', 'rows', 'log'],
   system_pages: ['view', 'as_of'],
@@ -83,6 +84,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   errand_lines: ['label', 'value', 'source'],
   calls: ['request', 'sheet', 'authority', 'looked', 'note'],
   call_callbacks: ['name', 'number'],
+  owner_attempts: ['who', 'address', 'asked'],
+  standing_orders: ['people', 'only_this'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -187,6 +190,7 @@ test('late.places: the code of the late catch names each table of the first list
     'withdraw-house.ts',
     'withdraw-errands.ts',
     'withdraw-calls.ts',
+    'withdraw-lock.ts',
     'space-scan.ts',
   ]
     .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))

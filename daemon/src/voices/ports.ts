@@ -50,6 +50,8 @@ export interface TargetBuilder {
   signature?(account: Account): Promise<string | null>;
   /** Whether an address is one of this channel. Without it, any is that a person has. */
   fits?(handle: string): boolean;
+  /** Of several addresses of one person those with which there is a talk already. When it is one, nobody is asked which. */
+  known?(account: Account, handles: readonly string[]): Promise<string[]>;
   /** What the card calls an address that is only a number, when nobody has a name for it. A stranger may have chosen it. */
   nameOf?(account: Account, handle: string): Promise<string | null>;
   /** Of several accounts the one from which these people are written to. Without it the bot has to name one. */
@@ -107,8 +109,12 @@ const settling = new Registry<'settles', CardAnswer>('answer of a card that sett
 export const registerSettling = (fn: CardAnswer): void => settling.add('settles', fn);
 export const settlingAnswer = (): CardAnswer | null => settling.get('settles') ?? null;
 
-/** What came of a draft that a bot was to send if it may. `notSent`: it is on its card, and `why` is for the bot. */
-export type SentOrNot = { sent: { receiptLevel: string } } | { notSent: { code: ErrorCode; why?: string } };
+/**
+ * What came of a draft that a bot was to send if it may. `notSent`: it is on its card, and `why` is for the bot. `goesAt`: the
+ * owner ordered it, and it goes by itself then unless they take it back.
+ */
+export type SentOrNot =
+  { sent: { receiptLevel: string } } | { goesAt: number } | { notSent: { code: ErrorCode; why?: string } };
 /** The call that is to send it. */
 export interface ToSend {
   runId: string;
@@ -127,6 +133,10 @@ type SendAnswer = (draftId: string) => Promise<void>;
 const sendAnswers = new Registry<'send', SendAnswer>('way to send an answer of the owner');
 export const registerSendAnswer = (fn: SendAnswer): void => sendAnswers.add('send', fn);
 export const sendAnswer = (): SendAnswer | null => sendAnswers.get('send') ?? null;
+
+const releases = new Registry<'held', () => Promise<void>>('way to recheck held drafts');
+export const registerReleaseHeld = (fn: () => Promise<void>): void => releases.add('held', fn);
+export const releaseHeld = (): void => void releases.get('held')?.();
 
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 

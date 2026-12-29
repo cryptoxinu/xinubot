@@ -94,6 +94,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
   made_pictures: out('working_copies', 'its picture and the words for it stand on its card'),
   import_parts: out('working_copies', 'what an import has said until its report is written'),
+  noted_tries: out('log', 'which messages stand on “Who tried” already'),
   extensions: out('permissions', 'which plug-ins are installed here'),
   import_items: out('working_copies', 'marks of what an import has already brought over'),
   imported_chats_gone: out('working_copies', 'marks of what was removed of earlier conversations'),
@@ -120,7 +121,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(
     [
       ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'alarms'],
-      ...['picture_refs', 'run_accounts', 'online_reads'],
+      ...['picture_refs', 'run_accounts', 'online_reads', 'work_behind'],
     ],
     out(null, 'marks about other rows'),
   ),
@@ -150,8 +151,16 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  standing_orders: out('permissions', 'what a routine may do without a question; its file is in Notes'),
+  ...all(
+    ['unlock_sessions', 'unlock_devices', 'owner_pin', 'blocked_ways'],
+    out('permissions', 'how the owner opens their apps on the devices of this installation'),
+  ),
+  owner_attempts: out('log', 'who tried'),
   open_invitations: out(null, 'invitations seen before the owner answered'),
   contact_times: out('working_copies', 'dates drawn from mail and meetings'),
+  finds: out('working_copies', 'what was noticed in mail and calendars, which say it themselves'),
+  find_history: out(null, 'what became of what was noticed'),
   extracted_items: out(null, 'which messages and meetings a tracker has read'),
   wiki_links: out(null, 'what is still to be read'),
   wiki_nights: out(null, 'what a night cost'),

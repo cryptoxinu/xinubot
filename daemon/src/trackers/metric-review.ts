@@ -1,5 +1,5 @@
-import type { JsonObject, RecordMetric } from '@xinu/proto';
-import type { Proposals } from '../bots/proposals.ts';
+import type { Json, JsonObject, RecordMetric } from '@xinu/proto';
+import type { Proposal, Proposals } from '../bots/proposals.ts';
 import { readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { requireTheirs } from '../gateway/held.ts';
@@ -12,6 +12,14 @@ import { FIGURES } from '../voices/claims.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import { sourceOf } from './query.ts';
 import { refuse } from './refuse.ts';
+import {
+  correctsInDocument,
+  documentOf,
+  documentsWith,
+  isOfDocument,
+  joinDocument,
+  leaveDocuments,
+} from './metric-document.ts';
 import { deciders, findRow, revisionsOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
 import type { Ask, Collection, Evidence, RowOf, Values, Written } from './types.ts';
@@ -62,6 +70,7 @@ export function lapseFigures(t: Tx, queue: Proposals, id: string): void {
     )
     .all([id]);
   for (const card of cards) queue.lapse(t, String(card['id']));
+  leaveDocuments(t, queue, id);
 }
 
 /** Undo can restore the draft's own card, but not a separate correction to either revision. */
@@ -77,7 +86,7 @@ export function requireSafeFigureUndo(t: Tx, row: RowOf, priorRev: number): void
          OR (state IN ('accepted', 'lapsed') AND change ->> 'metricRev' = ?)) LIMIT 1`,
     )
     .get([`${row.space}/${row.collection}`, row.id, row.rev, priorRev]);
-  if (correction !== undefined)
+  if (correction !== undefined || correctsInDocument(t, row.id))
     throw new XinuError('conflict', 'undo would lose a correction to this figure', {
       reason: 'figure_correction',
     });
@@ -109,9 +118,26 @@ export function offerFigure(
   const diff = fields.map((f) => `${f}: ${shown(values[f])}`);
   if (isApproved(row.data))
     diff.push(`Previously approved: ${shown(row.data['value'])} ${shown(row.data['unit'])}`);
-  const source = {
+  const talk = {
     ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
     ...(run === null ? {} : { threadId: run.threadId, runId: run.id, bot: run.bot }),
+  };
+  const document = documentOf(t, row, asks);
+  const joined =
+    document === null
+      ? null
+      : joinDocument(t, queue, c, {
+          ...{ document, asks, from: talk },
+          figure: {
+            // An approved figure that waits for another value is a correction, whoever wrote it.
+            ...{ ...metric, correction: isApproved(row.data) },
+            ...(document.page === undefined ? {} : { page: document.page }),
+          },
+        });
+  if (joined !== null && joined.id !== null) return [joined.id];
+  const source = {
+    ...talk,
+    ...(document === null ? {} : { document }),
     records: [row.id],
     evidence: [...new Set(evidence)],
     metric,
@@ -143,6 +169,7 @@ export function offerFigure(
           from: source.evidence.toSorted(),
           ...(restored ? { restored: row.rev } : {}),
         },
+        ...(joined?.before === undefined ? {} : { instead: joined.before }),
       }),
     ];
   } catch (e) {
@@ -158,16 +185,25 @@ export function restoreFigure(t: Tx, queue: Proposals, c: Collection, id: string
   const prior = t
     .prepare(
       `SELECT id FROM proposals WHERE kind = 'tracker_field' AND source ->> '$.metric.recordId' = ?
-       AND change ->> 'metricRev' = ? AND coalesce(change ->> 'correction', 0) = 0 ORDER BY id LIMIT 1`,
+       AND change ->> 'metricRev' = ? AND coalesce(change ->> 'correction', 0) = 0
+       UNION SELECT p.id FROM proposals p, json_each(p.change, '$.figures') f WHERE p.kind = 'tracker_field'
+       AND f.value ->> 'recordId' = ? AND f.value ->> 'rev' = ? AND f.value ->> 'correction' = 0
+       ORDER BY id LIMIT 1`,
     )
-    .get([id, priorRev]);
+    .get([id, priorRev, id, priorRev]);
   const p = prior === undefined ? null : queue.find(t, String(prior['id']));
   const threadId = p !== null && isObject(p.source) ? p.source['threadId'] : undefined;
-  const asks = p !== null && isObject(p.change) && Array.isArray(p.change['asks']) ? p.change['asks'] : [];
-  offerFigure(t, queue, c, row, asks as unknown as Ask[], typeof threadId === 'string' ? { threadId } : {});
+  const asks = p === null ? [] : asksOn(p, id);
+  offerFigure(t, queue, c, row, asks, typeof threadId === 'string' ? { threadId } : {});
 }
 
-function complete(values: Values): void {
+/** What a card holds of one figure. That of a document holds the fields of others, too. */
+const asksOn = ({ change }: Pick<Proposal, 'change'>, recordId: string): Ask[] =>
+  isObject(change) && Array.isArray(change['asks'])
+    ? (change['asks'] as unknown as Ask[]).filter((a) => a.recordId === recordId)
+    : [];
+
+export function complete(values: Values): void {
   for (const field of ['metric', 'period', 'unit', 'source']) {
     const v = values[field];
     if (typeof v !== 'string' || v.trim() === '') refuse(field, 'is needed to approve a figure');
@@ -256,7 +292,7 @@ export function decideFigure(
        AND coalesce(change ->> 'correction', id > ?) LIMIT 1`,
     )
     .get([recordId, rev, proposalId, proposalId]);
-  if (pending !== undefined) throw conflict;
+  if (pending !== undefined || correctsInDocument(t, recordId)) throw conflict;
   if (decision === 'reject') {
     queue.rejected(t, proposalId, deviceId);
     return store.remove(t, c, { ...by, evidence: [owner], labels: NONE });
@@ -290,5 +326,98 @@ export function decideFigure(
     typeof threadId === 'string' ? { reviewThread: threadId } : {},
   );
   if (record.change === 'unchanged') throw conflict;
+  return record;
+}
+
+/** Those on which this figure waits, by itself or with others of its document. */
+const cardsOf = (t: Tx, row: RowOf): string[] => [
+  ...t
+    .prepare(
+      `SELECT id FROM proposals WHERE kind = 'tracker_field' AND state = 'open'
+       AND source ->> '$.metric.recordId' = ? AND change ->> 'metricRev' = ? ORDER BY id`,
+    )
+    .all([row.id, row.rev])
+    .map((x) => String(x['id'])),
+  ...documentsWith(t, row.id).map((x) => x.id),
+];
+
+/**
+ * What waits for the owner about a figure, and the value that they would approve: the one on its card, else that of the
+ * row. `isFromOutside`: it is no word of theirs, but from a mail, a page or a file.
+ */
+export function offeredOf(
+  t: Tx,
+  queue: Proposals,
+  row: RowOf,
+): { cards: string[]; value: Json | undefined; isFromOutside: boolean } {
+  const cards = cardsOf(t, row);
+  const asks = cards.flatMap((id) => {
+    const p = queue.find(t, id);
+    return p === null ? [] : asksOn(p, row.id);
+  });
+  // Words of the owner can be read in a talk that has seen a mail. What stands in them is theirs all the same.
+  const isOwners = ({ evidence }: { evidence: readonly Evidence[] }): boolean =>
+    evidence.some((e) => e.kind === 'owner' && e.field === 'value');
+  const ask = asks.find((a) => a.field === 'value');
+  if (ask !== undefined)
+    return {
+      ...{ cards, value: ask.after },
+      isFromOutside: !isOwners(ask) && (ask.origin === 'untrusted' || ask.labels.untrusted),
+    };
+  const by = deciders(revisionsOf(t, row.id)).get('value');
+  const isTheirs = by === undefined || by.origin === 'owner' || isOwners(by);
+  return {
+    ...{ cards, value: row.data['value'] },
+    isFromOutside:
+      !isTheirs && (by.origin === 'untrusted' || by.origin === 'imported' || by.labels.untrusted),
+  };
+}
+
+/** The cards on which a figure waits. One that has none gets its own again. */
+export function waitingCards(
+  t: Tx,
+  queue: Proposals,
+  c: Collection,
+  row: RowOf,
+  from: { runId?: string },
+): string[] {
+  const { cards } = offeredOf(t, queue, row);
+  return cards.length > 0 ? cards : offerFigure(t, queue, c, row, [], from);
+}
+
+/**
+ * The owner has said in a talk that this figure is right, as it stands or with what they said beside it. It is approved as
+ * by their hand. What waits on its one card is taken with it. Of two cards nobody has said which, so they stay as they are.
+ */
+export function approveByOrder(
+  t: Tx,
+  queue: Proposals,
+  store: RecordStore,
+  c: Collection,
+  row: RowOf,
+  o: { values: Values; deviceId: string; owner: Evidence; today: string; changeId: string },
+): Written {
+  const [card] = cardsOf(t, row);
+  const isOther = Object.keys(o.values).length > 0;
+  const p = isOther || card === undefined ? null : queue.find(t, card);
+  if (p === null && !isOther && isApproved(row.data))
+    return { id: row.id, rev: row.rev, change: 'unchanged' };
+  const asks = p === null ? [] : asksOn(p, row.id);
+  const { values: there } = snapshot(row, asks);
+  const values: Values = {
+    ...there,
+    ...o.values,
+    as_of: o.values['as_of'] ?? there['as_of'] ?? o.today,
+    source: o.values['source'] ?? there['source'] ?? 'the owner, in a chat',
+  };
+  complete(values);
+  // The other figures of a document go on waiting: the row takes itself off their card.
+  if (p !== null && !isOfDocument(p.change)) queue.accepted(t, p.id, o.deviceId);
+  const { record } = store.write(t, {
+    ...{ recordId: row.id, rev: row.rev, deviceId: o.deviceId, origin: 'owner', changeId: o.changeId },
+    ...{ space: c.space, collection: c.slug, key: {}, values: { ...values, status: 'approved' } },
+    evidence: [o.owner, ...asks.flatMap((a) => a.evidence)],
+    labels: asks.map((a) => a.labels).reduce(unionLabels, NONE),
+  });
   return record;
 }

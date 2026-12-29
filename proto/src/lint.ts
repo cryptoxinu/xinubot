@@ -294,6 +294,7 @@ const SIGNED_KINDS = [
   ...['house_act', 'house_choice', 'house_camera', 'house_camera_sound'],
   ...['site_fill', 'code_source', 'export', 'restart', 'call', 'hosted_notice', 'retire', 'restore'],
   ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey', 'vault_show'],
+  ...['unlock', 'lock', 'pin'],
 ] as const;
 
 const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];

@@ -173,9 +173,15 @@ test('restore.staging: a part that is wrong changes nothing, and the next one go
   await untilTold('it is found', async () => (await stateOf(d.phone)).state !== 'placing');
   const found = await stateOf(d.phone);
   assert.deepEqual([found.state, found.reason, found.left], ['open', 'not_as_sent', 1]);
-  assert.equal(found.wanted[0]?.name, db);
+  assert.deepEqual(found.wanted[0], { name: db, held: 0, size: length });
+  assert.ok(found.wanted.some((f) => f.name === `sets/${c.set}/kept.age` && f.mayLack === true));
+  assert.ok(!existsSync(path), 'the damaged file must come again from the beginning');
+  assert.deepEqual(readFileSync(join(copy, manifest)), whole, 'the verified manifest stays');
   assert.ok(asked(d) === undefined, 'Xinu Host hears nothing of it');
+  assert.deepEqual(bytesIn(disk), {});
   assert.equal((await sendAll(d.phone, c)).state, 'whole');
+  assert.deepEqual(readFileSync(path), readFileSync(join(c.folder, db)));
+  assert.ok(asked(d) === undefined, 'placing the repaired copy needs another signature');
   assert.deepEqual(bytesIn(disk), {});
 });
 

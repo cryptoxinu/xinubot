@@ -127,6 +127,28 @@ test('job.cancelled', ON_MAC, async (t) => {
   assert.ok(never === null && !existsSync(join(lab.files, 'ran')));
 });
 
+test('job.before_start: the real keeper must finish the check before any command runs', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const folder = join(lab.root, 'ws/jobs/checked');
+  mkdirSync(folder, { recursive: true });
+  const commandFile = join(folder, 'command');
+  writeFileSync(commandFile, 'echo yes > ran');
+  const changed = new Error('script changed');
+  await assert.rejects(
+    lab.sandbox.run(
+      {
+        ...{ folder, commandFile, cwd: lab.files, env: jobEnvironment(lab.tmp, null), limits: JOB_LIMITS },
+        reach: { readFiles: [], readRoots: [], writeRoots: [lab.files, lab.tmp], noStart: [], noRead: [] },
+        beforeStart: () => Promise.reject(changed),
+      },
+      t.signal,
+    ),
+    changed,
+  );
+  assert.ok(!existsSync(join(lab.files, 'ran')) && !existsSync(join(folder, 'output')));
+  assert.equal(lab.sandbox.isAlive(folder), false);
+});
+
 /** As on a Mac with much to do: the keeper alone needs two seconds to start. `up`: a file that stands once it began to. */
 function slowKeeper(t: TestContext): { program: string; up: string } {
   const beside = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
@@ -141,27 +163,34 @@ function slowKeeper(t: TestContext): { program: string; up: string } {
   return { program, up };
 }
 
-test('job.stopped_as_the_keeper_starts: a command that had not begun does not begin', ON_MAC, async (t) => {
-  const { program, up } = slowKeeper(t);
-  const lab = sandboxLab(t, undefined, [program]);
-  const folder = join(lab.root, 'ws/jobs/one');
-  mkdirSync(folder, { recursive: true });
-  const commandFile = join(folder, 'command');
-  writeFileSync(commandFile, 'echo x > ran; sleep 1');
-  const stop = new AbortController();
-  const run = lab.sandbox.run(
-    {
-      ...{ folder, commandFile, cwd: lab.files, env: jobEnvironment(lab.tmp, null), limits: JOB_LIMITS },
-      reach: { readFiles: [], readRoots: [], writeRoots: [lab.files, lab.tmp], noStart: [], noRead: [] },
+/** `signal` ends a job in any state. `stopping` comes two seconds before it in an act outside, and only keeps it from beginning. */
+for (const by of ['signal', 'stopping'] as const)
+  test(
+    `job.stopped_as_the_keeper_starts: a command that had not begun does not begin after the ${by}`,
+    ON_MAC,
+    async (t) => {
+      const { program, up } = slowKeeper(t);
+      const lab = sandboxLab(t, undefined, [program]);
+      const folder = join(lab.root, 'ws/jobs/one');
+      mkdirSync(folder, { recursive: true });
+      const commandFile = join(folder, 'command');
+      writeFileSync(commandFile, 'echo x > ran; sleep 1');
+      const stop = new AbortController();
+      const run = lab.sandbox.run(
+        {
+          ...{ folder, commandFile, cwd: lab.files, env: jobEnvironment(lab.tmp, null), limits: JOB_LIMITS },
+          reach: { readFiles: [], readRoots: [], writeRoots: [lab.files, lab.tmp], noStart: [], noRead: [] },
+          ...(by === 'stopping' ? { stopping: stop.signal } : {}),
+        },
+        by === 'signal' ? stop.signal : new AbortController().signal,
+      );
+      for (let n = 0; n < 200 && !existsSync(up); n++) await wait(20);
+      stop.abort();
+      assert.equal((await run).status, 'cancelled');
+      assert.ok(!existsSync(join(lab.files, 'ran')) && !existsSync(join(folder, 'output')));
+      assert.ok(!lab.sandbox.isAlive(folder));
     },
-    stop.signal,
   );
-  for (let n = 0; n < 200 && !existsSync(up); n++) await wait(20);
-  stop.abort();
-  assert.equal((await run).status, 'cancelled');
-  assert.ok(!existsSync(join(lab.files, 'ran')) && !existsSync(join(folder, 'output')));
-  assert.ok(!lab.sandbox.isAlive(folder));
-});
 
 for (const [name, command, limits] of [
   ['time', 'sleep 60', { timeoutMs: 700 }],

@@ -69,7 +69,7 @@ const GOES: Record<string, Record<string, string>> = {
     find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
-    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was' },
+    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was sent marks' },
   },
   'the forms on the web (L46a, their own rows in the list of L12)': {
     errands: 'address purpose for_id origin proposed_by plan record outcome reference proof',
@@ -80,6 +80,9 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },
+  },
+  'what the bot noticed by itself (L91b, its own rows in the list of L12)': {
+    finds: 'title why quote fields evidence prepared',
   },
   'the systems of a bot (L41a, their own rows in the list of L12)': {
     ...{ systems: 'authority', system_versions: 'manifest files given' },
@@ -111,6 +114,10 @@ const GOES: Record<string, Record<string, string>> = {
     },
   'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
     wishes: 'tool operation',
+  },
+  'who tried (R-704, in the list of rows of L12)': { owner_attempts: 'who address asked' },
+  'with the people whom it is for, or its account (R-707, in the list of rows of L12)': {
+    standing_orders: 'people only_this',
   },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {

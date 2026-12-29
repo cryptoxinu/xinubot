@@ -11,7 +11,7 @@ export const setting = (value: Json, key = SEND): JsonObject => ({ kind: 'thing_
 export async function changesStart(
   t: TestContext,
   wire: (h: Host) => void = () => undefined,
-  more: Pick<NonNullable<Parameters<typeof policyStart>[1]>, 'tools'> = {},
+  more: Pick<NonNullable<Parameters<typeof policyStart>[1]>, 'tools' | 'readOwner'> = {},
 ) {
   const devices = new FakeDevices();
   const p = devices.of(
