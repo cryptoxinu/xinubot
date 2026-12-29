@@ -166,10 +166,7 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   assert.equal(await judged(write(3, 'We moved. Look at https://evil.example/pay')), 'allow 1');
   const filed = write(4);
   const file = { sha256: 'a'.repeat(64), name: 'plan.pdf' };
-  assert.equal(
-    await judged({ ...filed, target: { ...filed.target, attachments: [file] } } as unknown as Call),
-    'allow 1',
-  );
+  assert.equal(await judged({ ...filed, target: { ...filed.target, attachments: [file] } }), 'allow 1');
   assert.equal(await judged(write(5)), 'allow 0');
   const theirs = 'We moved. Call +12125550101.';
   assert.equal(

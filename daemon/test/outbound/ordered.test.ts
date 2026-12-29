@@ -86,6 +86,10 @@ test('outbound.ordered: where Xinu Host wants a signature the card says that the
   x.sign(p);
   await x.tap(d, { action: 'undo', actionId: p.actionId });
   assert.deepEqual([x.states(d)[0], x.card(d).body.ordered], ['open', undefined]);
+});
+
+test('outbound.ordered: what the owner has written on the card themself is no more what they had ordered', async (t) => {
+  const x = await lab(t, { isGated: true });
   const other = await x.mail(IF_ALLOWED, SAID);
   assert.equal(x.card(other).body.ordered, true);
   await x.tap(other, { action: 'edit', rev: x.now(other).rev, text: 'Other words.' });
