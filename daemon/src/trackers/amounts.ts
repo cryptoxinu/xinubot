@@ -20,6 +20,22 @@ export function readingsOf(text: string, places?: number): string[] {
   return [...new Set([point, comma].flatMap((d) => d ?? []))];
 }
 
+/** A gap in front of three digits parts the thousands of what stands before it: `2 500.00` is one number, `2 20.00` are two. */
+const NEXT_GROUP = /^\d{3}(?!\d)/u;
+const MAY_GO_ON = /^\D?\d{1,3}(?:[ \u00a0\u202f]\d{3})*$/u;
+/** The numbers in a row of digits with gaps, each with its place. */
+export function apart(text: string): { text: string; at: number }[] {
+  const out: { text: string; at: number }[] = [];
+  for (const { 0: part, index } of text.matchAll(/[^\s\u00a0\u202f]+/gu)) {
+    const last = out.at(-1);
+    const isNext = last !== undefined && index === last.at + last.text.length + 1;
+    if (isNext && NEXT_GROUP.test(part) && MAY_GO_ON.test(last.text))
+      last.text += text.slice(index - 1, index) + part;
+    else out.push({ text: part, at: index });
+  }
+  return out;
+}
+
 /** `either`: the text does not say it clearly enough to call one of the two wrong. */
 type Sign = 'plus' | 'minus' | 'either';
 interface Amount {
@@ -138,11 +154,10 @@ function amountsIn(text: string, places: number): Amount[] {
       ...{ isPaid: looksPaid(s), isSubtotal, isTotal: !isSubtotal && TOTAL.test(before) },
       isBack: cameBack(before) || cameBack(after),
     };
-    // `2 20.00`: a count and a price, unless the gap parts the thousands.
-    const whole = text.slice(s.start, s.end);
-    const parts = [...whole.matchAll(/[^\s\u00a0\u202f]+/gu)].map((m) => ({
-      start: s.start + m.index,
-      end: s.start + m.index + m[0].replace(/[.,'’]+$/u, '').length,
+    // `2 20.00`: a count and a price.
+    const parts = apart(text.slice(s.start, s.end)).map((p) => ({
+      start: s.start + p.at,
+      end: s.start + p.at + p.text.replace(/[.,'’]+$/u, '').length,
     }));
     return [s, ...(parts.length > 1 ? parts : [])].map((p) => ({
       ...about,

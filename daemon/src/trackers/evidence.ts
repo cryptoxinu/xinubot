@@ -6,7 +6,7 @@ import type { BlobStore } from '../store/index.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall, StoredResult } from '../tools/stored.ts';
 import { FIGURES } from '../voices/claims.ts';
-import { readingsOf, whyNotSaid } from './amounts.ts';
+import { apart, readingsOf, whyNotSaid } from './amounts.ts';
 import { metricMail, requireMailFigure } from './metric-mail.ts';
 import { isReceipts, receiptAccount, receiptSentAt } from './receipts.ts';
 import { type Order, askedBy } from './said.ts';
@@ -180,7 +180,7 @@ const sameNumber = (a: string, b: string): boolean => {
 /** Every number in a text, in each way that it can be read. */
 export const numbersIn = (text: string): string[] =>
   [...text.matchAll(/[-−]?\d[\d.,'’\u00a0\u202f ]*\d|\d/gu)].flatMap(([m]) =>
-    [...new Set([m, ...m.split(/\s+/)])].flatMap((x) => readingsOf(x)),
+    [...new Set([m, ...apart(m).map((x) => x.text)])].flatMap((x) => readingsOf(x)),
   );
 
 const ALL_SAID = { unsaid: [], why: {}, guessed: [] };

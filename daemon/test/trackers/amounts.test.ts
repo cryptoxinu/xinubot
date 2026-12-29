@@ -83,6 +83,18 @@ test('amounts.read: the currency, a group of a thousand and a subtotal are read 
   assert.equal(says('Subtotal $18.00', 1800), true, 'no total stands there');
 });
 
+test('amounts.thousands: a gap in front of three digits parts no number, and a count stays beside its price', () => {
+  assert.deepEqual(
+    [says('Total: $2 500.00', 250_000), says('Total: $2 500.00', 50_000), says('Total: $2 500.00', 200)],
+    [true, false, false],
+  );
+  assert.deepEqual(numbersIn('2 500.00'), ['2500.00']);
+  assert.ok(!numbersIn('We paid 1 250 000 for it').some((n) => ['1', '250', '000', '0'].includes(n)));
+  assert.equal(says('3 2 500.00 EUR', 250_000, 'EUR'), true);
+  assert.equal(says('3 2 500.00 EUR', 50_000, 'EUR'), false);
+  assert.equal(says('2 20.00 EUR', 2_000, 'EUR'), true);
+});
+
 test('amounts.day: a day counts in any form in which the source gives it', () => {
   for (const text of [
     'Date: 2026-12-01',
