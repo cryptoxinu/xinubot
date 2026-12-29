@@ -180,7 +180,7 @@ test('daemon.apps: connecting, reading and pausing the shared tab and Trello', a
       });
       const file = { account: id, id: 'a'.repeat(24), sha256, name: 'sample.txt' };
       const here = { ...ctx, threadId, runId, key: 'attach' };
-      assert.ok(tool.facts);
+      if (typeof tool.facts !== 'function') assert.fail();
       await assert.rejects(async () => tool.facts?.('attach', file, ctx), /no such file/);
       const approved = await tool.facts('attach', file, here);
       web.set('api.trello.com/1/cards/' + file.id + '/attachments', { body: '{"id":"file1"}' });

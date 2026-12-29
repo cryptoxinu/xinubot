@@ -83,7 +83,8 @@ export async function issuePage(
         undefined,
         {
           headers: (h) => {
-            link = h.link ?? '';
+            const links = h['link'];
+            link = Array.isArray(links) ? links.join(',') : (links ?? '');
           },
         },
       );
