@@ -247,10 +247,7 @@ struct VaultWindowItem: View {
       ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
         switch part {
         case .words(let words):
-          // Each word on its own, so that a line can break between any two.
-          ForEach(words.split(separator: " "), id: \.self) {
-            Text(verbatim: String($0)).font(Letters.sentence)
-          }
+          Sentence.words(words).font(Letters.sentence)
         case .end(let words): Text(verbatim: words).font(Letters.sentence)
         case .choice(let title, let bot):
           InlinePill(title, bot: bot, id: "vault.part") { Button(title) {} }
