@@ -34,6 +34,7 @@ import {
 import { linkedInput } from './linked-input.ts';
 import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
+import { pointedAt } from './pointed.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 /** What a device wrote that was never the owner's is not told as the owner's words. */
@@ -62,9 +63,12 @@ export function messageParts(
     if (b.type === 'view_action') return [tapPart(b, about)];
     const labels = unionLabels(about, FILE);
     const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
-    return isPictureFile(b.name, b.mediaType) && b.lost !== true
-      ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
-      : [line];
+    if (!isPictureFile(b.name, b.mediaType) || b.lost === true) return [line];
+    const at = pointedAt(b);
+    return [
+      ...[line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)],
+      ...(at === null ? [] : [noted('told', at, about)]),
+    ];
   });
 }
 

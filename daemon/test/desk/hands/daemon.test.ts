@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { type TestContext, test } from 'node:test';
+import type { Json } from '@xinu/proto';
+import { HANDS_MANIFEST, PRESENT } from '../../../src/access/rows.ts';
+import { MAC_HANDS } from '../../../src/desk/hands-open.ts';
+import { macModule } from '../../../src/desk/module.ts';
+import { macId } from '../../../src/desk/source.ts';
+import { finds, says, uses } from '../../kept/talk.ts';
+import { Line } from '../../support/computer-line.ts';
+import { FakeGuest, jpeg, thing } from '../../support/fake-guest.ts';
+import { FakeProxy } from '../../support/fake-mac.ts';
+import { until } from '../../support/scripted-client.ts';
+import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
+import { typed } from '../../support/temp-store.ts';
+import { fakeTool, words } from '../../support/tool-start.ts';
+import { VmHost, allowed } from '../../support/vm-host.ts';
+import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
+
+const GIB = 1024 ** 3;
+const MAC = macId('personal');
+const MAIL = { id: 'com.example.mail', name: 'Post', running: false };
+const TEXT = 'We meet at nine.';
+
+type Play = (seen: Seen) => Turn;
+interface Lab {
+  d: WholeDaemon;
+  vm: VmHost;
+  guest: FakeGuest;
+  /** What each step was read as, by the small model behind the talk. */
+  read: string[];
+}
+
+/** The daemon with every module that ships and the hands open, and a Mac of Personal that a test plays. */
+async function lab(
+  t: TestContext,
+  plays: Play[],
+  o: { isOpen?: boolean; weight?: string; hold?: () => Promise<void> } = {},
+): Promise<Lab> {
+  const vm = new VmHost();
+  vm.about = { guestSpace: 'personal', guestOs: '27.0' };
+  const guest = new FakeGuest();
+  guest.programs = [...guest.programs, MAIL];
+  const read: string[] = [];
+  let n = 0;
+  const hold = fakeTool('hold', {
+    wait: {
+      does: async () => {
+        await o.hold?.();
+        return words('go on');
+      },
+    },
+  });
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      const step = seen.blocks.map((b) => /<step>\n([^]*)\n<\/step>/.exec(b.text ?? '')?.[1]).find(Boolean);
+      if (step !== undefined) {
+        read.push(step);
+        return says(JSON.stringify({ does: o.weight ?? 'nothing' }));
+      }
+      if (seen.tools.length === 0) return says('{}');
+      return plays[n++]?.(seen) ?? says('Done.');
+    },
+    {
+      tools: [hold],
+      fixtures: { ...vm.fixtures, ...guest.fixtures },
+      swap: (m, folder) =>
+        m.name === 'mac'
+          ? macModule({
+              ...{ folder, proxy: new FakeProxy() },
+              ...(o.isOpen === false ? {} : { areHandsOpen: true }),
+            })
+          : m,
+    },
+  );
+  guest.root = d.root;
+  await d.host.need('mac');
+  d.mac.macMemory = { freeBytes: 30 * GIB, pressure: 1, swappedOutBytes: 0 };
+  d.mac.freeOutside = 200e9;
+  await allowed(d, 'personal');
+  await until(() => d.host.port('ownMac').state === 'off', 'the guest is known');
+  return { d, vm, guest, read };
+}
+/** The desktop of a guest that a run has started. */
+async function reachesDesktop({ d, vm }: Lab): Promise<void> {
+  await until(() => vm.run !== null, `it starts ${d.lines.slice(-10).join('')}`);
+  if (vm.run !== null) vm.run.stage = 'ready';
+}
+const mac = (operation: string, args: Record<string, unknown> = {}): Turn =>
+  finds('computer', operation, args as never);
+const said = (seen: Seen): string => seen.blocks.map((b) => b.text ?? b.body).join('\n');
+/** The ref of the newest look at a thing with this name. */
+const refTo = (seen: Seen, label: string): string => {
+  const all = [...said(seen).matchAll(new RegExp(`\\\\?"${label}\\\\?" \\[(\\d+\\.\\d+)\\]`, 'g'))];
+  return all.at(-1)?.[1] ?? assert.fail(`nothing named ${label} was seen`);
+};
+const act =
+  (step: string, label: string, more: Record<string, unknown> = {}): Play =>
+  (seen) =>
+    mac('act', { step, ref: refTo(seen, label), ...more });
+const lastAnswer = (d: WholeDaemon): string => {
+  const { blocks } = d.script.seen.findLast((s) => s.tools.length > 0) ?? assert.fail('no request');
+  const last = blocks.findLast((b) => b.type === 'tool_result');
+  return last?.text ?? last?.body ?? '';
+};
+
+/** A window in which a message is written, whose "Send" clears the field. */
+function writes(guest: FakeGuest): void {
+  const body = thing('text area', 'Message', { y: 200, width: 400, height: 200 });
+  guest.front = {
+    ...guest.front,
+    window: 'New message',
+    things: [thing('field', 'To', { value: 'Ilse Brandt' }), body, thing('button', 'Send', { y: 500 })],
+  };
+  guest.does = (what, on) => {
+    const { things } = guest.front;
+    const now = (value: string) =>
+      (guest.front.things = things.map((e) => (e.role === 'text area' ? { ...e, value } : e)));
+    if (what.kind === 'text') now(what.text ?? '');
+    if (what.kind === 'click' && on?.label === 'Send') now('');
+  };
+}
+
+test("hands.order: an order in a program of the bot's Mac runs through, and only what is sent asks once", async (t) => {
+  const sends = { kind: 'send', what: 'Send the message to Ilse Brandt', to: ['Ilse Brandt'], text: TEXT };
+  const x = await lab(
+    t,
+    [
+      () => mac('open', { program: MAIL.id }),
+      act('type', 'Message', { text: TEXT, replace: true }),
+      act('click', 'Send'),
+      act('click', 'Send', { outside: sends }),
+      () => says('It is sent.'),
+    ],
+    { weight: 'send' },
+  );
+  const { d, guest, read } = x;
+  writes(guest);
+  const { runId } = await d.phone.send(
+    await d.thread(),
+    'Write Ilse in Post on your Mac that we meet at nine.',
+  );
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
+  // Opening and typing asked nothing. The press was read, and has not been made without the word of the owner.
+  assert.deepEqual(guest.steps, ['open Post', `text Message ${TEXT}`]);
+  assert.deepEqual(read, ['press button "Send": button "Send"']);
+  const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval'");
+  for (const words of ['Send the message to Ilse Brandt', TEXT, 'New message'])
+    assert.ok(String(card?.['body']).includes(words), words);
+
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.deepEqual(guest.steps.slice(2), ['click Send']);
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 1);
+});
+
+test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bot goes in, and it goes on afterwards', async (t) => {
+  const held = Promise.withResolvers<undefined>();
+  let isHeld = false;
+  const x = await lab(
+    t,
+    [
+      () => mac('see'),
+      () => uses('hold', { op: 'wait' }),
+      act('click', 'Copy to me'),
+      act('click', 'Copy to me'),
+      () => says('Ticked.'),
+    ],
+    {
+      hold: () => {
+        isHeld = true;
+        return held.promise;
+      },
+    },
+  );
+  const { d, guest } = x;
+  guest.front.things = [thing('checkbox', 'Copy to me'), thing('button', 'Send'), thing('field', 'To')];
+  guest.does = () => {
+    guest.front.things = guest.front.things.map((e) =>
+      e.role === 'checkbox' ? { ...e, states: ['on'] } : e,
+    );
+  };
+  const { runId } = await d.phone.send(await d.thread(), 'Tick the box in that window on your Mac.');
+  await reachesDesktop(x);
+  await until(() => isHeld, `the bot has looked ${d.lines.slice(-10).join('')}`);
+  const line = new Line(t, d.phone, MAC);
+  await until(() => line.last('control') !== undefined, 'the first word');
+  assert.equal(line.last('status')?.work?.runId, runId);
+  line.take('take-1');
+  await line.holds('owner');
+  held.resolve(undefined);
+  assert.equal(await d.settled(runId as string), 'needs_owner');
+  assert.deepEqual(guest.steps, []);
+
+  line.say({ kind: 'hand_back' });
+  await line.holds('none');
+  assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded');
+  // The first press was meant for a window of before, so the bot has looked again and pressed once.
+  assert.deepEqual(guest.steps, ['click Copy to me']);
+  assert.match(d.script.seen.map(said).join('\n'), /the owner has had this Mac since your last look/);
+});
+
+test('hands.guarded: a program that changes the Mac itself asks once in a task, and a password is never typed', async (t) => {
+  const x = await lab(t, [
+    () => mac('open', { program: 'com.apple.terminal' }),
+    act('type', 'Shell', { text: 'ls' }),
+    act('type', 'Password', { text: 'made up' }),
+    () => says('Listed.'),
+  ]);
+  const { d, guest } = x;
+  guest.programs = guest.programs.map((p) => ({ ...p, id: p.id.toLowerCase() }));
+  guest.front.things = [
+    ...[thing('text area', 'Shell'), thing('field', 'Password', { states: ['secret'] })],
+    ...[thing('button', 'New'), thing('button', 'Close')],
+  ];
+  const { runId } = await d.phone.send(await d.thread(), 'List the folder in Terminal on your Mac.');
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.deepEqual(guest.steps, []);
+  await d.approve();
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.deepEqual(guest.steps, ['open Terminal', 'text Shell ls']);
+  assert.match(lastAnswer(d), /only the owner types/);
+});
+
+test('hands.unread: a press that nobody could check is not made on the word of the bot, and the owner is asked once', async (t) => {
+  const outside = { kind: 'send', what: 'Send the message to Ilse Brandt' };
+  const x = await lab(
+    t,
+    [() => mac('see'), act('click', 'Send'), act('click', 'Send', { outside }), () => says('It is sent.')],
+    { weight: 'dance' },
+  );
+  const { d, guest, read } = x;
+  writes(guest);
+  const { runId } = await d.phone.send(await d.thread(), 'Send what stands in Post on your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.deepEqual(guest.steps, []);
+  assert.ok(read.length > 0, 'it was asked');
+  assert.match(lastAnswer(d), /nobody could check/);
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.deepEqual(guest.steps, ['click Send']);
+});
+
+test('hands.late_yes: a yes that comes when the Mac was let go long ago still counts, and is asked for once', async (t) => {
+  const outside = { kind: 'send', what: 'Send the message to Ilse Brandt' };
+  const x = await lab(t, [() => mac('see'), act('click', 'Send', { outside }), () => says('It is sent.')]);
+  const { d, guest } = x;
+  writes(guest);
+  const { runId } = await d.phone.send(await d.thread(), 'Send what stands in Post on your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
+  const [lease] = d.rows("SELECT id FROM leases WHERE kind = 'vm'");
+  d.host.port('leases').pin(String(lease?.['id']), 0);
+  await until(() => d.host.port('computers').get(MAC).info()?.work === undefined, 'its time is up');
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', lastAnswer(d));
+  assert.deepEqual(guest.steps, ['click Send'], lastAnswer(d));
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 1);
+});
+
+test('hands.stuck: a press that does nothing is made twice and no third time', async (t) => {
+  const x = await lab(t, [
+    () => mac('see'),
+    ...Array.from({ length: 3 }, () => act('click', 'Copy to me')),
+    () => says('That box does not move.'),
+  ]);
+  const { d, guest } = x;
+  guest.front.things = [thing('checkbox', 'Copy to me'), thing('button', 'Send'), thing('field', 'To')];
+  const { runId } = await d.phone.send(await d.thread(), 'Tick the box on your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(guest.steps, ['click Copy to me', 'click Copy to me']);
+  assert.match(lastAnswer(d), /take another way/);
+});
+
+test('hands.files: a file goes from the workspace into the Mac and another one comes back', async (t) => {
+  const laid: string[] = [];
+  // What a program of the Mac leaves there while the bot is at work.
+  let leaves = (): void => undefined;
+  const x = await lab(t, [
+    () => uses('files_write', { op: 'write', path: 'list.txt', content: 'milk\n' }),
+    () => mac('files', { put: 'list.txt' }),
+    (seen) => {
+      laid.push(said(seen));
+      leaves();
+      return mac('files');
+    },
+    () => mac('files', { get: 'answer.txt' }),
+    () => mac('stop'),
+    () => says('Both are where they belong.'),
+  ]);
+  const { d, guest } = x;
+  leaves = () => void guest.folder.set('answer.txt', Buffer.from('bread\n'));
+  const { runId } = await d.phone.send(await d.thread(), 'Put a list into your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.equal(String(guest.folder.get('list.txt')), 'milk\n', laid.join('\n').slice(-600));
+  const path = /"path":\\*"([^"\\]*answer\.txt)/.exec(d.script.seen.map(said).join('\n'))?.[1] ?? '';
+  const place = d.host.port('pathGuard').resolve(path, runId as string);
+  assert.deepEqual([place.zone, existsSync(join(place.real))], ['workspace', true]);
+  assert.equal(d.host.port('computers').get(MAC).info()?.work, undefined, 'it is free again');
+});
+
+test('hands.point: the owner points at a thing on the screen and says "press this", and the bot finds which one it is', async (t) => {
+  const { x: left, y: top } = { x: 140 / 1440, y: 410 / 900 };
+  const x = await lab(t, [
+    (seen) => {
+      const at = /\{\\*"x\\*":(\d+),\\*"y\\*":(\d+)\}/.exec(said(seen)) ?? assert.fail('no place was told');
+      return mac('see', { at: { x: Number(at[1]), y: Number(at[2]) } });
+    },
+    (seen) => {
+      const [, ref] =
+        /\[(\d+\.\d+)\][^\n]*<- the place/.exec(said(seen)) ?? assert.fail('nothing lies there');
+      return mac('act', { step: 'click', ref });
+    },
+    () => says('Pressed.'),
+  ]);
+  const { d, guest } = x;
+  guest.front.things = ['First', 'Second', 'Third'].map((l, i) => thing('button', l, { y: 200 + i * 100 }));
+  const bytes = Buffer.from(jpeg('the screen'), 'base64');
+  const { body } = await d.phone.raw('POST', '/blobs', new Uint8Array(bytes), {
+    headers: { 'content-type': 'image/jpeg' },
+  });
+  const file = {
+    ...{ type: 'attachment', blob: (body as { sha256: string }).sha256, name: 'Screen.jpg' },
+    ...{ mediaType: 'image/jpeg', size: bytes.length, inputKind: 'attached' },
+    point: { x: left, y: top, computer: MAC },
+  };
+  const blocks = [...typed('Press this.'), file] as unknown as Json;
+  const { runId } = await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(guest.steps, ['click Third']);
+});
+
+test('hands.off: a build that ships offers no bot the tool, and Permissions says nothing of it', async (t) => {
+  assert.equal(MAC_HANDS.open, false);
+  const x = await lab(t, [() => mac('see'), () => says('That is not possible yet.')], { isOpen: false });
+  const { d, guest, vm } = x;
+  await d.ask(await d.thread(), 'Look at your Mac.');
+  assert.ok(
+    d.host
+      .port('toolRegistry')
+      .all()
+      .every((y) => y.name !== 'computer'),
+  );
+  assert.deepEqual([guest.steps, vm.starts], [[], []]);
+  const present = JSON.stringify(PRESENT);
+  for (const r of HANDS_MANIFEST.on) assert.ok(!present.includes(`"${r.rowId}"`), r.rowId);
+});

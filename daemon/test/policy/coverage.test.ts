@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { MAC_HANDS } from '../../src/desk/hands-open.ts';
 import { registerEffect } from '../../src/engine/module.ts';
 import { idMaker } from '../../src/ids.ts';
 import {
@@ -135,7 +136,7 @@ test('policy.reachable: the daemon as it ships asks this policy', async (t) => {
   const tools = fakeModule('tools', {
     wire() {
       for (const spec of fixtureSpecs(service, () => 0)) registerEffect(spec);
-      fixtureSubjects();
+      fixtureSubjects(MAC_HANDS.open ? ['computer'] : []);
     },
   });
   await f.start([...others, tools]);

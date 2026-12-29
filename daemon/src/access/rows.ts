@@ -1,4 +1,5 @@
 import { CALLS } from '../calls/open.ts';
+import { MAC_HANDS } from '../desk/hands-open.ts';
 import { FORMS } from '../errands/open.ts';
 import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
 
@@ -32,6 +33,17 @@ export const CALL_MANIFEST: Pick<Manifest, 'on'> = {
     op('calls.status', 'call.status', 'read', 'L97'),
   ],
 };
+/** Of the programs in the bot's own Mac. A step there goes by what it does, as a press on a site does (R-681). */
+export const HANDS_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
+  on: [
+    op('computer.see', 'computer.see', 'read', 'L60b'),
+    op('computer.programs', 'computer.programs', 'read', 'L60b'),
+    op('computer.files', 'computer.files', 'by_call', 'L60b'),
+    op('computer.stop', 'computer.stop', 'read', 'L60b'),
+  ],
+  never: ['open', 'act'].map((x) => ({ what: `computer.${x}`, rule: 'R-681' })),
+};
+const { on: HANDS_ROWS, never: HANDS_NEVER } = MAC_HANDS.open ? HANDS_MANIFEST : { on: [], never: [] };
 const CALL_ROWS = CALLS.open ? CALL_MANIFEST.on : [];
 const { on: FORM_ROWS, never: FORM_NEVER } = FORMS.open ? FORM_MANIFEST : { on: [], never: [] };
 
@@ -163,6 +175,7 @@ const ON: OnRow[] = [
   op('trackers.fill', 'tracker.fill', 'internal_write', 'L24'),
   ...FORM_ROWS,
   ...CALL_ROWS,
+  ...HANDS_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
   op('trackers.unlink', 'tracker.unlink', 'internal_write', 'L94'),
   op('house.find', 'house.find', 'read', 'L92a'),
@@ -232,6 +245,7 @@ const NEVER: NeverRow[] = [
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },
   ...FORM_NEVER,
+  ...HANDS_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },

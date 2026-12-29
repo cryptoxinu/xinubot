@@ -7,16 +7,22 @@ import { isPaused } from '../engine/rows.ts';
 import type { BigPieces } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { registerFacts } from '../policy/index.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { callParts } from '../tasks/teach/call-parts.ts';
+import { COMPUTER_TOOL, computerTool } from '../tools/computer/computer.ts';
 import { TERMS, ask, isAsked } from './ask.ts';
 import { GuestFiles } from './files.ts';
 import { GuestNode } from './guest-node.ts';
+import { MAC_HANDS } from './hands-open.ts';
+import { Hands } from './hands.ts';
 import { daysBehind, healthRows, metaOf, putMeta, sawOs, shortInside, wayLines } from './health.ts';
 import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
+import { pressReader } from './presses.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
@@ -27,7 +33,7 @@ declare module '../host.ts' {
   interface PortMap {
     /** The life of the bot's own Mac, for the view (L54). */
     ownMac: MacLife;
-    /** Its one folder, for the hands of a bot when they come (L29). No tool reaches it yet. */
+    /** Its one folder, for the hands of a bot (`computer.files`, L60b). */
     ownMacFiles: GuestFiles;
   }
 }
@@ -54,7 +60,13 @@ const BROKEN =
   "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Set Back. It goes back to how it was after the setup.";
 
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
-export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: boolean }): DaemonModule {
+export function macModule(o: {
+  folder: string;
+  proxy?: MacProxy;
+  isMakingOpen?: boolean;
+  /** For a test. A shipped daemon goes by `MAC_HANDS`. */
+  areHandsOpen?: boolean;
+}): DaemonModule {
   let life: MacLife;
   let ready: MacReady;
   let home: HomeSeen;
@@ -80,7 +92,17 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
     name: 'mac',
     // Everything else works without it.
     core: false,
-    requires: ['helper', 'hostAnswers', 'bigPieces', 'purger', 'policyChanges', 'quotas'],
+    wants: ['workspace', 'pathGuard'],
+    requires: [
+      'helper',
+      'hostAnswers',
+      'bigPieces',
+      'purger',
+      'policyChanges',
+      'quotas',
+      'toolRegistry',
+      'leases',
+    ],
     wire(h) {
       const store = (): Store => h.store;
       const way = wayPace(h, store);
@@ -138,12 +160,31 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
         room: () => h.port('quotas').assertRoom('files'),
       });
       h.provide('ownMacFiles', files);
+      const hands = new Hands({
+        ...{ clock: h.clock, life: () => life, source: () => source, node },
+        ...{ computers: () => h.optional('computers'), leases: () => h.port('leases') },
+      });
+      const areOpen = o.areHandsOpen ?? MAC_HANDS.open;
       source = new MacSource({
+        ...(areOpen ? { hands } : {}),
         ...{ clock: h.clock, log: () => h.log, node, files, life: () => life },
         wanted: () => ready.wanted(),
         isKept: () => ready.memoryMb !== null,
       });
       h.extend('computers', (c) => c.add(source));
+      if (areOpen) {
+        registerFacts(COMPUTER_TOOL, '*', []);
+        h.extend('leases', (l) => l.onExpire('vm', ({ id }) => Promise.try(() => hands.end(id))));
+        const reads = pressReader(callParts(h, 'background'));
+        h.extend('toolRegistry', (r) =>
+          r.register(
+            computerTool({
+              ...{ hands, files, reads },
+              ...{ workspace: () => h.port('workspace'), guard: () => h.port('pathGuard') },
+            }),
+          ),
+        );
+      }
       const quietly = (what: Promise<void>): void =>
         void what.catch((error: unknown) => h.log.error('desk.failed', error));
       registerMacSettings({ onOff: () => quietly(life.stop()), onChange: () => ready.look() });

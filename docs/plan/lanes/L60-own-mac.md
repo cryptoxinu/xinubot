@@ -32,6 +32,11 @@ L29 for the guest as well, and not L30.
 Xinu Host runs `xinu-vm`; rules 5, 9 and 11 below are the way for spare hours. L60c, the shell, is its points 10 to 13; its
 tables are in "L60c" below. The guest is no node: rule 24 keeps its limits and loses the pairing and the device row.
 
+**The hands of L60b are built as R-681 says, and R-681 wins over rules 24 to 34 where they differ.** The guest's program runs a
+second time in the account of the desktop and reads the front window through Accessibility, a permission that only this guest
+has. The host plays the step, after it has looked the thing up once more. In the daemon: `desk/{hands,presses,sight,stuck,hands-open}.ts` and
+`tools/computer/`. Off by `MAC_HANDS`. A guest made before this runs `Install.command` once more.
+
 **What the shell tells the bot,** in the guest (L60c) and on the host (L07) in the same words. `<...>` is filled by code; names of
 programs and commands are the bot's own or the system's and are shown on one line.
 

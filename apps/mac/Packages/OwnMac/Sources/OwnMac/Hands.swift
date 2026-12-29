@@ -108,7 +108,7 @@ struct Hands {
   private var held: [(code: UInt16, flag: Modifiers)] = []
   private var keys: [UInt16] = []
   private var buttons: [Touch.Button] = []
-  /// Where the pointer stands. Only the owner moves it.
+  /// Where the pointer stands, whoever has moved it last.
   private(set) var place: ScreenPoint?
 
   private var modifiers: Modifiers { held.reduce([]) { $0.union($1.flag) } }

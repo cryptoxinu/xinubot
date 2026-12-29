@@ -5,8 +5,12 @@ import type {
   HelperResults,
   InputEvent,
   VmFileEntry,
+  VmActParams,
+  VmAimed,
   VmFileWhole,
   VmLook,
+  VmProgram,
+  VmSight,
 } from '@xinu/proto';
 import { plainLine } from '../computers/status.ts';
 import type { FrameMeta } from '../computers/types.ts';
@@ -33,20 +37,27 @@ export interface GuestLeft {
   hasOwnerApps: boolean | null;
 }
 
-/** The hands of a bot need spike E4 and the guest's part of L29. Until then nothing but the owner's view reaches inside. */
+/** While `MAC_HANDS` is off nothing but the owner's view reaches inside. */
 export const handsWait = (): XinuError =>
   new XinuError('unsupported', "a bot cannot work in the bot's Mac yet; the owner can look and use it");
 
 /** What a refusal from below is called here. Every other one is `tool_failed`. */
 const SAYS: Partial<Record<ErrorCode, string>> = {
   unsupported: "this Xinu Host, or the bot's Mac, does not do this",
-  permission_missing: "Xinu Host does not allow this in the bot's Mac",
+  permission_missing:
+    "in the bot's Mac the switch for xinu-guest is off: the owner turns it on in System Settings, Privacy & Security, Accessibility",
   invalid_argument: "the bot's Mac does not know what this asks for",
   not_found: "there is no such thing in the bot's Mac",
   conflict: "the bot's Mac cannot do this now, or something of this name is there already",
   timeout: "the bot's Mac did not answer in time",
   outcome_unknown: "nobody knows whether the bot's Mac has done this",
   node_offline: "the bot's Mac is not there now",
+};
+
+/** Of a step of a bot alone. In the owner's own hand no field is shut. */
+const SAYS_OF_A_STEP: typeof SAYS = {
+  ...SAYS,
+  policy_blocked: 'this field takes a password, which only the owner types',
 };
 
 /** The name of an app as one plain line: it is the guest's own word, so it carries no address, no mark and no control. */
@@ -66,15 +77,15 @@ export class GuestNode {
   }
 
   /** Of a refusal only its code counts. What it says may be a word of the guest's, so ours stands in its place. */
-  async #call<M extends HelperMethod>(m: M, p: HelperParams[M]): Promise<HelperResults[M]> {
+  async #call<M extends HelperMethod>(m: M, p: HelperParams[M], says = SAYS): Promise<HelperResults[M]> {
     try {
       return await this.#helper.call(m, p);
     } catch (error) {
       const code = error instanceof XinuError ? error.code : 'tool_failed';
-      const says = SAYS[code];
-      throw says === undefined
+      const words = says[code];
+      throw words === undefined
         ? new XinuError('tool_failed', "the bot's Mac could not do this")
-        : new XinuError(code, says);
+        : new XinuError(code, words);
     }
   }
 
@@ -128,6 +139,21 @@ export class GuestNode {
   async note(attempt: number): Promise<{ before: string[]; after: string[] }> {
     const { before, after } = await this.#call('vm.note', { attempt });
     return { before: appNames(before), after: appNames(after) };
+  }
+
+  // -- The hands of a bot. `gen`: the control under which it has looked. Xinu Host refuses an older one (R-681).
+
+  sight(attempt: number, gen: number): Promise<VmSight> {
+    return this.#call('vm.sight', { attempt, gen });
+  }
+  async programs(attempt: number, gen: number): Promise<VmProgram[]> {
+    return (await this.#call('vm.programs', { attempt, gen })).programs;
+  }
+  async launch(attempt: number, gen: number, program: string): Promise<void> {
+    await this.#call('vm.launch', { attempt, gen, program });
+  }
+  act(attempt: number, gen: number, step: Pick<VmActParams, 'target' | 'act'>): Promise<VmAimed> {
+    return this.#call('vm.act', { attempt, gen, ...step }, SAYS_OF_A_STEP);
   }
 
   // -- The folder ~/Xinu. `files.ts` judges what these say.

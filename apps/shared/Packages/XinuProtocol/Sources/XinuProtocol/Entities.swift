@@ -387,6 +387,19 @@ public struct TextBlock: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681).
+public struct PicturePoint: Codable, Sendable, Equatable {
+  public var x: Double
+  public var y: Double
+  public var computer: ComputerId?
+
+  public init(x: Double, y: Double, computer: ComputerId? = nil) {
+    self.x = x
+    self.y = y
+    self.computer = computer
+  }
+}
+
 public struct AttachmentBlock: Codable, Sendable, Equatable {
   public let type: String
   public var blob: Sha256
@@ -394,20 +407,22 @@ public struct AttachmentBlock: Codable, Sendable, Equatable {
   public var mediaType: String
   public var size: Int
   public var inputKind: String?
+  public var point: PicturePoint?
   public var lost: Bool?
 
-  public init(blob: Sha256, name: String, mediaType: String, size: Int, inputKind: String? = nil, lost: Bool? = nil) {
+  public init(blob: Sha256, name: String, mediaType: String, size: Int, inputKind: String? = nil, point: PicturePoint? = nil, lost: Bool? = nil) {
     self.type = "attachment"
     self.blob = blob
     self.name = name
     self.mediaType = mediaType
     self.size = size
     self.inputKind = inputKind
+    self.point = point
     self.lost = lost
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, blob, name, mediaType, size, inputKind, lost
+    case type, blob, name, mediaType, size, inputKind, point, lost
   }
 
   public init(from decoder: any Decoder) throws {
@@ -420,6 +435,7 @@ public struct AttachmentBlock: Codable, Sendable, Equatable {
     self.size = try values.decode(Int.self, forKey: .size)
     self.inputKind = try values.decodeIfPresent(String.self, forKey: .inputKind)
     try decoder.require(self.inputKind == nil || (self.inputKind! == "attached"), "inputKind")
+    self.point = try values.decodeIfPresent(PicturePoint.self, forKey: .point)
     self.lost = try values.decodeIfPresent(Bool.self, forKey: .lost)
   }
 }

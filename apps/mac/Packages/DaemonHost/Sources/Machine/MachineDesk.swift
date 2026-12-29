@@ -53,6 +53,7 @@ extension MachineKeeper {
       return try jsonValue(VmFiles(entries: all.map(VmFileEntry.init)))
     case .vmFileGet: return try jsonValue(try await fetch(fromJSON(VmFileGetParams.self, params)))
     case .vmFilePut: try await lay(try fromJSON(VmFilePutParams.self, params))
+    case .vmSight, .vmPrograms, .vmLaunch, .vmAct: return try await atHands(method, params)
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
     return .object(["ok": .bool(true)])
@@ -220,6 +221,8 @@ extension HelperFailure {
     case .notFound: self.init(.notFound, "there is no such thing in this Mac")
     case .timeout: self.init(.timeout, "nobody in this Mac answered in time")
     case .failed: self.init(.toolFailed, "this Mac could not do that")
+    case .permission: self.init(.permissionMissing, "the owner has not let our helper read windows")
+    case .secret: self.init(.policyBlocked, "only the owner fills in this field")
     }
   }
 }

@@ -522,7 +522,7 @@ public struct ThreadScreen: View {
         }
       } else if let computer {
         RoundButton("Its computer", "display", of: bot, id: "thread.computer") {
-          stage.pageSurface = ComputerSurface.route(computer.id)
+          stage.pageSurface = ComputerSurface.route(computer.id, thread: model.id)
         }
       }
       Menu {

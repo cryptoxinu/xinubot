@@ -56,8 +56,10 @@ const FACTS: Readonly<Record<string, readonly NeededFact[]>> = {
   ...{ computer: [], web_fetch: ['address'] },
 };
 
-export function fixtureSubjects(): void {
-  for (const [tool, needs] of Object.entries(FACTS)) registerFacts(tool, '*', needs);
+/** `brought`: tools whose facts the daemon under test states itself. */
+export function fixtureSubjects(brought: readonly string[] = []): void {
+  for (const [tool, needs] of Object.entries(FACTS))
+    if (!brought.includes(tool)) registerFacts(tool, '*', needs);
   for (const tool of ['fixture_send', 'fixture_card_send'])
     registerSubjectRule(tool, 'send', null, subjectOfSend);
   registerSubjectRule('fixture_open', 'open', null, (t) => [

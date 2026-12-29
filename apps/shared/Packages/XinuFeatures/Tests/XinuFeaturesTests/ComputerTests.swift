@@ -67,6 +67,30 @@ import XinuSync
     }
   }
 
+  /// What the owner points at waits in the field of the talk with its place, and nothing is sent by the tap (R-681).
+  @Test func aPlaceOnTheScreenGoesIntoTheTalk() async throws {
+    let (_, model) = try await opened()
+    try await eventually("a picture") { model.picture != nil }
+    let shown = try #require(model.picture)
+    #expect(!shown.data.isEmpty)
+    var port = Viewport()
+    port.show(CGSize(width: 1000, height: 500), in: CGSize(width: 500, height: 500))
+    #expect(
+      PointSheet.place(of: CGPoint(x: 125, y: 250), in: port) == CGPoint(x: 0.25, y: 0.5))
+    #expect(PointSheet.place(of: CGPoint(x: 125, y: 20), in: port) == nil)
+
+    let workspace = try #require(model.host as? Workspace)
+    let composer = ComposerState.of(DemoScenes.boats, in: workspace)
+    try await composer.point(at: CGPoint(x: 0.25, y: 0.5), in: shown.data, of: id)
+    let file = try #require(composer.attachments.first)
+    #expect(file.point == PicturePoint(x: 0.25, y: 0.5, computer: id))
+    #expect(file.mediaType == "image/jpeg" && ShownFile(file).point == file.point)
+    #expect(await workspace.ownFile(file.blob) == shown.data)
+    // Another tap on the same picture moves the mark and keeps which screen it is.
+    composer.mark(CGPoint(x: 0.5, y: 0.75), at: 0)
+    #expect(composer.attachments.first?.point == PicturePoint(x: 0.5, y: 0.75, computer: id))
+  }
+
   @Test func aSleepingOneStartsOnlyWhenAsked() async throws {
     let (demo, workspace) = try await open(.scene("computer"))
     let model = ComputerModel(DemoComputers.asleep, host: workspace)
