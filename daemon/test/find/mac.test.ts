@@ -260,18 +260,20 @@ test('find.mac.offline and pending: a signed Mac comes back, only the pick gets 
 
 test('find.mac.switch: another space is invisible and switching off cancels queued work', async (t) => {
   const x = await notesDesk(t);
-  // The device that signed the fixture's limits is the host. Only Desk is another Mac.
-  x.d.store.tx((tx) => tx.prepare('UPDATE devices SET host_installed=1 WHERE id=?').run([owner.deviceId]));
+  const host = (await x.another()).device;
+  await host.change('POST', `/devices/${host.id}/drop-approval`, {
+    keyId: host.approve?.keyId ?? assert.fail(),
+    hostInstalled: true,
+  });
   await offline(x);
   await setting(x, true, 'work');
-  assert.equal(
-    (await find(x))().body.looked.some((p) => p.mac),
-    false,
+  const places = (await find(x))().body.looked;
+  assert.deepEqual(
+    places.filter((p) => p.mac).map((p) => [p.mac, p.state]),
+    [[owner.deviceId, 'not_allowed_yet']],
+    'only the unconfigured signing Mac is offered, never the host or the Mac with Work folders',
   );
-  assert.equal(
-    x.d.rows('SELECT file_offer_at FROM devices WHERE id=?', owner.deviceId)[0]?.['file_offer_at'],
-    null,
-  );
+  assert.equal(x.d.rows('SELECT file_offer_at FROM devices WHERE id=?', host.id)[0]?.['file_offer_at'], null);
   await setting(x);
   const card = await find(x);
   assert.ok(card().body.looked.some((p) => p.waiting));
