@@ -181,12 +181,13 @@ test('alarm.ordered: work on the side of an order sets one, on the phone that th
 });
 
 /** A routine of a model that may set reminders, and that reads a page. */
-const routine = () =>
+const routine = (slug = 'shop') =>
   automation({
+    slug,
     ...{ prompt: 'Look after the house.', tools: ['schedule', 'page'], model: 'primary' },
     why: 'The house is another one each day.',
   });
-const RUNS = "SELECT state FROM runs WHERE source = 'automation' ORDER BY id";
+const STATE = "SELECT state FROM runs WHERE source = 'automation' AND automation = ?";
 
 test('alarm.signed: a routine that the owner signed sets a real alarm, their first one too, and takes it away', async (t) => {
   let slug = '';
@@ -198,27 +199,26 @@ test('alarm.signed: a routine that the owner signed sets a real alarm, their fir
   const { x, back, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
   const told = (): string => back().replaceAll('\\', '');
   const app = automationApp(x.phone);
-  await app.enable((await app.put(routine())).ref);
-  const works = async (times: number): Promise<void> => {
-    await app.run('shop');
-    await until('the routine rests', () => {
-      const all = x.rows(RUNS).map((r) => r['state']);
-      return all.length === times && all.every((s) => s === 'succeeded');
-    });
+  /** One with a model runs once a day, so each has a name of its own. */
+  const works = async (name: string): Promise<void> => {
+    await app.enable((await app.put(routine(name))).ref);
+    await app.run(name);
+    const state = (): unknown => x.rows(STATE, name)[0]?.['state'];
+    await until(`${name} rests`, () => state() === 'succeeded', 60_000);
   };
-  await works(1);
+  await works('sets-it');
   assert.match(told(), /The alarm is not yet on/, 'it is one, and the phone has yet to say so');
   assert.doesNotMatch(told(), /did not order/);
   assert.deepEqual(await alarms(), ['Your first meeting']);
   assert.equal(notices('reminder_made').length, 1, 'one line says it');
   slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
 
-  await works(2);
+  await works('ends-it');
   assert.match(told(), /"status":"off"/);
   assert.deepEqual(await alarms(), []);
   assert.equal(notices('automation_stopped').length, 1);
 
-  await works(3);
+  await works('names-a-kind');
   assert.match(told(), /"kinds":\["flights"\]/);
 });
 
