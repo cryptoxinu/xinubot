@@ -7,14 +7,17 @@ import type { Tool } from '../tools/types.ts';
 import { textTokens, toolTokens } from './estimate.ts';
 import { PREFIX_PARTS, type Prefix, type PrefixPart } from './types.ts';
 
-/** What each part should take, in tokens; together 7,890 (R-072). */
+/** What each part should take, in tokens; together 7,890 (R-072). It is a measure for what ships, and no run fails by it. */
 export const PART_FIGURES: Readonly<Record<PrefixPart, number>> = {
   ...{ tools: 3_200, harness: 840, owner: 650, identity: 900 },
   ...{ memory: 550, skills: 1_500, connectors: 150, spaces: 100 },
 };
+/**
+ * What ships has to stay below it, with a bot whose texts are of the usual length: the tests hold it to that. The texts of the
+ * owner have their one limit where they are written, in characters (`home-paths.ts`, `rules-text.ts`), and are never
+ * measured a second time here: in Russian or Chinese the same characters are more tokens (R-690).
+ */
 export const PREFIX_CAP = 8_100;
-/** With a vendor's own tool, which only a desktop session loads. */
-export const VENDOR_CAP = 12_600;
 
 export interface PrefixTexts {
   harness: string;
@@ -86,8 +89,8 @@ function toolParts(t: { core: Tool[]; pinned: Tool[] }): ToolSchema[] {
 }
 
 /**
- * Builds the fixed part of a session's requests. Nothing is dropped to make it fit: over its cap it fails and names the
- * parts that are too large. `over` lists the parts above their figure, for whoever can shorten them.
+ * Builds the fixed part of a session's requests. Nothing is dropped to make it shorter, least of all a rule of the owner, and
+ * it is never refused for its length. `over` lists the parts above their figure.
  */
 export function assemble(o: { tools: { core: Tool[]; pinned: Tool[] }; texts: PrefixTexts }): {
   prefix: Prefix;
@@ -106,16 +109,7 @@ export function assemble(o: { tools: { core: Tool[]; pinned: Tool[] }; texts: Pr
     }, ''),
   );
   const system = blocks.map((text, i): SystemBlock => (i === 0 ? { text } : { text, cacheMark: true }));
-  const total = PREFIX_PARTS.reduce((n, p) => n + tokens[p], 0);
   const over = PREFIX_PARTS.filter((p) => tokens[p] > PART_FIGURES[p]);
-  const cap = tools.some((t) => t.vendorTool !== undefined) ? VENDOR_CAP : PREFIX_CAP;
-  if (total > cap) {
-    const which = over.map((p) => `${p} ${tokens[p]} of ${PART_FIGURES[p]}`).join(', ');
-    throw new XinuError(
-      'invalid_argument',
-      `the prefix cannot be built: it takes ${total} tokens and may take ${cap}; too large: ${which}`,
-    );
-  }
   const fixed = { tools, system: system as Prefix['system'] };
   return { prefix: { ...fixed, sha256: prefixSha(fixed), tokens }, over };
 }

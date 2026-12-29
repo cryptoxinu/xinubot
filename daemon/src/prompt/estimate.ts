@@ -1,4 +1,5 @@
 import type { CanonicalMessage, ContentBlock, SystemBlock, ToolSchema } from '../models/types.ts';
+import type { Prefix } from './types.ts';
 
 const BYTES_PER_TOKEN = 3.5;
 /** What the largest picture costs at the providers that say so. */
@@ -29,6 +30,10 @@ export function blockTokens(b: ContentBlock): number {
 }
 export const messageTokens = (messages: readonly CanonicalMessage[]): number =>
   messages.reduce((n, m) => n + m.content.reduce((k, b) => k + blockTokens(b), 0), 0);
+
+/** What the fixed part of a session's requests takes. */
+export const prefixTokens = (p: Pick<Prefix, 'tokens'>): number =>
+  Object.values(p.tokens).reduce((n, t) => n + t, 0);
 
 export const toolTokens = (tools: readonly ToolSchema[]): number =>
   tools.length === 0 ? 0 : tokensOf(bytesOf(JSON.stringify(tools)));

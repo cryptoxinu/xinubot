@@ -3,7 +3,8 @@ import { weatherTool } from '../../../daemon/src/lookups/weather/tool.ts';
 import type { ModelInfo } from '../../../daemon/src/models/types.ts';
 import { toolCall } from '../../../daemon/src/tools/call.ts';
 import { mailTool } from '../../../daemon/src/tools/mail/index.ts';
-import { TOOL_SEARCH, ranked } from '../../../daemon/src/tools/search.ts';
+import { ranked } from '../../../daemon/src/tools/ranking.ts';
+import { TOOL_SEARCH } from '../../../daemon/src/tools/search.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
 import { SEARCH_TOOL } from '../../../daemon/src/web/history.ts';
 import { draftTool } from '../../../daemon/src/voices/tool.ts';
@@ -52,7 +53,7 @@ export function pickedBy(name: string, args: unknown): string | null {
     name === toolCall.name
       ? a.name
       : name === TOOL_SEARCH
-        ? ranked(typeof a.query === 'string' ? a.query : '', DEFERRED, 1)[0]?.name
+        ? ranked(typeof a.query === 'string' ? a.query : '', DEFERRED, 1)[0]?.[0]?.name
         : null;
   return typeof named === 'string' && OURS.has(named) ? named : null;
 }
