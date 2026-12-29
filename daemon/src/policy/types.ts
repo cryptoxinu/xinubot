@@ -126,6 +126,8 @@ export interface OwnOrder {
   isAgreed?: true;
   /** The order itself is for several such acts: "write to each of them". */
   isSet?: true;
+  /** Of an act on a server of tools: the names of its arguments that only hold words for people to read there. */
+  notes?: string[];
   /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
   figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */

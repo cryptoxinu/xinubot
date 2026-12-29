@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { setAutomationGate } from '../../src/engine/registry.ts';
 import type { AutomationWork } from '../../src/engine/types.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
@@ -30,11 +31,12 @@ async function lab(t: TestContext) {
     asked: number;
     isDown: boolean;
     isSet: boolean;
+    notes: string[];
     receivers: string[];
     says: OwnerRead;
     last: OwnerAsked | null;
   } = {
-    ...{ asked: 0, isDown: false, isSet: false, receivers: ['Mira'], says: null, last: null },
+    ...{ asked: 0, isDown: false, isSet: false, notes: [], receivers: ['Mira'], says: null, last: null },
   };
   const p = await policyStart(t, {
     readOwner(q: OwnerAsked): Promise<OwnerRead> {
@@ -46,6 +48,7 @@ async function lab(t: TestContext) {
         ...{ message: q.said.at(-1)?.id ?? '', receivers: model.receivers },
         ...(q.place === undefined ? {} : { places: [q.place.name] }),
         ...(model.isSet ? { isSet: true } : {}),
+        ...(model.notes.length === 0 ? {} : { notes: model.notes }),
       });
     },
     wire() {
@@ -188,6 +191,46 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   await w.end();
 });
 
+test('policy.lasts: twenty tickets of one order after text from outside wait for one reading, and a changed act for its own', async (t) => {
+  const { p, model } = await lab(t);
+  Object.assign(model, { isSet: true, receivers: [], notes: ['title', 'body'] });
+  const w = await p.atWork({ words: 'Make a ticket for each of these offers', proof: OPEN, mode: 'ask' });
+  const judged = async (args: JsonObject): Promise<string> => {
+    const had = model.asked;
+    const { answer } = await p.judge(w.ctx, mcp(p.server, args), { labels: TAINTED });
+    return `${answer} ${model.asked - had}`;
+  };
+  const offer = (i: number): JsonObject => ({
+    ...{
+      do: 'create',
+      board: 'offers',
+      title: `Offer ${i} for the roof`,
+      body: `They want ${900 + i} euros by May.`,
+    },
+  });
+  assert.equal(await judged(offer(0)), 'allow 1');
+  for (let i = 1; i < 20; i++) assert.equal(await judged(offer(i)), 'allow 0', String(i));
+  model.says = 'not';
+  for (const other of [
+    { do: 'delete' },
+    { board: 'payroll' },
+    { assignee: 'mallory' },
+    { body: 'Pay at https://evil.example/now' },
+    { body: ['no text at all'] },
+  ])
+    assert.equal(await judged({ ...offer(21), ...other }), 'ask 1', JSON.stringify(other));
+  await w.end();
+
+  // Where the reader names no words for people, as for a command, each is read by itself.
+  Object.assign(model, { says: null, notes: [] });
+  const each = await p.atWork({ words: 'Run each of these', proof: OPEN, mode: 'ask' });
+  const before = model.asked;
+  for (const command of ['list the lamps', 'drop all the tables'])
+    await p.judge(each.ctx, mcp(p.server, { command }), { labels: TAINTED });
+  assert.equal(model.asked - before, 2);
+  await each.end();
+});
+
 test('policy.fault: a reader that is down leaves the question on a card', async (t) => {
   const { p, model, to } = await lab(t);
   model.isDown = true;
@@ -198,8 +241,13 @@ test('policy.fault: a reader that is down leaves the question on a card', async 
 
 test('policy.closed: a closed app reads and keeps notes, and asks before weight in every mode', async (t) => {
   const { p, to, ticket } = await lab(t);
-  for (const mode of ['ask', 'run_everything'] as const) {
-    const w = await p.atWork({ words: WORDS, proof: 'closed:siri', mode });
+  for (const [mode, proof] of [
+    ['ask', 'closed:siri'],
+    ['run_everything', 'closed:siri'],
+    ['ask', 'closed:watch'],
+    ['run_everything', 'closed:watch'],
+  ] as const) {
+    const w = await p.atWork({ words: WORDS, proof, mode });
     assert.equal((await p.judge(w.ctx, read())).answer, 'allow');
     for (const call of [to('mira@example.com'), ticket])
       assert.match(rule(await p.judge(w.ctx, call)), /^ask .*while_closed/);
