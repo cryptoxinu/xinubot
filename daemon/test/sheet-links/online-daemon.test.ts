@@ -36,7 +36,7 @@ test('daemon.sheet_online: an account that only reads is enough, and what others
     [
       calls('tracker', { op: 'fill', collection: 'pipeline', source: { fileId: FILE } }),
       says('They are in.'),
-      calls('tracker', { op: 'link', collection: 'pipeline' }),
+      calls('tracker', { op: 'link', collection: 'pipeline', said: 'Keep it in step with the sheet.' }),
       says('It follows the sheet now.'),
     ],
     { web, rules: mayConnect, asksEveryMs: EVERY_MS },

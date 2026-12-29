@@ -51,7 +51,7 @@ test('starts.ends: whatever ends a link ends its automation, a purge right after
   await x.followed(list('lead'));
   const again = async (): Promise<void> => {
     await x.tell(x.talk, 'Follow it again.');
-    await x.use(x.talk, 'link', { collection: 'pipeline' });
+    await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Follow it again' });
     assert.equal(x.own.made.size, 1);
   };
   await x.taps(x.notices('sheet_follows')[0]?.id ?? '', 'undo');
