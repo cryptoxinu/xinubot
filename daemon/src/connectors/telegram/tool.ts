@@ -269,7 +269,7 @@ export function telegramTool(p: TelegramToolParts): Tool {
   function senderOf(r: Reader, account: Account, a: Pick<SaveArgs, 'chat' | 'messageId'>) {
     const m = telegram.of(account).now(r, account, a.chat, a.messageId);
     const from = { way: 'telegram' as const, account };
-    if (m === null || m === 'gone_words') return { ...from, who: 'Somebody in a chat', address: undefined };
+    if (m === null) return { ...from, who: 'Somebody in a chat', address: undefined };
     if (m.sender === 'owner') return { ...from, who: 'You', address: undefined, isOwn: true as const };
     const address = m.sender.value;
     return { ...from, who: m.senderName === '' ? address : m.senderName, address };

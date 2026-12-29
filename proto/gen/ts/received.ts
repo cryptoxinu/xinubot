@@ -7627,6 +7627,30 @@ export interface MediaText {
   pages?: number;
 }
 
+/** A piece of a recording, or of the sound of a film. from, most: in thousandths of a second. language: as in BCP 47; without it that of this Mac. load: the owner has said yes to the model of the language, which the system then loads from its own source. */
+export interface MediaHearParams {
+  blob: Sha256;
+  from: number;
+  most: number;
+  language?: string;
+  load?: boolean;
+}
+
+/** What was said, and from when to when, in thousandths of a second from the start of the recording. */
+export interface MediaLine {
+  at: number;
+  end: number;
+  text: string;
+}
+
+/** Written down by the recogniser of the system on this Mac. length: of the whole recording, in thousandths of a second. state: no_model when the system has a model for the language and it is not on this Mac yet; no_language when it has none. */
+export interface MediaHeard {
+  state: "heard" | "no_model" | "no_language" | "unknown";
+  lines: MediaLine[];
+  length: number;
+  language: string;
+}
+
 /** How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8). */
 export interface ReadinessResult {
   sleepAfterMinutes: number | null;
@@ -10311,6 +10335,9 @@ export interface ReceivedTypes {
   "MediaCopy": MediaCopy;
   "MediaSmall": MediaSmall;
   "MediaText": MediaText;
+  "MediaHearParams": MediaHearParams;
+  "MediaLine": MediaLine;
+  "MediaHeard": MediaHeard;
   "ReadinessResult": ReadinessResult;
   "HostPowerState": HostPowerState;
   "KeepAwakeParams": KeepAwakeParams;

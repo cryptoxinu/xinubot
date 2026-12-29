@@ -129,6 +129,104 @@ both('thread.waiting: what somebody wrote that has no answer, in whatever thread
   await assert.rejects(waiting());
 });
 
+both(
+  'thread.waiting_pages: an older question survives short pages, many talks and newer mail',
+  async (x, _, id) => {
+    const box = x.box(sam);
+    box.page = 4;
+    box.emptyFirst = true;
+    const now = x.clock.now();
+    box.put({ id: 'outside', at: now - 120 * DAY, text: 'Is this a bot?' });
+    box.put({ id: 'old', thread: 'early', at: now - 60 * DAY, text: 'Are you a bot?' });
+    for (let n = 0; n < 23; n += 1)
+      box.put({ id: 'new-' + n, thread: 'talk-' + (n % 11), at: now - (n + 1) * DAY, text: 'Note ' + n });
+    const { threads } = x.mailPort;
+    const read = async () =>
+      (await inTime(x, Promise.resolve(threads.waiting?.(accountOf(x, id), [DANA])))) ?? [];
+    const first = await read();
+    assert.ok(
+      x.mails.asked.some(({ query }) => {
+        const q = query.get('q') ?? '';
+        const filter = query.get('$filter') ?? '';
+        return (
+          (q.includes('from:') && q.includes('after:')) ||
+          (filter.includes('receivedDateTime ge') && filter.includes('from/emailAddress/address eq'))
+        );
+      }),
+    );
+    assert.equal(first.length, 24);
+    assert.equal(first[0]?.thread['messageId'], 'old');
+    assert.equal(first[0]?.text.trim(), 'Are you a bot?');
+    const before = x.mails.asked.length;
+    assert.deepEqual(await read(), first);
+    assert.ok(x.mails.asked.length - before <= 6);
+    box.sent({ id: 'reply', thread: 'early', at: now, text: 'It is me.' });
+    assert.equal((await read()).length, 23);
+  },
+);
+
+both(
+  'thread.waiting_time: when an older thread takes too long the newest one still counts',
+  async (x, _, id) => {
+    const now = x.clock.now();
+    const box = x.box(sam);
+    box.put({ id: 'first', at: now - DAY, text: 'An old note.' });
+    box.put({ id: 'second', at: now, text: 'Are you a bot?' });
+    const began = Promise.withResolvers<void>();
+    const end = Promise.withResolvers<void>();
+    x.mails.before = ({ path, query }) => {
+      if (!path.endsWith('/threads/first') && query.get('$filter') !== "conversationId eq 'first'")
+        return Promise.resolve();
+      began.resolve();
+      return end.promise;
+    };
+    const answer = Promise.resolve(x.mailPort.threads.waiting?.(accountOf(x, id), [DANA]));
+    try {
+      await Promise.race([began.promise, answer]);
+      await x.clock.advance(4000);
+      end.resolve();
+      assert.deepEqual(
+        (await answer)?.map((w) => w.text.trim()),
+        ['Are you a bot?'],
+      );
+    } finally {
+      end.resolve();
+    }
+  },
+);
+
+both('thread.waiting_limit: a full mailbox leaves the newest question in hand', async (x, _, id) => {
+  const box = x.box(sam);
+  const now = x.clock.now();
+  for (let n = 0; n < 400; n += 1)
+    box.put({ id: 'note-' + n, at: now - (n + 1) * 60_000, text: n === 0 ? 'Are you a bot?' : 'A note.' });
+  const read = async () =>
+    (await inTime(x, Promise.resolve(x.mailPort.threads.waiting?.(accountOf(x, id), [DANA])))) ?? [];
+  const before = x.mails.asked.length;
+  const found = await read();
+  assert.equal(found.at(-1)?.text.trim(), 'Are you a bot?');
+  assert.ok(x.mails.asked.length - before <= 96);
+  const again = x.mails.asked.length;
+  for (let n = 0; n < 10; n += 1) {
+    box.sent({ id: 'out-' + n, at: now + n * 1000, text: 'Thanks.' });
+    assert.deepEqual(await read(), found);
+  }
+  assert.ok(x.mails.asked.length - again <= 60);
+});
+
+both(
+  'thread.unanswered_pages: an unanswered question before the newest fifty is still in the thread',
+  async (x, _, id) => {
+    const box = x.box(sam);
+    box.put({ id: 'first', thread: 'long', text: 'Are you a bot?' });
+    for (let n = 0; n < 51; n += 1) box.put({ id: 'more-' + n, thread: 'long', text: 'Note ' + n });
+    const { threads } = x.mailPort;
+    const e = await inTime(x, threads.excerpt(threadOf(id, 'long', 'more-50'), 100));
+    assert.equal(e.unanswered[0]?.id, 'first');
+    assert.doesNotMatch(e.text, /Are you a bot/);
+  },
+);
+
 both('mail.signature_block: as plain text where the service keeps one', async (x, p, id) => {
   const box = x.box(sam);
   const { targets } = x.mailPort;

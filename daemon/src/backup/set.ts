@@ -85,6 +85,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],
+  // Without it work of a bot would start the bot again after a restore, as nobody knew any more that it was its own.
+  'work_behind',
   // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.
   ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.

@@ -18,7 +18,7 @@ import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { historyOf, inWordsOf } from './history.ts';
 import { TRIPS } from './domains.ts';
-import { gapsOf } from './gaps.ts';
+import { gapsAmong } from './gaps.ts';
 import { decideFigure } from './metric-review.ts';
 import { query, viewIn } from './query.ts';
 import { collectionsIn, countRows, findCollection } from './rows.ts';
@@ -146,7 +146,7 @@ function gapsIn(rows: readonly RowOf[]): TripGaps[] {
   const names = new Set(parts.map((s) => folded(s.trip)).filter(Boolean));
   return [...names].flatMap((name) => {
     const all = ofTrip(name, parts);
-    const gaps = gapsOf(all).map(({ date, problem }) => ({ date, problem }));
+    const gaps = gapsAmong(all, parts).map(({ date, problem }) => ({ date, problem }));
     return gaps.length === 0 ? [] : [{ trip: all[0]?.trip ?? name, gaps }];
   });
 }

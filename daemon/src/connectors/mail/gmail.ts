@@ -31,6 +31,7 @@ import {
   valuesOf,
 } from './headers.ts';
 import { listOf } from './leave.ts';
+import { threadPage } from './thread-page.ts';
 import type {
   Body,
   Changes,
@@ -116,6 +117,14 @@ export class Gmail implements MailBackend {
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
     return this.#found(c, { q: queryOf(q) }, limit);
   }
+  async *fromHeads(c: Credentials, from: string, since: number): AsyncGenerator<Head> {
+    for await (const ids of this.#pages(
+      c,
+      { q: `${queryOf({ from })} after:${Math.floor(since / 1000)}` },
+      AT_ONCE,
+    ))
+      yield* await this.#heads(c, ids);
+  }
   async #found(c: Credentials, query: Record<string, string>, limit: number): Promise<Head[]> {
     return this.#heads(c, await this.#ids(c, query, limit));
   }
@@ -150,6 +159,7 @@ export class Gmail implements MailBackend {
       pageToken = textIn(page, 'nextPageToken') || undefined;
       if (pageToken === undefined) return;
     }
+    throw new XinuError('provider_error', 'Google returned only part of the mail list.');
   }
   /** One that was deleted since it was found is left out. */
   async #heads(c: Credentials, ids: readonly string[]): Promise<Head[]> {
@@ -194,7 +204,7 @@ export class Gmail implements MailBackend {
       all.filter((l) => textIn(l, 'type') === 'user').map((l) => [textIn(l, 'id'), textIn(l, 'name')]),
     );
   }
-  async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+  async thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]> {
     // First who stands in it, so that the texts of a thread of hundreds are not read for the last twenty.
     const all = listIn(
       await this.#client.json(c, `${ME}/threads/${idIn(id)}`, { format: 'minimal' }),
@@ -202,9 +212,8 @@ export class Gmail implements MailBackend {
     )
       .filter((m) => !labelsIn(m).some((l) => l === 'DRAFT' || l === 'TRASH' || l === 'SPAM'))
       .map((m) => ({ id: textIn(m, 'id'), at: Number(textIn(m, 'internalDate')) }))
-      .sort((a, b) => a.at - b.at)
-      .slice(-limit);
-    const read = await eachOf(all, AT_ONCE, (m) => orGone(this.#read(c, m.id)));
+      .sort((a, b) => a.at - b.at);
+    const read = await eachOf(threadPage(all, limit, before), AT_ONCE, (m) => orGone(this.#read(c, m.id)));
     return read.filter((m) => m !== null);
   }
   async #whole(c: Credentials, m: JsonObject): Promise<Whole> {

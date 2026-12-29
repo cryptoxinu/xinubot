@@ -56,6 +56,7 @@ import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
 import { systemsModule } from './systems/module.ts';
 import { trackersModule } from './trackers/module.ts';
+import { transcriptsModule } from './transcripts/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
@@ -212,6 +213,8 @@ export const modules = (o: {
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // What is said in films, podcasts and recordings (W37). Beside the pages it needs the files, and the recogniser of this Mac.
+    ...(o.waits === undefined ? [{ module: transcriptsModule({ folder: o.dir.root }) }] : []),
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
     // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).

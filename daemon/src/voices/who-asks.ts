@@ -177,15 +177,24 @@ export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 
  * nothing of what the draft is about, and the draft that waited for it is as new as it was.
  */
 export function readWithAnswer(r: Reader, d: Draft, now: Excerpt | null): Draft {
-  if (!isHeld(d) || now?.newest.own !== true || now.newestIncomingId !== d.newestMessageId) return d;
+  const { thread, asksWho } = d.context;
+  if (
+    !isHeld(d) ||
+    thread === undefined ||
+    asksWho === undefined ||
+    now?.newest.own !== true ||
+    now.newestIncomingId !== d.newestMessageId
+  )
+    return d;
   const typed = r
     .prepare(
       `SELECT c.body ->> 'answer' AS answer FROM drafts d JOIN cards c ON c.id = d.context ->> '$.ownAnswer.card'
-       WHERE d.account_id = ? AND d.state IN ('sending', 'sent')`,
+       WHERE d.account_id = ? AND d.state IN ('sending', 'sent')
+         AND d.context ->> '$.ownAnswer.place' = ? AND d.context ->> '$.ownAnswer.asked' = ?`,
     )
-    .all([d.accountId]);
+    .all([d.accountId, placeOf(thread), digest(asksWho)]);
   const isIt = typed.some(
-    ({ answer }) => typeof answer === 'string' && now.newest.text.trim().startsWith(answer.trim()),
+    ({ answer }) => typeof answer === 'string' && now.newest.text.trim() === answer.trim(),
   );
   return isIt ? { ...d, newestMessageId: now.newest.id } : d;
 }

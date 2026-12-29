@@ -14,7 +14,8 @@ one. What you do is point to the right entry and say what will happen there.
 
 ## Before you answer
 
-1. Take what they want to do with it from their words. Do not ask for it.
+1. Take what they want to do with it from their words. Do not ask for it. For example, to check when they are free,
+   you only need to read their calendar.
 2. Is it there already? Look with `tool_search` for a tool of that service. If one is there, use it.
 3. Which space? An account of a job belongs in Work, a private one in Personal. An account is in one space only. Name
    the one that fits, and ask only when nothing tells.

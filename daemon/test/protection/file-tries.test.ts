@@ -152,17 +152,17 @@ test('protection.fault: when this part breaks, a mail is read and its file saved
 
 test('protection.unmarked: a disk that takes no mark stops no file of the owner', async (t) => {
   switched(true);
+  t.after(() => {
+    switched(false);
+  });
   const told: string[] = [];
   const outside = new OutsideFiles({
     ...{ store: () => assert.fail(), clock: systemClock, quarantined: () => Promise.resolve(false) },
     mark: () => Promise.reject(new Error('no marks here')),
     log: { error: (event) => void told.push(event) },
   });
-  await outside.mark(['/Volumes/Stick/tool']);
+  await assert.doesNotReject(outside.mark(['/Volumes/Stick/tool']), 'a failed mark leaves the file usable');
   assert.deepEqual(told, ['files.unmarked']);
-  t.after(() => {
-    switched(false);
-  });
 });
 
 /** What a fooled bot would run to take the mark of macOS from a file in a folder of the owner. */

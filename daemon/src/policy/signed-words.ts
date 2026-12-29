@@ -139,7 +139,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
       ? null
       : [
           `A tracker may follow a sheet that these people can open too: ${listed(people)}.`,
-          'It ends by itself when anybody else can open the sheet.',
+          'It ends by itself when anybody else can open the sheet. That is asked each time the sheet has changed, and a change is looked for every five minutes.',
+          'Somebody who is let in and out again in between is noticed only at Google, and only where its list of versions names them as a writer.',
         ];
   }
   // What one is that comes or stays, only its own lane can say.
