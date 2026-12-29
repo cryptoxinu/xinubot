@@ -15,6 +15,7 @@ import { unanswered } from '../../voices/unanswered.ts';
 import { confirmedAudience, parseHandle, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { asSent } from './as-sent.ts';
+import { botOf, ownersOf } from './bots-own.ts';
 import { pickAccount } from './from-account.ts';
 import { type MailConnector, configOf, mailRow, ownOf, reasonIn } from './index.ts';
 import { cutText } from './message.ts';
@@ -99,6 +100,8 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
     const a = rowOf(p, account.id);
+    // From there the bot writes, and not the owner.
+    if (p.store().readTx((r) => botOf(r, a.id)) !== null) return [];
     try {
       return await ownLastTo(p.mail, a, to, {
         ...{ now: p.clock.now(), mask: p.mask },
@@ -248,7 +251,9 @@ export const mailTargets = (p: VoiceParts): Required<Omit<TargetBuilder, 'nameOf
   },
   /** The account from which a new mail goes when nobody named one. The writer of drafts asks before it asks the owner. */
   choose(accounts: readonly VoiceAccount[], to: readonly string[]): Promise<string | null> {
-    const rows = accounts.map((a) => rowOf(p, a.id));
+    // The own address of a bot is taken only where somebody names it, or where there is no other.
+    const own = p.store().readTx((r) => ownersOf(r, accounts));
+    const rows = (own.length > 0 ? own : accounts).map((a) => rowOf(p, a.id));
     return pickAccount(p.mail, rows, to, { now: p.clock.now() }).then((a) => a?.id ?? null);
   },
   /**
@@ -274,8 +279,9 @@ function addressOf(handle: string): string {
   return h.value;
 }
 
-/** Whom the owner writes to most, by the headers of what they sent (rule 39). */
+/** Whom the owner writes to most, by the headers of what they sent (rule 39). What a bot has sent says nothing of that. */
 export const peopleWrittenTo = (p: VoiceParts): PeopleSource => ({
+  isOwners: (r, account: VoiceAccount) => botOf(r, account.id) === null,
   top: (account: VoiceAccount, since: number, limit: number) =>
     mostWrittenTo(p.mail, rowOf(p, account.id), { since, limit, mask: p.mask }),
 });
@@ -285,6 +291,11 @@ export const mailSamples =
   (p: VoiceParts): SampleSource =>
   (account, o) => {
     const a = rowOf(p, account.id);
+    if (p.store().readTx((r) => botOf(r, a.id)) !== null)
+      throw new XinuError(
+        'unsupported',
+        'this mailbox is the own address of a bot, so nothing in it shows how you write',
+      );
     const audienceOf = (handle: string): string | null =>
       p.store().readTx((r) => confirmedAudience(r, a.space, handle));
     return samplesByAudience(p.mail, a, { ...o, mask: p.mask, audienceOf });

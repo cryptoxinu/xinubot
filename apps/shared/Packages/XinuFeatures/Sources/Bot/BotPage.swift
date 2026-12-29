@@ -103,6 +103,9 @@ struct BotPage: View {
       PageCard(
         "repeat", "Routines", line: RoutineWords.card(entry.face.name), id: "bot.routines"
       ) { go(.surface(RoutinesSurface.route(bot))) }
+      PageCard(
+        SystemWords.symbol, "Systems", line: SystemWords.card(entry.face.name), id: "bot.systems"
+      ) { go(.surface(SystemsSurface.route(bot))) }
       if entry.bot.state == .active {
         PageCard(
           "lightbulb", "Ideas", line: IdeaWords.card(entry.face.name), id: "bot.ideas"

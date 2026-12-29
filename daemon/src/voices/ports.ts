@@ -66,6 +66,8 @@ export interface TargetBuilder {
 export type SampleSource = (account: Account, o: { since: number; limit: number }) => Promise<SampleBatch[]>;
 /** Whom the owner has written to, counted. No message is read. */
 export interface PeopleSource {
+  /** Whether what was sent there is of the owner at all. Without it, it is. */
+  isOwners?(r: Reader, account: Account): boolean;
   top(
     account: Account,
     since: number,

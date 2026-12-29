@@ -79,6 +79,16 @@ export function sourceNameOf(r: Reader, { trigger: t }: Watch): SourceName | nul
       return null;
   }
 }
+/** An unresolved member keeps only its own keys past the ordinary one-day limit. */
+export function keepsPending(r: Reader, id: AutomationId, a: Automation, key: string): boolean {
+  if (isByHand(key)) return false;
+  return leavesOf(a.trigger).some((leaf, member) => {
+    if (!key.startsWith(prefixOf(a.trigger, member))) return false;
+    const name = sourceNameOf(r, watchOf(id, a, member, leaf));
+    return name !== null && findSource(name)?.keepsPending === true;
+  });
+}
+
 /** Its source, which has seen that it can watch this. Asked when a version is saved and before every look (rule 34). */
 export function requireSource(r: Reader, w: Watch): { name: SourceName; source: TriggerSource } {
   const { trigger: t, space } = w;

@@ -1,6 +1,6 @@
 ---
 name: show-it-well
-description: Choosing a chart, a timeline or a plain sentence.
+description: A chart, a timeline or a plain sentence.
 metadata:
   xinu-when: 'show me that as a chart; make this easier to take in; lay it out so that I can compare it at a glance; draw me a timeline of it; I would rather see a diagram than read all this'
   xinu-not-for: 'show me my photos; show me the file; make a presentation; draw a cat; what is on my calendar'
