@@ -80,7 +80,7 @@ const SEEN = `(?2 IS NULL OR p.source ->> '$.threadId' IS NULL OR EXISTS (
   SELECT 1 FROM threads a JOIN threads b ON b.id = ?2
   WHERE a.id = p.source ->> '$.threadId' AND a.space = b.space
     AND (a.private_to IS NULL OR a.private_to = b.private_to)))`;
-const parsed = (v: unknown): unknown => JSON.parse(String(v ?? 'null'));
+const parsed = (v: unknown): unknown => (typeof v === 'string' ? JSON.parse(v) : null);
 
 function openFor(t: Reader, c: Collection, key: string, threadId: string | undefined): Open[] {
   return t

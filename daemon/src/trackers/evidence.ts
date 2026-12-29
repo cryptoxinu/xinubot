@@ -98,7 +98,7 @@ const FILES: ReadonlySet<string> = new Set(['doc', 'sheet', 'files']);
 /** The file whose facts begin a result: online by its id, else by its path. */
 function fileIn(result: Pick<StoredResult, 'content'>): { key: string; name: string } | null {
   const [first] = result.content;
-  let facts: Json = null;
+  let facts: Json;
   try {
     facts = first?.type === 'text' ? (JSON.parse(first.text) as Json) : null;
   } catch {
