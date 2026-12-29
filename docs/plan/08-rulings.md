@@ -849,7 +849,7 @@ list; a part that is not in the list does not exist, and nothing starts itself w
 | 5 `wire` | Each module hands over its ports, hooks, routes, tools and jobs. No reading, no writing, no network. Then every registry closes: a later registration throws, a missing required port or a second owner of one stops the start by name | stops |
 | 6 `reconcile` | The core modules alone, from local data and without the network: the restore transaction, the audit chain, the ledger, unfinished purges, then runs and actions, whose look-ups are only noted | stops |
 | 7 `serve` | The gateway listens. This is the moment the 3 seconds are measured to | stops |
-| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. Until then it shows as "starting" | that module is off |
+| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. One that may have left something running outside, as a telephone call, begins right behind the core modules. Until then it shows as "starting" | that module is off |
 
 **Core** modules are those of L01 to L03, L05, L06 and L08, L34's `restore` and `ledger`, and L12's purge. `HomeRepo`
 (L11) is called by the purge in `reconcile` and needs no `work`. A module registers fixed resolvers in `wire`;
@@ -1095,8 +1095,8 @@ container host is enrolled one subject at a time from Settings, and a code sourc
 
 **R-107. Undo.** An action the owner sends from a card is dispatched when the undo time ends: 10 seconds, or 0 to 30 as
 the owner sets. Undo moves it to `superseded` and reopens the draft. The card shows the seconds on both apps. A crash in
-that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted
-within the last hour, an ordinary ask. The undo time never applies to an action of an automation.
+that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted,
+an ordinary ask (R-692). The undo time never applies to an action of an automation.
 
 **R-108. Opening Messages.** The compose action works on the phone and on the Mac, through the system's own share
 service; where E6 finds it missing on the Mac the button is "Copy and open Messages". The draft becomes `handed_off`
@@ -10495,9 +10495,13 @@ either rounding in the database, the files, the logs, a backup set or a model re
 **R-663. GitHub may start work, and only code speaks to GitHub (W50).** Off in what ships (`connectors/github/open.ts`),
 until the desk has seen it work with a real account.
 
-1. **What counts.** A failed check of the owner's own, or one on the default branch, and a review that somebody inside asks
-   the owner for. With one more signed choice the checks of everybody inside count too. A fork is always outside, and so is
-   a pull request from a branch of one, whoever wrote it. A review from outside starts nothing; it is told once a day.
+1. **What counts.** A failed check of the owner's own, or one on the default branch that only somebody who may write there
+   can cause: a push, the timetable, the merge queue or a start by hand. With one more signed choice the checks of
+   everybody inside count too, which adds a pull request from a branch of the repository. Anything else that others cause,
+   such as a comment, an issue, a review or the end of another run, is outside on every branch, and so is an event that is
+   not known here. It starts nothing, takes nothing of the day, and its green run takes back no failure. A fork is always
+   outside, and so is a pull request from a branch of one, whoever wrote it. Of reviews, one that somebody inside asks the
+   owner for counts. One from outside starts nothing; it is told once a day.
 2. **The signature is over repositories, not over names.** The sheet shows the names, and the id that GitHub gave for each
    is signed with them. Every answer about a run or a pull request says of which repository it is, and one of another
    repository is not used, also when it has the name now.
@@ -10513,6 +10517,9 @@ until the desk has seen it work with a real account.
    run that was at work begins again then, unless it has shown or done something already: that one is finished. This holds
    for every source: missing is never the same as confirmed.
 7. **Nothing is lost in silence.** What cannot be confirmed for a day ends, and the owner is told once, with where to look.
+   Only time in which it was asked again and again counts: not what the Mac slept, was off or had no network, and not what
+   lies before a restore. It takes three failed tries in a row since then. Each firing of a group is judged by its own
+   source, so one whose source is away does not end with another.
    A request that waits keeps its place, however full the memory is; new ones then wait on the list at GitHub. A withdrawal
    seen at the confirmation counts, so the next request is a new one. A list not seen whole for a day by the clock is told.
 8. **Limits.** One to twenty runs a day, five without a choice. The limit is looked at before anything is read. A
@@ -10521,7 +10528,7 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
-`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
@@ -10554,3 +10561,11 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 *Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
+
+**R-692. Taking back a post in Slack, and a reaction, go on the owner's order.** A message that a bot posted can be taken
+back however long ago that was: the limit of one hour of R-107 is gone, and when Slack itself does not allow it any more
+the bot says that. A reaction can be ordered in a conversation where the owner has not posted yet. Each is asked for once,
+as before, and a yes to it opens nothing else there: the first post is still a question of its own. A message that no bot
+posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
+
+*Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
