@@ -239,7 +239,7 @@ export function onWhoAnswer(o: WhoAsksParts): void {
       draftOf(r, kept) === null ? 'The message that this was about is gone, so nothing was sent.' : null,
   });
   function draftOf(r: Reader, kept: JsonObject): Draft | null {
-    const id = String(kept['draftId']);
+    const id = kept['draftId'] as string;
     const isThere = r.prepare('SELECT 1 AS n FROM drafts WHERE id = ?').get([id]) !== undefined;
     return isThere ? drafts.read(r, id) : null;
   }

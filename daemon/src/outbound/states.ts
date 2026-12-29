@@ -62,7 +62,9 @@ export class DraftStates {
       case 'proposed':
         return;
       case 'approved':
-        return void this.#o.drafts().save(t, { ...atSignature(t, this.#keptBack(t, d, a), a), state: 'prepared' });
+        return void this.#o
+          .drafts()
+          .save(t, { ...atSignature(t, this.#keptBack(t, d, a), a), state: 'prepared' });
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
         return void this.#o.drafts().save(t, { ...atSignature(t, d, a), state: 'sending' });
