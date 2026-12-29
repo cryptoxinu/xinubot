@@ -28,6 +28,8 @@ enum UseWords {
     case .site, .service: "Always at \(name)"
     case .person: "Always for \(name)"
     case .command: "Always for “\(name)”"
+    case .document: "Always in a copy of “\(name)”"
+    case .reader: "Always let \(name) read it"
     }
   }
 
@@ -48,6 +50,12 @@ enum UseWords {
     case .command:
       "The command reads it, without any network. The bot hears only how it ended: what it prints or "
         + "writes is thrown away."
+    case .document:
+      "Xinu Bot writes it into a copy of this file. The copy stays in your vault, and no bot and no model sees it."
+    case .reader(let reader) where reader.provider == "local":
+      "The AI model on your Mac gets it for this one answer, so that it can say it to you. It does not leave your Mac."
+    case .reader:
+      "The AI model of \(VaultWords.name(place)) gets it for this one answer, so that it can say it to you. It leaves your Mac, and \(VaultWords.name(place)) sees it."
     }
   }
 
@@ -79,7 +87,8 @@ struct UseSheetPart: View {
         .accessibilityIdentifier("signing.use.elsewhere")
       }
       if let use = approval.vault {
-        Text(UseWords.unseen(use.place, isCard: use.kind == .card)).font(Letters.second).foregroundStyle(Tint.text2)
+        Text(UseWords.unseen(use.place, isCard: use.kind == .card)).font(Letters.second)
+          .foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
       }
       if let use = approval.vault, let wish = model.usesAfter {

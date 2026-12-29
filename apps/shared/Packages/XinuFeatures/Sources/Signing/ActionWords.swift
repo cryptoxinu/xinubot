@@ -31,6 +31,7 @@ enum ActionWords {
     case ("mail", "archive"): return "Archive mail"
     case ("mail", "leave_list"): return "Leave a mailing list"
     case ("vault", "use"): return use(content.target)
+    case ("vault", "read"): return "Let an AI model read something from your vault"
     case ("calendar", "create"): return "Create an event"
     case ("calendar", "update"): return "Change an event"
     case ("calendar", "delete"): return "Delete an event"
@@ -56,6 +57,7 @@ enum ActionWords {
     switch vaultUse(target)?.place {
     case .command: "Give something from your vault to a command"
     case .person: "Send something from your vault"
+    case .document: "Write something from your vault into a file"
     default: "Use something from your vault"
     }
   }

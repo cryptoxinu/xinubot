@@ -92,6 +92,15 @@ import XinuProtocol
     #expect(!NoticeModule.opensPage(notice))
   }
 
+  /// A photo from a message has a name of its own kind, and one that is no picture is still a file.
+  @Test func aPhotoOfAMessageGetsItsName() throws {
+    #expect(!VaultFiles.isOn)
+    let its = PhotoReader.original(try photo(["CARD"], font: "Helvetica"))
+    #expect(its.name == "Photo.png" && its.type == "image/png")
+    #expect(PhotoReader.original(Data("%PDF-1.7".utf8)).name == "Scan.pdf")
+    #expect(PhotoReader.original(Data("else".utf8)).type == "application/octet-stream")
+  }
+
   private func chip(_ kind: VaultKind) -> VaultChip {
     VaultChip(
       item: "itm_1", kind: kind, title: kind == .card ? "Visa" : "Note",
@@ -107,10 +116,13 @@ import XinuProtocol
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
-  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ step: ScanStep) {
+  private func expectAlike(
+    _ name: String, _ size: DynamicTypeSize, _ step: ScanStep, hasPhoto: Bool = false
+  ) {
     let view = VStack(alignment: .leading, spacing: 0) {
-      ScanView(step: step, takesOut: .constant(true))
-      ScanFoot(step: step, save: {}, close: {})
+      ScanView(
+        step: step, takesOut: .constant(true), keepsPhoto: hasPhoto ? .constant(true) : nil)
+      ScanFoot(step: step, hasPhoto: hasPhoto, save: {}, close: {})
     }
     .padding(Space.page)
     let problems = LookPicture.check(
@@ -121,6 +133,8 @@ import XinuProtocol
   @Test(arguments: Self.sizes) func pictures(size: DynamicTypeSize) {
     expectAlike("read", size, .read(lines: 4))
     expectAlike("nothing", size, .nothing)
+    expectAlike("read-photo", size, .read(lines: 4), hasPhoto: true)
+    expectAlike("nothing-photo", size, .nothing, hasPhoto: true)
     expectAlike("kept", size, .kept(.here(chip(.card)), isChecked: true))
     expectAlike("note", size, .kept(.here(chip(.note)), isChecked: false))
   }

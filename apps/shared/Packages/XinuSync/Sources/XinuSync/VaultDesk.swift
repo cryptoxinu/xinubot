@@ -123,6 +123,8 @@ public struct ShownItem: Sendable, Identifiable {
   /// From then on it is gone from the screen.
   public let until: Date
   public let seconds: Int
+  /// The sheet that asked for it shows it, and nothing is laid over the app.
+  public var isInPlace = false
   /// Set when this is not the present value, which only the Mac has.
   public var earlier: Earlier?
 
@@ -273,7 +275,9 @@ public final class VaultDesk {
 
   /// Asks for the face once and shows the item for a while. Nothing of it goes back to the Mac. Without a connection it is
   /// what is kept here, and what is older than the item in the list says so.
-  public func show(_ item: VaultItem, for seconds: Int = usualTime) async throws {
+  public func show(
+    _ item: VaultItem, for seconds: Int = usualTime, inPlace: Bool = false
+  ) async throws {
     hide()
     let before = leaves
     let (fields, version, at) = try await opened(
@@ -285,7 +289,7 @@ public final class VaultDesk {
     guard leaves == before, let workspace else { return }
     let until = workspace.now().addingTimeInterval(Double(seconds))
     shown = ShownItem(
-      id: item.id, fields: fields, until: until, seconds: seconds,
+      id: item.id, fields: fields, until: until, seconds: seconds, isInPlace: inPlace,
       earlier: version < item.version ? ShownItem.Earlier(since: at.map { Date(millis: $0) }) : nil)
     hiding = Task { [weak self, clock] in
       try? await clock.sleep(for: .seconds(seconds))
@@ -557,7 +561,12 @@ public final class VaultDesk {
 
   /// What this device read off a photo. The Mac sorts it into fields (R-522). A photo that leaves its message leaves this
   /// device too.
-  public func add(_ scan: VaultGivenScan) async throws -> VaultAddAnswer {
+  /// `original`: the scan or the paper itself, which is closed here and lies beside what was read (R-728).
+  public func add(
+    _ scan: VaultGivenScan, original: VaultOriginal? = nil
+  ) async throws -> VaultAddAnswer {
+    var scan = scan
+    if let original { scan.file = try await bring(original) }
     let saved = try await add(["scan": try json(scan)])
     if let photo = scan.photo, photo.takeOut { try? await store.dropPhoto(photo.blob) }
     refresh()

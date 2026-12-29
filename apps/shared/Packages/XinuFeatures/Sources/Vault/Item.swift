@@ -14,6 +14,11 @@ enum ShowTime {
   static func seconds(_ stored: Int) -> Int {
     VaultDesk.times.contains(stored) ? stored : VaultDesk.usualTime
   }
+  /// A file has to come first and be read, so an item with one stays for the longest time.
+  static func seconds(_ stored: Int, for item: VaultItem) -> Int {
+    item.fields.contains { $0.name == VaultFile.field }
+      ? max(seconds(stored), VaultDesk.times.max() ?? 0) : seconds(stored)
+  }
 }
 
 /// Why an item cannot be shown now, in one line.
@@ -141,7 +146,9 @@ struct VaultItemPage: View {
     isOpening = true
     act {
       defer { isOpening = false }
-      do { try await desk.show(item, for: ShowTime.seconds(seconds)) } catch WorkspaceError
+      do {
+        try await desk.show(item, for: ShowTime.seconds(seconds, for: item))
+      } catch WorkspaceError
         .notSigned
       {}
     }

@@ -224,7 +224,7 @@ struct PhoneShell: View {
       case "relay": return .ownRelay
       case "device": return .device
       case "vault", VaultOpeners.id, VaultTurnOn.id, VaultPhoto.id, VaultSent.id,
-        VaultUnseenSheet.id, VaultCopy.id:
+        VaultUnseenSheet.id, VaultCopy.id, VaultItemSheet.id:
         return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))

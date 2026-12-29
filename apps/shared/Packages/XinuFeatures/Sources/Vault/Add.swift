@@ -22,8 +22,8 @@ struct VaultAdd: View {
   var body: some View {
     ScrollView {
       if let photo {
-        ScanPage(photo: photo.item) { scan in
-          try await workspace.secrets.add(scan)
+        ScanPage(photo: photo.item) { scan, original in
+          try await workspace.secrets.add(scan, original: original)
         } close: {
           self.photo = nil
         }

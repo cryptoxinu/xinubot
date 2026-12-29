@@ -24,19 +24,22 @@ private struct Uses {
   var words = payload
 
   /// `isCard`: a card of the owner's instead of a login. Its number is one that no bank gives out.
-  init(in host: (state: StateBox, clock: TestClock)? = nil, isCard: Bool = false) async throws {
+  init(
+    in host: (state: StateBox, clock: TestClock)? = nil, isCard: Bool = false, hasFile: Bool = false
+  ) async throws {
     b = try OwnerBench(in: host)
     try await b.setUp(b.sign(b.setupBody()))
     func field(_ name: String, _ secret: Bool, _ value: String) -> JSONValue {
       .object(["name": .string(name), "secret": .bool(secret), "value": .string(value)])
     }
-    let fields =
+    var fields =
       isCard
       ? [
         field("number", true, cardNumber), field("code", true, "737"),
         field("pin", true, "4711"), field("expiry", false, "2031-04"),
       ]
       : [field("user", false, "sam"), field("password", true, password), field("seed", true, seed)]
+    if hasFile { fields.append(field("file", true, "made up")) }
     let one: JSONObject = [
       "item": .string(b.item), "kind": .string(isCard ? "card" : "login"),
       "title": .string("Shop"), "fields": .array(fields),
@@ -185,6 +188,65 @@ private struct Uses {
       let params = try await uses.allowed(uses.content(place, fields: ["password"], tool: vault))
       #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
     }
+  }
+
+  /// R-728: into a file with the tool of the vault, and to a model with the act that reads aloud and with no other.
+  @Test func aDocumentAndAModelGetItFromTheirActAlone() async throws {
+    let (use, read) = (("vault", "use"), ("vault", "read"))
+    let document = VaultPlace.document(.init(name: "form.pdf"))
+    let reader = VaultPlace.reader(.init(provider: "made-up", name: "Made Up AI"))
+    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    let cases: [(VaultPlace, (String, String), Bool)] = [
+      (document, use, true), (reader, read, true),
+      (document, read, false), (reader, use, false), (person, read, false),
+      (.document(.init(name: "")), use, false),
+      (.reader(.init(provider: "", name: "x")), read, false),
+    ]
+    for (place, tool, opens) in cases {
+      let uses = try await Uses()
+      let params = try await uses.allowed(uses.content(place, fields: ["password"], tool: tool))
+      if opens {
+        #expect(try await uses.release(params) == ["password": password])
+      } else {
+        #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
+      }
+    }
+  }
+
+  /// The key of a file goes to a person, alone. Nothing else ever gets it.
+  @Test func aFileGoesToAPersonAlone() async throws {
+    let tool = ("vault", "use")
+    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
+    let document = VaultPlace.document(.init(name: "form.pdf"))
+    let good = try await Uses(hasFile: true)
+    let params = try await good.allowed(good.content(person, fields: ["file"], tool: tool))
+    #expect(try await good.release(params) == ["file": "made up"])
+    for (place, fields) in [
+      (person, ["file", "password"]), (service, ["file"]), (document, ["file"]),
+    ] {
+      let uses = try await Uses(hasFile: true)
+      let params = try await uses.allowed(uses.content(place, fields: fields, tool: tool))
+      #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
+    }
+  }
+
+  /// "Always" for a model is for its provider, whatever the owner calls it by now.
+  @Test func alwaysForAModelIsForItsProvider() async throws {
+    let read = ("vault", "read")
+    let uses = try await Uses()
+    let place = { (provider: String, name: String) in
+      VaultPlace.reader(.init(provider: provider, name: name))
+    }
+    let wrap = try await uses.always(
+      .init(places: [place("made-up", "Made Up AI")], everyBot: false, bots: ["sage"]))
+    let renamed = uses.params(
+      try uses.content(place("made-up", "Mine"), fields: ["password"], tool: read), hostWrap: wrap)
+    #expect(try await uses.release(renamed) == ["password": password])
+    let other = uses.params(
+      try uses.content(place("other", "Made Up AI"), fields: ["password"], tool: read),
+      hostWrap: wrap)
+    #expect(await lateCode { try await uses.release(other) } == .needsApproval)
   }
 
   /// "Always" is for the very header and the very words.

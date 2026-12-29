@@ -494,7 +494,9 @@ public enum NoticeModule: CardModule {
       return open(VaultSent.route(VaultGivenSent(account: account, message: message), from: from))
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
-    case .unknown: return nil
+    case .vaultItem: return place.id.map { open(VaultItemSheet.route($0)) }
+    // Their pages come with the lane of the PIN. Until then the notice has no button, and says so.
+    case .heldRequests, .attempts, .unknown: return nil
     }
   }
   private static func open(_ route: SurfaceRoute) -> ActionEffect {
