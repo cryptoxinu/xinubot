@@ -66,7 +66,10 @@ struct YouPage: View {
             "lock", "Vault", line: VaultWords.summary(workspace.secrets.content), id: "you.vault"
           ) { go(.vault) }
           if !isTryOut, let lock = workspace.lock?.known {
-            PageCard("checkmark.shield", "Lock", line: LockWords.card(lock), id: "you.lock") {
+            PageCard(
+              "checkmark.shield", "Lock",
+              line: LockWords.card(isOn: lock.isOn, hasPin: lock.hasPin), id: "you.lock"
+            ) {
               go(.surface(LockSurface.page))
             }
           }

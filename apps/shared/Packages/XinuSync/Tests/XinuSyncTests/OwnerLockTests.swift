@@ -12,7 +12,7 @@ private let on = KnownLock(isOn: true, idleMinutes: 240, hasPin: false, pinRests
 private let route = "/threads/\(thread)/messages"
 
 /// The lock of the app (R-703, R-708): when it asks, when it does not, and that nothing the owner said is ever lost to it.
-@MainActor @Suite(.closesFirst) struct LockTests {
+@MainActor @Suite(.closesFirst) struct OwnerLockTests {
   private let slept: Slept
   private let daemon: FakeDaemon
   private let folder = Opened.folder()
@@ -529,7 +529,7 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
-  private static func request(_ id: String) -> ClosedRequest {
+  nonisolated private static func request(_ id: String) -> ClosedRequest {
     ClosedRequest(
       id: id, way: .siri, who: "Your iPhone", bot: "sage", asks: "send Anna the times", at: 1,
       threadId: thread, actions: [], deviceId: "dev_1")

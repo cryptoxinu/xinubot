@@ -60,7 +60,7 @@ import XinuProtocol
     try await store.enqueue(
       Mutation(
         kind: .decision, route: "POST /actions/\(ulid("act", 1))/decision",
-        cardId: ulid("crd", 1), threadId: thread),
+        threadId: thread, cardId: ulid("crd", 1)),
       id: UUID(), at: 0)
     #expect(try await store.beginSigning(ordered: ulid("crd", 1)) == false)
   }

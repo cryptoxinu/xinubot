@@ -186,7 +186,7 @@ struct LockScreen: View {
   var hasCode = false
   let unlock: () -> Void
   var byCode: () -> Void = {}
-  var byPin: (String) async -> PinTry = { _ in .failed }
+  var byPin: @MainActor (String) async -> PinTry = { _ in .failed }
   @State private var question: PinQuestion?
 
   var body: some View {

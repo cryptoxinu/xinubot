@@ -10,9 +10,9 @@ enum LockWords {
   static var look: String { Compat.isPhone ? "your face or finger" : "your finger" }
 
   /// One line under You.
-  static func card(_ lock: KnownLock) -> String {
-    guard lock.isOn else { return "Off" }
-    return lock.hasPin ? "On, with a PIN" : "On"
+  static func card(isOn: Bool, hasPin: Bool) -> String {
+    guard isOn else { return "Off" }
+    return hasPin ? "On, with a PIN" : "On"
   }
 
   /// "15 minutes", "1 hour".

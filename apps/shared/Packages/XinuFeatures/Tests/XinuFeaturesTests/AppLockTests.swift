@@ -13,7 +13,7 @@ import XinuVerify
 @testable import XinuFeatures
 
 /// The lock of the app on its screens (R-703, R-704): what stays in the field, what a page signs, and what is signed
-/// without one. The rules behind it are in `LockTests`.
+/// without one. The rules behind it are in `OwnerLockTests`.
 @MainActor @Suite("app.lock") struct AppLockTests {
   private struct Scene {
     let demo: Demo

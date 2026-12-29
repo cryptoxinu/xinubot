@@ -112,7 +112,8 @@
         guard case .lock(let new) = try owner(fields, [.lock], device) else {
           throw refusal(.approvalMismatch)
         }
-        (lock?.isOn, lock?.idleMinutes) = (new.isOn, new.idleMinutes)
+        lock?.isOn = new.isOn
+        lock?.idleMinutes = new.idleMinutes
         lock?.pausesStanding = new.pausesStanding
         if !new.isOn { lock?.sessions = [:] }
       case "pin": return try json(changePin(read(PinRequest.self, body), fields, device))
