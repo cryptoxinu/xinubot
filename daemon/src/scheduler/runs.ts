@@ -3,12 +3,13 @@ import { writeOrigin } from '../engine/origin.ts';
 import { openPeriods } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { NONE } from '../tools/labels.ts';
 import { actsView } from './acts.ts';
+import { NONE } from '../tools/labels.ts';
+import type { Tool } from '../tools/types.ts';
 import { type Automation, type AutomationId, runsADay, runsWithoutTools } from './automation.ts';
 import { isOvertaken } from './beside.ts';
-import { threadFor } from './delivery.ts';
 import { labelsOfAll, move, saveState, stateAccount } from './occurrences.ts';
+import { RESULTS, threadFor } from './delivery.ts';
 import type { Parts } from './parts.ts';
 import { causeOf, hasShown } from './registries.ts';
 import { type Occurrence, type Stored, occurrencesWhere } from './rows.ts';
@@ -31,6 +32,10 @@ export interface Wanted {
   context?: string;
   /** Saved once the run ends well. */
   state?: Json;
+  /** Kept until the run is over, for whoever reads what the check has found. */
+  forRun?: Json;
+  /** The keys of what had gone before it, of which it is told nothing. */
+  before?: readonly string[];
 }
 
 /** One run of a model for this firing, in a session of its own (rules 16 and 19). The engine takes it after the commit. */
@@ -71,7 +76,9 @@ export function queueRun(
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
   move(p, t, o.id, 'running', { runId: id });
   t.prepare('UPDATE occurrences SET begun_as = ? WHERE id = ?').run([workOf(s, a), o.id]);
-  if (w.state !== undefined) keepPending(p, t, s, o.id, w.state);
+  if (w.state !== undefined) keep(p, t, s, pendingKey(o.id), t.clean(JSON.stringify(w.state), null));
+  if (w.forRun !== undefined) keep(p, t, s, forRunKey(o.id), t.clean(JSON.stringify(w.forRun), null));
+  if (w.before?.length) keep(p, t, s, beforeKey(o.id), JSON.stringify(w.before));
   return id;
 }
 
@@ -95,37 +102,73 @@ export function isWithoutTools(r: Reader, runId: string): boolean {
   return run?.['link_tools'] === '[]';
 }
 
+/** What a run tells the owner with. */
+export const MESSAGE = 'send_card';
+export const isRead = (tools: readonly Tool[], tool: string, operation: string): boolean =>
+  tools.find((x) => x.name === tool)?.operations[operation]?.effect === 'read';
+/** Whether nothing came of this run but results that the owner has not touched, so that another one does nothing twice. */
+export function hasOnlyLooked(r: Reader, tools: readonly Tool[], runId: string): boolean {
+  const calls = r
+    .prepare(
+      `SELECT DISTINCT s.tool, s.operation FROM steps s JOIN runs x ON x.id = s.run_id
+       WHERE x.root_id = ? AND s.kind = 'tool' AND s.tool IS NOT ?`,
+    )
+    .all([runId, MESSAGE]);
+  const other = r
+    .prepare(
+      `SELECT 1 FROM cards c JOIN runs x ON x.id = c.run_id
+       WHERE x.root_id = ? AND (c.state <> 'open' OR c.kind NOT IN (SELECT value FROM json_each(?))) LIMIT 1`,
+    )
+    .get([runId, JSON.stringify(RESULTS)]);
+  return other === undefined && calls.every((c) => isRead(tools, String(c['tool']), String(c['operation'])));
+}
+
 const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;
-function keepPending(p: Parts, t: Tx, id: AutomationId, occurrenceId: string, state: Json): void {
+const forRunKey = (occurrenceId: string): string => `for_run:${occurrenceId}`;
+const beforeKey = (occurrenceId: string): string => `before:${occurrenceId}`;
+function keep(p: Parts, t: Tx, id: AutomationId, stream: string, position: string): void {
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-  ).run([
-    ...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state), null), p.clock.now()],
-  ]);
+  ).run([stateAccount(id), stream, position, p.clock.now()]);
 }
 /** What the check before this run has found, for whoever reads what the run makes of it. Null for any other run. */
-export function pendingOf(r: Reader, run: { id: string }): Json | null {
+export const pendingOf = (r: Reader, run: { id: string }): Json | null => keptOf(r, run, pendingKey);
+/** What that check has left for this run alone. Null: nothing, or it cannot be read any more. */
+export function forRunOf(r: Reader, run: { id: string }): Json | null {
+  try {
+    return keptOf(r, run, forRunKey);
+  } catch (e) {
+    // A secret that was taken out of it may have taken a mark of its form along.
+    if (e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+/** It is not so any more. */
+export function dropForRun(t: Tx, run: { id: string }): void {
+  const o = firingOf(t, run);
+  if (o !== null) drop(t, o.of, forRunKey(o.id));
+}
+function firingOf(r: Reader, run: { id: string }): { id: string; of: AutomationId } | null {
   const o = r
     .prepare(
       'SELECT o.id, o.bot, o.automation FROM occurrences o JOIN runs x ON x.occurrence_id = o.id WHERE x.id = ?',
     )
     .get([run.id]);
   if (o === undefined) return null;
-  return readPending(r, { bot: String(o['bot']), slug: String(o['automation']) }, String(o['id'])) ?? null;
+  return { id: String(o['id']), of: { bot: String(o['bot']), slug: String(o['automation']) } };
 }
-function readPending(r: Reader, id: AutomationId, occurrenceId: string): Json | undefined {
+function keptOf(r: Reader, run: { id: string }, keyOf: (occurrenceId: string) => string): Json | null {
+  const o = firingOf(r, run);
+  if (o === null) return null;
   const row = r
     .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
-    .get([stateAccount(id), pendingKey(occurrenceId)]);
-  return row === undefined ? undefined : (JSON.parse(String(row['position'])) as Json);
+    .get([stateAccount(o.of), keyOf(o.id)]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as Json);
 }
-/** What was to be saved when that run ended well, and takes it away. */
+/** What was to be saved when that run ended well. Takes it away, with what was for the run alone. */
 export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json | undefined {
-  const state = readPending(t, id, occurrenceId);
-  t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([
-    ...[stateAccount(id), pendingKey(occurrenceId)],
-  ]);
-  return state;
+  drop(t, id, forRunKey(occurrenceId));
+  return take(t, id, pendingKey(occurrenceId));
 }
 /**
  * The run before this one waits for the owner. What its check has found counts as told only when it has shown them that
@@ -140,8 +183,22 @@ export function keepAsked(p: Parts, t: Tx, id: AutomationId, a: Automation): voi
     newest,
   );
   if (o?.runId === undefined || isOvertaken(t, o)) return;
-  const state = readPending(t, id, o.id);
-  if (state !== undefined && hasShown(t, a, o.runId, state)) saveState(p, t, id, state);
+  const state = pendingOf(t, { id: o.runId });
+  if (state !== null && hasShown(t, a, o.runId, state)) saveState(p, t, id, state);
+}
+
+/** The keys of what had gone before that run began, and takes them away. */
+export const takeBefore = (t: Tx, id: AutomationId, occurrenceId: string): string[] =>
+  (take(t, id, beforeKey(occurrenceId)) ?? []) as string[];
+function take(t: Tx, id: AutomationId, stream: string): Json | undefined {
+  const at = [stateAccount(id), stream];
+  const row = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at);
+  if (row === undefined) return undefined;
+  drop(t, id, stream);
+  return JSON.parse(String(row['position'])) as Json;
+}
+function drop(t: Tx, id: AutomationId, stream: string): void {
+  t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([stateAccount(id), stream]);
 }
 
 /** A firing whose run is over, or gone, and that is not yet. */

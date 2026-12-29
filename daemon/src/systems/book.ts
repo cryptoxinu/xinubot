@@ -9,7 +9,7 @@ import type { StepResult } from './result.ts';
  */
 
 const MICRO = 1_000_000;
-const ONE = 1_000_000n;
+export const ONE = 1_000_000n;
 const BPS = 10_000n;
 export const PAPER = 'Past and paper results. Not a forecast.';
 
@@ -33,15 +33,26 @@ export interface Entry {
   kind: 'mark' | 'split' | 'dividend';
   at: number;
   micro: bigint;
+  /** Of a split: `micro` new shares for so many old ones, both whole numbers, so nothing of it is rounded. */
+  per?: bigint;
   digest: string;
   occurrenceId: string;
   day: string;
 }
 export interface Ledger {
   orders: readonly Order[];
+  /** In the order in which they were kept. */
   entries: readonly Entry[];
+  /** The plan of each version that has kept something, so that a row is reckoned with the plan of its time. */
+  plans: ReadonlyMap<string, BookPlan>;
 }
-export const EMPTY: Ledger = { orders: [], entries: [] };
+export const EMPTY: Ledger = { orders: [], entries: [], plans: new Map() };
+/**
+ * Names the book that a plan goes on with. The money that it began with and its currency never change under a book: with
+ * others a new one begins, and the old one stays as it was.
+ */
+export const bookOf = ({ currency, startCash }: Pick<BookPlan, 'currency' | 'startCash'>): string =>
+  `${currency} ${startCash}`;
 
 export const micro = (n: number): bigint => BigInt(Math.round(n * MICRO));
 export const quantityOf = (text: string): bigint => {
@@ -69,77 +80,120 @@ export interface Standing {
   jumped: ReadonlySet<string>;
   value: bigint;
   /** The same money held in one instrument from its first price. */
-  against: bigint | null;
+  against: { instrument: string; value: bigint } | null;
   /** The open orders as they are after the splits since. */
   open: readonly Order[];
+  /** Somewhere on its way it held less than nothing, or had less than no money. */
+  isOver: boolean;
 }
-const RANK = { split: 0, dividend: 1, mark: 2, fill: 3 } as const;
+const RANK = { split: 0, dividend: 1, mark: 2, sell: 3, buy: 4 } as const;
+const splitBy = (v: bigint, { micro: to, per = ONE }: Entry): bigint => (v * to) / per;
+/** More than 40 percent away. */
+const isFar = (n: bigint, from: bigint): boolean => (n > from ? n - from : from - n) * 10n > from * 4n;
 
-/** Works the book out anew from its rows. */
-export function standing(plan: BookPlan, { orders, entries }: Ledger): Standing {
-  let cash = BigInt(plan.startCash) * ONE;
+/** With what the book was compared, and from when on: a later version changes nothing of the time before it. */
+function comparedWith({ entries, plans }: Ledger, plan: BookPlan) {
+  const all: { from: number; name: string | undefined; costBps: number }[] = [];
+  let newest = -Infinity;
+  for (const e of entries) {
+    const { against: name, costBps } = plans.get(e.digest) ?? plan;
+    const now = all.at(-1);
+    if (now?.name !== name || now?.costBps !== costBps) all.push({ from: newest, name, costBps });
+    newest = Math.max(newest, e.at);
+  }
+  return (at: number) => all.findLast((x) => x.from < at);
+}
+
+/** Works the book out anew from its rows, day after day. `until`: as it stood at that moment. */
+export function standing(plan: BookPlan, ledger: Ledger, until = Infinity): Standing {
+  const { orders, entries } = ledger;
+  const start = BigInt(plan.startCash) * ONE;
+  let cash = start;
+  let isOver = false;
   const held = new Map<string, bigint>();
   const last = new Map<string, { price: bigint; at: number }>();
-  const explained = new Set<string>();
+  /** The dividends since the last good price. */
+  const paid = new Map<string, bigint>();
   const jumped = new Set<string>();
-  const { against } = plan;
-  let units: bigint | null = null;
-  let beside = 0n;
+  const comparison = comparedWith(ledger, plan);
+  let beside = null as { name: string; units: bigint; cash: bigint } | null;
+  const worth = (name: string, n: bigint): bigint => times(n, last.get(name)?.price ?? 0n);
   const moves = [
     ...entries.map((e) => ({ at: e.at, rank: RANK[e.kind], name: e.instrument, e, o: null })),
     ...orders.flatMap((o) =>
-      o.state === 'filled' ? [{ at: o.filledAt ?? 0, rank: RANK.fill, name: o.id, e: null, o }] : [],
+      o.state === 'filled' ? [{ at: o.filledAt ?? 0, rank: RANK[o.side], name: o.id, e: null, o }] : [],
     ),
-  ].sort((a, b) => a.at - b.at || a.rank - b.rank || (a.name < b.name ? -1 : 1));
+  ]
+    .filter((x) => x.at <= until)
+    .sort((a, b) => a.at - b.at || a.rank - b.rank || (a.name < b.name ? -1 : 1));
   for (const { e, o } of moves) {
     if (o !== null) {
       const value = times(o.quantity, o.fill ?? 0n);
       const has = held.get(o.instrument) ?? 0n;
+      const left = o.side === 'buy' ? has + o.quantity : has - o.quantity;
       cash += (o.side === 'buy' ? -value : value) - (o.cost ?? 0n);
-      held.set(o.instrument, o.side === 'buy' ? has + o.quantity : has - o.quantity);
+      held.set(o.instrument, left);
+      isOver ||= cash < 0n || left < 0n;
       continue;
     }
     if (e === null) continue;
     const { instrument, micro: n } = e;
     const good = last.get(instrument);
     if (e.kind === 'split') {
-      held.set(instrument, times(held.get(instrument) ?? 0n, n));
-      if (instrument === against && units !== null) units = times(units, n);
-      if (good !== undefined) last.set(instrument, { price: (good.price * ONE) / n, at: good.at });
+      held.set(instrument, splitBy(held.get(instrument) ?? 0n, e));
+      if (beside?.name === instrument) beside = { ...beside, units: splitBy(beside.units, e) };
+      // A price, and what was paid for one share, go the other way.
+      const back = { ...e, micro: e.per ?? ONE, per: n };
+      if (good !== undefined) last.set(instrument, { price: splitBy(good.price, back), at: good.at });
+      paid.set(instrument, splitBy(paid.get(instrument) ?? 0n, back));
     } else if (e.kind === 'dividend') {
       cash += times(held.get(instrument) ?? 0n, n);
-      if (instrument === against && units !== null) beside += times(units, n);
-      explained.add(instrument);
+      if (beside?.name === instrument) beside = { ...beside, cash: beside.cash + times(beside.units, n) };
+      paid.set(instrument, (paid.get(instrument) ?? 0n) + n);
     } else {
-      const away = good === undefined ? 0n : n > good.price ? n - good.price : good.price - n;
-      if (good !== undefined && away * 10n > good.price * 4n && !explained.has(instrument)) {
+      // A dividend explains the first price since, and that one only when it fell by about as much as was paid.
+      const without = good === undefined ? 0n : good.price - (paid.get(instrument) ?? 0n);
+      if (good !== undefined && isFar(n, good.price) && (without <= 0n || isFar(n, without))) {
         jumped.add(instrument);
         continue;
       }
       jumped.delete(instrument);
-      explained.delete(instrument);
+      paid.delete(instrument);
       last.set(instrument, { price: n, at: e.at });
-      if (instrument === against && units === null) {
-        const money = BigInt(plan.startCash) * ONE;
-        const spent = (money * BPS) / (BPS + BigInt(plan.costBps));
-        units = (spent * ONE) / n;
-        beside = money - times(units, n) - costOf(times(units, n), plan.costBps);
+      const now = comparison(e.at);
+      if (now?.name === instrument && beside?.name !== instrument) {
+        // What it was compared with until now is sold at its last price, with the same cost as any other trade.
+        const had: bigint = beside === null ? 0n : worth(beside.name, beside.units);
+        const money: bigint = beside === null ? start : beside.cash + had - costOf(had, now.costBps);
+        const units = (((money * BPS) / (BPS + BigInt(now.costBps))) * ONE) / n;
+        const value = times(units, n);
+        beside = { name: instrument, units, cash: money - value - costOf(value, now.costBps) };
       }
     }
   }
-  const worth = (name: string, n: bigint): bigint => times(n, last.get(name)?.price ?? 0n);
   return {
-    ...{ cash, held, last, jumped },
+    ...{ cash, held, last, jumped, isOver },
     value: [...held].reduce((sum, [name, n]) => sum + worth(name, n), cash),
-    against: against === undefined || units === null ? null : beside + worth(against, units),
-    open: orders.filter((o) => o.state === 'open').map((o) => afterSplits(o, entries)),
+    against:
+      beside === null
+        ? null
+        : { instrument: beside.name, value: beside.cash + worth(beside.name, beside.units) },
+    open: orders.filter((o) => o.state === 'open').map((o) => afterSplits(o, entries, until)),
   };
 }
 /** An order that waited over a split is one for the new shares. */
-function afterSplits(o: Order, entries: readonly Entry[]): Order {
+function afterSplits(o: Order, entries: readonly Entry[], until: number): Order {
   return entries
-    .filter((e) => e.kind === 'split' && e.instrument === o.instrument && e.at > o.createdAt)
-    .reduce((x, e) => ({ ...x, quantity: times(x.quantity, e.micro), limit: (x.limit * ONE) / e.micro }), o);
+    .filter((e) => e.kind === 'split' && e.instrument === o.instrument && e.at > o.createdAt && e.at <= until)
+    .sort((a, b) => a.at - b.at)
+    .reduce(
+      (x, e) => ({
+        ...x,
+        quantity: splitBy(x.quantity, e),
+        limit: splitBy(x.limit, { ...e, micro: e.per ?? ONE, per: e.micro }),
+      }),
+      o,
+    );
 }
 
 export interface Posted {
@@ -150,6 +204,9 @@ export interface Posted {
   /** What the owner is told beside the result, in words of ours. */
   lines: string[];
 }
+const WHAT: Readonly<Record<Entry['kind'], string>> = {
+  ...{ mark: 'A price', split: 'A split', dividend: 'A dividend' },
+};
 const REFUSAL: Readonly<Record<string, string>> = {
   not_on_list: 'it is not on the list',
   currency: 'its currency is another',
@@ -173,10 +230,10 @@ export function post(
   const isKept = (e: Entry): boolean =>
     ledger.entries.some((x) => x.instrument === e.instrument && x.kind === e.kind && x.at === e.at);
   // One that was kept once stands, whatever the source says of that time later.
-  const entries = [
+  const given = [
     ...(r.actions ?? []).map((a): Entry => ({
       ...{ instrument: a.instrument, kind: a.kind, at: a.at, ...from },
-      micro: micro(a.kind === 'split' ? a.ratio : a.amount),
+      ...(a.kind === 'split' ? { micro: BigInt(a.gives), per: BigInt(a.for) } : { micro: micro(a.amount) }),
     })),
     ...(r.marks ?? []).map((m): Entry => ({
       ...{ instrument: m.instrument, kind: 'mark', at: m.at, micro: micro(m.price), ...from },
@@ -186,15 +243,29 @@ export function post(
       !isKept(e) &&
       all.findIndex((x) => x.instrument === e.instrument && x.kind === e.kind && x.at === e.at) === i,
   );
-  let now: Ledger = { orders: ledger.orders, entries: [...ledger.entries, ...entries] };
+  const plans = new Map([...ledger.plans, [at.digest, plan]]);
+  const was = standing(plan, { ...ledger, plans });
+  // What an earlier run has settled stays settled: nobody trades, or is paid, with the news of a day that is over. A price
+  // that jumped has settled nothing, so the split that explains it may still come.
+  const isLate = (e: Entry): boolean => e.at <= (was.last.get(e.instrument)?.at ?? -Infinity);
+  const entries = given.filter((e) => !isLate(e));
+  let now: Ledger = { orders: ledger.orders, entries: [...ledger.entries, ...entries], plans };
   const changed: Order[] = [];
   const put = (o: Order): void => {
     changed.push(o);
     now = { ...now, orders: [...now.orders.filter((x) => x.id !== o.id), o] };
   };
-  const lines: string[] = [];
-  for (const f of r.fills ?? []) {
-    const s = standing(plan, now);
+  const lines = given
+    .filter(isLate)
+    .map(
+      (e) =>
+        `${WHAT[e.kind]} of ${e.instrument} of ${at.dayOf(e.at)} was not kept: an earlier run has already settled that time.`,
+    );
+  const sideOf = (id: string): number => RANK[now.orders.find((o) => o.id === id)?.side ?? 'buy'];
+  const fills = [...(r.fills ?? [])].sort((a, b) => a.at - b.at || sideOf(a.order) - sideOf(b.order));
+  for (const f of fills) {
+    // As it all stood at that moment: a split of a later day has touched neither the order nor what is held.
+    const s = standing(plan, now, f.at);
     const o = s.open.find((x) => x.id === f.order);
     const wrong = (what: string): never => {
       throw new StepFailed(`the fill of ${f.order} does not hold: ${what}`, 'bad_fill');
@@ -202,6 +273,11 @@ export function post(
     if (o === undefined || o.occurrenceId === at.occurrenceId)
       return wrong('no such order was open before this run');
     if (f.at <= o.createdAt) return wrong('its time is before the order');
+    // Whoever knows the prices of the days since would pick the best of them.
+    if (ledger.entries.some((e) => e.kind === 'mark' && e.instrument === o.instrument && e.at >= f.at))
+      return wrong(
+        'an earlier run knew that price already. An order is filled by the run that brings the price',
+      );
     const price = micro(f.price);
     const mark = now.entries.find((e) => e.kind === 'mark' && e.instrument === o.instrument && e.at === f.at);
     if (mark?.micro !== price) return wrong('the book has no such price of that time');
@@ -212,8 +288,10 @@ export function post(
     if (o.side === 'buy' ? value + cost > s.cash : o.quantity > (s.held.get(o.instrument) ?? 0n))
       return wrong('the book has not so much');
     put({ ...o, state: 'filled', fill: price, cost, filledAt: f.at });
+    // What was bought or sold later already counts too.
+    if (!was.isOver && standing(plan, now).isOver) return wrong('the book has not so much');
     lines.push(
-      `On paper: ${o.side === 'buy' ? 'bought' : 'sold'} ${exact(o.quantity)} ${o.instrument} at ${exact(price)}.`,
+      `With play money: ${o.side === 'buy' ? 'bought' : 'sold'} ${exact(o.quantity)} ${o.instrument} at ${exact(price)}.`,
     );
   }
   for (const x of r.orders ?? []) {
@@ -266,9 +344,12 @@ export function post(
       ...(refusal === null ? {} : { refusal }),
     });
     if (refusal !== null)
-      lines.push(`An order on paper for ${x.instrument} was not taken: ${REFUSAL[refusal] ?? refusal}.`);
+      lines.push(
+        `An order with play money for ${x.instrument} was not taken: ${REFUSAL[refusal] ?? refusal}.`,
+      );
   }
-  const { jumped } = standing(plan, now);
+  const { jumped, isOver } = standing(plan, now);
+  if (isOver && !was.isOver) throw new StepFailed('the book would hold less than nothing', 'bad_fill');
   for (const name of jumped)
     lines.push(
       `${name} is held: its price moved by more than 40 percent, and no split or dividend explains it.`,
@@ -311,8 +392,8 @@ export function bookView(plan: BookPlan, ledger: Ledger, digest: string): System
       ? {}
       : {
           against: {
-            ...{ instrument: plan.against, value: decimals(s.against) },
-            difference: decimals(s.value - s.against),
+            ...{ instrument: s.against.instrument, value: decimals(s.against.value) },
+            difference: decimals(s.value - s.against.value),
           },
         }),
     held: [...s.held]

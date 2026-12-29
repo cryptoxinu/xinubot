@@ -4,7 +4,7 @@ import type { Json } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import type { Versions } from '../../src/scheduler/versions.ts';
-import { FOR_ANSWER } from '../../src/tools/cards/answer-time.ts';
+import { forAnswer } from '../../src/tools/cards/answer-time.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
@@ -78,8 +78,8 @@ test('alone.side_by_side: another question stands beside the first, only the sam
             ...{ findId: 'fnd_1', request: 'the plan', for: 'work', candidates: [], more: 0, looked: [] },
             waits: true,
           };
-          ctx.cards.create('files', body);
-          return words('Which one is it?', { wait: FOR_ANSWER });
+          const cardId = ctx.cards.create('files', body);
+          return words('Which one is it?', { wait: forAnswer(cardId) });
         },
       },
     },

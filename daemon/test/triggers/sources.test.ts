@@ -193,6 +193,26 @@ test('source.confirm: a source asks its service before the work, and what does n
   );
 });
 
+test('source.confirm: a source that handles outages keeps its firing beyond a day, even across restart', async (t) => {
+  const feed = Object.assign(new Feed(), { keepsPending: true as const });
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  feed.confirm = (_, keys) => Promise.resolve({ keys: [], later: keys });
+  feed.add('one');
+  await lab.tell('registered:places');
+  await lab.pass(26 * HOUR, 5 * MINUTE);
+  assert.deepEqual(lab.states('checks'), ['due']);
+  assert.equal(lab.stored('checks').failures, 0);
+  feed.confirm = (_, keys) => Promise.resolve({ keys });
+  await lab.b.crash();
+  await lab.pass(3 * MINUTE, MINUTE);
+  assert.deepEqual(lab.states('checks'), ['nothing_to_do']);
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'one' }]],
+  );
+});
+
 test('source.confirm: while nobody knows nothing starts, nothing is lost, and after a day it has failed', async (t) => {
   const feed = new Feed();
   const lab = await triggersLab(t, { 'registered:places': feed });
@@ -339,7 +359,8 @@ test('source.confirm: the day in which it is asked again outlasts a restart, and
       assert.deepEqual([last()[0], lab.notices('automation_failed').length], ['due', i]);
       await lab.b.crash();
     }
-    await lab.pass(6 * HOUR, 30 * MINUTE);
+    // What lies between the last try and a restart counts for nothing, which was up to an hour each time.
+    await lab.pass(8 * HOUR, 30 * MINUTE);
     assert.deepEqual([last(), lab.notices('automation_failed').length], [['failed', 'not_known'], i + 1]);
     assert.match(
       lab.notices('automation_failed').at(-1) ?? '',
@@ -406,13 +427,152 @@ test('source.learned: what a confirmation found out stands in the state of the w
   );
 });
 
+/** One firing about which nobody can say anything, and what became of it. */
+async function unknown(t: TestContext, o: { isOffline?: () => boolean } = {}) {
+  const feed = new Feed();
+  feed.names = (_r, _w, keys) => [...keys];
+  let asked = 0;
+  feed.confirm = () => {
+    asked++;
+    return Promise.reject(new Error('it is out of order'));
+  };
+  const lab = await triggersLab(t, { 'registered:places': feed }, o);
+  await lab.make(watches('checks', places));
+  feed.add('one');
+  await lab.tell('registered:places');
+  return {
+    ...{ lab, feed, asked: () => asked },
+    now: () => [lab.all('checks')[0]?.state, lab.notices('automation_failed').length],
+  };
+}
+const WAITS = ['due', 0];
+const ENDED = ['failed', 1];
+
+test('source.confirm: what the Mac slept is no time in which nobody could say it, and one failed try after it ends nothing', async (t) => {
+  const { lab, asked, now } = await unknown(t);
+  await lab.pass(MINUTE);
+  await lab.b.clock.jump(60 * HOUR);
+  await rest();
+  assert.deepEqual(now(), WAITS);
+  // It is awake now, and asks at once and soon again.
+  const before = asked();
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.ok(asked() >= before + 2, String(asked() - before));
+  assert.deepEqual(now(), WAITS);
+  // Nearly a day, a night, and the one try that would have been the end of it.
+  await lab.pass(23 * HOUR + 30 * MINUTE, 10 * MINUTE);
+  await lab.b.clock.jump(10 * HOUR);
+  await rest();
+  assert.deepEqual(now(), WAITS);
+  await lab.pass(3 * HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), ENDED);
+});
+
+test('source.confirm: right before the end of the day it still takes three failed tries since the Mac woke up', async (t) => {
+  const { lab, now } = await unknown(t);
+  lab.b.tx((x) => x.prepare('UPDATE occurrences SET unknown_since = unknown_at - ?').run([DAY - 30_000]));
+  await lab.b.clock.jump(HOUR);
+  // It settles for two minutes, asks, and asks again after one more and after two more.
+  await lab.pass(3.5 * MINUTE, MINUTE / 2);
+  assert.deepEqual([lab.all('checks')[0]?.unknownTries, now()], [2, WAITS]);
+  await lab.pass(2 * MINUTE, MINUTE / 2);
+  assert.deepEqual(now(), ENDED);
+});
+
+test('source.confirm: a sleep that comes over a try counts for nothing, either', async (t) => {
+  const { lab, feed, now } = await unknown(t);
+  await lab.pass(23 * HOUR + 10 * MINUTE, 10 * MINUTE);
+  let sleeps = true;
+  feed.confirm = async () => {
+    // It is on its way when the lid is closed.
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    lab.b.clock.setTimer(1000, () => resolve(undefined));
+    await promise;
+    if (sleeps) lab.b.clock.set(50 * MINUTE);
+    sleeps = false;
+    throw new Error('the line was cut');
+  };
+  await lab.pass(HOUR, 10 * MINUTE);
+  assert.equal(sleeps, false);
+  assert.deepEqual(now(), WAITS);
+  // With the sleep its day would be long over. Without it half an hour is missing.
+  await lab.pass(45 * MINUTE, 5 * MINUTE);
+  assert.deepEqual(now(), WAITS);
+  await lab.pass(3 * HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), ENDED);
+});
+
+test('source.confirm: without a network nobody is asked, so that time does not count', async (t) => {
+  let isOffline = false;
+  const { lab, now } = await unknown(t, { isOffline: () => isOffline });
+  await lab.pass(20 * HOUR, 10 * MINUTE);
+  isOffline = true;
+  await lab.pass(3 * DAY, 10 * MINUTE);
+  assert.deepEqual(now(), WAITS);
+  isOffline = false;
+  await lab.pass(3 * HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), WAITS);
+  await lab.pass(4 * HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), ENDED);
+});
+
+test('source.confirm: after a restore of old data its day goes on where it was, also when only its beginning was kept', async (t) => {
+  const { lab, now } = await unknown(t);
+  await lab.pass(5 * HOUR, 10 * MINUTE);
+  await lab.b.crash(() => void lab.b.clock.jump(5 * DAY));
+  await lab.pass(17 * HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), WAITS);
+  await lab.b.crash();
+  // As a daemon before this one has written it.
+  lab.b.tx((x) =>
+    x
+      .prepare('UPDATE occurrences SET unknown_since = ?, unknown_at = NULL, unknown_tries = NULL')
+      .run([lab.b.clock.now() - 9 * DAY]),
+  );
+  await lab.pass(23 * HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), WAITS);
+  await lab.pass(3 * HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), ENDED);
+});
+
+test('source.away: one whose source is away does not end with another that nobody could confirm for a day', async (t) => {
+  const { lab, mail, turns } = await switched(t);
+  mail.names = (_r, _w, keys) => keys.map((k) => `the mail ${k}`);
+  await lab.make(watches('both', { kind: 'group', any: [places, byMail] }));
+  await turns(false);
+  mail.confirm = () => Promise.reject(new Error('it is out of order'));
+  const rows = (member: string) => lab.all('both').filter((o) => o.key.startsWith(member));
+  // The first of a firing has the row of all of it: once that is the one of the mail, and once the one that is away.
+  for (const [i, n] of ['one', 'two'].entries()) {
+    lab.b.tx((x) => {
+      for (const key of [`m1:${n}`, `m0:${n}`])
+        lab.b.port('fire')(x, id('both'), { key, event: { key }, labels: NO_LABELS });
+    });
+    assert.equal(lab.all('both').filter((o) => o.state === 'due').length, 1, 'they are one firing');
+    await lab.pass(26 * HOUR, 10 * MINUTE);
+    assert.ok(rows('m1:').every((o) => o.state === 'failed' && o.reason === 'not_known'));
+    assert.deepEqual(
+      rows('m0:').map((o) => o.state),
+      ['due', 'coalesced'].slice(0, i + 1),
+    );
+    const told = lab.notices('automation_failed');
+    assert.equal(told.length, i + 1);
+    assert.match(told.at(-1) ?? '', new RegExp(`Look for yourself: the mail ${n}$`));
+  }
+  await turns(true);
+  await lab.pass(5 * MINUTE, MINUTE);
+  const given = lab.scripts.seen.flatMap((j) => j.input.events);
+  assert.deepEqual(given, [{ key: 'm0:one' }, { key: 'm0:two' }]);
+});
+
 /** Sources that can be taken away between two starts of the daemon, as one behind a switch. */
 async function switched(t: TestContext, name: SourceName = 'registered:places') {
   const feed = new Feed();
-  const sources: Partial<Record<SourceName, TriggerSource>> = { [name]: feed, 'message:mail': new Feed() };
+  const mail = new Feed();
+  const sources: Partial<Record<SourceName, TriggerSource>> = { [name]: feed, 'message:mail': mail };
   const lab = await triggersLab(t, sources);
   return {
-    ...{ lab, feed },
+    ...{ lab, feed, mail },
     turns: async (on: boolean): Promise<void> => {
       if (on) sources[name] = feed;
       else delete sources[name];
@@ -626,7 +786,7 @@ test('source.unknown: what a run wrote goes out only while its cause is known to
   const pushed = () => lab.pushes.sent.map(({ kind }) => kind);
   assert.deepEqual([pushed(), lab.stored('car').failures], [['automation_failed'], 1]);
   assert.equal(lab.notices('automation_failed').length, 1);
-  assert.match(lab.notices('automation_failed').join(), /“On car” is done, but .* was not sent\./);
+  assert.match(lab.notices('automation_failed').join(), /“On car” has run, but .* was not sent\./);
 
   // Neither time nor another process pays for it again, tells of it again or lets it out.
   await lab.b.crash();

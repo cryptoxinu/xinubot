@@ -1,3 +1,4 @@
+import { forAnswer } from '../../src/tools/cards/answer-time.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { uses } from '../documents/support/talk.ts';
@@ -40,4 +41,12 @@ test('daemon.question: a question of the owner stands on every day of the week, 
   await d.phone.answer(now().id, { option: 'Monday' });
   assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded');
   assert.match(last(d.script.seen.at(-1)), /"status":"answered","option":"Monday"/);
+});
+
+test('question.unattended: a question waits on its own card until answered or stopped', () => {
+  assert.deepEqual(forAnswer('crd_1'), {
+    needs: 'question',
+    card: 'crd_1',
+    expiresAt: Number.MAX_SAFE_INTEGER,
+  });
 });

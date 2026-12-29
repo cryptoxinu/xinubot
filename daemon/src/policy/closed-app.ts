@@ -1,6 +1,9 @@
+import { isSetBack } from '../engine/periods.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
+import { orderedRoutine, orderedWork } from '../unlock/ordered-work.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import type { Case } from './case.ts';
-import { freeRule } from './free-list.ts';
 
 /**
  * R-704: words that came while the owner's app was closed could be anybody's who holds their device. Such work reads, answers
@@ -9,14 +12,25 @@ import { freeRule } from './free-list.ts';
  */
 export const WHILE_CLOSED = 'while_closed';
 
-/** In SQL: the ids of such words behind the run `?`: its own, those of its work, and those of whatever handed it on. */
-export const CLOSED_WORDS = `WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT x.value FROM up JOIN runs r ON r.id = up.id,
+// Outside this policy, callers need to know only whether the owner's words require proof.
+export const requiresProof = isLockOn;
+
+// Work already ordered goes on through a clock change. Spending still counts against trusted time.
+export const clockStopsWork = (r: Reader, now: number, run: Run): boolean =>
+  isSetBack(r, now) && !orderedWork(r, run);
+export const clockStopsRoutine = (r: Reader, now: number, bot: string, slug: string): boolean =>
+  isSetBack(r, now) && !orderedRoutine(r, bot, slug);
+
+/** In SQL: the ids of the owner's words behind the run `?`: its own, those of its work, and those of whatever handed it on. */
+const BEHIND = `WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT x.value FROM up JOIN runs r ON r.id = up.id,
     json_each(json_array(r.root_id, r.parent_id)) x WHERE x.value IS NOT NULL)
-  SELECT id FROM messages WHERE run_id IN (SELECT id FROM up) AND role = 'owner'
-    AND proof NOT GLOB 'session:*' AND proof NOT GLOB 'held:*'`;
+  SELECT id FROM messages WHERE run_id IN (SELECT id FROM up) AND role = 'owner'`;
+const CLOSED_WORDS = `${BEHIND} AND proof NOT GLOB 'session:*' AND proof NOT GLOB 'held:*'`;
+export const hasClosedRequest = (r: Pick<Case['t'], 'prepare'>, runId: string): boolean =>
+  isLockOn(r) && r.prepare(`${BEHIND} AND proof GLOB 'closed:*' LIMIT 1`).get([runId]) !== undefined;
+
+/** Those that make up a request: nobody has answered them, or the owner has said that they were theirs. */
+export const ASKED_WORDS = `${BEHIND} AND (proof GLOB 'closed:*' OR proof GLOB 'held:*:*')`;
 
 export const isWhileClosed = ({ t, run }: Pick<Case, 't' | 'run'>): boolean =>
   isLockOn(t) && t.prepare(`${CLOSED_WORDS} LIMIT 1`).get([run.id]) !== undefined;
-
-/** It reaches somebody or changes something outside, and is not one of the owner's own small things (R-155). */
-export const hasWeight = (c: Case): boolean => c.external && c.a.effect !== 'read' && freeRule(c) === null;

@@ -3,7 +3,7 @@ import { XinuError } from '../errors.ts';
 import { SEND } from '../outbound/facts.ts';
 import { serverToolsRule } from '../policy/registries.ts';
 import { mcpServer, names } from '../policy/settings.ts';
-import { INVITED, givesStanding, standingOf } from '../policy/standing-order.ts';
+import { INVITED, hasStanding } from '../policy/standing-order.ts';
 import type { StandingAct } from '../policy/types.ts';
 import type { Act, Automation, AutomationId } from './automation.ts';
 
@@ -102,10 +102,7 @@ export interface ActView {
 }
 /** The acts of this version to which its routine has no right yet. */
 export function newActs(r: Reader, { bot, slug }: AutomationId, a: Pick<Automation, 'acts'>): StandingAct[] {
-  const same = ({ tool, operation, account, people }: StandingAct): string =>
-    JSON.stringify([tool, operation, account, people.map((p) => p.toLowerCase()).sort()]);
-  const given = new Set(givesStanding() ? standingOf(r, { bot, automation: slug }).map(same) : []);
-  return standingIn(a).filter((x) => !given.has(same(x)));
+  return standingIn(a).filter((x) => !hasStanding(r, { bot, automation: slug }, x));
 }
 /** Each act of the version in force, and whether the right to it stands. */
 export const actsView = (r: Reader, id: AutomationId, { acts = [] }: Pick<Automation, 'acts'>): ActView[] =>

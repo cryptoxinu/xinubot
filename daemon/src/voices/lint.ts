@@ -1,5 +1,5 @@
 import { closingOf, openingOf } from './mirror.ts';
-import { RULES, isGiven } from './lint-rules.ts';
+import { OF_ITSELF, RULES, isGiven } from './lint-rules.ts';
 import { fullForms, shortForms } from './contractions.ts';
 import { type Normal, normalise, wordsOf } from './normalise.ts';
 import { type Sentence, sentencesOf } from './sentences.ts';
@@ -121,7 +121,7 @@ export function lint(
   const failures = RULES.flatMap(([rule, fn]) =>
     fn(checked)
       // Only words explicitly kept verbatim excuse a routine's copy. LN-10 already leaves those out.
-      .filter((f) => (rule === 'LN-10' && i.isRoutine === true) || !isGiven(checked, f))
+      .filter((f) => rule === OF_ITSELF || (rule === 'LN-10' && i.isRoutine === true) || !isGiven(checked, f))
       .map((f): LintFailure => ({ rule, ...f, found: f.found.trim().slice(0, 200) })),
   );
   return {

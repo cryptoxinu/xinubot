@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
+import { pause } from '../../src/clock.ts';
+import { registerRepliedTo } from '../../src/policy/registries.ts';
 import { registerAudience, registerServerTools } from '../../src/policy/index.ts';
 import { type OrderAsked, orderIn, orderReader } from '../../src/policy/order-reader.ts';
 import type { OrderRead } from '../../src/policy/types.ts';
@@ -41,18 +43,24 @@ const SCHEMA: JsonObject = {
 type Quoted = Pick<OrderRead, 'act' | 'receivers' | 'content'>;
 const [ANN, ANNA] = ['ann@example.com', 'anna@example.com'];
 
-async function lab(t: TestContext, o: { group?: boolean } = {}) {
+async function lab(t: TestContext, o: { group?: boolean; slow?: boolean } = {}) {
   /** What the model says when it is asked, and what it was asked. */
   const model: { says: (q: OrderAsked) => OrderRead | null; asked: OrderAsked[] } = {
     says: () => null,
     asked: [],
   };
   const p = await policyStart(t, {
-    readOrder(q) {
+    async readOrder(q) {
+      if (o.slow) await pause(p.clock, 7_000);
       model.asked.push(q);
-      return Promise.resolve(model.says(q));
+      return model.says(q);
     },
     wire() {
+      if (o.slow)
+        registerRepliedTo('mail', async () => {
+          await pause(p.clock, 4_000);
+          return [];
+        });
       if (o.group !== undefined) {
         const its = { recipients: [], group: o.group, public: false };
         registerAudience('mcp:tickets:create', 'call', () => its);
@@ -109,6 +117,18 @@ const newest = (q: OrderAsked) => q.said.at(-1) ?? assert.fail('nothing was said
 const truth =
   (quoted: Quoted) =>
   (q: OrderAsked): OrderRead[] => [{ message: newest(q).id, ...quoted, time: 'now' }];
+
+test('policy.order: with the lock off the reader keeps its own time after preparation', async (t) => {
+  const { p, model, call } = await lab(t, { slow: true });
+  const w = await p.atWork({ words: `Send Red to ${ANN}.` });
+  model.says = (q) => truth({ act: 'Send', receivers: [ANN], content: ['Red'] })(q)[0] ?? null;
+  const result = p.judge(w.ctx, call('Red', ANN), { labels: FROM_MEMORY, repliedTo: [ANN] });
+  await p.clock.advance(4_000);
+  assert.equal(model.asked.length, 0);
+  await p.clock.advance(7_000);
+  assert.equal((await result).answer, 'allow');
+  await w.end();
+});
 
 /** Every yes that could be said of this message: each word as the act, and each quotation as it is, longer and with company. */
 function lies(q: OrderAsked): OrderRead[] {
@@ -206,6 +226,15 @@ const passes: readonly (readonly [words: string, quoted: Quoted, to?: string])[]
   ],
   ['Add "Buy blue paint" to tickets', { act: 'Add', receivers: ['tickets'], content: ['Buy blue paint'] }],
 ];
+
+test('policy.ordered: a current order still counts when an earlier answer is in the notes', async (t) => {
+  const x = await lab(t);
+  const labels = { ...PRIVATE, privateSources: ['memory:work', 'memory:work:owner'] };
+  const said = truth({ act: 'Send', receivers: [ANN], content: ['Red'] });
+  assert.deepEqual(await x.answers('Send Red to ann@example.com.', x.call('Red', ANN), said, { labels }), [
+    'allow',
+  ]);
+});
 
 test('policy.ordered: a plain order goes without a card, as the owner said it', async (t) => {
   const x = await lab(t);

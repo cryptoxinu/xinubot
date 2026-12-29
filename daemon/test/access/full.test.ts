@@ -203,6 +203,13 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
       return answer(call(risk('credential_release')));
     },
+    // The same for what a bot has put into a request or a command without seeing it.
+    async 'vault.use'({ answer, call }) {
+      assert.ok(
+        !PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'vault' && r.operation === 'use'),
+      );
+      return answer(call(risk('credential_release')));
+    },
     outside_text: ({ answer, call }) => answer(call(), { ...NO_LABELS, untrusted: true }),
     async earlier_copy({ p, w }) {
       const to = send(mail(p.mail), 'Hello', { draftHolds: true });
@@ -231,7 +238,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   };
   // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`,
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
-  // `leave.asks` in `test/mail/leave.test.ts`.
+  // `leave.asks` in `test/mail/leave.test.ts`, `x.delete_own` in `test/x/correct.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   // `system.full_access` in `test/systems/daemon.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable', 'system.propose'];
@@ -244,6 +251,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     'browser.act',
     'calendar.respond',
     'mail.leave_list',
+    'x.delete_own',
     ...planning,
   ];
   assert.deepEqual(

@@ -139,11 +139,25 @@ final class RoutinesModel {
   /// Opens the sheet that shows each of them in full. It names the version that stands on this page, so one that has
   /// changed since is not approved by it.
   func approve(_ views: [AutomationView]) async {
+    if let view = views.first, views.count == 1, let proposal = view.proposal {
+      return await sign(proposal, of: view)
+    }
     let refs = views.compactMap(\.sheet?.ref)
     guard canAct, !refs.isEmpty else { return }
     let body = OwnerAutomation(
       expiresAt: 0, epoch: 0, deviceId: "", nonce: "", purpose: .enable, items: refs)
     await stage.perform(.sign(.owner(.automation(body))), card: nil)
+  }
+
+  /// One that opens something at home takes the signature on its own text.
+  private func sign(_ proposal: ProposalId, of view: AutomationView) async {
+    guard canAct else { return }
+    refused[view.place] = nil
+    do {
+      // It was answered elsewhere, or another one took its place.
+      guard let found = try await stage.host.suggestion(proposal) else { return await load() }
+      await stage.perform(.sign(.owner(found.yes)), card: nil)
+    } catch is CancellationError {} catch { refused[view.place] = RoutineWords.problem(error) }
   }
 
   // MARK: Acts

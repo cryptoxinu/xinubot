@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Json } from '@xinu/proto';
 import { WHY, automation, every } from '../support/automations.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { registerGate, registerTrigger } from '../../src/scheduler/registries.ts';
+import { forRunOf } from '../../src/scheduler/runs.ts';
 import { registerSpaceGate, spaceOpened } from '../../src/engine/registry.ts';
 import { rest } from '../support/engine-start.ts';
 import {
@@ -16,6 +18,7 @@ import {
   schedulerLab,
   tells,
 } from '../support/scheduler-lab.ts';
+import { type Script, untilStopped } from '../support/scripted-worker.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 const report = (text: string) => ({ result: 'report', text });
@@ -154,6 +157,38 @@ test('gate.told: what a check of ours has found is saved with the card that tell
     asked,
     lab.runs().map((r, n) => `${r.id} ${n < 2 ? 'one' : 'two'}`),
   );
+});
+
+test('gate.for_run: what a check of ours leaves for its run is there until the run is over, also after a crash', async (t) => {
+  const big = 'x'.repeat(1_100_000);
+  let forRun: Json = { words: 'What Dana wrote.' };
+  const lab = await schedulerLab(t, {
+    wire: () => registerGate('finds', () => Promise.resolve({ wake: true, context: 'Words.', forRun })),
+  });
+  const kept = () =>
+    lab.b.read((r) => r.prepare("SELECT position FROM cursors WHERE stream GLOB 'for_run:*'").all([])).length;
+  const read: unknown[] = [];
+  const reads: Script = async (ctx) => {
+    read.push(lab.b.read((r) => forRunOf(r, ctx.run)));
+    return tells()(ctx);
+  };
+  await lab.make(
+    automation({
+      ...{ prompt: 'Say what is new.', gate: { builtin: 'finds', params: {} }, trigger: every('0 * * * *') },
+    }),
+  );
+  lab.b.worker.next.push(untilStopped);
+  await lab.pass(HOUR);
+  assert.equal(kept(), 1);
+  lab.b.worker.next.push(reads);
+  await lab.b.crash();
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([read, lab.states(), kept()], [[{ words: 'What Dana wrote.' }], ['done'], 0]);
+
+  forRun = big;
+  lab.b.worker.next.push(reads);
+  await lab.pass(HOUR);
+  assert.deepEqual([read.at(-1), lab.states(), kept()], [null, ['done', 'done'], 0], 'too much is not kept');
 });
 
 test('prompt.daily: a prompt alone runs once a day, by hand or by the clock', async (t) => {

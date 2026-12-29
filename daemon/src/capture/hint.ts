@@ -10,7 +10,7 @@ import { MARK } from './mark.ts';
 import { hasOtherHome } from './one-home.ts';
 import { mayBeEntry } from './patterns.ts';
 import { isPrivate } from './private.ts';
-import { SMALL } from './tables.ts';
+import { isAhead, namesFigure } from './told.ts';
 import { tokensOf } from './tokens.ts';
 
 /** Whoever says more than this wants something else as well, and the model sees that by itself. */
@@ -20,13 +20,12 @@ const MOST_TRACKERS = 12;
 const STATE =
   /(?<!\p{L})(?:felt|feel|feeling|took|had|slept|woke|did|went|finished|skipped|missed|ran|swam|walked|trained|geschlafen|genommen|gelaufen|trainiert|geschwommen|gemacht|gegessen|getrunken)(?!\p{L})/iu;
 
-/** Whether a message seems to tell of something that happened: short, with a number, a state or a word of health. */
+/** Whether a message seems to tell of something that happened: short, with a figure, a state or a word of health. */
 export function tellsOfSomething(words: string): boolean {
-  if (!mayBeEntry(words) || hasOtherHome(words)) return false;
-  const all = tokensOf(words);
-  if (all.length === 0 || all.length > MOST_WORDS) return false;
+  if (!mayBeEntry(words) || hasOtherHome(words) || isAhead(words)) return false;
+  const { length } = tokensOf(words);
   return (
-    all.some((t) => t.kind === 'number' || SMALL.has(t.word)) || STATE.test(words) || isPrivate(words, [])
+    length > 0 && length <= MOST_WORDS && (namesFigure(words) || STATE.test(words) || isPrivate(words, []))
   );
 }
 

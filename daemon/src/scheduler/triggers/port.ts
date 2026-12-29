@@ -109,16 +109,13 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * without a word (rule 39). `unknown` is for one that cannot say it: that is never taken for gone.
    */
   recheck?(r: Reader, w: Watch<T>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  /** This source manages its own outage reminder and retries. A missing answer never expires its firing. */
+  keepsPending?: true;
   /**
    * The same for a source that has to ask its service, right before the work: outside any transaction, for 30 seconds at
-   * most. Report definitive losses as they arrive. If the check throws or is late, only the rest need asking again.
+   * most. If it throws or is late, all of them are asked for again.
    */
-  confirm?(
-    w: Watch<T>,
-    keys: readonly string[],
-    signal: AbortSignal,
-    onGone?: (key: string) => void,
-  ): Promise<Confirmed>;
+  confirm?(w: Watch<T>, keys: readonly string[], signal: AbortSignal): Promise<Confirmed>;
   /**
    * What these firings are of, for a line to the owner when their work came to nothing: a link or a name each. Of what the
    * owner has signed and the keys alone, and nothing that somebody else wrote.

@@ -269,8 +269,14 @@ export class ReminderActs implements ReminderWords {
     const isRule = a.trigger.kind === 'cron';
     const rule = a.trigger.kind === 'cron' ? whenWords(a.trigger, ownerZone(r)) : '';
     switch (act.do) {
-      case 'remove':
-        return isRule ? `Ended ${name}, ${rule}.` : `${name} is cancelled and will not come again.`;
+      case 'remove': {
+        const phone = all.alarmMayStandOn(r, s);
+        const ended = isRule ? `Ended ${name}, ${rule}.` : `${name} is cancelled`;
+        // Only that phone can say that its alarm is gone.
+        if (phone !== null)
+          return `${ended}${isRule ? '' : '.'} Its alarm still has to go from ${phone}: until that phone has answered, it may ring there.`;
+        return isRule ? ended : `${ended} and will not come again.`;
+      }
       case 'pause':
         if (act.until === undefined) return `${name} is paused until you let it go on.`;
         break;
@@ -288,6 +294,8 @@ export class ReminderActs implements ReminderWords {
     }
     if (next === null) return `${name} is over.`;
     if (act.do === 'resume') return `${name} goes on. The next is on ${next}.`;
+    if (act.do === 'edit' && act.edit.alarm === true)
+      return `${name} gets a real alarm. The next is on ${next}.`;
     const isOther = act.do === 'edit' && act.edit.trigger?.kind === 'cron';
     const changed = isOther ? inForce(this.#p, r, now)?.trigger : undefined;
     if (changed !== undefined && isTimed(changed) && changed.kind === 'cron')
@@ -576,7 +584,7 @@ function typed(c: Typed): ReminderChange {
   const { except, ...one } = c;
   const [name, ...more] = Object.keys(one);
   const isWhen = c.when !== undefined && (c.when.at === undefined) === (c.when.every === undefined);
-  const isFalse = c.done === false || c.resume === false || c.anyway === false;
+  const isFalse = [c.done, c.resume, c.anyway, c.alarm].includes(false);
   if (name === undefined || more.length > 0 || isWhen || isFalse || (except !== undefined && name !== 'rule'))
     throw new XinuError('invalid_argument', 'say one change', { field: 'change' });
   return c as ReminderChange;

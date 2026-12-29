@@ -1,8 +1,8 @@
 import type { MessageBlock } from '@xinu/proto';
-import { type Reader, atReset } from '../engine/rows.ts';
+import { type Reader, atReset, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
-import { isFromOwner } from './steps.ts';
+import { doubtOf, isBegunByOwner } from './steps.ts';
 
 // Who said it (R-700, R-708): the one function that answers whether words are the owner's own.
 
@@ -30,7 +30,7 @@ const plainOf = (m: Row): string =>
     .flatMap((b) => (b.type === 'text' ? [b.text] : []))
     .join('\n')
     .trim();
-const isClosed = (m: Row): boolean => /^(?:closed|denied):/.test(String(m['proof']));
+const isClosed = (m: Row): boolean => /^(?:closed|denied|over):/.test(String(m['proof']));
 
 /** The messages of this work, and of a day before it in its talk, oldest first. */
 const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
@@ -41,19 +41,34 @@ const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = ?3 AND m.created_at >= ?4
          AND m.n > ${atReset('?3')} AND m.n < (SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner')))
-       ORDER BY m.n DESC LIMIT 200`,
+       ORDER BY m.n DESC`,
     )
     .all([run.id, run.rootId, run.threadId, now - BACK_MS])
     .reverse();
 
+/** A routine began this work. What the owner writes in its talk meanwhile joins it. */
+export const isOfRoutine = (r: Reader, run: Run): boolean => readRun(r, run.rootId).automation !== undefined;
+/** What the routine of this work does by itself. Null: none began it. */
+export function routineOf(r: Reader, run: Run): string | null {
+  if (!isOfRoutine(r, run)) return null;
+  const row = r
+    .prepare(
+      `SELECT blocks FROM messages WHERE run_id = ? AND role = 'system' AND source = 'automation' AND origin = 'system'
+       ORDER BY n LIMIT 1`,
+    )
+    .get([run.rootId]);
+  return row === undefined ? '' : plainOf(row);
+}
+
 /**
  * What the owner has said themself for this work, and in the day before it in its talk, oldest first: from a device that is
  * theirs and still trusted, without what they pasted, quoted or forwarded, and without what came while their app was closed.
- * Null: the work is not theirs, or somebody else has a word in it, as a time, a mail, a view, a command line or a device
- * that they have not called theirs. A run of another bot counts by the work that it belongs to.
+ * Null: neither they nor a routine began it, or somebody else has a word in it, as a view, a command line or a device that
+ * they have not called theirs. A run of another bot counts by the work that it belongs to.
  */
 export function ownerSaid(r: Reader, run: Run, now: number): Said[] | null {
-  if (!isFromOwner(r, run)) return null;
+  if (!isOfRoutine(r, run) && !isBegunByOwner(r, readRun(r, run.rootId))) return null;
+  if (doubtOf(r, run) !== null) return null;
   const rows = rowsOf(r, run, now).filter((m) => !isClosed(m));
   const isTheirs = (m: Row): boolean => m['theirs'] === 1 && m['source'] === 'owner';
   const here = rows.filter((m) => m['here'] === 1);
@@ -67,13 +82,20 @@ export function ownerSaid(r: Reader, run: Run, now: number): Said[] | null {
   });
 }
 
-/** What came there while the app was closed, or was not the owner. */
+/** What came there while the app was closed, or was not the owner, and in the talk that this one goes on from. */
 export const saidWhileClosed = (r: Reader, run: Run, now: number): string[] =>
-  rowsOf(r, run, now)
-    .filter(isClosed)
+  [...closedBefore(r, run, now), ...rowsOf(r, run, now).filter(isClosed)]
     .map(textOf)
     .filter((text) => text !== '')
     .slice(-MOST_SAID);
+
+const closedBefore = (r: Reader, { threadId }: Run, now: number): Row[] =>
+  r
+    .prepare(
+      `SELECT m.blocks FROM threads h JOIN messages m ON m.thread_id = h.forked_from
+       WHERE h.id = ? AND m.role = 'owner' AND m.proof GLOB 'closed:*' AND m.created_at >= ? ORDER BY m.n`,
+    )
+    .all([threadId, now - BACK_MS]);
 
 /** What a bot said last in the talk before this message of the owner: "yes, do that" agrees to it. It is no word of theirs. */
 export function botSaidBefore(r: Reader, message: string): { id: string; text: string } | null {

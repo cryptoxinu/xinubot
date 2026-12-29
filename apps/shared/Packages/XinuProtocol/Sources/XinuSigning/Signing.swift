@@ -140,6 +140,18 @@ public func successorProof(_ secret: Data, nonce: String, daemonKeyHash: String)
   try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "nonce": .string(nonce)])
 }
 
+/// What a new device answers to show that the person at it holds the recovery key (R-252). `macKey`: from that key.
+public func recoveryProof(
+  _ macKey: Data, challenge: String, daemonKeyHash: String, signPub: String
+) throws -> String {
+  try tag(
+    macKey,
+    over: [
+      "challenge": .string(challenge), "daemonKeyHash": .string(daemonKeyHash),
+      "signPub": .string(signPub),
+    ])
+}
+
 /// What this device answers to go on with its take after a lost line. `key`: the SHA-256 of the secret of that take.
 public func resumeProof(
   _ key: Data, computer: String, takeId: String, gen: Int, fresh: String
@@ -161,15 +173,22 @@ private func tag(_ secret: Data, over fields: JSONObject) throws -> String {
 
 public enum SignedBody: Sendable, Equatable {
   case approval(ApprovalBody)
+  case series(SeriesApprovalBody)
   case grant(GrantBody)
   case owner(OwnerBody)
 }
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, rollback, restart, device, mandate, takeover, export, call
+  case release, rollback, restart, device, mandate, takeover, export, call, retire
+  case hostedNotice = "hosted_notice"
+  case approvalSeries = "approval_series"
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
+  case houseAct = "house_act"
+  case houseChoice = "house_choice"
+  case houseCamera = "house_camera"
+  case houseCameraSound = "house_camera_sound"
   case vaultSetup = "vault_setup"
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"
@@ -177,6 +196,9 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case vaultShow = "vault_show"
   case linkRelay = "link_relay"
   case siteFill = "site_fill"
+  case healthKinds = "health_kinds"
+  case ownerPlace = "owner_place"
+  case codeSource = "code_source"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.
@@ -187,6 +209,8 @@ public func parseSignedBody(_ body: String, expected: [SignedKind]) throws -> Si
   }
   return switch kind {
   case .approval: .approval(try parseCanonical(body, as: ApprovalBody.self, whole: true))
+  case .approvalSeries:
+    .series(try parseCanonical(body, as: SeriesApprovalBody.self, whole: true))
   case .grant: .grant(try parseCanonical(body, as: GrantBody.self, whole: true))
   default: .owner(try parseCanonical(body, as: OwnerBody.self, whole: true))
   }

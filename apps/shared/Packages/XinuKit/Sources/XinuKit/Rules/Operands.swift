@@ -77,7 +77,7 @@ extension Rules {
           throw Failed(code: .mixedUnits)
         }
         guard Amount.holds(x - y) else { throw Failed(code: .tooLarge) }
-        w.result = .number(tidy(x - y))
+        w.result = .number(sum([x, -y]))
       }
       w.unit = told(in: asked.unit, w.result, unit)
       return w

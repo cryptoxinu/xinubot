@@ -23,9 +23,11 @@ import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
 import { chosenSince, tellRenewed } from './restore.ts';
+import { dropGoneUses } from './use/rows.ts';
 import { asRemoved, chipFits, showsVault, vaultChanged, vaultTalk } from './visibility.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
+import { type Sealed, sealAnew, sealedOf } from './withdraw-job.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 export type How = 'new' | 'version' | 'same' | 'pending';
@@ -78,6 +80,8 @@ export interface SealedItem extends Outline {
   /** Where it stands first. */
   at: { blockIndex: number; range: TextRange };
 }
+/** What a message or a card notes of an item that was taken out of it. */
+export type Taking = Pick<SealedItem, 'item' | 'version' | 'how' | 'said' | 'at' | 'isTheirs'>;
 /** Whether this lies beside the value in force until the owner says "Use this one". */
 export const isOffered = (s: Pick<SealedItem, 'how' | 'isTheirs'>): boolean =>
   s.isTheirs === true && (s.how === 'version' || s.how === 'pending');
@@ -267,7 +271,7 @@ export const isHeldUp = (r: Reader, { item, version }: Pick<SealedItem, 'item' |
     .prepare('SELECT 1 FROM vault_versions WHERE item_id = ? AND version = ? AND held_by IS NOT NULL')
     .get([item, version]) !== undefined;
 /** What came of it: such a version waits beside the one in force, and what others gave is only offered, also from there. */
-const cameAs = (r: Reader, s: SealedItem): How | 'offered' => {
+const cameAs = (r: Reader, s: Pick<SealedItem, 'item' | 'version' | 'how' | 'isTheirs'>): How | 'offered' => {
   if (isOffered(s)) return 'offered';
   return s.how === 'version' && isHeldUp(r, s) ? 'pending' : s.how;
 };
@@ -288,7 +292,7 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
   const isValue = s.how === 'version' || s.how === 'pending';
   // A new value has its own doubt or none.
   const hint = parsed<VaultHint>(old['hint']);
-  if (isValue) delete hint.doubtful;
+  if (isValue) for (const its of ['doubtful', 'edge', 'reads'] as const) delete hint[its];
   return {
     ...{ title, places },
     hint: { ...hint, ...(isValue ? s.hint : {}) },
@@ -527,7 +531,10 @@ function prune(t: Tx, item: string): void {
 }
 
 /** Remembers where each item was taken from, for "Undo". */
-export function writeTakes(t: Tx, o: { source: string; items: readonly SealedItem[]; clock: Clock }): void {
+export function writeTakes(
+  t: Tx,
+  o: { source: string; items: readonly Omit<Taking, 'at'>[]; clock: Clock },
+): void {
   const add = t.prepare(
     'INSERT INTO vault_takes (source, item_id, version, how, said, created_at) VALUES (?, ?, ?, ?, ?, ?)',
   );
@@ -537,7 +544,7 @@ export function writeTakes(t: Tx, o: { source: string; items: readonly SealedIte
 /** The same for what stood in a thread, and tells the clients. */
 export function noteTakes(
   t: Tx,
-  o: { source: Source; threadId: string; items: readonly SealedItem[]; clock: Clock },
+  o: { source: Source; threadId: string; items: readonly Taking[]; clock: Clock },
 ): void {
   writeTakes(t, { source: sourceId(o.source), items: o.items, clock: o.clock });
   for (const s of o.items) {
@@ -571,7 +578,11 @@ export function askedSince(r: Reader, threads: readonly string[], since: number)
     .map((x) => ({ provider: String(x['provider']), at: Number(x['at']) }));
 }
 /** Notes it at the item, whose page says it once. A value that was there already keeps what is known of it. */
-export function noteSeen(t: Tx, items: readonly SealedItem[], seen: readonly SeenBy[]): void {
+export function noteSeen(
+  t: Tx,
+  items: readonly Pick<SealedItem, 'item' | 'how'>[],
+  seen: readonly SeenBy[],
+): void {
   if (seen.length === 0) return;
   for (const s of items) {
     const known = parsed<SeenBy[]>(row(t, s.item)?.['seen_by'] ?? '[]');
@@ -824,6 +835,44 @@ export function useOffered(
   return { item, kind, how: 'version' };
 }
 
+/**
+ * The owner says which of the two readings of a value is right, once or again the other way. Both stay in the envelope, and
+ * the hint says which one is used. No value is opened or shown.
+ */
+export function readAs(
+  t: Tx,
+  item: string,
+  source: Source,
+  reads: 'shorter' | 'longer',
+  o: { audit: AuditSink; clock: Clock },
+): void {
+  const its = row(t, item);
+  const take = t
+    .prepare(
+      `SELECT k.version, v.hint FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
+       WHERE k.source = ? AND k.item_id = ?`,
+    )
+    .get([sourceId(source), item]);
+  if (its === undefined || take === undefined)
+    throw new XinuError('not_found', 'It is no longer in the vault. Type it here to use it.');
+  const version = Number(take['version']);
+  const hint = parsed<VaultHint>(take['hint']);
+  delete hint.doubtful;
+  if (hint.edge === undefined)
+    throw new XinuError('conflict', 'There is only one reading of it. Undo the save and type it again.');
+  const next = JSON.stringify({ ...hint, reads });
+  t.prepare('UPDATE vault_versions SET hint = ? WHERE item_id = ? AND version = ?').run([
+    ...[next, item, version],
+  ]);
+  // An older or an offered value is put right as well, and the item shows the one in force.
+  t.prepare('UPDATE vault_items SET hint = iif(version = ?, ?, hint), updated_at = ? WHERE id = ?').run([
+    ...[version, next, o.clock.now(), item],
+  ]);
+  const kind = its['kind'] as Kind;
+  o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'read_as', version } });
+  vaultChanged(t, chip(t, item) ?? moved(), Number(its['version']));
+}
+
 /** Leaves of an item only that it was there. */
 function drop(t: Tx, item: string): void {
   t.prepare('DELETE FROM vault_versions WHERE item_id = ?').run([item]);
@@ -834,6 +883,7 @@ function drop(t: Tx, item: string): void {
        -- Until Xinu Host has its mark that nothing is chosen for this id any more.
        choice_state = 'closing' WHERE id = ?`,
   ).run([item]);
+  dropGoneUses(t);
 }
 
 export const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
@@ -923,6 +973,8 @@ export interface Open {
   /** As the row had it, so that a change in between is seen. */
   envelope: string;
   sources: string[];
+  /** What waits to be written with older words of the owner. */
+  waiting: Sealed[];
   call: VaultSettleItem;
 }
 function openOf(r: Reader, v: Row): Open {
@@ -930,12 +982,13 @@ function openOf(r: Reader, v: Row): Open {
   const takes = r
     .prepare('SELECT source, said FROM vault_takes WHERE item_id = ? AND version = ? ORDER BY source')
     .all([item, version]);
+  const waiting = sealedOf(r, item, version);
   return {
-    ...{ item, version, envelope: String(v['envelope']) },
+    ...{ item, version, envelope: String(v['envelope']), waiting },
     sources: takes.map((x) => String(x['source'])),
     call: {
       ...{ envelope: parsed(v['envelope']), hostWrap: parsed(v['host_wrap']) },
-      said: takes.map((x) => String(x['said'])),
+      said: [...takes.map((x) => String(x['said'])), ...waiting.map((w) => w.said)],
     },
   };
 }
@@ -970,7 +1023,7 @@ export function writeSettled(t: Tx, open: readonly Open[], items: readonly Vault
     }
     // Words that were only held back stay open for this Mac as well, so that Undo has no limit there.
     const { envelope, said, hostWrap } = sealed ?? {};
-    if (!isSame || envelope?.owner === undefined || said?.length !== o.sources.length)
+    if (!isSame || envelope?.owner === undefined || said?.length !== o.call.said.length)
       throw new XinuError('tool_failed', 'an item came back in another form');
     // The last device that opens went, or the key changed in between: it stays open for this Mac until the next time.
     if (!mayWrite(t, envelope)) continue;
@@ -983,10 +1036,15 @@ export function writeSettled(t: Tx, open: readonly Open[], items: readonly Vault
         ...[o.item, o.version, o.envelope],
       ]);
     if (changes === 0) continue;
-    for (const [n, source] of o.sources.entries())
-      t.prepare('UPDATE vault_takes SET said = ? WHERE source = ? AND item_id = ? AND version = ?').run([
-        ...[said[n] ?? '', source, o.item, o.version],
-      ]);
+    const anew = (source: string, next: string): void =>
+      void t
+        .prepare('UPDATE vault_takes SET said = ? WHERE source = ? AND item_id = ? AND version = ?')
+        .run([next, source, o.item, o.version]);
+    for (const [n, source] of o.sources.entries()) anew(source, said[n] ?? '');
+    for (const [n, w] of o.waiting.entries()) {
+      const next = said[o.sources.length + n] ?? '';
+      if (!sealAnew(t, w, next)) anew(sourceId(w.source), next);
+    }
     const now = t.prepare('SELECT version, state FROM vault_items WHERE id = ?').get([o.item]);
     if (now?.['version'] !== o.version) continue;
     inForce(t, o.item, o.version);

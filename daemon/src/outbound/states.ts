@@ -1,4 +1,4 @@
-import type { SendTarget } from '@xinu/proto';
+import type { Json, SendTarget } from '@xinu/proto';
 import { byOwner } from '../engine/registry.ts';
 import { type Reader, readAction } from '../engine/rows.ts';
 import type { Action, ActionStates, EngineSignals, ReviewEnd } from '../engine/types.ts';
@@ -7,16 +7,19 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { recipientsOf } from '../policy/case.ts';
+import { seriesOf } from '../policy/series.ts';
 import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
-import { type Change, type Drafts, flagged, isReviewWarning } from '../voices/drafts.ts';
+import { type Change, type Drafts, flagged, isHeld, isReviewWarning } from '../voices/drafts.ts';
 import { settleNameless } from '../voices/nameless.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
-import { mustBeAsShown } from './effect.ts';
-import { type How, sentHooks } from './senders.ts';
+import { accountRow, mustBeAsShown } from './effect.ts';
+import { tellNotAfterAll, tellNotSent } from './send-if-allowed.ts';
+import { type How, sentHooks, waysOf } from './senders.ts';
+import { endFollowers, hasBegun, restOnNewCard } from './series.ts';
 import { whyNot } from './words.ts';
 
 export interface StateParts {
@@ -60,14 +63,16 @@ export class DraftStates {
       case 'proposed':
         return;
       case 'approved':
-        return void this.#o.drafts().save(t, { ...d, state: 'prepared' });
+        return void this.#o.drafts().save(t, { ...this.#keptBack(t, d, a), state: 'prepared' });
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
         return void this.#o.drafts().save(t, { ...d, state: 'sending' });
       case 'unconfirmed':
+        // At the first doubt nothing after it goes by itself. What is left has its card once the owner has settled this one.
+        endFollowers(t, this.#o, seriesOf(t, a.id), nOf(t, a) + 1);
         return void this.#o.drafts().save(t, { ...d, state: 'sending' });
       case 'confirmed':
-        return this.sent(t, d, a);
+        return this.#stands(t, d, a);
       case 'refused':
       case 'failed':
       case 'expired':
@@ -76,11 +81,85 @@ export class DraftStates {
     }
   }
 
+  /** A start or a pause has taken the time to undo from an answer of the owner. They think that it has gone, and hear of it now. */
+  #keptBack(t: Tx, d: Draft, a: Action): Draft {
+    const { ownAnswer } = d.context;
+    const isKept = a.undoUntil === undefined;
+    if (ownAnswer === undefined || (ownAnswer.told === true) === isKept) return d;
+    // They have tapped "Send now", so whatever stops it from here on is news again.
+    if (!isKept) return { ...d, context: { ...d.context, ownAnswer: without(ownAnswer, 'told') } };
+    tellNotSent(t, d, whyNot({ state: 'superseded', stateReason: 'run_ended' }) ?? '');
+    return { ...d, context: { ...d.context, ownAnswer: { ...ownAnswer, told: true } } };
+  }
+  /** One message has gone. Of a series the next one follows, and what cannot follow has a card of its own. */
+  #stands(t: Tx, d: Draft, a: Action): void {
+    const members = seriesOf(t, a.id);
+    const next = members[nOf(t, a) + 1];
+    if (next === undefined) return this.sent(t, d, a);
+    // Only the review of the whole draft covers the rest. Resolving this action alone still splits the card.
+    if (a.stateReason === 'owner' && a.receipt?.ref['reportedSeries'] === next.seriesId) {
+      endFollowers(t, this.#o, members, next.n);
+      return this.sent(t, d, a);
+    }
+    const approval = next.approvalId;
+    if (approval !== null && readAction(t, next.actionId).state === 'proposed') {
+      try {
+        t.savepoint(() => {
+          this.#o.drafts().save(t, { ...d, actionId: next.actionId });
+          this.#o.states().approve(t, next.actionId, `approval:${approval}`, null);
+          // The time to take it back was over with the first. While everything is paused it waits for "Send now".
+          if (readAction(t, next.actionId).undoUntil !== undefined)
+            this.#o.states().release(t, next.actionId);
+        });
+        return;
+      } catch (e) {
+        this.#o.log.error('outbound.series', e, { draft: d.id, action: next.actionId });
+      }
+    }
+    this.#endedAt(t, d, a, next.n, 'The series stopped here. What is above it stands on X.');
+  }
+  /** What is on the card up to `from` has gone, and what is left is on another one. */
+  #endedAt(t: Tx, d: Draft, a: Action, from: number, why: string): void {
+    const members = seriesOf(t, a.id);
+    const last = members[from - 1];
+    if (last === undefined) throw new XinuError('conflict', 'nothing of this series stands');
+    endFollowers(t, this.#o, members, from);
+    const { kind } = accountRow(t, d.accountId);
+    const left = restOnNewCard(t, this.#o, { d, kind, members, from, stands: from, why });
+    this.sent(t, { ...left, actionId: last.actionId }, readAction(t, last.actionId));
+  }
+
   /** The draft is the owner's again. When they had said yes to it, its card says why it did not go. */
   #over(t: Tx, d: Draft, a: Action): void {
-    const why = a.authorisedBy === undefined ? null : whyNot(a, d.context);
-    const context = why === null ? d.context : { ...d.context, notSent: why };
-    this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
+    const n = nOf(t, a);
+    endFollowers(t, this.#o, seriesOf(t, a.id), n + 1);
+    const said = waysOf(accountRow(t, d.accountId).kind)?.whyNot?.(t, a) ?? null;
+    const why = said?.words ?? (a.authorisedBy === undefined ? null : whyNot(a, d.context));
+    if (n > 0) return this.#endedAt(t, d, a, n, why ?? 'The posts before this one stand.');
+    // Whoever was to send it has refused it. One that has waited for the owner's word is not tried a second time.
+    const isLast = a.state === 'failed' && d.context.toGo?.held === true;
+    const context = {
+      ...without(d.context, ...(isLast || d.context.toGo?.toSign !== undefined ? (['toGo'] as const) : [])),
+      ...(why === null ? {} : { notSent: why }),
+      ...(said?.canSend === undefined ? {} : { canSend: said.canSend }),
+    };
+    const changed = said?.changed;
+    const reopened = { ...d, context, state: 'open' as const, actionId: null };
+    this.#o.drafts().save(
+      t,
+      changed === undefined
+        ? reopened
+        : {
+            ...reopened,
+            target: changed.target as unknown as Json,
+            context: { ...context, shown: changed.shown },
+            rev: d.rev + 1,
+          },
+    );
+    if (why === null) return;
+    const { ownAnswer } = d.context;
+    if (ownAnswer !== undefined && ownAnswer.told !== true) tellNotSent(t, d, why);
+    else if (isLast) tellNotAfterAll(t, d, why);
   }
 
   sent(t: Tx, d: Draft, a: Action): void {
@@ -107,6 +186,8 @@ export class DraftStates {
       t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: w.on });
     const when = momentIn(at, ownerZone(t));
     for (const other of drafts.others(t, gone)) {
+      // It was to go as well, and has waited for nothing but this answer.
+      if (isHeld(other) && other.context.takenOver !== true) continue;
       const warned = flagged(other.context, 'you_replied', true, `You answered this, ${when}.`);
       drafts.save(t, { ...other, context: { ...warned, replySource: `draft:${gone.id}` } });
     }
@@ -129,6 +210,7 @@ export class DraftStates {
           ? 'sending'
           : 'discarded';
     t.prepare('UPDATE drafts SET state = ? WHERE id = ?').run([next, id]);
+    endFollowers(t, this.#o, seriesOf(t, a.id), nOf(t, a) + 1);
     if (next === 'sending') return;
     settleNameless(t, id, next, approvedOn(t, a));
     this.#ended(t, { ref: id, state: next, actionId: a.id });
@@ -146,6 +228,8 @@ export class DraftStates {
     }
     if (d.actionId !== null) {
       const { state } = readAction(t, d.actionId);
+      if (hasBegun(t, d.actionId))
+        throw new XinuError('conflict', 'a part of this stands already', { state: 'sending' });
       if (state === 'proposed' || state === 'approved')
         this.#o.states().supersede(t, d.actionId, REASONS[change]);
       else if (['dispatched', 'unconfirmed', 'confirmed'].includes(state))
@@ -156,9 +240,19 @@ export class DraftStates {
   }
 }
 
+/** Which one of its series it is; 0 for a send of its own. */
+const nOf = (r: Reader, a: Action): number => seriesOf(r, a.id).find((m) => m.actionId === a.id)?.n ?? 0;
+
 /** The device on which the owner said yes to it. */
 function approvedOn(r: Reader, a: Action): string | null {
-  const id = a.authorisedBy?.startsWith('approval:') === true ? a.authorisedBy.slice('approval:'.length) : '';
-  const row = r.prepare('SELECT device_id FROM approvals WHERE id = ?').get([id]);
+  const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
+  if (by !== 'approval' && by !== 'answer') return null;
+  const row = r
+    .prepare(
+      by === 'answer'
+        ? 'SELECT resolved_by AS device_id FROM cards WHERE id = ?'
+        : 'SELECT device_id FROM approvals WHERE id = ?',
+    )
+    .get([id]);
   return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
 }

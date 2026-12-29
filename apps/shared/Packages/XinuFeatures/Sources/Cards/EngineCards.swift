@@ -206,6 +206,21 @@ public enum ProposalModule: CardModule {
         CardAction(id: "drop", title: no, effect: decide("reject")),
       ]
     }
+    if let rule = model.rule, model.contradicts == nil {
+      let isOffer = rule.offer != nil
+      let tries = RuleText.tries(rule).map {
+        CardAction(id: "try", title: "Try it now", effect: .atHome($0))
+      }
+      return [
+        CardAction(
+          id: "keep", title: isOffer ? "Make it" : "Turn it on", style: .main,
+          effect: decide("accept"))
+      ] + (tries.map { [$0] } ?? []) + [
+        // The no to an offer has no end, so it says that.
+        CardAction(
+          id: "drop", title: isOffer ? "Do not offer again" : "Not now", effect: decide("reject"))
+      ]
+    }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       let title: LocalizedStringResource =
@@ -241,7 +256,9 @@ public enum ProposalModule: CardModule {
         .disabled(context.stage.busy.contains(context.card.id))
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        if let line = model.oneLine, !line.isEmpty {
+        if let rule = model.rule {
+          RuleCard(rule: rule, context: context)
+        } else if let line = model.oneLine, !line.isEmpty {
           Text(MarkedText.attributed(line))
         } else if model.task == nil {
           content(model)
@@ -270,7 +287,11 @@ public enum ProposalModule: CardModule {
         .disabled(context.stage.busy.contains(context.card.id))
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
+        if let rule = model.rule {
+          RuleCard(rule: rule, context: context)
+        } else if let line = model.oneLine, !line.isEmpty {
+          Text(MarkedText.attributed(line))
+        }
         if let items = model.items {
           ProposalTicks(model: model, items: items, limit: nil, context: context)
         } else {
@@ -387,9 +408,10 @@ public enum NoticeModule: CardModule {
       if action == .raise, let raise = model.raise {
         return Self.raising(raise, id: action.rawValue)
       }
+      if action == .readCodes { return model.codes.map(CodeWords.action) }
       let title: LocalizedStringResource? =
         switch action {
-        case .ack: "Got it"
+        case .ack: model.codes == nil ? "Got it" : "Not now"
         case .undo: "Undo"
         case .undoAll: "Undo all"
         case .keep: "Keep"
@@ -411,7 +433,7 @@ public enum NoticeModule: CardModule {
         case .lookAgain: "Look again"
         case .notThere: "It is not there"
         case .notDone: "It was not done"
-        case .notMe, .unknown: nil
+        case .notMe, .readCodes, .unknown: nil
         }
       return title.map {
         CardAction(
@@ -419,6 +441,7 @@ public enum NoticeModule: CardModule {
           style: action == .stopHere
             ? .destructive
             : action == main && !ofConnections.contains(model.code) && !opensPage(model)
+              && model.codes == nil
               ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           confirm: action == .stopHere ? "End this job? What is done stays done." : nil,
@@ -451,6 +474,10 @@ public enum NoticeModule: CardModule {
     switch place.place {
     case .connectionSheet:
       guard case .string(let service)? = place.values?["service"] else { return nil }
+      // This one is about the newest posts of an account that is connected already.
+      if service == "x", case .string(let account)? = place.values?["account"] {
+        return XLookSurface.open(account)
+      }
       var parameters = ["service": service]
       if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
       return .open(surface: ConnectionsSurface.id, parameters)
@@ -480,6 +507,12 @@ public enum NoticeModule: CardModule {
     case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
+    case .wiki:
+      guard case .string(let space)? = place.values?["space"] else { return nil }
+      guard case .string(let page)? = place.values?["page"] else {
+        return open(WikiSurface.route(space))
+      }
+      return open(WikiPageSurface.route(page, in: space))
     case .unknown: return nil
     }
   }

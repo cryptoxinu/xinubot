@@ -2,6 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { CHANNEL, canBeExempt, isExempt } from '../gateway/push/gate.ts';
 import type { AttentionChannel, AttentionItem, GateAnswer, PushGate } from '../gateway/push/types.ts';
+import { isWaitingDraft } from '../gateway/asked.ts';
 import { type Decision, Decisions } from './log.ts';
 import { quietUntil } from './quiet.ts';
 
@@ -26,15 +27,19 @@ export interface Work {
   isMorningNear(r: Reader): boolean;
 }
 
-/** A draft that its work waits for is one of those that nothing holds back (rule 26). */
+/**
+ * A draft that its work waits for is one of those that nothing holds back (rule 26). So is one that waits for the owner's word
+ * on who writes: its run goes on, so nothing else would tell them that it has not gone.
+ */
 const isAwaitedDraft = (r: Reader, i: AttentionItem): boolean =>
   i.kind === 'draft' &&
-  r
-    .prepare(
-      `SELECT 1 AS n FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE c.id = ? AND r.state = 'needs_owner' AND r.needs = 'draft_review'`,
-    )
-    .get([i.id]) !== undefined;
+  (isWaitingDraft(r, i.id) ||
+    r
+      .prepare(
+        `SELECT 1 AS n FROM cards c JOIN runs r ON r.id = c.run_id
+         WHERE c.id = ? AND r.state = 'needs_owner' AND r.needs = 'draft_review'`,
+      )
+      .get([i.id]) !== undefined);
 
 /** Quiet hours, the daily cap and what an automation may do at most, over everything that would speak. */
 export function ownerGate(o: {

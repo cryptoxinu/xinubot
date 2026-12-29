@@ -66,6 +66,8 @@ export type Want = MandateDraft & {
   tells?: string;
   /** Which switches the owner may turn on for the terms that are added. They begin turned off. */
   switches?: GrantSwitch[];
+  /** The shared mandate that a private talk wanted to change: this sheet is one of its own instead (`own.ts`). */
+  from?: string;
 };
 export type Why = MandateOffer['why'];
 
@@ -91,10 +93,10 @@ const kindOf = (r: Reader, b: Pick<GrantBody, 'subject'>): string | null => {
   const account = accountOf(b.subject);
   return account === null ? null : (findAccount(r, account)?.kind ?? null);
 };
-const key = (b: Pick<TermDraft, 'tool' | 'operation' | 'subject'>): string =>
+export const termKey = (b: Pick<TermDraft, 'tool' | 'operation' | 'subject'>): string =>
   canonicalJson([b.tool, b.operation, bareSubject(b.subject)] as Json);
 
-interface Standing {
+export interface Standing {
   g: GrantRow;
   digest: string;
 }
@@ -117,7 +119,8 @@ export function drawOffer(r: Reader, d: Drawn): MandateOffer {
   ];
   const replaced = new Set(fresh.map((x) => x.replaces));
   const stays = kept.filter(({ g }) => !replaced.has(g.id));
-  if (new Set(fresh.map((x) => key(x.grant))).size !== fresh.length) wrong('a sheet names each term once');
+  if (new Set(fresh.map((x) => termKey(x.grant))).size !== fresh.length)
+    wrong('a sheet names each term once');
   const count = stays.length + fresh.length;
   if (count === 0) wrong('a mandate has at least one term');
   if (count > MAX_TERMS)
@@ -213,7 +216,7 @@ function assertForm(sheet: MandateBody): void {
 }
 
 /** The terms that count now, as they were signed. */
-function countingTerms(r: Reader, base: Mandate, at: number): Standing[] {
+export function countingTerms(r: Reader, base: Mandate, at: number): Standing[] {
   return termRows(r, base.id).flatMap((row: Row) => {
     try {
       const g = readGrant(row);
@@ -244,7 +247,7 @@ function newTerm(
   { kept, removed }: Record<'kept' | 'removed', readonly Standing[]>,
   at: number,
 ): MandateTerm {
-  const same = ({ g }: Standing): boolean => key(g.body) === key(x);
+  const same = ({ g }: Standing): boolean => termKey(g.body) === termKey(x);
   const there = kept.find(same)?.g;
   const replaces = there ?? removed.find(same)?.g;
   const old = there?.body;

@@ -8,6 +8,7 @@ import type { StillTrue } from '../../scheduler/registries.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
+import type { MaskSecrets } from '../shared/mask.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { TELEGRAM } from './account.ts';
 import type { TelegramMessage } from './backend.ts';
@@ -21,6 +22,7 @@ interface State {
 export interface TelegramSourceParts {
   store: () => Store;
   telegram: TelegramConnector;
+  mask: MaskSecrets;
 }
 
 const keyOf = (account: string, m: Pick<TelegramMessage, 'chat' | 'id'>): string =>
@@ -59,7 +61,7 @@ export class TelegramSource implements TriggerSource<ByMessage> {
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const firings = this.#p.store().readTx((r) =>
       items
-        .map((m) => ({ m, item: itemOf(r, a, m) }))
+        .map((m) => ({ m, item: itemOf(r, a, m, this.#p.mask) }))
         .filter(({ m, item }) => matches(filter, item.facts, m.sender === 'owner'))
         .map(({ m, item }) => firingOf(a, m, item)),
     );
@@ -80,18 +82,16 @@ export class TelegramSource implements TriggerSource<ByMessage> {
       keys: keys.filter((key) => {
         const [, account = '', chat = '', id = ''] = key.split(':');
         const m = account === a.id ? backend.now(r, a, chat, id) : null;
-        // Its words went by their age alone, so nobody has taken anything back.
-        if (m === null || m === 'gone_words') return m !== null;
-        return matches(filter, itemOf(r, a, m).facts, m.sender === 'owner');
+        return m !== null && matches(filter, itemOf(r, a, m, this.#p.mask).facts, m.sender === 'owner');
       }),
     };
   }
 }
 
-function itemOf(r: Reader, a: Account, m: TelegramMessage): NewItem {
+function itemOf(r: Reader, a: Account, m: TelegramMessage, mask: MaskSecrets): NewItem {
   const from = m.sender === 'owner' ? null : m.sender;
   const facts: MessageFacts = {
-    ...{ from, to: [], subject: '', text: m.text, labels: [], hasAttachment: m.hasAttachment },
+    ...{ from, to: [], subject: '', text: mask(m.text).text, labels: [], hasAttachment: m.hasAttachment },
     knownSender: from !== null && isKnown(r, a.space, from.value),
     // The number is the service's own word for who wrote. A name says nothing.
     ...{ direct: true, mentionsOwner: false, authenticated: true },

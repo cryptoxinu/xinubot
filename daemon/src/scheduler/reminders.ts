@@ -176,7 +176,7 @@ function onlyAsked(a: Automation, { by, provenance, nagAsked, alarmAsked }: Aske
   if (nag !== undefined && !isOwners && nagAsked !== true)
     refuse('only the owner can ask to be reminded again and again', 'nag');
   if (alarm === true && by !== 'owner' && alarmAsked !== true)
-    refuse('only the owner can ask for a real alarm', 'alarm');
+    refuse('a real alarm is set only in work that the owner ordered', 'alarm');
 }
 
 /** Reminders: automations that only code runs, each made, moved and ended without a signature (rules 48 to 52). */
@@ -187,7 +187,7 @@ export class Reminders {
   readonly #pulse: () => void;
   readonly #rows: () => ReminderRows | null;
   readonly #seen: Seen;
-  readonly #alarms: Pick<AlarmDesk, 'asked' | 'words'> | null;
+  readonly #alarms: Pick<AlarmDesk, 'asked' | 'words' | 'mayStandOn'> | null;
 
   constructor(
     p: Parts,
@@ -197,7 +197,7 @@ export class Reminders {
       pulse: () => void;
       rows: () => ReminderRows | null;
       seen?: Seen;
-      alarms?: Pick<AlarmDesk, 'asked' | 'words'>;
+      alarms?: Pick<AlarmDesk, 'asked' | 'words' | 'mayStandOn'>;
     },
   ) {
     this.#p = p;
@@ -343,6 +343,9 @@ export class Reminders {
     const words = nextAt === null ? null : (this.#alarms?.words(r, s, nextAt) ?? null);
     return words === null ? [] : [words];
   };
+  /** The phone that may still sound it as an alarm. It is asleep, or has not answered yet. */
+  readonly alarmMayStandOn = (r: Reader, id: AutomationId): string | null =>
+    this.#alarms?.mayStandOn(r, id) ?? null;
   /** The next time that it comes, a snooze counted in. What only says again what has come is none. */
   nextAt(r: Reader, s: Stored): number | null {
     if (!s.enabled) return null;

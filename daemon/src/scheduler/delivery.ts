@@ -38,7 +38,7 @@ export function threadFor(
   a: Pick<Automation, 'name' | 'job'>,
   { isRun = false }: { isRun?: boolean } = {},
 ): string {
-  const now = readStored(t, s);
+  const now = findAutomation(t, s) ?? s;
   const [own, its] = [now.threadId, audienceOf(t, now)];
   const isMine = (id: string): boolean => isOpenThread(t, id) && isFor(t, id, its);
   if (own !== null && isMine(own)) {
@@ -127,6 +127,14 @@ export const openResults = (r: Reader, runId: string): string[] =>
   resultsOf(r, runId)
     .filter((c) => c.state === 'open')
     .map((c) => c.id);
+/** Whether a message of this run that was to go by itself waits for the owner. It is no result, and not nothing either. */
+export const leftWaiting = (r: Reader, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM drafts d JOIN runs r ON r.id = d.run_id
+       WHERE r.root_id = ? AND d.state = 'open' AND d.context ->> '$.toGo.held' = 1`,
+    )
+    .get([runId]) !== undefined;
 /** What a run has shown the owner, by the cards. */
 export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): string[] {
   const cards = resultsOf(t, runId);

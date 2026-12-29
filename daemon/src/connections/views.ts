@@ -1,4 +1,5 @@
 import type { ConnectionView, ServiceView, SetupRow } from '@xinu/proto';
+import { codesFor } from '../credentials/codes.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Attempts } from './attempt.ts';
@@ -132,6 +133,7 @@ export class Views {
     const isListed = suite !== undefined || d === null || descriptorNamed(c.service) === d;
     const had = new Set(parts.map((x) => stateOf(x).service));
     const canAdd = words === 'removing' ? [] : partsOf(c.service).filter((x) => !had.has(x.id));
+    const read = codesFor(r, new Set([a.id, ...parts.map((x) => x.id)]));
     return {
       ...{ id: a.id, service: c.service, space: a.space, label: lineOf(a, d) },
       ...{ rev: a.rev, words, paused: a.paused, can },
@@ -162,6 +164,7 @@ export class Views {
       ...(d?.hasConversations === true && c.inForce > 0 && words !== 'removing'
         ? { hasConversations: true }
         : {}),
+      ...(read.length === 0 || words === 'removing' ? {} : { codesFor: read }),
       ...(suite === undefined
         ? {}
         : {

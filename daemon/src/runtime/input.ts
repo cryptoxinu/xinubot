@@ -14,7 +14,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
-import { NONE } from '../tools/labels.ts';
+import { HEALTH_STOOD, NONE, SAID_HEALTH, holdsHealth, withoutHealth } from '../tools/labels.ts';
 import { standing } from '../tools/outcome.ts';
 import { maySee } from '../trackers/rows.ts';
 import { declinesOf } from './declined.ts';
@@ -218,12 +218,25 @@ export function unread(
   if (!hearsOwner(run)) return news;
   const messages = r
     .prepare(
-      `SELECT id, blocks, origin FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n`,
+      `SELECT id, blocks, origin, read_before FROM messages
+       WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n`,
     )
     .all([run.threadId])
-    .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
+    .map((m) => ({ id: String(m['id']), parts: [...ownersParts(m), ...readBefore(m['read_before'])] }));
   return [...news, ...messages];
 }
+
+const BEFORE =
+  ': you were given the message above once before, while a part of it was held back in the vault. ';
+const STANDS =
+  ' What was already done for it stands: use its results, and do no step of it a second time. Do only what was left undone or went wrong for want of those words.';
+const WHY = {
+  words: 'Those words stand in it again.',
+  name: 'Those words are in the vault under their own name now, which stands in the message.',
+};
+/** For a message that a run had read before its words were put right. */
+const readBefore = (why: unknown): Part[] =>
+  why === 'words' || why === 'name' ? [noted('told', `${BEFORE}${WHY[why]}${STANDS}`, NONE)] : [];
 
 const OVER =
   ': the owner stopped the work before this message, so it is over. Do not take it up again unless they ask for it.';
@@ -581,9 +594,11 @@ export function entriesFromRows(
 ): Entry[] {
   const strangers = new Strangers(r);
   const bot = o.bot ?? botOf(r, o.threadId);
+  // One line stands in the place of all that held a number from Apple Health, so the rest does not say that it does (R-642).
+  const about = withoutHealth(o.about);
   return r
     .prepare(
-      `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by,
+      `SELECT ${SAID_HEALTH('m')} AS of_health, m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by,
          r.thread_id <> m.thread_id AS by_guest
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot' AND NOT ?8)
@@ -606,17 +621,24 @@ export function entriesFromRows(
       const isBot = m['role'] === 'bot';
       const isOwners = m['role'] === 'owner';
       if (isBot && strangers.heardBy(String(m['run_id']), Number(m['created_at']), 'out')) return [];
-      const parts = isBot
-        ? blocksOf(m).flatMap((b) =>
-            b.type === 'text' && b.text !== '' ? [textPart('bot', b.text, o.about)] : [],
-          )
-        : isOwners
-          ? ownersParts(m)
-          : m['role'] === 'peer' && m['by_guest'] === 1
-            ? guestParts(r, m)
-            : taskParts(m, o.about);
+      const isStood = m['of_health'] === 1;
+      if (isStood && !isBot) return [];
+      const parts = isStood
+        ? [textPart('bot', HEALTH_STOOD, NONE)]
+        : isBot
+          ? blocksOf(m).flatMap((b) =>
+              b.type === 'text' && b.text !== '' ? [textPart('bot', b.text, about)] : [],
+            )
+          : isOwners
+            ? ownersParts(m)
+            : m['role'] === 'peer' && m['by_guest'] === 1
+              ? guestParts(r, m)
+              : taskParts(m, about);
       if (parts.length === 0) return [];
-      if (isOwners && m['handled_by'] !== null) parts.push(answeredPart(r, String(m['run_id']), bot));
+      if (isOwners && m['handled_by'] !== null) {
+        const answered = answeredPart(r, String(m['run_id']), bot);
+        if (!holdsHealth(answered.labels)) parts.push(answered);
+      }
       return [
         {
           ...{ role: isBot ? 'assistant' : 'user', parts },

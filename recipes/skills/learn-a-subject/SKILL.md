@@ -1,6 +1,6 @@
 ---
 name: learn-a-subject
-description: A small course, with questions that come back in time.
+description: A small course with questions.
 metadata:
   xinu-when: 'teach me the basics of a subject; quiz me on it; help me study for my exam; I want to understand this properly; explain the whole topic to me from the beginning'
   xinu-not-for: 'teach yourself this; what does this word mean; translate this; remember this for me; what have you learned about me'
@@ -58,5 +58,5 @@ that is usually where the hole is. When they stop for a while, begin again with 
 
 ## Never
 
-- Never write work that they hand in as their own. Help them to write it.
+- When they want to write something themselves, help them to write it. When they ask you to write it, write it.
 - Do not praise everything. "That is right, and the second half better than mine" is worth more than ten stars.

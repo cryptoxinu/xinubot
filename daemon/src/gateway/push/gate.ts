@@ -8,6 +8,7 @@ import type {
   PushLevel,
 } from './types.ts';
 import { XinuError } from '../../errors.ts';
+import { WHO_WRITES } from '../asked.ts';
 
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
 const NEEDS_OWNER = new Set([
@@ -20,6 +21,8 @@ export const HOLDS_UP: ReadonlySet<string> = new Set(['question', 'secret_form',
 export const QUESTIONS_WAIT = 'automation_questions';
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
+  // The owner has typed it for somebody and thinks that it has gone.
+  'answer_not_sent',
   'approval_flood',
   'audit_broken',
   'audit_changed',
@@ -29,6 +32,10 @@ const SAFETY = new Set([
   'who_tried',
   // Something was asked while their app was closed, and waits for them.
   'while_closed',
+  // A rule of the owner's has opened a door or a gate because they arrived.
+  'house_opened',
+  // A sensor that nobody could hear for a while finds smoke, gas or water.
+  'house_danger',
   'outcome_unchecked',
   'outcome_unknown',
 ]);
@@ -37,7 +44,15 @@ const WORTH_KNOWING = new Set([
   // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it. Whoever has
   // stopped that work themself waits for nothing of it.
   'outcome_not_done',
-  ...['approval_lapsed', 'approval_ran_out', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
+  ...[
+    'approval_lapsed',
+    'approval_ran_out',
+    'budget_reached',
+    'credit_low',
+    'disk_low',
+    'overage_on',
+    'quota_full',
+  ],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
   'long_work_waits',
   // An order of the owner's has no answer, and one tap sends it again.
@@ -50,6 +65,10 @@ const WORTH_KNOWING = new Set([
   // Work that the owner has ordered did not start, stopped or stands still, and they may be far from the app (R-707).
   ...['automation_failed', 'automation_missed', 'automation_budget', 'automation_changed', 'automation_held'],
   ...['silence_limit', QUESTIONS_WAIT],
+  // Somebody has set a PIN or changed how the apps open. It was the owner, or they have to know.
+  'lock_changed',
+  // A message that waited for the owner's answer does not go after all.
+  'draft_not_sent',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
 ]);
@@ -72,12 +91,15 @@ export const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
 
 /** What the owner waits for, or has to know at once: no quiet hour, no cap and no automation holds it back (rule 26). */
 const ALWAYS = new Set(['approval', 'challenge', 'sign_in', 'device']);
+/** Somebody waits to hear from the owner whether a person writes to them, and no bot answers it (R-547, point 6). */
+const isWhoWrites = (i: AttentionItem): boolean => i.kind === 'question' && i.class === WHO_WRITES;
 /** News of work that is over. Nobody waits for it, whoever began that work, so nothing lets it speak at night. */
 const NEVER_EXEMPT = new Set(['outcome_not_done']);
 export const canBeExempt = (i: Pick<AttentionItem, 'class'>): boolean => !NEVER_EXEMPT.has(i.class ?? '');
 /** By what it is alone. The bell of a safety notice rings at any hour. */
 export const isExempt = (i: AttentionItem, wanted: PushLevel): boolean =>
-  canBeExempt(i) && (i.asked || ALWAYS.has(i.kind) || (i.kind === 'notice' && wanted === 'time_sensitive'));
+  canBeExempt(i) &&
+  (i.asked || ALWAYS.has(i.kind) || isWhoWrites(i) || (i.kind === 'notice' && wanted === 'time_sensitive'));
 /** While nothing knows the hours and the limits of the owner, only that goes out (R-665). */
 const HOLDS: PushGate = (item, level) => (isExempt(item, level) ? { as: 'send', level } : { as: 'hold' });
 

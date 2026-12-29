@@ -18,6 +18,7 @@ import { textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { endAll } from './access.ts';
 import { type SlackConnector, reasonIn } from './index.ts';
+import { isConversation } from './types.ts';
 
 /** What reading takes, and nothing that writes: the rest is asked for when the owner wants to post (rule 1). */
 export const READ_SCOPES: readonly string[] = [
@@ -140,7 +141,11 @@ export function slackDescriptor(p: DescriptorParts): ConnectionDescriptor {
       endAll(t, p.clock, a.id);
     },
     async choices(a, conversation) {
-      const { items, isWhole } = await p.slack.channelList(a, conversation, Infinity);
+      // An id of Slack has a digit in it. DESIGN is what somebody types who looks for the channel of that name.
+      const isName = conversation !== undefined && !(isConversation(conversation) && /\d/.test(conversation));
+      const { items, isWhole } = isName
+        ? await p.slack.find(a, conversation)
+        : await p.slack.channelList(a, conversation, Infinity);
       const choices = items.map(({ id, name, kind, access, external }) => ({
         ...{ id, kind, title: kind.endsWith('dm') ? name : `#${name}`, access, external },
         setting: slackConversationKey(a.id, id),
