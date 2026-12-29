@@ -147,7 +147,7 @@ export const IDEAS: readonly Idea[] = [
     make: (f) =>
       work(f, {
         ...{ name: 'Receipts into a list', trigger: each(f.at) },
-        prompt: `Search the mail of the last two days for receipts and bills that were paid. ${first(f.about)} Put each into the tracker \`receipts\` with the id of its mail as the source, one row for each, and leave out what is there already. Tell the owner only when a receipt could not be read. Otherwise end without a card.`,
+        prompt: `Search the mail of the last two days for receipts and bills that were paid. ${first(f.about)} Put each into the tracker \`receipts\` with the id of its mail as the source, one row for each, and leave out what is there already. Tell the owner only when a receipt could not be read, or when the answer says that a row may be the same purchase as another. Otherwise end without a card.`,
         why: 'Every shop words its receipts in another way, so no rule reads all of them.',
         tools: ['mail.search', 'mail.read', 'tracker.query', 'tracker.upsert'],
       }),

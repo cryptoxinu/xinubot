@@ -1,16 +1,13 @@
 import type { NamedReaders } from '../../connections/files/types.ts';
 import type { Reader } from '../../engine/rows.ts';
+import type { Json } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import type { Tx } from '../../store/index.ts';
 import { findCollection } from '../../trackers/rows.ts';
-import { askedBy } from '../../trackers/said.ts';
+import { type Order, askedBy } from '../../trackers/said.ts';
 import { requireRight, requireSight } from '../../trackers/store.ts';
 import type { ToolContext } from '../types.ts';
-
-/** How somebody says that a list is to stay as their sheet is, in the languages that the apps are used in most. */
-const IN_STEP =
-  /\b(?:in step|in sync|sync\w*|synchron\w*|follow\w*|keep\w*|kept|up to date|up-to-date|mirror\w*|automatic\w*|folg\w*|halt\w*|aktuell\w*|abgleich\w*|automatisch|mantén|mantener|sincroniz\w*|sigue|synchronis\w*|garde\w*|suis|suivre|aggiorna\w*|segui\w*|tieni)(?!\p{L})/iu;
 
 /** The words of the owner in the messages that a run answers, and nothing that was pasted or that a bot said. */
 const wordsFor = (r: Reader, runId: string): string =>
@@ -18,52 +15,48 @@ const wordsFor = (r: Reader, runId: string): string =>
     .flatMap((m) => (m.isTheirs ? [m.words] : []))
     .join('\n');
 
-/** That what is changed in the tracker is to be written into the sheet, too (rule 12). */
-const BOTH_WAYS =
-  /\b(?:(?:both|either) (?:ways?|directions?|sides)|two[- ]way|back into the (?:sheet|file|list)|in beide richtungen|beidseitig|en (?:ambas|las dos) direcciones|en ambos sentidos|dans les deux sens|in entrambe le direzioni|nos dois sentidos)(?!\p{L})/iu;
-/** And that it is not any more. */
-const BACK_TO_ONE =
-  /\b(?:one[- ]way|(?:only|just) (?:from the sheet|one way)|not (?:both|two)[- ]ways?|nur (?:aus|von) der (?:tabelle|liste)|in eine richtung)(?!\p{L})/iu;
 const isWorkbook = (file: string): boolean => /\.xls[a-z]?$/i.test(file);
 
 /** For the bot, so that it can answer what goes where. */
 const GOES = {
-  in: 'Only from the sheet into the tracker. What is changed in the tracker is written into the sheet once the owner says "both ways".',
+  in: 'Only from the sheet into the tracker. What is changed in the tracker is written into the sheet once the owner wants that, with goes: both.',
   both: 'Both ways. What is changed in the tracker alone is written into its cell within minutes, each time with an Undo. Not written: new and removed rows, names, times of day, a cell with a formula, and what came from outside, as from a mail.',
   shared:
     'Only from the sheet into the tracker, as others can open it. What comes from it is not the word of the owner, and what would replace their own waits for them on a card.',
   workbook:
-    'Only from the sheet into the tracker. A workbook of Excel in a folder is not changed where it lies yet, so "both ways" needs a CSV file or a sheet of Google.',
+    'Only from the sheet into the tracker. A workbook of Excel in a folder is not changed where it lies yet, so that needs a CSV file or a sheet of Google.',
 };
 
 /**
- * Rule 1: the owner says once that a tracker stays in step with the sheet that it was filled from. `who`: of one that it does
- * not follow because others can open it, those who can now.
+ * Rule 1: the owner says that a tracker stays in step with the sheet that it was filled from. The model has read what they
+ * want and says it in `goes`. Code looks that they said it in the message that is answered, as pasted words or a page may ask
+ * for the same. For other words they are asked on a card (`orAskThem`).
+ * `who`: of a sheet that is not followed because others can open it, those who can now.
  */
 export function follow(
   t: Tx,
   links: SheetLinks,
   slug: string,
   ctx: ToolContext,
-  who: NamedReaders | null,
+  w: { who: NamedReaders | null; goes: Json | undefined; order: Order | null },
 ): { says: string; goes: string } {
   requireWriter(t, slug, ctx);
-  const words = wordsFor(t, ctx.runId);
-  const isBoth = BOTH_WAYS.test(words) && !BACK_TO_ONE.test(words);
-  if (!isBoth && !IN_STEP.test(words))
+  const isBoth = w.goes === 'both';
+  if (w.order === null)
     throw new XinuError(
       'policy_blocked',
-      'only the owner says that a tracker follows a sheet. Ask them, and they can answer "keep it in step"',
+      'only the owner says that a tracker and a sheet stay the same. If they did, call again with said: their whole sentence, exactly as they wrote it. Else leave it',
       { reason: 'not_said' },
     );
   const at = { space: ctx.space, collection: slug, threadId: ctx.threadId, by: ctx.runId };
+  const { who } = w;
   if (who !== null && typeof who !== 'string') {
     if (who.people.length === 0) return { ...links.follow(t, { ...at, now: 'shut' }), goes: GOES.in };
     return { ...links.ask(t, { ...at, bot: ctx.bot, people: who.people }), goes: GOES.shared };
   }
   const file = links.sheetOf(t, ctx.space, slug);
   const isUnable = file !== null && !file.isOnline && isWorkbook(file.name);
-  const goes = isBoth && !isUnable ? 'both' : BACK_TO_ONE.test(words) || isUnable ? 'in' : undefined;
+  const goes = isBoth && !isUnable ? 'both' : w.goes === 'in' || isUnable ? 'in' : undefined;
   const { says } = links.follow(t, { ...at, ...(goes === undefined ? {} : { goes }) });
   const now = links.of(t, ctx.space, slug)?.goes ?? 'in';
   return { says, goes: isBoth && isUnable ? GOES.workbook : GOES[now] };
