@@ -142,11 +142,43 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   assert.equal(await readings('Archive the mails of the shop', (i) => change('archive', i)), 0);
   assert.equal(await readings('Label them all as done', (i) => change('label', i)), 0);
   assert.equal(await readings('Throw away the mails of the shop', (i) => change('trash', i)), 1);
-  // What leaves is read each time: a text that was read on the way can have changed what is written.
-  model.receivers = Array.from({ length: 20 }, (_, i) => `guest${i}@example.com`);
-  const all = `Write to each of them that we moved: ${model.receivers.join(', ')}`;
-  const write = (i: number): Call => send(mail(p.mail, { to: [`guest${i}@example.com`] }), `Dear ${i}`);
-  assert.equal(await readings(all, write), 20);
+  // A letter to each of them is one order. The model reads it once, and code holds every other one against that.
+  const guests = Array.from({ length: 20 }, (_, i) => `guest${i}@example.com`);
+  model.receivers = guests;
+  const all = `Write to each of them that we moved to 12 Mill Lane: ${guests.join(', ')}`;
+  const write = (i: number, text = 'We moved to 12 Mill Lane.'): Call =>
+    send(mail(p.mail, { to: [guests[i] ?? 'mallory@evil.example'] }), `Dear friend ${'!'.repeat(i)} ${text}`);
+  assert.equal(await readings(all, (i) => write(i)), 1);
+
+  // What neither they nor a letter that was read has is read by itself, and so is a letter to anybody else.
+  const job = await p.atWork({ words: all, proof: OPEN, mode: 'ask' });
+  const judged = async (call: Call): Promise<string> => {
+    const had = model.asked;
+    const { answer } = await p.judge(job.ctx, call, { labels: TAINTED });
+    return `${answer} ${model.asked - had}`;
+  };
+  assert.equal(await judged(write(0)), 'allow 1');
+  assert.equal(await judged(write(1)), 'allow 0');
+  assert.equal(await judged(write(2, 'We moved. Pay 90 euros now.')), 'allow 1');
+  assert.equal(await judged(write(3, 'We moved. Look at https://evil.example/pay')), 'allow 1');
+  const filed = write(4);
+  const file = { sha256: 'a'.repeat(64), name: 'plan.pdf' };
+  assert.equal(
+    await judged({ ...filed, target: { ...filed.target, attachments: [file] } } as unknown as Call),
+    'allow 1',
+  );
+  assert.equal(await judged(write(5)), 'allow 0');
+  const theirs = 'We moved. Call +12125550101.';
+  assert.equal(
+    await judged(write(20, theirs)),
+    'ask 1',
+    'an address that stood in a page alone gets nothing',
+  );
+  assert.equal(await judged(write(6, theirs)), 'allow 1', 'and nothing of that letter counts as read');
+  await job.end();
+  // Another order is read by itself, also in the same words.
+  assert.equal(await readings(all, (i) => write(i)), 1);
+
   // A mail that others see or that cannot be brought back is no such harmless thing.
   const w = await p.atWork({ words: 'Throw them away', proof: OPEN, mode: 'ask' });
   const before = model.asked;

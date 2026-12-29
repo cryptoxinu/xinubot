@@ -24,13 +24,15 @@ import type { OrderAsked, ReadOrder } from './order-reader.ts';
 import { mayBeOrdered } from './ordered-share.ts';
 import {
   type Asking,
+  type Letter,
+  type ReadSet,
   NOBODY,
   NOT,
   WHICH,
   answerOf,
   deletes,
   isAnswered,
-  isReadEach,
+  isOfSet,
   peopleOf,
   provenSaid,
   wasAskedWhich,
@@ -42,7 +44,7 @@ import {
 import { MOST_SAID, type Said, botSaidBefore, ownerSaid, saidWhileClosed } from './owner-said.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
-import { Whom } from './whom.ts';
+import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import { type Fired, hardRefusal, hardRules, opensOnOrder } from './steps.ts';
@@ -84,12 +86,20 @@ export interface PolicyParts {
 }
 
 const MOST_ORDERS = 200;
-/** Acts that one order can be for: the same words, the same kind of act and the same site. */
-const kindOf = (q: OwnerAsked): string => {
+/** Acts that one order can be for: the same words, the same kind of act, the same account and the same site. */
+const kindOf = (q: OwnerAsked, account: string | null): string => {
   const newest = q.said.findLast((m) => m.isHere)?.id ?? '';
   // A site has no others of its kind, so what was read for one says nothing about the next.
   const site = q.place?.others.length === 0 ? q.place.name : '';
-  return [newest, q.tool, q.operation, site].join('\n');
+  return [newest, q.tool, q.operation, account ?? '', site].join('\n');
+};
+const letterOf = ({ target, payload }: ProposedAction): Letter => {
+  const text = shownText(payload);
+  const { subject, attachments = [] } = target;
+  return {
+    text: text === null ? null : `${typeof subject === 'string' ? subject : ''}\n${text}`,
+    files: canonicalJson(attachments),
+  };
 };
 
 /** One function answers for every action of every bot (rule 1). What it cannot judge, it blocks. */
@@ -97,6 +107,8 @@ export class StoredPolicy implements Policy, OwnerOrder {
   readonly #o: PolicyParts;
   /** What was read of the orders of late. After a start each is read again. */
   readonly #orders = new Map<string, NonNullable<OwnerRead>>();
+  /** The same of orders that are for many acts. */
+  readonly #sets = new Map<string, ReadSet>();
 
   constructor(o: PolicyParts) {
     this.#o = o;
@@ -230,7 +242,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
         return { question: asked, own: typeof asked === 'string' ? null : this.#ofSet(t, p, keys, asked) };
       });
       if (typeof question === 'string') return question;
-      return own ?? (await this.#readOnce(read, question, p));
+      return own ?? (await this.#readOnce(read, question, p, keys));
     } catch (e) {
       this.#o.log.error('policy.read_owner', e, { run: p.runId, tool: p.tool });
       return null;
@@ -241,8 +253,13 @@ export class StoredPolicy implements Policy, OwnerOrder {
    * What was read for this very act is kept. An order that is itself for many ("write to each of them") is read once, and
    * code has held this act against it (`#ofSet`); every other act, be it only by another text, is read by itself.
    */
-  async #readOnce(read: ReadOwner, q: OwnerAsked, p: ProposedAction): Promise<OwnerRead> {
-    const kind = kindOf(q);
+  async #readOnce(
+    read: ReadOwner,
+    q: OwnerAsked,
+    p: ProposedAction,
+    keys: SendKeys | null,
+  ): Promise<OwnerRead> {
+    const kind = kindOf(q, p.account);
     const thisOne = [kind, q.refusedId ?? '', canonicalJson(p.target), sha256Hex(p.payload)].join('\n');
     const had = this.#orders.get(thisOne);
     if (had !== undefined) return had;
@@ -250,15 +267,19 @@ export class StoredPolicy implements Policy, OwnerOrder {
     if (own === null) return null;
     if (this.#orders.size >= MOST_ORDERS) this.#orders.clear();
     this.#orders.set(thisOne, own);
-    if (typeof own !== 'string' && own.isSet === true) this.#orders.set(kind, own);
+    if (typeof own === 'string' || own.isSet !== true) return own;
+    // What code turns away, as it goes to somebody else, is no letter of the order, and nothing in it counts for the next.
+    const { answer } = this.#o.store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
+    if (answer !== 'ordered') return own;
+    if (this.#sets.size >= MOST_ORDERS) this.#sets.clear();
+    this.#sets.set(kind, { own, letters: [...(this.#sets.get(kind)?.letters ?? []), letterOf(p)] });
     return own;
   }
   /** The order for many such acts that has been read, where this act is one of them. */
   #ofSet(t: Tx, p: ProposedAction, keys: SendKeys | null, q: OwnerAsked): OwnOrder | null {
-    const own = this.#orders.get(kindOf(q));
-    if (own === undefined || typeof own === 'string' || q.refusedId !== undefined) return null;
-    const c = this.#caseOf(t, { ...p, own }, keys);
-    return !isReadEach(c) && answerOf(c).answer === 'ordered' ? own : null;
+    const set = this.#sets.get(kindOf(q, p.account));
+    if (set === undefined || q.refusedId !== undefined) return null;
+    return isOfSet(this.#caseOf(t, { ...p, own: set.own }, keys), set, letterOf(p)) ? set.own : null;
   }
 
   #ownQuestionOf(
@@ -292,6 +313,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const place = placeOf(c);
     const [refused, ...before] = refusedSince(c, newest);
     const isThere = new Set((p.threadPeople ?? []).map(handleOf));
+    const group = groupOf(c)?.name ?? null;
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
       ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
@@ -301,6 +323,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
         ...{ address, name: whom?.nameOf(address) ?? null },
         ...(isThere.has(address) ? { isThere: true as const } : {}),
       })),
+      ...(group === null ? {} : { group }),
       ...(kept === undefined ? {} : { signsInAt: kept.at }),
       ...(installs === undefined ? {} : { installs }),
       ...(place === null ? {} : { place }),

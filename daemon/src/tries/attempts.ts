@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Attempt, RequestWay } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { digests } from '../memory/tombstones.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { BLOCK, short, tell } from './notices.ts';
@@ -77,8 +78,9 @@ export class Attempts implements OwnerAttempts {
 
   isBlocked(r: Reader, way: RequestWay, address: string): boolean {
     return (
-      r.prepare('SELECT 1 AS n FROM blocked_ways WHERE way = ? AND address = ?').get([way, address]) !==
-      undefined
+      r
+        .prepare('SELECT 1 AS n FROM blocked_ways WHERE way = ? AND digest = ?')
+        .get([way, digests(r)(address)]) !== undefined
     );
   }
 
@@ -91,9 +93,13 @@ export class Attempts implements OwnerAttempts {
     const blocked = wanted ?? !this.isBlocked(t, way as RequestWay, address);
     if (blocked)
       t.prepare(
-        'INSERT INTO blocked_ways (way, address, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-      ).run([String(way), address, this.#clock.now()]);
-    else t.prepare('DELETE FROM blocked_ways WHERE way = ? AND address = ?').run([String(way), address]);
+        'INSERT INTO blocked_ways (way, digest, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      ).run([String(way), digests(t)(address), this.#clock.now()]);
+    else
+      t.prepare('DELETE FROM blocked_ways WHERE way = ? AND digest = ?').run([
+        String(way),
+        digests(t)(address),
+      ]);
     return blocked;
   }
 
@@ -132,7 +138,7 @@ export class Attempts implements OwnerAttempts {
     const open = t
       .prepare(
         `SELECT created_at FROM cards WHERE kind = 'notice' AND state = 'open'
-           AND json_extract(body, '$.code') = 'who_tried' ORDER BY id DESC LIMIT 1`,
+           AND json_extract(body, '$.code') = 'who_tried' ORDER BY rowid DESC LIMIT 1`,
       )
       .get();
     const since = Number(open?.['created_at'] ?? this.#clock.now());

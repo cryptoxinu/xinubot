@@ -1,5 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import { putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { DataDir } from '../store/datadir.ts';
@@ -68,8 +69,11 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
    * `xinu lock off`, for an owner whom no app lets in. Whoever has the account that runs Xinu Bot has all of it anyway, and
    * from here on every act asks for a signature as before.
    */
+  const isOffAtTheMac = (): boolean => dir !== undefined && existsSync(dir.lockOff);
+  /** It counts from the first order on: the work of a module begins up to a minute after the start, and not while paused. */
+  const isOn = (r: Reader): boolean => isLockOn(r) && !isOffAtTheMac();
   const takeOff = (): void => {
-    if (dir === undefined || !existsSync(dir.lockOff)) return;
+    if (dir === undefined || !isOffAtTheMac()) return;
     orElse('lock_off', undefined, () => {
       host.store.tx((t) => {
         setLock(t, { ...lockSettings(t), isOn: false }, host.clock.now());
@@ -101,7 +105,7 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
       if (!LOCK.open) return;
 
       const noteForged = (o: GivenOrder): void => {
-        if (!h().store.readTx((r) => isLockOn(r) && sessions.isForged(r, o))) return;
+        if (!h().store.readTx((r) => isOn(r) && sessions.isForged(r, o))) return;
         h().store.tx((t) => {
           const name = t.prepare('SELECT name FROM devices WHERE id = ?').get([o.deviceId])?.['name'];
           const who = String(name ?? 'A device');
@@ -114,16 +118,16 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
         });
       };
       given.provide('ownerSessions', {
-        isPaused: (r, run) => orElse('paused', false, () => isLockOn(r) && isPaused(r, run, isAppOpen)),
+        isPaused: (r, run) => orElse('paused', false, () => isOn(r) && isPaused(r, run, isAppOpen)),
         tellPaused,
         check(o) {
           orElse('check', undefined, () => {
             noteForged(o);
           });
         },
-        proofOf: (t, o) => orElse('proof', null, () => (isLockOn(t) ? sessions.proofOf(t, o) : null)),
+        proofOf: (t, o) => orElse('proof', null, () => (isOn(t) ? sessions.proofOf(t, o) : null)),
         ownTalk: (t, q) =>
-          orElse('own_talk', null, () => (isLockOn(t) ? t.savepoint(() => ownTalk(t, h(), q)) : null)),
+          orElse('own_talk', null, () => (isOn(t) ? t.savepoint(() => ownTalk(t, h(), q)) : null)),
       });
       // In the transaction that takes the trust away, so a lost phone orders nothing from that moment on.
       given.extend('devices', (d) => {

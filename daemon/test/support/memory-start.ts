@@ -62,6 +62,8 @@ export interface MemoryTest extends LoopTest {
   /** Taps "undo" on a notice. */
   tapNotice(code: string): Promise<void>;
   openCards(kind: string): { id: string; body: JsonObject }[];
+  /** What proves the next messages of `tell` as the owner's, as the route of an app gives it. */
+  proof?: string;
   /** Copies the data folder as it is now, as a backup does. The answer starts the daemon on that copy. */
   copy(): () => Promise<void>;
   count(sql: string, ...args: (string | number)[]): number;
@@ -167,7 +169,8 @@ export async function memoryStart(
     const from = x.asked.length;
     const blocks: MessageBlock[] =
       typeof text === 'string' ? [{ type: 'text', text, inputKind: 'typed' }] : text;
-    const about = { deviceId: DEVICE, clientOpId: `tell-${++sent}`, threadId, blocks };
+    const proof = x.proof === undefined ? {} : { proof: x.proof };
+    const about = { deviceId: DEVICE, clientOpId: `tell-${++sent}`, threadId, blocks, ...proof };
     const { runId } = x.tx((tx) => tx.acceptOwnerMessage(about));
     x.e.notify(threadId);
     await x.settled(runId);

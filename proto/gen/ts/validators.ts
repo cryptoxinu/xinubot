@@ -42361,7 +42361,7 @@ validate923.errors = vErrors;
 return errors === 0;
 }
 
-const schema362 = {"type":"object","additionalProperties":false,"required":["draftId","rev","state","target","recipients","text","withSignature","voice","voiceVersion","voiceReason","language","flags","claims","lint","grantMaySend","earlier"],"properties":{"draftId":{"$ref":"#/$defs/DraftId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"state":{"$ref":"#/$defs/DraftState"},"actionId":{"$ref":"#/$defs/ActionId"},"target":{"$ref":"#/$defs/SendTarget"},"recipients":{"type":"array","items":{"$ref":"#/$defs/RecipientName"}},"text":{"type":"string"},"withSignature":{"type":"boolean"},"voice":{"$ref":"#/$defs/Slug"},"voiceVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"voiceReason":{"type":"string"},"language":{"type":"string"},"flags":{"type":"array","items":{"$ref":"#/$defs/DraftFlag"}},"claims":{"type":"array","items":{}},"lint":{},"grantMaySend":{"type":"boolean"},"undoUntil":{"$ref":"#/$defs/Millis"},"held":{"type":"boolean"},"handoff":{"$ref":"#/$defs/Handoff"},"settles":{"$ref":"#/$defs/Settles"},"canSend":{"$ref":"#/$defs/CanSend"},"notSent":{"type":"string"},"mayHaveGone":{"type":"string"},"warnings":{"type":"array","items":{"type":"string"}},"accountName":{"type":"string"},"byHand":{"$ref":"#/$defs/ByHand"},"noGrant":{"$ref":"#/$defs/NoGrant"},"notes":{"type":"array","items":{"$ref":"#/$defs/DraftNote"}},"facts":{"type":"array","items":{"$ref":"#/$defs/DraftFact"}},"audience":{"$ref":"#/$defs/DraftAudience"},"samePerson":{"$ref":"#/$defs/SamePerson"},"earlier":{"type":"array","items":{"$ref":"#/$defs/EarlierCopy"}}}};
+const schema362 = {"type":"object","additionalProperties":false,"required":["draftId","rev","state","target","recipients","text","withSignature","voice","voiceVersion","voiceReason","language","flags","claims","lint","grantMaySend","earlier"],"properties":{"draftId":{"$ref":"#/$defs/DraftId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"state":{"$ref":"#/$defs/DraftState"},"actionId":{"$ref":"#/$defs/ActionId"},"target":{"$ref":"#/$defs/SendTarget"},"recipients":{"type":"array","items":{"$ref":"#/$defs/RecipientName"}},"text":{"type":"string"},"withSignature":{"type":"boolean"},"voice":{"$ref":"#/$defs/Slug"},"voiceVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"voiceReason":{"type":"string"},"language":{"type":"string"},"flags":{"type":"array","items":{"$ref":"#/$defs/DraftFlag"}},"claims":{"type":"array","items":{}},"lint":{},"grantMaySend":{"type":"boolean"},"undoUntil":{"$ref":"#/$defs/Millis"},"held":{"type":"boolean"},"ordered":{"type":"boolean"},"handoff":{"$ref":"#/$defs/Handoff"},"settles":{"$ref":"#/$defs/Settles"},"canSend":{"$ref":"#/$defs/CanSend"},"notSent":{"type":"string"},"mayHaveGone":{"type":"string"},"warnings":{"type":"array","items":{"type":"string"}},"accountName":{"type":"string"},"byHand":{"$ref":"#/$defs/ByHand"},"noGrant":{"$ref":"#/$defs/NoGrant"},"notes":{"type":"array","items":{"$ref":"#/$defs/DraftNote"}},"facts":{"type":"array","items":{"$ref":"#/$defs/DraftFact"}},"audience":{"$ref":"#/$defs/DraftAudience"},"samePerson":{"$ref":"#/$defs/SamePerson"},"earlier":{"type":"array","items":{"$ref":"#/$defs/EarlierCopy"}}}};
 const schema363 = {"type":"object","additionalProperties":false,"required":["handle"],"properties":{"handle":{"type":"string"},"name":{"type":"string"}}};
 
 function validate939(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -43331,11 +43331,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.handoff !== undefined){
+if(data.ordered !== undefined){
 const _errs32 = errors;
-if(!(validate694(data.handoff, {instancePath:instancePath+"/handoff",parentData:data,parentDataProperty:"handoff",rootData}))){
-vErrors = vErrors === null ? validate694.errors : vErrors.concat(validate694.errors);
-errors = vErrors.length;
+if(typeof data.ordered !== "boolean"){
+validate934.errors = [{instancePath:instancePath+"/ordered",schemaPath:"#/properties/ordered/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
 var valid0 = _errs32 === errors;
 }
@@ -43343,22 +43343,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.settles !== undefined){
-const _errs33 = errors;
-if(!(validate946(data.settles, {instancePath:instancePath+"/settles",parentData:data,parentDataProperty:"settles",rootData}))){
-vErrors = vErrors === null ? validate946.errors : vErrors.concat(validate946.errors);
-errors = vErrors.length;
-}
-var valid0 = _errs33 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.canSend !== undefined){
+if(data.handoff !== undefined){
 const _errs34 = errors;
-if(!(validate633(data.canSend, {instancePath:instancePath+"/canSend",parentData:data,parentDataProperty:"canSend",rootData}))){
-vErrors = vErrors === null ? validate633.errors : vErrors.concat(validate633.errors);
+if(!(validate694(data.handoff, {instancePath:instancePath+"/handoff",parentData:data,parentDataProperty:"handoff",rootData}))){
+vErrors = vErrors === null ? validate694.errors : vErrors.concat(validate694.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs34 === errors;
@@ -43367,11 +43355,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.notSent !== undefined){
+if(data.settles !== undefined){
 const _errs35 = errors;
-if(typeof data.notSent !== "string"){
-validate934.errors = [{instancePath:instancePath+"/notSent",schemaPath:"#/properties/notSent/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
+if(!(validate946(data.settles, {instancePath:instancePath+"/settles",parentData:data,parentDataProperty:"settles",rootData}))){
+vErrors = vErrors === null ? validate946.errors : vErrors.concat(validate946.errors);
+errors = vErrors.length;
 }
 var valid0 = _errs35 === errors;
 }
@@ -43379,10 +43367,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.mayHaveGone !== undefined){
+if(data.canSend !== undefined){
+const _errs36 = errors;
+if(!(validate633(data.canSend, {instancePath:instancePath+"/canSend",parentData:data,parentDataProperty:"canSend",rootData}))){
+vErrors = vErrors === null ? validate633.errors : vErrors.concat(validate633.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs36 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.notSent !== undefined){
 const _errs37 = errors;
-if(typeof data.mayHaveGone !== "string"){
-validate934.errors = [{instancePath:instancePath+"/mayHaveGone",schemaPath:"#/properties/mayHaveGone/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.notSent !== "string"){
+validate934.errors = [{instancePath:instancePath+"/notSent",schemaPath:"#/properties/notSent/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs37 === errors;
@@ -43391,20 +43391,32 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.warnings !== undefined){
-let data24 = data.warnings;
+if(data.mayHaveGone !== undefined){
 const _errs39 = errors;
-if(errors === _errs39){
-if(Array.isArray(data24)){
-var valid3 = true;
-const len2 = data24.length;
-for(let i2=0; i2<len2; i2++){
+if(typeof data.mayHaveGone !== "string"){
+validate934.errors = [{instancePath:instancePath+"/mayHaveGone",schemaPath:"#/properties/mayHaveGone/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs39 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.warnings !== undefined){
+let data25 = data.warnings;
 const _errs41 = errors;
-if(typeof data24[i2] !== "string"){
+if(errors === _errs41){
+if(Array.isArray(data25)){
+var valid3 = true;
+const len2 = data25.length;
+for(let i2=0; i2<len2; i2++){
+const _errs43 = errors;
+if(typeof data25[i2] !== "string"){
 validate934.errors = [{instancePath:instancePath+"/warnings/" + i2,schemaPath:"#/properties/warnings/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid3 = _errs41 === errors;
+var valid3 = _errs43 === errors;
 if(!valid3){
 break;
 }
@@ -43415,29 +43427,17 @@ validate934.errors = [{instancePath:instancePath+"/warnings",schemaPath:"#/prope
 return false;
 }
 }
-var valid0 = _errs39 === errors;
+var valid0 = _errs41 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.accountName !== undefined){
-const _errs43 = errors;
+const _errs45 = errors;
 if(typeof data.accountName !== "string"){
 validate934.errors = [{instancePath:instancePath+"/accountName",schemaPath:"#/properties/accountName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
-}
-var valid0 = _errs43 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.byHand !== undefined){
-const _errs45 = errors;
-if(!(validate950(data.byHand, {instancePath:instancePath+"/byHand",parentData:data,parentDataProperty:"byHand",rootData}))){
-vErrors = vErrors === null ? validate950.errors : vErrors.concat(validate950.errors);
-errors = vErrors.length;
 }
 var valid0 = _errs45 === errors;
 }
@@ -43445,32 +43445,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.byHand !== undefined){
+const _errs47 = errors;
+if(!(validate950(data.byHand, {instancePath:instancePath+"/byHand",parentData:data,parentDataProperty:"byHand",rootData}))){
+vErrors = vErrors === null ? validate950.errors : vErrors.concat(validate950.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs47 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.noGrant !== undefined){
-const _errs46 = errors;
+const _errs48 = errors;
 if(!(validate952(data.noGrant, {instancePath:instancePath+"/noGrant",parentData:data,parentDataProperty:"noGrant",rootData}))){
 vErrors = vErrors === null ? validate952.errors : vErrors.concat(validate952.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs46 === errors;
+var valid0 = _errs48 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.notes !== undefined){
-let data29 = data.notes;
-const _errs47 = errors;
-if(errors === _errs47){
-if(Array.isArray(data29)){
-var valid4 = true;
-const len3 = data29.length;
-for(let i3=0; i3<len3; i3++){
+let data30 = data.notes;
 const _errs49 = errors;
-if(!(validate954(data29[i3], {instancePath:instancePath+"/notes/" + i3,parentData:data29,parentDataProperty:i3,rootData}))){
+if(errors === _errs49){
+if(Array.isArray(data30)){
+var valid4 = true;
+const len3 = data30.length;
+for(let i3=0; i3<len3; i3++){
+const _errs51 = errors;
+if(!(validate954(data30[i3], {instancePath:instancePath+"/notes/" + i3,parentData:data30,parentDataProperty:i3,rootData}))){
 vErrors = vErrors === null ? validate954.errors : vErrors.concat(validate954.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs49 === errors;
+var valid4 = _errs51 === errors;
 if(!valid4){
 break;
 }
@@ -43481,26 +43493,26 @@ validate934.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/properti
 return false;
 }
 }
-var valid0 = _errs47 === errors;
+var valid0 = _errs49 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.facts !== undefined){
-let data31 = data.facts;
-const _errs50 = errors;
-if(errors === _errs50){
-if(Array.isArray(data31)){
-var valid5 = true;
-const len4 = data31.length;
-for(let i4=0; i4<len4; i4++){
+let data32 = data.facts;
 const _errs52 = errors;
-if(!(validate957(data31[i4], {instancePath:instancePath+"/facts/" + i4,parentData:data31,parentDataProperty:i4,rootData}))){
+if(errors === _errs52){
+if(Array.isArray(data32)){
+var valid5 = true;
+const len4 = data32.length;
+for(let i4=0; i4<len4; i4++){
+const _errs54 = errors;
+if(!(validate957(data32[i4], {instancePath:instancePath+"/facts/" + i4,parentData:data32,parentDataProperty:i4,rootData}))){
 vErrors = vErrors === null ? validate957.errors : vErrors.concat(validate957.errors);
 errors = vErrors.length;
 }
-var valid5 = _errs52 === errors;
+var valid5 = _errs54 === errors;
 if(!valid5){
 break;
 }
@@ -43511,50 +43523,50 @@ validate934.errors = [{instancePath:instancePath+"/facts",schemaPath:"#/properti
 return false;
 }
 }
-var valid0 = _errs50 === errors;
+var valid0 = _errs52 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.audience !== undefined){
-const _errs53 = errors;
+const _errs55 = errors;
 if(!(validate961(data.audience, {instancePath:instancePath+"/audience",parentData:data,parentDataProperty:"audience",rootData}))){
 vErrors = vErrors === null ? validate961.errors : vErrors.concat(validate961.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs53 === errors;
+var valid0 = _errs55 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.samePerson !== undefined){
-const _errs54 = errors;
+const _errs56 = errors;
 if(!(validate963(data.samePerson, {instancePath:instancePath+"/samePerson",parentData:data,parentDataProperty:"samePerson",rootData}))){
 vErrors = vErrors === null ? validate963.errors : vErrors.concat(validate963.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs54 === errors;
+var valid0 = _errs56 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.earlier !== undefined){
-let data35 = data.earlier;
-const _errs55 = errors;
-if(errors === _errs55){
-if(Array.isArray(data35)){
-var valid6 = true;
-const len5 = data35.length;
-for(let i5=0; i5<len5; i5++){
+let data36 = data.earlier;
 const _errs57 = errors;
-if(!(validate965(data35[i5], {instancePath:instancePath+"/earlier/" + i5,parentData:data35,parentDataProperty:i5,rootData}))){
+if(errors === _errs57){
+if(Array.isArray(data36)){
+var valid6 = true;
+const len5 = data36.length;
+for(let i5=0; i5<len5; i5++){
+const _errs59 = errors;
+if(!(validate965(data36[i5], {instancePath:instancePath+"/earlier/" + i5,parentData:data36,parentDataProperty:i5,rootData}))){
 vErrors = vErrors === null ? validate965.errors : vErrors.concat(validate965.errors);
 errors = vErrors.length;
 }
-var valid6 = _errs57 === errors;
+var valid6 = _errs59 === errors;
 if(!valid6){
 break;
 }
@@ -43565,10 +43577,11 @@ validate934.errors = [{instancePath:instancePath+"/earlier",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs55 === errors;
+var valid0 = _errs57 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -43612,7 +43625,7 @@ validate934.errors = vErrors;
 return errors === 0;
 }
 
-const schema374 = {"type":"object","additionalProperties":false,"required":["actionId","summary","target","machine","payload","digestInput","expiresAt","epoch","policyVersion","rule","floor","earlier","choices","covers"],"properties":{"actionId":{"$ref":"#/$defs/ActionId"},"summary":{"type":"string"},"target":{"$ref":"#/$defs/JsonObject"},"account":{"$ref":"#/$defs/AccountId"},"machine":{"type":"string"},"payload":{"type":"string"},"digestInput":{"type":"string"},"expiresAt":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"policyVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"rule":{"type":"string"},"floor":{"type":"boolean"},"taintSource":{"type":"string"},"disclosure":{"type":"string"},"earlier":{"type":"array","items":{"$ref":"#/$defs/EarlierCopy"}},"choices":{"type":"array","items":{"$ref":"#/$defs/ApprovalDecision"}},"grant":{"$ref":"#/$defs/GrantBody"},"covers":{"type":"array","items":{"$ref":"#/$defs/GrantSwitch"}},"selection":{"$ref":"#/$defs/MandateOffer"}}};
+const schema374 = {"type":"object","additionalProperties":false,"required":["actionId","summary","target","machine","payload","digestInput","expiresAt","epoch","policyVersion","rule","floor","earlier","choices","covers"],"properties":{"actionId":{"$ref":"#/$defs/ActionId"},"summary":{"type":"string"},"target":{"$ref":"#/$defs/JsonObject"},"account":{"$ref":"#/$defs/AccountId"},"machine":{"type":"string"},"payload":{"type":"string"},"digestInput":{"type":"string"},"expiresAt":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"policyVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"rule":{"type":"string"},"floor":{"type":"boolean"},"taintSource":{"type":"string"},"disclosure":{"type":"string"},"earlier":{"type":"array","items":{"$ref":"#/$defs/EarlierCopy"}},"choices":{"type":"array","items":{"$ref":"#/$defs/ApprovalDecision"}},"grant":{"$ref":"#/$defs/GrantBody"},"covers":{"type":"array","items":{"$ref":"#/$defs/GrantSwitch"}},"ordered":{"type":"boolean"},"selection":{"$ref":"#/$defs/MandateOffer"}}};
 const schema375 = {"type":"string","enum":["tainted","disclosure"]};
 
 function validate983(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -44758,16 +44771,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.selection !== undefined){
+if(data.ordered !== undefined){
 const _errs36 = errors;
-if(!(validate985(data.selection, {instancePath:instancePath+"/selection",parentData:data,parentDataProperty:"selection",rootData}))){
-vErrors = vErrors === null ? validate985.errors : vErrors.concat(validate985.errors);
-errors = vErrors.length;
+if(typeof data.ordered !== "boolean"){
+validate975.errors = [{instancePath:instancePath+"/ordered",schemaPath:"#/properties/ordered/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
 var valid0 = _errs36 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.selection !== undefined){
+const _errs38 = errors;
+if(!(validate985(data.selection, {instancePath:instancePath+"/selection",parentData:data,parentDataProperty:"selection",rootData}))){
+vErrors = vErrors === null ? validate985.errors : vErrors.concat(validate985.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs38 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -66363,11 +66389,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.handoff !== undefined){
+if(data.ordered !== undefined){
 const _errs32 = errors;
-if(!(validate694(data.handoff, {instancePath:instancePath+"/handoff",parentData:data,parentDataProperty:"handoff",rootData}))){
-vErrors = vErrors === null ? validate694.errors : vErrors.concat(validate694.errors);
-errors = vErrors.length;
+if(typeof data.ordered !== "boolean"){
+validate1581.errors = [{instancePath:instancePath+"/ordered",schemaPath:"#/properties/ordered/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
 var valid0 = _errs32 === errors;
 }
@@ -66375,22 +66401,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.settles !== undefined){
-const _errs33 = errors;
-if(!(validate946(data.settles, {instancePath:instancePath+"/settles",parentData:data,parentDataProperty:"settles",rootData}))){
-vErrors = vErrors === null ? validate946.errors : vErrors.concat(validate946.errors);
-errors = vErrors.length;
-}
-var valid0 = _errs33 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.canSend !== undefined){
+if(data.handoff !== undefined){
 const _errs34 = errors;
-if(!(validate633(data.canSend, {instancePath:instancePath+"/canSend",parentData:data,parentDataProperty:"canSend",rootData}))){
-vErrors = vErrors === null ? validate633.errors : vErrors.concat(validate633.errors);
+if(!(validate694(data.handoff, {instancePath:instancePath+"/handoff",parentData:data,parentDataProperty:"handoff",rootData}))){
+vErrors = vErrors === null ? validate694.errors : vErrors.concat(validate694.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs34 === errors;
@@ -66399,11 +66413,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.notSent !== undefined){
+if(data.settles !== undefined){
 const _errs35 = errors;
-if(typeof data.notSent !== "string"){
-validate1581.errors = [{instancePath:instancePath+"/notSent",schemaPath:"#/properties/notSent/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
+if(!(validate946(data.settles, {instancePath:instancePath+"/settles",parentData:data,parentDataProperty:"settles",rootData}))){
+vErrors = vErrors === null ? validate946.errors : vErrors.concat(validate946.errors);
+errors = vErrors.length;
 }
 var valid0 = _errs35 === errors;
 }
@@ -66411,10 +66425,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.mayHaveGone !== undefined){
+if(data.canSend !== undefined){
+const _errs36 = errors;
+if(!(validate633(data.canSend, {instancePath:instancePath+"/canSend",parentData:data,parentDataProperty:"canSend",rootData}))){
+vErrors = vErrors === null ? validate633.errors : vErrors.concat(validate633.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs36 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.notSent !== undefined){
 const _errs37 = errors;
-if(typeof data.mayHaveGone !== "string"){
-validate1581.errors = [{instancePath:instancePath+"/mayHaveGone",schemaPath:"#/properties/mayHaveGone/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.notSent !== "string"){
+validate1581.errors = [{instancePath:instancePath+"/notSent",schemaPath:"#/properties/notSent/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs37 === errors;
@@ -66423,20 +66449,32 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.warnings !== undefined){
-let data24 = data.warnings;
+if(data.mayHaveGone !== undefined){
 const _errs39 = errors;
-if(errors === _errs39){
-if(Array.isArray(data24)){
-var valid3 = true;
-const len2 = data24.length;
-for(let i2=0; i2<len2; i2++){
+if(typeof data.mayHaveGone !== "string"){
+validate1581.errors = [{instancePath:instancePath+"/mayHaveGone",schemaPath:"#/properties/mayHaveGone/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs39 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.warnings !== undefined){
+let data25 = data.warnings;
 const _errs41 = errors;
-if(typeof data24[i2] !== "string"){
+if(errors === _errs41){
+if(Array.isArray(data25)){
+var valid3 = true;
+const len2 = data25.length;
+for(let i2=0; i2<len2; i2++){
+const _errs43 = errors;
+if(typeof data25[i2] !== "string"){
 validate1581.errors = [{instancePath:instancePath+"/warnings/" + i2,schemaPath:"#/properties/warnings/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid3 = _errs41 === errors;
+var valid3 = _errs43 === errors;
 if(!valid3){
 break;
 }
@@ -66447,29 +66485,17 @@ validate1581.errors = [{instancePath:instancePath+"/warnings",schemaPath:"#/prop
 return false;
 }
 }
-var valid0 = _errs39 === errors;
+var valid0 = _errs41 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.accountName !== undefined){
-const _errs43 = errors;
+const _errs45 = errors;
 if(typeof data.accountName !== "string"){
 validate1581.errors = [{instancePath:instancePath+"/accountName",schemaPath:"#/properties/accountName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
-}
-var valid0 = _errs43 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.byHand !== undefined){
-const _errs45 = errors;
-if(!(validate950(data.byHand, {instancePath:instancePath+"/byHand",parentData:data,parentDataProperty:"byHand",rootData}))){
-vErrors = vErrors === null ? validate950.errors : vErrors.concat(validate950.errors);
-errors = vErrors.length;
 }
 var valid0 = _errs45 === errors;
 }
@@ -66477,32 +66503,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.byHand !== undefined){
+const _errs47 = errors;
+if(!(validate950(data.byHand, {instancePath:instancePath+"/byHand",parentData:data,parentDataProperty:"byHand",rootData}))){
+vErrors = vErrors === null ? validate950.errors : vErrors.concat(validate950.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs47 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.noGrant !== undefined){
-const _errs46 = errors;
+const _errs48 = errors;
 if(!(validate952(data.noGrant, {instancePath:instancePath+"/noGrant",parentData:data,parentDataProperty:"noGrant",rootData}))){
 vErrors = vErrors === null ? validate952.errors : vErrors.concat(validate952.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs46 === errors;
+var valid0 = _errs48 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.notes !== undefined){
-let data29 = data.notes;
-const _errs47 = errors;
-if(errors === _errs47){
-if(Array.isArray(data29)){
-var valid4 = true;
-const len3 = data29.length;
-for(let i3=0; i3<len3; i3++){
+let data30 = data.notes;
 const _errs49 = errors;
-if(!(validate954(data29[i3], {instancePath:instancePath+"/notes/" + i3,parentData:data29,parentDataProperty:i3,rootData}))){
+if(errors === _errs49){
+if(Array.isArray(data30)){
+var valid4 = true;
+const len3 = data30.length;
+for(let i3=0; i3<len3; i3++){
+const _errs51 = errors;
+if(!(validate954(data30[i3], {instancePath:instancePath+"/notes/" + i3,parentData:data30,parentDataProperty:i3,rootData}))){
 vErrors = vErrors === null ? validate954.errors : vErrors.concat(validate954.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs49 === errors;
+var valid4 = _errs51 === errors;
 if(!valid4){
 break;
 }
@@ -66513,26 +66551,26 @@ validate1581.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs47 === errors;
+var valid0 = _errs49 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.facts !== undefined){
-let data31 = data.facts;
-const _errs50 = errors;
-if(errors === _errs50){
-if(Array.isArray(data31)){
-var valid5 = true;
-const len4 = data31.length;
-for(let i4=0; i4<len4; i4++){
+let data32 = data.facts;
 const _errs52 = errors;
-if(!(validate957(data31[i4], {instancePath:instancePath+"/facts/" + i4,parentData:data31,parentDataProperty:i4,rootData}))){
+if(errors === _errs52){
+if(Array.isArray(data32)){
+var valid5 = true;
+const len4 = data32.length;
+for(let i4=0; i4<len4; i4++){
+const _errs54 = errors;
+if(!(validate957(data32[i4], {instancePath:instancePath+"/facts/" + i4,parentData:data32,parentDataProperty:i4,rootData}))){
 vErrors = vErrors === null ? validate957.errors : vErrors.concat(validate957.errors);
 errors = vErrors.length;
 }
-var valid5 = _errs52 === errors;
+var valid5 = _errs54 === errors;
 if(!valid5){
 break;
 }
@@ -66543,50 +66581,50 @@ validate1581.errors = [{instancePath:instancePath+"/facts",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs50 === errors;
+var valid0 = _errs52 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.audience !== undefined){
-const _errs53 = errors;
+const _errs55 = errors;
 if(!(validate961(data.audience, {instancePath:instancePath+"/audience",parentData:data,parentDataProperty:"audience",rootData}))){
 vErrors = vErrors === null ? validate961.errors : vErrors.concat(validate961.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs53 === errors;
+var valid0 = _errs55 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.samePerson !== undefined){
-const _errs54 = errors;
+const _errs56 = errors;
 if(!(validate963(data.samePerson, {instancePath:instancePath+"/samePerson",parentData:data,parentDataProperty:"samePerson",rootData}))){
 vErrors = vErrors === null ? validate963.errors : vErrors.concat(validate963.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs54 === errors;
+var valid0 = _errs56 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.earlier !== undefined){
-let data35 = data.earlier;
-const _errs55 = errors;
-if(errors === _errs55){
-if(Array.isArray(data35)){
-var valid6 = true;
-const len5 = data35.length;
-for(let i5=0; i5<len5; i5++){
+let data36 = data.earlier;
 const _errs57 = errors;
-if(!(validate965(data35[i5], {instancePath:instancePath+"/earlier/" + i5,parentData:data35,parentDataProperty:i5,rootData}))){
+if(errors === _errs57){
+if(Array.isArray(data36)){
+var valid6 = true;
+const len5 = data36.length;
+for(let i5=0; i5<len5; i5++){
+const _errs59 = errors;
+if(!(validate965(data36[i5], {instancePath:instancePath+"/earlier/" + i5,parentData:data36,parentDataProperty:i5,rootData}))){
 vErrors = vErrors === null ? validate965.errors : vErrors.concat(validate965.errors);
 errors = vErrors.length;
 }
-var valid6 = _errs57 === errors;
+var valid6 = _errs59 === errors;
 if(!valid6){
 break;
 }
@@ -66597,10 +66635,11 @@ validate1581.errors = [{instancePath:instancePath+"/earlier",schemaPath:"#/prope
 return false;
 }
 }
-var valid0 = _errs55 === errors;
+var valid0 = _errs57 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -66966,16 +67005,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.selection !== undefined){
+if(data.ordered !== undefined){
 const _errs36 = errors;
-if(!(validate985(data.selection, {instancePath:instancePath+"/selection",parentData:data,parentDataProperty:"selection",rootData}))){
-vErrors = vErrors === null ? validate985.errors : vErrors.concat(validate985.errors);
-errors = vErrors.length;
+if(typeof data.ordered !== "boolean"){
+validate1600.errors = [{instancePath:instancePath+"/ordered",schemaPath:"#/properties/ordered/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
 var valid0 = _errs36 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.selection !== undefined){
+const _errs38 = errors;
+if(!(validate985(data.selection, {instancePath:instancePath+"/selection",parentData:data,parentDataProperty:"selection",rootData}))){
+vErrors = vErrors === null ? validate985.errors : vErrors.concat(validate985.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs38 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
