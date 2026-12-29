@@ -173,7 +173,7 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'Logins by account or site (https://name). sign_in: by the owner, gives a `tab`. sites lists them.',
+      'Logins by account or site (https://name). sign_in: by the owner, gives a `tab`; `another`: one more. sites lists.',
     load: 'always',
     operations: {
       sign_in: {

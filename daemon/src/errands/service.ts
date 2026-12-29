@@ -12,7 +12,15 @@ import { type Said, outcomeOf } from './outcome.ts';
 import { plainButton, untold } from './map.ts';
 import { readPages, withButton, withNew } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
-import { type Stepped, type Submitted, controlFor, keepOutcome, step, submit } from './press.ts';
+import {
+  type Stepped,
+  type Submitted,
+  controlFor,
+  keepOutcome,
+  step,
+  submit,
+  unlessTakenBack,
+} from './press.ts';
 import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
 import { answerWith, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
 import { type Asked, type Who, begin } from './start.ts';
@@ -62,9 +70,10 @@ export type Release = 'fill' | 'operate' | 'step' | 'submit';
 const MOST_ROUNDS = 4;
 const isWaiting = (e: Errand): boolean => e.state === 'waiting_owner' || e.state === 'proposed';
 /** What on this page is for the owner's own hands, whatever its buttons are. */
-function theirs(map: PageMap): string | null {
-  if (map.wants === 'account') return 'the site wants a new account, and only the owner makes one';
-  if (map.wants !== undefined) return 'the site wants the owner to sign in first';
+function theirs(map: PageMap, keepsLogins: boolean): string | null {
+  if (map.wants === 'account' && !keepsLogins) return 'nothing here could keep the password of a new account';
+  if (map.wants === 'password') return 'the site wants a password changed, and only the owner does that';
+  if (map.wants !== undefined && map.wants !== 'account') return 'the site wants the owner to sign in first';
   if (map.obligation === 'payment') return 'the page asks for money, so the last press is the owner’s';
   return untold(map);
 }
@@ -103,13 +112,17 @@ export class Errands {
       const plan = { ...now.plan, pages, isWhole, at: look.map.page };
       return change(t, id, p.clock.now(), { plan, leaseId: lease.id });
     });
-    const why = this.ownersPart(look) ?? maps.map(theirs).find((x) => x !== null) ?? tooMuch(next.plan);
+    const why =
+      this.ownersPart(look) ?? maps.map((m) => this.#theirs(m)).find((x) => x !== null) ?? tooMuch(next.plan);
     return { e: next, look, why };
+  }
+  #theirs(map: PageMap): string | null {
+    return theirs(map, this.#p.logins() !== null);
   }
   /** What nobody but the owner can do on this page, in words; null: the bot can go on. */
   ownersPart(look: Look, plan?: Errand['plan']): string | null {
     const { puzzle, controls } = look.map;
-    const why = theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
+    const why = this.#theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
     if (why !== null) return why;
     if (puzzle !== 'none') return 'the page has a check that only the owner can do';
     const goesOn = controls.some((c) => c.class !== 'order');
@@ -118,6 +131,7 @@ export class Errands {
   }
   handOver(id: string, why: string): Errand {
     const p = this.#p;
+    this.tabs.dropMade(id);
     return p.store().tx((t) =>
       end(p, t, readErrand(t, id), {
         ...{ state: 'handed_over', step: 'handed_over', more: { outcome: { said: why } } },
@@ -401,6 +415,8 @@ export class Errands {
       .find((l) => l.field === a.field);
     if (f === undefined || line === undefined)
       throw new XinuError('invalid_argument', 'this field has no line on the sheet', { applied: false });
+    if (f.isNew === true)
+      throw new XinuError('policy_blocked', 'a new password is typed by `fill` alone', { applied: false });
     const { record } = e;
     if (record?.receives.includes(f.origin) !== true)
       throw new XinuError('policy_blocked', 'it is of a site that is not on the sheet', { applied: false });
@@ -493,13 +509,14 @@ export class Errands {
     const p = this.#p;
     try {
       const look = await this.tabs.look(e);
-      const said = outcomeOf(look, {
+      const found = outcomeOf(look, {
         ...{
           sent: keptOn(e.plan, e.plan.at).flatMap((x) => x.fields.map((f) => f.id)),
           receives: e.record?.receives ?? [],
         },
         before: this.tabs.before(e),
       });
+      const said = await unlessTakenBack(p, { e }, look, found);
       if (said.state !== 'accepted') return 'unknown';
       const { reference } = said;
       p.store().tx((t) =>

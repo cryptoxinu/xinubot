@@ -161,12 +161,14 @@ export interface ToolContext {
 
 export type ToolWait =
   /** `shown`: a digest of what a question was about, for a tool that acts on the answer only while that still holds. */
-  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; shown?: string; expiresAt: number }
+  | { needs: Exclude<Needs, 'draft_review' | 'sign_in' | 'challenge'>; shown?: string; expiresAt: number }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
-   * account it was, for a tool that must not go on with that of somebody else.
+   * account it was, for a tool that must not go on with that of somebody else. With cards it goes on when any of them is
+   * settled, of whichever kind it is.
    */
-  | { needs: 'sign_in'; accountId?: string; binding?: number; expiresAt: number }
+  | { needs: 'sign_in'; accountId?: string; binding?: number; cards?: readonly string[]; expiresAt: number }
+  | { needs: 'challenge'; cards?: readonly string[]; expiresAt: number }
   | { needs: 'draft_review'; draftId: string; expiresAt: number };
 
 export interface ToolResult {

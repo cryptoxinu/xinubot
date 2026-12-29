@@ -14,6 +14,7 @@ import { keptOf, mapOf } from '../../src/errands/map.ts';
 import { withButton } from '../../src/errands/pages.ts';
 import { keyOfPages } from '../../src/errands/earlier.ts';
 import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
+import { passwordThatFits } from '../../src/errands/password.ts';
 import { outcomeOf, wentOn } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
 import { stepsGone } from '../../src/errands/store.ts';
@@ -120,6 +121,7 @@ const PLAIN: PaymentFacts = {
   ...{ fields: 0, frames: 0, amounts: 0, unreadable: 0, freeWords: [], chargeWords: [] },
 };
 const FREE = { ...PLAIN, freeWords: ['free of charge'] };
+const SITE = 'https://www.example.com';
 type SiteControl = FormFacts['controls'][number];
 const button = (name: string, more: Partial<SiteControl> = {}): SiteControl => ({
   ...{ ref: 'e1', name, class: 'write', submits: true },
@@ -143,9 +145,19 @@ test('booking.free: a booking is free only when the page says so and everything 
   assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, no), 'unknown');
   assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, { ...no, isDue: true }), 'payment');
 
-  // Free of charge or not, an account of the owner is not made without their yes.
-  assert.equal(obligationOf(FREE, [button('Create account')], no), 'unknown');
-  assert.equal(obligationOf(FREE, send, { ...no, makesAccount: true }), 'unknown');
+  // The owner has ordered the account and signs for it, so it is enough that the page says nothing of money.
+  for (const p of [FREE, PLAIN]) {
+    assert.equal(obligationOf(p, [button('Create account')], no), 'none');
+    assert.equal(obligationOf(p, [button('Continue')], { ...no, makesAccount: true }), 'none');
+  }
+  const account = { ...no, makesAccount: true };
+  assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, account), 'unknown');
+  assert.equal(obligationOf({ ...PLAIN, chargeWords: ['per month'] }, send, account), 'unknown');
+  assert.equal(obligationOf({ ...PLAIN, unreadable: 1 }, send, account), 'unknown');
+  assert.equal(obligationOf({ ...PLAIN, fields: 1 }, send, account), 'payment');
+  assert.equal(obligationOf(PLAIN, send, { ...account, isDue: true }), 'payment');
+  assert.equal(obligationOf(PLAIN, reserve, account), 'unknown');
+  assert.equal(obligationOf(FREE, [button('Change password')], no), 'unknown');
 
   const about = { step: null, known: {} };
   assert.equal(classOf(button('Reserve'), { ...about, obligation: 'none' }).class, 'final');
@@ -175,6 +187,66 @@ test('controls.class: "Continue" is a step only where the page says that more fo
   // A date, a share and two counts at once say nothing of the form.
   for (const text of ['Open until 1/3', '2 of 3 people like it', 'Step 1 of 3 and then step 2 of 3'])
     assert.equal(stepSaid(text), null, text);
+});
+
+test('controls.account: a page for a new account is told from one that signs in and one that changes a password', () => {
+  type Asks = { type?: string; token?: string };
+  const [mail, secret]: Asks[] = [{ type: 'email' }, { type: 'password' }];
+  const read = (word: string, fields: readonly Asks[], more: object = {}): PageMap =>
+    mapOf(
+      {
+        ...{ snapshotId: 's', url: `${SITE}/a`, origin: SITE, text: '', signIn: 'form' },
+        ...{ sendsTo: [], documents: [], scripts: [], count: 1, sendsAt: [], along: [], loose: [] },
+        ...{ unread: 0, said: [], pressed: 'nothing', payment: PLAIN },
+        money: { said: [], count: 0, digest: '', isDue: false },
+        controls: [button(word, more)],
+        fields: fields.map(({ type, token }, i) => ({
+          ...{ ref: `f${i}`, key: `k${i}`, frameOrigin: SITE, label: `Field ${i}`, tag: 'input' },
+          ...{ inputType: type, required: true, visible: true, value: '' },
+          ...(token === undefined ? {} : { token }),
+        })),
+      } as unknown as FormFacts,
+      { key: MAC, formDigest: 'k', page: 1, classed: [], chosen: [] },
+    );
+  const fresh = { type: 'password', token: 'new-password' };
+  const old = { type: 'password', token: 'current-password' };
+  const is = (word: string, ...fields: (Asks | undefined)[]): string | undefined =>
+    read(
+      word,
+      fields.flatMap((f) => f ?? []),
+    ).wants;
+  assert.equal(is('Create account', mail, secret), 'account');
+  assert.equal(is('Sign up', mail, secret, secret), 'account');
+  assert.equal(is('Continue', mail, fresh), 'account');
+  assert.equal(is('Konto erstellen', secret), 'account');
+  assert.equal(is('Sign in', mail, secret), 'sign_in');
+  assert.equal(is('Anmelden', mail, secret), 'sign_in');
+  assert.equal(is('Create account', mail, old), 'sign_in');
+  assert.equal(is('Change password', secret, secret), 'password');
+  assert.equal(is('Save', old, fresh), 'password');
+  assert.equal(is('Save', secret, secret, secret), 'password');
+  assert.equal(is('Save', fresh, fresh), 'password');
+
+  // Its button is pressed by code, also where its word alone would be that of a password.
+  const signUp = read('Create account', [mail ?? {}, fresh]);
+  assert.deepEqual([signUp.button?.class, signUp.obligation], ['final', 'none']);
+  assert.deepEqual(
+    signUp.fields.map((f) => f.isNew),
+    [undefined, true],
+  );
+  const own = { class: 'password_change' } as const;
+  assert.equal(read('Submit', [mail ?? {}, fresh, fresh], own).controls[0]?.class, 'final');
+  assert.equal(read('Submit', [old, fresh], own).controls[0]?.class, 'order');
+});
+
+test('account.password: it fits what the page says of it, and no two are the same', () => {
+  const word = passwordThatFits([{}]) ?? '';
+  assert.match(word, /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[\w-]{20}$/);
+  assert.notEqual(word, passwordThatFits([{}]));
+  assert.equal(passwordThatFits([{ maxChars: 12 }, {}])?.length, 12);
+  assert.match(passwordThatFits([{ pattern: '[A-Za-z0-9!]{8,}' }]) ?? '', /^[A-Za-z0-9!]+$/);
+  assert.equal(passwordThatFits([{ maxChars: 6 }]), null);
+  assert.equal(passwordThatFits([{ pattern: '\\d{8}' }]), null);
 });
 
 test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page says that they are a step of the form', () => {
@@ -213,7 +285,6 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
   );
 });
 
-const SITE = 'https://www.example.com';
 const pageAfter = (text: string, more: { facts?: object; map?: object } = {}) => ({
   facts: {
     ...{ text, origin: SITE, said: [{ origin: SITE, text }] },

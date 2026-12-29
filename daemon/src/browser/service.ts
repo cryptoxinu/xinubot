@@ -220,6 +220,7 @@ export class Browser implements BrowserService {
       ...{ clock, store },
       pin: (id, until, why) => this.tabs.pin(id, until, why),
       unpin: (id) => this.tabs.unpin(id),
+      keep: (id) => this.tabs.keep(id),
       isOver: (o, kind, asked) => (kind === 'challenge' ? this.#isPassed(o) : this.#isSignedIn(o, asked)),
       claim: (t, seen) => this.sites.claim(t, seen) !== null,
     });
@@ -440,7 +441,10 @@ export class Browser implements BrowserService {
   /** Does something in a tab, after what has to hold for it. An account is looked at again after an hour (rule 40). */
   #in<T>(o: OpenTab, act: (page: PageView) => Promise<T>, more: InTab = {}): Promise<T> {
     // A look at a check for which only the owner can do something is no work of a run (rule 3).
-    if (more.asOwner !== true) this.#stayAwake(o);
+    if (more.asOwner !== true) {
+      this.#stayAwake(o);
+      if (o.pin?.why === 'solved') this.tabs.unpin(o.id);
+    }
     this.usedAt = this.#p.clock.now();
     const done = this.tabs.use(
       o,

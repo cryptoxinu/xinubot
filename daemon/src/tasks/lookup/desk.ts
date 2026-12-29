@@ -177,7 +177,7 @@ export class Desk {
       },
     });
     this.#draw(t, runId);
-    return o.isRefusal === true && noteRefusal(t, source.origin, this.#p.clock.now());
+    return o.isRefusal === true && noteRefusal(t, source.origin, { runId, now: this.#p.clock.now() });
   }
 
   draw(runId: string): void {
@@ -199,7 +199,7 @@ export class Desk {
       rows: new Map(
         [...Map.groupBy(offers, (o) => o.source)].map(([id, of]) => [
           id,
-          { n: of.length, kind: of[0]?.kind ?? '' },
+          { n: of.length, kind: of[0]?.kind ?? '', isGuest: of.some((o) => o.account === null) },
         ]),
       ),
       links: new Map(

@@ -2620,6 +2620,12 @@ export interface ErrandFromTerms {
   field: string;
 }
 
+/** The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is. */
+export interface ErrandFromNewPassword {
+  kind: "new_password";
+  field: string;
+}
+
 /** value: of the option, not its text. bot: a bot chose it. */
 export interface ErrandFromOption {
   kind: "option";
@@ -2646,7 +2652,7 @@ export interface ErrandFromKnown {
   kind: "known";
 }
 
-export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown | UnknownMember;
+export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromNewPassword | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown | UnknownMember;
 
 export type ErrandFieldKind = "text" | "long_text" | "email" | "phone" | "url" | "number" | "date" | "choice" | "multi_choice" | "check" | "file" | "password" | "code" | "unknown";
 
@@ -2655,7 +2661,7 @@ export type ErrandObligation = "none" | "unknown" | "payment";
 
 export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed" | "unknown";
 
-/** Written before any page was read. message or card: where the owner named the address. */
+/** Written before any page was read. message or card: where the owner ordered it. */
 export interface ErrandInstruction {
   errandId: ErrandId;
   site: string;
@@ -8906,6 +8912,7 @@ export interface ReceivedTypes {
   "ErrandFromOwner": ErrandFromOwner;
   "ErrandFromDraft": ErrandFromDraft;
   "ErrandFromTerms": ErrandFromTerms;
+  "ErrandFromNewPassword": ErrandFromNewPassword;
   "ErrandFromOption": ErrandFromOption;
   "ErrandFromDefault": ErrandFromDefault;
   "ErrandFromBlank": ErrandFromBlank;

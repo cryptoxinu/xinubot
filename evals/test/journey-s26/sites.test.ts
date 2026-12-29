@@ -26,6 +26,8 @@ import {
 // store, planner, worker, executor, policy and browser. Only the model and the sites are of the test.
 
 const CARS = ['Rondo', 'Kestrel', 'Wayline'];
+const SIGNS_IN = { signIn: true };
+const ANSWER = `Fly ${LARKWING}: you pay 96 EUR and 42,000 points. The cheapest fare is 241 EUR. Rondo is 40 EUR under Wayline. You save 777 EUR in all.`;
 
 test(
   'journey-s26-sites: five places, one sign-in from its line, a comparison by code, a row that goes, and a day earlier',
@@ -40,30 +42,30 @@ test(
 
     // The others are done while one waits for the owner.
     const first = await d.asks(
-      ...[thread, ASKS, takesUp(), opens(LARKWING), ...fares(), ...CARS.flatMap(cars), opens(LARKWING)],
-      ...[...awards(), compares()],
-      says(
-        `Fly ${LARKWING}: you pay 96 EUR and 42,000 points. The cheapest fare is 241 EUR. Rondo is 40 EUR under Wayline. You save 777 EUR in all.`,
-      ),
+      ...[thread, ASKS, takesUp(), opens(LARKWING, SIGNS_IN), ...fares(), ...CARS.flatMap(cars)],
+      ...[opens(LARKWING, SIGNS_IN), ...awards(), compares()],
+      says(ANSWER),
     );
     assert.equal(first.state, 'needs_owner', d.heard.at(-1)?.slice(-3000));
     assert.deepEqual(lines(first.run), {
       [LARKWING]: 'Needs you: sign in',
-      Farefinch: 'Done · 3 flights',
-      Rondo: 'Done · 2 cars without your code',
-      Kestrel: 'Done · 1 car without your code',
-      Wayline: 'Done · 2 cars without your code',
+      Farefinch: 'Done · 3 flights, prices for everyone',
+      Rondo: 'Done · 2 cars without your code, prices for everyone',
+      Kestrel: 'Done · 1 car without your code, prices for everyone',
+      Wayline: 'Done · 2 cars without your code, prices for everyone',
     });
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'sign_in'").length, 1);
     await d.signsIn();
     assert.equal(await d.settled(first.run, 'needs_owner'), 'succeeded', d.heard.at(-1)?.slice(-3000));
     assert.equal(lines(first.run)[LARKWING], 'Done · 2 flights');
 
-    // The words of the model stay where code finds their figures, and the other sentence goes.
+    // Code says first what it has read, and the words of the model stand below it as they were written.
     const { text } = d.said(thread);
+    const [byCode = '', ...others] = text.split(ANSWER);
+    assert.equal(others.length, 1, text);
     for (const part of ['96 EUR', '42,000 points', '241 EUR', '40 EUR under Wayline'])
-      assert.ok(text.includes(part), text);
-    assert.ok(!text.includes('777'), text);
+      assert.ok(byCode.includes(part), text);
+    assert.ok(!byCode.includes('777'), text);
     const table = d.table(first.run);
     for (const part of [
       'Basic economy',
@@ -112,7 +114,7 @@ test(
     d.later(60_000);
     const hits = new Map(TRAVEL_HOSTS.map((h) => [h, d.hitsAt(h).length]));
     const next = await d.asks(
-      ...[thread, 'And a day earlier?', takesUp(), opens(LARKWING), ...awards(), ...fares()],
+      ...[thread, 'And a day earlier?', takesUp(), opens(LARKWING, SIGNS_IN), ...awards(), ...fares()],
       ...[...CARS.map((x) => opens(x)), compares(), says('The cheapest fare is 251 EUR a day earlier.')],
     );
     assert.equal(next.state, 'succeeded', d.heard.at(-1)?.slice(-3000));

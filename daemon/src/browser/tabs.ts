@@ -382,6 +382,11 @@ export class Tabs {
     this.#p.leases().pin(id, until);
     o.pin = { why, until };
   }
+  /** What the owner did there is not lost while the run waits elsewhere: the tab stays as long as it would have waited. */
+  keep(id: string): void {
+    const o = this.#all.get(id);
+    if (o?.pin != null) o.pin = { ...o.pin, why: 'solved' };
+  }
   unpin(id: string): void {
     const o = this.#all.get(id);
     if (o?.pin == null) return;

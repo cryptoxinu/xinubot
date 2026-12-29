@@ -178,6 +178,8 @@ export interface FormFacts {
   pressed: 'nothing' | 'held' | 'seen' | 'unsure';
   /** The answer to the very request that took the form along. */
   lastRequest?: { status: number; method: string };
+  /** The form went to one address more than once, with something else in it each time. */
+  isRepeated?: true;
   /** Whoever the page wanted to send it to, and was not let. */
   strayed?: string;
   /** The same as origins, for a sheet that names them. Empty: it was to go through another window. */
@@ -212,8 +214,8 @@ export type SignInFailure =
 export type SignInResult =
   { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };
 export type HoldReason = 'fill' | 'owner_sign_in' | 'owner';
-/** `owner`: the owner has taken the browser over. */
-export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand' | 'owner';
+/** `owner`: the owner has taken the browser over. `solved`: they did their part there, and the run has not looked since. */
+export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand' | 'owner' | 'solved';
 export type ChallengeEnd = 'solved' | 'lost' | 'expired';
 
 /** The page of a tab at one moment, for whoever has the owner's word for exactly one act on it. */

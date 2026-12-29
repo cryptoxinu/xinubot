@@ -525,7 +525,7 @@ export class Withdrawals {
       blobs().dropNow(t, payload);
     }
     const said = [...(o.source === null ? [] : [o.source]), ...o.others];
-    const { seqs, reworded } = new Rows(t, w, { said, since: o.since }, reach).change();
+    const { seqs, reworded } = new Rows(t, w, { said, since: o.since, blobs: blobs() }, reach).change();
     t.prepare(
       "UPDATE recall_log SET query = '', items = '[]' WHERE id IN (SELECT value FROM json_each(?))",
     ).run([JSON.stringify(stands.searches)]);

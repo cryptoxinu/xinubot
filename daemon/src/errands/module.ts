@@ -4,10 +4,12 @@ import type { DaemonModule } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts, registerFloor, registerSubjectRule } from '../policy/index.ts';
 import { term } from '../policy/asks.ts';
+import { callParts } from '../tasks/teach/call-parts.ts';
 import { errandTool } from '../tools/errand/errand-tool.ts';
 import { answered } from './card-answers.ts';
 import { onRelease, onRunEnd as runEnded, onSigned, onStop, redraw, takesOut } from './flow.ts';
 import { FormsKey } from './key.ts';
+import { pageReader } from './page-reader.ts';
 import { type ErrandParts, TOOL } from './parts.ts';
 import { FORMS } from './open.ts';
 import { errandsWhere } from './store.ts';
@@ -26,7 +28,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
     name: 'errands',
     core: false,
     requires: ['toolRegistry', 'mandates', 'grants', 'signals', 'blobs', 'secretSource', 'secretCarrier'],
-    wants: ['browser', 'trackers', 'answers', 'addressRecord'],
+    wants: ['browser', 'trackers', 'answers', 'addressRecord', 'newLogins'],
     wire(h) {
       const { clock } = h;
       const p: ErrandParts = {
@@ -35,6 +37,8 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
         ...{ mandates: () => h.port('mandates'), grants: () => h.port('grants') },
         ...{ answers: () => h.port('answers'), trackers: () => h.port('trackers') },
         signals: () => h.port('signals'),
+        logins: () => h.optional('newLogins'),
+        reads: pageReader(callParts(h, 'background')),
         key: new FormsKey({
           ...{ clock, store: () => h.store },
           secrets: () => ({
