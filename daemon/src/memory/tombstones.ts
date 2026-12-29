@@ -23,6 +23,7 @@ export const bare = (text: string): string =>
 /** A value as it is compared: without case, spaces at the ends or marks around it. */
 export const plain = (text: string): string =>
   bare(text)
+    .replace(/(^|\s)([.,])(?=\d)/gu, '$10$2')
     .replace(/\s+/g, ' ')
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
 
@@ -103,6 +104,16 @@ export function putTombstone(
     ...[o.id, o.kind, JSON.stringify(o.match), o.reason, o.mode],
     ...[o.gitObjects === undefined ? null : JSON.stringify(o.gitObjects), o.at],
   ]);
+  // A question and its labels may repeat a forgotten row. Withdraw the entire card before another tap can see it.
+  if (o.match.refs.length === 0) return;
+  const cards = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN memory_audit a ON a.target=c.id
+    WHERE c.state='open' AND a.op='asked' AND a.after ->> '$.do' IN ('care','amend','over')
+      AND EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN (SELECT value FROM json_each(?)))`,
+    )
+    .all([JSON.stringify(o.match.refs)]);
+  for (const card of cards) t.updateCard(String(card['id']), { state: 'superseded' });
 }
 
 /**

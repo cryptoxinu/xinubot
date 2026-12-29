@@ -239,7 +239,7 @@ test('dose.audience: a change in another chat does not share the time of day kep
   const rows = s.facts('valid_to IS NULL');
   assert.deepEqual(
     rows.map((f) => [f.value, f.knownTo]),
-    [['10 mg in the morning', ['one']]],
+    [['10 mg', ['two']]],
   );
   assert.doesNotMatch(JSON.stringify(s.notices()), /morning/);
 });

@@ -4,7 +4,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { PREDICATES, amountsIn, nameOf, predicateOf, secondOf } from '../predicates.ts';
 import { holds, plain, sameAmount } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
-import { bears, placeIn } from './evidence.ts';
+import { placeIn } from './evidence.ts';
 
 /*
  * Medicines, allergies and illnesses. Of these several hold at once, and one that is changed or ended by mistake is
@@ -17,7 +17,7 @@ export const isOfCare = (key: string): boolean => {
   return kind?.sensitive === 'health' && kind.many;
 };
 export const CARE_KINDS = PREDICATES.filter((p) => isOfCare(p.slug)).map((p) => p.slug);
-const IS = ['now', 'stops', 'maybe', 'asks', 'denies', 'past'] as const;
+const IS = ['now', 'stops', 'pauses', 'maybe', 'asks', 'denies', 'past'] as const;
 const HOW = ['all', 'beside', 'unclear'] as const;
 
 /** What one reading makes of the owner's words about one thing. The fields stand in `care-fields.md`. */
@@ -73,6 +73,8 @@ export const isOneName = (a: string, b: string): boolean => wordsOf(a).length > 
 export const isSameCare = (a: Care, b: Care): boolean =>
   a.kind === b.kind &&
   a.is === b.is &&
+  a.how === b.how &&
+  a.only === b.only &&
   plain(a.whose) === plain(b.whose) &&
   isAlike(a.name, b.name) &&
   sameAmount(a.amount, b.amount) &&
@@ -82,8 +84,38 @@ export const isSameCare = (a: Care, b: Care): boolean =>
 export const isNamed = (c: Care, words: string): boolean =>
   isOneName(c.nameWords, c.name) && holds(plain(words), plain(c.nameWords));
 /** Whether the dose that a reading gives stands in the owner's words, digit for digit. */
-export const isDoseSaid = (c: Care, words: string): boolean =>
-  (c.amount === '' || bears(words, c.amount)) && (c.schedule === '' || placeIn(words, c.schedule) !== null);
+export function isDoseSaid(c: Care, words: string, previous: string): boolean {
+  const amount = c.amount;
+  // Compare the complete amount, including the unit and any leading decimal separator.
+  if (amount !== '' && !amountsIn(amount).some((a) => sameAmount(a, amount))) return false;
+  const statements = words.split(
+    /[;!?\n]|[.](?!\d)|\s+(?:and|but|while)\s+|,\s*(?=\p{L}+\s+(?:takes?|uses?|has|is on)\b)/iu,
+  );
+  let named = false;
+  for (const statement of statements) {
+    const here = isNamed(c, statement);
+    // A second dose may follow the first without repeating the name.
+    const continued = named && /^\s*(?:[.,]?\d|\b(?:one|two|three|four|five|six)\b)/iu.test(statement);
+    named = here;
+    if (c.nameWords !== '' && !here && !continued) continue;
+    if (amount !== '' && !amountsIn(statement).some((a) => sameAmount(a, amount))) continue;
+    if (c.schedule !== '' && placeIn(statement, c.schedule) === null) continue;
+    if (c.whose === 'owner') {
+      if (
+        /\b(?:she|he|they|her|his|their)\b|\b(?!i\b|we\b)\p{L}+\s+(?:takes|uses|has|is on|stopped taking)\b|\p{L}['’]s\s/iu.test(
+          statement,
+        )
+      )
+        continue;
+    } else if (
+      !isIn(c.whose, statement) &&
+      !(isIn(c.whose, previous) && /\b(?:she|he|they|her|his|their)\b/iu.test(statement))
+    )
+      continue;
+    return true;
+  }
+  return false;
+}
 export const isIn = (name: string, text: string): boolean =>
   wordsOf(name).length > 0 && wordsOf(name).every((w) => holds(plain(text), w));
 

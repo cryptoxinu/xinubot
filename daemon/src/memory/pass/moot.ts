@@ -1,4 +1,4 @@
-import { UNANSWERED, standing } from '../retrieve/unsettled.ts';
+import { UNANSWERED, standing, overIn } from '../retrieve/unsettled.ts';
 import { HIDDEN, isTombstoned } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { type Pending, REPLACE } from './apply.ts';
@@ -22,11 +22,13 @@ export function whyMoot(r: Reader, cardId: string, answer?: string): string | nu
     return isThere && !isTombstoned(r, p.fact) ? null : CHANGED;
   }
   if (p.do === 'care') {
+    const refs = overIn(p);
+    if (standing(r, refs).length !== refs.length) return CHANGED;
     if (answer !== undefined && !Object.hasOwn(p.options, answer)) return null;
     const choices = answer === undefined ? Object.values(p.options) : [p.options[answer] ?? []];
     const isPast =
       choices.length > 0 &&
-      choices.every((acts) =>
+      choices.some((acts) =>
         acts.some(
           ({ fact, over }) =>
             standing(r, over).length < over.length || (fact !== null && isTombstoned(r, fact)),
@@ -37,6 +39,7 @@ export function whyMoot(r: Reader, cardId: string, answer?: string): string | nu
   const options: Record<string, string | string[]> = p.options;
   const named = answer === undefined ? Object.values(options).flat() : options[answer];
   if (named === undefined) return null;
+  if (p.do === 'amend' && standing(r, [p.beside]).length === 0) return CHANGED;
   if (p.do === 'sheet') return standing(r, [p.ref]).length > 0 ? null : CHANGED;
   const ids = [named].flat();
   if (p.do === 'forget') return ids.some((id) => isKept(r, id)) ? null : CHANGED;

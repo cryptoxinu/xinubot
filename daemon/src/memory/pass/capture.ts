@@ -6,12 +6,14 @@ import type { Store, Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
+import { withAmount } from '../predicates.ts';
+import { isOtherThing } from './matter.ts';
 import { CARE_KINDS } from './care.ts';
 import { readAgain } from './care-read.ts';
-import { carryOut, perform, givesWay } from './care-rows.ts';
+import { carryOut, perform, settleCare } from './care-rows.ts';
 import { holdsSecret } from '../secrets.ts';
 import type { Stems } from '../retrieve/stems.ts';
-import type { Audience, Fact, Reader } from '../types.ts';
+import type { Audience, Fact, NewFact, Reader } from '../types.ts';
 import {
   type Group,
   NONE_OF_THEM,
@@ -20,10 +22,12 @@ import {
   type Result,
   type Said,
   question,
+  finish,
+  settled,
 } from './apply.ts';
 import { type AskParts, type PassItem, piecesOf, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
-import { UNANSWERED } from '../retrieve/unsettled.ts';
+import { UNANSWERED, overIn } from '../retrieve/unsettled.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
 import { whyMoot } from './moot.ts';
@@ -680,10 +684,9 @@ export class Capture {
           return;
         }
         if (p.do === 'care') {
-          const acts = Object.values(p.options).flat();
           const chosen = Object.hasOwn(p.options, answer) ? p.options[answer] : undefined;
           if (chosen === undefined) {
-            for (const id of acts.flatMap((a) => a.over)) ledger.untie(t, id, p.beside);
+            for (const id of overIn(p)) ledger.untie(t, id, p.beside);
             return;
           }
           const m = { id: p.messageId, runId: '', at: this.#p.clock.now() };
@@ -692,11 +695,50 @@ export class Capture {
             if (id === null) throw new XinuError('conflict', 'What I know has changed since.');
             return id;
           });
-          givesWay(t, ledger, p.beside, acts, refs);
+          settleCare(t, ledger, threadId, p, chosen, refs);
           t.append({ type: 'memory.kept', threadId, payload: { threadId, messageId: p.messageId, refs } });
           return;
         }
+        if (p.do === 'over') {
+          const at = this.#p.clock.now();
+          for (const id of p.options[answer] ?? []) {
+            const row = ledger.read(t, id);
+            if (row?.validTo !== null) continue;
+            settled(t, ledger, g, row, finish(t, ledger, row, { id: p.messageId, runId: '', at }));
+          }
+          return;
+        }
         const ref = p.options[answer];
+        if (p.do === 'amend') {
+          const [row, beside] = [ref === undefined ? null : ledger.read(t, ref), ledger.read(t, p.beside)];
+          // The owner keeps both.
+          if (ref === undefined) for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
+          if (row === null || beside === null) return;
+          // Another thing in the place of the first: it has a row already, and the first is over.
+          if (
+            answer === p.over ||
+            withAmount(row.value, p.fact.value) === null ||
+            isOtherThing(p.fact, row)
+          ) {
+            ledger.end(t, row.id, beside.id);
+            ledger.tie(t, row.id, beside.id);
+            if (ledger.read(t, row.id)?.supersededBy === beside.id) settled(t, ledger, g, row, beside.id);
+            return;
+          }
+          const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
+          ledger.tie(t, row.id, kept.id);
+          // What stands beside it may say just that already.
+          ledger.end(t, beside.id, kept.id);
+          // One about somebody else is not replaced by it, and over all the same.
+          if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
+            finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
+          if (ledger.read(t, row.id)?.supersededBy === kept.id) settled(t, ledger, g, row, kept.id);
+          t.append({
+            ...{ type: 'memory.kept', threadId },
+            payload: { threadId, messageId: p.messageId, refs: [kept.id] },
+          });
+          return;
+        }
         if (ref === undefined) return;
         const messageId = p.messageId;
         if (p.do === 'forget') return this.#p.forgetIn(t, [ref], SAID_SO, { threadId, messageId });
@@ -800,6 +842,14 @@ const isAsideAlone = (words: string, phrases: readonly Phrase[]): boolean =>
   sentencesOf(words).length === 1 && phrases.some((p) => p.class === 'only_you' && saysLittle(p.rest));
 
 const SAID_SO = 'the owner said so';
+
+const amended = (row: Fact, f: NewFact): NewFact => ({
+  ...f,
+  ...{ kind: row.kind, scope: row.scope, space: row.space, subject: row.subject, predicate: row.predicate },
+  ...{ value: withAmount(row.value, f.value) ?? f.value, sensitive: row.sensitive },
+  ...(row.due === null ? {} : { due: row.due }),
+  knownTo: row.scope.startsWith('space:') ? f.knownTo : null,
+});
 
 /** Where the words of a message begin among those of its group. */
 const offsetOf = (g: Group, m: Said): number =>

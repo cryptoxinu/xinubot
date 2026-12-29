@@ -53,23 +53,30 @@ export function unanswered(r: Reader, refs: readonly string[]): Question[] {
     });
 }
 /** The rows that an answer to such a card may end. */
-const overIn = ({ options }: OfCare): string[] => [
-  ...new Set(
-    Object.values(options)
-      .flat()
-      .flatMap((a) => a.over),
-  ),
-];
+export const overIn = ({ options, refs }: OfCare): string[] =>
+  refs ?? [
+    ...new Set(
+      Object.values(options)
+        .flat()
+        .flatMap((a) => a.over),
+    ),
+  ];
 /** All questions about medicines, allergies and illnesses that the owner has not answered. */
-export const careAsked = (r: Reader): { cardId: string; isOpen: boolean; pending: OfCare }[] =>
+export const careAsked = (
+  r: Reader,
+): { threadId: string; cardId: string; isOpen: boolean; pending: OfCare }[] =>
   r
     .prepare(
-      `SELECT a.target, a.after, c.state FROM memory_audit a LEFT JOIN cards c ON c.id = a.target
+      `SELECT a.target, a.after, c.state, c.thread_id FROM memory_audit a LEFT JOIN cards c ON c.id = a.target
        WHERE ${UNANSWERED} AND a.after ->> '$.do' = 'care' ORDER BY a.rowid DESC`,
     )
     .all()
     .map((x) => ({
-      ...{ cardId: String(x['target']), isOpen: x['state'] === 'open' },
+      ...{
+        threadId: String(x['thread_id'] ?? ''),
+        cardId: String(x['target']),
+        isOpen: x['state'] === 'open',
+      },
       pending: JSON.parse(String(x['after'])) as OfCare,
     }));
 export const standing = (r: Reader, ids: readonly string[]): Fact[] =>

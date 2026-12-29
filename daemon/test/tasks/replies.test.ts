@@ -1307,7 +1307,7 @@ for (const [words, flight, room] of [
   ['Flight budget: 300 EUR, hotel budget: 180 EUR.', '300 EUR', '180 EUR'],
   ['300 EUR. Hotel budget: 180 EUR.', '300 EUR', '180 EUR'],
   ['Hotel budget: 180 EUR. 300 EUR for the flight.', '300 EUR', '180 EUR'],
-  ['Hotel budget: 180 EUR per night for 2 nights.', undefined, '180 EUR'],
+  ['Hotel budget: 180 EUR per night for 2 nights.', undefined, '180 EUR per night'],
   ['Hotel budget: 180 EUR, so 180 EUR.', undefined, '180 EUR'],
 ] as const)
   test(`tasks.rival: each price has its own question in "${words}"`, async (t) => {

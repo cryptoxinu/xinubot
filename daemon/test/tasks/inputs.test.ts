@@ -116,11 +116,8 @@ test('audit.latest: the last answer wins and a refused budget has no fallback', 
   const task = { title: 'Stay', inputs: [input(name, 'money')] };
   const known = ['120 EUR', '180 EUR'].map((value) => ({ name, value, from: 'answer' as const }));
   assert.equal(s.store.readTx((r) => resolveInputs(r, task, w, known)).inputs[0]?.value, '180 EUR');
-  const resolve = resolveInputs as (
-    ...args: [...Parameters<typeof resolveInputs>, string[]]
-  ) => ReturnType<typeof resolveInputs>;
   assert.deepEqual(
-    s.store.readTx((r) => resolve(r, task, w, known, [name])),
+    s.store.readTx((r) => resolveInputs(r, task, w, known, [name])),
     { inputs: [], missing: [name] },
   );
 });

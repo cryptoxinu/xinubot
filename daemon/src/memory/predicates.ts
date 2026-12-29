@@ -108,7 +108,8 @@ export function predicateKey(given: string, value: string): string {
 }
 
 const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|jpy|dollars?|euros?|pounds?|francs?|yen)(?![\\p{L}\\p{N}])|[%$€£¥]`;
-const NUMBER = `\\d+(?:[.,]\\d+)*`;
+const COUNT_WORD = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter';
+const NUMBER = `(?:\\d+(?:[.,]\\d+)*|[.,]\\d+|(?:${COUNT_WORD}))`;
 const AMOUNT = new RegExp(
   `(?<![\\p{L}\\p{N}])(?:(?:[$€£¥]|usd|eur|gbp|chf|jpy)\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
   'giu',

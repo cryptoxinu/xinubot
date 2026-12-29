@@ -28,6 +28,7 @@ function namesOf({ predicate, value }: Named): string[] {
   );
   return [...new Set(words)];
 }
+export const isOtherThing = (now: Named, row: Named): boolean => !isWithin(namesOf(now), namesOf(row));
 const isWithin = (a: readonly string[], b: readonly string[]): boolean => a.every((w) => b.includes(w));
 /** Whether words say nothing beside an amount of a kind of thing: "the dose is 10 mg now". */
 export const namesNothing = (of: Named): boolean => namesOf(of).length === 0;

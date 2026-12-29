@@ -167,7 +167,9 @@ test('care.distinct: similar names never take one another’s place', async (t) 
     ['medication', 'codeine', 'codeine with aspirin'],
   ] as const) {
     const s = captureLab(t);
+    s.judge = () => [drug(a.toLowerCase(), '', { kind })];
     await tell(s, 'I have ' + a, drug(a, '', { kind }));
+    s.judge = () => [drug(b.toLowerCase(), '', { kind })];
     await tell(s, 'I also have ' + b, drug(b, '', { kind }));
     assert.deepEqual(
       rows(s).map((f) => f.value),
@@ -175,6 +177,7 @@ test('care.distinct: similar names never take one another’s place', async (t) 
     );
     assert.deepEqual(s.cards(), []);
     if (kind === 'allergic_to') {
+      s.judge = () => [drug(a, '', { kind, is: 'stops' })];
       await tell(s, `My allergy to ${a} was ruled out`, drug(a, '', { kind, is: 'stops' }));
       assert.deepEqual(
         rows(s).map((f) => f.value),
@@ -196,6 +199,7 @@ test('care.intention: plans, questions and denials of another dose leave the cur
     const s = captureLab(t);
     await tell(s, 'I take 5 mg ramipril', first);
     const before = rows(s);
+    s.judge = () => [drug('Ramipril', '10 mg', { is })];
     await tell(s, text, dose('10 mg', { is }));
     assert.deepEqual(rows(s), before, text);
     assert.equal(s.facts().length, is === 'asks' ? 1 : 2, text);
@@ -207,6 +211,7 @@ test('care.reference: a single preceding name can identify a dose, two cannot', 
   for (const only of [true, false]) {
     const s = captureLab(t);
     const thread = s.chat();
+    s.judge = () => [drug('Ramipril', '10 mg', { only, name_words: '' })];
     s.answers(thread, only ? 'How much ramipril?' : 'Ramipril or cetirizine?');
     s.writer = () => [
       item({ predicate: 'medication', value: '10 mg', care: dose('10 mg', { only, name_words: '' }) }),

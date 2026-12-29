@@ -1,12 +1,13 @@
 import type { Tx } from '../../store/index.ts';
 import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF, isTheirWord } from '../ledger.ts';
 import { SAID_DOSE, amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
-import { careAsked, standing } from '../retrieve/unsettled.ts';
-import { tiesOf } from '../rivals.ts';
+import { careAsked, standing, overIn } from '../retrieve/unsettled.ts';
+
 import type { Fact, NewFact } from '../types.ts';
 import {
   type Group,
   type Placed,
+  type Pending,
   type Result,
   type Said,
   apply,
@@ -36,6 +37,7 @@ import { isBorneOut } from './evidence.ts';
 import { isOneSubject } from './matter.ts';
 import { thingsOf } from './pointed.ts';
 
+type Waiting = Extract<Pending, { do: 'care' }>;
 type OfCare = Extract<Decision, { do: 'care' }>;
 
 /** What becomes of the rows, as two readings that agree say it or as the owner taps it. */
@@ -50,7 +52,10 @@ interface Proposal extends Act {
   label: string;
 }
 /** `ask`: the words can mean each of these. `words`: they change nothing, and the owner's sentence says it. */
-type Plan = { do: 'act'; act: Proposal } | { do: 'ask'; acts: Proposal[] } | { do: 'words' | 'nothing' };
+type Plan =
+  | { do: 'act'; act: Proposal }
+  | { do: 'ask'; acts: Proposal[]; refs?: string[] }
+  | { do: 'words' | 'nothing' };
 
 interface Scene {
   t: Tx;
@@ -153,8 +158,17 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
       else if (old !== null && asText(old) !== asText(act)) acts.set(act.label, null);
     }
   }
-  const shown = [...acts.values()].filter((act) => act !== null).slice(0, MOST_BUTTONS);
-  const over = [...new Set(shown.flatMap((a) => a.over))];
+  const all = [...acts.values()].filter((act) => act !== null);
+  const shown = all.slice(0, MOST_BUTTONS);
+  const over = [
+    ...new Set(
+      said.flatMap(({ plan }) => [
+        ...actsOf(plan).flatMap((a) => a.over),
+        ...(plan.do === 'ask' ? (plan.refs ?? []) : []),
+      ]),
+    ),
+  ];
+  const choices = Object.fromEntries(all.map(({ label, fact, over }) => [label, { fact, over }]));
   const words = [...new Set(said.map(({ d }) => d.words.value))].join(' ').slice(0, 500);
   // Keep the sentence separate from the list of medicines. Its kind still lets a question find that side
   // when this bot alone knows it and cannot read the other side.
@@ -184,7 +198,7 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
         g,
         `You said "${words.slice(0, 200)}". Which item did you mean?`,
         ['I’ll tell you in chat', NO],
-        { do: 'care', options: {}, beside: kept.id, messageId: m.id },
+        { do: 'care', options: {}, refs: over, beside: kept.id, messageId: m.id },
       );
     }
     return kept;
@@ -194,17 +208,16 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
     shown.map(({ label, fact, over }) => [label, [{ fact, over }]]),
   );
   // Alternative readings of one statement are choices, even if they name different medicines.
-  if (
-    shown.length > 1 &&
-    areApart(shown) &&
+  const separate =
+    all.length > 1 &&
+    areApart(all) &&
     said.every(({ plan }) => actsOf(plan).length <= 1) &&
-    new Set(said.map(({ d }) => d)).size >= shown.length
-  )
-    options[ALL] = Object.values(options).flat();
+    new Set(said.map(({ d }) => d)).size >= all.length;
+  if (separate && shown.length === all.length) options[ALL] = Object.values(options).flat();
   const no = shown.length > 1 ? NEITHER : NO;
   const prompt = `You said: "${words.slice(0, 200)}". What is right?`;
   question(t, ledger, g, prompt, [...Object.keys(options), no], {
-    ...{ do: 'care', options, beside: kept.id, messageId: m.id },
+    ...{ do: 'care', options, refs: over, choices, separate, beside: kept.id, messageId: m.id },
   });
   return kept;
 }
@@ -232,11 +245,19 @@ function planOf(s: Scene, c: Care): Plan {
   if (c.is === 'asks') return { do: 'nothing' };
   const { t, ledger, g, m, previous } = s;
   if (c.is === 'maybe') return { do: 'words' };
-  if (!isDoseSaid(c, m.words)) return { do: 'ask', acts: [] };
+
   const all = ledger
     .ofKind(t, g, c.kind)
     .filter((f) => isOneSubject(f.subject, c.whose) && f.value !== NONE_VALUE);
   const rows = all.filter((f) => ledger.saidAt(t, f) <= m.at && f.source !== m.id);
+  if (
+    c.is === 'pauses' ||
+    (c.is === 'stops' &&
+      /\b(?:until|till|temporarily|for\s+\S+\s+(?:days?|weeks?|months?))\b/iu.test(m.words)) ||
+    !isDoseSaid(c, m.words, previous)
+  ) {
+    return { do: 'ask', acts: [], refs: rows.filter((f) => !c.name || isRowOf(c, f)).map((f) => f.id) };
+  }
   if (!isMeant(s, c, rows)) {
     const things = [...new Map(rows.map((f) => [nameIn(f).toLowerCase(), f])).values()];
     const each = things.flatMap((f) => actsOf(planFor(s, { ...c, name: nameIn(f), how: 'all' }, rows)));
@@ -265,7 +286,6 @@ function isMeant({ m, previous }: Scene, c: Care, rows: readonly Fact[]): boolea
 }
 
 function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
-  const { t } = s;
   const isBare = c.amount === '' && c.schedule === '';
   const own = rows.filter((f) => isRowOf(c, f));
   const near = rows.filter((f) => mayBeRowOf(c, f));
@@ -282,18 +302,12 @@ function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
   const before = own;
   const [is] = exact;
   if (is !== undefined) {
-    // Mentioning a medicine does not make an imported dose or time the owner's own.
     const stored = doseOf(is);
-    if (!isTheirWord(is) && ((!c.amount && stored.amount) || (!c.schedule && stored.schedule))) {
-      return { do: 'act', act: writes(s, c) };
+    if (!mayCarry(s, is) && ((!c.amount && stored.amount) || (!c.schedule && stored.schedule))) {
+      return { do: 'act', act: writes(s, c, is) };
     }
-    // The statement repeats a single dose, not an instruction to stop the others.
-    if (c.schedule !== '' && exact.length === 1) return { do: 'act', act: again(s, c, is, []) };
-    const rivals = before.filter((f) => f.id !== is.id);
-    if (c.how !== 'all' || isBare || rivals.length === 0) return { do: 'act', act: again(s, c, is, []) };
-    const act = again(s, c, is, rivals);
-    const isTied = (f: Fact): boolean => tiesOf(t, [f.id]).some((x) => [x.older, x.newer].includes(is.id));
-    return rivals.every(isTied) ? { do: 'act', act } : { do: 'ask', acts: [act] };
+    const rivals = c.how === 'all' && !isBare ? before.filter((f) => f.id !== is.id) : [];
+    return { do: 'act', act: again(s, c, is, rivals) };
   }
   if (before.length === 0 && near.length === 0) return { do: 'act', act: writes(s, c) };
   const [row, ...more] = before;
@@ -309,14 +323,24 @@ function thingOf({ whose, kind, name }: Care): string {
   const own = whose === 'owner' ? '' : `${whose}'s `;
   return capital(kind === 'allergic_to' ? `${own === '' ? 'the ' : own}allergy to ${name}` : `${own}${name}`);
 }
+// Inherited details must be the owner's own and visible to everyone who will read this statement.
+function mayCarry({ g, d }: Scene, row: Fact): boolean {
+  const to = row.knownTo;
+  return (
+    isTheirWord(row) &&
+    (to === null ||
+      (to.includes(g.bot) && d.base.knownTo !== null && d.base.knownTo.every((bot) => to.includes(bot))))
+  );
+}
 /** `instead`: the row whose place it takes. */
 function writes(s: Scene, c: Care, instead?: Fact, isAlso = false): Proposal {
   const { t, ledger, g, m, d } = s;
   const was = instead === undefined ? undefined : doseOf(instead);
   // Only a reading that has all of the intake in mind comes here with a row and no time of day.
+  const inherited = instead !== undefined && mayCarry(s, instead) ? was : undefined;
   const dose = {
-    amount: c.amount || (was?.amount ?? ''),
-    schedule: c.schedule || (was?.schedule ?? ''),
+    amount: c.amount || (inherited?.amount ?? ''),
+    schedule: c.schedule || (inherited?.schedule ?? ''),
   };
   // "Peanuts, badly" says more than the name does.
   const own = d.base.quote;
@@ -355,14 +379,12 @@ function audienceOf(
   row: Fact,
   fact: NewFact,
 ): Pick<NewFact, 'knownTo' | 'knownBy'> {
-  const { knownTo, knownBy } = row;
-  const was = doseOf(row);
-  if (
-    knownTo !== null &&
-    !knownTo.includes(g.bot) &&
-    (!isNamed(c, m.words) || (!c.amount && was.amount !== '') || (!c.schedule && was.schedule !== ''))
-  )
-    return { knownTo, knownBy };
+  if (fact.knownBy === 'owner') return { knownTo: fact.knownTo, knownBy: fact.knownBy };
+  if (row.knownTo !== null && !row.knownTo.includes(g.bot)) {
+    if (!isNamed(c, m.words)) return { knownTo: row.knownTo, knownBy: row.knownBy };
+    if (row.knownBy === 'owner' || (c.schedule === '' && doseOf(row).schedule !== ''))
+      return { knownTo: [g.bot], knownBy: 'owner' };
+  }
   return { knownTo: row.scope.startsWith('space:') ? fact.knownTo : null, knownBy: fact.knownBy };
 }
 /** It says what a row says already. */
@@ -409,21 +431,74 @@ export function perform(
 }
 /** An older card about the same thing has its answer, or a newer card asks it now. Its sentence gives way. */
 function overtaken(t: Tx, ledger: Ledger, { fact, over }: Act, by: string): void {
-  const isAbout = (a: Act): boolean =>
-    a.over.some((id) => over.includes(id)) ||
-    (a.fact !== null &&
-      fact !== null &&
-      isOneSubject(a.fact.subject, fact.subject) &&
-      a.fact.space === fact.space &&
-      a.fact.predicate.split('/')[0] === fact.predicate.split('/')[0] &&
-      isOneName(nameIn(a.fact), nameIn(fact)));
   for (const q of careAsked(t)) {
-    const acts = Object.values(q.pending.options).flat();
-    if (!acts.some(isAbout)) continue;
+    const acts = choicesOf(q.pending);
+    const done = { fact, over };
+    if (
+      !Object.values(acts).some((a) => sameThing(a, done)) &&
+      !overIn(q.pending).some((id) => over.includes(id))
+    )
+      continue;
     if (q.isOpen) t.updateCard(q.cardId, { state: 'superseded' });
     ledger.audit(t, { op: 'answered', target: q.cardId, origin: 'system' });
-    if (q.pending.beside !== by) givesWay(t, ledger, q.pending.beside, acts, [by]);
+    if (q.pending.beside !== by) settleCare(t, ledger, q.threadId, q.pending, [done], [by]);
   }
+}
+function sameThing(a: Act, b: Act): boolean {
+  return (
+    a.over.some((id) => b.over.includes(id)) ||
+    (a.fact !== null &&
+      b.fact !== null &&
+      isOneSubject(a.fact.subject, b.fact.subject) &&
+      a.fact.space === b.fact.space &&
+      a.fact.predicate.split('/')[0] === b.fact.predicate.split('/')[0] &&
+      isOneName(nameIn(a.fact), nameIn(b.fact)))
+  );
+}
+function choicesOf(p: Waiting): Record<string, Act> {
+  return (
+    p.choices ??
+    Object.fromEntries(
+      Object.entries(p.options).flatMap(([label, acts]) =>
+        acts.length === 1 && acts[0] !== undefined ? [[label, acts[0]]] : [],
+      ),
+    )
+  );
+}
+/** Choosing one of several independent changes leaves a single question for the rest. */
+export function settleCare(
+  t: Tx,
+  ledger: Ledger,
+  threadId: string,
+  p: Waiting,
+  done: Act[],
+  by: string[],
+): void {
+  const choices = Object.entries(choicesOf(p));
+  const independent = p.separate ?? Object.hasOwn(p.options, ALL);
+  const left = independent ? choices.filter(([, a]) => !done.some((b) => sameThing(a, b))) : [];
+  const row = ledger.read(t, p.beside);
+  if (left.length && row !== null && threadId !== '') {
+    const refs = overIn(p).filter((id) => !done.some((a) => a.over.includes(id)));
+    for (const id of overIn(p)) if (!refs.includes(id)) ledger.untie(t, id, p.beside);
+    const options = Object.fromEntries(left.slice(0, MOST_BUTTONS).map(([label, a]) => [label, [a]]));
+    question(
+      t,
+      ledger,
+      { threadId, labels: row.labels },
+      'Which other change should I keep?',
+      [...Object.keys(options), NO],
+      {
+        ...p,
+        choices: Object.fromEntries(left),
+        refs,
+        options,
+        separate: true,
+      },
+    );
+    return;
+  }
+  givesWay(t, ledger, p.beside, [{ fact: null, over: overIn(p) }], by);
 }
 /** The sentence that stood beside the rows has done its work: it is told neither as a doubt nor as an earlier value. */
 export function givesWay(

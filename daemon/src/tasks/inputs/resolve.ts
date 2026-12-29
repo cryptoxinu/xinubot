@@ -8,7 +8,8 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
 import { saidIn } from '../teach/said.ts';
-import { type Read, readIn } from './values.ts';
+import { priceFor, pairedPrices, namedBudgets, ownPart } from './said.ts';
+import { type Read, readIn, pricesIn } from './values.ts';
 
 export type From = 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer';
 export interface InputValue {
@@ -104,6 +105,7 @@ export function resolveInputs(
   task: Pick<TaskJson, 'title' | 'inputs'>,
   w: { bot: string; space: string; threadId: string; runId: string; at: number },
   known: readonly InputValue[] = [],
+  refused: readonly string[] = [],
 ): Resolved {
   const { now, before, today } = wordsOf(r, w.threadId, w.runId);
   /** A day that is over is no answer to "when", wherever it was found. */
@@ -119,16 +121,46 @@ export function resolveInputs(
     `(?<![\\p{L}\\p{N}])${RegExp.escape(task.title)}(?![\\p{L}\\p{N}])[\\s,:;-]*`,
     'giu',
   );
+  const budgets = task.inputs.filter((i) => i.type === 'money');
   const find = (i: TaskInput, from: readonly Words[]): Read => {
     for (const { words, day } of from) {
-      const read = readIn(i, words.replace(title, ' ').trim(), day);
+      let text = words.replace(title, ' ').trim();
+      if (i.type === 'money') {
+        text = ownPart(text);
+        if (budgets.length > 1) {
+          const pair = pairedPrices(
+            text,
+            budgets,
+            (field, part) => namedBudgets(part, budgets).includes(field),
+            (part) => pricesIn(part, day, false),
+          )?.get(i.name);
+          if (pair !== undefined) text = pair;
+          else if (
+            !priceFor(
+              text,
+              budgets,
+              i.name,
+              budgets.map((b) => b.name),
+            )
+          ) {
+            if (pricesIn(text, day, false).size && namedBudgets(text, budgets).length !== 1)
+              return { value: null, isDoubtful: true };
+            continue;
+          }
+        }
+      }
+      const read = readIn(i, text, day);
       // What was said before a message that leaves it open may be what that message has changed.
       if (read.isDoubtful || (read.value !== null && !isOver(i, read.value))) return read;
     }
     return { value: null, isDoubtful: false };
   };
   for (const i of task.inputs) {
-    const given = known.find((k) => k.name === i.name && k.from === 'answer');
+    if (refused.includes(i.name)) {
+      missing.push(i.name);
+      continue;
+    }
+    const given = known.findLast((k) => k.name === i.name && k.from === 'answer');
     const said = find(i, now);
     // "900 euros or 1,200 euros": they did speak of it, so neither the thread nor what the task assumes answers for them.
     if (given === undefined && said.isDoubtful) {

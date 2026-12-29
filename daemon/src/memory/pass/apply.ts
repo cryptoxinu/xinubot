@@ -55,7 +55,29 @@ export type Pending =
    * What was said of a medicine, an allergy or an illness, and could not be told for certain: what each option does.
    * `beside`: the row with the owner's sentence, until they have said.
    */
-  | { do: 'care'; options: Record<string, Act[]>; beside: string; messageId: string }
+  | {
+      do: 'care';
+      options: Record<string, Act[]>;
+      choices?: Record<string, Act>;
+      refs?: string[];
+      separate?: boolean;
+      beside: string;
+      messageId: string;
+    }
+  /** Which of these is over. */
+  | { do: 'over'; options: Record<string, string[]>; messageId: string }
+  /**
+   * A new value, of one of these or of something new. `beside`: the row that holds it until the owner has said. `over`: the
+   * option by which the first thing is over and this one is another.
+   */
+  | {
+      do: 'amend';
+      options: Record<string, string>;
+      fact: NewFact;
+      beside: string;
+      over?: string;
+      messageId: string;
+    }
   /** A preference that several bots needed: the pages it goes to, by what the owner taps. */
   | { do: 'sheet'; options: Record<string, string[]>; ref: string };
 

@@ -378,14 +378,18 @@ export function tasksModule(): DaemonModule {
         const {
           values: known,
           maybe,
-          refused,
+          refused: declined,
         } = await replyInputs(writer, ctx, task.inputs, run, answer, today);
+        const refused = [...new Set([...(run.refused ?? []), ...declined])];
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;
-          const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
-            ...run.inputs.filter((i) => i.from === 'answer'),
-            ...known,
-          ]);
+          const next = resolveInputs(
+            t,
+            task,
+            { bot, space, threadId, runId, at: clock.now() },
+            [...run.inputs.filter((i) => i.from === 'answer'), ...known],
+            refused,
+          );
           // Ask about every budget still in doubt in one go, including after a partial answer.
           const left = next.missing.filter((name) => !refused.includes(name));
           const budget = task.inputs.some((i) => i.type === 'money' && left.includes(i.name));

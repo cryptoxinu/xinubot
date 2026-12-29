@@ -9,7 +9,7 @@ import { valuesFrom } from './ask.ts';
 import { labelOf, numericText, prefixOf, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { type Budgets, barePrices, budgetsIn } from './budgets.ts';
-import { ownPart, pairedPrices, withoutRefused } from './said.ts';
+import { ownPart, pairedPrices, withoutRefused, ownWords, namedBudgets, priceFor } from './said.ts';
 import { NOT_THIS, amountSpans, continuesRefusal, pricesIn, readForReply, valueIn } from './values.ts';
 
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
@@ -172,10 +172,6 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
   return { labelled, excluded, remaining, rest: rest.join('').trim(), choices: choices.join('') };
 }
 
-/** The words of a name that no other of these has: "hotel" of "hotel budget" beside "flight budget". */
-const ownWords = (input: TaskInput, all: TaskInput[]): string[] =>
-  [...meant(input.name)].filter((w) => !all.some((i) => i !== input && meant(i.name).has(w)));
-
 /**
  * The budgets that these words leave open. A price settles one only when no other could be meant: neither a second one in
  * the same words, nor one without a label that comes after a labelled one. "Hotel budget: 180 EUR. Hmm, 220 EUR" can
@@ -212,19 +208,22 @@ const CAN_BE_REFUSED: ReadonlySet<string> = new Set(['date', 'days', 'person', '
 /** A prose answer cannot fill a budget via the ordinary field reader, even if a price stands alone in a clause. */
 export async function replyInputs(
   writer: WriterParts,
-  ctx: OneCall & { signal: AbortSignal },
+  ctx: OneCall & { signal: AbortSignal; stepId: string },
   inputs: TaskInput[],
   pending: Resolved & { maybe?: Budgets['maybe']; refused?: string[] },
   said: string,
   today: Day,
 ): Promise<Budgets> {
   const answer = ownPart(said);
+  const budgets = inputs.filter((i) => i.type === 'money');
+  const changes = namedBudgets(answer, budgets).map((i) => i.name);
   const run = {
     ...pending,
     inputs: pending.inputs.filter((i) => !pending.refused?.includes(i.name)),
-    missing: pending.missing.filter((name) => !pending.refused?.includes(name)),
+    missing: [...new Set([...pending.missing, ...changes])].filter(
+      (name) => !pending.refused?.includes(name),
+    ),
   };
-  const budgets = inputs.filter((i) => i.type === 'money');
   const open = run.inputs.filter((i) => i.isOpen && budgets.some((b) => b.name === i.name));
   const names = budgets
     .filter((i) => run.missing.includes(i.name) || open.some((x) => x.name === i.name))
@@ -235,7 +234,7 @@ export async function replyInputs(
   }
   const [fields, read] = await Promise.all([
     readFields(writer, ctx, inputs, run, answer, today, true),
-    budgetsIn(writer, ctx, names, answer, proposed),
+    budgetsIn(writer, ctx, names, answer, proposed, budgets),
   ]);
   return { ...read, values: [...fields, ...read.values] };
 }
@@ -289,6 +288,18 @@ export async function readFields(
       found.set(i.name, priced);
       continue;
     }
+    if (
+      i.type === 'money' &&
+      budgets.length > 1 &&
+      !priceFor(
+        answer,
+        budgets,
+        i.name,
+        missing.filter((x) => x.type === 'money').map((x) => x.name),
+      ) &&
+      !labelled.has(i.name)
+    )
+      continue;
     const part = labelled.get(i.name);
     let words = part ?? (i.type === 'choice' ? choices : rest);
     if (open.includes(i)) {

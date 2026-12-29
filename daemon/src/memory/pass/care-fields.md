@@ -15,7 +15,8 @@ Each medicine, allergy or illness is told in these fields, every one by itself:
 - `is`: what the owner says of it:
   - `now`: it is so. An order to note, change or update it is `now` as well, also when it is put as a question: "Can you
     update my ramipril to 10 mg?"
-  - `stops`: it is no longer so, or it never was.
+  - `stops`: it is no longer so, or it never was. A temporary break is never a stop.
+  - `pauses`: a temporary break. Copy the full end or duration into `schedule`, including “until” or “for”.
   - `maybe`: it is planned, advised, considered, wished for, guessed, or only what somebody else says.
   - `asks`: it is only asked: "Is my ramipril 10 mg?", "Do you remember whether I take it?"
   - `denies`: they only say what the dose is not: "My ramipril is not 10 mg."

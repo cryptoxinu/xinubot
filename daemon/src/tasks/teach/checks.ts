@@ -27,10 +27,13 @@ const FIELD: readonly [RegExp, string][] = [
 const fieldIn = (words: string): string | undefined => FIELD.find(([form]) => form.test(words))?.[1];
 // A currency and its amount share a line. A count on the next line starts a separate answer.
 const MONEY =
-  /(?:(€|\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf))[\p{Zs}\t]*(\d[\d.,]*)|(\d[\d.,]*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf))?)(?![\d\p{L}])/giu;
+  /(?:(€|(?<!\p{L})(?:[a-z]{1,3})?\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf|cad|aud|nzd))[\p{Zs}\t]*(\d[\d.,]*)|(\d[\d.,]*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf|cad|aud|nzd))?)(?![\d\p{L}])/giu;
 const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:€|euros?|eur)$/i, 'EUR'],
-  [/^(?:\$|dollars?|usd)$/i, 'USD'],
+  [/^(?:(?:us)?\$|dollars?|usd)$/i, 'USD'],
+  [/^(?:ca?\$|cad)$/i, 'CAD'],
+  [/^(?:au?\$|aud)$/i, 'AUD'],
+  [/^(?:nz\$|nzd)$/i, 'NZD'],
   [/^(?:£|pounds?|gbp)$/i, 'GBP'],
   [/^(?:francs?|chf)$/i, 'CHF'],
 ];
@@ -47,18 +50,31 @@ export function decimalOf(said: string): string | null {
 export interface Amount {
   value: string;
   currency?: string;
+  period?: string;
   start: number;
   end: number;
 }
+export const priceOf = (a: Amount): string => [a.value, a.currency, a.period].filter(Boolean).join(' ');
+const PERIOD =
+  /^(?:[ \t]+(?:per|a|each)[ \t]+|[ \t]*\/[ \t]*)(?:night|day|week|month|year|hour|person|passenger|room|trip|ticket|leg)\b/iu;
 export const amountsIn = (words: string): Amount[] =>
   [...words.matchAll(MONEY)].flatMap((m): Amount[] => {
     const value = decimalOf(m[2] ?? m[3] ?? '');
     if (value === null) return [];
     const sign = m[1] ?? m[4] ?? '';
-    const currency = CURRENCY.find(([form]) => form.test(sign))?.[1];
+    const currency = CURRENCY.find(([form]) => form.test(sign))?.[1] ?? (sign || undefined);
     // The point after it ends the sentence.
     const end = m.index + m[0].replace(/[\s.,]+$/u, '').length;
-    return [{ value, start: m.index, end, ...(currency === undefined ? {} : { currency }) }];
+    const period = PERIOD.exec(words.slice(end))?.[0] ?? '';
+    return [
+      {
+        value,
+        start: m.index,
+        end: end + period.length,
+        ...(currency === undefined ? {} : { currency }),
+        ...(period === '' ? {} : { period: period.trim() }),
+      },
+    ];
   });
 
 /** Small numbers as people say them. */

@@ -9,6 +9,7 @@ import type { Tx } from '../../src/store/index.ts';
 import type { Fact } from '../../src/memory/types.ts';
 import type { ModelClient, ModelRef, ModelRequest } from '../../src/models/types.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { secondReading } from './care-readings.ts';
 import { type RecallLab, recallLab } from './memory-lab.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
@@ -198,16 +199,12 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
         Object.hasOwn(req.output['properties'] as JsonObject, 'statements');
       (judge ? s.judgments : s.requests).push(text);
       const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
-      const answer = judge && s.judge !== undefined ? (s.judge(said, text) ?? '') : s.writer(said, text);
+      const answer = judge ? ((s.judge ?? secondReading)(said, text) ?? '') : s.writer(said, text);
       if (answer instanceof Error) throw answer;
       const words =
         typeof answer === 'string'
           ? answer
-          : JSON.stringify(
-              judge
-                ? { statements: s.judge === undefined ? answer.flatMap((i) => i['care'] ?? []) : answer }
-                : { items: namedIn(text, answer) },
-            );
+          : JSON.stringify(judge ? { statements: answer } : { items: namedIn(text, answer) });
       const ref = s.chain[0] ?? { provider: '', model: '' };
       yield { type: 'text' as const, index: 0, text: words, done: true };
       yield { type: 'stop' as const, ref, reason: 'end' as const };

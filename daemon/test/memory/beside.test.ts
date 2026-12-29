@@ -213,20 +213,41 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
 });
 
 test('beside.instead: one thing in the place of another ends the old one once the owner says so, under a key of its own', async (t) => {
-  const { s } = await two(
-    t,
-    ['I take ramipril, 5 mg', med('5 mg', { predicate: 'medication/ramipril' })],
-    [
-      'I take metformin 500 mg instead of ramipril',
-      (updates) => med('500 mg', { predicate: 'medication/metformin', updates }),
-    ],
-  );
-  // Both readers identify the new medicine alone. No field says the other one stopped.
-  assert.deepEqual([values(s), s.cards()], [['5 mg', '500 mg'], []]);
+  const s = captureLab(t);
+  const chat = s.chat();
+  s.writer = says(med('5 mg', { predicate: 'medication/ramipril' }));
+  await s.say(chat, 'I take ramipril, 5 mg');
+  const text = 'I take metformin 500 mg instead of ramipril';
   s.writer = says(
-    med('', { predicate: 'medication/ramipril', span: 'I stopped ramipril', stance: 'denied' }),
+    med('500 mg', { predicate: 'medication/metformin', span: text }),
+    med('', { predicate: 'medication/ramipril', stance: 'denied', span: text }),
   );
-  await s.say(s.chat(), 'I stopped ramipril');
+  s.judge = () => [
+    {
+      kind: 'medication',
+      whose: 'owner',
+      name: 'Ramipril',
+      name_words: 'ramipril',
+      amount: '',
+      schedule: '',
+      is: 'stops',
+      how: 'all',
+      only: false,
+    },
+    {
+      kind: 'medication',
+      whose: 'owner',
+      name: 'Metformin',
+      name_words: 'metformin',
+      amount: '500 mg',
+      schedule: '',
+      is: 'now',
+      how: 'all',
+      only: false,
+    },
+  ];
+  await s.say(chat, text);
+  assert.deepEqual([values(s).filter((v) => v !== '(none)'), s.cards()], [['500 mg'], []]);
   const [old, now] = s.facts();
   assert.ok(now && old);
   assert.equal(old.validTo === null, false);

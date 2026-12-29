@@ -1,7 +1,7 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
 import { bare } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { type Amount, COUNT, amountsIn } from '../teach/checks.ts';
+import { type Amount, COUNT, amountsIn, priceOf } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
 import { anotherField, countNoun, numericText } from './labels.ts';
@@ -274,9 +274,7 @@ function moneyIn(words: string, today: Day): Reading {
   );
   const bounded = (of: typeof all) => of.filter((g) => g.bounded);
   const strongest = [bounded(withSign), withSign, bounded(all), free].find((x) => x.length > 0) ?? [];
-  const values = strongest.flatMap((g) =>
-    g.amounts.map((a) => [a.value, a.currency].filter(Boolean).join(' ')),
-  );
+  const values = strongest.flatMap((g) => g.amounts.map(priceOf));
   if (!values.length && possible.some((g) => g.refused)) return { value: null, isDoubtful: true };
   return readingOf(values, strongest);
 }

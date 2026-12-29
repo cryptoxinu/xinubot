@@ -1,5 +1,25 @@
 import { FORWARDED } from '../../memory/pass/own-words.ts';
+import { meant } from '../teach/words.ts';
+import { labelOf } from './labels.ts';
 import type { TaskInput } from '../schema/types.ts';
+export const ownWords = (input: TaskInput, all: readonly TaskInput[]): string[] =>
+  [...meant(input.name)].filter((w) => !all.some((i) => i !== input && meant(i.name).has(w)));
+export function namedBudgets(words: string, budgets: readonly TaskInput[]): TaskInput[] {
+  const heard = meant(words);
+  return budgets.filter((i) => labelOf(i).test(words) || ownWords(i, budgets).some((w) => heard.has(w)));
+}
+/** A single price is evidence only for the field named with it, or the only field still missing. */
+export function priceFor(
+  words: string,
+  budgets: readonly TaskInput[],
+  name: string,
+  missing: readonly string[],
+): boolean {
+  const named = namedBudgets(words, budgets);
+  return named.length === 0
+    ? missing.length === 1 && missing[0] === name
+    : named.length === 1 && named[0]?.name === name;
+}
 const straight = (words: string): string => words.replaceAll('’', "'");
 const OF_OTHERS = /^[ \t]*.{0,80}\b(?:wrote|writes|said|says):[ \t]*$/imu;
 /** The owner's own words in an answer: nothing that is quoted, and nothing from where the words of somebody else begin. */
