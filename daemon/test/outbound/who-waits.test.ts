@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { isWaitingDraft } from '../../src/gateway/asked.ts';
+import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
 import { soon } from '../support/engine-start.ts';
 import { HOUR, IF_ALLOWED, actions, knowsThreads, told as botHeard } from '../support/if-allowed.ts';
