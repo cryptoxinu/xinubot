@@ -155,7 +155,7 @@ const thingsIn = (quote: string): string[] =>
   );
 /** The files that hang on a mail. The picture of a signature stands in the text and is none. */
 export const filesOf = (r: Read): string[] =>
-  r.w.attachments.flatMap((a) => (a.isInline === true ? [] : [a.name]));
+  r.m.attachments.flatMap((a, i) => (r.w.attachments[i]?.isInline === true ? [] : [a.name]));
 const digestOf = (link: string): string => sha256Hex(`link:${link.toLowerCase()}`).slice(0, 16);
 /** The links of a mail that lead to something. The address of a site alone, as below a name, brings nothing. */
 const linksIn = (r: Read): string[] =>

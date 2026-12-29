@@ -10,6 +10,7 @@ import {
   linesFor,
   ownDomain,
 } from '../../src/finders/kinds/mail.ts';
+import { askedOf } from '../../src/finders/look-mail.ts';
 import { nameOf, shownAs } from '../../src/finders/kinds/read.ts';
 import type { Candidate, NoticedKind } from '../../src/finders/types.ts';
 import { NOW, type Said, readOf } from './support/read.ts';
@@ -74,6 +75,9 @@ test('finders.kept: a later mail to that person that brings it, and nothing that
 
 test('finders.kept_signature: the picture and the links of a signature bring nothing', () => {
   const said = "I'll send you the plan by Friday.";
+  const r = readOf({ files: ['original.pdf'], pictures: ['logo.png'] });
+  r.m.attachments = r.m.attachments.map((a) => ({ ...a, name: 'masked.pdf' }));
+  assert.deepEqual(askedOf(r, []).files, ['masked.pdf']);
   const signed = 'Sam Lee\nhttps://plan.example/\nhttps://social.example/in/plan-sam';
   const c = card('promise', { sent: true, text: `${said}\n${signed}` }, said);
   const promise = { fields: c.fields, quote: said, accountId: 'acc_1' };
