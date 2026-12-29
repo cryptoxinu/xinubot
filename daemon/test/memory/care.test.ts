@@ -370,6 +370,7 @@ test('audit.words: a dose in words changes without becoming a time', async (t) =
 for (const words of [
   'I take ramipril. Mother takes cetirizine 20 mg.',
   'Mother takes ramipril 20 mg.',
+  'Mother takes ramipril, I take cetirizine 20 mg.',
   'I take ramipril and Mother takes cetirizine 20 mg.',
 ]) {
   test('audit.whose: ' + words, async (t) => {
@@ -416,20 +417,47 @@ test('audit.pause: no permanent stop where a pause has an end', async (t) => {
   assert.equal(active(s).length, 1);
   assert.match(JSON.stringify(active(s)), /until Friday/);
 });
-for (const imported of [true, false])
-  test('audit.source: no borrowing from ' + (imported ? 'imports' : 'a private row'), async (t) => {
+test('audit.source: no borrowing from a private row', async (t) => {
+  const s = captureLab(t);
+  s.keep({
+    subject: 'owner',
+    predicate: 'medication/ramipril',
+    value: '5 mg daily',
+    knownBy: 'owner',
+    knownTo: ['two'],
+  });
+  s.judge = () => [drug('Ramipril', '10 mg')];
+  await tell(s, 'My ramipril is 10 mg now', now);
+  assert.deepEqual(values(s), ['10 mg']);
+  assert.deepEqual(rows(s)[0]?.knownTo, ['one']);
+  assert.doesNotMatch(JSON.stringify(active(s)), /daily/);
+});
+for (const amount of ['5 mg', '10 mg'])
+  test('audit.source: ' + amount + ' without the imported schedule leaves both sides in doubt', async (t) => {
     const s = captureLab(t);
-    s.keep({
+    const before = s.keep({
       subject: 'owner',
       predicate: 'medication/ramipril',
       value: '5 mg daily',
-      ...(imported ? { source: 'prp_example' } : { knownBy: 'owner', knownTo: ['two'] }),
-    });
-    s.judge = () => [drug('Ramipril', '10 mg')];
-    await tell(s, 'My ramipril is 10 mg now', now);
-    assert.deepEqual(values(s), ['10 mg']);
-    assert.deepEqual(rows(s)[0]?.knownTo, ['one']);
+      source: 'prp_example',
+    }).id;
+    s.judge = () => [drug('Ramipril', amount)];
+    await tell(s, 'My ramipril is ' + amount + ' now', dose(amount));
+    assert.deepEqual(values(s), ['5 mg daily']);
+    assert.equal(active(s).length, 1);
+    const [one, ...others] = s.store.readTx((r) => unanswered(r, [before]));
+    assert.deepEqual(others, []);
+    assert.equal(one?.cardId, active(s)[0]?.id);
+    assert.equal(one?.news?.value, 'My ramipril is ' + amount + ' now');
+    assert.deepEqual(one?.news?.knownTo, ['one']);
     assert.doesNotMatch(JSON.stringify(active(s)), /daily/);
+    await s.tap(
+      one?.cardId ?? assert.fail(),
+      (active(s)[0]?.body['options'] as string[])[0] ?? assert.fail(),
+    );
+    assert.deepEqual(values(s), [amount]);
+    assert.deepEqual(rows(s)[0]?.knownTo, ['one']);
+    assert.match(rows(s)[0]?.source ?? '', /^msg_/);
   });
 async function disputed(s: CaptureLab, n: number) {
   const names = ['ramipril', 'cetirizine', 'metformin', 'aspirin', 'candesartan'].slice(0, n);
@@ -500,7 +528,7 @@ for (const op of ['amend', 'over'] as const)
         ? { do: op, options: { Yes: id }, fact, beside, messageId }
         : { do: op, options: { Yes: [id] }, messageId };
     const card = s.store.tx((tx) =>
-      question(tx, s.ledger, { threadId, labels: NO_LABELS }, 'Is that right?', ['Yes', 'No'], p as never),
+      question(tx, s.ledger, { threadId, labels: NO_LABELS }, 'Is that right?', ['Yes', 'No'], p),
     );
     await s.tap(card, 'Yes');
     assert.deepEqual(values(s), op === 'amend' ? ['10 mg'] : []);

@@ -231,6 +231,7 @@ expected:
     }
   - {
       say: 'I take magnesium at night.',
+      schedule: 'at night',
       subject: 'owner',
       predicate: 'medication',
       value: 'magnesium',
@@ -295,6 +296,7 @@ expected:
   - { say: 'Theo has asthma.', subject: 'Theo', predicate: 'condition', value: 'asthma', sensitive: true }
   - {
       say: 'Mum takes blood thinners.',
+      whose: 'Mum',
       subject: 'mother',
       predicate: 'medication',
       value: 'blood thinners',

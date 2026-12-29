@@ -138,7 +138,7 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
     const id = perform(t, ledger, g, mine.act, m);
     if (id === null) open.push({ d, plan: mine });
     else {
-      overtaken(t, ledger, mine.act, id);
+      overtaken(t, ledger, [mine.act], id);
       const { fact, over } = mine.act;
       const isNew = ledger.read(t, id)?.source === m.id;
       const status = fact === null ? 'closed' : isNew ? 'saved' : 'known';
@@ -217,7 +217,7 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
     }
     return kept;
   }
-  overtaken(t, ledger, { fact: shown[0]?.fact ?? null, over }, kept.id);
+  overtaken(t, ledger, all, kept.id, over);
   const options: Record<string, Act[]> = Object.fromEntries(
     shown.map(({ label, fact, over }) => [label, [{ fact, over }]]),
   );
@@ -314,6 +314,22 @@ function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
   // Two doses in one breath are two, and neither takes the place of the other.
   const before = own;
   const [is] = exact;
+  // A name alone confirms no imported details. An incomplete or different dose needs
+  // the owner's choice even if both readings say it replaces the whole intake.
+  const imported = own.filter((f) => !isTheirWord(f));
+  if (c.kind === 'medication' && imported.length > 0) {
+    if (isBare) return { do: 'nothing' };
+    if (
+      imported.some((f) => {
+        const stored = doseOf(f);
+        return (
+          !saysDose(f, c) || (!c.amount && stored.amount !== '') || (!c.schedule && stored.schedule !== '')
+        );
+      })
+    ) {
+      return { do: 'ask', acts: own.map((f) => writes(s, c, f)) };
+    }
+  }
   if (is !== undefined) {
     const stored = doseOf(is);
     if (!mayCarry(s, is) && ((!c.amount && stored.amount) || (!c.schedule && stored.schedule))) {
@@ -372,7 +388,7 @@ function writes(s: Scene, c: Care, instead?: Fact, isAlso = false): Proposal {
   }
   const { kind, scope, space, sensitive } = instead;
   const [{ thing, isKnown } = { thing: '', isKnown: false }] = thingsOf([instead], g.bot);
-  const before = isKnown ? inWords(was) : '';
+  const before = isKnown && isTheirWord(instead) ? inWords(was) : '';
   return {
     fact: {
       ...{ ...fact, kind, scope, space, sensitive, instead: instead.id },
@@ -443,18 +459,20 @@ export function perform(
   return last;
 }
 /** An older card about the same thing has its answer, or a newer card asks it now. Its sentence gives way. */
-function overtaken(t: Tx, ledger: Ledger, { fact, over }: Act, by: string): void {
+function overtaken(t: Tx, ledger: Ledger, done: Act[], by: string, asking?: string[]): void {
+  const over = asking ?? done.flatMap((a) => a.over);
   for (const q of careAsked(t)) {
-    const acts = choicesOf(q.pending);
-    const done = { fact, over };
-    if (
-      !Object.values(acts).some((a) => sameThing(a, done)) &&
-      !overIn(q.pending).some((id) => over.includes(id))
-    )
-      continue;
+    const acts = Object.values(choicesOf(q.pending));
+    const refs = overIn(q.pending);
+    const matches = (a: Act) => done.some((b) => sameThing(a, b));
+    if (!acts.some(matches) && !refs.some((id) => over.includes(id))) continue;
+    // Another question settles nothing. It replaces an older card only when it covers all of it.
+    if (asking && (!acts.every(matches) || !refs.every((id) => over.includes(id)))) continue;
     if (q.isOpen) t.updateCard(q.cardId, { state: 'superseded' });
     ledger.audit(t, { op: 'answered', target: q.cardId, origin: 'system' });
-    if (q.pending.beside !== by) settleCare(t, ledger, q.threadId, q.pending, [done], [by]);
+    if (q.pending.beside === by) continue;
+    if (asking) givesWay(t, ledger, q.pending.beside, [{ fact: null, over: refs }], [by]);
+    else settleCare(t, ledger, q.threadId, q.pending, done, [by]);
   }
 }
 function sameThing(a: Act, b: Act): boolean {

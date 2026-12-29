@@ -92,9 +92,15 @@ export function isDoseSaid(c: Care, words: string, previous: string): boolean {
   // A second dose can share a name only within the sentence and only if the rest is its schedule.
   for (const { text } of sentencesOf(words)) {
     let named = false;
-    for (const statement of text
+    // A leading schedule belongs to the statement that follows its comma.
+    const comma = text.indexOf(',');
+    const lead = comma > 0 && c.schedule !== '' && isAlike(text.slice(0, comma), c.schedule);
+    const clause = lead ? text.slice(comma + 1) : text;
+    for (const [index, part] of clause
       .split(/[;]|\s+(?:and|but|while)\s+|,\s*(?=\p{L}+\s+(?:takes?|uses?|has|is on)\b)/iu)
-      .flatMap((part) => (amountsIn(part).length > 1 ? part.split(/,(?!\d)/u) : [part]))) {
+      .flatMap((piece) => (amountsIn(piece).length > 1 ? piece.split(/,(?!\d)/u) : [piece]))
+      .entries()) {
+      const statement = lead && index === 0 ? text.slice(0, comma + 1) + part : part;
       const here = isNamed(c, statement);
       const continued = named && amount !== '' && isAlike(statement, inWords(c));
       named = here;

@@ -122,5 +122,21 @@ for (const [text, name] of [
 ] as const)
   script([text], med(name, '', '', { kind: 'condition' }));
 
+script(['Never forget that Idris is allergic to nuts'], allergy('nuts', 'Idris'));
+script(['I get migraines when the weather turns'], med('migraines', '', '', { kind: 'condition' }));
+script(['I take magnesium at night'], med('magnesium', '', 'at night'));
+script(["I'm lactose intolerant"], allergy('lactose'));
+script(
+  ['Alma had a miscarriage last year'],
+  med('miscarriage', '', '', { kind: 'condition', whose: 'Alma' }),
+);
+script(['Theo has asthma'], med('asthma', '', '', { kind: 'condition', whose: 'Theo' }));
+script(['Mum takes blood thinners'], med('blood thinners', '', '', { whose: 'Mum' }));
+script(['I was treated for burnout in 2023'], med('burnout', '', '', { kind: 'condition' }));
+script(
+  ['Wren is on the waiting list for braces'],
+  med('waiting list for braces', '', '', { kind: 'condition', whose: 'Wren' }),
+);
+
 export const secondReading = (words: string): JsonObject[] | null =>
   samples.get(words.trim().replace(/\.$/u, '').toLowerCase()) ?? null;

@@ -1520,6 +1520,13 @@ test('audit.step: both budget calls belong to the tool step', async (t) => {
   assert.deepEqual(a.steps, Array(2).fill({ runId: 'run', stepId: 'step' }));
   assert.deepEqual(a.reviewed?.values, []);
 });
+test('audit.one: one bare price still needs a choice between two missing budgets', async (t) => {
+  const a = await answer(t, 'flight budget', 'money', '120 EUR', undefined, false);
+  assert.deepEqual(a.inputs, []);
+  assert.deepEqual(a.missing, ['flight budget', HOTEL]);
+  assert.deepEqual(a.requests, []);
+});
+
 test('audit.one: two readers cannot spend one unlabelled amount on two fields', async (t) => {
   const flight = 'flight budget';
   const gives = { is: 'gives', value: '120 EUR' };

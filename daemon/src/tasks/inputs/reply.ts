@@ -259,6 +259,9 @@ export async function readFields(
   // Neither code nor the writer may use unlabelled words for an explicitly excluded input.
   const eligible = missing.filter((i) => labelled.has(i.name) || !excluded.has(i.name));
   const found = new Map<string, string>();
+  // A labelled clause has its own price. Only the other fields compete for a bare amount.
+  const unlabelled = eligible.filter((i) => i.type === 'money' && !labelled.has(i.name)).map((i) => i.name);
+  const bare = budgets.length > 1 && barePrices(rest, inputs);
   const shared = new Set<string>();
   const take = (name: string, value: string): void => {
     if (!labelled.has(name)) {
@@ -288,19 +291,9 @@ export async function readFields(
       found.set(i.name, priced);
       continue;
     }
-    if (
-      i.type === 'money' &&
-      budgets.length > 1 &&
-      !priceFor(
-        answer,
-        budgets,
-        i.name,
-        missing.filter((x) => x.type === 'money').map((x) => x.name),
-      ) &&
-      !labelled.has(i.name)
-    )
-      continue;
     const part = labelled.get(i.name);
+    if (i.type === 'money' && part === undefined && bare && !priceFor(rest, budgets, i.name, unlabelled))
+      continue;
     let words = part ?? (i.type === 'choice' ? choices : rest);
     if (open.includes(i)) {
       // Only an explicit label can correct a disputed value. Check replacements in the same call.
