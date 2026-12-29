@@ -32,8 +32,8 @@ async function tell(s: CaptureLab, text: string, ...readings: JsonObject[]): Pro
   s.writer = () =>
     readings.map((care) =>
       item({
-        predicate: care['kind'],
-        subject: care['whose'],
+        predicate: care['kind'] ?? assert.fail('missing kind'),
+        subject: care['whose'] ?? assert.fail('missing subject'),
         sensitive: true,
         span: text,
         care,

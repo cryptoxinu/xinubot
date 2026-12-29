@@ -22,12 +22,17 @@ export function whyMoot(r: Reader, cardId: string, answer?: string): string | nu
     return isThere && !isTombstoned(r, p.fact) ? null : CHANGED;
   }
   if (p.do === 'care') {
-    const acts = answer === undefined ? null : p.options[answer];
-    if (acts === undefined) return null;
-    const isPast = acts?.some(
-      ({ fact, over }) => standing(r, over).length < over.length || (fact !== null && isTombstoned(r, fact)),
-    );
-    return standing(r, [p.beside]).length > 0 && isPast !== true ? null : CHANGED;
+    if (answer !== undefined && !Object.hasOwn(p.options, answer)) return null;
+    const choices = answer === undefined ? Object.values(p.options) : [p.options[answer] ?? []];
+    const isPast =
+      choices.length > 0 &&
+      choices.every((acts) =>
+        acts.some(
+          ({ fact, over }) =>
+            standing(r, over).length < over.length || (fact !== null && isTombstoned(r, fact)),
+        ),
+      );
+    return standing(r, [p.beside]).length > 0 && !isPast ? null : CHANGED;
   }
   const options: Record<string, string | string[]> = p.options;
   const named = answer === undefined ? Object.values(options).flat() : options[answer];

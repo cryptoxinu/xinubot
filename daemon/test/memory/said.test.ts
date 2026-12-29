@@ -463,7 +463,7 @@ test('language.any: words without borders are found, and no English phrase is ne
     item({ predicate: 'medication', value: '5 mg Quokkaril', span: 'Ich nehme 5 mg Quokkaril' }),
   );
   await s.say(chat, 'Ich nehme 5 mg Quokkaril');
-  assert.deepEqual(values(s), ['百合', '5 mg Quokkaril']);
+  assert.deepEqual(values(s), ['百合', '5 mg']);
   const [lily] = s.facts();
   s.writer = says(forget('Vergiss das mit den Blumen', lily?.id));
   await s.say(chat, 'Vergiss das mit den Blumen');

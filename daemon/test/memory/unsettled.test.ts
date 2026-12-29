@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { whyMoot } from '../../src/memory/pass/moot.ts';
 import { blockOf, tokensOf } from '../../src/memory/retrieve/block.ts';
 import type { RecallQuery } from '../../src/memory/types.ts';
 import { type CaptureLab, asksToReplace, captureLab, forget, item, row } from '../support/capture-lab.ts';
@@ -57,7 +58,10 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
   await s.say(s.chat(), 'I take 5 mg Quokkaril');
   s.writer = () => [dose('', { stance: 'denied', span: 'I stopped the Quokkaril', updates: row('5 mg') })];
   await s.say(s.chat(), 'I stopped the Quokkaril');
-  assert.match(await given(s, ASKS), /not settled: it may have changed or be over/);
+  assert.match(
+    await given(s, ASKS),
+    /not settled: "I stopped the Quokkaril" .* or medication quokkaril "5 mg"/,
+  );
 
   const forgets = captureLab(t);
   forgets.writer = () => [dose('5 mg Quokkaril')];
@@ -66,8 +70,12 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
   forgets.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg') })];
   await forgets.say(forgets.chat(), 'My Quokkaril was changed to 10 mg Quokkaril');
   assert.match(await given(forgets, ASKS), MARK);
+  const card = forgets.cards()[0] ?? assert.fail('missing dose question');
+  const moot = () => forgets.store.readTx((r) => whyMoot(r, card.id));
+  assert.equal(moot(), null);
   forgets.writer = () => [forget('5 mg Quokkaril', row('5 mg'))];
   await forgets.say(forgets.chat(), 'Forget that I take 5 mg Quokkaril');
+  assert.ok(moot());
   const block = await given(forgets, ASKS);
   assert.deepEqual([MARK.test(block), block.includes('5 mg'), block.includes('10 mg')], [false, false, true]);
 });

@@ -12,9 +12,9 @@ import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 // The short form used by fixtures that give just the predicate and the value.
 function fields(i: JsonObject): JsonObject | null {
-  const [kind = '', key] = String(i['predicate']).split('/');
+  const [kind = '', key] = (typeof i['predicate'] === 'string' ? i['predicate'] : '').split('/');
   if (!['medication', 'allergic_to', 'condition'].includes(kind)) return null;
-  const value = String(i['value'] ?? '');
+  const value = typeof i['value'] === 'string' ? i['value'] : '';
   const amount = amountsIn(value)[0] ?? '';
   const name = key ?? (amount === '' ? value : besideAmounts(value));
   const schedule = value

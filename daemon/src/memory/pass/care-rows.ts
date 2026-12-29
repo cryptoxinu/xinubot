@@ -149,8 +149,16 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   const shown = [...acts.values()].slice(0, MOST_BUTTONS);
   const over = [...new Set(shown.flatMap((a) => a.over))];
   const words = [...new Set(said.map(({ d }) => d.words.value))].join(' ').slice(0, 500);
+  // Keep the sentence separate from the list of medicines. Its kind still lets a question find that side
+  // when this bot alone knows it and cannot read the other side.
+  const first = said[0]?.d ?? s.d;
+  const kind = first.base.predicate.split('/')[0];
+  const single = said.every(
+    ({ d }) => d.base.predicate.split('/')[0] === kind && d.base.subject === first.base.subject,
+  );
+  const predicate = `${SAID_OF}_${valueKey(words)}${single && kind ? '/' + kind : ''}`;
   const sentence = {
-    ...{ ...s.d.words, value: words, predicate: `${SAID_OF}_${valueKey(words)}` },
+    ...{ ...first.words, value: words, predicate },
     of: standing(t, over),
   };
   const kept = keep(t, ledger, g, sentence, m);
@@ -236,7 +244,7 @@ const actsOf = (p: Plan): Proposal[] => (p.do === 'act' ? [p.act] : p.do === 'as
  */
 function isMeant({ m, previous }: Scene, c: Care, rows: readonly Fact[]): boolean {
   if (c.name === '') return false;
-  if (c.whose !== 'owner' && !isIn(c.whose, `${m.words}\n${previous}`) && rows.length === 0) return false;
+  // The person is compared between readings. Their stored name need not be literal (for example, a family name).
   if (isNamed(c, m.words)) return true;
   if (c.nameWords !== '') return false;
   const others = rows.filter((f) => !isRowOf(c, f));

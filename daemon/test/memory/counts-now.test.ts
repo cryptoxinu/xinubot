@@ -210,7 +210,10 @@ test('settled.own_health: what holds one at a time counts at once when the owner
   // One line tells it, with an undo.
   const [line] = s.notices();
   s.store.tx((tx) => unsettle(tx, s.ledger, line?.id ?? ''));
-  assert.equal(one(s, 'Ines Okoro').validTo, null);
+  assert.deepEqual(
+    s.facts('valid_to IS NULL').map((f) => f.value),
+    ['Ines Okoro'],
+  );
 
   const weighs = (value: string, more: JsonObject = {}): JsonObject => grave('weight', value, more);
   const w = await lab(
@@ -222,7 +225,7 @@ test('settled.own_health: what holds one at a time counts at once when the owner
   assert.equal(one(w, '82 kilos').supersededBy, one(w, '80 kilos').id);
   assert.deepEqual(w.cards(), []);
 
-  // Words that do not say it, and somebody else, still bring the one card.
+  // An unconfirmed correction stays beside the old row. A confirmed change concerns the person named.
   const her = { subject: 'Mara' };
   for (const [settles, first, then] of [
     [NOT_SAID, ['My therapist is Ines Okoro', therapist('Ines Okoro')], [now, next()]],
@@ -233,7 +236,8 @@ test('settled.own_health: what holds one at a time counts at once when the owner
     ],
   ] as [Settles, Told, Told][]) {
     const x = await lab(t, settles, first, then);
-    assert.deepEqual([one(x, 'Ines Okoro').validTo, x.cards().length], [null, 1], then[0]);
+    assert.equal(one(x, 'Ines Okoro').validTo === null, settles === NOT_SAID, then[0]);
+    assert.deepEqual(x.cards(), []);
   }
 });
 
@@ -261,7 +265,7 @@ test('settled.theirs: an illness, a treatment and what nobody knows the kind of 
   }
 });
 
-test('settled.guards: health is kept from the question, and from its answer too', async (t) => {
+test('settled.guards: multi-valued health and unknown protected kinds stay out of ordinary settlement', async (t) => {
   const s = await lab(t, NOT_SAID, ['I get migraines', grave('condition', 'migraines')]);
   const migraines = one(s, 'migraines');
   const words = 'I had a stroke';
@@ -281,40 +285,35 @@ test('settled.guards: health is kept from the question, and from its answer too'
   // The same row about something else, to show that nothing but its kind keeps it.
   const plain = { ...migraines, predicate: 'lives_in', sensitive: false };
   assert.deepEqual([toSettle([decision(plain)], [plain]).length, endedBy(plain)], [1, [[plain.id]]]);
-  for (const predicate of ['condition', 'doctor/therapist', 'therapy']) {
+  for (const predicate of ['condition', 'medication', 'allergic_to', 'therapy']) {
     const theirs = { ...migraines, predicate, sensitive: true };
     assert.deepEqual(toSettle([decision(theirs)], [theirs]), [], predicate);
     assert.deepEqual(endedBy(theirs), [undefined], predicate);
   }
 });
 
-test('settled.undo_own: the value that stood beside another comes back about what it was said of', async (t) => {
-  const s = await lab(
-    t,
-    NOT_SAID,
-    ['I take 5 mg Quokkaril every day', grave('medication/quokkaril', '5 mg Quokkaril')],
-    [
-      'The dose of Quokkaril is 10 mg now',
-      grave('dose', '10 mg', { subject: 'Quokkaril', updates: row('5 mg Quokkaril every day') }),
-    ],
-  );
-  const open = (): string[][] =>
-    s
-      .facts("valid_to IS NULL AND value <> '(none)'")
-      .map((f) => [f.subject, f.value])
-      .sort();
-  const both = open();
-  assert.deepEqual(both, [
-    ['Quokkaril', 'The dose of Quokkaril is 10 mg now'],
-    ['owner', '5 mg Quokkaril every day'],
+test('settled.undo_own: Undo of a confirmed dose restores just the original person and schedule', async (t) => {
+  const s = await lab(t, NOT_SAID, [
+    'I take 5 mg Quokkaril every day',
+    grave('medication/quokkaril', '5 mg every day', { span: '5 mg Quokkaril every day' }),
+  ]);
+  s.judge = () => null;
+  await tell(s, s.chat(), [
+    'The dose of Quokkaril is 10 mg now',
+    grave('medication/quokkaril', '10 mg', { updates: row('5 mg every day') }),
+  ]);
+  const open = () => s.facts("valid_to IS NULL AND value <> '(none)'").map((f) => [f.subject, f.value]);
+  assert.deepEqual(open(), [
+    ['owner', '5 mg every day'],
+    ['owner', 'The dose of Quokkaril is 10 mg now'],
   ]);
   const [card] = s.cards();
   const [yes = ''] = (card?.body['options'] ?? []) as string[];
   await s.tap(card?.id ?? '', yes);
-  assert.ok(!open().some(([, value]) => value === '5 mg Quokkaril every day'), JSON.stringify(open()));
-  const [notice] = s.notices();
-  s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
-  assert.deepEqual(open(), both);
+  assert.deepEqual(open(), [['owner', '10 mg every day']]);
+  s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
+  assert.deepEqual(open(), [['owner', '5 mg every day']]);
+  assert.equal(s.cards().filter((c) => c.state === 'open').length, 0);
 });
 
 // -- What is shown of many

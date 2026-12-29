@@ -177,6 +177,20 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     const words = at === null ? t.words : `${i.span} ${i.value}`;
     return [{ do: 'forget', ref: isMeant || (!sure && row !== undefined) ? row.id : null, words, sure }];
   }
+  const isEnd = i.stance === 'denied' || i.stance === 'done';
+  if (isEnd && (byBot || !quotes(own, i, t))) return null;
+  if (byBot && i.kind !== 'promise') return null;
+  const value = compared(i.value, t.today);
+  // A request to change who knows a fact can point back to a health row too.
+  const isSaid = byBot
+    ? bears(t.previous, i.value) || bears(withIsoDays(t.previous, t.today), withIsoDays(i.value, t.today))
+    : isBorneOut(t.words, i.value, where, t.today);
+  const isStored = row !== undefined && plain(row.value) === plain(i.value);
+  if (!isEnd && (value === '' || isStored || !isSaid)) {
+    const word = byBot || (i.who === undefined && !isStored) ? undefined : wordOf(i, t, at);
+    if (word !== undefined && t.told === undefined && (row === undefined || isMeant))
+      return [{ do: 'audience', ref: row?.id ?? null, words: `${i.span} ${i.value}`, word }];
+  }
   const keyOfItem = predicateKey(i.predicate, i.value);
   const careKey = i.care?.kind ?? (isOfCare(keyOfItem) ? keyOfItem : row?.predicate);
   if (!byBot && careKey !== undefined && isOfCare(careKey)) {
@@ -221,21 +235,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     };
     return [{ do: 'care', care: i.care ?? null, base, words }];
   }
-  const isEnd = i.stance === 'denied' || i.stance === 'done';
-  if (isEnd && (byBot || !quotes(own, i, t))) return null;
-  if (byBot && i.kind !== 'promise') return null;
-  const value = compared(i.value, t.today);
-  // "On Friday" is a day of the calendar to code, and may be one of every week to the owner: then the word counts.
-  const isSaid = byBot
-    ? bears(t.previous, i.value) || bears(withIsoDays(t.previous, t.today), withIsoDays(i.value, t.today))
-    : isBorneOut(t.words, i.value, where, t.today);
-  const isStored = row !== undefined && plain(row.value) === plain(i.value);
-  if (!isEnd && (value === '' || isStored || !isSaid)) {
-    const word = byBot || (i.who === undefined && !isStored) ? undefined : wordOf(i, t, at);
-    if (word !== undefined && t.told === undefined && (row === undefined || isMeant))
-      return [{ do: 'audience', ref: row?.id ?? null, words: `${i.span} ${i.value}`, word }];
-    if (value === '' || !isSaid) return null;
-  }
+  if (!isEnd && (value === '' || !isSaid)) return null;
   const valueAt = where.place;
   const { subject, key } = aboutOf(i, t, valueAt, row);
   const clause = clauseAt(t.words, valueAt);

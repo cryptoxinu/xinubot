@@ -41,7 +41,11 @@ export function unanswered(r: Reader, refs: readonly string[]): Question[] {
       const card = { ...about, isOpen: x['state'] === 'open', askedAt: Number(x['created_at']), pending };
       if (pending.do === 'care') {
         const [news] = standing(r, [pending.beside]);
-        return news === undefined ? [] : [{ ...card, news, rows: standing(r, overIn(pending)) }];
+        const over = overIn(pending);
+        const rows = standing(r, over);
+        // A new medicine can have no earlier row. Forgetting the last earlier row ends an existing dispute.
+        if (news === undefined || (over.length > 0 && rows.length === 0)) return [];
+        return [{ ...card, news, rows }];
       }
       const rows = standing(r, [pending.fact.instead ?? '']);
       const news = pending.fact.value === NONE_VALUE ? null : pending.fact;
