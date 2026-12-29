@@ -6,7 +6,6 @@ import { type Row, type Store, cardRecord, eventRow } from '../../store/index.ts
 import type { Reader } from '../types.ts';
 import { blobRef, homeRef, pathRef, pathsByRef, runOfPath } from './files.ts';
 import type { Digest } from './rows.ts';
-import type { RefStart } from './starts.ts';
 
 export interface Asks {
   store: Store;
@@ -290,7 +289,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       if (owner === undefined && cards.length === 0) return x.seen.all;
       return cards.every(([id]) => x.other(id));
     },
-  } satisfies Record<RefStart | 'thr_' | 'chats:', Rule>),
+  } satisfies Record<string, Rule>),
 );
 /** Whether somebody has said who may be told of rows whose refs begin like this. */
 export const hasRule = (ref: string): boolean => RULES.has(startOf(ref));

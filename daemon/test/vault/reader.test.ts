@@ -209,6 +209,11 @@ test('hold: an order behind the site where somebody signs in goes on whole', () 
   );
 });
 
+test('hold: a time before an order leaves the order whole and a password still waits', () => {
+  isWhole('sign in to shop.example.com tomorrow and check my messages');
+  assert.deepEqual(back('sign in to shop.example.com again and use the password marigold', []), ['marigold']);
+});
+
 test('hold: the site where somebody signs in is told, and nothing that stands behind or in it', () => {
   for (const plain of [
     'Sign in to https://shop.example.com please.',

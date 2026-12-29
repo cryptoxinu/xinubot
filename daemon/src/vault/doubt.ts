@@ -190,7 +190,12 @@ export function givenBehind(
   const wordsFrom = (n: number): string[] => list.slice(n, to + 1).map((t) => bare(t.text));
   for (; i <= to; i++) {
     const isJoin = isAnd(list[i]) || THEN.test(wordAt(i)) || wordAt(i) === DUTCH_AND;
-    if (!isJoin && !POLITE.test(wordAt(i))) break;
+    if (!isJoin && !POLITE.test(wordAt(i))) {
+      // "Again and check": the word belongs to the sign-in. Read the order for a value of its own.
+      const word = wordAt(i);
+      if (i === to || !isNever(word) || gives(word) || namesWord(word) || goesOn(list, i + 1) !== 'job')
+        break;
+    }
     isAsked = true;
   }
   if (i > to || (i === to && /^thanks$/.test(wordAt(i)))) return null;
