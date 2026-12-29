@@ -44,6 +44,11 @@ export function signInTool(p: SignInParts): Tool {
       ...(r.ok ? {} : { isError: true }),
     };
   };
+  /** Nothing was begun, also where the owner had allowed it: from an error that does not say so the engine ends the run. */
+  const refused = (note: string): ToolResult => ({
+    ...answer({ ok: false, reason: 'needs_owner' }, null, note),
+    applied: false,
+  });
 
   function waits(
     tab: OpenTab,
@@ -121,7 +126,7 @@ export function signInTool(p: SignInParts): Tool {
     const { account, site, another } = asked(args);
     if (account !== null) return account;
     const chosen = browser.chooseSite(space, site, { runId, another });
-    if (chosen === null) return answer({ ok: false, reason: 'needs_owner' }, null, NOT_THEIRS);
+    if (chosen === null) return refused(NOT_THEIRS);
     return 'which' in chosen ? severalAt(chosen.which) : chosen.account;
   }
   /** The site of a call, also where it names the account. */
@@ -132,7 +137,7 @@ export function signInTool(p: SignInParts): Tool {
   function signOut(args: unknown, ctx: ToolContext): ToolResult {
     const { space, runId } = ctx;
     const { door } = browser.doorTo({ space, origin: siteIn(args, ctx), runId });
-    if (door !== 'there') return answer({ ok: false, reason: 'needs_owner' }, null, NO_LOGIN);
+    if (door !== 'there') return refused(NO_LOGIN);
     const account = accountOf(args, ctx);
     if (typeof account !== 'string') return account;
     const { label } = browser.sites.need(account, { runId, space, signingIn: true });
@@ -168,7 +173,7 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'Logins, by `account` or `site` (https://name). `sign_in`: the owner does it; gives a `tab`. `sites` lists them. `sign_out` ends one.',
+      'Logins by account or site (https://name). sign_in: by the owner, gives a `tab`. sites lists them.',
     load: 'always',
     operations: {
       sign_in: {
@@ -209,7 +214,6 @@ export function signInTool(p: SignInParts): Tool {
           'connections to sites are not in this build yet, so nobody can sign in',
           { notYet: 'sites' },
         );
-      const { space, runId } = ctx;
       if (op === 'sign_out') return signOut(args, ctx);
       const account = accountOf(args, ctx);
       if (typeof account !== 'string') return account;

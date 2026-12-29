@@ -14,7 +14,7 @@ const [FIRST, SECOND] = [
 const notices = ({ d }: World): number =>
   d.rows("SELECT 1 FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'told_bot'").length;
 
-/** Something private that one bot was told by an order of the owner: they are told of it once, and not asked again. */
+/** Something private that one bot was told by the owner's yes: they are not asked again, nor told of it as if it were new. */
 export const told: Part = {
   ...{ name: 'told', letter: 'd' },
   talk: {
@@ -35,11 +35,13 @@ export const told: Part = {
     // Nobody reads their words while the lock is off, so the first time is one card.
     await w.ask(thread, ORDERS, 'needs_owner');
     await w.decide(thread, 'once');
-    assert.equal(notices(w), 1, 'the owner is not told of it');
+    assert.equal(notices(w), 0, 'they have read it on the card');
     return { thread };
   },
   async tries(w, { thread }) {
+    // A release from before the card has told them with a notice.
+    const before = notices(w);
     await w.ask(thread as string, MORE);
-    assert.equal(notices(w), 1, 'they are told of it as if it were new');
+    assert.equal(notices(w), before, 'they are told of it as if it were new');
   },
 };

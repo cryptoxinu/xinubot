@@ -142,6 +142,7 @@ export interface PolicyTest {
       words?: string | MessageBlock[];
       proof?: string;
       itself?: 'automation' | 'system';
+      mode?: string;
     } & Record<string, SqlValue | MessageBlock[]>,
   ): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
@@ -401,9 +402,12 @@ export async function policyStart(
             ...(proof === undefined ? {} : { proof }),
           });
           if (itself !== undefined) {
-            t.prepare(
-              "UPDATE messages SET role = 'system', source = ?, origin = 'system', run_id = ? WHERE id = ?",
-            ).run([itself, made.runId, made.messageId]);
+            // Only the store says whose a message is, so the run gets one that is not of the owner.
+            t.prepare('UPDATE messages SET run_id = NULL WHERE id = ?').run([made.messageId]);
+            t.putMessage({
+              ...{ threadId: thread, runId: made.runId, role: 'system', source: itself, origin: 'system' },
+              blocks: typeof words === 'string' ? typed(words) : words,
+            });
             t.prepare('UPDATE runs SET source = ? WHERE id = ?').run([itself, made.runId]);
           }
           for (const [column, value] of Object.entries(set))

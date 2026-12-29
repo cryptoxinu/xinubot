@@ -200,7 +200,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     ),
     // The owner's own hand signs in, and what is stored for it goes out only on a yes.
     async 'sign_in.sign_in'({ answer, call }) {
-      assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
+      assert.equal(isOn('sign_in', 'sign_in'), false);
       return answer(call(risk('credential_release')));
     },
     'sign_in.sign_out': ({ answer }) => (

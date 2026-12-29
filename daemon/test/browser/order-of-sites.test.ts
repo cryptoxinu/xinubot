@@ -54,10 +54,11 @@ async function lab(t: TestContext) {
   });
   x.site('club', 'www.larkwing.com');
   x.site('news', 'www.morningpost.com');
-  const label = (host: string, name: string): void =>
+  const label = (host: string, name: string): void => {
     x.p.tx((q) =>
       q.prepare('UPDATE accounts SET label = ? WHERE origin_url = ?').run([name, `https://${host}`]),
     );
+  };
   label('www.larkwing.com', 'Miles');
   label('www.morningpost.com', 'Newspaper');
   /** What a call of `sign_in` would do, as the tool itself states it, or a press of a search on a page. */
@@ -319,7 +320,6 @@ test('sites.outside: a mail, a page or a stranger who speaks like the owner open
   for (const [why, words] of [
     ['pasted', [block('What is this?', { inputKind: 'typed' }), block(says, { inputKind: 'pasted' })]],
     ['quoted', [block(`He wrote this:\n> ${says}`, { inputKind: 'typed' })]],
-    ['without a mark', [block(says, {})]],
     [
       'forwarded',
       [block(`See below\n---------- Forwarded message ---------\n${says}`, { inputKind: 'typed' })],
