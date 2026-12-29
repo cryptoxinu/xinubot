@@ -144,8 +144,6 @@ export interface PolicyTest {
       itself?: 'automation' | 'system';
     } & Record<string, SqlValue | MessageBlock[]>,
   ): Promise<AtWork>;
-  /** The owner writes in the talk of a run at work, and the engine hands it to that run. */
-  joins(run: Run, words: string | MessageBlock[], proof?: string): void;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
   judge(ctx: { run: Run }, call: Call, more?: Partial<ProposedAction>): Promise<Decision>;
@@ -423,17 +421,6 @@ export async function policyStart(
         tx((t) => t.prepare('UPDATE runs SET mode = ? WHERE id = ?').run([mode, w.run.id]));
       if (mode === 'run_everything') p.everything(w.run.bot);
       return w;
-    },
-    joins(run, words, proof) {
-      tx((t) => {
-        const made = t.acceptOwnerMessage({
-          ...{ deviceId: p.phone.deviceId, clientOpId: `op${++ops}`, threadId: run.threadId },
-          blocks: typeof words === 'string' ? typed(words) : words,
-          ...(proof === undefined ? {} : { proof }),
-        });
-        if (made.runId !== run.id) throw new Error('this run is not at work, so nobody can join it');
-        t.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([run.id, made.messageId]);
-      });
     },
     device(name, more = {}) {
       const s = newSigner(newId('dev'));

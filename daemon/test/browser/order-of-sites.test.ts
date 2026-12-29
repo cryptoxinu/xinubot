@@ -10,6 +10,7 @@ import type { Decision } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import type { Call } from '../fakes/fixture-tools.ts';
 import { SPACE, browserLab } from '../support/browser-lab.ts';
+import { joins } from '../support/joins.ts';
 import { BOTH, TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -400,7 +401,7 @@ test('sites.joined: what the owner writes to a routine at work is their order at
   assert.match(await look(KAYAK), /^ask .*errand\.site/);
   assert.equal(model.asked.length, 0, 'there are no words of theirs to read');
 
-  x.p.joins(w.run, 'Log in to shop.example.org, and look the trip up on Kayak', OPEN);
+  joins(x.p, w.run, 'Log in to shop.example.org, and look the trip up on Kayak');
   assert.match(await signsIn(SHOP), /^allow .*order\.session/);
   assert.equal(model.asked.at(-1)?.routine, ALONE);
   assert.match(await look(KAYAK), /^allow .*order\.session/);
@@ -430,7 +431,7 @@ test('sites.joined: in work that began by itself a login of theirs is one card o
   const w = await beganItself(x, 'system');
   const opens = (): unknown => x.browser.sites.need(account, { runId: w.run.id, space: SPACE });
   assert.throws(opens, (e: { details?: JsonObject }) => e.details?.['reason'] === undefined);
-  x.p.joins(w.run, 'What does it cost at plain.example.org?', OPEN);
+  joins(x.p, w.run, 'What does it cost at plain.example.org?');
   assert.throws(opens, (e: { details?: JsonObject }) => e.details?.['reason'] === 'needs_list');
   await w.end();
   const own = await x.p.atWork({ words: 'What does it cost at plain.example.org?' });
@@ -482,7 +483,7 @@ test('sites.joined: a picture that they order in work that began by itself is ma
     const w = await beganItself(x, itself);
     model.says = yes;
     assert.equal((await x.p.judge(w.ctx, picture)).answer, 'ask', itself);
-    x.p.joins(w.run, 'Draw me the red boat', OPEN);
+    joins(x.p, w.run, 'Draw me the red boat');
     // That they wrote there makes nothing free by itself: their words are read for this one act.
     if (itself === 'system') assert.equal(wanted(w.run.id), false);
     assert.equal((await x.p.judge(w.ctx, picture)).answer, 'allow', itself);
