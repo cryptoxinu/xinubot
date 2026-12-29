@@ -105,7 +105,7 @@ for (const device of ['phone', 'mac'] as const)
     texts.says(sam, 'Where are you?');
     const account = await connectTexts(x);
     friend(d, 'Sam Acorn', SAM);
-    const card = await drafts(x, account, [SAM], TEXT);
+    const card = await drafts(x, account, [SAM], TEXT, { brief: ORDER });
     personal(card, sam.chat);
     texts.state = { reading: 'ok', sending: 'not_proven' };
     await assert.rejects(tapSend(d, card), /permission_missing/);
