@@ -21,6 +21,7 @@ interface Request {
 }
 interface Session {
   socket: Socket;
+  controls: Map<string, JsonObject>;
   run?: string;
   pending: Request | null;
 }
@@ -38,7 +39,7 @@ export class TabBridge {
     });
   }
   #accept(socket: Socket, clock: Clock): void {
-    const one: Session = { socket, pending: null };
+    const one: Session = { socket, pending: null, controls: new Map() };
     const timer = clock.setTimer(10 * 60_000, () => socket.destroy());
     let bytes = Buffer.alloc(0);
     socket.on('error', () => socket.destroy());
@@ -73,11 +74,21 @@ export class TabBridge {
   get active(): boolean {
     return this.#session?.socket.destroyed === false;
   }
+  details(op: string, args: Record<string, string>, run: string): JsonObject {
+    if (op === 'read') return {};
+    const s = this.#session;
+    const control = s?.controls.get(args['ref'] ?? '');
+    if (!this.active || s?.run !== run || !control)
+      throw new XinuError('superseded', 'Read the shared page again.');
+    return control;
+  }
   ask(op: string, args: Record<string, string>, signal: AbortSignal, run: string): Promise<Json> {
     const s = this.#session;
     if (!s || s.socket.destroyed || s.pending || signal.aborted || (s.run !== undefined && s.run !== run))
       return Promise.reject(gone());
     s.run = run;
+    this.details(op, args, run);
+    s.controls.clear();
     return new Promise((resolve, reject) => {
       const id = randomUUID();
       const abort = () => s.socket.destroy();
@@ -87,8 +98,21 @@ export class TabBridge {
         end: (result) => {
           signal.removeEventListener('abort', abort);
           s.pending = null;
-          if (!isObject(result)) reject(gone());
-          else resolve(result);
+          if (!isObject(result) || signal.aborted || s !== this.#session) return reject(gone());
+          const { site, items } = result;
+          if (op === 'read' && typeof site === 'string' && Array.isArray(items)) {
+            for (const item of items.slice(0, 100)) {
+              if (!isObject(item)) continue;
+              const { ref, name, kind } = item;
+              if (typeof ref === 'string' && typeof name === 'string' && typeof kind === 'string')
+                s.controls.set(ref, {
+                  site: site.slice(0, 300),
+                  control: name.slice(0, 90),
+                  kind: kind.slice(0, 30),
+                });
+            }
+          } else if (op !== 'read' && !result['stopped'] && result['done'] !== true) return reject(gone());
+          resolve(result);
         },
       };
       const { ref, text } = args;
@@ -138,6 +162,7 @@ export function chromeTab(b: TabBridge): App {
       click: operation('external_effect', { ref: word }, ['ref']),
       type: operation('external_effect', { ref: word, text }, ['ref', 'text']),
     },
+    details: (op, args, run) => b.details(op, args, run),
     call: (op, args, c, run) => b.ask(op, args, c.signal ?? new AbortController().signal, run),
   };
 }

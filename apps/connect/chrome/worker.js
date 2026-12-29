@@ -7,7 +7,7 @@ function stop(one, failed = false) {
   one.native?.disconnect();
   chrome.action.setBadgeText({ text: failed ? '!' : '' });
   chrome.action.setTitle({
-    title: failed ? 'Open Xinu Connect on this Mac and try again' : 'Share this tab with Xinu',
+    title: failed ? 'Check the Chrome connection on this Mac and try again' : 'Share this tab with Xinu',
   });
 }
 chrome.action.onClicked.addListener(async (tab) => {
@@ -19,12 +19,12 @@ chrome.action.onClicked.addListener(async (tab) => {
   const one = { id: tab.id, nonce: crypto.randomUUID() };
   sharing = one;
   try {
-    await chrome.scripting.executeScript({
+    const [injection] = await chrome.scripting.executeScript({
       target: { tabId: one.id },
       func: page,
       args: [one.nonce, tab.url],
     });
-    if (!one.page) stop(one, true);
+    if (!injection?.result) stop(one, true);
   } catch {
     stop(one, true);
   }
@@ -94,7 +94,7 @@ function page(nonce, expected) {
     for (const e of document.querySelectorAll('a[href],button,[role=button],input,textarea')) {
       if (!eligible(e)) continue;
       const name = label(e);
-      const ref = crypto.randomUUID();
+      const ref = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
       controls.set(ref, { e, version: fingerprint(e) });
       items.push({ ref, name, kind: e.type || e.tagName });
       if (items.length >= 100) break;
@@ -140,4 +140,5 @@ function page(nonce, expected) {
     }
     port.postMessage({ request: m.request, result });
   });
+  return true;
 }

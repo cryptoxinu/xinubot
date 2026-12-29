@@ -23,7 +23,7 @@ for (const provider of ['imap', 'gmail', 'graph'] as const) {
   test(`draft only, in the right thread at ${provider}`, async (t) => {
     let body = '';
     const http = {
-      async ask(q: Ask) {
+      ask(q: Ask) {
         assert.equal(q.method, 'POST');
         if (provider === 'graph') {
           assert.equal(q.url.pathname, '/v1.0/me/messages/original/createReply');
@@ -35,7 +35,7 @@ for (const provider of ['imap', 'gmail', 'graph'] as const) {
           body = Buffer.from(message.raw, 'base64url').toString();
         }
         q.onLine?.();
-        return { status: 201, headers: {}, body: Buffer.from('{"id":"saved"}') };
+        return Promise.resolve({ status: 201, headers: {}, body: Buffer.from('{"id":"saved"}') });
       },
     };
     await fileDraft(

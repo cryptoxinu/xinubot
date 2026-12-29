@@ -24,10 +24,19 @@ test('Chrome native messaging: one handoff, one run, stop cancels the outstandin
   const ask = b.ask('read', {}, t.signal, 'run');
   const [command] = (await once(socket, 'data')) as [Buffer];
   const { request } = JSON.parse(command.subarray(4).toString()) as { request: string };
-  socket.write(frame({ request, result: { text: 'the chosen page' } }));
-  assert.deepEqual(await ask, { text: 'the chosen page' });
+  const result = { site: 'https://example.test', items: [{ name: 'Save', ref: 'one', kind: 'button' }] };
+  socket.write(frame({ request, result }));
+  assert.deepEqual(await ask, result);
+  assert.deepEqual(b.details('click', { ref: 'one' }, 'run'), {
+    site: result.site,
+    control: 'Save',
+    kind: 'button',
+  });
+  assert.throws(() => b.details('click', { ref: 'two' }, 'run'));
+  assert.throws(() => b.details('click', { ref: 'one' }, 'other'));
   await assert.rejects(b.ask('read', {}, t.signal, 'other'));
   const waiting = b.ask('read', {}, t.signal, 'run');
+  assert.throws(() => b.details('click', { ref: 'one' }, 'run'));
   socket.end();
   await assert.rejects(waiting);
   await assert.rejects(b.ask('read', {}, t.signal, 'run'));

@@ -8,9 +8,9 @@ const c: Credentials = { entry: (k) => 'fake-' + k, claims: () => null, token: (
 const text = 'Send & add?x-success=other:// β + /';
 test('Things and Bear take text as one value and keep the callback theirs', async () => {
   const calls: URL[] = [];
-  const ask = async (q: Record<string, unknown>) => {
+  const ask = (q: Record<string, unknown>) => {
     calls.push(new URL(String(q['url'])));
-    return { identifier: 'made' };
+    return Promise.resolve({ identifier: 'made' });
   };
   for (const service of ['bear', 'things'] as const) {
     for (const op of ['add', 'change']) {
@@ -25,9 +25,9 @@ test('Things and Bear take text as one value and keep the callback theirs', asyn
   await macCommand(ask, 'bear', 'find', { query: text }, c);
   assert.equal(calls.at(-1)?.searchParams.get('token'), 'fake-token');
   const result = await macCommand(
-    async (q) => {
+    (q) => {
       assert.equal(q['kind'], 'things');
-      return { items: ['first'] };
+      return Promise.resolve({ items: ['first'] });
     },
     'things',
     'read',
@@ -39,9 +39,9 @@ test('Things and Bear take text as one value and keep the callback theirs', asyn
 test('Trello uses its own cards interface with credentials in the header alone', async () => {
   const calls: Ask[] = [];
   const api = trello({
-    async ask(q) {
+    ask(q) {
       calls.push(q);
-      return { status: 200, headers: {}, body: Buffer.from('{"id":"card"}') };
+      return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"id":"card"}') });
     },
   });
   const id = 'a'.repeat(24);

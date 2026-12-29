@@ -8,7 +8,7 @@ import { jsonOf } from '../shared/api-reader.ts';
 export type Transport = Pick<Http, 'ask'>;
 export function key(c: Credentials, name = 'token'): string {
   const s = c.entry(name)?.trim();
-  if (!s || !/^[-a-zA-Z0-9_.~+\/=]{1,2048}$/.test(s)) throw new ConnectionError('key_missing');
+  if (!s || !/^[-a-zA-Z0-9_.~+/=]{1,2048}$/.test(s)) throw new ConnectionError('key_missing');
   return s;
 }
 export function unreadable(): never {

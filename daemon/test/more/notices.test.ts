@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { serviceCalled, isNamedIn } from '../../src/connections/names.ts';
 import { issuePage, newIssues } from '../../src/connectors/more/issues.ts';
 import type { Ask } from '../../src/web/http.ts';
 import { readAutomation, runsADay } from '../../src/scheduler/automation.ts';
 import { automation } from '../support/automations.ts';
 
 for (const name of ['linear', 'sentry'] as const) {
+  test(`${name}: notice accounts are separate from the service plug-in`, () => {
+    const plugin = { id: 'mcp.' + name, name, aliases: [], kinds: [], available: true };
+    const notices = { ...plugin, id: name + '_notices', name: name + ' notices' };
+    assert.equal(serviceCalled('connect my ' + notices.name, [plugin]).is, 'none');
+    assert.equal(isNamedIn('connect my ' + notices.name, plugin, []), false);
+    assert.deepEqual(serviceCalled(notices.name, [plugin, notices]), { is: 'one', service: notices });
+  });
   test(`${name}: first page is quiet, then one private firing, no tool or second firing`, async (t) => {
     const account = 'acc_01JZZZZZZZZZZZZZZZZZZZZZZ4';
     const a = automation({
@@ -28,7 +36,7 @@ for (const name of ['linear', 'sentry'] as const) {
       token: () => assert.fail(),
     };
     const http = {
-      async ask({ url, headers, body }: Ask) {
+      ask({ url, headers, body }: Ask) {
         assert.equal(url.host, name === 'linear' ? 'api.linear.app' : 'sentry.io');
         assert.equal(headers?.['authorization'], name === 'linear' ? 'mock' : 'Bearer mock');
         if (name === 'linear') assert.doesNotMatch(String(body), /mutation/i);
@@ -46,7 +54,7 @@ for (const name of ['linear', 'sentry'] as const) {
             : url.pathname.includes('/projects/')
               ? { id: '3', organization: { id: '2' } }
               : [issue];
-        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(result)) };
+        return Promise.resolve({ status: 200, headers: {}, body: Buffer.from(JSON.stringify(result)) });
       },
     };
     const page = await issuePage(http, name, credentials);

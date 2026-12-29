@@ -10,6 +10,7 @@ import { requireGoing } from '../../tools/limits.ts';
 import { argsText } from '../../tools/schema.ts';
 import type { Operation, Tool } from '../../tools/types.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
+import { isObject } from '../shared/api-reader.ts';
 import { masker } from '../shared/mask.ts';
 import { connected } from './account.ts';
 
@@ -36,6 +37,7 @@ export interface App {
   descriptor: ConnectionDescriptor;
   description: string;
   operations: Record<string, Operation>;
+  details?(op: string, args: Record<string, string>, run: string): JsonObject;
   call(op: string, args: Record<string, string>, c: Credentials, run: string): Promise<Json>;
 }
 export function bring(h: Host, app: App): void {
@@ -55,8 +57,8 @@ export function bring(h: Host, app: App): void {
     load: 'deferred',
     localSummary: description.slice(0, 100),
     summary: () => 'Working in ' + descriptor.name,
-    facts(_op, raw, ctx) {
-      const a = raw as JsonObject;
+    facts(op, raw, ctx) {
+      const a = raw as Record<string, string>;
       const account = String(a['account']);
       const { signIn, label } = h.store.readTx((r) => connected(r, name, account, ctx.space));
       return Promise.resolve({
@@ -64,7 +66,7 @@ export function bring(h: Host, app: App): void {
         subject: { kind: 'account', account },
         machine: 'host',
         risks: [],
-        target: { ...a, account, signIn, label },
+        target: { ...a, account, signIn, label, ...app.details?.(op, a, ctx.runId) },
         payload: Buffer.from(argsText(a)),
       });
     },
@@ -77,7 +79,13 @@ export function bring(h: Host, app: App): void {
       if (
         writes &&
         (!ctx.approved ||
-          !sameJson(ctx.approved.target, { ...a, account, signIn, label }) ||
+          !sameJson(ctx.approved.target, {
+            ...a,
+            account,
+            signIn,
+            label,
+            ...app.details?.(op, a, ctx.runId),
+          }) ||
           !Buffer.from(argsText(a)).equals(ctx.approved.payload))
       )
         throw new EffectNotApplied('Choose the current account and item.');
@@ -98,6 +106,8 @@ export function bring(h: Host, app: App): void {
         [masker(h.port('redactor'))(JSON.stringify(result).slice(0, 32000)).text],
         readLabels(ctx.space, [account]),
       );
+      if (name === 'chrome_tab' && isObject(result) && typeof result['stopped'] === 'string')
+        return { ...answer, isError: true, applied: false };
       return writes
         ? { ...answer, receipt: { level: 'submitted', ref: { account }, at: ctx.clock.now() } }
         : answer;
