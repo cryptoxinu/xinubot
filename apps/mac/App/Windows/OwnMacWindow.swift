@@ -10,8 +10,19 @@ struct OwnMacWindow: View {
   @State private var asks: Loss?
 
   private enum Loss: String, Identifiable {
-    case reset, delete
+    case reset, rewind, delete
     var id: String { rawValue }
+    var title: String { self == .delete ? "Delete the bot’s Mac?" : "Set the bot’s Mac back?" }
+    var words: String {
+      switch self {
+      case .delete:
+        "Everything in it is lost: its files, its apps and every sign-in. You can make a new one later."
+      case .reset:
+        "Everything since it was made is lost: its files, its apps and every sign-in. It is then as it was on the first day."
+      case .rewind:
+        "Everything since it last began to run code of others is lost. Take out what you need first."
+      }
+    }
   }
 
   var body: some View {
@@ -48,19 +59,21 @@ struct OwnMacWindow: View {
     .task { await model.follow() }
     .onChange(of: model.choice) { Task { await model.look() } }
     .confirmationDialog(
-      asks == .delete ? "Delete the bot’s Mac?" : "Set the bot’s Mac back?",
+      asks?.title ?? "",
       isPresented: Binding(get: { asks != nil }, set: { if !$0 { asks = nil } }), presenting: asks
     ) { loss in
       Button(loss == .delete ? "Delete" : "Set Back", role: .destructive) {
-        Task { if loss == .delete { await model.delete() } else { await model.reset() } }
+        Task {
+          switch loss {
+          case .delete: await model.delete()
+          case .reset: await model.reset()
+          case .rewind: await model.reset(to: .beforeRun)
+          }
+        }
       }
       Button("Cancel", role: .cancel) {}
     } message: { loss in
-      Text(
-        loss == .delete
-          ? "Everything in it is lost: its files, its apps and every sign-in. You can make a new one later."
-          : "Everything since it was made is lost: its files, its apps and every sign-in. It is then as it was on the first day."
-      )
+      Text(loss.words)
     }
   }
 
@@ -224,6 +237,9 @@ struct OwnMacWindow: View {
     readiness(seen)
     signature(seen)
     Section {
+      if model.details?.hasRunCopy == true {
+        Button("Set Back to Before Code of Others…", role: .destructive) { asks = .rewind }
+      }
       Button("Set Back…", role: .destructive) { asks = .reset }
         .disabled(model.details?.hasSetup == false)
       Button("Delete…", role: .destructive) { asks = .delete }

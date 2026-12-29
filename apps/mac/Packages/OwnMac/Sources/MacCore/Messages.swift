@@ -109,7 +109,7 @@ public struct HostWord: Codable, Equatable, Sendable {
   }
 }
 
-/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these seven things.
+/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these eight things.
 public struct GuestWord: Codable, Equatable, Sendable {
   public static let longest = 1024
   /// A larger number loses digits on its way through JavaScript, and near the end of 64 bits a sum with it ends the program.
@@ -126,9 +126,11 @@ public struct GuestWord: Codable, Equatable, Sendable {
   /// It listens at `LinkPort.desk` and will show this value there: the last one of the host. One that does not leaves it out,
   /// and then nobody connects to that port, whoever listens there.
   public var desk: String?
+  /// The same of the helper of the account for work, at `LinkPort.work`: the `WorkValue` of the last value of the host.
+  public var work: String?
 
   enum CodingKeys: String, CodingKey {
-    case helper, os, now, inside, desk
+    case helper, os, now, inside, desk, work
     case isSignedIn = "signed_in"
     case hasDesktop = "desktop"
   }
@@ -138,14 +140,15 @@ public struct GuestWord: Codable, Equatable, Sendable {
     guard line.count <= Self.longest,
       let word = try? JSONDecoder().decode(GuestWord.self, from: line),
       Self.isVersion(word.helper), Self.isVersion(word.os), (0...Self.latest).contains(word.now),
-      word.inside?.isPossible ?? true, word.desk.map(DeskValue.isOne) ?? true
+      word.inside?.isPossible ?? true, word.desk.map(DeskValue.isOne) ?? true,
+      word.work.map(DeskValue.isOne) ?? true
     else { return nil }
     self = word
   }
 
   public init(
     helper: String, os: String, isSignedIn: Bool, hasDesktop: Bool, now: Int,
-    inside: Inside? = nil, desk: String? = nil
+    inside: Inside? = nil, desk: String? = nil, work: String? = nil
   ) {
     self.helper = helper
     self.os = os
@@ -154,6 +157,7 @@ public struct GuestWord: Codable, Equatable, Sendable {
     self.now = now
     self.inside = inside
     self.desk = desk
+    self.work = work
   }
 
   private static func isVersion(_ text: String) -> Bool {

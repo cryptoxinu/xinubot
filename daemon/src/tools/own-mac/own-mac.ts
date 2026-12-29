@@ -40,7 +40,8 @@ const minutes: Json = { type: 'integer', minimum: 1, maximum: MOST_MINUTES };
 const job: Json = { type: 'string', pattern: '^djb_[0-9A-Z]{26}$' };
 
 export interface OwnMacParts {
-  isOpen: boolean;
+  /** Whether work there is switched on, and there is a part of the daemon that knows that Mac. */
+  isOpen: () => boolean;
   work: () => MacWork;
   hands: () => WorkHands;
   agent: () => WorkAgent;
@@ -383,7 +384,7 @@ export function ownMacTool(p: OwnMacParts): Tool {
   };
   return {
     ...{ name: OWN_MAC, description: DESCRIPTION, load: 'deferred', about: "the bot's own Mac" },
-    isOffered: () => p.isOpen,
+    isOffered: p.isOpen,
     operations: {
       open: operation(
         object(
@@ -461,6 +462,8 @@ export function ownMacTool(p: OwnMacParts): Tool {
     },
     run(op, given, ctx) {
       const a = given as Args & { program?: string };
+      // A model can call by its name what nobody offers it.
+      if (!p.isOpen()) throw notHere();
       if (op === 'agent' && a.program === 'claude')
         return Promise.resolve({
           ...{ content: [], origin: 'system', labels: NONE, isError: true, notYet: 'claude' },
@@ -472,12 +475,13 @@ export function ownMacTool(p: OwnMacParts): Tool {
     // Whether the project is there and began with this run says all that there is to know.
     lookup: (_, action) =>
       Promise.resolve(
-        p.work().rows.begunBy(action.runId, String(action.target['project'])) ? 'applied' : 'not_applied',
+        p.work().rows.begunBy(action.runId, action.target['project'] as string) ? 'applied' : 'not_applied',
       ),
     looksUp: ['open'],
     facts: (op, given, ctx) =>
       Promise.try(() => {
         // Nobody is asked about what is not done whatever they answer.
+        if (!p.isOpen()) throw notHere();
         if (op === 'agent' && !ctx.attended) throw new CannotDo('unattended');
         return stated(op, given as Args, ctx);
       }),
@@ -485,6 +489,8 @@ export function ownMacTool(p: OwnMacParts): Tool {
   };
 }
 
+const notHere = (): XinuError =>
+  new XinuError('unsupported', "work in the bot's own Mac is not switched on in this build");
 const effectOf = (e: Operation['effect'] | undefined, a: unknown, ctx: ToolContext): Effect =>
   typeof e === 'function' ? e(a, ctx) : (e ?? 'external_effect');
 const receiptOf = (value: JsonObject): JsonObject => ({

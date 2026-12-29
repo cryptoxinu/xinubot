@@ -58,7 +58,7 @@ export interface JobEnd {
 }
 
 type Row = Record<string, unknown>;
-const textOr = (v: unknown): string | null => (v === null ? null : String(v));
+const textOr = (v: unknown): string | null => (v === null ? null : (v as string));
 const numberOr = (v: unknown): number | null => (v === null ? null : Number(v));
 const ofWork = (r: Row): Pick<Project, 'id' | 'threadId' | 'runId' | 'bot' | 'space' | 'labels'> => ({
   ...{ id: String(r['id']), threadId: String(r['thread_id']), runId: String(r['run_id']) },
@@ -79,7 +79,7 @@ const jobOf = (r: Row): WorkJob => ({
     command: String(r['command']),
   },
   ...{ state: String(r['state']) as WorkState, attempt: Number(r['attempt']) },
-  way: r['way'] === null ? null : (JSON.parse(String(r['way'])) as WorkWay),
+  way: r['way'] === null ? null : (JSON.parse(r['way'] as string) as WorkWay),
   ...{ endedBy: textOr(r['ended_by']), exitCode: numberOr(r['exit_code']) },
   left: JSON.parse(String(r['left_over'])) as string[],
   ...{ isTold: r['is_told'] === 1, untilAt: Number(r['until_at']) },

@@ -4137,6 +4137,7 @@ public struct ExtensionNotBuilt: Codable, Sendable, Equatable {
   }
 }
 
+/// A program of a skill. Without `unsupported` it runs in the bot's own Mac once its skill is on, and nowhere else (L28b).
 public struct ExtensionScript: Codable, Sendable, Equatable {
   public let kind: String
   public var id: String
@@ -4144,9 +4145,9 @@ public struct ExtensionScript: Codable, Sendable, Equatable {
   public let state: String
   public var path: String
   public var sha256: Sha256
-  public var unsupported: ExtensionNotBuilt
+  public var unsupported: ExtensionNotBuilt?
 
-  public init(id: String, text: String, path: String, sha256: Sha256, unsupported: ExtensionNotBuilt) {
+  public init(id: String, text: String, path: String, sha256: Sha256, unsupported: ExtensionNotBuilt? = nil) {
     self.kind = "script"
     self.id = id
     self.text = text
@@ -4170,7 +4171,7 @@ public struct ExtensionScript: Codable, Sendable, Equatable {
     try decoder.require(self.state == "needs_container", "state")
     self.path = try values.decode(String.self, forKey: .path)
     self.sha256 = try values.decode(Sha256.self, forKey: .sha256)
-    self.unsupported = try values.decode(ExtensionNotBuilt.self, forKey: .unsupported)
+    self.unsupported = try values.decodeIfPresent(ExtensionNotBuilt.self, forKey: .unsupported)
   }
 }
 

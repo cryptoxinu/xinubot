@@ -3,14 +3,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { WORK } from '../../src/desk/work-open.ts';
+import { CannotDo } from '../../src/tools/outcome.ts';
+import { type OwnMacParts, ownMacTool } from '../../src/tools/own-mac/own-mac.ts';
+import type { ToolContext } from '../../src/tools/types.ts';
 import type { FakeWork } from '../support/fake-work.ts';
 import { until } from '../support/model-lab.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { answersIn, begun, does, jobIn, workLab } from '../support/work-lab.ts';
 import { says } from '../kept/talk.ts';
 
 const BUILD = 'Build me the little clock.';
 const REPO = 'Try out example/clock from GitHub.';
 const cards = "SELECT kind, body FROM cards WHERE kind = 'approval' ORDER BY rowid";
+const sent = async (d: WholeDaemon, thread: string, text: string): Promise<string> =>
+  (await d.phone.send(thread, text))['runId'] as string;
 /** Each program does what its command says: `ok <words>` ends well with these words. */
 const plain: FakeWork['plays'] = function (this: void, j) {
   const said = j.asked.argv.at(-1) ?? '';
@@ -51,9 +57,11 @@ test('daemon.guest_shell: a program is built and run in the bot’s own Mac and 
   // What it brought out lies in the workspace of the run, and all of it counts as text from outside.
   const [file] = d.rows('SELECT run_id FROM desk_jobs');
   const run = String(file?.['run_id']);
-  const found = d.host.port('workspace').labelsOf(run, 'files/clock.txt');
+  const at = 'files/in/clock.txt';
+  assert.match(read, new RegExp(at));
+  const found = d.host.port('workspace').labelsOf(run, at);
   assert.equal(found.labels.untrusted, true);
-  assert.equal(readFileSync(join(d.root, 'workspaces', run, 'files', 'clock.txt'), 'utf8'), 'twelve');
+  assert.equal(readFileSync(join(d.root, 'workspaces', run, at), 'utf8'), 'twelve');
   const [job] = x.jobs();
   assert.deepEqual([job?.['state'], job?.['ended_by'], job?.['exit_code']], ['over', 'exit', 0]);
 });
@@ -73,8 +81,8 @@ test('shell.before_run: a repository is one sheet that names it, a copy is made 
     plain(j, at);
   };
   const thread = await d.thread();
-  const { runId } = await d.phone.send(thread, REPO);
-  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  const runId = await sent(d, thread, REPO);
+  assert.equal(await d.settled(runId), 'needs_owner');
   assert.equal(work.jobs.size, 0);
   assert.deepEqual(vm.orders, [], 'nothing starts before the yes');
   const [card, ...others] = d.rows(cards);
@@ -82,7 +90,7 @@ test('shell.before_run: a repository is one sheet that names it, a copy is made 
   assert.match(String(card?.['body']), /https:\/\/github\.com\/example\/clock/);
 
   await d.approve();
-  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-6).join(''));
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-6).join(''));
   assert.equal(d.rows(cards).length, 1, 'one yes for all of it');
   assert.equal(vm.starts[0]?.copyFirst, true);
   assert.equal(work.jobs.size, 3);
@@ -140,10 +148,10 @@ test('shell.guest_goes_on: a long one outlives its turn and the daemon, and the 
   };
   const first = await workLab(t, talk, { start: 300 });
   const thread = await first.d.thread();
-  const { runId } = await first.d.phone.send(thread, BUILD);
-  await first.d.settled(String(runId));
+  const runId = await sent(first.d, thread, BUILD);
+  await first.d.settled(runId);
   await first.d.approve();
-  assert.equal(await first.d.settled(String(runId)), 'succeeded', first.d.lines.slice(-6).join(''));
+  assert.equal(await first.d.settled(runId), 'succeeded', first.d.lines.slice(-6).join(''));
   assert.deepEqual([first.work.last.state, first.work.last.asked.seconds], ['running', 18_000]);
   assert.deepEqual(first.work.holds, [600], 'the guest may stay without a daemon');
   const way = String(first.jobs()[0]?.['way']);
@@ -202,12 +210,51 @@ test('shell.guest_stop: the owner’s stop ends the program', async (t) => {
     ],
   });
   const { d, work } = x;
-  const { runId } = await d.phone.send(await d.thread(), BUILD);
+  const runId = await sent(d, await d.thread(), BUILD);
   const job = await begun(x, 1);
-  await d.phone.change('POST', `/runs/${String(runId)}/cancel`, {});
+  await d.phone.change('POST', `/runs/${runId}/cancel`, {});
   await until('it was ended', () => job.state === 'over', 60_000);
   assert.equal(work.calls.at(-1), 'vm.job_end');
   assert.equal(x.jobs()[0]?.['ended_by'], 'stopped');
+});
+
+test('shell.guest_pause: a Pause ends what runs, also what outlives its turn, and nothing of it goes on by itself', async (t) => {
+  const x = await workLab(
+    t,
+    {
+      [BUILD]: [
+        does('open', { project: 'clock' }),
+        does('run', { project: 'clock', command: 'sleep 9000' }),
+        says('It is at work.'),
+      ],
+    },
+    { start: 300 },
+  );
+  assert.equal(await x.d.ask(await x.d.thread(), BUILD), 'succeeded');
+  await x.d.phone.change('POST', '/pause', {});
+  await until('it is told as ended', () => x.jobs()[0]?.['ended_at'] !== null, 60_000);
+  assert.deepEqual([x.jobs()[0]?.['ended_by'], x.jobs()[0]?.['way']], ['paused', null]);
+  await until('the Mac stands still', () => x.vm.orders.includes('pause'));
+  assert.equal(x.work.jobs.size, 1);
+});
+
+test('shell.guest_once: when the answer to a start is lost the same job is asked for again, and it runs once', async (t) => {
+  const x = await workLab(t, {
+    [BUILD]: [
+      does('open', { project: 'clock' }),
+      does('run', { project: 'clock', command: 'ok hello' }),
+      says('Done.'),
+    ],
+  });
+  let begun = 0;
+  x.work.plays = (j, at) => {
+    begun += 1;
+    plain(j, at);
+  };
+  x.work.fails.set('vm.job_start', { code: 'timeout', after: true });
+  assert.equal(await x.d.ask(await x.d.thread(), BUILD), 'succeeded');
+  assert.equal(x.work.calls.filter((c) => c === 'vm.job_start').length, 2);
+  assert.deepEqual([begun, x.jobs().length, x.jobs()[0]?.['state']], [1, 1, 'over']);
 });
 
 const AGENT = 'Let Codex build the clock.';
@@ -227,11 +274,11 @@ test('shell.agent: Codex signs in by itself in that Mac, works on the named proj
     else if (argv.includes('exec')) work.ends(j, 0, `did: ${j.heard ?? ''}`);
   };
   const thread = await d.thread();
-  const { runId } = await d.phone.send(thread, AGENT);
-  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  const runId = await sent(d, thread, AGENT);
+  assert.equal(await d.settled(runId), 'needs_owner');
   assert.match(String(d.rows(cards)[0]?.['body']), /chatgpt\.com/);
   await d.approve();
-  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-6).join(''));
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-6).join(''));
   const said = answersIn(d.script.seen.at(-1) ?? assert.fail());
   assert.match(said, /https:\/\/auth\.openai\.com\/codex\/device/);
   assert.match(said, /ABCD-12345/);
@@ -276,4 +323,13 @@ test('shell.guest_off: while the switch is off no bot is offered it, and Permiss
   assert.deepEqual(x.d.rows('SELECT 1 FROM desk_projects'), []);
   const { on, off } = x.d.host.port('accessManifest').sheet();
   assert.doesNotMatch([...on, ...off].join('\n'), /Work in its own Mac/);
+});
+
+test('shell.agent_attended: without the owner there no agent starts on their plan, and nobody is asked about it', async () => {
+  const tool = ownMacTool({ isOpen: () => true } as unknown as OwnMacParts);
+  const ctx = { attended: false } as unknown as ToolContext;
+  await assert.rejects(
+    async () => tool.facts?.('agent', START, ctx),
+    (e: unknown) => e instanceof CannotDo && e.row === 'unattended',
+  );
 });

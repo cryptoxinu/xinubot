@@ -72,12 +72,15 @@ import MacCore
   private var state = State.empty
   private var machine: (any GuestMachine)?
   private var desk: GuestDesk?
+  private var work: GuestWork?
   private var progress = GuestProgress(attempt: 0)
   private var told: Report?
   private var way = ""
   /// Of this start or wake, until the clock is right and the relay has it.
   private var credential: ProxyCredential?
   private var relay: Relay?
+  /// The way out of the programs in the account for work, open together with that one.
+  private var workRelay: Relay?
   private var helper: LineChannel?
   /// The helper that speaks now was told that the way is open.
   private var hasSaidWay = false
@@ -131,8 +134,17 @@ import MacCore
     let answered: @MainActor (DeskAnswer) -> Void = { [parts] in
       parts.report(.answered(attempt: attempt, number: number, answer: $0))
     }
-    guard state == .running, let desk else { return answered(.refused(.conflict)) }
-    desk.take(ask, answered)
+    guard state == .running, let desk, let work else { return answered(.refused(.conflict)) }
+    switch ask {
+    case .work, .workFile, .dropWorkFile: work.take(ask, answered)
+    case .freeze(_, let isFrozen):
+      desk.take(ask) { answer in
+        // An old number changes nothing here either.
+        if answer == .done { work.freeze(isFrozen) }
+        answered(answer)
+      }
+    default: desk.take(ask, answered)
+    }
   }
 
   /// The channel reader is independent of the main actor. Give orderly shutdown its usual grace.
@@ -173,6 +185,7 @@ import MacCore
     desk = GuestDesk(
       machine: made, clock: parts.clock,
       show: { [parts] in parts.report(.picture(attempt: attempt, picture: $0)) })
+    work = GuestWork(machine: made, clock: parts.clock)
     state = .starting
     tell()
     Task {
@@ -289,6 +302,8 @@ import MacCore
   private func closeWay() {
     relay?.close()
     relay = nil
+    workRelay?.close()
+    workRelay = nil
     credential = nil
     hasSaidWay = false
   }
@@ -296,6 +311,7 @@ import MacCore
   private func closeDesk() {
     value = nil
     desk?.rest()
+    work?.rest()
   }
 
   /// Until the clock of the guest is right no program in it has a way out, as certificates are judged by it.
@@ -308,6 +324,9 @@ import MacCore
       }
       relay = made
       made.attach(to: machine)
+      let other = Relay(way: way, credential: nil)
+      workRelay = other
+      other.attach(to: machine, at: LinkPort.relayWork)
     }
     guard relay != nil, !hasSaidWay, let helper else { return }
     hasSaidWay = true
@@ -354,6 +373,7 @@ import MacCore
   private func lost() {
     value = nil
     desk?.trust(nil)
+    work?.trust(nil)
     guard state == .running else { return }
     hasSaidWay = false
     progress.forget()
@@ -380,6 +400,8 @@ import MacCore
     }
     // An older helper, or one that has not heard the last value yet, serves nothing there for us.
     desk?.trust(word.desk == value && progress.hasRightHelper ? value : nil)
+    let shown = value.map(WorkValue.of)
+    work?.trust(word.work == shown && progress.hasRightHelper ? shown : nil)
     openWay()
     tellSoon()
   }
@@ -399,6 +421,7 @@ import MacCore
     let new = DeskValue.new()
     value = new
     desk?.trust(nil)
+    work?.trust(nil)
     send(HostWord(desk: new), to: helper)
   }
 

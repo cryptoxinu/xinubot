@@ -12,14 +12,15 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { FakeNetwork, NONE_HELD, PUBLIC, listener, scratch } from '../support/fake-network.ts';
 import { codeIs } from '../support/temp-store.ts';
 
-function lab(t: TestContext, o: { hasDoor?: boolean; ports?: ProxyParts['ports'] } = {}) {
+function lab(t: TestContext, o: { hasDoor?: boolean; ports?: ProxyParts['ports']; from?: number } = {}) {
   const folder = scratch(t);
   const [path, socket] = [join(folder, 'egress.jsonl'), join(folder, 'web.sock')];
   const [net, clock] = [new FakeNetwork(), new FakeClock()];
   const s = { paused: false };
   const log = new EgressLog({ path, clock, room: () => undefined });
   const dialer = new Dialer({ net, clock, log, paused: () => s.paused });
-  let n = 0;
+  // `from`: in life no two proxies give out the same name.
+  let n = o.from ?? 0;
   const proxy = new Proxy({
     ...{ dialer, log, newId: () => `egr_${++n}`, paused: () => s.paused, localEndpoint: () => null },
     ports: o.ports ?? NONE_HELD,
@@ -117,7 +118,7 @@ test('shell.guest_hosts: a job reaches the hosts of its project and no other, an
   assert.equal(await status(x, job, 'site.example:22'), 403);
   assert.ok(x.lines().every((l) => l['client'] === 'machine_shell'));
 
-  const next = lab(t);
+  const next = lab(t, { from: 100 });
   await site(t, next, ...there);
   await next.proxy.issueToMachine({ space: 'work' });
   assert.equal(await status(next, job, 'site.example:443'), 407, 'nobody knows it yet');

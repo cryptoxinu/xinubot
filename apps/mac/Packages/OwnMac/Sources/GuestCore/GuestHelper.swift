@@ -32,6 +32,9 @@ public actor GuestHelper {
   private let system: any GuestSystem
   private let clock: any HostClock
   private let ask: @Sendable () -> Bool
+  /// Our helper in the account for work. Nil: this guest has none.
+  private let work: (any WorkDoor)?
+  private var toldWork: String?
   private var host: LineChannel?
   private var told: (isSignedIn: Bool, hasDesktop: Bool)?
   private var quiet = 0
@@ -58,7 +61,7 @@ public actor GuestHelper {
 
   /// `ask` asks the proxy once through the port that all programs here use.
   public init(
-    system: any GuestSystem, clock: any HostClock,
+    system: any GuestSystem, clock: any HostClock, work: (any WorkDoor)? = nil,
     ask: @escaping @Sendable () -> Bool = {
       Passage.ask(port: GuestHelper.proxyPort)
     }
@@ -66,6 +69,7 @@ public actor GuestHelper {
     self.system = system
     self.clock = clock
     self.ask = ask
+    self.work = work
   }
 
   /// A connection of the host. The newest one counts.
@@ -88,7 +92,8 @@ public actor GuestHelper {
     while (try? await clock.sleep(seconds: Self.lookEvery)) != nil {
       quiet += 1
       let now = system.session()
-      if quiet >= Self.looks || told.map({ $0 != now }) ?? true { say() }
+      let isNew = told.map({ $0 != now }) ?? true || work?.shown != toldWork
+      if quiet >= Self.looks || isNew { say() }
     }
   }
 
@@ -98,6 +103,7 @@ public actor GuestHelper {
       say()
     }
     if word.way == true { askOnce() }
+    if let desk = word.desk { work?.show(WorkValue.of(desk)) }
     if let kit = word.kit, kit != Self.version, retry == nil, replacements < Self.replacementLimit {
       if replacements == 0 {
         replacements += 1
@@ -119,13 +125,14 @@ public actor GuestHelper {
   }
 
   private func say() {
-    let now = system.session()
+    let (now, shown) = (system.session(), work?.shown)
     let word = GuestWord(
       helper: Self.version, os: system.os, isSignedIn: now.isSignedIn, hasDesktop: now.hasDesktop,
-      now: system.now(), inside: system.inside())
+      now: system.now(), inside: system.inside(), work: shown)
     guard let host, let line = try? JSONEncoder().encode(word) else { return }
     host.send(line)
     told = now
+    toldWork = shown
     quiet = 0
   }
 }

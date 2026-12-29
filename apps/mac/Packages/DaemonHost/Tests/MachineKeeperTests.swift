@@ -99,12 +99,12 @@ struct MachineBench {
   func call(_ method: HelperMethod, _ params: some Encodable & Sendable) async throws {
     _ = try await keeper.handle(method, jsonValue(params))
   }
-  func start(_ attempt: Int = 1, space: String = "personal") async throws {
+  func start(_ attempt: Int = 1, space: String = "personal", copyFirst: Bool? = nil) async throws {
     try await call(
       .vmStart,
       VmStartParams(
         space: space, attempt: attempt, size: .init(memoryMb: 4096, cpus: 2, diskBytes: 1),
-        proxy: .init(username: "machine", password: "of-this-start")))
+        proxy: .init(username: "machine", password: "of-this-start"), copyFirst: copyFirst))
   }
   func status() async throws -> VmStatus {
     try await fromJSON(VmStatus.self, keeper.handle(.vmStatus, .object([:])))
@@ -471,6 +471,76 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     b.keeper.met()
     try await b.start(2)
     #expect(b.launcher.count == 2)
+  }
+
+  @Test("with work in it the guest waits for the next daemon, and not for ever")
+  func goesOnAlone() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    try await b.call(.vmHold, VmHoldParams(attempt: 1, seconds: 600))
+    #expect(
+      await code { try await b.call(.vmHold, VmHoldParams(attempt: 2, seconds: 600)) } == .notFound)
+    await b.keeper.left()
+    await until { b.clock.waits(600) }
+    #expect(b.launcher.last.channel.ended == nil)
+    // The next one is there in time and finds it, so the time of the last one means nothing.
+    b.clock.advance(300)
+    b.keeper.met()
+    #expect(try await b.status().attempt == 1)
+    b.clock.advance(300)
+    try await b.call(.vmHold, VmHoldParams(attempt: 1, seconds: 600))
+    #expect(b.launcher.last.channel.ended == nil)
+    await b.keeper.left()
+    await until { b.clock.waits(600) }
+    b.clock.advance(600)
+    await until { b.launcher.last.channel.ended == .exit }
+    b.launcher.last.end(DaemonExit(code: 0))
+    b.keeper.met()
+    try await b.reaches(.off)
+
+    // Nothing is left to do in it: it goes with the daemon, as ever.
+    try await b.start(2)
+    try await b.call(.vmHold, VmHoldParams(attempt: 2, seconds: 600))
+    try await b.call(.vmHold, VmHoldParams(attempt: 2, seconds: 0))
+    await b.keeper.left()
+    #expect(b.launcher.last.channel.ended == .exit)
+  }
+
+  @Test("the end of Xinu Host ends it at once, whatever runs in it")
+  func goesWithTheHost() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    try await b.call(.vmHold, VmHoldParams(attempt: 1, seconds: 600))
+    let ending = Task { await b.keeper.stop() }
+    await until { b.launcher.last.channel.ended == .exit }
+    b.launcher.last.end(DaemonExit(code: 0))
+    #expect(await ending.value)
+  }
+
+  @Test("before the code of strangers comes a copy is made, and without one nothing starts")
+  func copiesFirst() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    #expect(b.guest.kept == [])
+    b.launcher.last.end(DaemonExit(code: 0))
+    try await b.reaches(.failed)
+    let disk = b.guest.live.appending(path: GuestFolder.disk)
+    try Data("before".utf8).write(to: disk)
+    try await b.start(2, copyFirst: true)
+    #expect(b.guest.kept == [.beforeRun])
+    b.launcher.last.end(DaemonExit(code: 0))
+    try await b.reaches(.failed)
+    try Data("after".utf8).write(to: disk)
+    try await b.keeper.goBack(to: .beforeRun)
+    #expect(try Data(contentsOf: disk) == Data("before".utf8))
+    #expect(await b.keeper.details.hasRunCopy)
+    await #expect(throws: CopyFault.notWhole) { try await b.keeper.goBack() }
+
+    let copies = b.guest.folder(of: .beforeRun).deletingLastPathComponent()
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: copies.path)
+    #expect(await code { try await b.start(3, copyFirst: true) } == .toolFailed)
+    #expect(b.launcher.count == 2 && b.roles.isEmpty)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: copies.path)
   }
 
   @Test("before a daemon has spoken nothing starts")

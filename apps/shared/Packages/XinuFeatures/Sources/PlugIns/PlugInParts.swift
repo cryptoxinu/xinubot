@@ -133,7 +133,7 @@ private struct OtherRow: View {
   var body: some View {
     switch item {
     case .script(let script):
-      PartRow(symbol: "terminal", title: script.path, lines: [PlugInWords.notYet])
+      PartRow(symbol: "terminal", title: script.path, lines: [PlugInWords.program(script)])
     case .localServer(let server):
       PartRow(
         symbol: "terminal", title: server.name,

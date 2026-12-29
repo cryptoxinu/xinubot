@@ -10,6 +10,10 @@ enum PlugInWords {
   static let promise = "Nothing in it runs, and nothing is on before you say so."
   static let answered = "This was answered already, or it is no longer asked."
   static let notYet = "Not yet: programs run only once Xinu Bot has a closed-off place for them."
+  /// A program of a skill. Newer daemons run it in the bot's own Mac and say nothing against it.
+  static func program(_ one: ExtensionScript) -> String {
+    one.unsupported == nil ? "Runs in the bot’s own Mac alone, once its skill is on." : notYet
+  }
 
   // MARK: How one is
 

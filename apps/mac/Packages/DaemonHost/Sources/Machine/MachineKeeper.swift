@@ -84,6 +84,8 @@ public actor MachineKeeper: NamespaceHandling {
     /// How long it has to end once its channel is closed.
     var patience = LinkKeeper.orderly
     var limit: Task<Void, Never>?
+    /// So many seconds it goes on without a daemon, for the work in it (L60c).
+    var aloneFor = 0
     /// Of one that is made, how far it is, and how it came out.
     var making: MakingView?
     var made: MakingEnd?
@@ -179,13 +181,34 @@ public actor MachineKeeper: NamespaceHandling {
 
   /// Its channel has ended. The guest is shut down in order, and nobody waits for it here.
   public nonisolated func left() async {
-    daemons.withLock { ($0.isThere, $0.line) = (false, nil) }
-    await letGo()
+    let count = daemons.withLock { all in
+      (all.isThere, all.line) = (false, nil)
+      return all.count
+    }
+    await goesOnAlone(since: count)
+  }
+
+  /// With work in it that goes on, the guest waits for the next daemon for a while.
+  private func goesOnAlone(since count: Int) {
+    guard let run, !run.mayEnd, run.making == nil, run.aloneFor > 0 else { return letGo() }
+    let (attempt, seconds) = (run.attempt, Double(run.aloneFor))
+    asked = nil
+    // Nobody is there who takes them.
+    desk.looks = [:]
+    Task { [clock = parts.clock] in
+      guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
+      // The next one says itself what becomes of it, and this one may have come and gone again.
+      guard self.run?.attempt == attempt, daemons.withLock({ !$0.isThere && $0.count == count })
+      else { return }
+      letGo()
+    }
   }
 
   /// Before Xinu Host ends.
   @discardableResult public func stop() async -> Bool {
-    await left()
+    daemons.withLock { ($0.isThere, $0.line) = (false, nil) }
+    // Without Xinu Host nobody would end it after its time.
+    letGo()
     if let following, !(await following.isOver(within: Self.patience, parts.clock)) { return false }
     return run == nil && parts.run.records().isWhole && !isAnyLeft()
   }
@@ -222,6 +245,7 @@ public actor MachineKeeper: NamespaceHandling {
     guard let os = guest.files.runningOS, guest.files.mayRun(os, on: parts.hostOS) else {
       throw HelperFailure(.unsupported, Self.tooNew)
     }
+    if p.copyFirst == true { try copy(guest.files) }
     let (process, record) = try launch(
       as: .machine,
       in: MachineSandbox(
@@ -239,6 +263,14 @@ public actor MachineKeeper: NamespaceHandling {
       let softening = Task { await self.soften(disk, process) }
       await self.follow(process, record, on: [disk])
       softening.cancel()
+    }
+  }
+
+  /// Code of strangers comes next. It was shut down in order, or it would not be at rest here, and the copy shares its blocks
+  /// with the disk. Without one nothing starts (L60, rule 52).
+  private func copy(_ files: GuestFolder) throws {
+    do { try files.take(.beforeRun) } catch {
+      throw HelperFailure(.toolFailed, "a copy of this Mac to go back to could not be made")
     }
   }
 

@@ -106595,7 +106595,7 @@ validate2570.errors = vErrors;
 return errors === 0;
 }
 
-const schema872 = {"type":"object","additionalProperties":false,"required":["kind","id","text","state","path","sha256","unsupported"],"properties":{"kind":{"type":"string","const":"script"},"id":{"type":"string"},"text":{"type":"string"},"state":{"type":"string","const":"needs_container"},"path":{"type":"string"},"sha256":{"$ref":"#/$defs/Sha256"},"unsupported":{"$ref":"#/$defs/ExtensionNotBuilt"}}};
+const schema872 = {"type":"object","additionalProperties":false,"required":["kind","id","text","state","path","sha256"],"properties":{"kind":{"type":"string","const":"script"},"id":{"type":"string"},"text":{"type":"string"},"state":{"type":"string","const":"needs_container"},"path":{"type":"string"},"sha256":{"$ref":"#/$defs/Sha256"},"unsupported":{"$ref":"#/$defs/ExtensionNotBuilt"}}};
 const schema873 = {"type":"object","additionalProperties":false,"required":["kind","lane"],"properties":{"kind":{"type":"string","const":"not_built"},"lane":{"type":"string"}}};
 
 function validate2576(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -106666,7 +106666,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((data.kind === undefined) && (missing0 = "kind")) || ((data.id === undefined) && (missing0 = "id"))) || ((data.text === undefined) && (missing0 = "text"))) || ((data.state === undefined) && (missing0 = "state"))) || ((data.path === undefined) && (missing0 = "path"))) || ((data.sha256 === undefined) && (missing0 = "sha256"))) || ((data.unsupported === undefined) && (missing0 = "unsupported"))){
+if(((((((data.kind === undefined) && (missing0 = "kind")) || ((data.id === undefined) && (missing0 = "id"))) || ((data.text === undefined) && (missing0 = "text"))) || ((data.state === undefined) && (missing0 = "state"))) || ((data.path === undefined) && (missing0 = "path"))) || ((data.sha256 === undefined) && (missing0 = "sha256"))){
 validate2574.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -110589,7 +110589,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((data.kind === undefined) && (missing0 = "kind")) || ((data.id === undefined) && (missing0 = "id"))) || ((data.text === undefined) && (missing0 = "text"))) || ((data.state === undefined) && (missing0 = "state"))) || ((data.path === undefined) && (missing0 = "path"))) || ((data.sha256 === undefined) && (missing0 = "sha256"))) || ((data.unsupported === undefined) && (missing0 = "unsupported"))){
+if(((((((data.kind === undefined) && (missing0 = "kind")) || ((data.id === undefined) && (missing0 = "id"))) || ((data.text === undefined) && (missing0 = "text"))) || ((data.state === undefined) && (missing0 = "state"))) || ((data.path === undefined) && (missing0 = "path"))) || ((data.sha256 === undefined) && (missing0 = "sha256"))){
 validate2658.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }

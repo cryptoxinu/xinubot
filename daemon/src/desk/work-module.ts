@@ -49,8 +49,8 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
   return {
     name: 'desk-work',
     core: false,
-    requires: ['ownMac', 'helper', 'toolRegistry', 'linkedRuns', 'quotas'],
-    wants: ['fileParts', 'egressProxy', 'downloads', 'skills'],
+    requires: ['helper', 'toolRegistry', 'linkedRuns', 'quotas'],
+    wants: ['ownMac', 'fileParts', 'egressProxy', 'downloads', 'skills'],
     wire(h) {
       const store = (): Store => h.store;
       let files: FileParts | null = null;
@@ -76,7 +76,13 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
       h.extend('toolRegistry', (r) =>
         r.register(
           ownMacTool({
-            ...{ isOpen, work: () => made, hands: () => hands, agent: () => agent, newId },
+            ...{
+              isOpen: () => isOpen && h.optional('ownMac') !== null,
+              work: () => made,
+              hands: () => hands,
+              agent: () => agent,
+              newId,
+            },
             files: () => files ?? h.port('fileParts'),
             skills: () => h.optional('skills'),
             ...(o.holdMs === undefined ? {} : { holdMs: o.holdMs }),
@@ -96,7 +102,7 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
       // After the commit, as a job that is stopped writes its own row.
       const undo = h.store.onCommit((events) => (t.live() ? queueMicrotask(() => saw(events)) : undefined));
       t.signal.addEventListener('abort', undo, { once: true });
-      if (isOpen) work?.recover();
+      if (isOpen && h.optional('ownMac') !== null) work?.recover();
       return Promise.resolve();
     },
     stop() {

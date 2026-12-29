@@ -5253,6 +5253,7 @@ export interface ExtensionNotBuilt {
   lane: string;
 }
 
+/** A program of a skill. Without `unsupported` it runs in the bot's own Mac once its skill is on, and nowhere else (L28b). */
 export interface ExtensionScript {
   kind: "script";
   id: string;
@@ -5260,7 +5261,7 @@ export interface ExtensionScript {
   state: "needs_container";
   path: string;
   sha256: Sha256;
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
 }
 
 /** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. */
