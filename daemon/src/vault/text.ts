@@ -95,6 +95,14 @@ export const isOdd = remembered((raw): boolean => {
   const s = trim(raw);
   return s.length >= 4 && !isOther(s) && !isPlain(s) && (hasDigit(s) || hasInnerCapital(s) || hasSign(s));
 });
+/** "McKinsey", "YouTube", "Coca-Cola": a capital inside and nothing else. So names are written, and few passwords. */
+export const isWrittenAsName = remembered((raw): boolean =>
+  /^\p{L}+(?:-\p{L}+)*$/u.test(
+    trim(raw)
+      .replace(/[?!]+$/, '')
+      .replace(/['’]s$/, ''),
+  ),
+);
 /** After `name /`: anything with a digit or a sign in it that is no word, address or file. */
 export const isPairValue = (raw: string): boolean => {
   const s = trim(raw);

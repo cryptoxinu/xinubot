@@ -33,7 +33,7 @@ const digits = (s: string): string => s.replace(/\D/g, '');
 export const isClockOrSize = (raw: string): boolean =>
   /^(?:\d{1,2}[:h]\d{2}(?:[ap]m|h)?|\d+x\d+\p{L}*)$/iu.test(trim(raw));
 /** Four figures that can be the time of a day: "0730", "1800", "630". */
-const isTimeLike = (raw: string): boolean => /^(?:[01]?\d|2[0-3])[0-5]\d[?!]*$/.test(trim(raw));
+export const isTimeLike = (raw: string): boolean => /^(?:[01]?\d|2[0-3])[0-5]\d[?!]*$/.test(trim(raw));
 
 const PRESS =
   /^(?:types?|enters?|press(?:es)?|punch(?:es)?|dials?|uses?|taps?|key|put|hit|tippe?|drück(?:e|en)?|gib|nimm|marca|pulsa|teclea|usa|tapez|tape|composez|digita|premi)$/;
@@ -71,6 +71,9 @@ const HOURS =
   /^(?:open|opens|opened|close[sd]?|shuts?|went|rang|rings|geöffnet|offen|abierta|ouverte?|aperto|aperta)$/;
 export const COSTS =
   /^(?:worth|costs?|charged?|charges|quoted|holds?|weighs?|paid|fits?|seats?|kostet|wiegt|cuesta|costó|coûte|pesa|costa|costs)$/;
+/** "For under 260", "about 1500": what a thing may cost, or how much of it there is. */
+export const OF_A_PRICE =
+  /^(?:under|over|below|above|than|about|around|roughly|nearly|almost|least|most|max|maximum|costs?|pay|paid|worth|budget)$/;
 const PREPOSITION =
   /^(?:in|on|under|behind|near|next|inside|outside|beside|opposite|auf|unter|hinter|neben)$/;
 const UP_TO = /^(?:to|until|till|through|-|–|bis|à|a|al|alle|às)$/;
@@ -85,7 +88,7 @@ export function isAboutTheLock(list: readonly Token[], cue: number, i: number, l
   const between = list.slice(cue + 1, i).map((t) => bare(t.text));
   if (between.some((w) => COSTS.test(w)) || (isNewThing(list, cue) && !/:$/.test(list[cue]!.text)))
     return true;
-  if (PRICED.test(at(list, i + 1))) return true;
+  if (PRICED.test(at(list, i + 1)) || OF_A_PRICE.test(between.at(-1) ?? '')) return true;
   // "Door number 114": the name of the door.
   if (/^(?:number|no|nr|nummer|número)$/.test(between.at(-1) ?? '') && between.length === 1) return true;
   const changed = list.slice(Math.max(0, cue - 8), i).some((t) => CHANGED.test(bare(t.text)));

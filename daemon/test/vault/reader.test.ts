@@ -4,7 +4,7 @@ import { question } from '../../src/vault/reader/ask.ts';
 import { held } from '../../src/vault/reader/hold.ts';
 import { marks } from '../../src/vault/reader/marks.ts';
 import { recognise } from '../../src/vault/recognise.ts';
-import { DAILY } from '../../../evals/vault-intake/corpus-daily.ts';
+import { DAILY, DAILY_FRESH, DAILY_LAST, DAILY_LATER } from '../../../evals/vault-intake/corpus-daily.ts';
 import { FakeReader } from '../support/fake-reader.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
@@ -116,7 +116,7 @@ test('hold: only what has a clear sign of a secret stays back, and nothing aroun
   // Without what code found, as in a form that it does not know.
   assert.deepEqual(back('my wifi is Kelpie77', []), ['Kelpie77']);
   assert.deepEqual(back('the shed: code is, as ever, 90817', []), ['90817']);
-  assert.deepEqual(back('the shed opens with marigold', []), ['marigold']);
+  assert.deepEqual(back('the word is marigold', []), ['marigold']);
   assert.deepEqual(back('the laptop password was marigold', []), ['marigold']);
   for (const plain of [
     'front is 88 30 then hash',
@@ -133,15 +133,76 @@ test('hold: only what has a clear sign of a secret stays back, and nothing aroun
     'The safe word game was fun, 12 people played',
     'hulu was great last night',
     'The word I was looking for is serendipity',
+    // A plain word that something else than a password "is": in doubt, and a doubt holds nothing back.
+    'my laptop is kaputt and netflix is frozen',
+    'the shed opens with marigold',
+    'the wifi key is upstairs',
   ])
     assert.deepEqual([...back(plain, []), ...back(plain)], [], plain);
 });
 
-test('hold: of a day of messages one in a hundred stays back at most, whoever reads them', () => {
-  const day = DAILY.filter((c) => c.values.length === 0).map((c) => c.text);
-  assert.equal(day.length, 100);
-  const cut = day.filter((text) => recognise(text).length > 0 || back(text, []).length > 0);
-  assert.ok(cut.length <= 1, cut.join('\n'));
+for (const [name, set] of Object.entries({ DAILY, DAILY_LATER, DAILY_LAST, DAILY_FRESH }))
+  test(`hold: of a day of messages one in a hundred stays back at most, whoever reads them: ${name}`, () => {
+    const day = set.filter((c) => c.values.length === 0).map((c) => c.text);
+    assert.equal(day.length, 100);
+    const cut = day.filter((text) => recognise(text).length > 0 || back(text, []).length > 0);
+    assert.ok(cut.length <= 1, cut.join('\n'));
+  });
+
+/** Nothing of it is taken by code or stays back, and none of it does when code had found nothing. */
+const isWhole = (text: string): void =>
+  assert.deepEqual([...recognise(text), ...back(text, []), ...back(text)], [], text);
+
+test('hold: an order with a name, a time or a price in it goes on as it was written', () => {
+  for (const order of [
+    // A capital inside a name is no sign of a secret, also beside the word for a lock or a login.
+    'Ask my key contact at McKinsey for the slides',
+    'The wifi at McKinsey is down, move the call to my phone',
+    'Compare the garage door openers on AliExpress and pick the best one',
+    'Find a YouTube video on how to change a lock',
+    'Put the door measurements into PowerPoint',
+    'Send the login page draft to PowerPoint',
+    // Words that only sound like a lock.
+    'I have a question about the 2400 kWh on the bill',
+    'Pull the key points from the 1450 pages into a summary',
+    'Is it safe to send 5000 to the plumber today?',
+    // When it is, and what it may cost.
+    'The gate closes at 1830, remind me before that',
+    'Find a new lock for the shed for under 150',
+    'Find a new padlock for the shed for under 260',
+    'Order a garage remote, it should cost about 80',
+  ])
+    isWhole(order);
+  // The same words around a real one.
+  assert.deepEqual(back('the answer to the security question is Kelpie77', []), ['Kelpie77']);
+  assert.deepEqual(back('the key for the shed: Kelpie77', []), ['Kelpie77']);
+  assert.deepEqual(back('the safe is still 90817', []), ['90817']);
+  assert.deepEqual(back('the alarm goes off at 1830, the code there is 90817', []), ['90817']);
+  const taken = (text: string): string[] => recognise(text).map((f) => text.slice(f.start, f.end));
+  assert.deepEqual(taken('the wifi password is MarbleFox'), ['MarbleFox']);
+  assert.deepEqual(taken('wifi: MarbleFox'), ['MarbleFox']);
+});
+
+test('hold: an order behind the site where somebody signs in goes on whole', () => {
+  for (const order of [
+    'log in to linkedin.com for me and check my messages',
+    'log in to linkedin.com on my laptop and check my messages',
+    'log in to linkedin.com again and check my messages',
+    'log in to linkedin.com for me please, then reply to Kim',
+    'log in to linkedin.com to check my messages',
+    'log in to linkedin.com with my work account and approve the request',
+    'log in to linkedin.com with Google and accept the invite from Kim',
+    'log in to linkedin.com using my usual login, and congratulate Sam on the job',
+    'sign in to shop.example.com and fill in the form with my address',
+    'sign in to shop.example.com and type hello into the search box',
+    'sign in to shop.example.com and use the search to find a lamp',
+    'sign in to shop.example.com because my order is late',
+    'can you log in to linkedin.com for me?',
+  ])
+    isWhole(order);
+  // The value waits, and the order behind it goes on.
+  const both = back('sign in to shop.example.com for me with marigold and check my orders', []);
+  assert.deepEqual(both, ['marigold']);
 });
 
 test('hold: the site where somebody signs in is told, and nothing that stands behind or in it', () => {

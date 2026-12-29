@@ -51,6 +51,7 @@ import {
   isShortNumber,
   isSpoken,
   isStrong,
+  isWrittenAsName,
   isUnmistakable,
   onlyNumber,
   span,
@@ -145,7 +146,8 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     }
     if (i === at + 1 && isToSomebody(list, at)) {
       const to = list[i + 1];
-      return to !== undefined && isOdd(to.text) && !isAddress(to.text) ? trimmed(to) : undefined;
+      const isValue = to !== undefined && isOdd(to.text) && !isAddress(to.text) && !isWrittenAsName(to.text);
+      return isValue ? trimmed(to) : undefined;
     }
     // "Ya no sirve", "is not the one": what is denied is no value, except when it can be nothing else.
     if (isDenial(list, i) || SAYS_MORE.has(word)) {
@@ -225,14 +227,15 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       /^\p{Ll}{3,}(?:-\p{Ll}{2,})+-?\d+$/u.test(trim(t.text))
     )
       return trimmed(t);
-    if (cue.want === 'key' && isOdd(t.text) && trim(t.text).length >= 6) return trimmed(t);
+    const isMade = isOdd(t.text) && (!isWrittenAsName(t.text) || isSaidToBe(list, at, i));
+    if (cue.want === 'key' && isMade && trim(t.text).length >= 6) return trimmed(t);
     if (cue.want === 'word' || cue.want === 'phrase') {
       const linkAhead = list
         .slice(i + 1, i + 7)
         .some((x) => LINK.test(bare(x.text)) && !/^(?:to|with|no)$/.test(bare(x.text)));
       // "Das Passwort vom Gäste-WLAN lautet": what stands before the "is" is the name.
       const isName = !linked && i > at + 1 && linkAhead && !isStrong(t.text);
-      if (isOdd(t.text) && !isName) return trimmed(t);
+      if (isMade && !isName) return trimmed(t);
       // "The password is please wipe your feet."
       const isPhrase = word === 'please' && clauseRun(list, i) - i >= 2;
       const taken =
@@ -278,6 +281,18 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
   }
   return undefined;
 }
+
+/**
+ * "The wifi is MarbleFox", "password MarbleFox": what is written as the names of companies are is a value only right there,
+ * and in "the wifi at McKinsey is down" it is none.
+ */
+const isSaidToBe = (list: readonly Token[], at: number, i: number): boolean => {
+  const before = list[i - 1]!;
+  if (/[:=]$/.test(before.text) || /^[-–—]$|^->$/.test(before.text)) return true;
+  if (i > at + 1) return IS.test(bare(before.text)) || /^(?:was|now|still)$/.test(bare(before.text));
+  const isOver = i === list.length - 1 || endsMark(list[i]!);
+  return isOver && isPasswordWord(bare(list[at]!.text)) && !endsMark(list[at]!);
+};
 
 /** "Send the wifi password to Kim", "never share my password with anyone": who gets it, and not what it is. */
 const isToSomebody = (list: readonly Token[], at: number): boolean =>

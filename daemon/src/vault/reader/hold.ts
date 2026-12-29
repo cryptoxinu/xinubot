@@ -1,7 +1,7 @@
 import { ABOUT_A_VALUE } from '../../redact/patterns.ts';
 import {
+  BEFORE_A_TIME,
   LINK,
-  OPENS,
   OTHER_AFTER,
   OTHER_BEFORE,
   SAID_OF_IT,
@@ -10,14 +10,15 @@ import {
   cueOf,
   isPasswordWord,
 } from '../cues.ts';
-import { givenBehind, goesOn } from '../doubt.ts';
-import { isClockOrSize } from '../locks.ts';
+import { goesOn } from '../doubt.ts';
+import { OF_A_PRICE, isClockOrSize, isTimeLike } from '../locks.ts';
 import { opensNothing } from '../opens-nothing.ts';
 import { isOrdinary, isOtherFigure, isPlainThing } from '../ordinary.ts';
 import { hasPhoneForm, isPhone } from '../phone.ts';
 import { isNumberOfAThing } from '../reference.ts';
+import { givenForSite, isWhereToSignIn } from '../site.ts';
 import { NAMES_A_SERVICE, ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
-import { type Token, bare, endsClause, hasDigit, isAddress, span, tokens } from '../text.ts';
+import { type Token, bare, endsClause, hasDigit, isAddress, isWrittenAsName, span, tokens } from '../text.ts';
 import { mayBeOfAList } from '../word-list.ts';
 
 /*
@@ -58,15 +59,19 @@ function isOpen(text: string, list: readonly Token[], i: number, how: How): bool
     /^[~<>]?[$€£]/.test(t.text) ||
     (hasDigit(t.text) && UNIT.test(next) && !/[,;)]$/.test(t.text)) ||
     (/^\d{1,3}$/.test(said) && OF_A_VALUE.test(next)) ||
-    (how !== 'ask' && /\p{L}/u.test(said) && isPlainThing(said)) ||
+    (how !== 'ask' && ((/\p{L}/u.test(said) && isPlainThing(said)) || isTimeOrPrice(list, i))) ||
     isPriceOrTown(said, list, i) ||
     isYear(said, list[i - 1]) ||
     // Without the comma behind it, which is no part of the number.
     (hasDigit(t.text) && [isNumberOfAThing, opensNothing].some((is) => is(text, span(list, i, i))))
   );
 }
-/** "What can somebody open with my MacBook": written so by who makes it. Behind an "is" it can be a value all the same. */
-const isDevice = (t: Token): boolean => /^(?:i(?:phone|pad|pod|mac)|macbook|airpods?)$/.test(bare(t.text));
+/** "The gate closes at 1830", "a new lock for under 150": when it is, and what it may cost. */
+function isTimeOrPrice(list: readonly Token[], i: number): boolean {
+  const [t, before] = [list[i]!, bare(list[i - 1]?.text ?? '')];
+  if (BEFORE_A_TIME.test(before) && isTimeLike(t.text.replace(/[.,;:!?)]+$/, ''))) return true;
+  return OF_A_PRICE.test(before) && /^\d{2,5}[.,;:!?)]*$/.test(t.text);
+}
 /** "Give me a password with 20 characters" */
 const OF_A_VALUE =
   /^(?:characters?|chars?|digits?|letters?|symbols?|zeichen|ziffern|stellen|buchstaben|car[aá]cteres|caractères|cifras?|dígitos?|letras?|chiffres?|lettres?|caratteri|cifre|lettere|tekens|cijfers)$/;
@@ -113,20 +118,19 @@ const isOnTheWay = (word: string): boolean =>
   !WHERE.test(word) && [LINK, TOLD, STILL, JUST].some((r) => r.test(word));
 const JUST = /^(?:just|simply|einfach|nur|bloß|simplement|juste|solo|gewoon)$/;
 
+/** "The word is", "our safe word is": a word that somebody has to say or type. */
+const A_WORD =
+  /(?<!\p{L})(?:the word|(?:pass|safe|magic|secret|code)[ -]?(?:word|phrase)|losungswort|codewort|palabra (?:clave|secreta|mágica)|mot secret)(?!\p{L})/iu;
+/** "My hulu one is", "Kim's netflix one is": the one for that, and what else has one than a login? */
+const ONE_FOR_IT = /(?<!\p{L})(?:my|our|your|his|her|their|\p{L}+['’]s) (?:\S+ ){1,3}one(?: \S+){0,4}$/iu;
 /**
- * Whether a plain word behind this "is" can be the secret. "The lock on the shed is rusty": what opens a lock is a number.
- * "The word game was fun": what was is told, unless it is a password.
+ * Whether these words name a secret that can be a plain word. "My laptop is dead", "the wifi key is upstairs" say something
+ * of a thing: such a word is in doubt, and a doubt alone holds nothing back. "The word game was fun": what was is told,
+ * unless it is a password.
  */
-function canBeAWord(said: string, link: string): boolean {
-  const list = tokens(said);
-  if (link === 'was' && !list.some((t) => isPasswordWord(bare(t.text)))) return false;
-  const isALock = (word: string): boolean => cueOf(word)?.place === true && !OPENS.test(word);
-  return isNamed(
-    list
-      .filter((t) => !isALock(bare(t.text)))
-      .map((t) => t.text)
-      .join(' '),
-  );
+function saysSecretWord(said: string, link: string): boolean {
+  if (tokens(said).some((t) => isPasswordWord(bare(t.text)))) return true;
+  return link !== 'was' && (A_WORD.test(said) || (ONE_FOR_IT.test(said) && NAMES_A_SERVICE.test(said)));
 }
 
 /**
@@ -156,12 +160,12 @@ function behindName(
     const said = text.slice(how === 'ask' ? 0 : list[begin]!.start, list[i]!.end);
     const isLink = i > from && LINK.test(word) && (isKnown || isNamed(said));
     const isTold = TOLD.test(word) && (how === 'ask' || !REPORTS.test(word));
-    if (isLink || (isTold && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
+    const sentence = text.slice(list[from]!.start, list[i]!.end);
+    if (isLink || (isTold && isNamed(sentence))) {
       let next = i + 1;
       while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
-      if (how !== 'ask' && isWhereToSignIn(text.slice(list[from]!.start, list[i]!.end), list[next]!)) {
-        next++;
-      } else if (how === 'ask' || !isLink || canBeAWord(said, word)) starts.push(next);
+      const isSaid = isLink ? saysSecretWord(said, word) : namesLock(list, from, i);
+      if (how === 'ask' || (isSaid && !isWhereToSignIn(sentence, list[next]!))) starts.push(next);
       begin = Math.min(next, to);
       i = next - 1;
     } else if (BREAKS.test(word) || /[,;]$/.test(list[i]!.text)) begin = i + 1 <= to ? i + 1 : begin;
@@ -172,6 +176,14 @@ function behindName(
     .slice(-1)
     .map((i) => span(list, i, i));
 }
+/** "It is safe to travel", "stay safe": how somebody is, and nothing that has a door. */
+const isSafeAndSound = (last: string, next: string): boolean =>
+  /^(?:is|are|was|be|been|it|it's|it’s|feel|feels|stay|keep|get|got|home|not|so|very|perfectly|totally|completely|arrived?)$/.test(
+    last,
+  ) || /^(?:to|travels?|trip|journey|flight|and|for|enough|side|bet|space|place|distance)$/.test(next);
+/** "The key points", "my key contact": what matters most. A key that opens something has none of these behind it. */
+const OF_A_KEY =
+  /^(?:is|was|are|for|to|of|in|on|at|from|with|under|behind|still|now|has|and|code|codes|number|safe|box|pad|id|card)$/;
 /**
  * A word for something that lets somebody in, and not for another thing of that name: an area code, a door price. The number
  * of an account or a paper is known to others, and code takes the forms of those itself.
@@ -181,6 +193,11 @@ const namesLock = (list: readonly Token[], from: number, to: number): boolean =>
     if (i < from || i > to) return false;
     const cue = cueOf(bare(t.text));
     const [last, next] = [list[i - 1], list[i + 1]].map((x) => bare(x?.text ?? ''));
+    const word = bare(t.text);
+    const isAlone = i === list.length - 1 || /[.,;:!?=]$/.test(t.text);
+    if (word === 'question' && !/^(?:security|secret|recovery)$/.test(last ?? '')) return false;
+    if (word === 'safe' && isSafeAndSound(last ?? '', isAlone ? '' : (next ?? ''))) return false;
+    if (word === 'key' && !isAlone && !OF_A_KEY.test(next ?? '') && !hasDigit(next ?? '')) return false;
     return (
       cue !== undefined &&
       !/^(?:identity|bank|membership)$/.test(cue.kind) &&
@@ -188,31 +205,6 @@ const namesLock = (list: readonly Token[], from: number, to: number): boolean =>
       !OTHER_AFTER.has(next ?? '')
     );
   });
-
-/**
- * "Sign in to https://shop.example.com": the site itself, and no value. Without it no bot knows where to sign in. An
- * address with a path, a question or a name in it may hold one, and so can what comes behind it (`givenBehind`).
- */
-const isWhereToSignIn = (before: string, t: Token): boolean =>
-  /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) &&
-  /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?\/?[.,;!?]?$/i.test(t.text);
-/**
- * What stands behind such a site and may be the login for it, also in a question: "can you sign in to … with …?" Nobody
- * can say which of these words is the value, so all of them wait, however ordinary they are.
- */
-function behindSite(
-  text: string,
-  list: readonly Token[],
-  { from, to }: { from: number; to: number },
-): Token[] {
-  for (let i = from + 1; i <= to; i++) {
-    if (!isWhereToSignIn(text.slice(list[from]!.start, list[i - 1]!.end), list[i]!)) continue;
-    const at = givenBehind(list, i + 1, to);
-    if (at === null) continue;
-    return list.slice(at, to + 1).flatMap((t, n) => (isAddress(t.text) ? [] : [span(list, at + n, at + n)]));
-  }
-  return [];
-}
 
 const GOES_ON = [BREAKS, REST, LINK, STILL, JUST];
 
@@ -261,12 +253,13 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
   const out: Place[] = [];
   for (const { from, to } of sentences(blank, list)) {
     const sentence = blank.slice(list[from]!.start, list[to]!.end);
-    if (how === 'hold') out.push(...behindSite(blank, list, { from, to }).filter(isFree));
+    if (how === 'hold') out.push(...givenForSite(blank, list, { from, to }).filter(isFree));
     const before = out.length;
     const isClear = how === 'ask' || namesLock(list, from, to);
     for (let i = from; isClear && i <= to; i++) {
       if (!isValueLike(list, i) && !(isInWords(list[i]) && i > from && isInWords(list[i - 1]))) continue;
-      if (how !== 'ask' && isDevice(list[i]!)) continue;
+      // "McKinsey", "iPhone". Behind the word for a password code takes such a one by itself.
+      if (how !== 'ask' && !isInWords(list[i]) && isWrittenAsName(list[i]!.text)) continue;
       const place = span(list, i, i);
       if (place.end > place.start && isFree(place) && !isOpen(blank, list, i, how)) out.push(place);
     }

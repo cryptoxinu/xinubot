@@ -1,5 +1,4 @@
 import { withoutMark } from './asked.ts';
-import { cueOf } from './cues.ts';
 import type { Found } from './kinds.ts';
 import { isOrdinary } from './ordinary.ts';
 import { type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from './text.ts';
@@ -13,15 +12,15 @@ import { type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from '
 
 const AND = /^(?:and|&|und|sowie|y|e|et|plus)$/;
 /** The Dutch "and" is the Spanish "in", so it counts only before a Dutch order. */
-const DUTCH_AND = 'en';
+export const DUTCH_AND = 'en';
 /** One of these alone says that something comes after it. */
-const THEN =
+export const THEN =
   /^(?:then|afterwards|dann|danach|anschließend|luego|después|entonces|puis|ensuite|poi|depois|dan)$/;
 /** Between the two and the job: "and also please check". */
-const POLITE =
+export const POLITE =
   /^(?:also|please|pls|just|now|auch|bitte|mal|gleich|jetzt|también|tambien|porfa|por|favor|ya|ahora)$/;
 /** What somebody has done for them, as the first word of an order. */
-const JOBS = wordSet(
+export const JOBS = wordSet(
   'add archive ask book bring buy call cancel change check choose click clear close collect compare confirm copy count create',
   'delete download draft email enter export fetch file fill find finish forward get give go grab import keep let list log look',
   'mail make mark message move note open order pay pick post print pull put read remember remind remove renew reply report',
@@ -49,22 +48,22 @@ const JOBS = wordSet(
   'abra adicione altere anota baixa baixe cancele compre confira confirme diga encontra encontre envie escreva escreve faça faz',
   'busca marque mostra mostre olha paga pague pede peça procura procure renova renove salve veja verifique',
 );
-const DUTCH_JOBS = wordSet(
+export const DUTCH_JOBS = wordSet(
   'annuleer antwoord bekijk bel bestel betaal bevestig boek download geef haal kies kijk koop laat lees maak neem noteer open',
   'print regel reserveer schrijf stel stuur toon vergelijk verleng verplaats verwijder vind voeg vraag zeg zet zoek',
 );
 /** "Búscame", "trovami", "trouve-moi": what is to be done, with whom it is for in the same word. */
-const FOR_ME =
+export const FOR_ME =
   /^(?:\p{L}*[áéíóú]\p{L}*[aei](?:me|nos|lo|la|los|las|le|les|melo|mela|melos|melas)|d(?:ime|ame|inos|anos)|haz(?:me|nos)|pon(?:me|nos)|\p{L}{2,}[aei](?:mi|melo|mela|meli|mele)|(?:dim|dam|fam)mi|\p{L}{2,}-(?:moi|nous|le|la|les|lui|leur|me|nos))$/u;
 /** "And could you", "und kannst du", "and I want": somebody begins to ask for something. */
-const ASKS =
+export const ASKS =
   /^(?:(?:could|can|would|will) (?:you|we)|(?:i|we) (?:want|need|would|wanted|['’]d)|i['’]d|let (?:me|us)|(?:kannst|könntest|würdest) du|ich (?:will|möchte|brauche|hätte)|(?:puedes|podrías|quiero|necesito|quisiera)(?: \p{L}+)?|(?:peux|pourrais)-tu|(?:tu|je) (?:peux|pourrais|veux|voudrais)|(?:puoi|potresti|voglio|vorrei)(?: \p{L}+)?|(?:pode|podes|poderia|quero|preciso)(?: \p{L}+)?|(?:kun|kan|wil) je|ik (?:wil|moet))$/u;
 /** "Melde dich mit … an und …", "geh mit … rein", "type … in": the end of the verb, and no part of the password. */
 const LOGS_ON = /(?<!\p{L})(?:(?:meld|logg?|geh|komm|gib|tipp|wähl)e?|type|key|punch|put|pop)(?!\p{L})/iu;
 const ITS_END = /^(?:an|ein|rein|hinein|herein|in)$/;
 const QUOTE = /["'“”„«»‘’`]/;
 /** A comma ends a password already, so a job behind one is a job. */
-const isAnd = (t: Token | undefined): boolean => t !== undefined && AND.test(t.text.toLowerCase());
+export const isAnd = (t: Token | undefined): boolean => t !== undefined && AND.test(t.text.toLowerCase());
 
 /** "Get me to Leeds": a job, and what it is done to. "Wait and see", "rock and roll" have none. */
 const isDoneTo = (list: readonly Token[], i: number): boolean =>
@@ -73,7 +72,7 @@ export const beginsOrder = (list: readonly Token[], i: number): boolean =>
   JOBS.has(bare(list[i]?.text ?? '')) && isDoneTo(list, i);
 
 /** The two words from `at`, as they are said. */
-const wordsAt = (list: readonly Token[], at: number): string =>
+export const wordsAt = (list: readonly Token[], at: number): string =>
   list
     .slice(at, at + 2)
     .map((t) => bare(t.text))
@@ -99,46 +98,6 @@ export function goesOn(list: readonly Token[], at: number): 'job' | 'maybe' | nu
   return beginsOrder(list, next) ? 'job' : 'maybe';
 }
 
-/** What else a value is given with: "and put marigold in". */
-const PUTS = /^(?:as|put|fill|key|punch|pop|paste|submit|supply|provide)$/;
-/** A word for a secret that can be a plain word. The balance of an account is none, and a number is seen by itself. */
-const namesWord = (word: string): boolean => {
-  const cue = cueOf(word);
-  return (
-    cue !== undefined && cue.place !== true && (cue.kind === 'code' || !/^(?:number|id)$/.test(cue.want))
-  );
-};
-/**
- * Where a value may begin in the words that follow a site to sign in to; null: nowhere. They are free only when they are
- * an order from end to end, "and check my orders". "Then" alone is none, and in an order that gives something, "and use
- * the password marigold", everything from there on may be it.
- */
-export function givenBehind(list: readonly Token[], from: number, to: number): number | null {
-  let i = from;
-  const wordAt = (n: number): string => (n <= to ? bare(list[n]!.text) : '');
-  const gives = (word: string): boolean => GIVES.test(word) || PUTS.test(word);
-  let joins = /,$/.test(list[from - 1]?.text ?? '');
-  for (; i <= to; i++) {
-    const isJoin = isAnd(list[i]) || THEN.test(wordAt(i)) || wordAt(i) === DUTCH_AND;
-    if (!isJoin && !POLITE.test(wordAt(i))) break;
-    joins ||= isJoin;
-  }
-  if (i > to || (i === to && /^thanks$/.test(wordAt(i)))) return null;
-  if (!gives(wordAt(i))) {
-    if (!joins) return from;
-    if (ASKS.test(wordAt(i))) i += 1;
-    else if (ASKS.test(wordsAt(list, i))) i += 2;
-    const isOrder = [JOBS, DUTCH_JOBS].some((jobs) => jobs.has(wordAt(i))) || FOR_ME.test(wordAt(i));
-    if (!isOrder || !isDoneTo(list, i)) return from;
-  }
-  while (i <= to && !gives(wordAt(i)) && !namesWord(wordAt(i))) i++;
-  if (gives(wordAt(i))) i++;
-  while (i <= to && ARTICLE.test(wordAt(i))) i++;
-  // One word says what is given. A second one can be the value itself.
-  if (namesWord(wordAt(i))) i++;
-  return i <= to ? i : null;
-}
-
 /**
  * One word before what looks like a job. "Marmaladejar7 and check" is over, but "live and let die" can be a password: a
  * plain word is in doubt, unless the job says that it is one, "and then check", "and please check".
@@ -155,9 +114,9 @@ const MOST_BEFORE_A_JOB = 6;
 export const GIVES =
   /^(?:with|using|use|via|enter|type|try|take|mit|nimm|gib|gebe|tippe?|benutze?|verwende|con|usa|usando|avec|utilise|com|use|met|gebruik)$/;
 /** "The password from the vault", "I gave you", "zurücksetzen": which password it is, or what is done with it. */
-const SAYS_WHICH =
+export const SAYS_WHICH =
   /^(?:with|from|for|of|at|in|on|to|by|under|here|there|below|above|again|i|we|you|he|she|they|who|that|which|aus|von|vom|für|fürs|im|am|auf|bei|beim|unter|nochmal|wieder|weiter|ein|rein|hier|dort|unten|oben|ich|wir|du|er|sie|den|das|de|del|para|por|en|aquí|ahí|abajo|arriba|otra|que|yo|zurück\p{L}+|(?:ein|an|ab)(?:geben|tippen|melden|loggen|fragen|gefragt)|\p{L}+(?:ada|ado|ida|ido))$/u;
-const ARTICLE = /^(?:the|my|our|this|dem|das|meinem|unserem|la|mi|el|le|mon|mot|de|a|minha|het|mijn)$/;
+export const ARTICLE = /^(?:the|my|our|this|dem|das|meinem|unserem|la|mi|el|le|mon|mot|de|a|minha|het|mijn)$/;
 /**
  * "Log in with the password marmalade and check my balance", "sign in, password sunny side up, and get …": no "is", but
  * the words between the name and the job can be nothing else. Gives the place of the last one.
