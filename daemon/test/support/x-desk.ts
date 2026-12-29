@@ -13,10 +13,11 @@ import type {
   SeriesMember,
 } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import { turnOn } from './choice.ts';
 import { alex, sam } from './fake-auth/profiles.ts';
 import type { FakePost, FakeRequest, FakeX } from './fake-x/index.ts';
 import { textOf } from './loop-lab.ts';
-import { sameInternet } from './mail-daemon.ts';
+import { askedOnceRead, sameInternet } from './mail-daemon.ts';
 import { mandateApp } from './mandate-app.ts';
 import { until } from './model-lab.ts';
 import { ownTexts } from './own-texts.ts';
@@ -84,7 +85,11 @@ export const drafts = (account: string, text: string, about: About = {}): Turn =
 };
 
 /** An account at X that may write, and a bot that puts a post on a card, word for word. */
-export async function xDesk(t: TestContext, o: Parameters<typeof xDaemon>[2] = {}): Promise<XDesk> {
+export async function xDesk(
+  t: TestContext,
+  o: Parameters<typeof xDaemon>[2] = {},
+  answers?: Parameters<typeof xDaemon>[1],
+): Promise<XDesk> {
   let writes = '';
   const texts: string[] = [];
   const x = await xDaemon(
@@ -92,7 +97,7 @@ export async function xDesk(t: TestContext, o: Parameters<typeof xDaemon>[2] = {
     (seen) => {
       const brief = /^BRIEF .*$/m.exec(textOf(seen))?.[0];
       const text = texts.find((one) => brief?.includes(one)) ?? writes;
-      return brief === undefined ? undefined : says(JSON.stringify({ text, missing: [] }));
+      return brief === undefined ? answers?.(seen) : says(JSON.stringify({ text, missing: [] }));
     },
     o,
   );
@@ -223,6 +228,27 @@ export async function refused(work: Promise<unknown>, code: string): Promise<Ref
   if (!(e instanceof Refused)) throw new Error(`it was not refused with ${code}`, { cause: e });
   assert.equal(e.code, code, e.message);
   return e;
+}
+
+/** The owner signs this on the phone. */
+export async function signs({ d }: XDesk, kind: string, key: string, value: string): Promise<void> {
+  const {
+    pendingId = '',
+    diffDigest = '',
+    policyVersion = 0,
+  } = await askedOnceRead(d.phone, [{ kind, key, value }]);
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+}
+
+export async function fullAccess(x: XDesk): Promise<void> {
+  // No list of this build turns on any sending yet. Here it does, so that what the owner chose for each kind counts.
+  const list = x.d.host.port('accessManifest');
+  const covers = list.covers.bind(list);
+  list.covers = (digest, tool, op, reach) =>
+    (tool === 'draft_message' && op === 'send') || covers(digest, tool, op, reach);
+  assert.ok(!list.sheet().off.some((l) => /^Posting on X/.test(l)));
+  await turnOn(x.d);
 }
 
 /** They sign that the bot may post from this account. */

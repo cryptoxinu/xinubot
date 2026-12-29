@@ -6,7 +6,6 @@ import type { ProposedAction } from '../../src/policy/types.ts';
 import type { DraftContext } from '../../src/voices/types.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
-import { turnOn } from '../support/choice.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
@@ -17,8 +16,10 @@ import {
   type XDesk,
   allows,
   drafts,
+  fullAccess,
   knowsVoice,
   postings,
+  signs,
   standing,
   xDesk,
 } from '../support/x-desk.ts';
@@ -30,16 +31,6 @@ interface Judged {
   rules: string[];
 }
 
-/** The owner signs this on the phone. */
-async function signs({ d }: XDesk, kind: string, key: string, value: string): Promise<void> {
-  const {
-    pendingId = '',
-    diffDigest = '',
-    policyVersion = 0,
-  } = await askedOnceRead(d.phone, [{ kind, key, value }]);
-  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
-  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
-}
 const said = (x: XDesk, s: Shown): string =>
   JSON.stringify([s.state, s.noGrant, s.notSent, s.lint, x.d.lines.slice(-4)]);
 
@@ -205,16 +196,10 @@ test('x.asks: a series stays on its card whatever is allowed, and one Send lets 
   assert.deepEqual(standing(x), ['The garden is open on Sunday.', 'There is cake at noon.']);
 });
 
-test('x.asks: with everything public at "send" full access posts, and an answer to what somebody wrote still asks', async (t) => {
+test('x.asks: with everything public at "send" full access posts, and a reply without a proved order still asks', async (t) => {
   const x = await xDesk(t);
   knowsVoice(x.d);
-  // No list of this build turns on any sending yet. Here it does, so that what the owner chose for each kind counts.
-  const list = x.d.host.port('accessManifest');
-  const covers = list.covers.bind(list);
-  list.covers = (digest, tool, op, reach) =>
-    (tool === 'draft_message' && op === 'send') || covers(digest, tool, op, reach);
-  assert.ok(!list.sheet().off.some((l) => /^Posting on X/.test(l)));
-  await turnOn(x.d);
+  await fullAccess(x);
   const waits = await x.draft('The garden is closed today.', { goes: true });
   assert.deepEqual([waits.state, postings(x.x)], ['open', 0], said(x, waits));
   const { diff } = await askedOnceRead(x.d.phone, [
