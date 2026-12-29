@@ -175,7 +175,10 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "route_unavailable" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device" | "owner_in_control" | "stale_control";
+/** Whether the person has signed what the one who runs the computer could do (R-247). none: it is their own. */
+export type NoticeState = "none" | "pending" | "signed";
+
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "route_unavailable" | "client_too_old" | "notice_pending" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device" | "owner_in_control" | "stale_control";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -739,6 +742,32 @@ export interface OwnerRelease {
   tonight?: boolean;
 }
 
+/** The person has read what the one who runs the computer could do (R-247). textDigest: of the words that the app showed; host: how the one who runs the computer calls themselves, as the words said it. */
+export interface OwnerHostedNotice {
+  v: 1;
+  kind: "hosted_notice";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  version: number;
+  textDigest: string;
+  daemonKeyHash: string;
+  host: string;
+}
+
+/** The person leaves this computer (R-249). set: the copy that they carry; without it they give up what is there. */
+export interface OwnerRetire {
+  v: 1;
+  kind: "retire";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  choice: "copy" | "discard";
+  set?: string;
+}
+
 /** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
 export interface OwnerRollback {
   v: 1;
@@ -1061,7 +1090,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2760,6 +2789,13 @@ export interface LinkChanged {
   link: LinkView;
 }
 
+/** Something of a hosted installation is another: ask for it anew. */
+export interface InstallationChanged {
+  notice: NoticeState;
+  level?: HostLevel;
+  push: "on" | "off";
+}
+
 export interface DeviceChanged {
   device: DeviceRecord;
   change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped" | "vouched";
@@ -4046,11 +4082,15 @@ export interface SignedPairing {
   signature: string;
 }
 
-/** Filled for a claim, empty for the answer to the six digits. */
+/** Filled for a claim, empty for the answer to the six digits. hosted: on a computer that somebody else looks after; fresh: nobody has joined it yet. Both come from a hosted installation alone (R-255). */
 export interface PairCompleteAnswer {
   deviceId?: DeviceId;
   sixDigits?: string;
   daemonPub?: string;
+  hosted?: boolean;
+  fresh?: boolean;
+  operatorName?: string;
+  noticeVersion?: number;
 }
 
 export interface PairStatus {
@@ -4059,6 +4099,62 @@ export interface PairStatus {
   daemonPub: string;
   hostTag?: string;
   link?: LinkPlace;
+}
+
+/** Whose computer this runs on. hosted false: the owner's own, and nothing else here counts. push off: no notice reaches a device. ready: what became of the build that the owner agreed to last. */
+export interface InstallationView {
+  hosted: boolean;
+  fresh: boolean;
+  notice: NoticeState;
+  noticeVersion: number;
+  minNoticeVersion: number;
+  operatorName?: string;
+  level?: HostLevel;
+  push: "on" | "off";
+  recoveryKey?: boolean;
+  carriedAt?: Millis;
+  retiring?: boolean;
+  ready?: InstallationReady;
+  operatorActs: OperatorActLine[];
+}
+
+export interface InstallationReady {
+  version: string;
+  state: "saving" | "ready" | "failed";
+  reason?: string;
+}
+
+/** Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url. signature: by the key that waits, over the canonical JSON of { v: 1, kind: 'recovery_proof', daemonKeyHash, signPub, proof? }. */
+export interface RecoveryProofRequest {
+  signPub: string;
+  proof?: string;
+  signature: string;
+}
+
+/** needed false: this device needs none, or has given it. */
+export interface RecoveryProofAnswer {
+  needed: boolean;
+  challenge?: string;
+}
+
+export interface RelayFile {
+  name: string;
+  size: number;
+  sha256: string;
+}
+
+/** The sealed files of the newest whole set, for a copy that the person takes along (R-252). GET /backup/relay/{name} gives one of them by range, with ':' in its name for each '/'. */
+export interface RelayAnswer {
+  set?: string;
+  files: RelayFile[];
+}
+
+/** A device has stored a whole set and checked each file of it. */
+export interface CarriedRequest {
+  clientOpId: ClientOpId;
+  set: string;
+  files: number;
+  checked: boolean;
 }
 
 /** Its form never changes, so that sides of any age can read it (R-334). */
@@ -4975,7 +5071,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "recovery" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }
@@ -6948,7 +7044,7 @@ export interface ModelAutomaticRequest {
   strongToday?: boolean;
 }
 
-/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. payer: on the computer of another person, that the account is the person's own and who pays for it (R-248); asked again after each new sign-in. */
 export interface ModelAllowRequest {
   clientOpId: ClientOpId;
   profile: AccountId;
@@ -6960,7 +7056,11 @@ export interface ModelAllowRequest {
   trainsNot?: boolean;
   trainsNotIn?: Slug[];
   noExtraUse?: boolean;
+  payer?: SignInPayer;
 }
+
+/** operator: whoever runs the computer that the installation is on. */
+export type SignInPayer = "self" | "operator";
 
 /** Without pendingId nothing had to change. */
 export interface ModelAllowAnswer {
@@ -6992,6 +7092,8 @@ export interface ModelSignIn {
   trainsNot?: boolean;
   onlyPublic?: string[];
   noExtraUse?: boolean;
+  payer?: SignInPayer;
+  payerAsk?: boolean;
   address?: string;
   usedBy?: string[];
   keyName?: string;
@@ -8156,6 +8258,92 @@ export interface UpdateOrderParams {
   until?: Millis;
 }
 
+/** What an installation may take of a host that it shares. */
+export interface HostedLimits {
+  diskGB: number;
+  peakMB: number;
+  runs: number;
+}
+
+/** What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves. back: the operator went back from that build to the one that runs now, and when (R-254). */
+export interface HostedSeen {
+  generation: number;
+  operatorName: string;
+  limits: HostedLimits;
+  nightlyHour: number;
+  back?: HostedBack;
+}
+
+/** from: the version that was taken out of its place. */
+export interface HostedBack {
+  from: string;
+  at: Millis;
+}
+
+/** Without a record it is the operator's own installation, or that of a Mac with one owner (R-242). */
+export interface RecordAnswer {
+  record?: HostedSeen;
+}
+
+/** How short the host is (R-246). */
+export type HostLevel = "green" | "amber" | "red";
+
+export interface LevelAnswer {
+  level: HostLevel;
+}
+
+export interface OperatorActsAsked {
+  after: number;
+}
+
+export type OperatorAct = "stopped" | "started" | "limits" | "placed" | "removing";
+
+/** One act of the operator on this installation, numbered in their order. */
+export interface OperatorActLine {
+  n: number;
+  kind: OperatorAct;
+  askedAt: Millis;
+  appliedAt?: Millis;
+}
+
+export interface OperatorActs {
+  acts: OperatorActLine[];
+}
+
+/** The one turn for heavy jobs on a host that is shared. on false lets go of it. */
+export interface HeavyAsked {
+  on: boolean;
+}
+
+/** free: it is let go of, or there is nobody to wait for. */
+export interface HeavyAnswer {
+  state: "held" | "taken" | "free";
+}
+
+/** What the person signed when they left. set: the copy that they carry and have checked. */
+export interface HostedRetire {
+  choice: "copy" | "discard";
+  set?: string;
+}
+
+/** What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for. ended: it is being removed, and no connection to a service is left. */
+export interface InstallationReport {
+  installId: string;
+  daemonKeyHash: string;
+  fresh: boolean;
+  actsWritten: number;
+  carriedAt?: Millis;
+  ready?: string;
+  retire?: HostedRetire;
+  restoredFrom?: string;
+  ended?: boolean;
+}
+
+/** The owner's word for a build that the operator puts in place (R-254). Xinu Host checks it and keeps the version and the digest. */
+export interface UpdateAgreeParams {
+  authority: OwnerSigned;
+}
+
 /** The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest. */
 export interface UpdateBuildParams {
   digest: string;
@@ -9071,7 +9259,7 @@ export interface VmVolume {
   reserved?: number;
 }
 
-/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. */
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. hostInUse: another installation on this host is at work, or needs the room (R-246); absent, there is none. */
 export interface VmHost {
   role: "operator" | "hosted";
   guestSpace?: string;
@@ -9087,6 +9275,7 @@ export interface VmHost {
   imageOs?: string;
   guestOs?: string;
   guestFits?: boolean;
+  hostInUse?: boolean;
   shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other")[];
 }
 
@@ -9132,13 +9321,14 @@ export interface VmInside {
   diskFreeBytes: number;
 }
 
-/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. */
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. hostInUse: another installation on this host is at work, so the guest goes; absent, there is none. */
 export interface VmStatus {
   attempt?: number;
   stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed";
   volumeFree?: number;
   resting?: boolean;
   inside?: VmInside;
+  hostInUse?: boolean;
 }
 
 /** One capture of the guest's screen, by a number that the daemon gave it. small: the picture of a row in a list. maxEdge: of the packed picture. */
@@ -9466,6 +9656,7 @@ export type EventFrame =
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
   | (EventFields & { type: "device.changed"; payload: DeviceChanged })
   | (EventFields & { type: "link.changed"; payload: LinkChanged })
+  | (EventFields & { type: "installation.changed"; payload: InstallationChanged })
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
@@ -9559,6 +9750,7 @@ export interface EventPayloads {
   "health.changed": HealthChanged;
   "device.changed": DeviceChanged;
   "link.changed": LinkChanged;
+  "installation.changed": InstallationChanged;
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
@@ -9595,9 +9787,9 @@ export interface LiveEventPayloads {
   "notes.asked": NotesAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","notice_pending","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -9620,6 +9812,14 @@ export const ROUTES = {
   "GET /pair/status": {"method":"GET","path":"/pair/status","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /hello": {"method":"POST","path":"/hello","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pair/successor": {"method":"POST","path":"/pair/successor","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /recovery/proof": {"method":"POST","path":"/recovery/proof","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /installation": {"method":"GET","path":"/installation","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /installation/notice": {"method":"POST","path":"/installation/notice","auth":"device","approvalKey":["hosted_notice"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /installation/ready": {"method":"POST","path":"/installation/ready","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /installation/retire": {"method":"POST","path":"/installation/retire","auth":"device","approvalKey":["retire"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /backup/relay": {"method":"GET","path":"/backup/relay","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /backup/relay/{name}": {"method":"GET","path":"/backup/relay/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /backup/relay/carried": {"method":"POST","path":"/backup/relay/carried","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /hooks/{hook}": {"method":"POST","path":"/hooks/{hook}","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /snapshot": {"method":"GET","path":"/snapshot","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /sync": {"method":"GET","path":"/sync","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -10043,6 +10243,13 @@ export interface HelperParams {
   "daemon.mac_frame": MacFrame;
   "daemon.secret_typed": SecretName;
   "daemon.secret_labels": Nothing;
+  "system.record": Nothing;
+  "system.level": Nothing;
+  "system.operator_acts": OperatorActsAsked;
+  "system.heavy_lock": HeavyAsked;
+  "system.installation_report": InstallationReport;
+  "system.update.agree": UpdateAgreeParams;
+  "daemon.installation_changed": Nothing;
   "daemon.shutdown": Nothing;
 }
 
@@ -10205,5 +10412,12 @@ export interface HelperResults {
   "daemon.mac_frame": MacFrameAnswer;
   "daemon.secret_typed": Done;
   "daemon.secret_labels": SecretLabels;
+  "system.record": RecordAnswer;
+  "system.level": LevelAnswer;
+  "system.operator_acts": OperatorActs;
+  "system.heavy_lock": HeavyAnswer;
+  "system.installation_report": Done;
+  "system.update.agree": Done;
+  "daemon.installation_changed": Done;
   "daemon.shutdown": Done;
 }

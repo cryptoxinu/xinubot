@@ -141,7 +141,9 @@ private struct ApprovalRow: View {
       )
       .padding(.top, Space.m)
     }
-    if approval.vault != nil, !approval.choices.contains(.once) { problem(UseWords.notNow) }
+    if approval.vault != nil, !approval.choices.contains(.once) {
+      problem(LocalizedStringKey(UseWords.notNow))
+    }
     if !approval.earlier.isEmpty {
       NoteLine(
         symbol: "exclamationmark.triangle", text: Text("An earlier copy may have gone"),

@@ -72,6 +72,7 @@ export class HelperClient implements Helper {
   readonly #ready = Promise.withResolvers<void>();
   #stream: Duplex | null = null;
   #closed = false;
+  #isOff: (m: HelperMethod) => boolean = () => false;
   #next = 1;
   #open = 0;
   #parts: Buffer[] = [];
@@ -104,6 +105,11 @@ export class HelperClient implements Helper {
     this.#transport.close('exit');
   }
 
+  /** What this installation does without. Xinu Host refuses it as well, and is not even asked. */
+  withhold(isOff: (m: HelperMethod) => boolean): void {
+    this.#isOff = isOff;
+  }
+
   /** What answers a call from Xinu Host. One handler for each operation. */
   handle<M extends HelperMethod>(m: M, fn: (p: Params<M>) => Promise<Result<M>> | Result<M>): void {
     if (helperMethods[m].from !== 'helper') throw new XinuError('invalid_argument', `${m} is not for us`);
@@ -119,6 +125,8 @@ export class HelperClient implements Helper {
   async call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Result<M>> {
     const { from, params, result } = helperMethods[m];
     if (from !== 'daemon') throw new XinuError('invalid_argument', `${m} is not ours to call`);
+    if (this.#isOff(m))
+      throw new XinuError('unsupported', 'this is not there on a computer of another person');
     if (!params(p)) throw new XinuError('invalid_argument', `${m} got a wrong argument`);
     const id = this.#next++;
     const line = Buffer.from(`${JSON.stringify({ jsonrpc: '2.0', id, method: m, params: p })}\n`);

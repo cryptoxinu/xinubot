@@ -71,16 +71,24 @@ public struct SignedPairing: Codable, Sendable, Equatable {
   }
 }
 
-/// Filled for a claim, empty for the answer to the six digits.
+/// Filled for a claim, empty for the answer to the six digits. hosted: on a computer that somebody else looks after; fresh: nobody has joined it yet. Both come from a hosted installation alone (R-255).
 public struct PairCompleteAnswer: Codable, Sendable, Equatable {
   public var deviceId: DeviceId?
   public var sixDigits: String?
   public var daemonPub: String?
+  public var hosted: Bool?
+  public var fresh: Bool?
+  public var operatorName: String?
+  public var noticeVersion: Int?
 
-  public init(deviceId: DeviceId? = nil, sixDigits: String? = nil, daemonPub: String? = nil) {
+  public init(deviceId: DeviceId? = nil, sixDigits: String? = nil, daemonPub: String? = nil, hosted: Bool? = nil, fresh: Bool? = nil, operatorName: String? = nil, noticeVersion: Int? = nil) {
     self.deviceId = deviceId
     self.sixDigits = sixDigits
     self.daemonPub = daemonPub
+    self.hosted = hosted
+    self.fresh = fresh
+    self.operatorName = operatorName
+    self.noticeVersion = noticeVersion
   }
 }
 
@@ -97,6 +105,164 @@ public struct PairStatus: Codable, Sendable, Equatable {
     self.daemonPub = daemonPub
     self.hostTag = hostTag
     self.link = link
+  }
+}
+
+/// Whose computer this runs on. hosted false: the owner's own, and nothing else here counts. push off: no notice reaches a device. ready: what became of the build that the owner agreed to last.
+public struct InstallationView: Codable, Sendable, Equatable {
+  public var hosted: Bool
+  public var fresh: Bool
+  public var notice: NoticeState
+  public var noticeVersion: Int
+  public var minNoticeVersion: Int
+  public var operatorName: String?
+  public var level: HostLevel?
+  public var push: Push
+  public var recoveryKey: Bool?
+  public var carriedAt: Millis?
+  public var retiring: Bool?
+  public var ready: InstallationReady?
+  public var operatorActs: [OperatorActLine]
+
+  public init(hosted: Bool, fresh: Bool, notice: NoticeState, noticeVersion: Int, minNoticeVersion: Int, operatorName: String? = nil, level: HostLevel? = nil, push: Push, recoveryKey: Bool? = nil, carriedAt: Millis? = nil, retiring: Bool? = nil, ready: InstallationReady? = nil, operatorActs: [OperatorActLine]) {
+    self.hosted = hosted
+    self.fresh = fresh
+    self.notice = notice
+    self.noticeVersion = noticeVersion
+    self.minNoticeVersion = minNoticeVersion
+    self.operatorName = operatorName
+    self.level = level
+    self.push = push
+    self.recoveryKey = recoveryKey
+    self.carriedAt = carriedAt
+    self.retiring = retiring
+    self.ready = ready
+    self.operatorActs = operatorActs
+  }
+
+  public enum Push: OpenEnum {
+    case on
+    case off
+    case unknown(String)
+
+    public static let known: [Self] = [.on, .off]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "on": self = .on
+      case "off": self = .off
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .on: "on"
+      case .off: "off"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct InstallationReady: Codable, Sendable, Equatable {
+  public var version: String
+  public var state: State
+  public var reason: String?
+
+  public init(version: String, state: State, reason: String? = nil) {
+    self.version = version
+    self.state = state
+    self.reason = reason
+  }
+
+  public enum State: OpenEnum {
+    case saving
+    case ready
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.saving, .ready, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "saving": self = .saving
+      case "ready": self = .ready
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .saving: "saving"
+      case .ready: "ready"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url. signature: by the key that waits, over the canonical JSON of { v: 1, kind: 'recovery_proof', daemonKeyHash, signPub, proof? }.
+public struct RecoveryProofRequest: Codable, Sendable, Equatable {
+  public var signPub: String
+  public var proof: String?
+  public var signature: String
+
+  public init(signPub: String, proof: String? = nil, signature: String) {
+    self.signPub = signPub
+    self.proof = proof
+    self.signature = signature
+  }
+}
+
+/// needed false: this device needs none, or has given it.
+public struct RecoveryProofAnswer: Codable, Sendable, Equatable {
+  public var needed: Bool
+  public var challenge: String?
+
+  public init(needed: Bool, challenge: String? = nil) {
+    self.needed = needed
+    self.challenge = challenge
+  }
+}
+
+public struct RelayFile: Codable, Sendable, Equatable {
+  public var name: String
+  public var size: Int
+  public var sha256: String
+
+  public init(name: String, size: Int, sha256: String) {
+    self.name = name
+    self.size = size
+    self.sha256 = sha256
+  }
+}
+
+/// The sealed files of the newest whole set, for a copy that the person takes along (R-252). GET /backup/relay/{name} gives one of them by range, with ':' in its name for each '/'.
+public struct RelayAnswer: Codable, Sendable, Equatable {
+  public var set: String?
+  public var files: [RelayFile]
+
+  public init(set: String? = nil, files: [RelayFile]) {
+    self.set = set
+    self.files = files
+  }
+}
+
+/// A device has stored a whole set and checked each file of it.
+public struct CarriedRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var set: String
+  public var files: Int
+  public var checked: Bool
+
+  public init(clientOpId: ClientOpId, set: String, files: Int, checked: Bool) {
+    self.clientOpId = clientOpId
+    self.set = set
+    self.files = files
+    self.checked = checked
   }
 }
 
@@ -2838,6 +3004,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case limits
     case modelKey
     case ask
+    case recovery
     case secondDevice
     case access
     case permissions
@@ -2847,7 +3014,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .secondDevice, .access, .permissions, .hostReady, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .recovery, .secondDevice, .access, .permissions, .hostReady, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2856,6 +3023,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case "limits": self = .limits
       case "model_key": self = .modelKey
       case "ask": self = .ask
+      case "recovery": self = .recovery
       case "second_device": self = .secondDevice
       case "access": self = .access
       case "permissions": self = .permissions
@@ -2874,6 +3042,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case .limits: "limits"
       case .modelKey: "model_key"
       case .ask: "ask"
+      case .recovery: "recovery"
       case .secondDevice: "second_device"
       case .access: "access"
       case .permissions: "permissions"
@@ -9580,7 +9749,7 @@ public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
+/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. payer: on the computer of another person, that the account is the person's own and who pays for it (R-248); asked again after each new sign-in.
 public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var profile: AccountId
@@ -9592,8 +9761,9 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var trainsNot: Bool?
   public var trainsNotIn: [Slug]?
   public var noExtraUse: Bool?
+  public var payer: SignInPayer?
 
-  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, trainsNotIn: [Slug]? = nil, noExtraUse: Bool? = nil) {
+  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, trainsNotIn: [Slug]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil) {
     self.clientOpId = clientOpId
     self.profile = profile
     self.spaces = spaces
@@ -9604,6 +9774,32 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
     self.trainsNot = trainsNot
     self.trainsNotIn = trainsNotIn
     self.noExtraUse = noExtraUse
+    self.payer = payer
+  }
+}
+
+/// operator: whoever runs the computer that the installation is on.
+public enum SignInPayer: OpenEnum {
+  case `self`
+  case `operator`
+  case unknown(String)
+
+  public static let known: [Self] = [.`self`, .`operator`]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "self": self = .`self`
+    case "operator": self = .`operator`
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .`self`: "self"
+    case .`operator`: "operator"
+    case .unknown(let value): value
+    }
   }
 }
 
@@ -9641,11 +9837,13 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
   public var trainsNot: Bool?
   public var onlyPublic: [String]?
   public var noExtraUse: Bool?
+  public var payer: SignInPayer?
+  public var payerAsk: Bool?
   public var address: String?
   public var usedBy: [String]?
   public var keyName: String?
 
-  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
+  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil, payerAsk: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
     self.id = id
     self.label = label
     self.vendor = vendor
@@ -9669,6 +9867,8 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
     self.trainsNot = trainsNot
     self.onlyPublic = onlyPublic
     self.noExtraUse = noExtraUse
+    self.payer = payer
+    self.payerAsk = payerAsk
     self.address = address
     self.usedBy = usedBy
     self.keyName = keyName
@@ -12150,6 +12350,14 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/pair/status", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/hello", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pair/successor", auth: .none, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/recovery/proof", auth: .none, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/installation", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/installation/notice", auth: .device, approvalKey: ["hosted_notice"], mutation: true, transient: false),
+    Route(method: "POST", path: "/installation/ready", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
+    Route(method: "POST", path: "/installation/retire", auth: .device, approvalKey: ["retire"], mutation: true, transient: false),
+    Route(method: "GET", path: "/backup/relay", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/backup/relay/{name}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/backup/relay/carried", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/hooks/{hook}", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/snapshot", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/sync", auth: .device, approvalKey: nil, mutation: false, transient: false),

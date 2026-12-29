@@ -26,12 +26,18 @@ import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
 const NEEDS_PAGE = 'needs a page with a field for a password, in a browser';
+const HOSTED = 'only where the computer is that of another person';
 const NOT_DONE = 'no part does this yet';
 /** The routes that do something and that nobody calls here, each with its reason. A new one needs a call or a reason. */
 export const UNDONE: Readonly<Record<string, string>> = {
   'POST /pair/complete': 'the phone is paired before the first part begins',
   'POST /pair/successor': NEEDS_OTHER,
   'POST /devices/enrol': NEEDS_OTHER,
+  'POST /recovery/proof': HOSTED,
+  'POST /installation/notice': HOSTED,
+  'POST /installation/ready': HOSTED,
+  'POST /installation/retire': HOSTED,
+  'POST /backup/relay/carried': HOSTED,
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
@@ -75,6 +81,7 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,
+  'installation.changed': HOSTED,
   'host.restarting': 'only before a restart of the Mac',
   'host.low_power': 'only on an empty battery',
   'host.returned': 'only after a restart of the Mac',

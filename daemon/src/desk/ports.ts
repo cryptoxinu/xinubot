@@ -52,6 +52,8 @@ export interface MachineStatus {
   isResting?: boolean;
   /** What its helper last read inside, each minute while it is awake. */
   inside?: MacInside;
+  /** Another installation on this host is at work, so it goes. */
+  hostInUse?: boolean;
 }
 /** How it stands with memory and disk inside the guest (R-586, point 16). */
 export interface MacInside {

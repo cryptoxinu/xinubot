@@ -103,6 +103,8 @@ final class SurfaceDesk {
           trips.map { TripAhead(next: Self.next(of: Self.known($0, by: roster), at: now())) },
           for: surface, in: folder)
       case .keptViews: put(views.map { Self.shown($0, by: roster) }, for: surface, in: folder)
+      // It comes by a way of its own (`writeHouse`).
+      case .house: break
       }
     }
   }

@@ -94,15 +94,30 @@ jobs:
       # The program that runs the bot's own Mac. No project lists this package, so nothing else runs its tests.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"
+      # The command `xinu stop` finds the Xinu Host that runs. Two of these tests need macOS, and nothing else runs them on it.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @xinu/cli test -- stop.elsewhere
+
+  # The install tests and the unsigned release took fifteen minutes of a 38 minute host job.
+  distribution:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Once this has succeeded every check runs, also after a red one, so that one run says all that is wrong.
+      - id: ready
+        uses: ./.github/actions/xcode
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install
       # What the owner is asked to do once: a real keychain takes what it packs, and keeps it closed.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area owner-setup
-      # The command `xinu stop` finds the Xinu Host that runs. Two of these tests need macOS, and nothing else runs them on it.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: pnpm --filter @xinu/cli test -- stop.elsewhere
       # How `testflight.yml` takes the project of the phone. A setting that the list there does not know is said here, and
       # not on the day of a release.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -185,15 +200,17 @@ jobs:
     if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 60
-    # Each package on the Mac and in a simulator: one after the other they took more than forty minutes.
+    # Every target once on each platform. The same selection writes the scheme and checks its result.
     strategy:
       fail-fast: false
       matrix:
-        place: [mac, phone]
+        place: [mac, phone, mac_views, phone_views]
     # Each place says so when all of its steps have passed; `mac` counts them.
     outputs:
       mac: ${{ steps.passed.outputs.mac }}
       phone: ${{ steps.passed.outputs.phone }}
+      mac_views: ${{ steps.passed.outputs.mac_views }}
+      phone_views: ${{ steps.passed.outputs.phone_views }}
     env:
       PLACE: ${{ matrix.place }}
     steps:
@@ -210,9 +227,10 @@ jobs:
           TEST_RUNNER_XINU_PICTURES: ${{ runner.temp }}/pictures
           TEST_RUNNER_XINU_PICTURES_ALL: ${{ env.ALL_PICTURES }}
         run: |
+          export SHARED_PART="$PLACE"
           node tools/src/shared-tests.ts write
           destination="platform=macOS"
-          [[ $PLACE == mac ]] || destination="platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"
+          [[ $PLACE == mac* ]] || destination="platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"
           xcodebuild test -workspace apps/shared/All.xcworkspace -scheme All -destination "$destination" \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/shared.xcresult" \
             CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
@@ -261,7 +279,7 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: >-
           node tools/src/pictures.ts lay "$RUNNER_TEMP/pictures"
-          host mac-client shared-mac shared-phone phone-1-of-9 phone-2-of-9 phone-3-of-9
+          host mac-client shared-mac shared-phone shared-mac_views shared-phone_views phone-1-of-9 phone-2-of-9 phone-3-of-9
           phone-4-of-9 phone-5-of-9 phone-6-of-9 phone-7-of-9 phone-8-of-9 phone-9-of-9
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -361,7 +379,7 @@ jobs:
       ${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite'
       || github.event.pull_request.draft == true && 'draft, mac not tried' || 'mac' }}
     if: always()
-    needs: [changes, host, phone, shared, pictures, mac_client, daemon]
+    needs: [changes, host, distribution, phone, shared, pictures, mac_client, daemon]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -373,7 +391,9 @@ jobs:
             ${{ needs.phone.outputs.part_1 }} ${{ needs.phone.outputs.part_2 }} ${{ needs.phone.outputs.part_3 }}
             ${{ needs.phone.outputs.part_4 }} ${{ needs.phone.outputs.part_5 }} ${{ needs.phone.outputs.part_6 }}
             ${{ needs.phone.outputs.part_7 }} ${{ needs.phone.outputs.part_8 }} ${{ needs.phone.outputs.part_9 }}
-          SHARED: ${{ needs.shared.outputs.mac }} ${{ needs.shared.outputs.phone }}
+          SHARED: >-
+            ${{ needs.shared.outputs.mac }} ${{ needs.shared.outputs.phone }}
+            ${{ needs.shared.outputs.mac_views }} ${{ needs.shared.outputs.phone_views }}
           DAEMON: >-
             ${{ needs.daemon.outputs.part_1 }} ${{ needs.daemon.outputs.part_2 }} ${{ needs.daemon.outputs.part_3 }}
             ${{ needs.daemon.outputs.part_4 }} ${{ needs.daemon.outputs.part_5 }} ${{ needs.daemon.outputs.part_6 }}
@@ -394,7 +414,7 @@ jobs:
             echo "::error::not every part of the phone's tests has passed: $PHONE"
             exit 1
           fi
-          if [ "$CHANGED" != false ] && [ "$SHARED" != 'mac phone' ]; then
+          if [ "$CHANGED" != false ] && [ "$SHARED" != 'mac phone mac_views phone_views' ]; then
             echo "::error::the shared packages have not passed on the Mac and on the phone: $SHARED"
             exit 1
           fi
