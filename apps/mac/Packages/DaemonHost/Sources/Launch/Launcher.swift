@@ -22,6 +22,8 @@ public struct LaunchPlan: Sendable, Equatable {
   let data: URL
   /// macOS lends it the permissions of this app.
   let keepsResponsibility: Bool
+  /// A command in a lent folder writes ordinary output, even when a line looks like a daemon event.
+  let readsStartFailures: Bool
 
   /// Without an address the daemon opens no port at all, and is reached over its socket alone (R-351). `rescues`: it fell
   /// too often, so it only says what is wrong and does nothing else (R-542).
@@ -65,7 +67,7 @@ public struct LaunchPlan: Sendable, Equatable {
   init(lent program: [String], profile: String, data: URL) {
     self.init(
       program: SandboxText.tool, arguments: ["-p", profile] + program, data: data,
-      keepsResponsibility: true)
+      keepsResponsibility: true, readsStartFailures: false)
   }
 
   init(program: String, arguments: [String], data: URL) {
@@ -75,12 +77,13 @@ public struct LaunchPlan: Sendable, Equatable {
   /// The one place that makes a launch configuration, for the daemon and for any other program that is started for it.
   private init(
     program: String, arguments: [String], data: URL, keepsResponsibility: Bool,
-    environment: [String: String]? = nil
+    environment: [String: String]? = nil, readsStartFailures: Bool = true
   ) {
     self.program = program
     self.arguments = arguments
     self.data = data
     self.keepsResponsibility = keepsResponsibility
+    self.readsStartFailures = readsStartFailures
     let place = { (parts: [String]) in Self.path(DataRoot.folder(parts, in: data)) }
     self.environment =
       environment ?? [
@@ -182,7 +185,8 @@ public struct Launcher: DaemonLaunching {
       }
       let pid = try spawn(plan, channels: high, output: output[1])
       return SpawnedDaemon(
-        pid: pid, channel: LineChannel(descriptor: pair.ours), output: output[0], log: log)
+        pid: pid, channel: LineChannel(descriptor: pair.ours), output: output[0],
+        readsStartFailures: plan.readsStartFailures, log: log)
     } catch {
       close(pair.ours)
       close(output[0])
@@ -301,10 +305,18 @@ final class SpawnedDaemon: RunningDaemon {
   private let state = Mutex(Now())
   private let queue = DispatchQueue(label: "xinu.daemon")
 
-  init(pid: Int32, channel: LineChannel, output: Int32, log: @escaping @Sendable (Data) -> Void) {
+  init(
+    pid: Int32, channel: LineChannel, output: Int32, readsStartFailures: Bool,
+    log: @escaping @Sendable (Data) -> Void
+  ) {
     self.pid = pid
     self.channel = channel
-    let lines = LineReader(output, log) { [weak self] line in self?.read(line) }
+    let lines: LineReader
+    if readsStartFailures {
+      lines = LineReader(output, log) { [weak self] line in self?.read(line) }
+    } else {
+      lines = LineReader(output, log, nil)
+    }
     let process = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
     process.setEventHandler { [self] in
       // macOS may say so a moment before the process can be collected, and says it once. So this waits.
@@ -372,19 +384,19 @@ final class SpawnedDaemon: RunningDaemon {
   }
 }
 
-/// Reads a pipe on one queue: everything goes to the log, and each whole line to `line`.
+/// Reads a pipe on one queue. Only split the bytes into lines when the caller needs them.
 private final class LineReader: @unchecked Sendable {
   private static let longest = 64 * 1024
   private let descriptor: Int32
   private let log: (Data) -> Void
-  private let line: (Data) -> Void
+  private let line: (@Sendable (Data) -> Void)?
   // Used on the queue only.
   private var rest = Data()
   private var source: (any DispatchSourceRead)?
 
   init(
     _ descriptor: Int32, _ log: @escaping @Sendable (Data) -> Void,
-    _ line: @escaping @Sendable (Data) -> Void
+    _ line: (@Sendable (Data) -> Void)?
   ) {
     self.descriptor = descriptor
     self.log = log
@@ -417,6 +429,7 @@ private final class LineReader: @unchecked Sendable {
       if count == 0 { return false }
       let data = Data(chunk[..<count])
       log(data)
+      guard let line else { continue }
       rest += data
       while let end = rest.firstIndex(of: 10) {
         line(rest[rest.startIndex..<end])

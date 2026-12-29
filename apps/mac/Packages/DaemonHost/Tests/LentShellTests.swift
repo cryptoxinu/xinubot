@@ -115,10 +115,25 @@ import Testing
     await #expect(throws: HelperFailure.self) { try await shell.start(3, "true", minutes: 1) }
   }
 
+  @Test func whatACommandPrintsIsNeverAReportOfAFailedStart() async throws {
+    let line = #"{"event":"start.failed","step":"example","message":"a line of output"}"#
+    let output = Lines()
+    let scraps = URL(filePath: "\(home)/scraps")
+    let plan = LaunchPlan(
+      lent: ["/bin/sh", "-c", "echo '\(line)' >&2"],
+      profile: LentSandbox.profile(folder: "\(home)/work", scraps: "\(home)/scraps"), data: scraps)
+    let command = try Launcher.start(plan, log: { output.add($0) })
+    #expect(await command.ended() == DaemonExit(code: 0))
+    #expect(output.text == line + "\n")
+  }
+
   @Test func muchTextComesInPiecesAndNotWithoutEnd() async throws {
     let shell = try shell()
     let first = try await runs("yes long | head -c 6000000", in: shell)
-    #expect(first.next == LentShell.mostSaid && first.bytes == 6_000_000 && first.code == 0)
+    #expect(first.next == LentShell.mostSaid)
+    #expect(first.text == String(repeating: "long\n", count: LentShell.mostSaid / 5))
+    #expect(first.bytes == 6_000_000)
+    #expect(first.code == 0)
     let last = try await shell.look(1, from: LentShell.mostKept, wait: 0)
     #expect(last.text.isEmpty && last.next == LentShell.mostKept)
     await shell.end()
