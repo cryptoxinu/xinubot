@@ -26,13 +26,14 @@ final class IntentDesk {
   func bots() async -> [BotRecord] { isUnlocked() ? await client.bots() : [] }
 
   /// `quoted`: what a step before handed over, such as a page or a mail. It is no order of the owner.
-  func ask(_ words: TextBlock, quoted: String?, of bot: Slug?) async -> AskReply {
+  /// `isHanded`: the words were there before the owner was asked, so nobody knows whose they are.
+  func ask(_ words: TextBlock, quoted: String?, of bot: Slug?, isHanded: Bool) async -> AskReply {
     var blocks: [MessageBlock] = [.text(words)]
     if let quoted, !quoted.isEmpty {
       blocks.append(.text(TextBlock(text: quoted, inputKind: .quoted)))
     }
     do {
-      let asked = try await client.ask(blocks, of: bot)
+      let asked = try await client.ask(blocks, of: bot, isHanded: isHanded)
       if asked == .noTalk, shares?.keep(words.text, quoted: quoted, for: bot) == true {
         return .kept
       }
@@ -92,6 +93,8 @@ extension AskReply {
         answer: plain)
     case .needsOwner(let link):
       self.init(words: "Your bot needs you for this. It waits in Xinu Bot.", link: link)
+    case .toSend(let thread):
+      self.init(words: "It is not sent yet. Tap Send in Xinu Bot.", link: .thread(thread))
     case .going:
       self.init(words: "Your bot is still at it. The answer will be in Xinu Bot.")
     case .waits:

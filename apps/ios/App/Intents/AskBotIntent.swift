@@ -35,7 +35,10 @@ struct AskBotIntent: AppIntent {
   @MainActor
   func perform() async throws -> some IntentResult & ReturnsValue<String?> & ProvidesDialog {
     let words: TextBlock
-    if let text, !text.isBlank {
+    // A step before this one can have put a mail or a page there, and the system does not say so. Only what the owner
+    // answers to the question below is surely theirs.
+    let isHanded = text?.isBlank == false
+    if let text, isHanded {
       words = TextBlock(text: text, inputKind: .typed)
     } else {
       words = TextBlock(
@@ -44,7 +47,7 @@ struct AskBotIntent: AppIntent {
     guard !words.text.isBlank else {
       return .result(value: String?.none, dialog: "Nothing was sent.")
     }
-    let reply = await desk.ask(words, quoted: quoted, of: bot?.id)
+    let reply = await desk.ask(words, quoted: quoted, of: bot?.id, isHanded: isHanded)
     if let link = reply.link {
       do {
         try await continueInForeground("\(reply.words)", alwaysConfirm: false)

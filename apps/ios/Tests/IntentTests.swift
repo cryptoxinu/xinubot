@@ -47,6 +47,13 @@ import XinuSync
     }
   }
 
+  /// Words that a step of a shortcut may have put there wait for the owner's tap, and the app opens where they stand.
+  @Test func wordsThatWereHandedOverOpenTheirTalk() {
+    let reply = AskReply(.toSend("thr_1"), isUnlocked: true)
+    #expect(reply.link == .thread("thr_1") && reply.answer == nil)
+    #expect(reply.words.contains("not sent yet"))
+  }
+
   @Test func theIntentsAskForAnUnlockedPhone() {
     #expect(AskBotIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)
     #expect(WriteToBotIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)

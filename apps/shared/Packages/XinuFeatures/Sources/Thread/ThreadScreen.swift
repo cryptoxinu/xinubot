@@ -667,8 +667,8 @@ private struct TimelineRowView: View {
         item: item, stage: stage, outbox: model.workspace.outbox,
         isLive: model.workspace.link.isLive,
         waitsForRestart: model.workspace.news.macBackAt != nil, shares: model.workspace.shares,
-        open: { Task { await model.composer.openAgain() } }
-      ) { Task { await model.composer.takeBack(item) } }
+        open: { Task { await model.composer.openAgain() } },
+        takeBack: { Task { await model.composer.takeBack(item) } })
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }
   }

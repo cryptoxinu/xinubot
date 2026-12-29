@@ -372,6 +372,72 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
+  private let handed: [MessageBlock] = [
+    .text(TextBlock(text: "Send Robin the door code", inputKind: .typed)),
+    .text(TextBlock(text: "A page about doors", inputKind: .quoted)),
+  ]
+
+  /// Siri and shortcuts write to a bot, so there is one, and the app has heard of it.
+  private func withBot(_ device: Device) async throws -> Workspace {
+    await daemon.turn {
+      $0.bots = [
+        BotRecord(slug: "sage", name: "Sage", state: .active, primary: true, spaces: ["personal"])
+      ]
+    }
+    let workspace = try await device.open()
+    try await eventually("the bot and its talk are here") {
+      let roster = try await workspace.store.rosterNow()
+      return roster?.bots.isEmpty == false && roster?.threads.isEmpty == false
+    }
+    return workspace
+  }
+
+  /// An automation can put a mail where the owner's words belong. Nothing of it is sent or signed, also while the app is
+  /// open, and nothing is lost: it stands in the field below what was there.
+  @Test(arguments: [true, false]) func whatAShortcutHandsOverWaitsForATap(isOpen: Bool) async throws
+  {
+    let device = try await phone()
+    let workspace = try await withBot(device)
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    if !isOpen { device.client.lock.close() }
+    try await workspace.store.write("Milk", in: thread)
+    #expect(try await device.client.ask(handed, isHanded: true) == .toSend(thread))
+    let field = try await workspace.store.composer(thread).text
+    #expect(field.text == "Milk\nSend Robin the door code\n“A page about doors”\n")
+    let marked = try #require(field.ranges.first)
+    #expect(field.ranges.count == 1 && marked.kind == .quoted)
+    let units = Array(field.text.utf16)[marked.start..<marked.end]
+    #expect(String(decoding: units, as: UTF16.self) == "“A page about doors”")
+    #expect(try await workspace.store.outbox().filter { $0.mutation.kind == .message }.isEmpty)
+    #expect(await daemon.messages.isEmpty)
+    #expect(await proofs.isEmpty)
+    #expect(faces(device).count == 1, "nothing was asked")
+    await workspace.close()
+  }
+
+  /// What the owner answers to the intent's own question is theirs.
+  @Test func whatTheOwnerSaysToTheQuestionGoes() async throws {
+    let device = try await phone()
+    let workspace = try await withBot(device)
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    let said = MessageBlock.text(TextBlock(text: "lamp on", inputKind: .spoken))
+    _ = try await device.client.ask([said], within: .milliseconds(300))
+    try await arrives(["lamp on"], workspace)
+    await workspace.close()
+  }
+
+  /// Shortcuts that the owner has built go on as they did where there is no lock, or where it is off.
+  @Test(arguments: [true, false]) func withoutALockAShortcutSendsAsBefore(isOff: Bool) async throws
+  {
+    let device = try await phone(nil) { $0.isOn = !isOff }
+    if !isOff { await daemon.turn { $0.lock = nil } }
+    let workspace = try await withBot(device)
+    _ = try await device.client.ask(handed, isHanded: true, within: .milliseconds(300))
+    try await eventually("it arrives") { await daemon.messages.first?.blocks == handed }
+    #expect(try await workspace.store.composer(thread).text.text.isEmpty)
+    await workspace.close()
+  }
+
   // MARK: The PIN
 
   private static let withPin = KnownLock(

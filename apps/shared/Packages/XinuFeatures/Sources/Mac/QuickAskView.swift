@@ -294,13 +294,13 @@ private struct QuickAnswer: View {
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
         isLive: model.workspace.link.isLive, shares: model.workspace.shares,
-        open: { Task { await model.composer.openAgain() } }
-      ) {
-        Task {
-          await model.composer.takeBack(item)
-          openTalk(model.id)
-        }
-      }
+        open: { Task { await model.composer.openAgain() } },
+        takeBack: {
+          Task {
+            await model.composer.takeBack(item)
+            openTalk(model.id)
+          }
+        })
     case .card(let card): self.card(card, bot)
     case .pictures(let cards):
       TalkSide(isOwner: false) {
