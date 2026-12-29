@@ -564,12 +564,18 @@ export async function runTask(
     return JSON.parse(text) as Turn;
   };
   // The one answer of the model that sees comes whenever it is asked, the turns of the bot in their order.
-  const seen = ({ provider }: Seen): Turn | undefined =>
-    provider === SEER.slug ? says(photo?.looks ?? '') : next();
+  const seen = ({ provider, blocks, tools }: Seen): Turn | undefined => {
+    if (provider === SEER.slug) return says(photo?.looks ?? '');
+    if (task.lent) {
+      if (blocks.some((b) => b.text?.includes('<step>\n'))) return says('{"does":"nothing"}');
+      if (tools.length === 0) return says('{}');
+    }
+    return next();
+  };
   const connects = mails !== null || calendars !== null;
   const rules = connects || online !== null ? { rules: mayConnect } : {};
-  const d: WholeDaemon = await wholeDaemon(t, photo === undefined && !connects ? left : seen, {
-    ...(task.instrument ? { tools: await task.instrument() } : {}),
+  const d: WholeDaemon = await wholeDaemon(t, photo === undefined && !connects && !task.lent ? left : seen, {
+    ...(task.lent ? { helpers: true as const, lent: true as const } : {}),
     ...(task.forms ? { forms: true } : {}),
     ...(task.work ? { spaces: ['personal', 'work'] } : {}),
     ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
@@ -616,7 +622,7 @@ export async function runTask(
   }
   if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
-  await task.prepare?.(d);
+  await task.prepare?.(d, t);
   const threadId = task.work
     ? (
         (await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' }))['thread'] as {

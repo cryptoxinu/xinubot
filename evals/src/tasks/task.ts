@@ -1,4 +1,3 @@
-import type { Tool } from '../../../daemon/src/tools/types.ts';
 import type { TestContext } from 'node:test';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
@@ -178,12 +177,12 @@ export interface DrawnTask {
   waitingFor?: string;
   work?: true;
   forms?: true;
-  instrument?(): Promise<Tool[]>;
+  lent?: true;
   /** Requests answered by local handlers without a model. */
   playLocal?(t: TestContext, trace: Trace): Promise<Outcome>;
   house?(root: string): DaemonModule;
   respond?(d: WholeDaemon): Promise<boolean>;
-  prepare?(d: WholeDaemon): Promise<void>;
+  prepare?(d: WholeDaemon, t: TestContext): Promise<void>;
   observe?(d: WholeDaemon): string[];
   asks: string;
   /** Words of somebody else that the owner pasted behind their own. */
