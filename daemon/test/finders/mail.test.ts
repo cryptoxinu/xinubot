@@ -73,11 +73,14 @@ test('finders.kept: a later mail to that person that brings it, and nothing that
   assert.equal(later({ sent: false, text: 'Here is the plan.' }), 'no', 'a mail of theirs');
 });
 
-test('finders.kept_signature: the picture and the links of a signature bring nothing', () => {
-  const said = "I'll send you the plan by Friday.";
+test('finders.masked_files: only masked names of separate files go to the judge', () => {
   const r = readOf({ files: ['original.pdf'], pictures: ['logo.png'] });
   r.m.attachments = r.m.attachments.map((a) => ({ ...a, name: 'masked.pdf' }));
   assert.deepEqual(askedOf(r, []).files, ['masked.pdf']);
+});
+
+test('finders.kept_signature: the picture and the links of a signature bring nothing', () => {
+  const said = "I'll send you the plan by Friday.";
   const signed = 'Sam Lee\nhttps://plan.example/\nhttps://social.example/in/plan-sam';
   const c = card('promise', { sent: true, text: `${said}\n${signed}` }, said);
   const promise = { fields: c.fields, quote: said, accountId: 'acc_1' };
