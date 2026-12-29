@@ -8,7 +8,7 @@ import { type TestContext, test } from 'node:test';
 import { git } from '../../src/git.ts';
 import { ROOT } from '../../src/lib.ts';
 import { selectTests } from '../../src/run-tests.ts';
-import { partOf } from '../../src/test-parts.ts';
+import { partOf, weight } from '../../src/test-parts.ts';
 import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
 import {
   NO_LANE_FILE,
@@ -621,12 +621,12 @@ test(
     };
     assert.deepEqual(jobs.static.outputs, { passed: '${{ steps.passed.outputs.passed }}' });
     assert.equal(said(last(jobs.static), {}).output, 'passed=yes\n');
-    const ten = Array.from({ length: 10 }, (_, i) => `part_${String(i + 1)}`);
+    const twelve = Array.from({ length: 12 }, (_, i) => `part_${String(i + 1)}`);
     assert.deepEqual(
       jobs.test.outputs,
-      Object.fromEntries(ten.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+      Object.fromEntries(twelve.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
     );
-    assert.equal(said(last(jobs.test), { PART: '10/10' }).output, 'part_10=10/10\n');
+    assert.equal(said(last(jobs.test), { PART: '12/12' }).output, 'part_12=12/12\n');
 
     assert.deepEqual(jobs.linux.needs, ['changes', 'static', 'test']);
     assert.deepEqual(jobs.linux.outputs, { passed: '${{ steps.count.outputs.passed }}' });
@@ -634,15 +634,15 @@ test(
     assert.equal(count?.id, 'count');
     assert.deepEqual(count.env, {
       STATIC: '${{ needs.static.outputs.passed }}',
-      TESTS: ten.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
+      TESTS: twelve.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
     });
     const passed = (STATIC: string, parts: readonly string[]): boolean => {
-      const TESTS = ten.map((_, i) => parts[i] ?? '').join(' ');
+      const TESTS = twelve.map((_, i) => parts[i] ?? '').join(' ');
       const { status, output } = said(count.run ?? '', { STATIC, TESTS });
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const many of [8, 10]) {
+    for (const many of [10, 12]) {
       const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
       assert.equal(passed('yes', parts), true, `all ${String(many)}`);
       assert.equal(passed('', parts), false, 'static is red');
@@ -978,11 +978,19 @@ test(
     const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [10, 8],
+      [12, 10],
     );
     const files = selectTests(ROOT, {});
-    for (const list of [...lists, partsOf('ci.yml') as string[]])
-      assert.deepEqual(list.flatMap((part) => partOf(files, part)).sort(), files, list.join(' '));
+    for (const list of [...lists, partsOf('ci.yml') as string[]]) {
+      const parts = list.map((part) => partOf(files, part));
+      assert.deepEqual(parts.flat().sort(), files, list.join(' '));
+      // On Dec 28 slow machines did 180 seconds of the files in a minute, three at once. A job is cut off after 20 minutes,
+      // and then nobody hears of the tests behind that: once this is red, divide by more.
+      for (const [i, part] of parts.entries()) {
+        const minutes = part.reduce((sum, file) => sum + weight(file), 0) / 180;
+        assert.ok(minutes < 20 * 0.8, `${list[i] ?? ''} takes about ${String(Math.round(minutes))} minutes`);
+      }
+    }
   },
 );
 
