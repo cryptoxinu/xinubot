@@ -12,11 +12,15 @@ import {
   type Meeting,
   addLines,
   addMeeting,
+  askStop,
   endMeeting,
   listMeetings,
   openOn,
+  orderNotes,
   readMeeting,
   recordOf,
+  stopHeard,
+  stopsFor,
 } from './rows.ts';
 
 /** What stands in the talk when the owner has ended the meeting. The app says the same words on the button's sheet. */
@@ -70,6 +74,7 @@ export class Meetings {
     const { threadId, bot, space } = this.#talk(t, b, deviceId);
     const now = this.#h.clock.now();
     const told = openOn(t, deviceId).flatMap((m) => this.#end(t, m, { at: now, deviceId }));
+    for (const m of stopsFor(t, deviceId)) stopHeard(t, m.id);
     const id = this.#newId('mtg');
     const startedAt = Math.min(b.startedAt, now + AHEAD_MS);
     addMeeting(
@@ -103,28 +108,51 @@ export class Meetings {
     const m = this.visible(t, id, deviceId);
     if (m.deviceId !== deviceId) return hidden('meeting');
     addLines(t, m, lines, this.#h.clock.now());
-    return { lines: readMeeting(t, id)?.lines ?? 0, state: m.state };
+    return {
+      ...{ lines: readMeeting(t, id)?.lines ?? 0, state: m.state },
+      ...(m.stopAskedAt === undefined ? {} : { stop: true }),
+    };
   }
 
   end(t: Tx, id: string, o: { at: number; deviceId: string }): Done {
     const m = this.visible(t, id, o.deviceId);
     const now = this.#h.clock.now();
     ownerActed(t, o.deviceId, now);
-    // It has the last words, and says itself when they are here.
-    if (m.deviceId !== o.deviceId && m.state === 'taking' && this.#macs().isOpen(m.deviceId))
-      return { id, told: [], stop: m.deviceId };
+    if (m.deviceId === o.deviceId) stopHeard(t, id);
+    else if (m.state === 'taking') {
+      askStop(t, id, now);
+      // It has the last words, and says itself when they are here.
+      if (this.#macs().isOpen(m.deviceId)) return { id, told: [], stop: m.deviceId };
+    }
     return { id, told: this.#end(t, m, { ...o, at: Math.min(o.at, now + AHEAD_MS) }) };
   }
+  /** The app of this Mac is there again: it is told once more of each end that it has not answered for. */
+  back(deviceId: string): void {
+    for (const m of this.#h.store.readTx((r) => stopsFor(r, deviceId))) this.#macs().stop(deviceId, m.id);
+  }
+  /** It has gone, perhaps before it heard that a meeting is to end. What it still has comes when it is back. */
+  away(deviceId: string): void {
+    if (this.#h.store.readTx((r) => stopsFor(r, deviceId)).every((m) => m.state !== 'taking')) return;
+    const told = this.#h.store.tx((t) =>
+      stopsFor(t, deviceId)
+        .filter((m) => m.state === 'taking')
+        .flatMap((m) => this.#end(t, m, { at: m.stopAskedAt ?? this.#h.clock.now(), deviceId })),
+    );
+    this.tell({ id: '', told });
+  }
+
   /** Gives the talk whose bot is told. Nobody is when nothing was said, or nothing more since it was told last. */
   #end(t: Tx, m: Meeting, o: { at: number; deviceId: string }): string[] {
     const isNews = m.lines > m.told && this.#canAnswer(t, m);
     endMeeting(t, m, { at: o.at, told: isNews ? m.lines : m.told });
     if (!isNews) return [];
-    t.acceptOwnerMessage({
+    const { runId } = t.acceptOwnerMessage({
       // Named by the meeting and how far it has come, so that no other message of this device has the same name.
       ...{ deviceId: o.deviceId, clientOpId: `${m.id}-${m.lines}`, threadId: m.threadId },
       blocks: [{ type: 'text', text: m.told === 0 ? WRITE_UP : WRITE_AGAIN, inputKind: 'typed' }],
     });
+    // Another meeting may have begun in this talk before that run comes to it.
+    orderNotes(t, m.id, runId, this.#h.clock.now());
     return [m.threadId];
   }
   /** A talk that was put away, or a bot that is gone, writes nothing. What was said stays all the same. */
@@ -141,8 +169,8 @@ export class Meetings {
   }
 
   /** After the commit. */
-  tell({ told, stop }: Done): void {
+  tell({ id, told, stop }: Done): void {
     for (const threadId of told) this.#h.port('engine').notify(threadId);
-    if (stop !== undefined) this.#macs().stop(stop);
+    if (stop !== undefined) this.#macs().stop(stop, id);
   }
 }

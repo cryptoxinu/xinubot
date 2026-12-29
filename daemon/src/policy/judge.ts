@@ -13,6 +13,7 @@ import {
 import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
+import { HEARD_OPEN, hasWeight, isHeardOpenly } from './heard.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
@@ -52,11 +53,14 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const other = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const errand = errandOf(c);
+  // Looking something up has no weight, so a room that listens in changes nothing there.
+  const isAnybodys = errand === null && hasWeight(c) && isHeardOpenly(c.t, c.run);
+  const doubt = other ?? (isAnybodys ? HEARD_OPEN : null);
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
   const access = doubt === null && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const errand = errandOf(c);
   const before = tightenersOf(c, access);
   const tight = errand === null ? before : tightenersOf(c, access, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });

@@ -18,8 +18,13 @@ export interface MeetingMacs {
   macs: OwnerNotes['macs'];
   isOpen(mac: string): boolean;
   ask(o: { mac: string; question: MeetingQuestion; signal: AbortSignal }): Promise<MeetingReply>;
-  /** The owner ends it on another device. Nobody waits for the answer: the Mac says so itself when it is over. */
-  stop(mac: string): void;
+  /**
+   * The owner ends this one on another device, and no other. Nobody waits for the answer: the Mac says so itself when it
+   * is over.
+   */
+  stop(mac: string, meetingId: string): void;
+  /** Told of each device that has a line to here again, and of each that has none any more. */
+  watch(o: { back: (deviceId: string) => void; away: (deviceId: string) => void }): void;
 }
 
 declare module '../host.ts' {
@@ -36,6 +41,7 @@ export class LiveMeetings implements MeetingMacs {
   readonly #presence: PresenceBook;
   readonly #tell: (deviceId: string, asked: MeetingAsked) => void;
   readonly #asks: DeviceAsks<MeetingSaid>;
+  #watching: Parameters<MeetingMacs['watch']>[0] | null = null;
 
   constructor(o: {
     host: () => Host;
@@ -69,15 +75,30 @@ export class LiveMeetings implements MeetingMacs {
       },
     });
   }
-  stop(mac: string): void {
-    this.#tell(mac, { askId: 'none', what: 'stop' });
+  stop(mac: string, meetingId: string): void {
+    this.#tell(mac, { askId: 'none', what: 'stop', meetingId });
+  }
+  watch(o: Parameters<MeetingMacs['watch']>[0]): void {
+    this.#watching = o;
   }
 
   answer(deviceId: string, said: MeetingSaid): void {
     this.#asks.answer(deviceId, said.askId, said);
   }
+  came(deviceId: string): void {
+    this.#told(() => this.#watching?.back(deviceId));
+  }
   left(deviceId: string): void {
     this.#asks.left(deviceId, () => this.#presence.connected(deviceId));
+    this.#told(() => this.#watching?.away(deviceId));
+  }
+  /** The end of a line is no place to fail at: the daemon may be on its way down. */
+  #told(fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      this.#h().log.error('gateway.meetings', e);
+    }
   }
   close(): void {
     this.#asks.close();

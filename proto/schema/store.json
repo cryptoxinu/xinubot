@@ -1385,9 +1385,20 @@
         "told": { "type": "integer", "mark": "metadata" },
         "started_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "stop_asked_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "meeting_runs": {
+      "columns": {
+        "meeting_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "is_order": { "type": "flag", "mark": "metadata" },
+        "is_done": { "type": "flag", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["meeting_id", "run_id"]
     },
     "meeting_lines": {
       "columns": {

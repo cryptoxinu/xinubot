@@ -781,14 +781,16 @@ public struct MeetingLines: Codable, Sendable, Equatable {
   }
 }
 
-/// state: the owner may have ended it on another device while this Mac could not be reached.
+/// state: the owner may have ended it on another device while this Mac could not be reached. stop: they have ended it there, and it waits for the last words of this Mac.
 public struct MeetingLinesAnswer: Codable, Sendable, Equatable {
   public var lines: Int
   public var state: MeetingState
+  public var stop: Bool?
 
-  public init(lines: Int, state: MeetingState) {
+  public init(lines: Int, state: MeetingState, stop: Bool? = nil) {
     self.lines = lines
     self.state = state
+    self.stop = stop
   }
 }
 

@@ -226,7 +226,7 @@ test('meetings.asked: the owner asks for notes in a talk, and the Mac in front o
     () => d.rows("SELECT id FROM meetings WHERE state = 'written'").length === 1,
     'they are written',
   );
-  assert.equal(asked[1]?.what, 'stop');
+  assert.deepEqual([asked[1]?.what, asked[1]?.meetingId], ['stop', id], 'this one, and not the next');
   assert.ok(ownersIn(x, thread).includes(WRITE_UP));
 });
 
@@ -284,16 +284,19 @@ test('meetings.phone: from the phone the Mac is asked to stop, and when it is aw
   await x.heard(m.id, LINES.slice(0, 2));
   assert.equal((await x.end(m.id, d.phone)).state, 'taking', 'the Mac has the last words');
   await until(() => x.listener.frames('meeting.asked').length === 1, 'the Mac hears it');
+  assert.equal(x.listener.frames('meeting.asked')[0]?.frame['payload']?.['meetingId' as never], m.id);
   assert.deepEqual(ownersIn(x, m.threadId), []);
 
+  // It goes before it has answered: then the meeting is over here, and the phone has nothing to wait for.
+  x.next.push(says('First.'));
   x.listener.close();
   await until(() => !d.host.port('presence').connected(x.listener.id), 'the app is closed');
-  x.next.push(says('First.'));
   assert.equal((await x.end(m.id, d.phone)).state, 'ended');
   await x.rested(m.threadId);
   // The Mac comes back with what it could not send, and hears that it can stop. Nothing is lost, and the bot looks again.
   x.next.push(meeting('write_up', NOTES), says('Now all of it.'));
-  assert.equal((await x.heard(m.id, LINES.slice(2)))['state'], 'ended');
+  const late = await x.heard(m.id, LINES.slice(2));
+  assert.deepEqual([late['state'], late['stop']], ['ended', true]);
   await x.end(m.id);
   await x.rested(m.threadId);
   assert.deepEqual(ownersIn(x, m.threadId), [WRITE_UP, WRITE_AGAIN]);
@@ -301,6 +304,56 @@ test('meetings.phone: from the phone the Mac is asked to stop, and when it is aw
   // Said once more, it is no news.
   await x.end(m.id);
   assert.equal(ownersIn(x, m.threadId).length, 2);
+});
+
+test('meetings.stop: an end that the Mac did not hear is said to it again for this meeting, until it answers', async (t) => {
+  const x = await desk(t);
+  const { d } = x;
+  const m = await x.start();
+  await x.heard(m.id, LINES);
+  const away = async (): Promise<void> => {
+    x.listener.close();
+    await until(() => !d.host.port('presence').connected(x.listener.id), 'the app is closed');
+  };
+  await away();
+  // The bot is asked meanwhile, and says how it is.
+  x.next.push(meeting('stop', {}), says('It stops when it hears of it.'));
+  assert.equal(await d.ask(m.threadId, 'Stop the notes'), 'succeeded', x.why());
+  assert.match(textOf(d.script.seen.at(-1) ?? assert.fail()), /It stops when it hears of it/);
+  assert.equal((await x.page(m.id)).meeting.state, 'taking');
+
+  const stops = (): unknown[] =>
+    x.listener.frames('meeting.asked').map(({ frame }) => {
+      const { what, meetingId } = frame['payload'] as unknown as MeetingAsked;
+      return [what, meetingId];
+    });
+  const before = stops().length;
+  await x.listener.connect();
+  await until(() => stops().length === before + 1, 'it is told as soon as it is back');
+  assert.deepEqual(stops().at(-1), ['stop', m.id]);
+  assert.equal((await x.heard(m.id, []))['stop'], true, 'and in the answer to what it sends');
+
+  x.next.push(says('Later.'));
+  assert.equal((await x.end(m.id)).state, 'ended');
+  await x.rested(m.threadId);
+  assert.deepEqual(d.rows('SELECT id FROM meetings WHERE stop_asked_at IS NOT NULL'), []);
+});
+
+test('meetings.which: notes that are written after the next meeting has begun in the same talk are those of the first', async (t) => {
+  const x = await desk(t);
+  const first = await x.start({ title: 'The hall' });
+  await x.heard(first.id, LINES);
+  x.next.push(meeting('read', {}), meeting('write_up', NOTES), says('The hall will be green.'));
+  // It ends the first one, whose notes are asked for only now.
+  const second = await x.start({ threadId: first.threadId, title: 'The cellar' });
+  await x.heard(second.id, [said(1, 'canary-cellar')]);
+  await x.rested(first.threadId);
+  const { seen } = x.d.script;
+  assert.match(textOf(seen.at(-3) ?? assert.fail()), new RegExp(`The meeting ${first.id} that began`));
+  assert.doesNotMatch(textOf(seen.at(-1) ?? assert.fail()), /canary-cellar/);
+  assert.equal((await x.page(first.id)).meeting.notes?.summary, NOTES.summary);
+  const { meeting: next } = await x.page(second.id);
+  assert.deepEqual([next.state, next.notes], ['taking', undefined]);
 });
 
 test('meetings.one_at_a_time: a new one ends the one that a crash left open, and one without a word asks for no notes', async (t) => {
@@ -388,4 +441,27 @@ test('meetings.deleted: the owner deletes one, and the Mac that still sends hear
   await d.phone.change('POST', '/memory/purge', { refs, authority });
   assert.deepEqual(d.rows('SELECT n FROM meeting_lines'), []);
   await assert.rejects(x.heard(m.id, [said(5, 'More')]), /no such meeting/);
+});
+
+test('meetings.deleted: what bots have repeated of it goes too, here and in another talk, and nothing else does', async (t) => {
+  const x = await desk(t);
+  const { d } = x;
+  const m = await x.start();
+  await x.heard(m.id, LINES);
+  x.next.push(meeting('read', {}), meeting('write_up', NOTES), says('canary-green for the hall.'));
+  await x.end(m.id);
+  await x.rested(m.threadId);
+  const other = await d.thread();
+  x.next.push(meeting('read', { id: m.id }), says('In other words: canary-hall.'), says('At noon.'));
+  assert.equal(await d.ask(other, 'What did we decide?'), 'succeeded', x.why());
+  assert.equal(await d.ask(await d.thread(), 'When is lunch?'), 'succeeded', x.why());
+  const bots = (): string => JSON.stringify(d.rows("SELECT blocks FROM messages WHERE role = 'bot'"));
+  assert.match(bots(), /canary-green.*canary-hall/);
+
+  const refs = [m.id];
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await until(() => !bots().includes('canary-'), 'they are gone');
+  assert.match(bots(), /At noon\./);
+  assert.deepEqual(d.rows('SELECT run_id FROM meeting_runs'), []);
 });

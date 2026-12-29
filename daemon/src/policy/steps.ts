@@ -12,6 +12,7 @@ import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
 import { type AccessAnswer, isNewSinceSigned, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
+import type { HEARD_OPEN } from './heard.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { bareSubject } from './readers.ts';
@@ -188,7 +189,7 @@ export const carriesOn = (c: Case): boolean =>
  */
 export function startOf(
   c: Case,
-  doubt: Doubt | null,
+  doubt: Doubt | typeof HEARD_OPEN | null,
   access: AccessAnswer | null = null,
 ): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;

@@ -217,11 +217,20 @@ test('daemon.spoken: the first sentence of an answer is there to be read while t
 });
 
 test('daemon.spoken: running text that holds a secret is not offered to be read aloud', async (t) => {
-  const d = await wholeDaemon(t, [says('It is here. password: hunter2x\nGood night.')]);
+  const answer: Turn = {
+    events: [{ text: 'It is here. password: hunter2x\nGood night.' }, { stall_ms: 1000 }, { stop: 'end' }],
+  };
+  const modelClock = new FakeClock();
+  const d = await wholeDaemon(t, [answer], { modelClock });
   await d.phone.sync();
   await d.phone.connect();
-  assert.equal(await d.settled(await say(d, await d.thread(), 'What is it?')), 'succeeded');
+  const run = await say(d, await d.thread(), 'What is it?');
+  // While the model still writes: afterwards the stored message comes in place of the running text.
+  await until('the running text', () => d.phone.frames('message.delta').length > 0);
+  await modelClock.advance(1000);
+  assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
   const told = d.phone.frames('message.delta').map(({ frame }) => frame['payload'] as { cleanFrom?: number });
+  assert.ok(told.length > 0);
   assert.ok(told.every((p) => p.cleanFrom === undefined));
   const [kept] = d.rows("SELECT blocks FROM messages WHERE role = 'bot'");
   assert.doesNotMatch(String(kept?.['blocks']), /hunter/);

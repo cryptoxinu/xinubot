@@ -46,6 +46,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
+  heard_open: 'This was heard in the room, so anybody could have said it.',
   device_cap:
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',

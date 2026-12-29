@@ -497,19 +497,21 @@ public struct TextBlock: Codable, Sendable, Equatable {
   public let type: String
   public var text: String
   public var inputKind: InputKind?
+  public var heard: Heard?
   public var ranges: [TextRange]?
   public var checkpoint: Bool?
 
-  public init(text: String, inputKind: InputKind? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
+  public init(text: String, inputKind: InputKind? = nil, heard: Heard? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
     self.type = "text"
     self.text = text
     self.inputKind = inputKind
+    self.heard = heard
     self.ranges = ranges
     self.checkpoint = checkpoint
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, text, inputKind, ranges, checkpoint
+    case type, text, inputKind, heard, ranges, checkpoint
   }
 
   public init(from decoder: any Decoder) throws {
@@ -518,6 +520,7 @@ public struct TextBlock: Codable, Sendable, Equatable {
     try decoder.require(self.type == "text", "type")
     self.text = try values.decode(String.self, forKey: .text)
     self.inputKind = try values.decodeIfPresent(InputKind.self, forKey: .inputKind)
+    self.heard = try values.decodeIfPresent(Heard.self, forKey: .heard)
     self.ranges = try values.decodeIfPresent([TextRange].self, forKey: .ranges)
     self.checkpoint = try values.decodeIfPresent(Bool.self, forKey: .checkpoint)
   }
@@ -547,6 +550,36 @@ public struct TextBlock: Codable, Sendable, Equatable {
       case .spoken: "spoken"
       case .pasted: "pasted"
       case .quoted: "quoted"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Heard: OpenEnum {
+    case button
+    case worn
+    case open
+    case name
+    case unknown(String)
+
+    public static let known: [Self] = [.button, .worn, .open, .name]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "button": self = .button
+      case "worn": self = .worn
+      case "open": self = .open
+      case "name": self = .name
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .button: "button"
+      case .worn: "worn"
+      case .open: "open"
+      case .name: "name"
       case .unknown(let value): value
       }
     }

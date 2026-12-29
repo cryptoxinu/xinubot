@@ -7,7 +7,7 @@ import { clockLine } from '../prompt/volatile.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { mountMeetings } from './routes.ts';
-import { type Meeting, newestIn } from './rows.ts';
+import { type Meeting, newestIn, orderedIn } from './rows.ts';
 import { Meetings } from './service.ts';
 import { MEETING_TOOL, meetingTool } from './tool.ts';
 
@@ -25,6 +25,9 @@ export function meetingsModule(): DaemonModule {
       const macs = () => h.port('meetingMacs');
       const meetings = new Meetings(h, macs);
       mountMeetings(meetings);
+      h.extend('meetingMacs', (m) =>
+        m.watch({ back: (mac) => meetings.back(mac), away: (mac) => meetings.away(mac) }),
+      );
       h.extend('toolRegistry', (r) => r.register(meetingTool({ store: () => h.store, macs })));
       registerFacts(MEETING_TOOL, '*', []);
       // Somebody may say an address there. It opens no page, and nobody vouches for it.
@@ -34,8 +37,16 @@ export function meetingsModule(): DaemonModule {
         ({ runId }) => {
           const meeting = h.store.readTx((r) => {
             const run = findRun(r, runId);
-            const m = run === null ? null : newestIn(r, run.threadId);
-            return m === null ? '' : lineOf(m, ownerZone(r));
+            if (run === null) return '';
+            // Those that this run was told to write come first, whatever has begun in this talk since.
+            const orders = orderedIn(r, runId);
+            const mine = orders.filter((o) => !o.isDone).map((o) => o.meeting);
+            const newest = newestIn(r, run.threadId);
+            const zone = ownerZone(r);
+            const isElse = newest !== null && !orders.some((o) => o.meeting.id === newest.id);
+            return [...mine.map((m) => overLine(m, zone)), ...(isElse ? [lineOf(newest, zone)] : [])]
+              .filter((line) => line !== '')
+              .join('\n');
           });
           return Promise.resolve({ meeting, labels: NONE });
         },
@@ -48,8 +59,11 @@ export function meetingsModule(): DaemonModule {
 /** What the bot knows before each message of a talk whose meeting goes on, or has no notes yet. Code wrote every word. */
 function lineOf(m: Meeting, zone: string): string {
   if (m.state === 'written') return '';
-  const since = clockLine(m.startedAt, zone).replace(/^Now: /, '');
+  const since = sinceOf(m, zone);
   return m.state === 'taking'
     ? `The owner's Mac takes notes of a meeting for this talk since ${since}; ${m.lines} lines until now. What the owner says here meanwhile can be an instruction for its notes: keep to it when you write them, and answer in one short line. \`${MEETING_TOOL}.read\` gives what was said until now. The notes are written once it is over, which a message here says.`
-    : `The meeting that began ${since} is over, and its notes are not written yet: \`${MEETING_TOOL}.read\`, then \`${MEETING_TOOL}.write_up\`. What the owner said in this talk about it holds for them.`;
+    : overLine(m, zone);
 }
+const sinceOf = (m: Meeting, zone: string): string => clockLine(m.startedAt, zone).replace(/^Now: /, '');
+const overLine = (m: Meeting, zone: string): string =>
+  `The meeting ${m.id} that began ${sinceOf(m, zone)} is over, and its notes ${m.notes === undefined ? 'are not written yet' : 'lack what has come in since'}: \`${MEETING_TOOL}.read\`, then \`${MEETING_TOOL}.write_up\`, both with this id. What the owner said in this talk about it holds for them.`;

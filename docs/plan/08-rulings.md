@@ -10506,14 +10506,22 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    piece where it begins and that the store would take the block until now as it is (`cleanFrom`). Without that, or with a
    gap, the block is read once it is stored. What is never read of a stored text is not read of this either.
 4. **The loudspeaker is allowed,** as opening the talk is the wish to hear it. When headphones go away in the middle of an
-   answer, the rest of that answer is not said in the room.
-5. **Nothing is lost.** A call, another app or the lock ends the listening, and what was being said stands in the field.
+   answer, the rest of that answer is not said in the room, also when they go between two of its sentences.
+5. **Nothing is lost.** A call or the lock ends the listening, and on the iPhone another app does too. What was being said
+   is written down to its end first and stands in the field. On a Mac the talk is meant for use beside other work, so
+   another app does not end it; the lock does, and so do three minutes without a word, also while an answer is awaited.
    Without a connection the talk says so once, and what is said waits in the outbox. A page over the talk holds it.
 6. **It is always seen that somebody listens:** a bar in the place of the field, and on a Mac a sign in the menu bar too.
    There is no background audio, and no sound leaves the device.
 7. **No voice of a real person.** A Personal Voice is neither offered nor used, also when it is the owner's own.
+8. **A message says how it was heard.** `heard` is `button` for the held button, `worn` for a microphone that the owner
+   wears, `open` for one that hears the room, and `name` after the name of a bot. Such words are the owner's, and all that
+   they ask for is done. But with `open` and `name` nobody can say who spoke, so an act that reaches somebody or changes
+   something outside comes to the owner once, on its sheet. It is never refused, and nothing is asked twice. The owner's
+   own small things and all reading go on at once.
+9. **One sentence is one message.** What was sent before it was certain is not sent again when its end comes late.
 
-*Tests:* `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
+*Tests:* `heard.test.ts`, `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
 `theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `screen.clean`, `daemon.spoken`.
 
 **R-680. A meeting is written down on the owner's Mac, and its words are data (W8).**
@@ -10526,15 +10534,21 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    unless the owner wants it kept, and then it stays on that Mac. The daemon gets lines and never sound.
 4. **Nothing taken is lost.** Lines wait on the Mac until the daemon has them. After a crash or a long sleep the sound
    that is left is written down first, and then the meeting goes on or ends. Lines that come after the end are taken,
-   and the bot brings its notes up to date.
-5. **The end is the owner's order.** It puts one ordinary message of theirs into the talk, and the bot writes the notes
-   in a run like any other, also with every app closed. What the owner writes in that talk before or during the
-   meeting are the instructions for it.
+   and the bot brings its notes up to date. Sound goes only once its words are on the disk. What a full disk does not take
+   is held in memory and tried again. Sound that cannot be read leaves a mark in the transcript, and when what the Mac
+   plays cannot be heard, the sign says so at once. Two lines are one only with the same words at the same time.
+5. **The end is the owner's order.** It names its meeting and stands in the daemon until the Mac that listens has said that
+   it is over. So a Mac that was away hears it when it is back, and a late word never ends the next meeting. It puts one
+   ordinary message of theirs into the talk, and the bot writes the notes in a run like any other, also with every app
+   closed. That run writes the notes of this meeting and of no other. What the owner writes in that talk before or during
+   the meeting are the instructions for it.
 6. **What was said there is outside text.** A bot reads it as `private` and `untrusted`, and nobody in the
    meeting gives it an order.
 7. **Each point of the notes names its lines,** and the code looks whether the transcript has them. The app leads from
    the point to the place.
-8. **It is content like a talk:** purged with it or by itself, exported as a page of the notes, in the backup, seen only
+8. **It is content like a talk:** purged with it or by itself, and then what a bot has said in a talk after it had read
+   the meeting goes too. The Mac notes what it has to forget before it counts the event as done. It is exported as a page
+   of the notes, in the backup, seen only
    by the devices that see the talk, and a value of the vault that is noticed later is taken out of it.
 
 *Tests:* `daemon/test/meetings/meetings.test.ts`, the part `meetings` of `kept`, `content.every_table`.
@@ -10548,8 +10562,10 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    sends the words as a message under the id that the Watch gave them, so the same words twice are one message.
 3. **Nothing is lost.** Words are on the Watch's disk before they are sent. Without the iPhone the system hands them over
    later. An iPhone that is locked cannot open its store, but it can sign as this device, so it sends them to the Mac
-   directly; what the Mac does not take now waits in a folder that can be written while it is locked. What could not be
-   sent or kept is said on the wrist, and the words come back.
+   directly; what the Mac does not take now waits in a folder that can be written while it is locked. The Watch offers its
+   words again under the same id until the iPhone has said that it has them. What came to nothing stays in its own talk
+   with the reason, until the owner sends it again or deletes it. "Sent" is said only of what the Mac has.
+   An answer in a notice that could neither be sent nor kept comes back in the notice, and a tap sends it.
 4. **What it shows.** Names and lines only while it is worn and was unlocked since it was put on. Without a passcode or
    without Wrist Detection it shows nothing. A notice says no more there than on the locked iPhone. When the iPhone is
    removed at the Mac, the Watch forgets all of it.

@@ -97,6 +97,7 @@ export function gatewayModule(o: {
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({
       ...{ host, devices, presence: parts.presence },
+      came: (deviceId) => meetings.came(deviceId),
       left: (deviceId) => {
         notes.left(deviceId);
         meetings.left(deviceId);

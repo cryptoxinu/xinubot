@@ -1021,6 +1021,7 @@ export interface TextBlock {
   type: "text";
   text: string;
   inputKind?: "typed" | "spoken" | "pasted" | "quoted" | "unknown";
+  heard?: "button" | "worn" | "open" | "name" | "unknown";
   ranges?: TextRange[];
   checkpoint?: boolean;
 }
@@ -2005,11 +2006,12 @@ export interface NotesAsked {
   id?: string;
 }
 
-/** The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to. */
+/** The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to. meetingId: with a stop the one that is to end, and no other. Without it the one that goes on. */
 export interface MeetingAsked {
   askId: string;
   what: "start" | "stop" | "unknown";
   threadId?: ThreadId;
+  meetingId?: MeetingId;
   title?: string;
   sound?: MeetingSound;
 }
@@ -3374,10 +3376,11 @@ export interface MeetingLines {
   lines: MeetingLine[];
 }
 
-/** state: the owner may have ended it on another device while this Mac could not be reached. */
+/** state: the owner may have ended it on another device while this Mac could not be reached. stop: they have ended it there, and it waits for the last words of this Mac. */
 export interface MeetingLinesAnswer {
   lines: number;
   state: MeetingState;
+  stop?: boolean;
 }
 
 /** From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away. */

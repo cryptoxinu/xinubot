@@ -1044,18 +1044,20 @@ public struct NotesAsked: Codable, Sendable, Equatable {
   }
 }
 
-/// The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to.
+/// The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to. meetingId: with a stop the one that is to end, and no other. Without it the one that goes on.
 public struct MeetingAsked: Codable, Sendable, Equatable {
   public var askId: String
   public var what: What
   public var threadId: ThreadId?
+  public var meetingId: MeetingId?
   public var title: String?
   public var sound: MeetingSound?
 
-  public init(askId: String, what: What, threadId: ThreadId? = nil, title: String? = nil, sound: MeetingSound? = nil) {
+  public init(askId: String, what: What, threadId: ThreadId? = nil, meetingId: MeetingId? = nil, title: String? = nil, sound: MeetingSound? = nil) {
     self.askId = askId
     self.what = what
     self.threadId = threadId
+    self.meetingId = meetingId
     self.title = title
     self.sound = sound
   }

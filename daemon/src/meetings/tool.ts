@@ -7,7 +7,16 @@ import type { JSONSchema } from '../models/types.ts';
 import type { Store } from '../store/index.ts';
 import { bounded, readAnswer, readLabels } from '../tools/account-answers.ts';
 import type { Operation, Tool, ToolContext, ToolResult, Unsupported } from '../tools/types.ts';
-import { type Meeting, linesOf, meetingForBot, meetingsForBot, writeNotes } from './rows.ts';
+import {
+  type Meeting,
+  askStop,
+  linesOf,
+  meetingForBot,
+  meetingsForBot,
+  noteReader,
+  orderedIn,
+  writeNotes,
+} from './rows.ts';
 import { clockOf, lineText } from './text.ts';
 
 export const MEETING_TOOL = 'meeting';
@@ -49,7 +58,7 @@ const NOT_YET: Readonly<Record<string, Unsupported>> = {
   waiting: {
     kind: 'needs_you',
     what: 'macOS asks you on that Mac whether Xinu Bot may listen.',
-    nearest: 'Choose Allow there, then ask me again.',
+    nearest: 'Choose Allow there, and the notes begin by themselves.',
   },
   refused: {
     kind: 'needs_you',
@@ -65,6 +74,11 @@ const NOT_YET: Readonly<Record<string, Unsupported>> = {
     kind: 'needs_you',
     what: 'The sound did not start on that Mac.',
     nearest: `Look whether another program holds the microphone, then ask me again. ${BY_HAND}`,
+  },
+  not_heard: {
+    kind: 'needs_you',
+    what: 'The Mac that takes the notes has not answered. It stops when it hears of it.',
+    nearest: 'If that Mac is beside you, press End there: Meeting Notes in the menu bar.',
   },
   private_talk: {
     kind: 'not_allowed',
@@ -109,10 +123,20 @@ export function meetingTool(p: MeetingToolParts): Tool {
   const read = <T>(fn: Parameters<Store['readTx']>[0]): T => p.store().readTx(fn) as T;
 
   function chosen(given: string | undefined, ctx: ToolContext): Meeting {
-    const { space, threadId } = ctx;
-    const m = read<Meeting | null>((r) =>
-      meetingForBot(r, { space, threadId, ...(given === undefined ? {} : { id: given }) }),
-    );
+    const { space, threadId, runId } = ctx;
+    const orders = given === undefined ? read<ReturnType<typeof orderedIn>>((r) => orderedIn(r, runId)) : [];
+    const open = orders.filter((o) => !o.isDone);
+    if (open.length > 1)
+      throw new XinuError(
+        'invalid_argument',
+        `the notes of more than one meeting are to be written here, so say which with id: ${open.map((o) => o.meeting.id).join(', ')}`,
+        { field: 'id' },
+      );
+    const m =
+      (open[0] ?? orders.at(-1))?.meeting ??
+      read<Meeting | null>((r) =>
+        meetingForBot(r, { space, threadId, ...(given === undefined ? {} : { id: given }) }),
+      );
     if (m === null)
       throw new XinuError(
         'not_found',
@@ -122,6 +146,10 @@ export function meetingTool(p: MeetingToolParts): Tool {
       );
     return m;
   }
+  /** Before the run is given a word of it, so that what it says of it is found again when the owner deletes that. */
+  const readBy = (ctx: ToolContext, ids: readonly string[]): void => {
+    if (ids.length > 0) p.store().tx((t) => noteReader(t, ids, ctx.runId, ctx.clock.now()));
+  };
   const factsOf = (m: Meeting): JsonObject => ({
     ...{ id: m.id, state: m.state, began: new Date(m.startedAt).toISOString() },
     ...(m.endedAt === undefined ? {} : { lasted: clockOf(m.endedAt - m.startedAt) }),
@@ -136,6 +164,10 @@ export function meetingTool(p: MeetingToolParts): Tool {
         ...{ space, threadId, limit },
         ...(a.before === undefined ? {} : { before: a.before }),
       }),
+    );
+    readBy(
+      ctx,
+      all.map((m) => m.id),
     );
     // What one is called may come from a calendar, and what was decided there from anybody.
     const texts = all.flatMap((m) => {
@@ -154,6 +186,7 @@ export function meetingTool(p: MeetingToolParts): Tool {
 
   function transcript(a: { id?: string; from?: number }, ctx: ToolContext): ToolResult {
     const m = chosen(a.id, ctx);
+    readBy(ctx, [m.id]);
     const all = read<MeetingLine[]>((r) => linesOf(r, m.id, a.from));
     const { texts, next } = pageOf(all, m.sound);
     const notes = m.notes === undefined || a.from !== undefined ? [] : [JSON.stringify(m.notes)];
@@ -182,19 +215,21 @@ export function meetingTool(p: MeetingToolParts): Tool {
         'only the owner begins or ends the notes of a meeting, and this work was begun by somebody else',
       );
   }
-  /** The Mac in front of the owner, or for a stop the one that listens. */
-  function macFor(what: MeetingQuestion['what'], threadId: string): NotesMac | undefined {
-    const listening = what === 'stop' ? read<string | undefined>((r) => openIn(r, threadId)) : undefined;
-    const open = read<NotesMac[]>((r) => p.macs().macs(r)).filter((m) => m.isOpen);
-    return open.find((m) => m.id === listening) ?? open[0];
-  }
-  async function ask(question: MeetingQuestion, ctx: ToolContext): Promise<ToolResult> {
+  async function ask(asked: MeetingQuestion, ctx: ToolContext): Promise<ToolResult> {
     requireOwners(ctx);
-    const mac = macFor(question.what, ctx.threadId);
-    if (mac === undefined) return not('no_mac');
+    // For a stop the Mac that listens, and otherwise the one in front of the owner.
+    const listening =
+      asked.what === 'stop' ? read<OpenOne | undefined>((r) => openIn(r, ctx.threadId)) : undefined;
+    // It stands from here on, also when that Mac does not hear of it now.
+    if (listening !== undefined) p.store().tx((t) => askStop(t, listening.id, ctx.clock.now()));
+    const open = read<NotesMac[]>((r) => p.macs().macs(r)).filter((m) => m.isOpen);
+    const mac = listening === undefined ? open[0] : open.find((m) => m.id === listening.deviceId);
+    if (mac === undefined) return not(listening === undefined ? 'no_mac' : 'not_heard');
+    const question = listening === undefined ? asked : { ...asked, meetingId: listening.id };
     const signal = AbortSignal.any([ctx.signal, ctx.stopping]);
     const said = await p.macs().ask({ mac: mac.id, question, signal });
     ctx.signal.throwIfAborted();
+    if (typeof said === 'string' && listening !== undefined) return not('not_heard');
     if (typeof said === 'string')
       return not(said === 'private' ? 'private_talk' : said === 'late' ? 'waiting' : 'no_mac');
     const { reason, meetingId } = said;
@@ -208,7 +243,7 @@ export function meetingTool(p: MeetingToolParts): Tool {
       question.what === 'start'
         ? {
             ...(meetingId === undefined ? {} : { id: meetingId }),
-            says: 'The Mac listens now and shows it in its menu bar. Say so in one short line. What the owner writes here until the end is for the notes. When it is over, a message here says so: write the notes then, and not before.',
+            says: 'The Mac listens now and shows it in its menu bar. Say so in one short line, and that the people there should know of it. What the owner writes here until the end is for the notes. When it is over, a message here says so: write the notes then, and not before.',
           }
         : {
             ...(meetingId === undefined ? {} : { id: meetingId }),
@@ -220,6 +255,7 @@ export function meetingTool(p: MeetingToolParts): Tool {
   function writeUp({ id: given, title, ...said }: WriteUp, ctx: ToolContext): ToolResult {
     const m = chosen(given, ctx);
     return ctx.commit((t) => {
+      noteReader(t, [m.id], ctx.runId, ctx.clock.now());
       writeNotes(t, m, { at: ctx.clock.now(), ...said }, title);
       return ours({
         id: m.id,
@@ -290,12 +326,16 @@ export function meetingTool(p: MeetingToolParts): Tool {
   };
 }
 
-/** The Mac that listens for this talk, or for any. */
-function openIn(r: Parameters<Parameters<Store['readTx']>[0]>[0], threadId: string): string | undefined {
+interface OpenOne {
+  id: string;
+  deviceId: string;
+}
+/** What is being taken for this talk, or for any. */
+function openIn(r: Parameters<Parameters<Store['readTx']>[0]>[0], threadId: string): OpenOne | undefined {
   const row = r
     .prepare(
-      "SELECT device_id FROM meetings WHERE state = 'taking' ORDER BY thread_id = ? DESC, id DESC LIMIT 1",
+      "SELECT id, device_id FROM meetings WHERE state = 'taking' ORDER BY thread_id = ? DESC, id DESC LIMIT 1",
     )
     .get([threadId]);
-  return row === undefined ? undefined : String(row['device_id']);
+  return row === undefined ? undefined : { id: String(row['id']), deviceId: String(row['device_id']) };
 }

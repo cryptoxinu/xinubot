@@ -213,15 +213,18 @@ export class Streams implements DeltaSink {
   readonly #clients = new Set<Client>();
   readonly #text: Coalescer;
   readonly #undo: (() => void)[];
+  readonly #came: (deviceId: string) => void;
   readonly #left: (deviceId: string) => void;
 
-  /** `left`: the last stream of a device has ended. */
+  /** `came`: a device has a stream now. `left`: the last one of a device has ended. */
   constructor(o: {
     host: Host;
     devices: Devices;
     presence: PresenceBook;
+    came?: (deviceId: string) => void;
     left?: (deviceId: string) => void;
   }) {
+    this.#came = o.came ?? (() => undefined);
     this.#left = o.left ?? (() => undefined);
     this.#h = o.host;
     this.#devices = o.devices;
@@ -296,6 +299,7 @@ export class Streams implements DeltaSink {
     // Says that every change of owner state from here on arrives, so that the client can now read those before.
     client.ping(clock.now());
     client.replay();
+    this.#came(device.id);
   }
 
   /** After its first frame a client reports presence and nothing else. */

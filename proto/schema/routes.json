@@ -478,13 +478,14 @@
       }
     },
     "MeetingLinesAnswer": {
-      "description": "state: the owner may have ended it on another device while this Mac could not be reached.",
+      "description": "state: the owner may have ended it on another device while this Mac could not be reached. stop: they have ended it there, and it waits for the last words of this Mac.",
       "type": "object",
       "additionalProperties": false,
       "required": ["lines", "state"],
       "properties": {
         "lines": { "type": "integer", "minimum": 0 },
-        "state": { "$ref": "entities.json#/$defs/MeetingState" }
+        "state": { "$ref": "entities.json#/$defs/MeetingState" },
+        "stop": { "type": "boolean" }
       }
     },
     "MeetingEnd": {

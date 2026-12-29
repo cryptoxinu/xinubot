@@ -285,6 +285,11 @@
         "type": { "const": "text" },
         "text": { "type": "string", "maxLength": 100000 },
         "inputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted"] },
+        "heard": {
+          "description": "How words that went as they were heard came to this device, without the owner having read them first. button: they held or tapped the button and spoke. worn: in a live talk, by a microphone that they wear. open: in a live talk, by one that hears the room. name: right after the name of a bot, to a Mac that listens for it. With open and name nobody can say who spoke (R-679).",
+          "type": "string",
+          "enum": ["button", "worn", "open", "name"]
+        },
         "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 },
         "checkpoint": {
           "description": "What long work wrote down for itself between two of its legs (L87). Code alone sets it, and a client shows the row of the work in its place.",

@@ -7,6 +7,8 @@ import type { Tx } from '../store/index.ts';
 export interface Meeting extends MeetingRecord {
   /** How many lines there were when the bot was last told to write the notes. */
   told: number;
+  /** When the owner ended it on another device. The Mac that listens has not said yet that it has heard of it. */
+  stopAskedAt?: number;
 }
 
 const SELECT = `SELECT x.*, (SELECT count(*) FROM meeting_lines l WHERE l.meeting_id = x.id) AS lines FROM meetings x`;
@@ -23,11 +25,13 @@ function rowOf(r: Record<string, unknown>): Meeting {
     ...{ startedAt: Number(r['started_at']), lines: Number(r['lines']), told: Number(r['told']) },
     ...(r['ended_at'] === null ? {} : { endedAt: Number(r['ended_at']) }),
     ...(r['notes'] === null ? {} : { notes: JSON.parse(text('notes')) as MeetingNotes }),
+    ...(r['stop_asked_at'] === null ? {} : { stopAskedAt: Number(r['stop_asked_at']) }),
   };
 }
 export function recordOf(m: Meeting): MeetingRecord {
-  const { told, ...record } = m;
+  const { told, stopAskedAt, ...record } = m;
   void told;
+  void stopAskedAt;
   return record;
 }
 
@@ -55,6 +59,31 @@ export const meetingsForBot = (
     .prepare(`${SELECT} WHERE ${FOR_BOT} AND (?3 IS NULL OR x.id < ?3) ORDER BY x.id DESC LIMIT ?4`)
     .all([o.space, o.threadId, o.before ?? null, o.limit])
     .map(rowOf);
+/** Those whose notes this run was told to write, in the order in which it was told. */
+export const orderedIn = (r: Reader, runId: string): { meeting: Meeting; isDone: boolean }[] =>
+  r
+    .prepare(
+      `SELECT x.*, o.is_done, (SELECT count(*) FROM meeting_lines l WHERE l.meeting_id = x.id) AS lines
+       FROM meeting_runs o JOIN meetings x ON x.id = o.meeting_id
+       WHERE o.run_id = ? AND o.is_order = 1 ORDER BY o.created_at, o.rowid`,
+    )
+    .all([runId])
+    .map((row) => ({ meeting: rowOf(row), isDone: row['is_done'] === 1 }));
+export function orderNotes(t: Tx, meetingId: string, runId: string, now: number): void {
+  t.prepare(
+    `INSERT INTO meeting_runs (meeting_id, run_id, is_order, is_done, created_at) VALUES (?, ?, 1, 0, ?)
+     ON CONFLICT DO UPDATE SET is_order = 1, is_done = 0`,
+  ).run([meetingId, runId, now]);
+}
+/** Before a run is given something of these: what it says afterwards may repeat it. */
+export function noteReader(t: Tx, meetingIds: readonly string[], runId: string, now: number): void {
+  const add = t.prepare(
+    `INSERT INTO meeting_runs (meeting_id, run_id, is_order, is_done, created_at) VALUES (?, ?, 0, 1, ?)
+     ON CONFLICT DO NOTHING`,
+  );
+  for (const id of meetingIds) add.run([id, runId, now]);
+}
+
 /** The one that is meant: the one named, else the newest of this talk, else the newest that the bot may read. */
 export function meetingForBot(
   r: Reader,
@@ -115,6 +144,19 @@ export function endMeeting(t: Tx, m: Meeting, o: { at: number; told: number }): 
   if (m.state === 'taking') changed(t, m.threadId, m.id, 'ended');
 }
 
+/** The owner has ended it elsewhere. It stands until the Mac that listens says itself that it is over. */
+export function askStop(t: Tx, id: string, now: number): void {
+  t.prepare('UPDATE meetings SET stop_asked_at = ifnull(stop_asked_at, ?) WHERE id = ?').run([now, id]);
+}
+export function stopHeard(t: Tx, id: string): void {
+  t.prepare('UPDATE meetings SET stop_asked_at = NULL WHERE id = ?').run([id]);
+}
+export const stopsFor = (r: Reader, deviceId: string): Meeting[] =>
+  r
+    .prepare(`${SELECT} WHERE x.device_id = ? AND x.stop_asked_at IS NOT NULL ORDER BY x.id`)
+    .all([deviceId])
+    .map(rowOf);
+
 /** Stores the notes in the place of earlier ones. Refuses a place that is not in the transcript, and says which. */
 export function writeNotes(t: Tx, m: Meeting, notes: MeetingNotes, title?: string): void {
   if (m.state === 'taking')
@@ -143,6 +185,7 @@ export function writeNotes(t: Tx, m: Meeting, notes: MeetingNotes, title?: strin
   t.prepare(
     `UPDATE meetings SET notes = ?, state = 'written', title = iif(title = '', ?, title) WHERE id = ?`,
   ).run([JSON.stringify(stored), clean(title ?? ''), m.id]);
+  t.prepare('UPDATE meeting_runs SET is_done = 1 WHERE meeting_id = ?').run([m.id]);
   changed(t, m.threadId, m.id, 'written');
 }
 
