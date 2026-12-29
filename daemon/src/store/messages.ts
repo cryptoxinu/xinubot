@@ -45,6 +45,8 @@ export interface OwnerMessage {
   beside?: (messageId: string) => string;
   /** One for each item that a range of the blocks names. */
   chips?: VaultChip[];
+  /** Whether the owner proved that the order is theirs, and how (R-703). */
+  proof?: string;
 }
 export interface ViewTap {
   deviceId: string;
@@ -126,6 +128,7 @@ interface Row {
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
   beside?: true;
+  proof?: string;
 }
 /** What the apps are told of it: nothing, unless there is a line to show. */
 export function shownAnsweredBy(a: AnsweredBy | undefined): Pick<MessageRecord, 'answeredBy'> {
@@ -143,12 +146,13 @@ function insert(o: Open, m: Row): number {
   o.db
     .prepare(
       `INSERT INTO messages (id, thread_id, role, source, blocks, device_id, client_op_id, run_id, origin, created_at,
-         answered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         answered_by, proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run([
       ...[m.id, m.threadId, m.role, m.source, JSON.stringify(blocks)],
       ...[m.deviceId ?? null, m.clientOpId ?? null, m.runId ?? null, m.origin, at],
       m.answeredBy === undefined ? null : JSON.stringify(m.answeredBy),
+      m.proof ?? null,
     ]);
   mirrorMessage(o.db, m.id, blocks);
   for (const b of blocks) if (b.type === 'attachment') addRef(o.db, b.blob);
@@ -213,6 +217,7 @@ export function acceptOwnerMessage(
     ...(m.stops === undefined ? {} : { runId: m.stops }),
     ...(m.beside === undefined ? {} : { beside: true }),
     ...(m.chips === undefined ? {} : { chips: m.chips }),
+    ...(m.proof === undefined ? {} : { proof: m.proof }),
   });
   const composer = `unsent:${m.threadId}`;
   if (m.composerRev !== undefined && readState(o.db, composer)?.rev === m.composerRev) {

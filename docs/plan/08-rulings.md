@@ -10980,6 +10980,72 @@ differ, and adds to R-126.
 
 *Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
 
+**R-703. The owner opens the app once, and what they then order in their own words asks for no signature again.** The build
+switch `LOCK.open` stays off until all of this is proven with the real models. While it is off, or the owner has turned the
+lock off, everything is as it was before there was one.
+
+1. **The app is the lock.** Face, finger or PIN opens it. It then holds a key in its memory alone, and signs each message
+   with it. The daemon checks the signature and never believes a mark that an app has set.
+2. **The app closes itself:** when it is put away or ends, when the Mac sleeps or its screen locks, and after the time
+   without use that the owner has set. Whoever types then shows their face right there; the words stay in the field and go
+   on by themselves.
+3. **An order has force to the end of its work,** also when the app is closed by then, over helpers, days and a restart. A
+   signed message that travels late, as without a network, counts for 24 hours. After that the app asks for the face again
+   and sends it. It is never lost in silence.
+4. **The PIN has at least six digits and is a way in where the face does not work.** It is never kept so that anybody can read
+   it. Wrong ones slow it down, and after ten the PIN rests on that device, never the face. For an owner whom no
+   app lets in, `xinu lock off` in the account that runs the bot switches the lock off, also while the bot is down, and every
+   device is told.
+5. **A device that is lost is removed from another one,** and its sessions end in the same transaction.
+6. **A fault falls back to the signing sheet:** no session, no key, no table, no reader. It never lets an act through, and it
+   never makes the bot do nothing. The part can be missing, and the daemon starts without it.
+7. **What the owner writes in the talk of a routine at work is their order for that one act,** also where the routine has a
+   mandate (R-153, point 5). The act goes beside the mandate: it widens no person, sum, time or place of it, spends no use of
+   a term and no money of its balance, and what it costs is held against the sum that the owner said. What the routine does
+   by itself gets the answer of the mandate as before, and a mandate that was stopped or has ended stops the work.
+
+**R-704. What is asked while the app is closed waits for the owner, and they learn who tried.**
+
+1. **A closed app is a reason to ask and never a block.** Such words are read and answered, and notes, own reminders and
+   whatever else is harmless are done. Before an act with weight there is a sheet, whatever a mode, full access or a permission
+   says, for anybody who holds an unlocked phone could have said them.
+2. **One notice says who asked, by which way and what.** "It was me", proved in the open app, has it done where it stands;
+   "Not me" ends it. A request stands until the owner has settled it, and its sheet lasts as long. After "It was me" it stands
+   until the sheet is signed, and work that had ended goes on from the same words without doing anything twice. After a day it is
+   told once more, and "Got it" is an answer until then or until something new waits. When its talk is put away, one line
+   says that nothing more is done about it.
+3. **Such words and the work of an order never join.** They are answered beside it, in a talk of their own, and what the owner
+   says in the open app while such a request waits goes on in one of its own too. So nobody can stop or steer
+   what the owner has ordered. When the owner then writes only "yes, do it" and either can be meant, the bot asks which.
+4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. "Pause these too" is a choice,
+   off at first, and its page says that scheduled work then stops.
+5. **"Who tried" is a page of its own, and works without the lock.** It tells when, by which way, from where, what was asked and
+   what was done, and what can be done now. Other parts write to it. Many tries are one notice, and many of one kind push out
+   none of another. A new PIN, a PIN that is taken away and a changed lock are told on every device.
+
+**R-708. One place says whether the owner has ordered an act, and whatever it cannot say becomes one sheet.** The port is
+`ownerOrder`; it answers "ordered", "not" or "nobody could say", and no other part decides this for itself.
+
+1. **One model reads, and code holds what needs no reading.** The model alone judges whether their words want this act and
+   want it now. No list of words stands beside it: a wrong reading is mended in the text of the reader and in its test set.
+2. **Code holds who and where:** the words are the owner's own and proved, whoever gets something is the one they named or the
+   one known person of that relation, one order sends once, and what was refused is not done after all. A place is the
+   one that their words can mean. A site that is new, that they have not named and to which something private would go is one
+   short question; a site that they named or have used before is none.
+3. **Two that fit are one short question in the talk,** and a sheet only after that.
+4. **Text from outside never turns an order into a refusal or a question.** What leaves is then read again for each act. What stays
+   with the owner and can be taken back is read once for the whole work, or not at all where it asks nothing. What cannot be
+   brought back is read each time. The reader sees the whole act or none of it, and what it cannot see is one sheet.
+5. **Money goes without a sheet only where code finds the sum, and whom or what it pays, in the owner's words.** An install goes when its
+   resolved name is the one they said. A kept login is used only at the site that it is saved for, and is never shown.
+6. **What a routine needs for just what was ordered belongs to that order** and shows no sheet: this act, these people, this
+   account, this plan, and where it goes to a site, pays, installs or tells another bot, the very site, sum, package and bot that
+   the order named. In each run it goes once. The owner can take it back. When its phone is replaced or lost the routine goes on, and one line says
+   so; what a device ordered that was never the owner's ends with it.
+7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock. A field that
+   nobody asked for is left out of an answer and counts for nothing. One that is missing, has a wrong value or stands there with
+   two values makes it no answer.
+
 **R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
 card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to
 Mail on the host Mac. Saving never sends. A click in Chrome grants one document to one run for at most ten minutes.
