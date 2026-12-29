@@ -42,20 +42,22 @@ export class Finder {
     this.#p = p;
   }
 
-  async find(query: FindQuery, a: Asker, signal: AbortSignal): Promise<FindAnswer> {
+  async find(query: FindQuery, a: Asker, signal: AbortSignal, only?: string): Promise<FindAnswer> {
     const asked = askedOf(query, this.#p.store().readTx(ownerZone));
     const before = this.#last;
     const mine = before.then(() => {
       signal.throwIfAborted();
-      return this.#find(asked, a, signal);
+      return this.#find(asked, a, signal, only);
     });
     this.#last = mine.catch(() => undefined);
     return mine;
   }
 
-  async #find(asked: Asked, a: Asker, signal: AbortSignal): Promise<FindAnswer> {
+  async #find(asked: Asked, a: Asker, signal: AbortSignal, only?: string): Promise<FindAnswer> {
     const { clock, failed, picks } = this.#p;
-    const sources = (this.#p.sources ?? sourcesFor)(a);
+    const sources = (this.#p.sources ?? sourcesFor)(a).filter(
+      (s) => only === undefined || s.mac?.id === only,
+    );
     const { hits, looked, labels } = await searchAll({ clock, failed }, sources, asked, signal);
     for (const [i, { state }] of looked.entries()) {
       const account = sources[i]?.account;

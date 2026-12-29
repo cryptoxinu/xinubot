@@ -97,6 +97,7 @@ const CLOSED: readonly string[] = [
     // Where the phone is, what Notes on a Mac says, and the cards of pages that the web tools have read.
     'POST /place/answers',
     'POST /notes/answers',
+    'POST /files/answers',
     'GET /messages/{id}/links',
     'POST /secrets/{name}',
     'POST /accounts/{id}/stage',
@@ -122,6 +123,7 @@ const CLOSED: readonly string[] = [
     'POST /backup/test',
     'POST /messages/{id}/second-opinion',
     'POST /cards/{id}/notify',
+    'GET /folders',
     'POST /folders/{id}/close',
     'POST /limits/raise',
     'POST /imports',

@@ -22,6 +22,7 @@
         "capabilities": { "type": "json", "mark": "metadata" },
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "last_seen_at": { "type": "integer", "mark": "metadata" },
+        "file_offer_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "time_zone": { "type": "text", "optional": true, "mark": "metadata" },
         "build_expires_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "last_owner_act_at": { "type": "integer", "optional": true, "mark": "metadata" },

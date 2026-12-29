@@ -4316,14 +4316,20 @@ public struct FileCandidate: Codable, Sendable, Equatable {
 
 public struct LookedPlace: Codable, Sendable, Equatable {
   public var label: String
+  public var mac: DeviceId?
+  public var seenAt: Millis?
+  public var waiting: Bool?
   public var state: State
   public var found: Int
   public var namesOnly: Bool?
   public var cut: Bool?
   public var limits: [LookedLimit]?
 
-  public init(label: String, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil, limits: [LookedLimit]? = nil) {
+  public init(label: String, mac: DeviceId? = nil, seenAt: Millis? = nil, waiting: Bool? = nil, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil, limits: [LookedLimit]? = nil) {
     self.label = label
+    self.mac = mac
+    self.seenAt = seenAt
+    self.waiting = waiting
     self.state = state
     self.found = found
     self.namesOnly = namesOnly
@@ -4334,6 +4340,7 @@ public struct LookedPlace: Codable, Sendable, Equatable {
   public enum State: OpenEnum {
     case searched
     case offline
+    case notAllowedYet
     case noPermission
     case needsSignIn
     case notCovered
@@ -4341,12 +4348,13 @@ public struct LookedPlace: Codable, Sendable, Equatable {
     case otherSpace
     case unknown(String)
 
-    public static let known: [Self] = [.searched, .offline, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
+    public static let known: [Self] = [.searched, .offline, .notAllowedYet, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
 
     public init(rawValue: String) {
       switch rawValue {
       case "searched": self = .searched
       case "offline": self = .offline
+      case "not_allowed_yet": self = .notAllowedYet
       case "no_permission": self = .noPermission
       case "needs_sign_in": self = .needsSignIn
       case "not_covered": self = .notCovered
@@ -4360,6 +4368,7 @@ public struct LookedPlace: Codable, Sendable, Equatable {
       switch self {
       case .searched: "searched"
       case .offline: "offline"
+      case .notAllowedYet: "not_allowed_yet"
       case .noPermission: "no_permission"
       case .needsSignIn: "needs_sign_in"
       case .notCovered: "not_covered"

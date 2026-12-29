@@ -21,7 +21,7 @@ let package = Package(
     .target(
       name: "XinuCompat",
       dependencies: [.product(name: "XinuProtocol", package: "XinuProtocol")],
-      path: "Sources/Compat"),
+      path: "Sources/Compat", resources: [.copy("Free")]),
     .testTarget(name: "XinuPlatformTests", dependencies: ["XinuPlatform", "XinuCompat"]),
   ],
   swiftLanguageModes: [.v6]
