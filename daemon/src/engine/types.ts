@@ -81,6 +81,8 @@ export interface Run {
 
 /** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
 export interface AutomationWork {
+  /** Separate events can ask the same question about different things. */
+  isEvent?: true;
   /** `<tool>`, `<tool>.<operation>` or `mcp:<server>`. Its runs have no others, beside those that tell the owner. */
   tools: string[];
   perRunMicro: number;
@@ -502,6 +504,8 @@ export interface RunPlanner {
 /** As what a run in legs waits with `needs: limit`. `provider`: no model answers now, and it goes on by itself. */
 export type HoldReason = 'budget' | 'deadline' | 'no_progress' | 'paused' | 'mandate';
 export const PROVIDER = 'provider';
+/** Why a run ended that has waited for a model for as long as it may. */
+export const NO_MODEL = 'no_model';
 /** The way of a run in legs from one leg to the next, for its worker. Each part stands after a crash. */
 export interface Legs {
   /** The leg that is over while the next one is not open. Null: the present one goes on. */

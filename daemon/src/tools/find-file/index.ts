@@ -27,7 +27,7 @@ import { dayIn } from '../../memory/dates.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import type { Drafts } from '../../voices/drafts.ts';
-import { forAnswer } from '../cards/for-answer.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { placedName } from '../files/attachments.ts';
 import { NONE } from '../labels.ts';
 import { cardOf as waitedFor } from '../outcome.ts';
@@ -168,7 +168,7 @@ export function findFileTool(p: FindToolParts): Tool {
       // A name is a text of whoever gave it.
       origin: labels.untrusted ? 'untrusted' : 'system',
       labels,
-      ...(isAwaited(goal, candidates) ? { wait: forAnswer(ctx, cardId) } : {}),
+      ...(isAwaited(goal, candidates) ? { wait: forAnswer(cardId) } : {}),
     };
   }
 
@@ -198,7 +198,7 @@ export function findFileTool(p: FindToolParts): Tool {
       return {
         ...plainly({ ...said, status: 'waiting' }),
         labels: ownLabels(ctx),
-        wait: forAnswer(ctx, anew),
+        wait: forAnswer(anew),
       };
     }
   }

@@ -43,7 +43,7 @@ function wordsOf(
   runId: string,
 ): { now: Words[]; before: Words[]; today: Day | null } {
   const zone = ownerZone(r);
-  const rows = theirMessages(r, { thread: threadId }, { most: 20 })
+  const rows = theirMessages(r, { thread: threadId }, { most: 20, visibleOnly: true })
     .reverse()
     .map((m) => ({
       mine: m.runId === null || m.runId === runId,

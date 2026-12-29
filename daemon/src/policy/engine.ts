@@ -583,6 +583,7 @@ function copyOf(p: ProposedAction): ProposedAction {
   delete rest.run;
   delete rest.store;
   delete rest.audience;
+  delete rest.order;
   delete rest.own;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }

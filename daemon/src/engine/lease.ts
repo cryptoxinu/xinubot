@@ -11,6 +11,7 @@ import { tellUnheard } from './found.ts';
 import {
   LEG_DEADLINE_MS,
   LIMIT_WAIT_MS,
+  endOfFiring,
   endOfHold,
   claimsAgain,
   hasAsked,
@@ -20,6 +21,7 @@ import {
   lookAgain,
   takeOrder,
   takeSaid,
+  takeTime,
   tellLeg,
   waitFor,
   whyNot,
@@ -41,6 +43,7 @@ import {
   type LegEnd,
   LegEnded,
   type Legs,
+  NO_MODEL,
   PROVIDER,
   type ResumedBy,
   type Run,
@@ -210,7 +213,9 @@ export class Workers {
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
-      if (wait.needs === 'limit' && !isPlanWait(wait.ref) && waiting.leg !== undefined) {
+      // The wait for a sign-in that the owner uses is the plan's own, also of a run in legs (R-637).
+      const isLong = waiting.leg !== undefined && !isPlanWait(wait.ref);
+      if (wait.needs === 'limit' && (isLong || wait.ref === PROVIDER)) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
@@ -284,8 +289,9 @@ export class Workers {
     const [since, ended] = [row?.['waiting_since'], row?.['ended_at']];
     const alone = run.needs === 'approval' && typeof ended === 'number' ? ended : Infinity;
     const from = typeof since !== 'number' ? Infinity : isBelow(run) ? Math.max(since, alone) : since;
-    // That no model answers is no wait for the owner, so it counts.
-    const waited = run.waitRef === PROVIDER ? 0 : Math.max(0, this.#e.clock.now() - from);
+    // That no model answers is no wait for the owner, so it counts in long work, which has more time by itself.
+    const waited =
+      run.waitRef === PROVIDER && run.leg !== undefined ? 0 : Math.max(0, this.#e.clock.now() - from);
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),
@@ -338,13 +344,25 @@ export class Workers {
       this.#e.wakes.set(`deadline:${id}`, deadlineAt, () => void this.stop(id, timeUp(h.run)));
       return;
     }
-    this.#e.wakes.set(`deadline:${id}`, deadlineAt + HUNG_MS, () => {
-      if (this.#held.get(id) !== h) return;
-      // The owner may have named another hour meanwhile.
-      h.run = this.#e.store.readTx((r) => readRun(r, id));
-      if ((h.run.deadlineAt ?? 0) + HUNG_MS > this.#e.clock.now()) this.#watchDeadline(h);
-      else void this.stop(id, { state: 'out_of_budget', reason: DEADLINE });
-    });
+    this.#e.wakes.set(`deadline:${id}`, deadlineAt + HUNG_MS, () => this.#lookIfHung(h));
+  }
+  #lookIfHung(h: Held): void {
+    const { id } = h.run;
+    if (this.#held.get(id) !== h) return;
+    const now = this.#e.clock.now();
+    const [run, began] = this.#e.store.readTx((r) => [
+      readRun(r, id),
+      r
+        .prepare("SELECT max(started_at) AS at FROM steps WHERE run_id = ? AND status = 'started'")
+        .get([id])?.['at'],
+    ]);
+    // The owner may have named another hour meanwhile.
+    h.run = run;
+    if ((run.deadlineAt ?? 0) + HUNG_MS > now) return this.#watchDeadline(h);
+    // Every tool has a time of its own, so a step under way is let end, unless it began a whole stretch ago.
+    if (run.untilAt === undefined && typeof began === 'number' && now - began < LEG_DEADLINE_MS)
+      return this.#e.wakes.set(`deadline:${id}`, now + HUNG_MS, () => this.#lookIfHung(h));
+    void this.stop(id, { state: 'out_of_budget', reason: DEADLINE });
   }
 
   #renewLater(h: Held): void {
@@ -438,13 +456,23 @@ export class Workers {
       endRun(e, t, run, { state: 'outcome_unknown' });
       return null;
     }
+    const isRoutine = run.automation !== undefined && run.mandate === undefined;
     if (run.leg !== undefined) {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
-      if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1))
+      if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1) && !isRoutine)
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      // A plan has its own wake-up condition. The ordinary budget check would resume it immediately.
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && !isPlanWait(outcome.ref))
-        return this.#hold(t, h, run, outcome);
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && !isPlanWait(outcome.ref)) {
+        const over = endOfFiring(e, t, run, outcome.ref);
+        if (over !== null) {
+          endRun(e, t, run, over);
+          return null;
+        }
+        if (!isRoutine || outcome.ref !== PROVIDER) return this.#hold(t, h, run, outcome);
+      }
+    }
+    if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && outcome.ref === PROVIDER) {
+      this.#waitForModel(t, run, outcome.until);
+      return null;
     }
     // Of a run below another one it is that one that hears of it.
     if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {
@@ -495,20 +523,19 @@ export class Workers {
   #hold(
     t: Tx,
     h: Held,
-    run: Run,
+    was: Run,
     w: { ref: string; until: number | null },
   ): { run: Run; resumed: Resumed } | null {
     const e = this.#e;
     const now = e.clock.now();
+    const run = takeTime(t, was, now);
     if (w.ref === PROVIDER && !isOverdue(t, run, now)) {
       const until = Math.min(
         w.until ?? now + nextTry(t, run),
         run.deadlineAt ?? Infinity,
         run.untilAt ?? Infinity,
       );
-      // They were not its own failures, and it shall not end for them.
-      t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
-      waitFor(e, t, run, { ref: PROVIDER, until, tells: true });
+      this.#tryLater(t, run, until);
       return null;
     }
     if (w.ref === PROVIDER) closeLeg(t, run, 'deadline', now);
@@ -521,6 +548,31 @@ export class Workers {
       return { run: this.#goOn(t, run, 'limit'), resumed: { ref: w.ref, by: 'limit' } };
     endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
     return null;
+  }
+
+  /**
+   * A firing waits a day for a model, from the first try that nobody answered: a question before it may have waited longer
+   * for the owner (R-707). What fires meanwhile is one with it. Then it ends, and its routine says so.
+   */
+  #waitForModel(t: Tx, was: Run, resetsAt: number | null): void {
+    const now = this.#e.clock.now();
+    const run = takeTime(t, was, now);
+    const ends = unansweredSince(t, run) + LIMIT_WAIT_MS;
+    if (now >= ends) return void endRun(this.#e, t, run, { state: 'failed', reason: NO_MODEL });
+    // A try that nobody answered is none of the steps that it has for its work.
+    t.prepare('UPDATE runs SET step_limit = step_limit + 1 WHERE id = ?').run([run.id]);
+    const next = resetsAt ?? now + nextTry(t, run);
+    // One in legs is looked at before its hours are over, so that it has new ones.
+    this.#tryLater(
+      t,
+      run,
+      Math.min(next, ends, run.leg === undefined ? Infinity : (run.deadlineAt ?? Infinity)),
+    );
+  }
+  #tryLater(t: Tx, run: Run, until: number): void {
+    // They were not its own failures, and it shall not end for them.
+    t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
+    waitFor(this.#e, t, run, { ref: PROVIDER, until, tells: true });
   }
 
   /**
@@ -813,7 +865,7 @@ export class Workers {
       next: (fn) => {
         FAULT: fault('before_leg_commit');
         const result = e.store.tx((t) => {
-          const run = fenced(t);
+          const run = takeTime(t, fenced(t), e.clock.now());
           if (presentLeg(t, run)?.endedBy === undefined)
             throw new XinuError('conflict', 'the present leg is not over');
           // Those at work since yesterday come before the next leg of another one.
@@ -845,6 +897,17 @@ function nextTry(t: Pick<Tx, 'prepare'>, run: Run): number {
     t.prepare(`SELECT count(*) AS n FROM steps WHERE ${UNANSWERED}`).get([run.id, run.id])?.['n'],
   );
   return Math.min(LAST_TRY_MS, FIRST_TRY_MS * 2 ** Math.min(10, Math.max(0, tries - 1)));
+}
+
+/** When the first of those tries began. A plan can refuse before a step is written: then it is the end of the last one. */
+function unansweredSince(t: Pick<Tx, 'prepare'>, run: Run): number {
+  const at = t
+    .prepare(
+      `SELECT ifnull((SELECT min(created_at) FROM steps WHERE ${UNANSWERED}),
+         (SELECT max(ended_at) FROM steps WHERE run_id = ?)) AS at`,
+    )
+    .get([run.id, run.id, run.id])?.['at'];
+  return typeof at === 'number' ? at : run.createdAt;
 }
 
 const headOf = (t: Pick<Tx, 'prepare'>): number =>

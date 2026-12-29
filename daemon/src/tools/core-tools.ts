@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { FilePlace, Json, Operation } from '@xinu/proto';
 import { Downloads } from '../engine/downloads.ts';
 import { onArchive, registerSystemJob } from '../engine/module.ts';
+import { onRunOver } from '../engine/registry.ts';
 import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
 import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
 import { XinuError } from '../errors.ts';
@@ -219,6 +220,10 @@ export function coreToolsModule(o: {
         { alsoSettled: true },
       );
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
+      // A stop must close the questions in the same transaction. The periodic sweep also covers older runs.
+      onRunOver((t, runId, end) => {
+        if (end.state === 'cancelled') closeQuestions(t, runId);
+      });
       onArchive((runId) => workspaces.remove(runId));
       registerSystemJob('workspace-sweep', 'daily@04:20', () =>
         workspaces.sweep((id) => isKept(read, h.clock.now(), id)),

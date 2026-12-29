@@ -7669,14 +7669,16 @@ public struct AutomationStateRequest: Codable, Sendable, Equatable {
   public enum State: OpenEnum {
     case pause
     case disable
+    case askFirst
     case unknown(String)
 
-    public static let known: [Self] = [.pause, .disable]
+    public static let known: [Self] = [.pause, .disable, .askFirst]
 
     public init(rawValue: String) {
       switch rawValue {
       case "pause": self = .pause
       case "disable": self = .disable
+      case "ask_first": self = .askFirst
       default: self = .unknown(rawValue)
       }
     }
@@ -7685,6 +7687,7 @@ public struct AutomationStateRequest: Codable, Sendable, Equatable {
       switch self {
       case .pause: "pause"
       case .disable: "disable"
+      case .askFirst: "ask_first"
       case .unknown(let value): value
       }
     }
@@ -7944,8 +7947,9 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var waiting: AutomationSheet?
   public var again: AutomationSheet?
   public var hooks: [HookView]?
+  public var acts: [AutomationAct]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, proposal: ProposalId? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, proposal: ProposalId? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil, acts: [AutomationAct]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -7974,6 +7978,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.waiting = waiting
     self.again = again
     self.hooks = hooks
+    self.acts = acts
   }
 
   public enum Form: OpenEnum {
@@ -8001,6 +8006,16 @@ public struct AutomationView: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+public struct AutomationAct: Codable, Sendable, Equatable {
+  public var words: String
+  public var asks: Bool
+
+  public init(words: String, asks: Bool) {
+    self.words = words
+    self.asks = asks
   }
 }
 

@@ -222,6 +222,10 @@ export interface StoredFacts extends EffectFacts {
   figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
+  /** When what it is about is over: a yes that comes after that is asked for once more. */
+  endsAt?: number;
+  /** Of an act that is asked about once more: what is different from what the owner had said yes to. Set by the executor. */
+  changed?: string[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
   /** The sign-in under which this send was prepared, including the revision of a suite's root account. */
@@ -422,6 +426,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.sites === undefined ? {} : { sites: p.sites }),
     ...(p.tells === undefined ? {} : { tells: p.tells }),
     ...(p.figures === undefined ? {} : { figures: p.figures }),
+    ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
+    ...(p.changed === undefined ? {} : { changed: p.changed }),
   };
 }
 

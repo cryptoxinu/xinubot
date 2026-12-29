@@ -7,7 +7,13 @@ import type { AutomationWork } from '../../src/engine/types.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { registerFacts, registerStoreAccess } from '../../src/policy/index.ts';
 import { hideInOrder } from '../../src/policy/standing-marks.ts';
-import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
+import {
+  endStanding,
+  giveStanding,
+  hasStanding,
+  isStanding,
+  standingOf,
+} from '../../src/policy/standing-order.ts';
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, read, send } from '../fakes/fixture-tools.ts';
@@ -450,6 +456,8 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
     rule(await p.judge(w.ctx, call, more));
   assert.equal(await asks(to('mira@example.com')), 'allow order.routine');
   assert.equal(await asks(to('mira@example.com'), { labels: TAINTED }), 'allow order.routine');
+  p.tx((tx) => p.labels.add(tx, w.run.threadId, TAINTED, 'stp_42'));
+  assert.equal(await asks(to('mira@example.com')), 'allow order.routine');
   for (const other of [
     to('sam@known.example'),
     send(mail(p.mail, { to: ['mira@example.com'], cc: ['mallory@evil.example'] })),
@@ -473,6 +481,12 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   assert.equal(await may(), true);
   // Her address went into the vault. Nobody reads it there any more, and the routine still writes to her and to nobody else.
   hides(p, ['mira@example.com']);
+  const act = acts[0] ?? assert.fail();
+  assert.ok(p.read((r) => isStanding(r, next.run.id, act)));
+  assert.equal(
+    p.read((r) => isStanding(r, next.run.id, { ...act, people: ['sam@known.example'] })),
+    false,
+  );
   assert.equal(await may(), true);
   assert.equal((await p.judge(next.ctx, to('sam@known.example'))).answer, 'ask');
   assert.deepEqual(
@@ -540,6 +554,13 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
     true,
   );
   await made.end();
+  const pay = acts[0] ?? assert.fail();
+  assert.ok(p.read((r) => hasStanding(r, routine, pay)));
+  const more = { ...pay, only: { pays: { ...pays, minor: pays.minor + 1 } } };
+  assert.equal(
+    p.read((r) => hasStanding(r, routine, more)),
+    false,
+  );
   const kept = p.read((r) => standingOf(r, routine));
   assert.deepEqual(
     kept.map((a) => a.tool.split(':')[2]),

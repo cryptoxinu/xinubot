@@ -239,7 +239,7 @@ export function textsTool(p: TextToolParts): Tool {
       if (isAnswer) throw error;
       if (op === 'search')
         p.refused().refuse(ctx.runId, a.id, (args as SearchArgs).text, whyNot(p, a, error));
-      return notGiven(p, { account: a, error }, ctx);
+      return notGiven(p, { account: a, error });
     }
   };
 

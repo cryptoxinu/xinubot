@@ -616,7 +616,7 @@ All cases use the fake clock.
 | A signed change of a bot's tools lists its three automations | One sheet, one signature, and all three run at the new digest |
 | A travel reminder whose segment was cancelled a minute ago | It checks the segment again and does not fire |
 | Budget reached | It stops and says so |
-| No sign of the owner for the length of the silence limit | Unattended effects stop. A message, a card answer, a `seen` report or a decision from a paired device resets the clock. A background sync or a delivered push does not |
+| No sign of the owner for the length of the silence limit | Unattended effects stop, except those of work that the owner ordered or signed (R-707). A message, a card answer, a `seen` report or a decision from a paired device resets the clock. A background sync or a delivered push does not |
 | The automation is edited | The approved version keeps running until the new one may run: at once when it is free, covered by a mandate or inside full access, and otherwise at the owner's signature |
 
 ### 4.9 Connector suites (L20a, L20b, L21 to L24, L28a, L36a, L36b, L37a)

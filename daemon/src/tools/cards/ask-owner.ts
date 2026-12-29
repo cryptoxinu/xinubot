@@ -6,7 +6,7 @@ import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
-import { forAnswer } from './for-answer.ts';
+import { forAnswer, notAsked } from './answer-time.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -14,6 +14,8 @@ interface AskArgs {
   options?: string[];
   allowFreeText?: boolean;
   missing?: NonNullable<QuestionCard['missing']>;
+  /** Not one of those that the answer `not_asked` has named. */
+  another?: boolean;
 }
 export interface TaskAnswer {
   task: JsonObject;
@@ -37,8 +39,7 @@ export function askOwnerTool(o: {
 }): Tool {
   return {
     name: 'ask_owner',
-    description:
-      'Ask once and wait. Answers grant no approval. List needs in missing. For computer help use screen_help.',
+    description: 'Ask once. Answers never approve. List needs in missing. Use screen_help for computer help.',
     load: 'always',
     operations: {
       ask: {
@@ -54,6 +55,7 @@ export function askOwnerTool(o: {
               items: { type: 'string', minLength: 1, maxLength: 80 },
             },
             allowFreeText: { type: 'boolean' },
+            another: { type: 'boolean' },
             missing: {
               ...{ type: 'array', minItems: 1, maxItems: 4 },
               items: {
@@ -74,24 +76,29 @@ export function askOwnerTool(o: {
       screen_help: screenHelp,
     },
     run(op, args, ctx): Promise<ToolResult> {
-      if (op === 'screen_help')
+      if (op === 'screen_help') {
+        const { question, another } = args as { question: string; another?: boolean };
         return Promise.try(() =>
-          askForHelp({ place: o.computers?.() ?? null }, args as { question: string }, ctx),
+          askForHelp({ place: o.computers?.() ?? null, store: o.store() }, { question, another }, ctx),
         );
-      const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
+      }
+      const { prompt: asked, options, allowFreeText: free = true, missing, another } = args as AskArgs;
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];
       if (!allowFreeText && options === undefined)
         throw new XinuError('invalid_argument', 'without options the owner needs allowFreeText to answer');
-      const cardId = ctx.cards.create('question', {
+      const body = {
         ...{ prompt, allowFreeText },
         ...(options === undefined ? {} : { options }),
         ...(missing === undefined ? {} : { missing: missing as unknown as Json }),
-      });
+      };
+      const no = notAsked(o.store(), ctx, { kind: 'question', words: prompt, body, another });
+      if (no !== null) return Promise.resolve(no);
+      const cardId = ctx.cards.create('question', body);
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: forAnswer(ctx, cardId),
+        wait: forAnswer(cardId),
       });
     },
     async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {
@@ -145,7 +152,8 @@ export function questionEnded(
  * itself stands for as long as its own rule says (`gateway/asked.ts`), and so do the buttons at the end of a task from before
  * that rule.
  */
-export function closeQuestions(t: Tx): void {
+export function closeQuestions(t: Tx, stopping?: string): void {
+  const which = stopping === undefined ? 'r.ended_at IS NOT NULL' : 'c.run_id = ?';
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
@@ -153,13 +161,13 @@ export function closeQuestions(t: Tx): void {
            OR c.kind IN ('redact_review', 'file_handoff') AND NOT EXISTS (
              SELECT 1 FROM file_jobs j WHERE j.id = c.body ->> '$.jobId' AND j.ended_at IS NULL)
            OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
-         AND c.state = 'open' AND r.ended_at IS NOT NULL
+         AND c.state = 'open' AND ${which}
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
          AND NOT EXISTS (SELECT 1 FROM taught a WHERE a.card_id = c.id AND a.state = 'asked')
          AND NOT EXISTS (
            SELECT 1 FROM cursors q WHERE q.stream = 'card:' || c.id AND q.account_id GLOB 'question:*')`,
     )
-    .all();
+    .all(stopping === undefined ? [] : [stopping]);
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
   endQuestions(t);
 }

@@ -267,6 +267,8 @@ export function wordsFor(
       return `Nothing was ever sent to ${strangers.map(shown).join(', ')} before.`;
     const place = a.facts.store?.ref ?? '';
     const name = place === '' ? 'this place' : quoted(place);
+    if (ruleId === 'late.changed')
+      return `This is different since you were first asked. ${(a.facts.changed ?? []).join(' ')}`.trim();
     if (ruleId === 'store.shared') return `Others can read ${name}, so this asks.`;
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
     const { pays } = a.facts;

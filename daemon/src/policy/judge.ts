@@ -86,8 +86,6 @@ export function judge(
   if (!asking.every((x) => isAnswered(c, x) || (paysFor && isOfPurchase(x)))) return alone;
   if (paysFor) return byRoutine(c, alone, asking);
   const { own } = c.a;
-  // A vault offer needs the owner's card, including the whole address. No automatic signature on it.
-  if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
   if (own !== undefined && answerOf(c).answer === 'ordered')
     return isSignedAgain(c) ? signedByApp(c, alone, own) : asOrdered(c, judged, own);

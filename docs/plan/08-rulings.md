@@ -11448,9 +11448,10 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
    than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
    nothing of the time between is made up for.
-5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
-   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
-   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays until the owner answers
+   it or stops the work, even when the work began by itself. The next time of a routine does not wait for it. Only the same
+   question about the same act and target of that routine takes the older one's place. One card is brought up to date.
+   Different questions stand side by side. A late yes still does the work after everything is judged again.
 6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
    owner is told why it waits. Work that began by itself waits a day.
 7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands

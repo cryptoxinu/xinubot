@@ -10,7 +10,7 @@ import { XinuError } from '../errors.ts';
 import type { ServerWords } from '../policy/registries.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
-import { untilAnswer } from '../tools/cards/for-answer.ts';
+import { NO_END } from '../tools/cards/answer-time.ts';
 import { NeverBegun, requireGoing } from '../tools/limits.ts';
 import { argsText } from '../tools/schema.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
@@ -183,7 +183,7 @@ export class McpCalls {
       } catch (e) {
         if (e instanceof NeverBegun) throw e;
         this.#report(s, e);
-        if (isSignIn(e)) return { ...this.#waits(s, ctx), applied: false };
+        if (isSignIn(e)) return { ...this.#waits(s), applied: false };
         if (isOther(e)) return { ...this.#afterSignIn(s, 'answer'), isError: true, applied: false };
         if (!isSent || isNothingDone(e)) return { ...ours(whyNot(e, s), s), isError: true, applied: false };
         throw unknownEnd(e);
@@ -363,13 +363,13 @@ export class McpCalls {
     if (met === null || e instanceof ConnectionError || isBusy(e)) return;
     this.#p.connections().reportFailure(s.id, met.reason, undefined, stateOf(s.account).inForce);
   }
-  #waits(s: Server, { attended }: Pick<ToolContext, 'attended'>): ToolResult {
+  #waits(s: Server): ToolResult {
     return {
       ...ours(waitsWith(called(s), stateOf(s.account).reason ?? null), s),
       isError: true,
       wait: {
         ...{ needs: 'sign_in', accountId: s.id, binding: s.account.binding },
-        expiresAt: untilAnswer({ clock: this.#p.clock, attended }),
+        expiresAt: NO_END,
       },
     };
   }
@@ -377,7 +377,7 @@ export class McpCalls {
   /** Rule 25: every call with sizes and without a word of it. */
   async #audited(
     s: Server,
-    ctx: Pick<ToolContext, 'threadId' | 'attended'>,
+    ctx: Pick<ToolContext, 'threadId'>,
     body: { tool: string; asked: number },
     fn: () => Promise<ToolResult>,
   ): Promise<ToolResult> {
@@ -394,7 +394,7 @@ export class McpCalls {
       return out;
     } catch (e) {
       note(e instanceof XinuError ? e.code : 'tool_failed');
-      if (e instanceof NeedsSignIn) return this.#waits(s, ctx);
+      if (e instanceof NeedsSignIn) return this.#waits(s);
       if (isOther(e)) return this.#afterSignIn(s, 'answer');
       if (e instanceof SaidNo) {
         const text = `The server said no: ${oneLine(this.#p.clean(cutAtSpace(e.words, 10_000), ctx.threadId), 500)}`;

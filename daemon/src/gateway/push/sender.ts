@@ -21,7 +21,7 @@ import type { NotifyPort } from '../ports.ts';
 import { Visibility } from '../private.ts';
 import { DEAD_MS } from '../stream.ts';
 import { type Apns, type ApnsAnswer, type ApnsRetry, MAX_PAYLOAD } from './apns.ts';
-import type { Gate } from './gate.ts';
+import { type Gate, levelOf } from './gate.ts';
 import { Macs } from './macs.ts';
 import { seal } from './seal.ts';
 import type { AttentionItem, PushLevel, PushMessage, PushOptions, PushSender } from './types.ts';
@@ -68,6 +68,8 @@ const HELD = 'held:';
 const ALARMS = 'alarms';
 /** The answer for a notice that a Mac did not confirm. */
 const UNHEARD = 'unheard';
+/** Nobody knows whether it arrived. */
+const UNCLEAR = 'unclear';
 const ADDRESS_CHANGED = 'address_changed';
 const ENDED = new Set(['succeeded', 'failed', 'out_of_budget', 'outcome_unknown']);
 const SYSTEM_LEVEL: Readonly<Record<PushLevel, string>> = {
@@ -97,9 +99,9 @@ const againKey = (id: string): `push_again:${string}` => `push_again:${id}`;
 /**
  * Tells the phones what happens (rule 38), and the Macs whose app runs. What goes out is a row before it goes out, one
  * for each device and subject, so nothing is told twice and a start picks up what the last one left. It is noted as
- * `sending` before Apple is asked, and whatever ends without a clear answer counts as sent: one notice too few is in the
- * inbox, and one too many is told twice. Of a reminder it is the other way round: it goes out once more, and the device
- * makes no sound for one that it shows. A Mac says of each that it has it, so there nothing is unclear. A push is a
+ * `sending` before Apple is asked. One that ends without a clear answer goes out once more under its own ids, so that it
+ * takes its own place, and the device makes no sound for one that it shows: nobody may miss what waits for them (R-707).
+ * After that it counts as sent. A Mac says of each that it has it, so there nothing is unclear. A push is a
  * hint: it changes no run and no card, and the inbox is right without it. So a failure here is logged
  * and reaches nobody else.
  */
@@ -157,12 +159,10 @@ export class Sender implements PushSender, NotifyPort {
         `UPDATE pushes SET state = 'waiting', sent_at = NULL
          WHERE state = 'sending' AND device_id IN (SELECT id FROM devices WHERE kind = 'mac')`,
       ).run([]);
-      // A reminder may ring twice and may not be lost.
+      // The last start ended before Apple had answered.
       t.prepare(
-        `UPDATE pushes SET state = 'waiting', reason = 'unclear', sent_at = NULL WHERE state = 'sending'
-         AND subject IN (SELECT 'card:' || id FROM cards WHERE kind = 'reminder' AND state = 'open')`,
+        `UPDATE pushes SET state = 'waiting', reason = 'unclear', sent_at = NULL WHERE state = 'sending'`,
       ).run([]);
-      t.prepare("UPDATE pushes SET state = 'sent', reason = 'unclear' WHERE state = 'sending'").run([]);
       t.prepare("DELETE FROM meta WHERE key LIKE 'push_again:%' AND created_at < ?").run([now - KEEP_MS]);
       this.#catchUp(t);
       this.#outdated(t, null);
@@ -538,7 +538,7 @@ export class Sender implements PushSender, NotifyPort {
     if (said.as === 'card') return;
     // Held without a time: it stays for the one who holds it to send. L19a gives a time.
     if (said.as === 'hold' && said.until === undefined) return;
-    const level = said.as === 'send' ? said.level : 'active';
+    const level = said.as === 'send' ? said.level : (levelOf(item) ?? 'active');
     const hold = this.#someoneIsThere(item.kind) ? HOLD_MS : 0;
     const due = Math.max(now + hold, said.as === 'hold' ? (said.until ?? now) : now);
     for (const deviceId of [...this.#phones(t), ...this.#listening(t)]) {
@@ -587,12 +587,17 @@ export class Sender implements PushSender, NotifyPort {
   #end(t: Tx, where: string, key: string, reason: string): void {
     const rows = t
       .prepare(
-        `SELECT id, device_id, notice_id, state FROM pushes WHERE state IN ('waiting', 'sending', 'sent') AND ${where}`,
+        `SELECT id, device_id, notice_id, state, reason FROM pushes
+         WHERE state IN ('waiting', 'sending', 'sent') AND ${where}`,
       )
       .all([key]);
     for (const row of rows) {
       const id = String(row['id']);
-      const isShown = row['state'] === 'sent' || (row['state'] === 'sending' && !this.#going.has(id));
+      // One that waits for its second try may have arrived with the first.
+      const isShown =
+        row['state'] === 'sent' ||
+        (row['state'] === 'waiting' && row['reason'] === UNCLEAR) ||
+        (row['state'] === 'sending' && !this.#going.has(id));
       t.prepare('UPDATE pushes SET state = ?, reason = ? WHERE id = ?').run([
         ...[isShown ? 'taken_back' : 'ended', reason, id],
       ]);
@@ -761,8 +766,9 @@ export class Sender implements PushSender, NotifyPort {
       ? 'passive'
       : (row['level'] as PushLevel);
     const isLate = onLine && level === 'active' && Number(row['due_at']) + LATE_MS < clock.now();
-    // A device sets some of these by itself, and one goes out twice when nobody knows whether it arrived.
-    const isReminder = m.kind === 'reminder';
+    // A device sets a reminder by itself too, and the first try of any other may have arrived.
+    const isFirst = row['reason'] !== UNCLEAR;
+    const mayStand = m.kind === 'reminder' || !isFirst;
     // Only a phone waits for the key. Its registration or the message may have changed in the meantime.
     const current = (t: Tx): boolean =>
       onLine ||
@@ -772,14 +778,13 @@ export class Sender implements PushSender, NotifyPort {
     const answer = await this.#out(
       to,
       id,
-      isReminder ? { ...m, once: true } : m,
+      mayStand ? { ...m, once: true } : m,
       { level: isLate ? 'passive' : level, expiresAt, replaces: String(row['notice_id']) },
       subject,
       () => this.#begins(id, current),
     );
     // The second try is the last.
-    const isFirst = isReminder && row['reason'] !== 'unclear';
-    if (isFirst && answer?.was === 'unknown' && this.#later(id, BACKOFF_MS, 'unclear', true)) return;
+    if (isFirst && answer?.was === 'unknown' && this.#later(id, BACKOFF_MS, UNCLEAR, true)) return;
     this.#after(row, answer);
   }
 
@@ -810,13 +815,12 @@ export class Sender implements PushSender, NotifyPort {
     const id = String(row['id']);
     if (answer.was === 'cancelled') return this.#settle(id, 'ended', 'gone');
     if (answer.was === 'taken' || answer.was === 'unknown')
-      this.#settle(id, 'sent', answer.was === 'taken' ? null : 'unclear');
+      this.#settle(id, 'sent', answer.was === 'taken' ? null : UNCLEAR);
     else if (answer.was === 'gone' || answer.was === 'refused')
       this.#settle(id, 'refused', answer.was === 'gone' ? 'gone' : answer.reason);
     else {
-      // A reminder on its last try must not get another if the next answer is unclear.
-      const reason =
-        answer.reason === ADDRESS_CHANGED && row['reason'] === 'unclear' ? 'unclear' : answer.reason;
+      // One on its last try must not get another if the next answer is unclear.
+      const reason = row['reason'] === UNCLEAR ? UNCLEAR : answer.reason;
       // Give a new address one immediate try, even for an alert close to expiry. Further changes back off.
       const wait =
         reason === ADDRESS_CHANGED && row['reason'] !== ADDRESS_CHANGED
@@ -1084,7 +1088,7 @@ export class Sender implements PushSender, NotifyPort {
 
   /**
    * CHANGES 35: under one delivery id it goes out once, whatever is asked again and when. What was on its way when the
-   * daemon stopped counts as sent at the time it was begun.
+   * daemon stopped goes out once more as the same notice, and counts from the time it was begun.
    */
   cardAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]> {
     return this.#track(this.#allAgain(cardId, deliveryId));
@@ -1169,10 +1173,10 @@ export class Sender implements PushSender, NotifyPort {
     if (answer === null || claim.row === null) return null;
     const isOut = answer.was === 'taken' || answer.was === 'unknown';
     try {
-      if (isOut) this.#settle(claim.row, 'sent', answer.was === 'taken' ? null : 'unclear');
+      if (isOut) this.#settle(claim.row, 'sent', answer.was === 'taken' ? null : UNCLEAR);
       else this.#undo(claim.row, claim.before);
     } catch (e) {
-      // Its row says that it was going out, which counts as sent.
+      // Its row says that it was going out, so the next start sends it once more.
       this.#h().log.error('push.store', e);
     }
     return isOut ? { deviceId, at } : null;

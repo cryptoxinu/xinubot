@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import { type Reader, atReset } from '../../engine/rows.ts';
+import { HIDDEN } from '../tombstones.ts';
 import { ownWords } from './own-words.ts';
 
 // Whose words these are is answered here and nowhere else (R-700, R-713).
@@ -28,7 +29,11 @@ type Where = { runs: readonly string[] } | { talk: string } | { thread: string }
 export function theirMessages(
   r: Reader,
   where: Where,
-  { most = -1, openOnly = false }: { most?: number; openOnly?: boolean } = {},
+  {
+    most = -1,
+    openOnly = false,
+    visibleOnly = false,
+  }: { most?: number; openOnly?: boolean; visibleOnly?: boolean } = {},
 ): OwnMessage[] {
   const [which, value] =
     'runs' in where
@@ -41,9 +46,10 @@ export function theirMessages(
       `SELECT m.id, m.blocks, m.created_at, m.device_id, m.run_id FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE ${which} AND ${THEIR_MESSAGE}
          AND (?3 = 0 OR m.proof IS NULL OR m.proof GLOB 'session:*' OR m.proof GLOB 'held:*')
+         AND (?4 = 0 OR m.id NOT IN (${HIDDEN}))
        ORDER BY m.n DESC LIMIT ?2`,
     )
-    .all([value, most, openOnly ? 1 : 0])
+    .all([value, most, openOnly ? 1 : 0, visibleOnly ? 1 : 0])
     .reverse()
     .map((m) => {
       const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];
