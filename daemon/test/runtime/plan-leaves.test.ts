@@ -77,6 +77,25 @@ test('plan-leaves.named: an owner-origin automation turn under an all-leave rese
   assert.ok('turn' in res, 'a turn is reserved');
 });
 
+test('plan-leaves.hosted: a copied allowance is inactive on another person’s computer', (t) => {
+  const s = tempStore(t);
+  const own = planLeaves(s);
+  const grant = { account: 'acc', work: 'all', turnsPerDay: 1 };
+  own.grant(grant);
+  const hosted = new PlanLeaves({ store: () => s.store, clock: s.clock, isHosted: () => true });
+  const input = { runId: run(s), stepId: 'stp_1', attempt: 0, account: 'acc', attended: false };
+  assert.throws(() => s.store.tx((tx) => hosted.grantIn(tx, grant)), { code: 'unsupported' });
+  assert.deepEqual(
+    s.store.readTx((r) => hosted.standing(r)),
+    [],
+  );
+  assert.deepEqual(hosted.reserve(input), { refused: 'no_leave' });
+  const reserved = own.reserve(input);
+  assert.ok('turn' in reserved);
+  assert.equal(hosted.waitForPlan({ id: input.runId, attended: false }, ['acc']), null);
+  assert.deepEqual(hosted.send(reserved.turn.id, 'acc'), { refused: 'no_leave' });
+});
+
 test('plan-leaves.unattended: without a leave an owner-origin unattended turn is refused', (t) => {
   const s = tempStore(t);
   const pl = planLeaves(s);

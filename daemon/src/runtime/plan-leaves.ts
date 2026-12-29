@@ -340,6 +340,7 @@ export class PlanLeaves {
    * run falls to its next model.
    */
   reserve(input: ReserveInput): ReserveResult {
+    if (this.#isHosted()) return { refused: 'no_leave' };
     return this.#store().tx((t) => {
       const had = t
         .prepare(
@@ -517,6 +518,11 @@ export class PlanLeaves {
     endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), work: `${bot}/${slug}` });
   }
 
+  /** What prevents this installation from granting a leave, also shown on the Models page. */
+  get unavailable(): string | undefined {
+    return this.#isHosted() ? NO_LEAVE_HERE : undefined;
+  }
+
   /** Writes a signed leave, in its own transaction. */
   grant(o: { account: string; work: string; turnsPerDay: number; mandateId?: string }): string {
     return this.#store().tx((t) => this.grantIn(t, o));
@@ -539,7 +545,8 @@ export class PlanLeaves {
       by?: string;
     },
   ): string {
-    if (this.#isHosted()) throw new XinuError('unsupported', NO_LEAVE_HERE);
+    const why = this.unavailable;
+    if (why !== undefined) throw new XinuError('unsupported', why);
     const id = `pll_${randomUUID()}`;
     const now = this.#clock.now();
     const mandate = o.mandateId ?? null;
@@ -571,6 +578,7 @@ export class PlanLeaves {
 
   /** What stands for each sign-in by the owner's own signature on the page of the models, all of their work first. */
   standing(r: Reader): LeaveNow[] {
+    if (this.#isHosted()) return [];
     const { day } = periodsNow(r, this.#clock.now());
     return r
       .prepare(
@@ -676,6 +684,7 @@ export class PlanLeaves {
 
   /** The governing leave for this run and sign-in: the narrowest scope that has a live leave, and that leave (point 7). */
   #governing(r: Reader, o: OriginRun, account: string): { leave: Leave; work: string } | null {
+    if (this.#isHosted()) return null;
     for (const cand of this.#candidates(o)) {
       const leave = this.#leaveForScope(r, account, cand.work);
       if (leave !== null) return { leave, work: cand.work };

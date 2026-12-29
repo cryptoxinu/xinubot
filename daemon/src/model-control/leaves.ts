@@ -77,13 +77,15 @@ export function mountLeaveRoutes(p: LeaveParts): void {
       const own = standing.filter((l) => l.account === x.id);
       const isSignedIn = door.signIn(x.id).step === 'signed_in';
       if (!isSignedIn && own.length === 0) return [];
-      const not = !isSignedIn
-        ? 'Nobody is signed in there now'
-        : x.isPaused
-          ? 'This sign-in is paused'
-          : !p.isPlanOnly(x.runtime, x.id)
-            ? 'First say at this sign-in that its paid extra use is off'
-            : undefined;
+      const not =
+        p.planLeaves.unavailable ??
+        (!isSignedIn
+          ? 'Nobody is signed in there now'
+          : x.isPaused
+            ? 'This sign-in is paused'
+            : !p.isPlanOnly(x.runtime, x.id)
+              ? 'First say at this sign-in that its paid extra use is off'
+              : undefined);
       const next = nextAfter(r, x.id, standing);
       return [
         {

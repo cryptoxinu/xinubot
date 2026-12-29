@@ -12,7 +12,7 @@ import { WHY, automation } from '../support/automations.ts';
 import { lab, signIn } from '../support/codex-lab.ts';
 import { until } from '../support/engine-start.ts';
 import { type PlanDaemon, answers, planDaemon, planSignIn } from '../support/plan-daemon.ts';
-import { BEHIND, says } from '../support/two-models.ts';
+import { BEHIND, main, says, second } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR = 3_600_000;
@@ -48,7 +48,9 @@ interface RunRow {
 }
 const runsOf = (d: WholeDaemon): RunRow[] =>
   d
-    .rows('SELECT id, state, wait_ref AS ref FROM runs WHERE automation IS NOT NULL ORDER BY rowid')
+    .rows(
+      "SELECT id, state, wait_ref AS ref FROM runs WHERE automation IN ('shop', 'post', 'garden') ORDER BY rowid",
+    )
     .map((r) => ({
       ...{ id: String(r['id']), state: String(r['state']) },
       ref: typeof r['ref'] === 'string' ? r['ref'] : null,
@@ -66,7 +68,9 @@ const told = (d: WholeDaemon): string[] =>
     )
     .map((c) => String(c['state']));
 
-/** A daemon with a Claude plan and one routine, `shop`. Nothing is forced on it: its planner chooses. */
+// These scripted answers send no card. A routine that ends quietly has this state even when the model answered.
+const QUIET = 'nothing_to_do';
+/** A prompt-only routine runs once in 24 hours. Separate routines share the plan's daily allowance. */
 async function withPlan(
   t: Parameters<typeof planDaemon>[0],
   o: Parameters<typeof planDaemon>[2] = {},
@@ -75,11 +79,18 @@ async function withPlan(
   await d.host.need('scheduler');
   const account = planSignIn(d);
   const app = automationApp(d.phone);
-  for (const slug of ['shop', 'post'])
-    await app.on(automation({ slug, name: `The ${slug}`, prompt: `Look at the ${slug}.`, why: WHY }));
+  const trigger = { kind: 'once' as const, at: d.host.clock.now() + 48 * HOUR };
+  for (const slug of ['shop', 'post', 'garden'])
+    await app.on(
+      automation({
+        ...{ slug, name: `The ${slug}`, prompt: `Look at the ${slug}.`, why: WHY, trigger },
+        ...(o.signIns === undefined ? {} : { models: [main, second] }),
+      }),
+    );
   const fire = async (slug = 'shop'): Promise<RunRow> => {
     const before = runsOf(d).length;
-    await app.run(slug);
+    const fired = await app.run(slug);
+    assert.notEqual(fired['state'], 'not', String(fired['why']));
     await until('the routine rests', () => runsOf(d).length > before && isResting(runsOf(d).at(-1)), 20_000);
     return runsOf(d).at(-1) ?? assert.fail('no run');
   };
@@ -96,13 +107,17 @@ test('allowance.signed: with one signature a routine runs on the Claude plan, an
   assert.match(plan.says, /Anthropic's terms/);
   assert.equal(plan.next, undefined, 'no other model may take over');
   assert.deepEqual(
-    before.routines.map((r) => r.name),
-    ['The post', 'The shop'],
+    before.routines
+      .filter((r) => ['shop', 'post', 'garden'].includes(r.slug))
+      .map((r) => r.name)
+      .sort(),
+    ['The garden', 'The post', 'The shop'],
   );
 
   const after = await allow(d, account, 20);
   assert.deepEqual(after.plans[0]?.leaves, [{ work: ALL, turnsPerDay: 20, usedToday: 0 }]);
-  assert.equal((await fire()).state, 'succeeded');
+  assert.equal((await fire()).state, QUIET);
+  assert.equal(d.probe.sessions[0]?.pushed.length, 1);
   assert.equal(sent(d), 1);
   assert.deepEqual((await leaves(d)).plans[0]?.leaves, [{ work: ALL, turnsPerDay: 20, usedToday: 1 }]);
 });
@@ -128,8 +143,14 @@ test('allowance.next_model: when the turns of the day are used up, the next mode
   });
   await allow(d, account, 1);
   assert.notEqual((await leaves(d)).plans[0]?.next, undefined, 'the page names who goes on');
-  assert.equal((await fire()).state, 'succeeded');
-  assert.equal((await fire()).state, 'succeeded');
+  assert.equal((await fire()).state, QUIET);
+  assert.equal(sent(d), 1, 'the first used the plan');
+  assert.equal((await fire('post')).state, QUIET);
+  assert.deepEqual(
+    d.script.seen.map((s) => s.provider),
+    ['other'],
+  );
+  d.script.check();
   assert.equal(sent(d), 1, 'the second was not sent to the plan');
   assert.deepEqual(told(d), [], 'nobody has to hear of that');
 });
@@ -138,13 +159,13 @@ test('allowance.waits: with no other model it waits, says so once, and goes on a
   const { d, account, fire } = await withPlan(t);
   await allow(d, account, 1);
   await fire();
-  const waiting = [await fire('shop'), await fire('post')];
+  const waiting = [await fire('garden'), await fire('post')];
   for (const run of waiting) assert.deepEqual([run.state, run.ref], ['needs_owner', 'plan_busy']);
   assert.deepEqual(told(d), ['open'], 'two wait, and the owner hears it once');
   assert.equal(sent(d), 1);
 
   await allow(d, account, 20);
-  await until('both went on', () => runsOf(d).every((r) => r.state === 'succeeded'), 20_000);
+  await until('both went on', () => runsOf(d).every((r) => r.state === QUIET), 20_000);
   assert.equal(sent(d), 3);
   assert.deepEqual(told(d), ['superseded'], 'what said that they wait is gone');
   assert.deepEqual(d.rows('SELECT run_id FROM plan_waits'), []);
@@ -154,15 +175,16 @@ test('allowance.next_day: what waits goes on by itself when the next day begins'
   const { d, account, fire } = await withPlan(t);
   const { newDayAt } = await allow(d, account, 1);
   await fire();
-  const run = await fire();
+  const run = await fire('post');
   assert.equal(run.state, 'needs_owner');
+  const state = (): string | undefined => runsOf(d).find((r) => r.id === run.id)?.state;
   const left = newDayAt - d.host.clock.now();
   if (left > 2 * HOUR) {
     await d.waited(left - HOUR);
-    assert.equal(runsOf(d).at(-1)?.state, 'needs_owner', 'not before the day is over');
+    assert.equal(state(), 'needs_owner', 'not before the day is over');
   }
   await d.waited(newDayAt - d.host.clock.now() + 1_000);
-  await until('it went on', () => runsOf(d).at(-1)?.state === 'succeeded', 20_000);
+  await until('it went on', () => state() === QUIET, 20_000);
   assert.equal(sent(d), 2);
 });
 
@@ -181,7 +203,7 @@ test('allowance.taken_back: what waits for its share hears at once that the leav
   const { d, account, fire } = await withPlan(t);
   await allow(d, account, 1);
   await fire();
-  assert.equal((await fire()).state, 'needs_owner');
+  assert.equal((await fire('post')).state, 'needs_owner');
   await less(d, account, 0);
   await until('it came to rest', () => runsOf(d).at(-1)?.state === 'failed', 20_000);
   assert.equal(sent(d), 1);
@@ -195,7 +217,7 @@ test('allowance.one: a leave for one routine is for that one alone', async (t) =
   ]);
   assert.equal((await fire('post')).state, 'failed');
   assert.equal(sent(d), 0);
-  assert.equal((await fire('shop')).state, 'succeeded');
+  assert.equal((await fire('shop')).state, QUIET);
   assert.equal(sent(d), 1);
   await assert.rejects(
     allow(d, account, 5, only('nothing')),
@@ -209,7 +231,7 @@ test('allowance.replaced: a new signature takes the place of the one before it, 
   const now = await allow(d, account, 1);
   assert.deepEqual(now.plans[0]?.leaves, [{ work: ALL, turnsPerDay: 1, usedToday: 0 }]);
   await fire();
-  assert.equal((await fire()).state, 'needs_owner', 'the twenty of before do not count any more');
+  assert.equal((await fire('post')).state, 'needs_owner', 'the twenty of before do not count any more');
   assert.equal(sent(d), 1);
 });
 

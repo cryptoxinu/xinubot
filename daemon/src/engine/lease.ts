@@ -201,7 +201,7 @@ export class Workers {
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
-      if (wait.needs === 'limit' && waiting.leg !== undefined) {
+      if (wait.needs === 'limit' && wait.ref !== PLAN_BUSY && waiting.leg !== undefined) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
@@ -228,7 +228,7 @@ export class Workers {
       }
       const run = this.#goOn(t, waiting, by, lane);
       // While the owner had its computer it kept no money, so others may have taken it.
-      if (wait.needs === 'owner_takeover' && !claimsAgain(e, t, run)) return null;
+      if ((wait.needs === 'owner_takeover' || wait.ref === PLAN_BUSY) && !claimsAgain(e, t, run)) return null;
       return { run, resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
@@ -246,7 +246,8 @@ export class Workers {
     const e = this.#e;
     e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state === 'needs_owner' && !isPaused(t)) lookAgain(e, t, waiting);
+      if (waiting.state === 'needs_owner' && waiting.waitRef !== PLAN_BUSY && !isPaused(t))
+        lookAgain(e, t, waiting);
     });
   }
 
@@ -431,7 +432,9 @@ export class Workers {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
       if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1))
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit') return this.#hold(t, h, run, outcome);
+      // A plan has its own wake-up condition. The ordinary budget check would resume it immediately.
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && outcome.ref !== PLAN_BUSY)
+        return this.#hold(t, h, run, outcome);
     }
     // Of a run below another one it is that one that hears of it.
     if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {
@@ -459,7 +462,7 @@ export class Workers {
     }
     e.budget.settleLeft(t, run.id);
     // Nobody knows for how long the owner has its computer, so its money is free meanwhile.
-    if (wait.needs === 'owner_takeover') letGo(t, run.id);
+    if (wait.needs === 'owner_takeover' || wait.ref === PLAN_BUSY) letGo(t, run.id);
     const reason = wait.needs !== 'limit' ? undefined : wait.ref === '' ? limitReason(e, t, run) : wait.ref;
     moveRun(t, run, 'needs_owner', {
       needs: wait.needs,
