@@ -14,6 +14,8 @@ const NEEDS_OWNER = new Set([
   ...['approval', 'question', 'secret_form', 'draft', 'challenge', 'sign_in', 'reminder', 'files'],
   ...['screen_help', 'hand_back'],
 ]);
+/** Of those: a run stands still until it is answered. An approval always speaks, and a draft has a rule of its own. */
+export const HOLDS_UP: ReadonlySet<string> = new Set(['question', 'secret_form', 'files', 'screen_help']);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
   'approval_flood',
@@ -56,7 +58,7 @@ export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>):
   return WORTH_KNOWING.has(i.class ?? '') ? 'active' : null;
 }
 
-const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
+export const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
   ...{ time_sensitive: 'urgent', active: 'notify', passive: 'row' },
 };
 

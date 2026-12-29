@@ -1,7 +1,7 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/answer-time.ts';
+import { FOR_ANSWER } from '../tools/cards/answer-time.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
@@ -167,7 +167,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     const cardId = ctx.cards.create('question', body as unknown as Json);
     return {
       ...{ origin: 'system', content: facts({ status: 'waiting', code: 'ambiguous_target', cardId }) },
-      wait: forAnswer(ctx),
+      wait: FOR_ANSWER,
     };
   }
   /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */

@@ -25,7 +25,7 @@ import { dayIn } from '../../memory/dates.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import type { Drafts } from '../../voices/drafts.ts';
-import { forAnswer } from '../cards/answer-time.ts';
+import { FOR_ANSWER } from '../cards/answer-time.ts';
 import { placedName } from '../files/attachments.ts';
 import { NONE } from '../labels.ts';
 import type { MadeBody, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
@@ -172,7 +172,7 @@ export function findFileTool(p: FindToolParts): Tool {
       // A name is a text of whoever gave it.
       origin: labels.untrusted ? 'untrusted' : 'system',
       labels,
-      ...(isAwaited(goal, candidates) ? { wait: forAnswer(ctx) } : {}),
+      ...(isAwaited(goal, candidates) ? { wait: FOR_ANSWER } : {}),
     };
   }
 
@@ -198,7 +198,7 @@ export function findFileTool(p: FindToolParts): Tool {
           }),
           labels: at === undefined ? ownLabels(ctx) : s.labels,
         };
-      return { ...plainly({ ...said, status: 'waiting' }), labels: ownLabels(ctx), wait: forAnswer(ctx) };
+      return { ...plainly({ ...said, status: 'waiting' }), labels: ownLabels(ctx), wait: FOR_ANSWER };
     }
   }
   /** Any change refuses the hand-over and draws the card again (rule 14). False: nothing is left on it. */

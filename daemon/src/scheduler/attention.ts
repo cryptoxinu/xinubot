@@ -1,7 +1,9 @@
 import type { Behind, Work } from '../attention/gate.ts';
 import { forgetOld } from '../attention/log.ts';
 import { putNotice } from '../engine/health.ts';
-import type { Reader } from '../engine/rows.ts';
+import { beganAll } from '../engine/links.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import { HOLDS_UP } from '../gateway/push/gate.ts';
 import type { AttentionItem } from '../gateway/push/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { Automation, AutomationId } from './automation.ts';
@@ -84,8 +86,22 @@ const toldOfLate = (r: Reader, { bot, slug }: AutomationId, now: number): number
       .get([bot, slug, now - DAY_MS])?.['n'] ?? 0,
   );
 
+/** The routine whose work stands still until this is answered, also when a helper of it asks. */
+function heldUp(p: Parts, r: Reader, item: AttentionItem): Automation | null {
+  if (!HOLDS_UP.has(item.kind)) return null;
+  const runId = r.prepare('SELECT run_id FROM cards WHERE id = ?').get([item.id])?.['run_id'];
+  const run = typeof runId === 'string' ? findRun(r, runId) : null;
+  if (run === null) return null;
+  const { bot, automation: slug } = beganAll(r, run);
+  const s = slug === undefined ? null : findAutomation(r, { bot, slug });
+  // Nothing is in force without the owner, so one that a bot has made is theirs, too.
+  return s === null ? null : inForce(p, r, s);
+}
+
 export const workBehind = (p: Parts): Work => ({
   behind(r, item): Behind | null {
+    const waits = heldUp(p, r, item);
+    if (waits !== null) return { notify: waits.delivery.notify, isTheirs: false, holdsUp: true };
     const id = automationOf(r, item);
     const s = id === null ? null : findAutomation(r, id);
     const a = s === null ? null : inForce(p, r, s);
@@ -121,7 +137,7 @@ export function tellHeld(p: Parts, t: Tx): void {
       `SELECT DISTINCT l.item_id AS id, l.kind FROM attention_log l
          LEFT JOIN cards c ON c.id = l.item_id LEFT JOIN runs r ON r.id = l.item_id
          JOIN threads h ON h.id = ifnull(c.thread_id, r.thread_id)
-       WHERE l.reason = 'quiet' AND l.until > ? AND l.until <= ? AND h.private_to IS NULL
+       WHERE l.reason = 'quiet' AND l.channel = 'card' AND l.until > ? AND l.until <= ? AND h.private_to IS NULL
          AND (c.id IS NULL OR (c.state = 'open' AND NOT EXISTS (
            SELECT 1 FROM deliveries d WHERE d.card_id = c.id AND d.seen_at IS NOT NULL)))`,
     )

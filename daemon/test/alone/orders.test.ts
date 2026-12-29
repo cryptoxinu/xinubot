@@ -174,6 +174,35 @@ test('alone.rest: while a question waits for the owner, the part that does not h
   assert.equal(sent.length, 1);
 });
 
+test('alone.helper_asks: the question of a bot that was given a part of an order reaches the owner at night too', async (t) => {
+  const isAda = (seen: Seen): boolean => seen.head.some((h) => h.body.includes('Ada compares offers.'));
+  const ada = (seen: Seen): Turn =>
+    textOf(seen).includes('answered')
+      ? says('The second one.')
+      : calls({ name: 'ask_owner', args: { op: 'ask', prompt: 'Which size?', options: ['Small', 'Large'] } });
+  const primary = (seen: Seen): Turn =>
+    textOf(seen).includes('that you handed on is over')
+      ? says('Ada is done: the second one.')
+      : seen.blocks.some((b) => b.type === 'tool_result')
+        ? says('Ada has it.')
+        : calls({ name: 'task', args: { op: 'handoff', bot: 'ada', body: 'Compare the offers.' } });
+  const x = await alone(t, (seen) => (isAda(seen) ? ada(seen) : primary(seen)));
+  const { d } = x;
+  for (const module of ['bots', 'delegation']) assert.equal(await d.host.need(module), 'ready');
+  d.store.tx((tx) => {
+    putBot(d.host, tx, {
+      ...{ slug: 'ada', spaces: ['personal'], soul: 'Ada compares offers.\n', at: d.host.clock.now() },
+    });
+  });
+  await d.waited(13 * HOUR);
+  await x.orders('Give it to Ada.');
+  await x.hears((p) => p.kind === 'question');
+  const [asked] = d.rows("SELECT id, run_id FROM cards WHERE kind = 'question' AND state = 'open'");
+  await d.phone.answer(String(asked?.['id']), { option: 'Large' });
+  assert.equal(await d.settled(String(asked?.['run_id']), 'needs_owner'), 'succeeded', x.why());
+  await x.hears((p) => p.body.includes('Ada is done'));
+});
+
 test('alone.asks_killed: the daemon is killed while a question waits, and the answer goes on where the work stood', async (t) => {
   const routine = {
     ...{ name: 'Evening page', slug: 'evening', prompt: 'Write three lines about the day.' },
@@ -201,8 +230,8 @@ test('alone.asks_killed: the daemon is killed while a question waits, and the an
   first.child.kill('SIGKILL');
   assert.equal((await first.ended).signal, 'SIGKILL');
   const second = await d.asProcess();
-  await d.phone.resume();
-  // A daemon in a process of its own keeps its data to itself, so the card is read on the phone.
+  // A daemon in a process of its own keeps its data to itself, so the card is read on the phone, which asks for its news.
+  await d.phone.sync();
   const asked = (): ApprovalCard | undefined => {
     const cards = (d.phone.applied() as unknown as { payload: { card?: CardRecord } }[]).flatMap(
       ({ payload: { card } }) => (card?.kind === 'approval' && card.runId === runId ? [card] : []),
@@ -210,7 +239,6 @@ test('alone.asks_killed: the daemon is killed while a question waits, and the an
     const last = cards.at(-1);
     return last?.state === 'open' ? last.body : undefined;
   };
-  await d.phone.sync();
   await d.approve(asked() ?? assert.fail(`the question is gone: ${second.lines().slice(-8).join('\n')}`));
   assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded', second.lines().join('\n'));
   await second.helper.call('daemon.shutdown', {});

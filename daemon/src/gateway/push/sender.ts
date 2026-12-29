@@ -12,7 +12,7 @@ import type { NotifyPort } from '../ports.ts';
 import { Visibility } from '../private.ts';
 import { DEAD_MS } from '../stream.ts';
 import { type Apns, type ApnsAnswer, type ApnsRetry, MAX_PAYLOAD } from './apns.ts';
-import type { Gate } from './gate.ts';
+import { type Gate, levelOf } from './gate.ts';
 import { Macs } from './macs.ts';
 import { seal } from './seal.ts';
 import type { AttentionItem, PushLevel, PushMessage, PushOptions, PushSender } from './types.ts';
@@ -523,7 +523,7 @@ export class Sender implements PushSender, NotifyPort {
     if (said.as === 'card') return;
     // Held without a time: it stays for the one who holds it to send. L19a gives a time.
     if (said.as === 'hold' && said.until === undefined) return;
-    const level = said.as === 'send' ? said.level : 'active';
+    const level = said.as === 'send' ? said.level : (levelOf(item) ?? 'active');
     const hold = this.#someoneIsThere(item.kind) ? HOLD_MS : 0;
     const due = Math.max(now + hold, said.as === 'hold' ? (said.until ?? now) : now);
     for (const deviceId of [...this.#phones(t), ...this.#listening(t)]) {

@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { setTimeout as rest } from 'node:timers/promises';
 import type { PushBody, Today } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
-import { WHY, automation } from '../support/automations.ts';
+import { WHY, automation, every } from '../support/automations.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
-import { calls, says } from '../support/loop-lab.ts';
+import { calls, says, textOf } from '../support/loop-lab.ts';
 import { connectMail, mailWorld, mayConnect, switchMail } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -81,6 +82,69 @@ for (const [name, sleeps] of [
     assert.deepEqual(await x.over('shop', 3), ['done', 'done', 'done']);
     assert.equal(notices(x, 'automation_late').length, 1);
   });
+
+test('alone.question: what a routine asks at night is asked in the morning and waits without an end, and its next times do the rest', async (t) => {
+  const shown: string[] = [];
+  let isOver = false;
+  const x = await alone(t, (seen) => {
+    const last = textOf(seen);
+    if (isOver) {
+      isOver = false;
+      return says('Done.');
+    }
+    const text = last.includes('not_asked')
+      ? 'Two lamps are left. Which shop is still open.'
+      : last.includes('answered')
+        ? 'The lamp comes from the market.'
+        : null;
+    if (text === null)
+      return calls({
+        name: 'ask_owner',
+        args: { op: 'ask', prompt: 'Which shop?', options: ['The market', 'The mill'] },
+      });
+    isOver = true;
+    shown.push(text);
+    return calls({ name: 'send_card', args: { op: 'text', markdown: text } });
+  });
+  const { d } = x;
+  const quiet = daily({ trigger: every('0 3 * * *'), delivery: { space: 'personal', notify: 'inbox' } });
+  await automationApp(d.phone).on(quiet);
+  d.phone.close();
+  const reaches = async (what: string, is: () => boolean): Promise<void> => {
+    for (const end = performance.now() + 60_000; !is(); await rest(50)) {
+      if (performance.now() > end) assert.fail(`${what}: ${x.why()}`);
+      await d.waited(1000);
+    }
+  };
+  const nextTime = async (): Promise<void> => {
+    const at = Number(d.rows("SELECT next_due_at AS at FROM automations WHERE slug = 'shop'")[0]?.['at']);
+    await d.waited(at - d.host.clock.now() - MINUTE);
+    await d.waited(MINUTE + 1000);
+  };
+  const asking = () => d.rows("SELECT id, run_id FROM cards WHERE kind = 'question' AND state = 'open'");
+  const questions = async (): Promise<number> =>
+    (await x.heard()).filter((p) => p.kind === 'question').length;
+
+  await nextTime();
+  await reaches('it asks', () => d.rows("SELECT 1 FROM runs WHERE needs = 'question'").length === 1);
+  const [asked] = asking();
+  await d.waited(3 * HOUR);
+  assert.equal(await questions(), 0, 'nobody is woken');
+  await d.waited(HOUR);
+  await x.hears((p) => p.kind === 'question');
+  assert.deepEqual(notices(x, 'held_summary'), [], 'it is told as itself');
+
+  const DAYS = 9;
+  for (let day = 1; day <= DAYS; day += 1) {
+    await nextTime();
+    await reaches(`day ${day}`, () => shown.length === day && !isOver);
+    await x.d.settled(String(d.rows('SELECT id FROM runs ORDER BY id DESC LIMIT 1')[0]?.['id']));
+  }
+  assert.deepEqual([asking(), await questions()], [[asked], 1], 'one question, and it was asked once');
+  await d.phone.answer(String(asked?.['id']), { option: 'The market' });
+  assert.equal(await d.settled(String(asked?.['run_id']), 'needs_owner'), 'succeeded', x.why());
+  assert.equal(shown.at(-1), 'The lamp comes from the market.');
+});
 
 test('alone.long_routine: a routine with many steps over many hours goes to its end, and its result reaches the closed phone', async (t) => {
   const PARTS = 40;

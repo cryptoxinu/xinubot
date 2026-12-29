@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ownerGate } from '../../src/attention/gate.ts';
+import { Decisions } from '../../src/attention/log.ts';
 import { registerJob } from '../../src/scheduler/registries.ts';
 import { automation, every } from '../support/automations.ts';
 import { DAY, HOUR, MINUTE, NINE, type SchedulerLab, schedulerLab } from '../support/scheduler-lab.ts';
@@ -169,4 +171,40 @@ test('attention.again: whatever was decided for an item stays, also after a cras
   assert.equal(lab.pushes.ask({ kind: 'result', id: 'one' }, 'active', NINE)?.as, 'hold');
   assert.equal(lab.pushes.ask({ kind: 'result', id: 'two' }, 'active', night)?.as, 'send');
   assert.equal(log(lab).length, 2, 'one row for each decision');
+});
+
+test('notify.holds_up: a question for which a routine stands still is kept back by no cap, and by the night until its end', async (t) => {
+  const lab = await schedulerLab(t);
+  const host = lab.b.f.host ?? assert.fail('it has not started');
+  const decisions = new Decisions({ store: () => host.store, log: () => host.log });
+  const gate = (notify: 'push' | 'inbox', holdsUp = true) =>
+    ownerGate({
+      ...{ read: (fn) => lab.b.read(fn), decisions },
+      work: { behind: () => ({ notify, isTheirs: false, holdsUp }), isMorningNear: () => false },
+    });
+  const item = (id: string) => ({
+    ...{ id, bot: 'primary', space: 'personal', kind: 'question', subject: `card:${id}`, asked: false },
+  });
+  const urgent = { as: 'send', level: 'time_sensitive' };
+  const [night, seven] = [NINE + 14 * HOUR, NINE + 22 * HOUR];
+  for (let n = 0; n < 9; n++) gate('push', false)(item(`by the way ${n}`), 'time_sensitive', NINE);
+  assert.deepEqual(gate('inbox', false)(item('of no matter'), 'time_sensitive', NINE), { as: 'card' });
+  assert.deepEqual(gate('inbox')(item('by day'), 'time_sensitive', NINE), urgent, 'over the ceiling and the cap');
+  assert.deepEqual(gate('push')(item('loud'), 'time_sensitive', night), urgent);
+  // Another device asks for the same later in the night, and one after it.
+  for (const at of [night, night + HOUR])
+    assert.deepEqual(gate('inbox')(item('at night'), 'time_sensitive', at), { as: 'hold', until: seven });
+  assert.deepEqual(gate('inbox')(item('at night'), 'time_sensitive', seven), urgent);
+  await lab.pass(MINUTE);
+  assert.deepEqual(
+    log(lab)
+      .filter((x) => ['by day', 'loud', 'at night'].includes(String(x['item_id'])))
+      .map((x) => [x['item_id'], x['channel'], x['reason'], x['until']]),
+    [
+      ['by day', 'urgent', 'exempt', null],
+      ['loud', 'urgent', 'exempt', null],
+      ['at night', 'urgent', 'quiet', seven],
+      ['at night', 'urgent', 'exempt', null],
+    ],
+  );
 });
