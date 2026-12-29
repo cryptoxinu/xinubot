@@ -537,3 +537,11 @@ test('audit.separate: the second dose is not a continuation across a sentence bo
   assert.deepEqual(values(s), ['5 mg']);
   assert.equal(active(s).length, 1);
 });
+test('audit.conflict: a second incompatible reading for the same dose keeps the old row', async (t) => {
+  const s = captureLab(t);
+  s.keep({ subject: 'owner', predicate: 'medication/ramipril', value: '5 mg' });
+  s.judge = () => [drug('Ramipril', '10 mg'), drug('Ramipril', '20 mg')];
+  await tell(s, 'I now take ramipril 10 mg', now);
+  assert.deepEqual(values(s), ['5 mg']);
+  assert.equal(active(s).length, 1);
+});

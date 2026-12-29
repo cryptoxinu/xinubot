@@ -264,6 +264,7 @@ const FOR_OR_AT = /(?<!\p{L})(?:for|at|für|um) $/iu;
  */
 function moneyIn(words: string, today: Day): Reading {
   const text = withoutDays(words, today);
+  if (amountsIn(text).some((a) => a.unclear)) return { value: null, isDoubtful: true };
   const possible = amountGroups(text).filter(
     (g) => g.signed || (!g.counted && g.amounts.every((a) => /\d/u.test(text[a.start] ?? ''))),
   );

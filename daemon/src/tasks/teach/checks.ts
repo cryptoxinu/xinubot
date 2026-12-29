@@ -51,6 +51,7 @@ export interface Amount {
   value: string;
   currency?: string;
   period?: string;
+  unclear?: true;
   start: number;
   end: number;
 }
@@ -62,7 +63,7 @@ export const amountsIn = (words: string): Amount[] =>
     const value = decimalOf(m[2] ?? m[3] ?? '');
     if (value === null) return [];
     const sign = m[1] ?? m[4] ?? '';
-    const currency = CURRENCY.find(([form]) => form.test(sign))?.[1] ?? (sign || undefined);
+    const currency = CURRENCY.find(([form]) => form.test(sign))?.[1];
     // The point after it ends the sentence.
     const end = m.index + m[0].replace(/[\s.,]+$/u, '').length;
     const period = PERIOD.exec(words.slice(end))?.[0] ?? '';
@@ -71,6 +72,10 @@ export const amountsIn = (words: string): Amount[] =>
         value,
         start: m.index,
         end: end + period.length,
+        ...((sign !== '' && currency === undefined) ||
+        (period === '' && /^\s*(?:per\b|\/\s*\p{L})/iu.test(words.slice(end)))
+          ? { unclear: true as const }
+          : {}),
         ...(currency === undefined ? {} : { currency }),
         ...(period === '' ? {} : { period: period.trim() }),
       },

@@ -57,7 +57,7 @@ function reading(raw: unknown, answer: string): Reading | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   // Match a complete amount, so neither 40 in 400 nor 400 without its currency is evidence.
   const match = amountsIn(answer).find((a) => plain(answer.slice(a.start, a.end)) === plain(value));
-  if (match === undefined) return null;
+  if (match === undefined || match.unclear) return null;
   return { is, value: priceOf(match) };
 }
 

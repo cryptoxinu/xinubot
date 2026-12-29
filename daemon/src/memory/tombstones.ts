@@ -23,7 +23,7 @@ export const bare = (text: string): string =>
 /** A value as it is compared: without case, spaces at the ends or marks around it. */
 export const plain = (text: string): string =>
   bare(text)
-    .replace(/(^|\s)([.,])(?=\d)/gu, '$10$2')
+    .replace(/(?<!\S)(?=[.,]\d)/gu, '0')
     .replace(/\s+/g, ' ')
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
 

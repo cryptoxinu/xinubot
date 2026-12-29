@@ -67,6 +67,7 @@ interface Scene {
   d: OfCare;
 }
 
+const TEMPORARY = /\b(?:until|till|temporarily|for\s+\S+\s+(?:days?|weeks?|months?))\b/iu;
 const MOST_BUTTONS = 4;
 const ALL = 'All of these';
 const NEITHER = 'Neither of these';
@@ -110,6 +111,14 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
   const { said, previous } = first.second ?? { said: null, previous: '' };
   const scene = (d: OfCare): Scene => ({ t, ledger, g, m, previous, d });
   const left = [...(said ?? [])];
+  // An extra, conflicting reading about the very same medicine also prevents an otherwise matching pair from acting.
+  const competing = (c: Care): boolean => {
+    const about = (x: Care) =>
+      x.kind === c.kind && isOneSubject(x.whose, c.whose) && isOneName(x.name, c.name);
+    const a = all.flatMap((d) => (d.care !== null && about(d.care) ? [d.care] : []));
+    const b = (said ?? []).filter(about);
+    return a.length !== b.length || a.some((x) => !b.some((y) => isSameCare(x, y)));
+  };
   const results: Result[] = [];
   const open: { d: OfCare; plan: Plan }[] = [];
   for (const d of all) {
@@ -117,7 +126,7 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
     const at = care === null ? -1 : left.findIndex((x) => isSameCare(x, care));
     const [other] = at < 0 ? [] : left.splice(at, 1);
     const mine: Plan = care === null ? { do: 'ask', acts: [] } : planOf(scene(d), care);
-    if (other === undefined || care === null) {
+    if (other === undefined || care === null || competing(care)) {
       open.push({ d, plan: mine });
       continue;
     }
@@ -170,6 +179,9 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   ];
   const choices = Object.fromEntries(all.map(({ label, fact, over }) => [label, { fact, over }]));
   const words = [...new Set(said.map(({ d }) => d.words.value))].join(' ').slice(0, 500);
+  const pause = said.some(
+    ({ d }) => d.care?.is === 'pauses' || (d.care?.is === 'stops' && TEMPORARY.test(m.words)),
+  );
   // Keep the sentence separate from the list of medicines. Its kind still lets a question find that side
   // when this bot alone knows it and cannot read the other side.
   const first = said[0]?.d ?? s.d;
@@ -196,7 +208,9 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
         t,
         ledger,
         g,
-        `You said "${words.slice(0, 200)}". Which item did you mean?`,
+        pause
+          ? `You said "${words.slice(0, 200)}". When should I record the pause as ending?`
+          : `You said "${words.slice(0, 200)}". Which item did you mean?`,
         ['I’ll tell you in chat', NO],
         { do: 'care', options: {}, refs: over, beside: kept.id, messageId: m.id },
       );
@@ -252,8 +266,7 @@ function planOf(s: Scene, c: Care): Plan {
   const rows = all.filter((f) => ledger.saidAt(t, f) <= m.at && f.source !== m.id);
   if (
     c.is === 'pauses' ||
-    (c.is === 'stops' &&
-      /\b(?:until|till|temporarily|for\s+\S+\s+(?:days?|weeks?|months?))\b/iu.test(m.words)) ||
+    (c.is === 'stops' && TEMPORARY.test(m.words)) ||
     !isDoseSaid(c, m.words, previous)
   ) {
     return { do: 'ask', acts: [], refs: rows.filter((f) => !c.name || isRowOf(c, f)).map((f) => f.id) };
@@ -478,16 +491,17 @@ export function settleCare(
   const independent = p.separate ?? Object.hasOwn(p.options, ALL);
   const left = independent ? choices.filter(([, a]) => !done.some((b) => sameThing(a, b))) : [];
   const row = ledger.read(t, p.beside);
-  if (left.length && row !== null && threadId !== '') {
-    const refs = overIn(p).filter((id) => !done.some((a) => a.over.includes(id)));
+  const refs = overIn(p).filter((id) => !done.some((a) => a.over.includes(id)));
+  const hidden = refs.some((id) => !choices.some(([, a]) => a.over.includes(id)));
+  if ((left.length > 0 || hidden) && row !== null && threadId !== '' && !ledger.isHidden(t, row.id)) {
     for (const id of overIn(p)) if (!refs.includes(id)) ledger.untie(t, id, p.beside);
     const options = Object.fromEntries(left.slice(0, MOST_BUTTONS).map(([label, a]) => [label, [a]]));
     question(
       t,
       ledger,
       { threadId, labels: row.labels },
-      'Which other change should I keep?',
-      [...Object.keys(options), NO],
+      left.length ? 'Which other change should I keep?' : 'What other change did you mean?',
+      left.length ? [...Object.keys(options), NO] : ['I’ll tell you in chat', NO],
       {
         ...p,
         choices: Object.fromEntries(left),

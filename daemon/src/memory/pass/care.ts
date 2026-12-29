@@ -5,6 +5,7 @@ import { PREDICATES, amountsIn, nameOf, predicateOf, secondOf } from '../predica
 import { holds, plain, sameAmount } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { placeIn } from './evidence.ts';
+import { sentencesOf } from './own-words.ts';
 
 /*
  * Medicines, allergies and illnesses. Of these several hold at once, and one that is changed or ended by mistake is
@@ -88,31 +89,34 @@ export function isDoseSaid(c: Care, words: string, previous: string): boolean {
   const amount = c.amount;
   // Compare the complete amount, including the unit and any leading decimal separator.
   if (amount !== '' && !amountsIn(amount).some((a) => sameAmount(a, amount))) return false;
-  const statements = words.split(
-    /[;!?\n]|[.](?!\d)|\s+(?:and|but|while)\s+|,\s*(?=\p{L}+\s+(?:takes?|uses?|has|is on)\b)/iu,
-  );
-  let named = false;
-  for (const statement of statements) {
-    const here = isNamed(c, statement);
-    // A second dose may follow the first without repeating the name.
-    const continued = named && /^\s*(?:[.,]?\d|\b(?:one|two|three|four|five|six)\b)/iu.test(statement);
-    named = here;
-    if (c.nameWords !== '' && !here && !continued) continue;
-    if (amount !== '' && !amountsIn(statement).some((a) => sameAmount(a, amount))) continue;
-    if (c.schedule !== '' && placeIn(statement, c.schedule) === null) continue;
-    if (c.whose === 'owner') {
-      if (
-        /\b(?:she|he|they|her|his|their)\b|\b(?!i\b|we\b)\p{L}+\s+(?:takes|uses|has|is on|stopped taking)\b|\p{L}['’]s\s/iu.test(
-          statement,
+  // A second dose can share a name only within the sentence and only if the rest is its schedule.
+  for (const { text } of sentencesOf(words)) {
+    let named = false;
+    for (const statement of text
+      .split(/[;]|\s+(?:and|but|while)\s+|,\s*(?=\p{L}+\s+(?:takes?|uses?|has|is on)\b)/iu)
+      .flatMap((part) => (amountsIn(part).length > 1 ? part.split(/,(?!\d)/u) : [part]))) {
+      const here = isNamed(c, statement);
+      const continued = named && amount !== '' && isAlike(statement, inWords(c));
+      named = here;
+      if (amount !== '' && amountsIn(statement).length !== 1) continue;
+      if (c.nameWords !== '' && !here && !continued) continue;
+      if (c.nameWords === '' && c.name !== '' && isIn(c.name, words) && !isIn(c.name, statement)) continue;
+      if (amount !== '' && !amountsIn(statement).some((a) => sameAmount(a, amount))) continue;
+      if (c.schedule !== '' && placeIn(statement, c.schedule) === null) continue;
+      if (c.whose === 'owner') {
+        if (
+          /\b(?:she|he|they|her|his|their)\b|\b(?!i\b|we\b)\p{L}+\s+(?:takes|uses|has|is on|stopped taking)\b|\p{L}['’]s\s/iu.test(
+            statement,
+          )
         )
+          continue;
+      } else if (
+        !isIn(c.whose, statement) &&
+        !(isIn(c.whose, previous) && /\b(?:she|he|they|her|his|their)\b/iu.test(statement))
       )
         continue;
-    } else if (
-      !isIn(c.whose, statement) &&
-      !(isIn(c.whose, previous) && /\b(?:she|he|they|her|his|their)\b/iu.test(statement))
-    )
-      continue;
-    return true;
+      return true;
+    }
   }
   return false;
 }
