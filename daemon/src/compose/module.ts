@@ -25,11 +25,20 @@ export function composeModule(o: ComposeOptions): DaemonModule {
   return {
     name: 'compose',
     core: false,
-    requires: ['toolRegistry', 'fileParts', 'documentWork', 'homeRepo', 'proposals', 'roster'],
+    requires: ['toolRegistry', 'homeRepo', 'proposals', 'roster'],
+    wants: ['fileParts', 'documentWork'],
     wire(h) {
-      let files: FileParts | null = null;
-      h.extend('fileParts', (p) => (files = p));
-      const parts = (): FileParts => files ?? h.port('fileParts');
+      const parts = (): FileParts => {
+        const files = h.optional('fileParts');
+        if (files === null) throw new XinuError('unsupported', 'Composing a document needs file access.');
+        return files;
+      };
+      const documents = () => {
+        const work = h.optional('documentWork');
+        if (work === null)
+          throw new XinuError('unsupported', 'Opening a document needs the document editor.');
+        return work;
+      };
       const newId = idMaker(h.clock);
       const folder = dataDir(o.folder).blobs;
       const draw = (blob: string): Promise<{ sha256: string }> => {
@@ -46,7 +55,7 @@ export function composeModule(o: ComposeOptions): DaemonModule {
           documentTool({
             ...{ rows: () => rows, files: parts, store: () => h.store, newId: () => newId('doc') },
             pictures: { files: parts, folder, draw: o.draw ?? draw },
-            ...{ documents: () => h.port('documentWork'), home: () => h.port('homeRepo') },
+            ...{ documents, home: () => h.port('homeRepo') },
             ...{ roster: () => h.port('roster'), proposals: () => h.port('proposals') },
           }),
         ),
