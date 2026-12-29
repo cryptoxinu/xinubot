@@ -61,6 +61,36 @@ public final class LiveTalk {
   /// So often a bot that falls silent for nothing does it at the first sound. After that it takes a word.
   private static let falseAlarms = 2
 
+  private var recovery: SpeechRetry?
+  public private(set) var isRecovering = false
+  public var canRecover: Bool { recovery != nil }
+
+  /// Only the field gets recovered words. The owner decides what to do with them.
+  public func recoverWords() async {
+    guard let recovery, let sink, !isRecovering else { return }
+    isRecovering = true
+    defer { isRecovering = false }
+    guard let words = await recovery(), self.sink === sink, self.recovery != nil,
+      Self.hasWord(words)
+    else { return }
+    self.recovery = nil
+    sink.write(words)
+    note = .inField
+  }
+
+  private var stopTarget: String?
+  public var offersStop: Bool {
+    guard let stopTarget, let sink else { return false }
+    return sink.work != .nothing && sink.workId == stopTarget
+  }
+
+  /// The button belongs to the work that was there when the word was heard.
+  public func stopWork() async {
+    guard offersStop, let sink else { return }
+    stopTarget = nil
+    do { try await sink.stop("Stop", heard: .button) } catch { note = .notStopped }
+  }
+
   public private(set) var state: State = .off
   public private(set) var note: Note?
   /// What the owner is saying now. It becomes a message when they pause.
@@ -110,6 +140,7 @@ public final class LiveTalk {
   /// So many letters of what is certain belong to sentences that are over.
   @ObservationIgnored private var over = 0
   /// Words that went before the analyser was certain of them. It says them once more, perhaps in another way.
+  @ObservationIgnored private var earlyUntil: Int?
   @ObservationIgnored private var early: [String] = []
   /// Others could be heard while this sentence was said.
   @ObservationIgnored private var isOpen = false
@@ -173,6 +204,7 @@ public final class LiveTalk {
       if !words.isEmpty { sink.write(words) }
       return
     }
+    (stopTarget, recovery) = (nil, nil)
     (self.sink, self.speaks, note, first) = (sink, speaks, nil, words)
     open()
   }
@@ -200,8 +232,10 @@ public final class LiveTalk {
     state = .ending
     works.append(
       Task {
-        let all = await self.finished(within: Self.longestSettle)
+        var all = await self.finished(within: Self.longestSettle)
+        let last = await self.input.latest
         guard session == self.session else { return }
+        if let until = self.earlyUntil, let span = last.span, span.lowerBound < until { all = nil }
         let words = (all.map { Self.rest(of: $0, self.over, self.early) } ?? self.unsent)
           .trimmingCharacters(in: .whitespacesAndNewlines)
         self.said = ""
@@ -257,7 +291,7 @@ public final class LiveTalk {
     guard isOn, state != .ending else { return }
     interrupt()
     close(.off)
-    sink = nil
+    (sink, recovery) = (nil, nil)
   }
 
   /// What was being said goes into the field, and the owner sends it or not.
@@ -273,6 +307,7 @@ public final class LiveTalk {
     let (session, before) = (session, closing)
     wish = TalkWish()
     state = .opening
+    earlyUntil = nil
     (heard, over, early, said, isSettling) = (.nothing, 0, [], "", false)
     (isVoiceOn, hasSpoken, sinceWord, isOpen) = (false, false, nil, false)
     (isCutIn, isAnswering, isPaused, alarms, isAwaited) = (false, false, false, 0, false)
@@ -341,6 +376,8 @@ public final class LiveTalk {
     // What was said a moment ago is not written down yet, and nobody says it again.
     let isLate = isHearing && !isDone
     let (written, isEcho) = (Self.words(said), echo())
+    let boundary = earlyUntil
+    let canKeepSound = written.isEmpty && early.isEmpty && boundary == nil
     let since: (String) -> String = { [over, early] in Self.rest(of: $0, over, early + written) }
     let sink = sink
     session += 1
@@ -356,15 +393,24 @@ public final class LiveTalk {
     pausing?.cancel()
     stir()
     (self.state, said, heard, over, early) = (state, "", .nothing, 0, [])
+    if !isOn { recovery = nil }
     if state == .off { breaks = 0 }
     guard wasOpen else { return }
     closing = Task { [input, output, audio, closing, opening] in
       await output.stopNow()
-      if isLate, let all = await self.finished(within: Self.shortSettle) {
-        let words = since(all).trimmingCharacters(in: .whitespacesAndNewlines)
-        if Self.hasWord(words), !isEcho(words) {
+      if isLate {
+        let all = await self.finished(within: Self.shortSettle)
+        let last = await input.latest
+        let isRevision = last.span.map { $0.lowerBound < (boundary ?? 0) } ?? false
+        let text = all ?? (last.stable + last.tentative)
+        let words = since(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !isRevision, Self.hasWord(words), !isEcho(words) {
           sink?.write(words)
           if session == self.session { self.note = .inField }
+        } else if all == nil, canKeepSound, let retry = await input.interruptedSpeech(),
+          self.sink === sink, self.isOn
+        {
+          self.recovery = retry
         }
       }
       await input.cancel()
@@ -380,6 +426,7 @@ public final class LiveTalk {
   private func take(voice isOn: Bool, _ session: Int) {
     guard session == self.session, isHearing else { return }
     isVoiceOn = isOn
+    if isOn && !isWorn { isOpen = true }
     if isOn, isPaused || !isSpeaking { hasSpoken = true }
     if isOn, isSpeaking, !isPaused, alarms < Self.falseAlarms { doubt() }
     if !said.isEmpty { waitForPause() }
@@ -387,6 +434,17 @@ public final class LiveTalk {
 
   private func take(_ update: TranscriptUpdate, _ session: Int) {
     guard session == self.session, isHearing || state == .ending, update != heard else { return }
+    // Revisions can add words at either end. The recognizer's time span
+    // tells us whether this sound already went as a message.
+    if let until = earlyUntil, let span = update.span {
+      if span.lowerBound < until {
+        over = update.stable.count
+        heard = TranscriptUpdate(stable: update.stable, tentative: "", span: span)
+        earlyUntil = max(until, span.upperBound)
+        return
+      }
+      earlyUntil = nil
+    }
     let isMore = update.stable != heard.stable
     heard = update
     passEarly()
@@ -521,7 +579,9 @@ public final class LiveTalk {
     if !isLast, isMore, isVoiceOn || !heard.tentative.isEmpty { return says(unsent) }
     let words = unsent.trimmingCharacters(in: .whitespacesAndNewlines)
     // What is still not certain goes all the same, and is not said twice when it changes later.
-    (over, early) = (heard.stable.count, Self.words(heard.tentative))
+    over = heard.stable.count
+    earlyUntil = heard.tentative.isEmpty ? nil : heard.span?.upperBound
+    early = earlyUntil == nil ? Self.words(heard.tentative) : []
     said = ""
     guard Self.hasWord(words) else { return rest() }
     await deliver(words)
@@ -539,7 +599,12 @@ public final class LiveTalk {
       silenceReply()
       (isCutIn, isAwaited) = (true, false)
       sink.drop()
-      do { try await sink.stop(words) } catch { note = .notStopped }
+      if heard == .worn || heard == .button {
+        stopTarget = nil
+        do { try await sink.stop(words, heard: heard) } catch { note = .notStopped }
+      } else {
+        stopTarget = sink.workId
+      }
       return rest()
     }
     // There was nothing to stop but the voice, and that is silent already.
@@ -552,6 +617,7 @@ public final class LiveTalk {
       isCutIn = false
       return rest()
     }
+    stopTarget = nil
     let asked = sinceWord
     (isCutIn, isAwaited, alarms) = (false, true, 0)
     sending = words
@@ -610,7 +676,7 @@ public final class LiveTalk {
   }
 
   private func sayOwn(_ words: String) {
-    guard isHearing, said.isEmpty, let line = speaks(words) else { return }
+    guard !offersStop, isHearing, said.isEmpty, let line = speaks(words) else { return }
     waiting.append(line)
     speak()
   }
@@ -678,6 +744,7 @@ public final class LiveTalk {
   public func look(isOver: Bool) {
     guard isHearing else { return }
     if isOver { isAnswering = false }
+    if !offersStop { stopTarget = nil }
     if isAwaited, isOver {
       isAwaited = false
       for wait in waits { wait.cancel() }

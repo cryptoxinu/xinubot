@@ -11,6 +11,10 @@ public protocol SpeechInput: Sendable {
     -> AsyncThrowingStream<TranscriptUpdate, any Error>
   /// Lets go of the microphone at once and gives the final text. It throws when some of the words never became final.
   func finish() async throws -> String
+  /// The last result, including words produced while the updates stream was closing.
+  var latest: TranscriptUpdate { get async }
+  /// Audio with no result yet. The returned reader uses only this device and never opens the microphone.
+  func interruptedSpeech() async -> SpeechRetry?
   /// Lets go of the microphone and forgets what was said.
   func cancel() async
   /// What was said until now becomes certain, and listening goes on.
@@ -20,7 +24,10 @@ public protocol SpeechInput: Sendable {
   var voice: AsyncStream<Bool> { get }
 }
 
+public typealias SpeechRetry = @Sendable () async -> String?
+
 extension SpeechInput {
+  public func interruptedSpeech() async -> SpeechRetry? { nil }
   public func settle() async {}
   public var voice: AsyncStream<Bool> { AsyncStream { _ in } }
 }

@@ -287,7 +287,7 @@ public final class Talk: TalkSession {
         close(.idle)
         sink.drop()
         Task {
-          do { try await sink.stop(words) } catch { self.note = .notStopped }
+          do { try await sink.stop(words, heard: .button) } catch { self.note = .notStopped }
         }
         return
       }

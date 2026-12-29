@@ -158,9 +158,14 @@ export const stopsFor = (r: Reader, deviceId: string): Meeting[] =>
     .map(rowOf);
 
 /** Stores the notes in the place of earlier ones. Refuses a place that is not in the transcript, and says which. */
-export function writeNotes(t: Tx, m: Meeting, notes: MeetingNotes, title?: string): void {
+export function writeNotes(t: Tx, runId: string, m: Meeting, notes: MeetingNotes, title?: string): void {
   if (m.state === 'taking')
     throw new XinuError('conflict', 'the meeting still goes on. Its notes are written once it is over');
+  // Reading a transcript never assigns its notes. Check the assignment in the write transaction.
+  if (!orderedIn(t, runId).some((o) => o.meeting.id === m.id))
+    throw new XinuError('invalid_argument', 'write the notes only for the meeting assigned to this run', {
+      field: 'id',
+    });
   const there = new Set(linesOf(t, m.id).map((l) => l.n));
   const named = [notes.decisions, notes.tasks, notes.questions].flat().flatMap((p) => p.lines);
   const wrong = [...new Set(named.filter((n) => !there.has(n)))];

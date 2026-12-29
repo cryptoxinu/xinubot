@@ -25,7 +25,7 @@ public struct SystemNameWriter: NameWriter {
     let (stream, updates) = AsyncThrowingStream<TranscriptUpdate, any Error>.makeStream()
     let work = Task {
       do {
-        try await Self.write(sounds, knowing: names, in: locale, into: updates)
+        try await Self.transcribe(sounds, knowing: names, in: locale, into: updates)
         updates.finish()
       } catch { updates.finish(throwing: error) }
     }
@@ -33,7 +33,25 @@ public struct SystemNameWriter: NameWriter {
     return stream
   }
 
-  private static func write(
+  /// A call interrupted the live analyser before it had any text. Read only the saved sound.
+  func recover(_ tail: [Int16], in locale: Locale) async -> String? {
+    let samples = AsyncStream<[Int16]> { input in
+      input.yield(tail)
+      input.finish()
+    }
+    var words: String?
+    do {
+      for try await update in write(samples, knowing: [], in: locale) {
+        words = update.stable + update.tentative
+      }
+    } catch {
+      // A partial result still belongs in the field for the owner to read.
+      return words
+    }
+    return words
+  }
+
+  private static func transcribe(
     _ sounds: AsyncStream<[Int16]>, knowing names: [String], in locale: Locale,
     into updates: AsyncThrowingStream<TranscriptUpdate, any Error>.Continuation
   ) async throws {

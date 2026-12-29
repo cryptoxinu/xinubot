@@ -17,6 +17,16 @@ public struct MeetingNow: Sendable, Equatable {
   /// The microphone is on.
   public var isListening: Bool
   public var trouble: Trouble?
+  public var needsResume: Bool
+
+  public init(
+    meeting: TakenMeeting, isListening: Bool, trouble: Trouble? = nil, needsResume: Bool = false
+  ) {
+    self.meeting = meeting
+    self.isListening = isListening
+    self.trouble = trouble
+    self.needsResume = needsResume
+  }
 }
 
 /// Takes a meeting on this Mac. Every sound goes into the spool first, and what is written down is read from there alone.
@@ -49,6 +59,7 @@ public actor MeetingTaker {
   private var missing: Set<HeardBy> = []
   /// Until the disk has all of it.
   private var storing: Task<Void, Never>?
+  private var paused: UUID?
   private var isAsleep = false
 
   public init(
@@ -78,7 +89,7 @@ public actor MeetingTaker {
 
   /// Throws when the sound does not start or the disk takes nothing, and then there is no meeting.
   public func begin(_ meeting: TakenMeeting) async throws {
-    guard spool.save(meeting) else {
+    guard spool.save(meeting), (try? spool.reserveEnd(meeting.id)) != nil else {
       spool.remove(meeting.id)
       throw Problem.noRoom
     }
@@ -96,12 +107,14 @@ public actor MeetingTaker {
   /// not another that has begun since.
   public func end(_ only: UUID? = nil, at time: Date? = nil) async {
     guard let id = current?.id, only == nil || only == id else { return }
+    spool.markEnd(id)
     await silence()
+    if paused == id { paused = nil }
     change(id) { $0.endedAt = time ?? now() }
     bells[id]?.ring()
   }
 
-  /// What an earlier run of the app left. One that broke off a moment ago goes on, and one from long ago is over.
+  /// A relaunch cannot tell whether End was interrupted. Transcribe what was saved, but wait for a tap to record.
   public func resume() async {
     for meeting in spool.all() where open[meeting.id] == nil && !meeting.isWritten {
       open[meeting.id] = meeting
@@ -111,9 +124,26 @@ public actor MeetingTaker {
           spool.piece(at: $0, of: who, in: meeting.id)?.ends
         }
       }.max()
-      change(meeting.id) { $0.heardUntil = max($0.heardUntil, last ?? 0) }
+      let until = max(meeting.heardUntil, last ?? 0)
+      let heardAt = meeting.startedAt.addingTimeInterval(TimeInterval(until) / 1000)
+      let ended = spool.hasEnded(meeting.id) || now().timeIntervalSince(heardAt) >= Self.quiet
+      if meeting.endedAt == nil && !ended { paused = meeting.id }
+      change(meeting.id) {
+        $0.heardUntil = until
+        if $0.endedAt == nil && ended { $0.endedAt = heardAt }
+      }
+      say(meeting.id)
       write(meeting.id)
     }
+  }
+
+  public func resumeRecording(_ id: UUID) async {
+    guard paused == id, current?.id == id, !isAsleep else { return }
+    do { try spool.reserveEnd(id) } catch {
+      trouble = .noRoom
+      return say(id)
+    }
+    paused = nil
     await goOn()
   }
 
@@ -133,7 +163,7 @@ public actor MeetingTaker {
 
   private func goOn() async {
     await quieting?.task.value
-    guard let meeting = current, listening == nil, !isAsleep else { return }
+    guard let meeting = current, paused != meeting.id, listening == nil, !isAsleep else { return }
     let last = meeting.startedAt.addingTimeInterval(TimeInterval(meeting.heardUntil) / 1000)
     guard now().timeIntervalSince(last) < Self.quiet else { return await end(at: last) }
     do { try await listen(to: meeting) } catch {
@@ -147,6 +177,7 @@ public actor MeetingTaker {
   @discardableResult
   public func forget(_ id: UUID) async -> Bool {
     if listening?.id == id || quieting?.id == id { await silence() }
+    if paused == id { paused = nil }
     open[id] = nil
     writing.removeValue(forKey: id)?.cancel()
     bells.removeValue(forKey: id)?.ring()
@@ -212,7 +243,7 @@ public actor MeetingTaker {
     }
     if !pieces.isEmpty, !isBehind, heard - meeting.lastWords > Int(Self.quiet * 1000) {
       let last = meeting.startedAt.addingTimeInterval(TimeInterval(meeting.lastWords) / 1000)
-      Task { await self.end(at: last) }
+      Task { await self.end(id, at: last) }
     }
   }
 
@@ -455,7 +486,8 @@ public actor MeetingTaker {
     tell(
       MeetingNow(
         meeting: meeting, isListening: isCurrent && listening?.id == id && trouble != .deaf,
-        trouble: isCurrent || trouble == .noModel || trouble == .noRoom ? trouble : nil))
+        trouble: isCurrent || trouble == .noModel || trouble == .noRoom ? trouble : nil,
+        needsResume: paused == id))
   }
 }
 

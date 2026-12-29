@@ -68,7 +68,9 @@ public final class WristModel {
   public private(set) var book: WristBook?
   public private(set) var waiting: [WaitingWords] = []
   /// Why the last thing did not work, in one sentence.
-  public private(set) var trouble: String?
+  public var trouble: String? { hasUnkeptWords ? Self.notKept : lastTrouble }
+  private var lastTrouble: String?
+  private var hasUnkeptWords = false
   /// Words that are being handed over at this moment.
   private var sending: Set<UUID> = []
 
@@ -171,7 +173,7 @@ public final class WristModel {
     if let book, new.asOf < book.asOf { return }
     book = new
     if !new.isPaired {
-      (waiting, hasRead, trouble) = ([], true, nil)
+      (waiting, hasRead, lastTrouble, hasUnkeptWords) = ([], true, nil, false)
       try? shelf.write(nil)
       return
     }
@@ -242,13 +244,13 @@ public final class WristModel {
     guard let answer = try? await link.ask(.talk(thread: thread)) else { return true }
     switch answer {
     case .talk(let talk):
-      trouble = nil
+      lastTrouble = nil
       put(talk, in: slug)
       // The iPhone is there, so what it has not confirmed can go now.
       await goOn()
       return talk.doing == .atWork || waiting(for: slug).contains { $0.place == .onMac }
     case .cannot(let why):
-      trouble = Self.words(why)
+      lastTrouble = Self.words(why)
       return why == .noMac
     default: return false
     }
@@ -270,7 +272,7 @@ public final class WristModel {
   private func settle(_ talk: WristTalk) {
     let there = Set(talk.lines.compactMap(\.op))
     guard waiting.contains(where: { there.contains($0.saying.op) }) else { return }
-    trouble = nil
+    lastTrouble = nil
     waiting.removeAll { there.contains($0.saying.op) }
     writeShelf()
   }
@@ -300,15 +302,22 @@ public final class WristModel {
     let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
     // The field of the system lies over the app, so most words come while it is covered.
     guard !words.isEmpty, phase != .notWorn else { return }
-    trouble = nil
+    lastTrouble = nil
     let saying = WristSaying(bot: slug, thread: thread(of: slug), words: words, at: now())
     let isOpen = phase == .open
     waiting.append(WaitingWords(saying: saying, place: isOpen ? .leaving : .held))
     let isKept = writeShelf()
-    guard isOpen else { return }
+    if !isOpen {
+      // The system field covers the app. A full disk cannot stand in for the wrist check.
+      let mine = visit
+      guard !isKept, await watch.isWorn(asks: false), visit == mine,
+        let index = waiting.firstIndex(where: { $0.id == saying.id && $0.place == .held })
+      else { return }
+      waiting[index].place = .leaving
+    }
     asked.insert(slug)
     await send(saying)
-    if !isKept, place(of: saying.id) == .leaving, !writeShelf() { trouble = Self.notKept }
+    if !isKept { writeShelf() }
   }
   static let notKept = "Your Watch has no room for this. Leave the app open until it is sent."
 
@@ -321,7 +330,7 @@ public final class WristModel {
     let saying = WristSaying(
       id: id, bot: old.bot, thread: old.thread ?? thread(of: old.bot), words: old.words, at: now())
     waiting[index] = WaitingWords(saying: saying, place: .leaving)
-    trouble = nil
+    lastTrouble = nil
     asked.insert(old.bot)
     writeShelf()
     await send(saying)
@@ -414,10 +423,19 @@ public final class WristModel {
   @discardableResult
   private func writeShelf() -> Bool {
     readShelf()
-    guard hasRead else { return false }
+    // Keep the warning until the Watch has a copy or the phone confirms receipt.
+    let needsCopy = waiting.contains { $0.place != .onPhone && $0.place != .onMac }
+    guard hasRead else {
+      hasUnkeptWords = needsCopy
+      return false
+    }
     do {
       try shelf.write(waiting.isEmpty ? nil : JSONEncoder().encode(waiting))
+      hasUnkeptWords = false
       return true
-    } catch { return false }
+    } catch {
+      hasUnkeptWords = needsCopy
+      return false
+    }
   }
 }

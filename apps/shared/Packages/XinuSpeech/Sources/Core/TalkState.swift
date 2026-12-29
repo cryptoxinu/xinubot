@@ -52,6 +52,7 @@ public enum TurnWork: Sendable { case nothing, atWork, asking }
 @MainActor
 public protocol TurnSink: AnyObject {
   var work: TurnWork { get }
+  var workId: String? { get }
   /// The field was empty when the turn began, and nobody has written or put anything into it since.
   var isUntouched: Bool { get }
   func begin()
@@ -64,7 +65,7 @@ public protocol TurnSink: AnyObject {
   /// Sends these words and nothing else, with how they were heard. Returns whether they are kept to be sent.
   func send(_ words: String, heard: TextBlock.Heard) async -> Bool
   /// Sends the word at once. It throws when there is no live link, and nothing waits.
-  func stop(_ word: String) async throws
+  func stop(_ word: String, heard: TextBlock.Heard) async throws
   /// The owner said how this device should listen or speak. Returns whether that was all he said.
   func took(setting words: String) -> Bool
 }

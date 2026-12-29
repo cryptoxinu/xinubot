@@ -47,36 +47,50 @@ struct LiveBar: View {
       textSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s))
       : AnyLayout(HStackLayout(spacing: Space.s))
-    bar {
-      HStack(spacing: Space.s) {
-        Image(systemName: symbol).font(Letters.fieldSymbol)
-          .symbolEffect(
-            .variableColor.iterative, isActive: live.isHearing && !reduceMotion
-          )
-          .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 0) {
-          Text(verbatim: TalkWords.live(live.state)).font(Letters.entry)
-            .accessibilityIdentifier("live.state")
-          if let note = live.note {
-            Text(verbatim: TalkWords.live(note)).font(Letters.small).foregroundStyle(Tint.text2)
-              .fixedSize(horizontal: false, vertical: true)
-              .accessibilityIdentifier("live.note")
+    VStack(alignment: .leading, spacing: Space.s) {
+      if live.canRecover {
+        WordButton("Recover last words", .ink, id: "live.recover") {
+          Task { await live.recoverWords() }
+        }
+        .disabled(live.isRecovering)
+      }
+      if live.offersStop {
+        HStack(spacing: Space.s) {
+          Text("Quiet now. Work continues.").font(Letters.small).foregroundStyle(Tint.text2)
+          WordButton("Stop it", .ink, id: "live.stop_work") { Task { await live.stopWork() } }
+        }
+      }
+      bar {
+        HStack(spacing: Space.s) {
+          Image(systemName: symbol).font(Letters.fieldSymbol)
+            .symbolEffect(
+              .variableColor.iterative, isActive: live.isHearing && !reduceMotion
+            )
+            .accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: TalkWords.live(live.state)).font(Letters.entry)
+              .accessibilityIdentifier("live.state")
+            if let note = live.note {
+              Text(verbatim: TalkWords.live(note)).font(Letters.small).foregroundStyle(Tint.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("live.note")
+            }
           }
+          .accessibilityElement(children: .combine)
+          .accessibilityAddTraits(.updatesFrequently)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.updatesFrequently)
-      }
-      .foregroundStyle(Tint.ink)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      HStack(spacing: Space.l) {
-        if live.canGoOn {
-          WordButton("Go on", .ink, id: "live.go_on") { live.goOn() }
-        } else {
-          WordButton("Pause", id: "live.pause") { live.hold(.byOwner) }
+        .foregroundStyle(Tint.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: Space.l) {
+          if live.canGoOn {
+            WordButton("Go on", .ink, id: "live.go_on") { live.goOn() }
+          } else {
+            WordButton("Pause", id: "live.pause") { live.hold(.byOwner) }
+          }
+          Pill("End", size: .small, id: "live.end") { live.end() }
         }
-        Pill("End", size: .small, id: "live.end") { live.end() }
+        .disabled(live.state == .ending)
       }
-      .disabled(live.state == .ending)
     }
     .padding(.horizontal, Compat.isPhone ? Corner.menu : Space.card)
     .padding(.vertical, Space.s)

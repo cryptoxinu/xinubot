@@ -81,6 +81,8 @@ final class FakeField: TurnSink {
   private(set) var text: String
   private(set) var kept = ""
   var work = TurnWork.nothing
+  var workId: String? = "run_1"
+  private(set) var stopSource: TextBlock.Heard?
   var hasLink = true
   /// The place for what is to be sent cannot be written.
   var isFull = false
@@ -119,8 +121,9 @@ final class FakeField: TurnSink {
     kept = ""
     return true
   }
-  func stop(_ word: String) async throws {
+  func stop(_ word: String, heard: TextBlock.Heard) async throws {
     guard hasLink else { throw CancellationError() }
+    stopSource = heard
     stopped.append(word)
   }
   func took(setting words: String) -> Bool {

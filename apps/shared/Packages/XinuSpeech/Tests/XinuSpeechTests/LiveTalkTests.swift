@@ -194,6 +194,21 @@ struct LiveBench {
     try await bench.passes(LiveTalk.pause)
     try await eventually("the turn ends") { bench.live.said.isEmpty }
     #expect(bench.field.stopped.isEmpty && bench.field.sent.isEmpty)
+    #expect(bench.live.offersStop)
+    await bench.live.stopWork()
+    #expect(bench.field.stopped == ["Stop"] && bench.field.stopSource == .button)
+    #expect(!bench.live.offersStop)
+  }
+
+  @Test func aNameDoesNotAuthorizeAStopAndTheButtonNeverFollowsAnotherRun() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    bench.field.work = .atWork
+    bench.live.begin(with: bench.field, saying: "Cancel") { LiveBench.own($0) }
+    try await eventually("a button") { bench.live.offersStop }
+    bench.field.workId = "run_2"
+    await bench.live.stopWork()
+    #expect(bench.field.stopped.isEmpty && bench.field.sent.isEmpty)
   }
 
   @Test(arguments: [FakeSpeechInput.End.fails, .never])
@@ -210,6 +225,22 @@ struct LiveBench {
     #expect(bench.field.sent.isEmpty)
   }
 
+  @Test func soundWithoutEvenAPartialCanBeRecoveredAfterACall() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    bench.input.savesSound("Take the train")
+    bench.input.finishes(with: .fails)
+    bench.audio.call(true)
+    try await eventually("the sound is offered") { bench.live.canRecover }
+    try await bench.isQuiet()
+    #expect(bench.field.text.isEmpty)
+    await bench.live.recoverWords()
+    await bench.live.recoverWords()
+    #expect(bench.field.written == ["Take the train"] && bench.field.sent.isEmpty)
+    #expect(!bench.input.isOn && bench.input.starts == 1)
+  }
+
   @Test func stopEndsTheWorkAndIsNoMessage() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }
@@ -220,7 +251,7 @@ struct LiveBench {
     try await eventually("it is not heard") { !bench.live.said.isEmpty }
     try await bench.passes(LiveTalk.pause)
     try await eventually("it is not stopped") { bench.field.stopped == ["Stop."] }
-    #expect(bench.field.sent == ["Plan the way home."])
+    #expect(bench.field.sent == ["Plan the way home."] && bench.field.stopSource == .worn)
   }
 
   @Test func theLastWordsAreNotWaitedForWithoutEnd() async throws {

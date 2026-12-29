@@ -33,6 +33,8 @@ final class VoiceField: TurnSink {
 
   private var composer: ComposerState { model.composer }
 
+  var workId: String? { model.content.run?.id }
+
   var work: TurnWork {
     guard let run = model.content.run, run.isActive else { return .nothing }
     return run.state == .needsOwner && run.needs == .question ? .asking : .atWork
@@ -103,12 +105,12 @@ final class VoiceField: TurnSink {
   }
 
   /// Not by the outbox: there it would wait, and stop something else later.
-  func stop(_ word: String) async throws {
+  func stop(_ word: String, heard: TextBlock.Heard) async throws {
     let (id, workspace) = (model.id, model.workspace)
     guard workspace.link.isLive else { throw Problem.noConnection }
     let block: JSONObject = [
       "type": .string("text"), "text": .string(word),
-      "inputKind": .string(TextBlock.InputKind.spoken.rawValue),
+      "inputKind": .string(TextBlock.InputKind.spoken.rawValue), "heard": .string(heard.rawValue),
     ]
     _ = try await workspace.now(
       Mutation(

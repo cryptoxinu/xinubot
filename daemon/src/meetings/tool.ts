@@ -256,7 +256,7 @@ export function meetingTool(p: MeetingToolParts): Tool {
     const m = chosen(given, ctx);
     return ctx.commit((t) => {
       noteReader(t, [m.id], ctx.runId, ctx.clock.now());
-      writeNotes(t, m, { at: ctx.clock.now(), ...said }, title);
+      writeNotes(t, ctx.runId, m, { at: ctx.clock.now(), ...said }, title);
       return ours({
         id: m.id,
         says: 'The notes are kept with the meeting, and each point there leads to its place. Tell the owner the result here in short, with the time of each point, such as (12:40).',

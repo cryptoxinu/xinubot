@@ -402,7 +402,12 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     // Another one on the same folder: what was only in memory is gone.
     let after = Mac(MeetingSpool(folder: folder.url, seal: Turned()), at: 60)
     await after.taker.resume()
-    #expect(after.source.isOn, "it goes on where it broke off")
+    #expect(!after.source.isOn && after.last?.needsResume == true)
+    await after.taker.sleep()
+    await after.taker.wake()
+    #expect(after.source.starts.isEmpty)
+    await after.taker.resumeRecording(meeting.id)
+    #expect(after.source.isOn, "it goes on only after a tap")
     after.hears(3, until: 62)
     try await eventually("all three") { after.texts == ["word 1", "word 2", "word 3"] }
     #expect(after.last?.meeting.lines.map(\.at) == [0, 2_000, 60_000])

@@ -60,7 +60,7 @@ public struct SystemMeetingWriter: MeetingWriter {
     let (stream, words) = AsyncThrowingStream<HeardWords, any Error>.makeStream()
     let work = Task {
       do {
-        try await Self.write(sounds, of: who, in: locale, into: words)
+        try await Self.transcribe(sounds, of: who, in: locale, into: words)
         words.finish()
       } catch { words.finish(throwing: error) }
     }
@@ -68,7 +68,7 @@ public struct SystemMeetingWriter: MeetingWriter {
     return stream
   }
 
-  private static func write(
+  private static func transcribe(
     _ sounds: AsyncStream<SoundPiece>, of who: HeardBy, in locale: Locale,
     into words: AsyncThrowingStream<HeardWords, any Error>.Continuation
   ) async throws {
@@ -171,5 +171,5 @@ public struct SystemMeetingWriter: MeetingWriter {
 }
 
 extension CMTime {
-  fileprivate var millis: Int { isNumeric ? max(0, Int((seconds * 1000).rounded())) : 0 }
+  var millis: Int { isNumeric ? max(0, Int((seconds * 1000).rounded())) : 0 }
 }

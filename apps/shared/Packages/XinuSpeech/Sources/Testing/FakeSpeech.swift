@@ -27,6 +27,19 @@
 
     public init(_ script: [TranscriptUpdate] = []) { state.withLock { $0.script = script } }
 
+    public var latest: TranscriptUpdate {
+      state.withLock {
+        $0.late.isEmpty ? $0.last : TranscriptUpdate(stable: $0.words, tentative: $0.late)
+      }
+    }
+
+    private let saved = Mutex<String?>(nil)
+    public func savesSound(_ words: String) { saved.withLock { $0 = words } }
+    public func interruptedSpeech() async -> SpeechRetry? {
+      guard let words = saved.withLock({ $0 }) else { return nil }
+      return { words }
+    }
+
     public var isOn: Bool { state.withLock { $0.updates != nil } }
     public var starts: Int { state.withLock { $0.starts } }
     public func answers(_ availability: SpeechAvailability) {

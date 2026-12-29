@@ -10987,14 +10987,17 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    message, by the same way as every other one. So its work goes on when the talk is closed or the app is gone.
 2. **Whoever speaks silences the bot.** At the first sound of a voice it holds its breath, and with the first word it
    stops, and the rest of that answer stays on the screen. Its own voice is taken out by the system, and words that are
-   those being spoken at this moment are nobody's message.
+   those being spoken at this moment are nobody's message. A stop word heard in the room or after a name silences
+   the answer and leaves the work running. “Stop it” ends that work. A stop from the held button or a microphone the
+   owner wears still goes at once.
 3. **The first word counts most.** An answer is read sentence by sentence while it is written. The daemon says of each
    piece where it begins and that the store would take the block until now as it is (`cleanFrom`). Without that, or with a
    gap, the block is read once it is stored. What is never read of a stored text is not read of this either.
 4. **The loudspeaker is allowed,** as opening the talk is the wish to hear it. When headphones go away in the middle of an
    answer, the rest of that answer is not said in the room, also when they go between two of its sentences.
 5. **Nothing is lost.** A call or the lock ends the listening, and on the iPhone another app does too. What was being said
-   is written down to its end first and stands in the field. On a Mac the talk is meant for use beside other work, so
+   stands in the field. If a call leaves no words yet, “Recover last words” can read up to twenty seconds of sound
+   from memory on the device. Nothing recovered goes by itself. On a Mac the talk is meant for use beside other work, so
    another app does not end it; the lock does, and so do three minutes without a word, also while an answer is awaited.
    Without a connection the talk says so once, and what is said waits in the outbox. A page over the talk holds it.
 6. **It is always seen that somebody listens:** a bar in the place of the field, and on a Mac a sign in the menu bar too.
@@ -11019,7 +11022,8 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
 3. **Speech becomes text on the Mac.** The sound is thrown away piece by piece as soon as its words are written down,
    unless the owner wants it kept, and then it stays on that Mac. The daemon gets lines and never sound.
 4. **Nothing taken is lost.** Lines wait on the Mac until the daemon has them. After a crash or a long sleep the sound
-   that is left is written down first, and then the meeting goes on or ends. Lines that come after the end are taken,
+   that is left is written down first. A sleep can end with the microphone back on. After a crash the owner must tap
+   Resume for it to listen again. The Mac reserves space for End before it starts. Lines that come after the end are taken,
    and the bot brings its notes up to date. Sound goes only once its words are on the disk. What a full disk does not take
    is held in memory and tried again. Sound that cannot be read leaves a mark in the transcript, and when what the Mac
    plays cannot be heard, the sign says so at once. Two lines are one only with the same words at the same time.
@@ -11046,7 +11050,8 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    takes words for it.
 2. **It is not paired with the Mac and has no key.** It speaks to the iPhone alone, over the link of the system. The iPhone
    sends the words as a message under the id that the Watch gave them, so the same words twice are one message.
-3. **Nothing is lost.** Words are on the Watch's disk before they are sent. Without the iPhone the system hands them over
+3. **Nothing is lost.** Words go to the Watch's disk before they are sent. If that fails, it says so and tries to
+   reach the phone after checking the wrist. Without the iPhone the system hands them over
    later. An iPhone that is locked cannot open its store, but it can sign as this device, so it sends them to the Mac
    directly; what the Mac does not take now waits in a folder that can be written while it is locked. The Watch offers its
    words again under the same id until the iPhone has said that it has them. What came to nothing stays in its own talk

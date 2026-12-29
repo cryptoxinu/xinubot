@@ -720,8 +720,6 @@ public actor SyncEngine {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
     try await forget(events.flatMap(Self.forgotten))
     await withdraw(events.flatMap(Self.reworded) + events.flatMap(Self.handled))
-    // The same of the sound of a meeting that lies on this Mac.
-    await meetings?.forget(events.flatMap(Self.forgotten).filter { $0.hasPrefix("mtg_") })
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
     await news.take(events)
@@ -823,6 +821,9 @@ public actor SyncEngine {
   /// The notice of an answer stands under its talk, and what was forgotten is a message or a run. Of one that is not
   /// here any notice can tell, so all of them go: what is unread is still in the inbox.
   private func forget(_ refs: [String]) async throws {
+    // The store advances its cursor only after local audio is gone, also when a snapshot skips the event.
+    let ids = refs.filter { $0.hasPrefix("mtg_") }
+    if !ids.isEmpty { await meetings?.forget(ids) }
     let talks = try await store.talks(of: refs)
     var reminders: [String] = []
     for id in refs {

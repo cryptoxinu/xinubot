@@ -131,6 +131,15 @@ public final class MeetingSpool: Sendable {
     }.sorted { $0.startedAt < $1.startedAt }
   }
 
+  /// Reserve the end marker before the microphone opens. Renaming it needs no new recording or seal.
+  func reserveEnd(_ id: UUID) throws {
+    try place.write(Data([1]), as: "reserve", of: id)
+  }
+
+  func markEnd(_ id: UUID) { place.markEnd(id) }
+
+  func hasEnded(_ id: UUID) -> Bool { place.names(of: id).contains("ended") }
+
   /// Whether it lies on the disk. If not, it is held here until `again` has brought it there.
   @discardableResult
   func save(_ meeting: TakenMeeting) -> Bool {
@@ -272,6 +281,7 @@ private protocol SpoolPlace: Sendable {
   func names(of id: UUID) -> [String]
   func read(_ name: String, of id: UUID) throws -> Data
   func write(_ data: Data, as name: String, of id: UUID) throws
+  func markEnd(_ id: UUID)
   func isUnreadable(_ name: String, of id: UUID) -> Bool
   func remove(_ name: String, of id: UUID)
   /// Whether nothing of it is there any more.
@@ -306,6 +316,12 @@ private struct SealedFolder: SpoolPlace {
       try sealed.write(to: url, options: .atomic)
     }
   }
+  func markEnd(_ id: UUID) {
+    let folder = folder(id)
+    // If even a rename fails, recovery still requires a tap before listening.
+    try? FileManager.default.moveItem(
+      at: folder.appending(path: "reserve"), to: folder.appending(path: "ended"))
+  }
   /// It is there, and no key of this app opens it. A disk that does not answer now is no reason to throw it away.
   func isUnreadable(_ name: String, of id: UUID) -> Bool {
     let url = folder(id).appending(path: name)
@@ -335,6 +351,9 @@ private final class MemoryPlace: SpoolPlace {
   }
   func write(_ data: Data, as name: String, of id: UUID) {
     all.withLock { $0[id, default: [:]][name] = data }
+  }
+  func markEnd(_ id: UUID) {
+    all.withLock { $0[id]?["ended"] = Data([1]) }
   }
   func isUnreadable(_ name: String, of id: UUID) -> Bool { false }
   func remove(_ name: String, of id: UUID) {

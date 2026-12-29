@@ -198,6 +198,11 @@ public final class MeetingDesk {
     }
   }
 
+  public func resumeRecording(_ id: UUID) async {
+    guard now?.meeting.id == id, now?.needsResume == true else { return }
+    await taker?.resumeRecording(id)
+  }
+
   public func end() async {
     wanted = nil
     await taker?.end()
@@ -246,9 +251,10 @@ public final class MeetingDesk {
 
   private func show(_ next: MeetingNow?) {
     guard now != next else { return }
-    if (now == nil) != (next == nil) {
-      gear.keepsAwake(next != nil)
-      EarSign.shared.set(.meeting, next != nil)
+    let listens = next?.needsResume == false
+    if (now?.needsResume == false) != listens {
+      gear.keepsAwake(listens)
+      EarSign.shared.set(.meeting, listens)
     }
     now = next
   }
