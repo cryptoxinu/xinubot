@@ -40,6 +40,8 @@ struct ShownView: View {
   @State private var reader: ViewReader
   /// Asked for in full size.
   @State private var picture: Sha256?
+  /// A tap that waits for a yes.
+  @State private var asking: Asking?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
 
@@ -82,6 +84,13 @@ struct ShownView: View {
     .environment(\.kitPictures, reader.pictures)
     .environment(\.kitTimers, context.stage.timers)
     .modifier(ShownPicture(shown: $picture, stage: context.stage))
+    .confirmationDialog(
+      Text(verbatim: asking?.words ?? ""),
+      isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+      titleVisibility: .visible, presenting: asking
+    ) { asked in
+      Button("Yes") { reader.take(asked.tap) }
+    }
     .onChange(of: model.state) { reader.keep($1) }
     .task(
       id: Moment(
@@ -99,7 +108,16 @@ struct ShownView: View {
     let hasWords: Bool
   }
 
+  private struct Asking {
+    let words: String
+    let tap: KitOutgoing
+  }
+
   private func act(_ outgoing: KitOutgoing) {
+    if let words = reader.question(outgoing) {
+      asking = Asking(words: words, tap: outgoing)
+      return
+    }
     switch outgoing {
     case .open where place == .card: context.open()
     case .picture(let sha): picture = sha

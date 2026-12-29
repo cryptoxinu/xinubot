@@ -238,7 +238,7 @@ export class MacSandbox implements SandboxRunner {
     const mine = { folder: job.folder, stop: () => stop.abort(), ended: run.catch(() => undefined) };
     this.#running.add(mine);
     try {
-      return await run;
+      return await atWorkIn(job.folder, () => run);
     } finally {
       this.#running.delete(mine);
       if (running.isAlive) {
@@ -602,6 +602,22 @@ async function askNew(mark: string, o: KeeperParts, ...orders: Order[]): Promise
 }
 
 /**
+ * The names of the folders of all jobs that run in this process, whichever runner has them. A look for what others left
+ * asks here at each folder, so a job that began after the look did is not taken for one of them.
+ */
+const AT_WORK = new Set<string>();
+/** From before its folder can be found until its end. */
+export async function atWorkIn<T>(folder: string, work: () => Promise<T>): Promise<T> {
+  const name = basename(folder);
+  AT_WORK.add(name);
+  try {
+    return await work();
+  } finally {
+    AT_WORK.delete(name);
+  }
+}
+
+/**
  * Ends what earlier jobs left, by the marks in their notes, and clears their folders away, for nobody has looked through
  * them for secrets. Answers the runs of which something is still alive. `atWork`: the names of the folders of jobs that
  * this daemon has in hand now; nothing here is about them.
@@ -614,7 +630,7 @@ export async function endLeftovers(
   const names = (path: string): Promise<string[]> => readdir(path).catch(() => []);
   for (const run of await names(workspaces))
     for (const job of await names(join(workspaces, run, 'jobs'))) {
-      if (o.atWork?.has(job) === true) continue;
+      if (AT_WORK.has(job) || o.atWork?.has(job) === true) continue;
       const folder = join(workspaces, run, 'jobs', job);
       try {
         const mark = markIn(join(folder, NOTE));

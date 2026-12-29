@@ -177,6 +177,8 @@
     public internal(set) var settings = FakeSettings()
     /// What the bots know.
     public var memory = FakeMemory()
+    /// How the owner decides.
+    public var ways = FakeWays()
     /// Whom they know.
     public var people = FakePeople()
     public var exports = FakeExports()
@@ -1104,6 +1106,8 @@
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
+      case ("GET", "ways", _):
+        return try decided { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "entities", 3) where words[2] == "parts":
         return try split(
           wouldMake: words[1], query?.queryItems?.first { $0.name == "handles" }?.value ?? "")
@@ -1362,6 +1366,7 @@
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
       case ("memory", let act): return try remember(act, fields, op)
+      case ("ways", _): return try decide(read(WaysRequest.self, body))
       case ("entities", let act): return try change(person: words[1], act, fields)
       case ("home", let name):
         if let done = try change(home: name, fields, by: device) { return done }
@@ -1407,6 +1412,7 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+        if request.lost == true { settings.lost.insert(words[1]) }
       case ("vault", "setup"):
         guard case .vaultSetup(let signed) = try owner(fields, [.vaultSetup], device) else {
           throw refusal(.approvalMismatch)
