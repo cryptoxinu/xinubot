@@ -178,6 +178,41 @@ const saidIn = (d: Lab, run: string): string =>
     .map((r) => String(r['blocks']))
     .join('\n');
 
+async function leavePostUnanswered(d: Lab): Promise<void> {
+  const { run, state } = await send(d, 'Tell them.');
+  assert.equal(state, 'needs_owner');
+  const starts = d.codex.starts.length;
+  const approvals = () =>
+    d.rows(
+      `SELECT a.state AS act, c.state AS card, a.expires_at FROM actions a JOIN cards c ON c.action_id = a.id
+       WHERE a.run_id = ? AND a.tool = 'post' AND c.kind = 'approval'`,
+      run,
+    );
+
+  // An hour makes a yes late. Only the action's own deadline ends the wait for it.
+  await d.waited(HOUR + 60_000);
+  const waiting = approvals();
+  assert.deepEqual(
+    waiting.map((r) => [r['act'], r['card']]),
+    [['proposed', 'open']],
+  );
+  assert.equal(d.post.ran.length, 0);
+  const deadline = waiting[0]?.['expires_at'];
+  assert.ok(typeof deadline === 'number' && deadline > d.host.clock.now());
+  await d.waited(deadline - d.host.clock.now() + 1);
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-12).join(''));
+  assert.deepEqual(
+    approvals().map((r) => [r['act'], r['card']]),
+    [['expired', 'expired']],
+  );
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
+  assert.match(saidIn(d, run), /From your plan\./);
+  assert.ok(d.codex.starts.length > starts);
+  assert.equal(laneOf(d, run), 'runtime');
+  assert.equal(d.post.ran.length, 0);
+  assert.equal(d.script.seen.length, 0);
+}
+
 test('codex.whole: the plan goes on after a yes or an expired card, and only the yes sends', async (t) => {
   await t.test('a yes after most of an hour', async (t) => {
     const d = await lab(t, ASKS);
@@ -194,14 +229,7 @@ test('codex.whole: the plan goes on after a yes or an expired card, and only the
   await t.test('nobody answered', async (t) => {
     const d = await lab(t, ASKS);
     await signIn(d);
-    const { run } = await send(d, 'Tell them.');
-    const starts = d.codex.starts.length;
-    await d.waited(HOUR + 60_000);
-    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-12).join(''));
-    assert.match(saidIn(d, run), /From your plan\./);
-    assert.ok(d.codex.starts.length > starts);
-    assert.equal(d.post.ran.length, 0);
-    assert.equal(d.script.seen.length, 0);
+    await leavePostUnanswered(d);
   });
 });
 
@@ -213,14 +241,7 @@ test('codex.whole: with a plan alone a break needs no new permission and grants 
       .prepare("UPDATE accounts SET paused = 1 WHERE json_extract(config, '$.provider.slug') = 'other'")
       .run(),
   );
-  const { run, state } = await send(d, 'Tell them.');
-  assert.equal(state, 'needs_owner');
-  await d.waited(HOUR + 60_000);
-  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-12).join(''));
-  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
-  assert.match(saidIn(d, run), /From your plan\./);
-  assert.equal(d.post.ran.length, 0, 'the expired approval is still expired');
-  assert.equal(d.script.seen.length, 0);
+  await leavePostUnanswered(d);
 });
 
 for (const [when, o] of Object.entries<FakeCodexOptions>({
