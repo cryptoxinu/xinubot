@@ -9,7 +9,7 @@ import { DOES, suggests } from './words.ts';
 import { type Key, type Sign, type WayArea, LEARNS_FOR, areaOf } from './types.ts';
 
 /** So many of the newest acts of a kind are read, and of the acts of one tool. More of them say nothing else. */
-const MOST = 600;
+const MOST = 300;
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const THEIRS = `(SELECT id FROM devices WHERE ${IN_HAND})`;
@@ -101,7 +101,7 @@ function actsWith(l: Look, tool: string, since: number): Sign[] {
            WHERE space = ?1 AND tool = ?2 AND created_at >= ?3 ORDER BY created_at DESC LIMIT ${MOST}) act
          JOIN runs x ON x.id = act.run_id JOIN threads h ON h.id = x.thread_id
          LEFT JOIN approvals p ON p.id = (SELECT q.id FROM approvals q WHERE q.action_id = act.id
-           AND q.device_id IN ${THEIRS} ORDER BY q.created_at DESC LIMIT 1)
+           AND q.device_id IN ${THEIRS} ORDER BY q.rowid DESC LIMIT 1)
        WHERE ${OPEN} AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.action_id = act.id)
          AND (p.id IS NOT NULL OR ordered IS NOT NULL OR undone IS NOT NULL)`,
     )

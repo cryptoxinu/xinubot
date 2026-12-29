@@ -132,9 +132,9 @@ export function whyOf(
   const none = { used: [], labels: NONE };
   const row = r
     .prepare(
-      `SELECT b.bot, b.space, u.ways FROM runs x JOIN runs b ON b.thread_id = x.thread_id AND b.id <> x.id
-         AND b.bot = x.bot AND b.created_at <= x.created_at AND b.space = x.space LEFT JOIN way_uses u ON u.run_id = b.id
-       WHERE x.id = ? ORDER BY b.created_at DESC, b.id DESC LIMIT 1`,
+      `SELECT b.bot, b.space, u.ways FROM runs x JOIN runs b ON b.thread_id = x.thread_id AND b.rowid < x.rowid
+         AND b.bot = x.bot AND b.space = x.space LEFT JOIN way_uses u ON u.run_id = b.id
+       WHERE x.id = ? ORDER BY b.rowid DESC LIMIT 1`,
     )
     .get([runId]);
   if (row === undefined) return { text: '', ...none };

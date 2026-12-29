@@ -20,7 +20,7 @@ CREATE TABLE way_presses (
 CREATE TABLE way_uses (
   run_id TEXT PRIMARY KEY,
   space TEXT NOT NULL,
-  ways TEXT NOT NULL,
+  ways TEXT NOT NULL CHECK (json_valid(ways)),
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX way_uses_by_age ON way_uses (created_at);

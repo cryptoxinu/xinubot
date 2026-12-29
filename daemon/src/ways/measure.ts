@@ -54,7 +54,7 @@ export function weeksOf(r: Reader, o: { space: string; now: number; zone: string
     .prepare(
       `SELECT c.created_at AS at, c.body, c.state FROM cards c JOIN threads h ON h.id = c.thread_id
        WHERE c.kind = 'question' AND c.created_by = 'bot' AND h.space = ? AND h.private_to IS NULL
-         AND c.created_at >= ? ORDER BY c.created_at`,
+         AND c.created_at >= ? ORDER BY c.rowid`,
     )
     .all([o.space, first - LEARNS_FOR]);
   const answered: Set<string>[] = [];

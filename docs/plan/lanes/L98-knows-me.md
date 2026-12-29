@@ -74,7 +74,7 @@ they turn down. They see it on one page and can put it right.
    bot did alone and what others wrote is none. No model reads anything here.
 2. **Nothing is copied.** Signs are read from the rows that hold the act, each time, for the last 180 days. What is purged,
    forgotten, taken back with a device or gone with an account is no sign from then on, in that moment. Of each kind of act
-   the newest 600 are read, and before a run only the kinds that its words can need: a message waits less than 50 ms.
+   the newest 300 are read, and before a run only the kinds that its words can need: a message waits less than 50 ms.
 3. **A chat that is private to a device teaches nothing.** Nothing of one space is read in another.
 4. **How sure.** The weight of a sign halves in 60 days. `sure` from a weight of 4 with 85 of 100 one way, `likely` from 2.5
    with 70. Less is no way, and nothing is said of it. Three signs in a row the other way end one at once.
