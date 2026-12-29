@@ -300,7 +300,7 @@ enum VaultWords {
     ].compactMap(\.self).joined(separator: " ")
   }
 
-  private static func address(_ origin: String) -> String {
+  static func address(_ origin: String) -> String {
     origin.hasPrefix("https://") ? String(origin.dropFirst("https://".count)) : origin
   }
 

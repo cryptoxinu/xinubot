@@ -29,8 +29,10 @@ struct VaultAdd: View {
         }
         .id(photo.id)
       } else {
-        VaultAddView(kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil)
-        { given in
+        VaultAddView(
+          kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil,
+          bringsFile: LoginsFile.isOn && !workspace.isTryOut
+        ) { given in
           let saved = try await workspace.secrets.add(given) { item in
             VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
           }
@@ -84,6 +86,8 @@ struct VaultAddView: View {
   @Binding var kind: VaultKind?
   /// Takes a photo to read it instead. Nil while that is switched off.
   var photo: ((PickedItem) -> Void)?
+  /// Whether the export of another password manager can be read here.
+  var bringsFile = false
   let save: (VaultGivenItem) async throws -> Void
   @State private var typed = Typed()
   @State private var title = ""
@@ -102,6 +106,7 @@ struct VaultAddView: View {
   private var kinds: some View {
     VStack(spacing: 0) {
       if let photo { ScanSources(pick: photo) }
+      if bringsFile { OtherManager() }
       ForEach(VaultKind.known, id: \.rawValue) { kind in
         Button {
           self.kind = kind
