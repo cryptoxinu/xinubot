@@ -376,7 +376,7 @@ export class Executor implements ToolExecutor {
           'policy_blocked',
           'this tool cannot say what it would do outside (rule tool.no_facts)',
         );
-      const beforeFacts = tool.beforeFacts;
+      const beforeFacts = tool.beforeFacts?.bind(tool);
       if (beforeFacts !== undefined) {
         if (ready.op.recordInput) {
           const wait = await this.#room(at, ready);
@@ -543,7 +543,7 @@ export class Executor implements ToolExecutor {
 
   /** A resource shortage before dispatch can wait without an uncertain outcome. */
   async #room(at: At, { tool }: Ready): Promise<Outcome | null> {
-    const prepare = tool.ready;
+    const prepare = tool.ready?.bind(tool);
     if (prepare === undefined) return null;
     try {
       await at.limits.run((signal) => prepare(at.operation, this.#context(at, signal)));

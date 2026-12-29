@@ -505,11 +505,11 @@ export function computerTool(p: ComputerToolParts): Tool {
       if (seen === null) throw new XinuError('stale_reference', 'look again');
       const step = stepOf(seen, given);
       if (hands.isInVain(ctx.runId, step.words)) return own;
-      let weight: Weight | null | undefined;
+      let weight: Weight | undefined;
       if (given.outside === undefined && !hands.asksFor(ctx.runId, seen.sight.app?.id ?? '')) {
         if (!step.isPress) return own;
         const { runId, bot, space, threadId, stepId } = ctx;
-        weight = await p.reads(
+        const read = await p.reads(
           {
             of: { runId, bot, space, threadId },
             stepId,
@@ -520,7 +520,8 @@ export function computerTool(p: ComputerToolParts): Tool {
           },
           ctx.signal,
         );
-        if (weight === null) return own;
+        if (read === null) return own;
+        weight = read;
       }
       const form = await formOf(whoOf(ctx), step, seen.sight.number);
       return factsOf(commitOf(seen.sight, form, step, given, ctx.space, weight), ctx.space);

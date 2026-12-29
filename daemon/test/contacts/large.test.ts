@@ -4,6 +4,7 @@ import type { Credentials } from '../../src/connections/types.ts';
 import { AddressGroups } from '../../src/connectors/contacts/groups.ts';
 import type { ContactCard, ContactsBackend, GroupBook } from '../../src/connectors/contacts/types.ts';
 import { cardRef } from '../../src/memory/people-handles.ts';
+import { ownersWords } from '../../src/tools/contacts/said-audience.ts';
 import { calendarStart, factsOf } from '../support/calendar-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { WORK, peopleStart } from '../support/people-start.ts';
@@ -66,9 +67,46 @@ test('contacts.large: five thousand who are called the same are a few, and it is
   book.page = 1000;
   for (let n = 0; n < 5000; n += 1)
     book.people.push({ name: 'Robin Reed', mails: [`robin${n}@post.example`] });
+  const people = x.port('people');
+  const refresh = people.refresh.bind(people);
+  let scans = 0;
+  t.mock.method(people, 'refresh', (...args: Parameters<typeof refresh>) => {
+    refresh(...args);
+    const [tx] = args;
+    const prepare = tx.prepare.bind(tx);
+    t.mock.method(tx, 'prepare', (sql: string) => {
+      if (sql.includes('own_record') && sql.includes("= '[]'")) scans++;
+      return prepare(sql);
+    });
+  });
   const c = factsOf(await x.alone('search', { query: 'robin', limit: 5 }, 'contacts'));
   assert.deepEqual([(c['people'] as unknown[]).length, c['more']], [5, 4995]);
   assert.equal(x.read((r) => r.prepare('SELECT count(*) AS n FROM entities').get())?.['n'], 50);
+  assert.equal(scans, 1, `addressless people read ${scans} times`);
+});
+
+test('contacts.batch: six messages of context need one reading of the words of a run', async (t) => {
+  const { p } = await peopleStart(t);
+  const w = await p.atWork({ words: 'The first' });
+  const words = Array.from({ length: 10 }, (_, n) => `Message ${n}`);
+  for (const text of words) p.say(w.run.threadId, text);
+  w.ctx.commit((tx) => void w.ctx.takeInputs(tx));
+  let reads = 0;
+  const found = p.read((r) =>
+    ownersWords(
+      {
+        prepare(sql: string) {
+          if (sql.includes('m.blocks')) reads++;
+          return r.prepare(sql);
+        },
+      },
+      w.run.id,
+      'Message 9',
+    ),
+  );
+  assert.deepEqual(found?.said, words.slice(-6));
+  assert.equal(reads, 1);
+  await w.end();
 });
 
 test('contacts.large: who is in a group of ten thousand is worked out once for each reading', async (t) => {

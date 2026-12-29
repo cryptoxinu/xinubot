@@ -303,6 +303,14 @@ function outcomeOf(a: Action): Outcome {
           isError: false,
         };
       if (endedUnseen(a)) return unknown('it was taken');
+      // The receipt confirms submission only, including for requests made before this version (R-632).
+      if (a.tool === 'mail' && a.operation === 'leave_list')
+        return {
+          ...said(
+            'The list was asked to take you off. Removal is still unconfirmed. Do not send the request again.',
+          ),
+          isError: false,
+        };
       const back = noUndo(a.target);
       const of =
         ref?.compared === 'text' || ref?.compared === 'cells' ? `, of its ${ref.compared} alone` : '';

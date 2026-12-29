@@ -5,10 +5,10 @@ import Testing
 import XinuCards
 import XinuCardsTesting
 import XinuCompat
-import XinuDemo
 import XinuProtocol
 import XinuSync
 
+@testable import XinuDemo
 @testable import XinuFeatures
 
 /// The view of a bot's computer against the invented daemon, with real sockets, signatures and proofs.

@@ -35,6 +35,8 @@ export interface OnlineEdit {
   isTaken?: boolean;
   /** It was taken, and nobody could read it again: a later look has the last word. */
   isUnseen?: boolean;
+  /** The digest of the file as it was read right after. */
+  leftAs?: string;
 }
 /** What a look has found of an edit at a service. */
 export interface OnlineEnd {
@@ -44,6 +46,8 @@ export interface OnlineEnd {
   isUnseen?: boolean;
   /** It has hit something else than it was meant for, so what it knows of the rows before is not what was there. */
   hasLost?: boolean;
+  /** The version of the file that was read after it, by which it is known whose work that is. */
+  leftAs?: string;
   /** The edit that it has taken back, all of it. */
   undone?: string;
 }
@@ -64,6 +68,8 @@ export interface Edit {
   /** What it holds was changed or written by a bot, so no signature of before stands for it (R-548). */
   isAltered: boolean;
   online?: OnlineEdit | null;
+  /** The rows of a tracker whose values it writes. */
+  records?: readonly string[];
 }
 export interface EditRow extends Edit {
   id: string;
@@ -135,8 +141,8 @@ export class EditJournal {
       const now = clock.now();
       t.prepare(
         `INSERT INTO doc_edits (id, thread_id, run_id, action_id, kind, path, before_tag, after_tag, diff, labels,
-           own_flag, is_altered, state, earlier, not_after, created_at, online)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', ?, ?, ?, ?)`,
+           own_flag, is_altered, state, earlier, not_after, created_at, online, records)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', ?, ?, ?, ?, ?)`,
       ).run([
         ...[id, e.threadId, e.runId, e.actionId, e.kind, e.path, e.beforeTag, e.afterTag],
         ...[
@@ -147,6 +153,7 @@ export class EditJournal {
           earlier,
         ],
         ...[now + KEPT_DAYS * DAY_MS, now, e.online == null ? null : JSON.stringify(e.online)],
+        e.records === undefined ? null : JSON.stringify(e.records),
       ]);
     });
     this.#busy.add(id);
@@ -205,11 +212,12 @@ export class EditJournal {
    * more than was seen. What a look compares with stays only while one is still needed.
    */
   finish(id: string, o: OnlineEnd): void {
-    const { notWritten = [], isPart = false, isUnseen = false, hasLost = false, undone } = o;
+    const { notWritten = [], isPart = false, isUnseen = false, hasLost = false, undone, leftAs } = o;
     this.#p.store().tx((t) => {
       if (notWritten.length > 0) this.#set(t, id, '$.notWritten', notWritten);
       if (isPart) this.#set(t, id, '$.isPart', true);
       if (hasLost) this.#set(t, id, '$.canUndo', false);
+      if (leftAs !== undefined) this.#set(t, id, '$.leftAs', leftAs);
       this.#set(t, id, '$.isUnseen', isUnseen);
       if (!isUnseen) this.#letGoOfBase(t, id);
       t.prepare("UPDATE doc_edits SET state = 'settled' WHERE id = ?").run([id]);

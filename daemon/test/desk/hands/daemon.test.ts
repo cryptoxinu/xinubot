@@ -167,13 +167,21 @@ test("hands.order: an order in a program of the bot's Mac runs through, and only
 test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bot goes in, and it goes on afterwards', async (t) => {
   const held = Promise.withResolvers<undefined>();
   let isHeld = false;
+  const refs: string[] = [];
+  const click: Play = (seen) => {
+    const ref = refTo(seen, 'Copy to me');
+    refs.push(ref);
+    return mac('act', { step: 'click', ref });
+  };
   const x = await lab(
     t,
     [
       () => mac('see'),
       () => uses('hold', { op: 'wait' }),
       // It waits for the owner and comes back undone, the next one meets an old look, and the last one a new one.
-      ...Array.from({ length: 3 }, () => act('click', 'Copy to me')),
+      click,
+      click,
+      click,
       () => says('Ticked.'),
     ],
     {
@@ -185,9 +193,11 @@ test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bo
   );
   const { d, guest } = x;
   guest.front.things = [thing('checkbox', 'Copy to me'), thing('button', 'Send'), thing('field', 'To')];
+  const applied: number[] = [];
   guest.does = () => {
+    applied.push(refs.length);
     guest.front.things = guest.front.things.map((e) =>
-      e.role === 'checkbox' ? { ...e, states: ['on'] } : e,
+      e.label === 'Copy to me' ? { ...e, states: ['on'] } : e,
     );
   };
   const { runId } = await d.phone.send(await d.thread(), 'Tick the box in that window on your Mac.');
@@ -202,11 +212,16 @@ test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bo
   assert.equal(await d.settled(runId as string), 'needs_owner');
   assert.deepEqual(guest.steps, []);
 
+  // The owner moved the checkbox. Its old number now identifies a different control.
+  guest.front.things.unshift(thing('checkbox', 'Someone else'));
   line.say({ kind: 'hand_back' });
   await line.holds('none');
   assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded');
   assert.deepEqual(guest.steps, ['click Copy to me']);
-  assert.match(d.script.seen.map(said).join('\n'), /the owner has had this Mac since your last look/);
+  assert.deepEqual(applied, [3], 'neither the interrupted click nor the stale ref reached the guest');
+  assert.equal(refs[0], refs[1]);
+  assert.notEqual(refs[1]?.split('.')[0], refs[2]?.split('.')[0], 'a new look preceded the click');
+  assert.equal(refs[2]?.split('.')[1], '2');
 });
 
 test('hands.guarded: a program that changes the Mac itself asks once in a task, and a password is never typed', async (t) => {
@@ -366,8 +381,9 @@ test('hands.live: a changed draft cannot use the earlier approval', async (t) =>
   writes(guest);
   guest.front.things[1]!.value = TEXT;
   const { runId } = await d.phone.send(await d.thread(), 'Send the open draft.');
+  assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
-  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  assert.equal(await d.settled(runId), 'needs_owner');
   guest.front.things = [
     thing('field', 'From', { value: 'Other account' }),
     thing('field', 'To', { value: 'Someone else' }),
@@ -376,7 +392,7 @@ test('hands.live: a changed draft cannot use the earlier approval', async (t) =>
     thing('button', 'Send', { y: 500 }),
   ];
   await d.approve();
-  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.equal(await d.settled(runId), 'succeeded');
   assert.deepEqual(guest.steps, []);
   assert.match(lastAnswer(d), /Different draft/);
 });
@@ -391,8 +407,9 @@ test('hands.hidden: no outline, window or picture during secure focus', async (t
     thing('button', 'Hidden button'),
   ];
   const { runId } = await d.phone.send(await d.thread(), 'Look at your Mac.');
+  assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
-  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.equal(await d.settled(runId), 'succeeded');
   assert.doesNotMatch(lastAnswer(d), /Hidden|Password/);
   assert.match(lastAnswer(d), /secret/);
 });
@@ -406,8 +423,9 @@ test('hands.saved: a file saved before the first files call belongs to the run',
     guest.folder.set('mine.txt', Buffer.from('new'));
   };
   const { runId } = await d.phone.send(await d.thread(), 'Save that file on your Mac.');
+  assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
-  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.equal(await d.settled(runId), 'succeeded');
   assert.match(lastAnswer(d), /mine\.txt/);
   assert.doesNotMatch(lastAnswer(d), /before\.txt/);
 });
@@ -419,13 +437,14 @@ for (const why of ['busy', 'disk'])
     const before = vm.about;
     vm.about = { ...before, ...(why === 'busy' ? { hostInUse: true } : { volume: { used: 27e9, free: 1 } }) };
     const { runId } = await d.phone.send(await d.thread(), 'List the programs on your Mac.');
-    assert.equal(await d.settled(String(runId)), 'needs_owner');
-    assert.equal(d.rows('SELECT needs FROM runs WHERE id = ?', String(runId))[0]?.['needs'], 'limit');
+    assert.ok(typeof runId === 'string');
+    assert.equal(await d.settled(runId), 'needs_owner');
+    assert.equal(d.rows('SELECT needs FROM runs WHERE id = ?', runId)[0]?.['needs'], 'limit');
     assert.equal(vm.starts.length, 0);
     vm.about = before;
     await d.waited(61_000);
     await reachesDesktop(x);
-    assert.equal(await d.settled(String(runId), 'needs_owner'), 'succeeded');
+    assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded');
     assert.match(lastAnswer(d), /TextEdit/);
   });
 
@@ -440,8 +459,9 @@ test('hands.help: the owner hears what stopped when the window never changes', a
     thing('checkbox', 'Box' + String(i), { y: 50 * i }),
   );
   const { runId } = await d.phone.send(await d.thread(), 'Tick the boxes on your Mac.');
+  assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
-  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  assert.equal(await d.settled(runId), 'needs_owner');
   const help = d.rows("SELECT body FROM cards WHERE kind = 'screen_help' AND state='open'");
   assert.equal(help.length, 1);
   assert.match(String(help[0]?.['body']), /Take over/);
@@ -465,8 +485,9 @@ test('hands.pending: a step is durable before input and unrelated counters canno
       ).length > 0;
   };
   const { runId } = await d.phone.send(await d.thread(), 'Type a note on your Mac.');
+  assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
-  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.equal(await d.settled(runId), 'succeeded');
   assert.deepEqual(read, []);
   assert.equal(pending, true);
 });
@@ -478,15 +499,16 @@ test('hands.review: unread details come with the picture and a changing counter 
   writes(guest);
   guest.front.things.push(thing('text', 'Counter', { value: '1' }));
   const { runId } = await d.phone.send(await d.thread(), 'Send that draft.');
+  assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
-  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  assert.equal(await d.settled(runId), 'needs_owner');
   const [card] = d.rows("SELECT body FROM cards WHERE kind='approval'");
   const body = String(card?.['body']);
   assert.match(body, /could not read/i);
   assert.match(body, /screenPicture/);
   guest.front.things = guest.front.things.map((e) => (e.label === 'Counter' ? { ...e, value: '2' } : e));
   await d.approve();
-  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.equal(await d.settled(runId), 'succeeded');
   assert.deepEqual(guest.steps, ['click Send']);
 });
 
@@ -504,8 +526,9 @@ test('hands.recover: after an uncertain click the next outside call looks again 
     throw new XinuError('outcome_unknown', 'interrupted');
   };
   const { runId } = await d.phone.send(await d.thread(), 'Copy the text.');
+  assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
-  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.equal(await d.settled(runId), 'succeeded');
   assert.match(lastAnswer(d), /Recovered window/);
   assert.equal(guest.steps.length, 1);
 });
@@ -584,14 +607,11 @@ for (const how of [
     const words = how === 'different words' ? 'We meet at noon.' : TEXT;
     const who = how === 'different recipient' ? 'Maria Berg' : 'Ilse Brandt';
     const { runId } = await app.say(await d.thread(), `In ${program.name} send ${who} “${words}”`);
+    assert.ok(typeof runId === 'string');
     await reachesDesktop(x);
     const sent = how === 'ordered' || how === 'mail with subject and sender' || chat;
     const went = sent || how === 'changed after reading';
-    assert.equal(
-      await d.settled(String(runId)),
-      went ? 'succeeded' : 'needs_owner',
-      d.lines.slice(-8).join(''),
-    );
+    assert.equal(await d.settled(runId), went ? 'succeeded' : 'needs_owner', d.lines.slice(-8).join(''));
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, went ? 0 : 1);
     assert.deepEqual(guest.steps, sent ? ['click Send'] : []);
     const unread = how === 'extra recipient' || how === 'wrong field' || how === 'mail with Bcc';

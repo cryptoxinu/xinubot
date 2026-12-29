@@ -5,7 +5,7 @@ import type { Visibility } from '../gateway/private.ts';
 import { Registry } from '../registry.ts';
 
 /** The parts that another part of the daemon may add rows to: a meeting, a parcel, somebody who waits, a draft. */
-export type OpenPart = 'now' | 'due' | 'people' | 'prepared';
+export type OpenPart = 'now' | 'due' | 'coming' | 'people' | 'prepared';
 /** Code, no model and no request. It gives only what this device may see. */
 export type TodaySource = (r: Reader, space: string, now: number, seen: Visibility) => TodayRow[];
 

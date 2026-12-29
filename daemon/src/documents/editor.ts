@@ -49,10 +49,12 @@ FAULT: defineFaultPoints('L45b', POINTS);
 
 /**
  * Code makes the change, for a tracker that the owner keeps in step with this file (L94, rule 12). It goes into the file
- * itself or nowhere, and no conversation hears of what stands there. `labels`: what the values bring with them.
+ * itself or nowhere, and no conversation hears of what stands there. `labels`: what the values bring with them. `records`: the
+ * rows that they are from, with which what is kept of the edit goes.
  */
 export interface ByCode {
   labels: Labels;
+  records?: readonly string[];
 }
 /** What a tool asks for. `to` of a changed table: in the place of the old file unless a copy was asked for. */
 export type EditAsk =
@@ -128,6 +130,8 @@ export interface Plan {
   undoes?: string;
   /** Where the file itself cannot be changed after all, nothing is: no copy is made. */
   isOnlyThere?: true;
+  /** The rows of a tracker whose values it writes. */
+  records?: readonly string[];
 }
 export interface Edited {
   answer: JsonObject;
@@ -361,7 +365,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
 
     if ('onSigned' in ask && ask.onSigned !== undefined) requireOwner(this.#p.store(), ctx.runId);
     const source = await this.#source(ask.path, ctx);
-    const change = changeOf(ask, context.untrusted);
+    // A sign before a text would come back out of the file as a part of it, so code writes it as it is or not at all.
+    const change = changeOf(ask, context.untrusted && codeOf(ask) === undefined);
     const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
     const files: Sources = { input: source.file, ...(other === null ? {} : { other: other.file }) };
     let done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);
@@ -434,7 +439,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (isUnchecked && !this.#p.journal.isOurs(at.real, now.sha256)) return beside(NOT_CHECKED);
     return this.#placed(ask, ctx, {
       ...{ ...draft, kind: 'in_place', at, old: now },
-      ...(byCode === undefined ? {} : { isOnlyThere: true }),
+      ...(byCode === undefined ? {} : { isOnlyThere: true, records: byCode.records ?? [] }),
     });
   }
 
@@ -680,6 +685,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         ...{ path: plan.at.real, beforeTag: plan.beforeTag, afterTag: plan.tag, ownFlag: plan.ownFlag },
         isAltered: plan.isAltered,
         ...{ diff: plan.lines as unknown as Json[], labels: plan.labels },
+        ...(plan.records === undefined ? {} : { records: plan.records }),
       },
       plan.kind === 'in_place' && plan.at.inWorkspace !== undefined ? (plan.old?.data ?? null) : null,
     );

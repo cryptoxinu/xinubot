@@ -221,6 +221,28 @@ const ASKED = 1.6;
 const ASKS =
   /^\W*(?:(?:and|so|um|uh|er|hey|ok|okay|well)\W+)*(?:who|whos|when|whens|where|wheres|why|did|does|do (?:i|we|you)|is|are|was|were|has|had|which|how (?:is|are|was|were|much|many|long|old|far|big|heavy|do|did|does)|hows|what (?:is|are|was|were|did|does|time)|whats)\b/;
 
+const USES = '(?:run|use|using|load|apply|launch|invoke)';
+/**
+ * Whether the owner names it as a skill: `/follow-up`, "the follow-up skill", "use follow-up for the offer", or its name
+ * and nothing else. "My follow-up appointment" only has the same word in it. `said` is in the form of `plain`.
+ */
+function isNamed(said: string, name: string): boolean {
+  const [open, close] = ['(?:^|[\\s"\'(,;:])', '(?=$|[\\s"\'),.;:!?])'];
+  const spoken = name.replaceAll('-', '[- ]');
+  const forms = [
+    `${open}/${name}${close}`,
+    `${open}["\`]?${spoken}["\`]? skill${close}`,
+    `${open}skill (?:called |named )?["\`]?${name}["\`]?${close}`,
+  ];
+  // One plain word is a name only as one of these: "digest" is also a word.
+  if (name.includes('-'))
+    forms.push(
+      `${open}${USES} (?:the |my |your )?["\`]?${name}["\`]?(?=$|["'),.;:!?]| (?:for|on|with|and|to|now|again|here|please)\\b)`,
+      `^\\s*["\`]?${name}["\`]?(?: please)?[.!]?\\s*$`,
+    );
+  return forms.some((form) => new RegExp(form).test(said));
+}
+
 /** The short way to call one that ships: `/learn` and the address of a page. */
 const CALLED: Readonly<Record<string, string>> = { learn: 'learn-from-a-page' };
 const SHORT = /(?:^|\s)\/(learn)(?=$|[\s:,.])/;
@@ -233,11 +255,7 @@ const SHORT = /(?:^|\s)\/(learn)(?=$|[\s:,.])/;
 export function findSkills(said: string, skills: readonly Findable[], near: Near | null = null): Finding[] {
   const text = said.slice(0, MAX_SAID);
   const words = plain(text);
-  const named = skills.filter(({ name }) => {
-    // One plain word is a name only behind a slash: "digest" is also a word.
-    const form = name.includes('-') ? `/?${name}` : `/${name}`;
-    return new RegExp(`(?:^|[\\s"'(,;:])${form}(?=$|[\\s"'),.;:!?])`).test(words);
-  });
+  const named = skills.filter(({ name }) => isNamed(words, name));
   if (named.length > 0) return named.slice(0, MOST).map(({ name }) => ({ name, named: true }));
   // A skill of the owner that is called like that itself has gone before.
   const short = SHORT.exec(words)?.[1];

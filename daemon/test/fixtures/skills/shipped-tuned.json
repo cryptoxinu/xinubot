@@ -184,6 +184,26 @@
     "find": "skill-authoring"
   },
   {
+    "say": "what does she say in this clip, I have no time to watch it",
+    "find": "sum-up"
+  },
+  {
+    "say": "can you listen to the recording I sent and tell me the main points",
+    "find": "sum-up"
+  },
+  {
+    "say": "tldr of this long read please",
+    "find": "sum-up"
+  },
+  {
+    "say": "where in the episode do they talk about the new law",
+    "find": "sum-up"
+  },
+  {
+    "say": "transcribe this voice memo",
+    "find": "sum-up"
+  },
+  {
     "say": "connect the two sentences with a comma",
     "find": null
   },
@@ -580,6 +600,26 @@
     "find": "week-review"
   },
   {
+    "say": "let me know whenever something new appears on this blog",
+    "find": "watch-a-subject"
+  },
+  {
+    "say": "I want to stay up to date on electric cars",
+    "find": "watch-a-subject"
+  },
+  {
+    "say": "send me the headlines about our football club every morning",
+    "find": "watch-a-subject"
+  },
+  {
+    "say": "can you monitor what the press writes about solar panels",
+    "find": "watch-a-subject"
+  },
+  {
+    "say": "is there an rss feed on that site you could follow",
+    "find": "watch-a-subject"
+  },
+  {
     "say": "what is seven times eight",
     "find": null
   },
@@ -617,6 +657,22 @@
   },
   {
     "say": "show me where the shed key is",
+    "find": null
+  },
+  {
+    "say": "did you read the news this morning",
+    "find": null
+  },
+  {
+    "say": "the baby needs a new feed plan",
+    "find": null
+  },
+  {
+    "say": "the volume of the video is too low",
+    "find": null
+  },
+  {
+    "say": "I recorded a song yesterday",
     "find": null
   },
   {

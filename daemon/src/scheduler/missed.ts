@@ -1,5 +1,6 @@
 import { type Automation, type TimeTrigger, followsOwner } from './automation.ts';
 import { cronAfter, hasFixedHours, wallAt } from './cron.ts';
+import { timesOf } from './registries.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -94,7 +95,7 @@ function windowOf(a: Automation, newest: Firing, after: Firing | null): number {
 
 /** What becomes of every firing up to now: at most one is run (rule 13). */
 export function decide(a: Automation, first: Firing, owner: string, now: number): Missed {
-  const t = a.trigger as TimeTrigger;
+  const t = timesOf(a, a.trigger as TimeTrigger);
   const due: Firing[] = [first];
   let next: Firing | null = null;
   // After a very long time only what may still count is gone through.
@@ -122,7 +123,9 @@ export const tooLate = (a: Automation, dueAt: number, owner: string, now: number
   if (a.trigger.kind !== 'cron' && a.trigger.kind !== 'once') return false;
   if (a.missed === 'skip') return false;
   const firing = { at: dueAt, key: `t:${dueAt}`, zone: owner };
-  return now - dueAt > Math.max(ON_TIME_MS, windowOf(a, firing, nextFiring(a.trigger, owner, dueAt)));
+  return (
+    now - dueAt > Math.max(ON_TIME_MS, windowOf(a, firing, nextFiring(timesOf(a, a.trigger), owner, dueAt)))
+  );
 };
 /** The next times, for a sheet. */
 export function nextTimes(t: TimeTrigger, owner: string, now: number, count = 3): number[] {

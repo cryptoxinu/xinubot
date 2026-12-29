@@ -22,6 +22,11 @@ test('rows.words: code finds a figure, a name and a currency in a sentence, and 
     ['I hold 40 at 31', 124_000, 'EUR', false],
     ['12 monkeys', 1_200_000_000, 'EUR', false],
     ['twenty euros', 200, 'EUR', false],
+    ['the twelve fifty I paid for lunch', -1_250, 'EUR', true],
+    ['ninety-nine euros', 9_900, 'EUR', true],
+    ['fifteen euros', 1_550, 'EUR', false],
+    // Two figures in digits are two figures.
+    ['12 for 50 people', 1_250, 'EUR', false],
     ['nothing at all', 0, 'EUR', false],
   ];
   for (const [text, minor, currency, is] of amounts)
@@ -71,8 +76,7 @@ test('rows.said: a holding, a balance and a payment are rows from the words of t
   assert.deepEqual(x.held('money-accounts'), [
     { name: 'Savings', kind: 'bank', balance: eur(1_240_000), as_of: today, source: 'owner' },
   ]);
-  // Paid is less than zero, whatever the bot makes of it.
-  assert.equal(await x.tries('Paid 24.50 for lunch', pay({ amount: eur(2_450), text: 'lunch' })), 'ok');
+  assert.equal(await x.tries('Paid 24.50 for lunch', pay({ amount: eur(-2_450), text: 'lunch' })), 'ok');
   const [paid] = x.held('money-transactions');
   const ref = textOf(paid?.['ref']);
   assert.match(ref, /^said-[0-9a-f]{16}$/);
@@ -110,12 +114,6 @@ test('rows.said: a holding, a balance and a payment are rows from the words of t
     ['a payment without an amount', 'Paid for lunch', pay({ text: 'lunch' }), /amount/],
     ['a day to come', 'I hold 41 Larkwing', hold(LARKWING, { quantity: 41, as_of: x.today(-2) }), /as_of/],
     [
-      'a debt that is none',
-      'Savings has 300',
-      upsert('money-accounts', { name: 'savings' }, { balance: eur(-30_000) }),
-      /balance/,
-    ],
-    [
       'pasted words',
       [
         ...typed('Look at this'),
@@ -144,16 +142,15 @@ test('rows.said: a holding, a balance and a payment are rows from the words of t
   assert.throws(() => write({}), codeIs('policy_blocked'));
 });
 
-test('rows.direction: which way an amount went is what the words prove, and else what was given, never a guess', async (t) => {
+test('rows.direction: which way an amount went is what the bot has read, in whatever words, and code turns nothing round', async (t) => {
   const x = await moneyLab(t);
   const said: [text: string, given: number, what: string, kept: number][] = [
     ['I was paid 75 euros for tutoring', 7_500, 'tutoring', 7_500],
-    ["I've been paid 76 euros for gardening", -7_600, 'gardening', 7_600],
-    ['Ich habe 90 Euro für Nachhilfe bezahlt bekommen', 9_000, 'Nachhilfe', 9_000],
-    // Somebody was paid, and the words do not say by whom.
+    ["I've been paid 76 euros for gardening", 7_600, 'gardening', 7_600],
     ['The plumber was paid 80 euros', -8_000, 'plumber', -8_000],
     ['The deposit was paid, 81 euros', 8_100, 'deposit', 8_100],
-    ['I paid the baker 12 euros', 1_200, 'baker', -1_200],
+    ['I paid the baker 12 euros', -1_200, 'baker', -1_200],
+    ['Twenty euros went to the florist', -2_000, 'florist', -2_000],
   ];
   for (const [text, given, what, kept] of said) {
     assert.equal(await x.tries(text, pay({ amount: eur(given), text: what })), 'ok', text);
@@ -165,10 +162,37 @@ test('rows.direction: which way an amount went is what the words prove, and else
   assert.deepEqual(x.held('money-transactions'), before, 'nobody has said that of themselves');
 });
 
+test('rows.said_before: what the owner said earlier in the talk is asked on a card, and their yes writes it', async (t) => {
+  const x = await moneyLab(t);
+  await x.tell(x.talk, 'I spent twelve fifty euros on lunch');
+  await x.tell(x.talk, 'Put that into my payments');
+  const paid = (minor: number, more: JsonObject = {}): JsonObject => ({
+    ...{ collection: 'money-transactions', key: {}, ...more },
+    values: { amount: eur(minor), text: 'Lunch with Dana' },
+  });
+  const said = 'I spent twelve fifty euros on lunch';
+  assert.equal(await x.refused(x.talk, 'upsert', paid(-1_250)), 'policy_blocked: not_said');
+  assert.equal(
+    await x.asks(x.talk, 'upsert', paid(-1_250, { said })),
+    'Shall I add this to Money transactions?\namount: -12.50 EUR\ntext: Lunch with Dana',
+  );
+  assert.deepEqual(x.held('money-transactions'), []);
+  const card = x.replies('Yes');
+  await x.use(x.talk, 'upsert', paid(-1_250, { said }), card);
+  assert.deepEqual(
+    x.held('money-transactions').map((r) => [r['amount'], r['text']]),
+    [[eur(-1_250), 'Lunch with Dana']],
+  );
+  // One yes is one payment, and another amount is another question.
+  await x.use(x.talk, 'upsert', paid(-1_250, { said }), card);
+  assert.equal(x.held('money-transactions').length, 1);
+  assert.match(await x.asks(x.talk, 'upsert', paid(-1_350, { said })), /-13\.50 EUR/);
+});
+
 test('rows.once: a payment that is written again out of the same message is no second one, a day later either', async (t) => {
   const x = await moneyLab(t);
   await x.tell(x.talk, 'Paid 24.50 euros for lunch');
-  const lunch = { collection: 'money-transactions', key: {}, values: { amount: eur(2_450), text: 'lunch' } };
+  const lunch = { collection: 'money-transactions', key: {}, values: { amount: eur(-2_450), text: 'lunch' } };
   await x.use(x.talk, 'upsert', lunch);
   const held = x.held('money-transactions');
   assert.equal(held[0]?.['date'], x.today());
