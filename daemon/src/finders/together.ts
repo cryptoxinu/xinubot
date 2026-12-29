@@ -16,12 +16,13 @@ const MOST = 7;
 
 /** What came at one moment. Its title counts and names nobody, as it can stand on a lock screen. */
 export function putTogether(t: Tx, o: { threadId: string; all: readonly Find[]; now: number }): void {
-  const some = o.all.toSorted((a, b) => b.worth - a.worth).slice(0, MOST);
+  const all = o.all.toSorted((a, b) => b.worth - a.worth);
+  const some = all.slice(0, MOST);
   t.putCard({
     ...{ kind: 'digest', threadId: o.threadId, createdBy: 'engine' },
     labels: o.all.map((f) => f.labels).reduce(unionLabels, NONE),
     body: {
-      title: countsOf(o.all),
+      title: countsOf(all),
       range: { from: Math.min(o.now, ...o.all.map((f) => f.fields.askedAt ?? o.now)), to: o.now, gaps: [] },
       leftOut: o.all.length - some.length,
       items: some.map((f) => ({ ...itemOf(f), id: `${TOLD}${f.id}` })),

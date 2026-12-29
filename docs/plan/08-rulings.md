@@ -10561,7 +10561,8 @@ until the desk has seen it work with a real account.
 11. **One matter is told once.** The bill of another month is another one, and the number of an account names no bill. The
     same mail in two mailboxes is one find. What comes at the same moment is one message, and what the morning card names has
     none beside it.
-12. **One switch,** "Notice things for me", ends all of it. It is on until the owner turns it off.
+12. **One switch,** "Notice things for me", ends all of it, also a look that is on: nothing of that one is kept, and its
+    mails are read again when it is on once more. It is on until the owner turns it off.
 13. **English is what is read,** so R-516 is not built. A text in another language or script gives no find and closes none.
     What is no language counts as before: the data that a sender adds for programs, calendars, and who wrote to whom and when.
 

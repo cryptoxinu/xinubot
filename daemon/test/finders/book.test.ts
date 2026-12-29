@@ -3,12 +3,18 @@ import { test } from 'node:test';
 import type { CardRecord, DigestCard } from '@xinu/proto';
 import { levelOf } from '../../src/gateway/push/gate.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
+import { cardRecord } from '../../src/store/index.ts';
 import { DAY, HOUR, MINUTE, NINE } from '../support/scheduler-lab.ts';
 import { BILL, type FindLab, findLab } from './support/lab.ts';
 
-/** Whether a card asks to be heard, before the hours and the numbers of the owner have their say. */
-const isHeard = (x: FindLab, card: CardRecord): boolean =>
-  x.lab.b.read((r) => levelOf(itemOfCard(r, card))) !== null;
+/** Whether the last card of a kind asks to be heard, before the hours and the numbers of the owner have their say. */
+const isHeard = (x: FindLab, kind: 'find' | 'digest'): boolean =>
+  x.lab.b.read((r) => {
+    const row = r
+      .prepare('SELECT * FROM cards WHERE kind = ? ORDER BY created_at DESC, id DESC LIMIT 1')
+      .get([kind]);
+    return levelOf(itemOfCard(r, cardRecord(row ?? assert.fail(`no card: ${kind}`)))) !== null;
+  });
 const digests = (x: FindLab): (CardRecord & { body: DigestCard })[] =>
   x.lab.b.cards('digest') as unknown as (CardRecord & { body: DigestCard })[];
 const byOwner = (deviceId: string) => ({ who: 'owner' as const, deviceId });
@@ -187,7 +193,7 @@ test('finds.stranger: what a stranger writes is a row and no card, until the own
   x.sweep();
   const [card] = x.cards();
   assert.equal(card?.body.title, 'second');
-  assert.ok(card !== undefined && isHeard(x, card));
+  assert.ok(isHeard(x, 'find'));
 });
 
 test('finds.together: what is due at the same moment is one message, and none beside the morning card', async (t) => {
@@ -207,7 +213,7 @@ test('finds.together: what is due at the same moment is one message, and none be
     card.body.items.map((i) => i.title),
     ['a 1', 'a 2', 'a 3'],
   );
-  assert.ok(isHeard(x, card));
+  assert.ok(isHeard(x, 'digest'));
   // The morning card comes within the hour, and will name them.
   const brief = b.port('brief');
   const far = t.mock.method(brief, 'isNear', () => true);
@@ -223,8 +229,8 @@ test('finds.quiet_together: a card of several that are worth little makes no sou
   const x = await findLab(t);
   for (const n of [1, 2]) x.offer({ key: `far ${n}`, title: `far ${n}` });
   x.sweep();
-  const [card] = digests(x);
-  assert.ok(card !== undefined && !isHeard(x, card));
+  assert.equal(digests(x).length, 1);
+  assert.ok(!isHeard(x, 'digest'));
 });
 
 test('finds.perhaps: a promise that may be kept already says so and is not heard', async (t) => {
@@ -237,7 +243,7 @@ test('finds.perhaps: a promise that may be kept already says so and is not heard
   x.sweep();
   const [card] = x.cards();
   assert.match(card?.body.why ?? '', /it may be done/);
-  assert.ok(card !== undefined && !isHeard(x, card));
+  assert.ok(!isHeard(x, 'find'));
 });
 
 test('finds.not_right_for_good: after a year it still does not come again, and nothing that was written is kept', async (t) => {

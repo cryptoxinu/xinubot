@@ -42,6 +42,8 @@ export interface CalendarLookParts {
   finds: Finds;
   calendar: () => CalendarConnector | null;
   mail: () => MailConnector | null;
+  /** The owner can turn all of this off while a look is on. */
+  isOn: () => boolean;
 }
 
 /** Goes through the next two weeks of the owner's calendars, and keeps the hours that they asked to be kept. */
@@ -78,6 +80,7 @@ export class CalendarLook {
       ...(await this.#meetings(rest, { now, zone })),
     ];
     store().tx((t) => {
+      if (!this.#p.isOn()) return;
       for (const c of found) {
         const [there] = findsWhere(t, `space = ? AND subject = ? AND ${IS_OPEN}`, [c.space, subjectOf(c)]);
         if (there === undefined) finds.offer(t, c);

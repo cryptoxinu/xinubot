@@ -27,8 +27,9 @@ export function findersModule(): DaemonModule {
     wants: ['mail', 'calendar', 'reminders', 'replyDrafts', 'drafts', 'brief'],
     wire(h) {
       const finds = new Finds(h);
+      const isOn = (): boolean => isNoticing(h.store);
       const parts = {
-        ...{ clock: h.clock, store: () => h.store, log: () => h.log, finds },
+        ...{ clock: h.clock, store: () => h.store, log: () => h.log, finds, isOn },
         mail: () => h.optional('mail')?.connector ?? null,
       };
       const mail = new MailLook({ ...parts, judge: judgeBy(h, callParts(h, 'background'), finds) });
@@ -39,8 +40,6 @@ export function findersModule(): DaemonModule {
       const sweep = (): void => h.store.tx((t) => finds.sweep(t));
       /** What was asked of the calendar is done right behind the transaction that asked. */
       const settle = (t: Tx): void => void openOf(t).afterCommit.push(() => void calendar.holds());
-
-      const isOn = (): boolean => isNoticing(h.store);
 
       registerSystemJob('finders.mail', 'every@15m', async () => {
         if (isOn()) await mail.run();

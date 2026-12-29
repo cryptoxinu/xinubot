@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FindCard, FindStateAnswer, FindsAnswer, Today } from '@xinu/proto';
+import { setNoticing } from '../../src/finders/noticing.ts';
 import { mailDaemon } from '../support/mail-daemon.ts';
-import { until } from '../support/model-lab.ts';
+import { until, untilTold } from '../support/model-lab.ts';
 import { type Seen, type Turn, isSorting, nothingToKeep } from '../support/scripted-provider/script.ts';
 
 const MINUTE = 60_000;
@@ -76,9 +77,15 @@ test('finders.daemon: a bill that lay in the mailbox and one that comes are foun
   };
   assert.deepEqual(await today(), ['Pay €410.00 to Northern Power (power.example)']);
 
-  // One that comes now is a card of its own.
+  // One that comes now is a row alone: the owner never wrote to them, and has acted on nothing of theirs.
   box.put(bill(520, now() + 5 * DAY));
   await look();
+  await untilTold('it stands in Today', async () => (await today()).length === 2);
+  assert.equal(cards('find').length, 0);
+  // They have paid the first one, so whoever sent it is no stranger any more.
+  const [first] = d.rows("SELECT id FROM finds WHERE title LIKE 'Pay €410%'");
+  await d.phone.change('POST', `/finds/${String(first?.['id'])}/state`, { state: 'yes', act: 'done' });
+  await d.waited(6 * MINUTE);
   await until('it is told', () => cards('find').length === 1);
   const { body } = cards('find')[0] ?? assert.fail('there is no card');
   assert.match(body.title, /^Pay €520\.00 to Northern Power \(power\.example\) by /);
@@ -106,7 +113,7 @@ test('finders.daemon: a bill that lay in the mailbox and one that comes are foun
   await look();
   const { finds } = (await d.phone.call('GET', '/finds?state=all')) as unknown as FindsAnswer;
   assert.deepEqual(finds.map((f) => [f.title.replace(/ to .*/, ''), f.state]).sort(), [
-    ['Pay €410.00', 'told'],
+    ['Pay €410.00', 'closed'],
     ['Pay €520.00', 'closed'],
   ]);
   assert.equal(d.rows("SELECT 1 FROM automations WHERE enabled = 1 AND substr(slug, 1, 2) = 'r-'").length, 0);
@@ -131,10 +138,13 @@ test('finders.judged: one request for a look says what is there, a promise that 
   /** What the script says of a mail, by its subject. A mail that is not in it is nothing. */
   const says = new Map<string, string>();
   let isBroken = false;
+  /** What the owner does while a model is asked. */
+  let meanwhile = (): void => undefined;
   const x = await mailDaemon(
     t,
     (seen): Turn | undefined => {
       if (!isSorting(seen)) return nothingToKeep(seen);
+      meanwhile();
       const items = itemsIn(seen).map(({ n, subject }) => ({
         ...{ n, is: says.get(subject) ?? 'nothing', line: 0 },
       }));
@@ -150,12 +160,15 @@ test('finders.judged: one request for a look says what is there, a promise that 
   await x.connect('google', sam);
   const jobs = (): number =>
     Number(d.rows("SELECT last_run_at AS at FROM system_jobs WHERE name = 'finders.mail'")[0]?.['at'] ?? 0);
-  const look = async (ms = 16 * MINUTE): Promise<void> => {
-    const before = jobs();
+  const keptAt = (): number => {
+    const row = d.rows("SELECT position FROM cursors WHERE stream = 'finders'")[0]?.['position'];
+    return row === undefined ? 0 : (JSON.parse(row as string) as { at: number }).at;
+  };
+  /** A job is written down when it begins, and where a look has come to when it is over. */
+  const look = async (ms = 16 * MINUTE, when = keptAt): Promise<void> => {
+    const before = when();
     await d.waited(ms);
-    await until('it has looked', () => jobs() > before);
-    // The job is written down as run when it is over.
-    await until('it rests', () => d.rows("SELECT 1 FROM cursors WHERE stream = 'finders'").length === 1);
+    await until('it has looked', () => when() > before);
   };
   const asked = (): Seen[] => d.script.seen.filter(isSorting);
   const finds = async (): Promise<string[]> =>
@@ -224,11 +237,29 @@ test('finders.judged: one request for a look says what is there, a promise that 
   const quiet = asked().length;
   says.set('Tiles', 'owner_asks');
   box.sent({ ...dana, subject: 'Tiles', text: 'Which tiles do you want for the bath?', at: now() });
-  await look();
+  await look(16 * MINUTE, jobs);
   assert.deepEqual([asked().length, (await finds()).length], [quiet, 3]);
   await d.phone.change('POST', '/finds/noticing', { on: true });
   await look();
-  await until('it is found', () => d.rows("SELECT 1 FROM finds WHERE state = 'found'").length === 1);
+  const found = (): number => d.rows("SELECT 1 FROM finds WHERE state = 'found'").length;
+  await until('it is found', () => found() === 1);
+
+  // Turned off while a model is asked: nothing of that look is kept, and its mails are read once more later.
+  meanwhile = () => d.store.tx((x2) => setNoticing(x2, false, d.phone.id));
+  says.set('Paint', 'owner_asks');
+  box.sent({ ...dana, subject: 'Paint', text: 'Which paint do you want for the hall?', at: now() });
+  const ofPaint = (): number => asked().filter((s) => itemsIn(s).some((i) => i.subject === 'Paint')).length;
+  const at = keptAt();
+  await d.waited(16 * MINUTE);
+  await until('it is asked about', () => ofPaint() === 1);
+  meanwhile = () => undefined;
+  // The next one begins when that one is over.
+  await look(16 * MINUTE, jobs);
+  await d.phone.change('POST', '/finds/noticing', { on: true });
+  assert.deepEqual([found(), keptAt()], [1, at]);
+  await look();
+  await until('it is found as well', () => found() === 2);
+  assert.equal(ofPaint(), 2);
 });
 
 test('finders.one_bad_mail: a mail that cannot be read holds up no other, and is tried again', async (t) => {

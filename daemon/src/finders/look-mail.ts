@@ -66,6 +66,8 @@ export interface MailLookParts {
   finds: Finds;
   mail: () => MailConnector | null;
   judge: Judge;
+  /** The owner can turn all of this off while a look is on. Then nothing of that look is written or asked. */
+  isOn: () => boolean;
 }
 
 /** One mail of this look, and what becomes of it. */
@@ -121,6 +123,7 @@ export class MailLook {
       for (const a of mail.accounts(space))
         if (a.state === 'ok' && !a.paused)
           await each(a, async () => void all.push(await this.#gather(mail, a)));
+      if (!this.#p.isOn()) return;
       await this.#judged(space, all, signal);
       if (signal.aborted) return;
       for (const g of all) await each(g.a, () => this.#settle(mail, g));
@@ -280,7 +283,7 @@ export class MailLook {
       const { chosen, isOpen, denied } = decided(s);
       const made = chosen.flatMap(({ guess, line }) => guess.make(line) ?? guess.make(null) ?? []);
       this.#p.store().tx((t) => {
-        if (!isThere(t, a.id)) throw new WasStopped();
+        if (!this.#p.isOn() || !isThere(t, a.id)) throw new WasStopped();
         this.#closes(t, s.r, s.kept);
         // What was told of it for want of a judge, and is nothing after all.
         for (const kind of denied)
@@ -303,6 +306,8 @@ export class MailLook {
     const isFirstOver = first !== undefined && looked.pending.length === 0 && !later.some((l) => l.at <= now);
     if (first === undefined || isFirstOver) await this.#check(mail, a);
     this.#p.store().tx((t) => {
+      // What this look has read is read again when it is on once more.
+      if (!this.#p.isOn()) throw new WasStopped();
       const going =
         first === undefined || isFirstOver ? {} : { first: { ...first, read: first.read + g.read } };
       keepLook(t, a.id, { ...rest, ...going, later }, now);
