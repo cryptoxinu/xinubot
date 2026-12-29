@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { InstallationView, JsonObject, RestoreFile, RestoreStaging } from '@xinu/proto';
+import type { BackupManifest } from '../../src/backup/manifest.ts';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
+import { work } from '../../src/backup/work.ts';
 import { partHead } from '../../src/installation/incoming.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import type { FixtureMap } from '../support/fake-helper.ts';
@@ -359,6 +370,120 @@ const isPlacing = (d: WholeDaemon): boolean =>
   String(d.rows("SELECT value FROM meta WHERE key = 'restore_staging'")[0]?.['value']).includes(
     '"isPlacing":true',
   );
+
+/** Set it to 9 for the size that R-725 names. That needs 25 GB of room, and a quarter of an hour. */
+const COPY_GB = Number(process.env['XINU_COPY_GB'] ?? 0.0625);
+const MB = 1024 * 1024;
+/** As large as a part of the app. */
+const PIECE = 8 * MB;
+/** The memory that a copy of any size may cost. */
+const MOST_MEMORY = 700 * MB;
+
+/** Files of the copy that nobody has to keep: any part of them is made again from its place. */
+class MadeFile {
+  static readonly #base = randomBytes(PIECE);
+  readonly #salt = randomBytes(8);
+  readonly size: number;
+  readonly sha256: string;
+  constructor(size: number) {
+    this.size = size;
+    const hash = createHash('sha256');
+    for (let from = 0; from < size; from += PIECE) hash.update(this.part(from));
+    this.sha256 = hash.digest('hex');
+  }
+  get name(): string {
+    return `blobs/${this.sha256}.age`;
+  }
+  part(from: number): Buffer {
+    const bytes = Buffer.from(MadeFile.#base.subarray(0, Math.min(PIECE, this.size - from)));
+    bytes.set(this.#salt);
+    bytes.writeBigUInt64BE(BigInt(from), 8);
+    return bytes;
+  }
+}
+
+/** The same copy with these files in its manifest. */
+async function withFiles(c: Copy, files: readonly MadeFile[]): Promise<void> {
+  const path = join(c.folder, 'sets', c.set, 'manifest.age');
+  const m = JSON.parse(await work.openText({ from: path, key: c.key, most: MB })) as BackupManifest;
+  const blobs = [
+    ...m.blobs,
+    ...files.map((f) => ({ plain: randomBytes(32).toString('hex'), stored: f.sha256, size: f.size })),
+  ];
+  await work.sealText({ text: JSON.stringify({ ...m, blobs }), to: `${path}.new`, key: c.key });
+  renameSync(`${path}.new`, path);
+}
+
+/** From where the computer says that it stands, as the app does it: without an answer it asks again. `stopAt`: no further. */
+async function sendMade(
+  phone: ScriptedDevice,
+  f: MadeFile,
+  { stopAt = Infinity, sent = () => undefined }: { stopAt?: number; sent?: () => void } = {},
+): Promise<void> {
+  const last = `bytes */${f.size}`;
+  let held = (await state(phone)).wanted.find((w) => w.name === f.name)?.held ?? f.size;
+  for (let quiet = 0; held < stopAt;) {
+    const part = held < f.size ? f.part(held) : new Uint8Array(0);
+    const range = part.length === 0 ? last : `bytes ${held}-${held + part.length - 1}/${f.size}`;
+    const got = await send(phone, f.name, part, range).catch(() => null);
+    sent();
+    if (got?.status === 200) {
+      const { held: now, whole } = got.body as unknown as { held: number; whole: boolean };
+      if (whole) return;
+      held = now;
+      quiet = 0;
+      continue;
+    }
+    // It reads the whole file once more, and that can take longer than an answer may.
+    assert.ok(got === null || ['busy', 'offset'].includes(String(reasonOf(got))), got?.bytes.toString());
+    assert.ok(++quiet < 600, 'it never answers');
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    held = (await state(phone)).wanted.find((w) => w.name === f.name)?.held ?? f.size;
+  }
+}
+
+test('copy.carried: a copy of many gigabytes comes back in parts, over a stop, and costs no memory', async (t) => {
+  const c = await takenAlong(t);
+  const whole = COPY_GB * 1024 * MB;
+  // The first of nine gigabytes is longer than 32 bits can count.
+  const files = [2, 4, 4].map((n) => new MadeFile(Math.ceil(whole / n / (2 * PIECE)) * 2 * PIECE));
+  const [large, ...others] = files as [MadeFile, ...MadeFile[]];
+  await withFiles(c, files);
+  const { d, disk, ready } = await newBot(t);
+  await open(d.phone, c);
+  await ready(c.key);
+  const before = process.memoryUsage.rss();
+  let most = 0;
+  const sent = (): void => {
+    most = Math.max(most, process.memoryUsage.rss() - before);
+  };
+  const began = Date.now();
+  await sendFile(d.phone, c, { name: `sets/${c.set}/manifest.age`, held: 0 });
+  assert.ok((await state(d.phone)).leftBytes > files.reduce((sum, f) => sum + f.size, 0));
+  await sendMade(d.phone, large, { stopAt: large.size / 2, sent });
+  await d.stop();
+
+  const next = await wholeDaemon(t, [], {
+    ...{ hosted: { operatorName: OTHER }, backup: { root: disk, key: JSON.stringify(c.key) } },
+    again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+  });
+  const phone = phoneAt(next, d.phone);
+  assert.deepEqual((await state(phone)).wanted[0], {
+    ...{ name: large.name, held: large.size / 2, size: large.size },
+  });
+  await sendMade(phone, large, { sent });
+  for (const f of others) await sendMade(phone, f, { sent });
+  assert.equal((await sendAll(phone, c)).state, 'whole');
+  for (const f of files) {
+    assert.equal(statSync(join(disk, f.name)).size, f.size);
+    assert.equal(await work.digest({ path: join(disk, f.name) }), f.sha256);
+  }
+  assert.deepEqual(readdirSync(join(d.root, 'restore', 'incoming', 'half')), []);
+  t.diagnostic(
+    `${COPY_GB} GB in ${Math.round((Date.now() - began) / 1000)} s, ${Math.round(most / MB)} MB more memory`,
+  );
+  assert.ok(most < MOST_MEMORY, `${Math.round(most / MB)} MB more memory`);
+});
 
 test('restore.staging: on a computer of the own there is no such way', async (t) => {
   const d = await wholeDaemon(t, []);
