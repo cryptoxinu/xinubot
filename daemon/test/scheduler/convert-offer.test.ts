@@ -140,7 +140,11 @@ for (const full of [false, true])
         }),
       );
       const offersOfTask = () =>
-        lab.b.cards('proposal').filter((c) => String(c.body['oneLine']).includes('build a system'));
+        lab.b
+          .cards('proposal')
+          .filter(
+            ({ body }) => typeof body['oneLine'] === 'string' && body['oneLine'].includes('build a system'),
+          );
       const trials = () =>
         lab.b.read((r) =>
           r
@@ -158,7 +162,9 @@ for (const full of [false, true])
         return;
       }
       const queue = lab.b.port('proposals') as ProposalQueue;
-      const offer = lab.b.read((r) => queue.find(r, String(offersOfTask()[0]?.body['proposalId'])));
+      const proposalId = offersOfTask()[0]?.body['proposalId'];
+      assert.ok(typeof proposalId === 'string');
+      const offer = lab.b.read((r) => queue.find(r, proposalId));
       assert.ok(offer);
       lab.b.tx((tx) => lab.b.port('automationApplier').accept(tx, offer, { deviceId: lab.b.phone.deviceId }));
       await rest();

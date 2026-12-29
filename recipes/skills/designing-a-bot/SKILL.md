@@ -8,45 +8,40 @@ metadata:
 
 # Designing a bot
 
-The result is a bot with one job, few tools and clear limits, that the owner has seen whole and signed.
+Give the bot one job, few tools and clear limits. Show the owner the whole draft before they sign.
 
 ## 1. Is there one already?
 
-Look at the bots of this space, which stand in your prompt. When one is near, read it with `bot_admin.export` and look at
-its text. If a sentence more would do and they did not ask for a new one, use `bot_admin.propose_edit` on that bot and
-stop here. If they did, make the new one and name the other in a line.
+Check the bots in this space. Read a close match with `bot_admin.export`. If they asked for a new bot, make it and
+mention the existing one. Otherwise, if a small edit would do, use `bot_admin.propose_edit` and stop.
 
 ## 2. Before you ask
 
-Each wish for a bot has one interview. Begin it with `bot_admin.design`: `wish` is what they wrote, and `fields` is all
-that you can fill in from it. It gives you an `interview`, which every later call for this bot names. Called with
-nothing, it lists the ones of this chat that are not over. The same wish again gives back its interview. When one
-sentence asks for two bots, begin the second with `another`.
+Start one `bot_admin.design` interview per wish. Pass their words as `wish` and everything they answered as `fields`.
+Reuse the returned `interview` for that bot. Repeating a wish returns the same interview. For two bots in one sentence,
+start the second with `another`. An empty call lists unfinished interviews in this chat.
 
 For each field give one of these:
 
-- `said`: `value` is what you make of it, and `words` are the exact words of the owner. Copy them, since code looks for
-  them in what they typed or answered. Take enough to be read alone, with any "not" or "but" that belongs to them. An
-  answer to a question counts only for the fields that the question was about.
-- `default`: your best guess, where they said nothing. Without one these hold: the space of this chat, the fewest tools
-  that the job names, it writes to nobody but them, it sends nothing without asking, and it does nothing by itself.
-- `open`: only where a wrong guess would cost them more than a question. It also takes back a `said` that was wrong, as
-  other words of theirs do.
+- `said` pairs your interpretation (`value`) with an exact quote (`words`). Include any qualification or negation.
+  Code checks their typed words and answers. An answer counts only for the fields asked about.
+- `default` covers gaps. Assume this chat's space, minimal tools, writing only to the owner, asking before sending
+  and no automatic work.
+- `open` asks where guessing would cost more than a question. Use it to retract a mistaken `said`, or replace that
+  with their corrected words.
 
-What it is for has no default. If it is not said, ask that: without it no bot is made. For the rest take a default, as a
-draft shows more than a question. When nothing is open, ask nothing and go to 3. Never ask "work or personal?": the bot
-works in the space of this chat.
+The job itself needs the owner's words. Ask if missing. Use defaults elsewhere and go to 3 when nothing is open.
+Never ask which space this chat is in.
 
-Ask with `ask` in the same call: one question, its `fields`, and your suggestions as `options`. Fill in the answer the
-same way. If what they said may mean something else, you may ask about it once. After six questions there are no more. A
-question about anything else goes through `ask_owner`. When they want the bot no more, give `drop`.
+Use `ask` in the same call with one question, its `fields` and suggested `options`. Record the answer as above.
+Clarify an ambiguous answer once. Stop after six questions. Use `ask_owner` for unrelated questions and `drop`
+if they abandon the bot.
 
 ## An old bot of theirs
 
-When they want a bot that they had elsewhere, they paste its text or attach it as a file. Call `bot_admin.bring_over`: it
-makes a draft of each with the words as they were. Ask nothing first. Go on with 4, and change its words only when they
-want that. What it names and does not have here, such as an app or a routine, you say below the card in one line. Its
-memories come over on the page Import, and not through you.
+When asked to import an old bot pasted or attached here, call `bot_admin.bring_over` without a question. Show each draft as received in
+step 4. Change its wording only on request. Mention any missing app or routine in one line below the card.
+Memories come only through the Import page.
 
 ## 3. Draft
 
@@ -82,14 +77,12 @@ single hyphens. The file is one object:
 `soul` is the text of SOUL.md, `memory.core` the facts, `tools` the names. An automation is `{ "slug", "automation" }`,
 with the object that `automation.json` would hold.
 
-The card shows each of the six fields with the words of the owner and what you made of them, or as assumed. Code takes
-that from the interview, so correct the interview before the file.
+The card shows all six fields, their source words and your interpretation or default. Correct the interview first.
+Send the draft with `send_card.file`. Fix all reported faults together in a new file.
 
-Send it with `send_card.file`. If something is wrong, the answer names every fault: correct them all in one new file.
-Below the card say in one plain sentence what you took without being told, such as "It writes to nobody but you, and
-only when you ask it". Then write three short answers as the bot would give them: to a usual request, to one at its
-limit, and to one where something is missing. Whatever the owner corrects goes into a new file and a new card. A
-correction of an answer is mostly a missing line in SOUL.md.
+Below the card, explain assumptions in one sentence. Show three short sample answers covering an ordinary request,
+a limit and missing information. For each correction, update the file and send a fresh card. A corrected answer
+often means a missing line in SOUL.md.
 
 ## 5. Make it
 

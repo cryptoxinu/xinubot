@@ -318,7 +318,7 @@ export class Teacher {
       });
       if (deviceId !== null) {
         const w = { ...m, deviceId };
-        return { handled: (t) => this.#say(t, w, [this.#p.keep.share(t, w)]) };
+        return { handled: (t) => void this.#say(t, w, [this.#p.keep.share(t, w)]) };
       }
     }
     const seen = ctx.read((r) => {

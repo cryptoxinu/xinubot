@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { FetchItem } from '../../src/tools/web/fetch-tool.ts';
 import { priceReader } from '../../src/tasks/routine/price-reader.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
@@ -95,17 +96,18 @@ test('the price reader also checks the marked price when ordinary text is unread
   const origin = 'https://example.com';
   const page = origin + '/grain';
   const reader = priceReader(
-    () => async (_space, url, _by, _signal, _age, how) => ({
-      status: 'ok',
-      requestedUrl: url,
-      finalUrl: url,
-      title: 'Grain',
-      text: 'Grain for sale at $90!',
-      cached: false,
-      via: 'local',
-      parts: how?.select?.includes('itemprop') === true ? ['$90'] : [],
-    }),
-    () => async () => 'allowed' as const,
+    () => (_space, url, _by, _signal, _age, how) =>
+      Promise.resolve<FetchItem>({
+        status: 'ok',
+        requestedUrl: url,
+        finalUrl: url,
+        title: 'Grain',
+        text: 'Grain for sale at $90!',
+        cached: false,
+        via: 'local',
+        parts: how?.select?.includes('itemprop') === true ? ['$90'] : [],
+      }),
+    () => () => Promise.resolve('allowed' as const),
   );
   const result = await reader.read(
     {

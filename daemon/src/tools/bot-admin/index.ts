@@ -616,8 +616,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     load: 'deferred',
     description:
       'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, save a bot as a recipe file or one of its tasks as a task file, take in a task file that is in this chat, or take over an old bot (bring_over) from text or a file the owner put in this chat. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
-    localSummary:
-      'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot or a task as a file.',
+    localSummary: 'Make a bot, read and propose edits, set its picture, import or export bots and tasks.',
     operations: {
       design: { schema: DESIGN, effect: 'internal_write', labels: NONE },
       create: { schema: CREATE, effect: 'external_effect', labels: NONE },
