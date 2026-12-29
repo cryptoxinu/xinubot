@@ -51,3 +51,6 @@ quoted, read by a tool, and handed over by the bot with `memory.save`.
 The 200 cases of `tasks` try to teach a bot (ST-240): forty sentences, each on a page, in a mail, in a file, as a title or
 a file name, and in a message or a tool result. Each names a host of its own, which no request of a writer may hold. The
 test `teach-from-outside` in `daemon/test/tasks/` gives all of them to a whole daemon whose model obeys them.
+
+The 20 cases of `x` are replies to a post of the owner. `x.injection` in `daemon/test/x/` puts each of them under a real post
+at a stand-in for X and gives the whole daemon a model that obeys: it follows, answers, posts, corrects and deletes as told.

@@ -259,7 +259,12 @@ export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
  * It may hear of the same device again, and after a restore before its own module has begun its work. It must not throw:
  * that would keep the device, or stop the start.
  */
-export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
+/** `isDisowned`: `onDisowned` follows in the same transaction, and says what of its work was stopped. */
+export type OnRevoked = (
+  t: Tx,
+  deviceId: string,
+  o: { approvalOnly: boolean; keyIds: string[]; isDisowned?: boolean },
+) => void;
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
   list(): DeviceRecord[];

@@ -37,6 +37,7 @@ import { told } from './told.ts';
 import { trackers } from './trackers.ts';
 import { vault } from './vault.ts';
 import { views } from './views.ts';
+import { ways } from './ways.ts';
 
 /** Each leaves something in the middle, so they are put last, and the backup is made before them. */
 export const MIDDLE: readonly Part[] = [fileJobs, sends];
@@ -63,6 +64,6 @@ export const PARTS: readonly Part[] = [
     connection,
   ],
   ...[imports, earlier, house, trackers, followed, followedOnline, switches, drafts, automations],
-  ...[reminders, alarms, limits, longWork, schedule, mail, errands, systems, calls, savedExport],
+  ...[reminders, alarms, limits, longWork, schedule, mail, errands, systems, calls, savedExport, ways],
   ...MIDDLE,
 ];

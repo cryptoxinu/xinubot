@@ -45,6 +45,7 @@ import {
   type PressRequest,
   type Sending,
   answerTo,
+  answersOf,
   contentOf,
   flat,
   isRepeated,
@@ -196,7 +197,6 @@ const RANK: Readonly<Record<ControlClass, number>> = {
 export const isStricter = (now: ControlClass, then: ControlClass): boolean => RANK[now] > RANK[then];
 
 type Outcome = ActResult['outcome'];
-const isNo = (status: number | null): boolean => status !== null && status >= 400;
 
 /** One page of Chrome, as a run sees it: what stands there, what a control is, and one act at a time. */
 export class Tab {
@@ -337,23 +337,8 @@ export class Tab {
     const isTwice = this.#form !== null && isRepeated(this.#form, sent);
     return { pressed: 'unsure', ...(isTwice ? { isRepeated: true as const } : {}) };
   }
-  /** What is known of the answers to the last press. A page that comes is the answer to all that went before it. */
   get #answers(): Sent {
-    const sent = withoutHeld(this.#sent, this.#held);
-    const page = sent.findLast((s) => s.kind === 'page');
-    const forms = sent.filter((s) => s.kind === 'form');
-    const own = forms.filter((s) => s.isOwn);
-    const status = [...(page === undefined ? [] : [page]), ...own].find((s) => isNo(s.status))?.status;
-    if (status != null) return { is: 'refused', status };
-    const asked = page === undefined ? own : [page];
-    if (asked.some((s) => !s.isOver)) return { is: 'waiting' };
-    // A download that nobody asked for breaks off too, and so does a page that another one overtakes.
-    const isLost = asked.some((s) => s.status === null || LED_ON.has(s.status));
-    if (isLost) return { is: page?.request.method() === 'GET' ? 'unseen' : 'lost' };
-    if (asked.length > 0) return { is: 'taken' };
-    if (forms.length === 0) return { is: sent.length === 0 ? 'nothing' : 'asked' };
-    const no = forms.find((s) => isNo(s.status))?.status;
-    return { is: 'unseen', ...(no == null ? {} : { status: no }) };
+    return answersOf(withoutHeld(this.#sent, this.#held), this.#form);
   }
   get snapshotId(): string | null {
     return this.#look?.id ?? null;
@@ -1084,8 +1069,10 @@ export class Tab {
    */
   async #answered(documents: number, before: string, left: () => number): Promise<Outcome> {
     for (;;) {
+      const wasOpen = this.#answers.is === 'waiting';
       const outcome = await this.#afterwards(documents, before);
-      if (this.#answers.is !== 'waiting') return outcome;
+      // An answer that came right at the end of that has still to change the page.
+      if (this.#answers.is !== 'waiting' && !(wasOpen && outcome === 'no_change')) return outcome;
       while (this.#answers.is === 'waiting') {
         if (left() <= ANSWER_MS || this.page.isClosed()) return 'unverified';
         await this.pause(ANSWER_MS);

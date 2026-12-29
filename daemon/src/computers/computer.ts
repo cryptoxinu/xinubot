@@ -9,6 +9,7 @@ import type {
 import { ACTIVE } from '../engine/rows.ts';
 import type { EngineSignals } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { ownerPressed } from '../gateway/owner-act.ts';
 import type { OwnerSignedCheck } from '../gateway/ports.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
@@ -93,7 +94,12 @@ export class Computer {
       ...{ id, source, clock, log, from: row, recording: this.#recording },
       info: () => this.info(),
       signed: (v, s, then) =>
-        this.#keep((t) => this.#put(t, then(parts.signed().check(t, s, ['takeover'], v.deviceId)))),
+        this.#keep((t) => {
+          const change = then(parts.signed().check(t, s, ['takeover'], v.deviceId));
+          if (change.holds !== undefined)
+            ownerPressed(t, { kind: 'takeover', ref: change.holds, deviceId: v.deviceId });
+          return this.#put(t, change);
+        }),
       write: (c) => this.#keep((t) => this.#put(t, c)),
       proves: (p) => proves(id, p),
       changed: () => {

@@ -9,6 +9,7 @@ import { repliedToRule } from '../registries.ts';
 import { forRun } from './audience.ts';
 import { perDayOf, submitsOf, usedToday, usesOf } from './counts.ts';
 import { reachedBy } from './groups.ts';
+import { isForOnce, ownOf } from './own.ts';
 import { checkMandate, digestOf, everydayOf, findMandate, type Mandate } from './rows.ts';
 
 /** Whether everybody whom this act reaches belongs to what the subject of this grant names. Equal, or a class that code resolves. */
@@ -53,19 +54,27 @@ export function subjectFits(c: Case, grant: string, s: Subject): boolean {
   }
 }
 
+interface Counting {
+  m: Mandate;
+  /** Of these terms alone, where not all count. */
+  of?: (g: GrantRow) => boolean;
+}
 /**
  * The mandates whose terms count for this run: the one it is bound to, else the everyday one of its bot here. A private
- * talk has one of its own before that.
+ * talk has one of its own before that. What it has made of a shared mandate counts at once in the run that began under
+ * that, in its place.
  */
-function mandatesFor(c: Case): Mandate[] {
+function mandatesFor(c: Case): Counting[] {
   const { id, mandate, bot, space } = c.run;
   if (mandate === undefined) {
     const whose = forRun(c.t, id);
     const own = whose === null ? null : everydayOf(c.t, bot, space, whose);
-    return [own, everydayOf(c.t, bot, space)].flatMap((m) => m ?? []);
+    return [own, everydayOf(c.t, bot, space)].flatMap((m) => (m === null ? [] : [{ m }]));
   }
   const m = findMandate(c.t, mandate);
-  return m?.space === space ? [m] : [];
+  if (m?.space !== space) return [];
+  const own = m.privateTo === undefined ? ownOf(c.t, m.id, forRun(c.t, id)) : null;
+  return own === null ? [{ m }] : [{ m: own }, { m, of: isForOnce }];
 }
 
 /** The time by which a sheet and its numbers count for this act. */
@@ -85,7 +94,7 @@ export const hasSite = (c: Case, origins: readonly [string, string]): boolean =>
 
 function termsWhere(c: Case, where: string, values: readonly string[]): GrantRow[] {
   try {
-    return mandatesFor(c).flatMap((m) => termsOf(c, m, where, values));
+    return mandatesFor(c).flatMap(({ m, of = () => true }) => termsOf(c, m, where, values).filter(of));
   } catch {
     return []; // one that cannot be read is as if it were not there
   }

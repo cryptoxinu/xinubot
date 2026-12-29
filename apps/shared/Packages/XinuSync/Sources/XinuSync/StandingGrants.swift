@@ -7,20 +7,22 @@ public struct StandingGrants: Codable, Sendable, Equatable {
   public struct Grant: Codable, Sendable, Equatable, Identifiable {
     public let id: GrantId
     public let state: String
-    public let uses: Int
-    public let notAfter: Millis
+    /// Not said of one for a talk that only another device may see, as `notAfter`.
+    public let uses: Int?
+    public let notAfter: Millis?
     /// Whether it allows anything at this moment, and if not, why.
     public let counts: Bool
     public let why: String?
     /// What was signed. One that this version cannot read is still shown, and can still be taken back.
     public let body: JSONValue?
-    /// In place of `body` for a task of a talk that only another device may see.
+    /// In place of `body` for work of a talk that only another device may see.
     public let words: String?
     /// The owner's name for the account or folder that it is about. `body` has only the id.
     public let place: String?
 
     public init(
-      id: GrantId, state: String = "in_force", uses: Int = 0, notAfter: Millis, counts: Bool = true,
+      id: GrantId, state: String = "in_force", uses: Int? = 0, notAfter: Millis?,
+      counts: Bool = true,
       why: String? = nil, body: JSONValue? = nil, words: String? = nil,
       place: String? = nil
     ) {
@@ -32,7 +34,10 @@ public struct StandingGrants: Codable, Sendable, Equatable {
     public var signed: GrantBody? { body.flatMap(Lenient.decode) }
 
     /// Its time is over or it is used up, so there is nothing left to take back.
-    public func hasEnded(at now: Millis) -> Bool { notAfter <= now || why == Self.isOver }
+    public func hasEnded(at now: Millis) -> Bool {
+      if let notAfter, notAfter <= now { return true }
+      return why == Self.isOver
+    }
     private static let isOver = ErrorCode.approvalExpired.rawValue
   }
 

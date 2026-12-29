@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Request } from 'playwright-core';
+import type { Sent } from '../types.ts';
 import type { Going } from './guard.ts';
 
 /** The form that a press is to send. */
@@ -120,6 +121,28 @@ export function withoutHeld(sent: readonly PressRequest[], held: readonly Asked[
     if (at > left.findIndex(isIt)) left.splice(at, 1);
   }
   return left;
+}
+
+/** What is known of the answers to a press. A page that comes is the answer to all that went before it. */
+export function answersOf(sent: readonly PressRequest[], form: Sending | null): Sent {
+  const page = sent.findLast((s) => s.kind === 'page');
+  const forms = sent.filter((s) => s.kind === 'form');
+  const own = forms.filter((s) => s.isOwn);
+  const status = [...(page === undefined ? [] : [page]), ...own].find((s) => isNo(s.status))?.status;
+  if (status != null) return { is: 'refused', status };
+  const asked = page === undefined ? own : [page];
+  if (asked.some((s) => !s.isOver)) return { is: 'waiting' };
+  // A download that nobody asked for breaks off too, and so does a page that another one overtakes.
+  const isLost = asked.some((s) => s.status === null || LED_ON.has(s.status));
+  if (isLost) {
+    // The site had taken the form before the page that came after it broke off.
+    if (form !== null && answerTo(form, sent) !== null) return { is: 'taken' };
+    return { is: page?.request.method() === 'GET' ? 'unseen' : 'lost' };
+  }
+  if (asked.length > 0) return { is: 'taken' };
+  if (forms.length === 0) return { is: sent.length === 0 ? 'nothing' : 'asked' };
+  const no = forms.find((s) => isNo(s.status))?.status;
+  return { is: 'unseen', ...(no == null ? {} : { status: no }) };
 }
 
 export const flat = (s: string): string => s.normalize('NFC').replace(/\s+/gu, ' ').trim();

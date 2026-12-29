@@ -18,6 +18,7 @@ import { checkSigned } from './keys.ts';
 import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { readsStore } from './free-list.ts';
+import { checkSeries, useMember } from './series.ts';
 import { blockOf } from './steps.ts';
 import { UNKNOWN_STORE, isWider } from './store-access.ts';
 import { record, traceOf } from './trace.ts';
@@ -115,17 +116,26 @@ function byApproval(
   id: string,
   o: VerifyParts & { c: Case; copies: readonly Copy[]; now: number; isForOthers: boolean },
 ): void {
-  const row = t.prepare('SELECT * FROM approvals WHERE id = ? AND action_id = ?').get([id, a.id]);
+  const row = t
+    .prepare(
+      `SELECT p.*, p.action_id = ?2 AS is_own FROM approvals p WHERE p.id = ?1
+         AND (p.action_id = ?2 OR EXISTS (SELECT 1 FROM send_series s WHERE s.action_id = ?2 AND s.approval_id = p.id))`,
+    )
+    .get([id, a.id]);
   if (row === undefined || typeof row['body'] !== 'string')
     throw new XinuError('approval_mismatch', 'the action has no approval');
-  if (row['consumed_at'] !== null) throw new XinuError('approval_mismatch', 'the approval was used');
   const signed = {
     ...{ kind: 'approval', body: row['body'], keyId: String(row['key_id']) },
     signature: String(row['signature']),
   } as const;
-  const body = parseSignedBody(signed.body, ['approval']);
+  const body = parseSignedBody(signed.body, ['approval', 'approval_series']);
+  const isSeries = body.kind === 'approval_series';
+  // Of a series each member is used up by itself, and the first of them must not end it for the others.
+  if (!isSeries && row['consumed_at'] !== null)
+    throw new XinuError('approval_mismatch', 'the approval was used');
   checkSigned(t, signed, body);
-  checkFields(a, body, o.now);
+  if (isSeries) checkSeries(t, a, body, o.now);
+  else checkFields(a, body, o.now);
   if (body.decision === 'never') throw new XinuError('approval_mismatch', 'the owner refused this');
   const despite = new Set(body.despite ?? []);
   const { c, dataRoot } = o;
@@ -138,7 +148,8 @@ function byApproval(
     const judged = judge(c, { dataRoot, grant: undefined });
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
   }
-  use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
+  if (isSeries) useMember(t, a.id, o.now);
+  else use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
 }
 
 /** What the owner has typed on a card for these people (R-547, point 6): it needs no signature, and is good for nothing else. */
