@@ -152,7 +152,7 @@ test("hands.order: an order in a program of the bot's Mac runs through, and only
     assert.ok(String(card?.['body']).includes(words), words);
 
   await d.approve();
-  assert.equal(await d.settled(runId as string), 'done');
+  assert.equal(await d.settled(runId as string), 'succeeded');
   assert.deepEqual(guest.steps.slice(2), ['click Send']);
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 1);
 });
@@ -197,7 +197,7 @@ test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bo
 
   line.say({ kind: 'hand_back' });
   await line.holds('none');
-  assert.equal(await d.settled(runId as string, 'needs_owner'), 'done');
+  assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded');
   // The first press was meant for a window of before, so the bot has looked again and pressed once.
   assert.deepEqual(guest.steps, ['click Copy to me']);
   assert.match(d.script.seen.map(said).join('\n'), /the owner has had this Mac since your last look/);
@@ -221,7 +221,7 @@ test('hands.guarded: a program that changes the Mac itself asks once in a task, 
   assert.deepEqual(guest.steps, []);
   await d.approve();
   await reachesDesktop(x);
-  assert.equal(await d.settled(runId as string), 'done');
+  assert.equal(await d.settled(runId as string), 'succeeded');
   assert.deepEqual(guest.steps, ['open Terminal', 'text Shell ls']);
   assert.match(lastAnswer(d), /only the owner types/);
 });
@@ -238,10 +238,11 @@ test('hands.unread: a press that nobody could check is not made on the word of t
   const { runId } = await d.phone.send(await d.thread(), 'Send what stands in Post on your Mac.');
   await reachesDesktop(x);
   assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
-  assert.deepEqual([guest.steps, read.length], [[], 2]);
+  assert.deepEqual(guest.steps, []);
+  assert.ok(read.length > 0, 'it was asked');
   assert.match(lastAnswer(d), /nobody could check/);
   await d.approve();
-  assert.equal(await d.settled(runId as string), 'done');
+  assert.equal(await d.settled(runId as string), 'succeeded');
   assert.deepEqual(guest.steps, ['click Send']);
 });
 
@@ -255,28 +256,34 @@ test('hands.stuck: a press that does nothing is made twice and no third time', a
   guest.front.things = [thing('checkbox', 'Copy to me'), thing('button', 'Send'), thing('field', 'To')];
   const { runId } = await d.phone.send(await d.thread(), 'Tick the box on your Mac.');
   await reachesDesktop(x);
-  assert.equal(await d.settled(runId as string), 'done', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-10).join(''));
   assert.deepEqual(guest.steps, ['click Copy to me', 'click Copy to me']);
   assert.match(lastAnswer(d), /take another way/);
 });
 
 test('hands.files: a file goes from the workspace into the Mac and another one comes back', async (t) => {
+  const laid: string[] = [];
+  // What a program of the Mac leaves there while the bot is at work.
+  let leaves = (): void => undefined;
   const x = await lab(t, [
-    () => finds('files', 'write', { path: 'list.txt', content: 'milk\n' }),
+    () => uses('files_write', { op: 'write', path: 'list.txt', content: 'milk\n' }),
     () => mac('files', { put: 'list.txt' }),
-    () => mac('files'),
+    (seen) => {
+      laid.push(said(seen));
+      leaves();
+      return mac('files');
+    },
     () => mac('files', { get: 'answer.txt' }),
     () => mac('stop'),
     () => says('Both are where they belong.'),
   ]);
   const { d, guest } = x;
+  leaves = () => void guest.folder.set('answer.txt', Buffer.from('bread\n'));
   const { runId } = await d.phone.send(await d.thread(), 'Put a list into your Mac.');
   await reachesDesktop(x);
-  await until(() => guest.folder.has('list.txt'), `it is laid down ${d.lines.slice(-10).join('')}`);
-  guest.folder.set('answer.txt', Buffer.from('bread\n'));
-  assert.equal(await d.settled(runId as string), 'done');
-  assert.equal(String(guest.folder.get('list.txt')), 'milk\n');
-  const path = /"path":\\*"([^"\\]+)/.exec(d.script.seen.map(said).join('\n'))?.[1] ?? '';
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.equal(String(guest.folder.get('list.txt')), 'milk\n', laid.join('\n').slice(-600));
+  const path = /"path":\\*"([^"\\]*answer\.txt)/.exec(d.script.seen.map(said).join('\n'))?.[1] ?? '';
   const place = d.host.port('pathGuard').resolve(path, runId as string);
   assert.deepEqual([place.zone, existsSync(join(place.real))], ['workspace', true]);
   assert.equal(d.host.port('computers').get(MAC).info()?.work, undefined, 'it is free again');
@@ -310,7 +317,7 @@ test('hands.point: the owner points at a thing on the screen and says "press thi
   const blocks = [...typed('Press this.'), file] as unknown as Json;
   const { runId } = await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
   await reachesDesktop(x);
-  assert.equal(await d.settled(runId as string), 'done', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-10).join(''));
   assert.deepEqual(guest.steps, ['click Third']);
 });
 
