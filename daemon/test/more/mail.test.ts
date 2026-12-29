@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Credentials } from '../../src/connections/types.ts';
 import { fileDraft } from '../../src/connectors/mail/file-draft.ts';
 import type { Letter } from '../../src/connectors/mail/letter.ts';
+import { localDraft } from '../../src/connectors/more/mac.ts';
 import type { Ask } from '../../src/web/http.ts';
 
 const c: Credentials = { token: () => Promise.resolve('mock'), entry: () => undefined, claims: () => null };
@@ -19,6 +20,23 @@ const letter: Letter = {
   files: [{ name: 'file.txt', mediaType: 'text/plain', data: Buffer.from('contents') }],
 };
 const reply = { messageId: 'original', threadId: 'thread' };
+test('Mail receives just the selected account, reply, text, recipients and named files', async (t) => {
+  await localDraft(letter, t.signal, (q, signal) => {
+    assert.equal(signal, t.signal);
+    assert.deepEqual(q, {
+      kind: 'mail',
+      from: letter.from.address,
+      reply: letter.answers?.id,
+      to: letter.to,
+      cc: letter.cc,
+      bcc: letter.bcc,
+      subject: letter.subject,
+      text: 'Here it is.',
+      files: [{ name: 'file.txt', bytes: Buffer.from('contents').toString('base64') }],
+    });
+    return Promise.resolve({ saved: true });
+  });
+});
 for (const provider of ['imap', 'gmail', 'graph'] as const) {
   test(`draft only, in the right thread at ${provider}`, async (t) => {
     let body = '';

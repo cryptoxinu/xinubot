@@ -85,25 +85,41 @@ function page(nonce, expected) {
       'input:not([type=text],[type=search],[type=email],[type=tel],[type=url],:not([type])),[autocomplete*=password],[autocomplete*=one-time-code],[autocomplete^=cc-]',
     );
   const fingerprint = (e) =>
-    [location.href, e.type, label(e), e.href, e.target, e.formAction, e.form?.action, e.form?.target].join(
-      '\n',
-    );
+    [
+      location.href,
+      e.type,
+      label(e),
+      e.innerText,
+      e.href,
+      e.target,
+      e.formAction,
+      e.form?.action,
+      e.form?.target,
+    ].join('\n');
   function read() {
     controls.clear();
     const items = [];
     for (const e of document.querySelectorAll('a[href],button,[role=button],input,textarea')) {
       if (!eligible(e)) continue;
       const name = label(e);
-      const ref = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+      const ref = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+        n.toString(16).padStart(2, '0'),
+      ).join('');
       controls.set(ref, { e, version: fingerprint(e) });
-      items.push({ ref, name, kind: e.type || e.tagName });
+      items.push({
+        ref,
+        name,
+        kind: e.type || e.tagName,
+        tag: e.tagName.toLowerCase(),
+        visible: (e.innerText ?? '').trim().slice(0, 90),
+      });
       if (items.length >= 100) break;
     }
     return {
       site: location.origin,
       title: document.title.slice(0, 256),
-      text: document.body.innerText.slice(0, 16000),
       items,
+      text: document.body.innerText.slice(0, 16000),
     };
   }
   function act({ op, ref, text }) {

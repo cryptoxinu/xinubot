@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json } from '@xinu/proto';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
@@ -12,7 +12,7 @@ import { type App, item, operation, text, word } from './tool.ts';
 type Ask = (q: Record<string, unknown>, signal?: AbortSignal) => Promise<Json>;
 /** A signed, fixed-purpose application, never a shell. Neither text nor an app token goes into argv. */
 const helper = '/Applications/Xinu Connect.app/Contents/MacOS/XinuConnect';
-export const askMac: Ask = (q, signal) =>
+const invoke: Ask = (q, signal) =>
   new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const child = execFile(
@@ -38,9 +38,20 @@ export const askMac: Ask = (q, signal) =>
     child.stdin?.end(JSON.stringify(q));
   });
 
-export async function localDraft(letter: Letter, signal: AbortSignal): Promise<void> {
+// Launch Services delivers a callback to one instance. Start the next only after this one exits.
+let available = Promise.resolve();
+const askMac: Ask = (q, signal) => {
+  const result = available.then(() => invoke(q, signal));
+  available = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+};
+
+export async function localDraft(letter: Letter, signal: AbortSignal, ask: Ask = askMac): Promise<void> {
   const { from, to, cc, bcc, subject, files, answers } = letter;
-  const result = await askMac(
+  const result = await ask(
     {
       kind: 'mail',
       from: from.address,
@@ -81,7 +92,7 @@ export function macCommand(
       case 'find':
         return run('search', { term: query, token: key(c), show_window: 'no' });
       case 'read':
-        return run('open-note', { id, show_window: 'no' });
+        return run('open-note', { id, show_window: 'no', open_note: 'no', exclude_trashed: 'yes' });
       case 'add':
         return run('create', { title, text, open_note: 'no' });
       case 'change':

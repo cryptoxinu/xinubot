@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import type { Json, JsonObject } from '@xinu/proto';
+import { classify, type BrowserAct } from '../../browser/classify.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import { XinuError } from '../../errors.ts';
+import { clearForSocket } from '../../own-socket.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 import type { Clock } from '../../ports.ts';
+import { risksOf } from '../../tools/browser/payload.ts';
 import { isObject, jsonOf } from '../shared/api-reader.ts';
 import { type App, operation, text, word } from './tool.ts';
 
@@ -21,7 +25,7 @@ interface Request {
 }
 interface Session {
   socket: Socket;
-  controls: Map<string, JsonObject>;
+  controls: Map<string, { origin: string; control: string; kind: string; visible: string; tag: string }>;
   run?: string;
   pending: Request | null;
 }
@@ -29,8 +33,10 @@ interface Session {
 /** One native port for the life of the shared document. Nothing listens on TCP. */
 export class TabBridge {
   #server: Server | undefined;
+  readonly #ports = new Set<Socket>();
   #session: Session | null = null;
   async listen(path: string, clock: Clock): Promise<void> {
+    clearForSocket(path);
     const server = createServer((socket) => this.#accept(socket, clock));
     this.#server = server;
     await new Promise<void>((resolve, reject) => {
@@ -39,11 +45,17 @@ export class TabBridge {
     });
   }
   #accept(socket: Socket, clock: Clock): void {
+    if (this.#ports.size >= 4) {
+      socket.destroy();
+      return;
+    }
+    this.#ports.add(socket);
     const one: Session = { socket, pending: null, controls: new Map() };
     const timer = clock.setTimer(10 * 60_000, () => socket.destroy());
     let bytes = Buffer.alloc(0);
     socket.on('error', () => socket.destroy());
     socket.on('close', () => {
+      this.#ports.delete(socket);
       timer.cancel();
       if (this.#session === one) this.#session = null;
       one.pending?.end();
@@ -74,20 +86,52 @@ export class TabBridge {
   get active(): boolean {
     return this.#session?.socket.destroyed === false;
   }
-  details(op: string, args: Record<string, string>, run: string): JsonObject {
-    if (op === 'read') return {};
+  details(op: string, args: Record<string, string>, run: string) {
     const s = this.#session;
-    const control = s?.controls.get(args['ref'] ?? '');
+    const ref = args['ref'] ?? '';
+    const control = s?.controls.get(ref);
     if (!this.active || s?.run !== run || !control)
       throw new XinuError('superseded', 'Read the shared page again.');
-    return control;
+    const { origin, control: name, visible, tag, kind } = control;
+    const act: BrowserAct =
+      op === 'type' ? { kind: 'type', ref, text: args['text'] ?? '' } : { kind: 'click', ref };
+    // This handoff never grants the planned-search exception or broad access to form values.
+    const judged = classify(
+      act,
+      {
+        role: tag,
+        name,
+        visibleText: visible,
+        tag,
+        inputType: kind,
+        origin,
+        submits: kind === 'submit',
+        opensMenu: false,
+        isPaging: false,
+        isTab: false,
+        isCalendar: false,
+        opensFileChooser: false,
+        takesText: tag === 'input' || tag === 'textarea',
+        inNotice: false,
+        isAccount: true,
+      },
+      null,
+    );
+    const label = insideQuotes(name.replace(/\s+/g, ' '));
+    const action = act.kind === 'type' ? 'Type ' + JSON.stringify(act.text) + ' in' : 'Click';
+    return {
+      target: { ...control, class: judged.class },
+      risks: risksOf(act, judged.class),
+      payload: Buffer.from(`${action} “${label}” on ${origin}`),
+      ...(act.kind === 'type' ? { typed: { origin, text: act.text } } : {}),
+    };
   }
   ask(op: string, args: Record<string, string>, signal: AbortSignal, run: string): Promise<Json> {
     const s = this.#session;
     if (!s || s.socket.destroyed || s.pending || signal.aborted || (s.run !== undefined && s.run !== run))
       return Promise.reject(gone());
     s.run = run;
-    this.details(op, args, run);
+    if (op !== 'read') this.details(op, args, run);
     s.controls.clear();
     return new Promise((resolve, reject) => {
       const id = randomUUID();
@@ -100,13 +144,22 @@ export class TabBridge {
           s.pending = null;
           if (!isObject(result) || signal.aborted || s !== this.#session) return reject(gone());
           const { site, items } = result;
-          if (op === 'read' && typeof site === 'string' && Array.isArray(items)) {
+          if (
+            op === 'read' &&
+            typeof site === 'string' &&
+            URL.canParse(site) &&
+            /^https?:\/\//.test(site) &&
+            new URL(site).origin === site &&
+            Array.isArray(items)
+          ) {
             for (const item of items.slice(0, 100)) {
               if (!isObject(item)) continue;
-              const { ref, name, kind } = item;
+              const { ref, name, kind, visible, tag } = item;
               if (typeof ref === 'string' && typeof name === 'string' && typeof kind === 'string')
                 s.controls.set(ref, {
-                  site: site.slice(0, 300),
+                  origin: site,
+                  visible: typeof visible === 'string' ? visible.slice(0, 90) : '',
+                  tag: typeof tag === 'string' ? tag.slice(0, 20) : '',
                   control: name.slice(0, 90),
                   kind: kind.slice(0, 30),
                 });
@@ -120,7 +173,7 @@ export class TabBridge {
     });
   }
   disconnect(): void {
-    this.#session?.socket.destroy();
+    for (const socket of this.#ports) socket.destroy();
     this.#session = null;
   }
   stop(): void {

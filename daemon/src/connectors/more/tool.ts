@@ -8,7 +8,7 @@ import { registerFacts, registerFloor, signature } from '../../policy/index.ts';
 import { readAnswer, readLabels } from '../../tools/account-answers.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import { argsText } from '../../tools/schema.ts';
-import type { Operation, Tool } from '../../tools/types.ts';
+import type { ActionFacts, Operation, Tool } from '../../tools/types.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { isObject } from '../shared/api-reader.ts';
 import { masker } from '../shared/mask.ts';
@@ -37,7 +37,11 @@ export interface App {
   descriptor: ConnectionDescriptor;
   description: string;
   operations: Record<string, Operation>;
-  details?(op: string, args: Record<string, string>, run: string): JsonObject;
+  details?(
+    op: string,
+    args: Record<string, string>,
+    run: string,
+  ): Pick<ActionFacts, 'target' | 'payload' | 'risks' | 'typed'>;
   call(op: string, args: Record<string, string>, c: Credentials, run: string): Promise<Json>;
 }
 export function bring(h: Host, app: App): void {
@@ -45,10 +49,26 @@ export function bring(h: Host, app: App): void {
   const name = descriptor.id;
   registerConnection(descriptor);
   registerFacts(name, '*', []);
+  if (name === 'chrome_tab') registerFacts(name, 'type', ['typed']);
   registerAccountTool(name, name);
   for (const [op, spec] of Object.entries(operations)) {
     if (spec.effect === 'external_effect' && (name === 'chrome_tab' || name === 'trello' || op === 'change'))
       registerFloor(name, op, null, () => [signature('always_ask')]);
+  }
+  function facts(op: string, raw: unknown, ctx: { space: string; runId: string }) {
+    const a = raw as Record<string, string>;
+    const account = String(a['account']);
+    const { signIn, label } = h.store.readTx((r) => connected(r, name, account, ctx.space));
+    const extra = operations[op]?.effect === 'external_effect' ? app.details?.(op, a, ctx.runId) : undefined;
+    return {
+      account,
+      subject: { kind: 'account', account } as const,
+      machine: 'host' as const,
+      risks: [],
+      payload: Buffer.from(argsText(a)),
+      ...extra,
+      target: { ...a, account, signIn, label, ...extra?.target },
+    };
   }
   const tool: Tool = {
     name,
@@ -57,36 +77,17 @@ export function bring(h: Host, app: App): void {
     load: 'deferred',
     localSummary: description.slice(0, 100),
     summary: () => 'Working in ' + descriptor.name,
-    facts(op, raw, ctx) {
-      const a = raw as Record<string, string>;
-      const account = String(a['account']);
-      const { signIn, label } = h.store.readTx((r) => connected(r, name, account, ctx.space));
-      return Promise.resolve({
-        account,
-        subject: { kind: 'account', account },
-        machine: 'host',
-        risks: [],
-        target: { ...a, account, signIn, label, ...app.details?.(op, a, ctx.runId) },
-        payload: Buffer.from(argsText(a)),
-      });
-    },
+    facts: (op, raw, ctx) => Promise.resolve(facts(op, raw, ctx)),
     async run(op, raw, ctx) {
       requireGoing(ctx);
       const a = raw as Record<string, string>;
-      const account = String(a['account']);
-      const { signIn, label } = h.store.readTx((r) => connected(r, name, account, ctx.space));
+      const { account, target, payload } = facts(op, raw, ctx);
       const writes = operations[op]?.effect === 'external_effect';
       if (
         writes &&
         (!ctx.approved ||
-          !sameJson(ctx.approved.target, {
-            ...a,
-            account,
-            signIn,
-            label,
-            ...app.details?.(op, a, ctx.runId),
-          }) ||
-          !Buffer.from(argsText(a)).equals(ctx.approved.payload))
+          !sameJson(ctx.approved.target, target) ||
+          !Buffer.from(payload).equals(ctx.approved.payload))
       )
         throw new EffectNotApplied('Choose the current account and item.');
       const result = await h.port('connections').use(
@@ -99,7 +100,7 @@ export function bring(h: Host, app: App): void {
           return answer;
         },
         AbortSignal.any([ctx.stopping, ctx.signal]),
-        signIn,
+        target.signIn,
       );
       const answer = readAnswer(
         { account },

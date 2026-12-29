@@ -24,13 +24,24 @@ test('Chrome native messaging: one handoff, one run, stop cancels the outstandin
   const ask = b.ask('read', {}, t.signal, 'run');
   const [command] = (await once(socket, 'data')) as [Buffer];
   const { request } = JSON.parse(command.subarray(4).toString()) as { request: string };
-  const result = { site: 'https://example.test', items: [{ name: 'Save', ref: 'one', kind: 'button' }] };
+  const result = {
+    site: 'https://example.test',
+    items: [
+      { name: 'Save', ref: 'one', kind: 'button', tag: 'button', visible: 'Save' },
+      { name: 'Name', ref: 'field', kind: 'text', tag: 'input' },
+      { name: 'Pay now', ref: 'order', kind: 'submit', tag: 'button' },
+    ],
+  };
   socket.write(frame({ request, result }));
   assert.deepEqual(await ask, result);
-  assert.deepEqual(b.details('click', { ref: 'one' }, 'run'), {
-    site: result.site,
-    control: 'Save',
-    kind: 'button',
+  const facts = b.details('click', { ref: 'one' }, 'run');
+  assert.equal(facts.target.origin, result.site);
+  assert.equal(facts.target.control, 'Save');
+  assert.match(facts.payload.toString(), /Click “Save” on https:\/\/example.test/);
+  assert.ok(b.details('click', { ref: 'order' }, 'run').risks.includes('purchase'));
+  assert.deepEqual(b.details('type', { ref: 'field', text: 'Sam' }, 'run').typed, {
+    origin: result.site,
+    text: 'Sam',
   });
   assert.throws(() => b.details('click', { ref: 'two' }, 'run'));
   assert.throws(() => b.details('click', { ref: 'one' }, 'other'));

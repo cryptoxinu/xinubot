@@ -580,6 +580,9 @@ export class Imap implements MailBackend {
       const boxes = placed(await s.boxes()).filter((b) => b.role === 'drafts');
       const [box] = boxes;
       if (!box || boxes.length !== 1) return false;
+      // A folder such as Shared/Drafts is not evidence of a private destination.
+      if (!box.marks.includes('\\drafts') && /[/.\\]/.test(box.name.replace(/^inbox[/.\\]/i, '')))
+        return false;
       check();
       await s.addDraft(box.raw, raw);
       return true;
