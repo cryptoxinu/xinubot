@@ -61,7 +61,7 @@ enum Formula {
   }
 }
 
-struct Sketch: View {
+struct EditableDrawing: View {
   let items: [SketchItem]
   let model: KitModel
   @State private var selected: String?

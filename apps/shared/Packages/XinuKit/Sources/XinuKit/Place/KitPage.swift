@@ -41,7 +41,7 @@ public struct KitPage: View {
         if let free = model.view.free {
           PageCanvas(page: free, model: model, bot: bot, act: act).id(free.digest)
         }
-        if let sketch = model.view.sketch { Sketch(items: sketch, model: model) }
+        if let sketch = model.view.sketch { EditableDrawing(items: sketch, model: model) }
         WithRest(isThere: isSimple, isOpen: $showsRest) { parts(compose) }
       }
     }
