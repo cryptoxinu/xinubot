@@ -5,7 +5,7 @@ import { setTimeout } from 'node:timers/promises';
 import type { HouseCard, HousePairAnswer, JsonObject, PartId } from '@xinu/proto';
 import { type SimulatedHouse, simulatedHouse } from '../../../fakes/house/index.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { until } from '../support/model-lab.ts';
+import { until, untilTold } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { now, pair, withHouse } from '../house/support/with-daemon.ts';
 import { type FakeNode, houseKey, nodeOf, pairs, signs, signsHouse } from './fake-node.ts';
@@ -156,10 +156,13 @@ test('offline_is_not_host, daemon.house_node: an order waits for a Mac that is a
   d.later(11 * 60_000);
   await laptop.comes();
   await until('it is back', () => placeOf(d) === 'here');
-  await d.waited(25_000);
+  // Its program says what it holds a moment later, and from then on the order has its time.
+  await untilTold('the late order was looked at', async () => {
+    await d.waited(25_000);
+    return d.rows('SELECT part_id FROM house_waiting').length === 0;
+  });
   await setTimeout(500);
   assert.equal(isOn(there), false, 'an order of eleven minutes ago was carried out');
-  assert.deepEqual(d.rows('SELECT part_id FROM house_waiting'), []);
 });
 
 test('revocation, daemon.house_node: a Mac in another network does nothing there, and a removed one takes its house along', async (t) => {
