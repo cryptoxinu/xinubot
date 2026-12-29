@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import XinuProtocol
 
 public enum TalkState: Sendable, Equatable {
   case idle

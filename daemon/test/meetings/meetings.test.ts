@@ -12,6 +12,7 @@ import type {
 } from '@xinu/proto';
 import { WRITE_AGAIN, WRITE_UP } from '../../src/meetings/service.ts';
 import { PAGE } from '../../src/meetings/tool.ts';
+import type { PurgeCard } from '../../src/memory/purge/purger.ts';
 import { openOf } from '../../src/store/index.ts';
 import { type NotesDesk, call, notesDesk, says } from '../support/fake-notes.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -399,6 +400,29 @@ test('meetings.only_the_mac: nobody else says what was heard, and a private talk
   const last = textOf(d.script.seen.at(-1) ?? assert.fail());
   assert.match(last, /there is no such meeting in this space/);
   assert.doesNotMatch(last, /green paint/);
+});
+
+test('meetings.purge: only devices that see the talk can see its notes and lines on the card', async (t) => {
+  const x = await desk(t);
+  const m = await x.start({ title: 'The hall' });
+  await x.heard(m.id, [said(1, 'Green paint for the hall.')]);
+  const line = `mtl:${m.id}:1`;
+  const card = async (by: ScriptedDevice, ref: string): Promise<PurgeCard> =>
+    (await by.call('GET', `/memory/search?places=1&refs=${ref}`)) as unknown as PurgeCard;
+  const items = async (by: ScriptedDevice) =>
+    (await card(by, m.id)).items.map((i) => [i.ref, i.goesWith ?? false]);
+  const both = [
+    [m.id, false],
+    [line, true],
+  ];
+  assert.deepEqual(await items(x.d.phone), both);
+  x.d.store.tx((w) =>
+    w.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([x.listener.id, m.threadId]),
+  );
+  assert.deepEqual(await items(x.listener), both);
+  assert.deepEqual(await items(x.d.phone), []);
+  assert.deepEqual((await card(x.d.phone, line)).items, []);
+  assert.equal((await card(x.listener, line)).items[0]?.preview, 'Green paint for the hall.');
 });
 
 test('late.meetings: a value that is taken later goes out of the transcript, the name and the notes', async (t) => {

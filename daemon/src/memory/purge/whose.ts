@@ -111,6 +111,11 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     sty_: ofRun('SELECT run_id FROM style_events WHERE id = ?'),
     fpk_: ofThread('SELECT thread_id FROM find_picks WHERE id = ?'),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
+    mtg_: ofThread('SELECT thread_id FROM meetings WHERE id = ?'),
+    'mtl:': (x, key) => {
+      const { source } = taken(key);
+      return source.startsWith('mtg_') && x.other(source);
+    },
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
     // The memory.

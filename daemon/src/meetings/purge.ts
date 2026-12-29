@@ -29,6 +29,8 @@ export const meetingRows: RowPlace[] = [
       title: "'A line of a meeting'",
       says: 'x.text',
     },
+    // Gather the words before the cascade, so that the card can offer copies in files and other rows too.
+    goes: `SELECT 'mtl:' || meeting_id || ':' || n AS ref FROM meeting_lines WHERE meeting_id IN ${REFS}`,
     remove: "DELETE FROM meeting_lines WHERE meeting_id || ':' || n = :key",
   },
 ];

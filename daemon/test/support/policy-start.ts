@@ -14,6 +14,7 @@ import type {
   MessageBlock,
   OwnerBody,
   RouteId,
+  TextBlock,
 } from '@xinu/proto';
 import { type BotsOptions, botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
@@ -131,10 +132,13 @@ export interface PolicyTest {
   child(of: string): string;
   /**
    * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
-   * `words`: what the owner typed to begin it.
+   * `words`: what began it, typed unless the app says how it was heard.
    */
   atWork(
-    o?: { thread?: string; device?: string; words?: string } & Record<string, SqlValue>,
+    o?: { thread?: string; device?: string; words?: string; heard?: TextBlock['heard'] } & Record<
+      string,
+      SqlValue
+    >,
   ): Promise<AtWork>;
   /** The same for work that a time began: nobody watches it, and the owner has said nothing in it. */
   onTime(thread?: string): Promise<AtWork>;
@@ -374,13 +378,16 @@ export async function policyStart(
       return id;
     },
     async atWork(runOf = {}) {
-      const { thread = p.thread(), device = p.phone.deviceId, words = 'Go on', mode, ...set } = runOf;
+      const { thread = p.thread(), device = p.phone.deviceId, words = 'Go on', heard, mode, ...set } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
             ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
-            blocks: typed(words),
+            blocks:
+              heard === undefined
+                ? typed(words)
+                : [{ type: 'text', text: words, inputKind: 'spoken', heard }],
           });
           for (const [column, value] of Object.entries(set))
             t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([value ?? null, made.runId]);
