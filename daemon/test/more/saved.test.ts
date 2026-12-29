@@ -53,7 +53,7 @@ test('daemon.mail: a real draft card goes to the connected mailbox without switc
     .port('toolRegistry')
     .all()
     .find((t) => t.name === 'mail');
-  assert.ok(tool?.operations['save_draft'] && tool.facts);
+  assert.ok(tool?.operations['save_draft'] && typeof tool.facts === 'function');
   const ctx: ToolContext = {
     threadId: draft.threadId,
     bot: draft.bot,

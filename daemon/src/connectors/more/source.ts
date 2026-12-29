@@ -103,7 +103,8 @@ export function issueSource(h: Host, http: Transport, name: Service): TriggerSou
     describe(_, t) {
       const { prior, maxRunsPerDay } = params(name, t);
       const event = name === 'linear' ? 'an open issue is assigned to you' : 'a new unresolved issue appears';
-      return `when ${event} at ${String(prior['label'] ?? names[name])}. Every 5 minutes, the first 100 issues. At most ${maxRunsPerDay} runs a day, with the issue title and no tools.`;
+      const label = typeof prior['label'] === 'string' ? prior['label'] : names[name];
+      return `when ${event} at ${label}. Every 5 minutes, the first 100 issues. At most ${maxRunsPerDay} runs a day, with the issue title and no tools.`;
     },
     async poll(w, state, signal) {
       const { account, page } = await read(w, signal);

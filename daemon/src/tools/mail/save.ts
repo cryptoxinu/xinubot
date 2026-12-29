@@ -38,13 +38,13 @@ function selected(p: MailToolParts, a: SaveArgs, ctx: ToolContext) {
     const mail = d.target as unknown as MailTarget;
     if (mail.channel !== 'mail' || mail.account !== row.id || !mail.from)
       throw new XinuError('superseded', 'Choose the sending account again.');
-    const target: JsonObject = {
+    const target = {
       draftId: d.id,
       rev: d.rev,
       account: row.id,
       signIn: signInOf(r, row),
       mail: d.target,
-    };
+    } satisfies JsonObject;
     return { places, row, mail, target, text: Buffer.from(wholeText(drafts.textOf(r, d), d)) };
   });
 }
@@ -79,15 +79,7 @@ export async function save(p: MailToolParts, a: SaveArgs, ctx: ToolContext): Pro
     return item;
   };
   const { places, row, mail, target, text } = check();
-  await places.sender.saveDraft(
-    places,
-    row,
-    String(target['signIn']),
-    mail,
-    { key, text },
-    ctx.signal,
-    check,
-  );
+  await places.sender.saveDraft(places, row, target.signIn, mail, { key, text }, ctx.signal, check);
   return {
     content: [{ type: 'text', text: 'Saved in Drafts. Nothing was sent.' }],
     origin: 'system',
