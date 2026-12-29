@@ -182,6 +182,16 @@ test('removing.ends_accounts: while it is removed every account goes, and only t
   await until('the last word', () => d.mac.report?.ended === true);
 });
 
+test('removing.without_connections: when no service can be told, the operator still hears how it is, and not that it is over', async (t) => {
+  const d = await wholeDaemon(t, [], { hosted: { operatorName: HOST }, without: ['connections'] });
+  await until('the report', () => d.mac.report !== null);
+  assert.ok(d.rows('SELECT id FROM accounts').length > 0);
+  d.mac.operatorActs = [{ n: 1, kind: 'removing', askedAt: 1000 }];
+  await d.mac.call('daemon.installation_changed', {});
+  await until('the act is reported', () => d.mac.report?.actsWritten === 1);
+  assert.equal(d.mac.report?.ended, undefined);
+});
+
 test('hosted.unsupported: what a computer of another person does not give is not even asked for', async (t) => {
   const d = await wholeDaemon(t, [], { hosted: { operatorName: HOST } });
   const helper = d.host.port('helper');

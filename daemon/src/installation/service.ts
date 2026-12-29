@@ -192,9 +192,10 @@ export class InstallationService implements Installation {
     });
   }
 
+  /** When Connections is off no service can be told, and the operator hears the rest all the same. */
   #end(): void {
     const connections = this.#h.optional('connections');
-    if (connections !== undefined) this.#h.store.tx((t) => endAccounts(t, connections));
+    if (connections !== null) this.#h.store.tx((t) => endAccounts(t, connections));
   }
 
   async #readActs(): Promise<void> {
