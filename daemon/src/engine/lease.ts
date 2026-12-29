@@ -26,6 +26,7 @@ import {
   whyNot,
 } from './go-on.ts';
 import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
+import { DEVICE_GONE, isLeftRun } from './automation-visibility.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
 import { PLAN_BUSY } from './plan-busy.ts';
@@ -137,6 +138,11 @@ export class Workers {
         endRun(e, t, queued, timeUp(queued));
         return null;
       }
+      // Also one that the end of another run has just queued there, or that a restore brought back.
+      if (isLeftRun(t, queued.id)) {
+        endRun(e, t, queued, { state: 'cancelled', reason: DEVICE_GONE });
+        return null;
+      }
       if (queued.link === 'handoff') {
         const board = linkHooks();
         // The part that hands work on is not there: the task waits for it.
@@ -199,6 +205,7 @@ export class Workers {
     const next = e.store.tx((t) => {
       const waiting = readRun(t, runId);
       if (waiting.state !== 'needs_owner' || e.pauseSwitch.isHeld || isPaused(t)) return null;
+      if (isLeftRun(t, runId)) return { stopped: cancelTree(e, t, waiting, DEVICE_GONE) };
       const wait = {
         needs: waiting.needs ?? 'question',
         ref: waiting.waitRef ?? '',
@@ -295,6 +302,7 @@ export class Workers {
     const next = e.store.tx((t) => {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
+      if (isLeftRun(t, now.id)) return { stopped: cancelTree(e, t, now, DEVICE_GONE) };
       if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
       if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));

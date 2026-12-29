@@ -322,6 +322,49 @@ test('house.sonos.favourite: it is no louder than it may be, and an answer that 
   assert.deepEqual(starts(h.bath), [`AddURIToQueue ${JAZZ}`]);
 });
 
+test('house.sonos.favourite: each room beside it keeps to its own limit, and one that stays loud holds back a bot by itself and no order', async (t) => {
+  const h = rooms(t);
+  saves(h);
+  for (const s of [h.living, h.bath]) {
+    h.home.joins(s, h.kitchen);
+    h.limits.set(s.ref, 30);
+  }
+  Object.assign(h.bath, { volume: 90, lies: true });
+  const plays = (more: { isOrdered?: true }) => {
+    Object.assign(h.living, { volume: 80 });
+    h.kitchen.asked.length = 0;
+    return h.ended(
+      h.sonos.act(h.ask, {
+        ...{ ref: h.kitchen.ref, value: { favourite: 'dinner jazz' }, ...more },
+        allowed: (ref) => ({ name: `${h.home.of(ref).name} speaker`, most: h.limits.get(ref) ?? 50 }),
+      }),
+    );
+  };
+  const alone = await plays({});
+  assert.deepEqual([alone.result, h.living.volume, starts(h.kitchen)], ['failed', 30, []]);
+  assert.match(alone.words ?? '', /Bath speaker stayed too loud/);
+
+  const ordered = await plays({ isOrdered: true });
+  const quieter = 'Living room speaker turned down to 30.';
+  assert.deepEqual(
+    [ordered.result, ordered.words, h.kitchen.play],
+    ['confirmed', `${quieter} Bath speaker did not get quieter.`, 'PLAYING'],
+  );
+  assert.deepEqual(
+    ordered.lowered?.map((l) => [l.ref, l.from]),
+    [[h.living.ref, 80]],
+  );
+
+  // The same report as of a station when its answer gets lost on the way.
+  h.kitchen.losesNext = true;
+  const lost = await plays({ isOrdered: true });
+  assert.deepEqual([lost.result, starts(h.kitchen)], ['failed', [`AddURIToQueue ${JAZZ}`]]);
+  assert.equal(
+    lost.words,
+    "I couldn't confirm playback. I may have put it in the queue. I turned down Living room speaker.",
+  );
+});
+
 test('house.sonos.lost: an act whose answer got lost is looked up and never sent a second time', async (t) => {
   const h = rooms(t);
   plays(
@@ -538,6 +581,17 @@ test('house.sonos.group: when one that plays along stays loud or says nothing, n
     notTurnedDown(['A', 'B'], ['C']),
     'A and B are too loud and did not get quieter, and C plays along and did not say how loud it is. So I started nothing.',
   );
+});
+
+test('house.sonos.group: a play looks once at the group and at what it does before it starts, and once more in the turn of the write', async (t) => {
+  const h = rooms(t);
+  h.home.joins(h.bath, h.kitchen);
+  h.bath.volume = 90;
+  assert.equal((await h.act(h.kitchen, 'playing')).result, 'confirmed');
+  const { asked } = h.kitchen;
+  const before = asked.slice(0, asked.indexOf('Play'));
+  const count = (action: string): number => before.filter((a) => a === action).length;
+  assert.deepEqual([count('GetZoneGroupState'), count('GetTransportInfo')], [1, 1], before.join(', '));
 });
 
 test('house.sonos.list: one that is not theirs stays out with its household, now and at every later look', async (t) => {

@@ -12,6 +12,7 @@ import {
   isNumber,
   isOdd,
   isStrong,
+  isWrittenAsName,
   span,
   trimmed,
   wordSet,
@@ -132,7 +133,7 @@ const opensBefore = (list: readonly Token[], i: number): boolean =>
   list.slice(Math.max(0, i - 8), i).some((t) => OPENS.test(bare(t.text)));
 
 /** Ways to sign in that are no password. */
-const OTHER_WAY = wordSet(
+export const OTHER_WAY = wordSet(
   'google apple facebook microsoft email e-mail mail face fingerprint touch sso username passkey phone sms link qr your my the one two',
 );
 /** "The wifi is called Harbour and you get in with seagull soup", "you log in to the router with velvet hammer". */
@@ -286,7 +287,7 @@ function newOne(list: readonly Token[], i: number): Found[] {
   if (value === undefined) return [];
   const inner = trimmed(value);
   const text = list[is! + 1]!.text.replace(/[.,;:!?)"”']+$/, '');
-  const isMade = isOdd(text) || /^\p{L}{3,}(?:-\p{L}{3,})+$/u.test(text);
+  const isMade = (isOdd(text) && !isWrittenAsName(text)) || /^\p{L}{3,}(?:-\p{L}{3,})+$/u.test(text);
   return isMade && !isNumber(text) ? [found(inner, 'login', 'password')] : [];
 }
 
@@ -314,7 +315,9 @@ function serviceIn(list: readonly Token[]): Found[] {
   const text = trimmed(last).text;
   const hasUser = list.slice(1, -1).some((t) => isAddress(t.text));
   if (!hasUser && list.length > 2) return [];
-  const isMade = isOdd(text) || (/^\p{L}{3,}(?:-\p{L}{3,})+$/u.test(text) && !NO_VALUE.test(text));
+  const isMade =
+    (isOdd(text) && !isWrittenAsName(text)) ||
+    (/^\p{L}{3,}(?:-\p{L}{3,})+$/u.test(text) && !NO_VALUE.test(text));
   const isWord = hasUser && /^\p{L}{6,}$/u.test(text) && !CHAT.has(bare(text));
   return (isMade && !isNumber(text)) || isWord ? [found(trimmed(last), 'login', 'password')] : [];
 }

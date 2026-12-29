@@ -11,6 +11,17 @@ type Right = (t: Tx) => void;
 const rights = new Registry<string, Right>('listener for a clock that is right');
 /** In `wire`. Runs in the transaction in which the owner says that the clock is right as it is. */
 export const onClockRight = (fn: Right): void => rights.add('right', fn);
+/** `undo`: the button on a card. `takeover`: a run whose computer they took. */
+export interface Press {
+  kind: 'undo' | 'takeover';
+  /** The card, or the run. */
+  ref: string;
+  deviceId: string;
+}
+const presses = new Registry<string, (t: Tx, p: Press) => void>('listener for a press of the owner');
+/** In `wire`. What it writes holds together with what the press did, or not at all. */
+export const onOwnerPress = (fn: (t: Tx, p: Press) => void): void => presses.add('press', fn);
+export const ownerPressed = (t: Tx, p: Press): void => presses.get('press')?.(t, p);
 /** So long without a sign is a while. */
 const AWAY_MS = 24 * 60 * 60_000;
 /**
