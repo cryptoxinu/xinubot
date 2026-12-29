@@ -43,6 +43,10 @@ export interface FakeTelnyx {
   loses: string[];
   /** The next action of each of these names is not done, and nobody is told why. */
   fails: string[];
+  /** Accept hangup without ending the call or sending an event. */
+  ignoresHangup: boolean;
+  statusReads: number;
+  status: 'offline' | 'incomplete' | 'ok';
   /** Marks come back only when the test says so. */
   isSlow: boolean;
   newest(): FakeCall;
@@ -94,7 +98,15 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
   const x: FakeTelnyx = {
     publicKey: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64'),
     ...{ calls: [], numbers: [BOTS_NUMBER], kind: 'fixed line', isClosed: false, isSlow: false },
-    ...{ losesAnswer: false, hides: 0, loses: [], fails: [] },
+    ...{
+      losesAnswer: false,
+      hides: 0,
+      loses: [],
+      fails: [],
+      ignoresHangup: false,
+      statusReads: 0,
+      status: 'ok',
+    },
     newest: () => x.calls.at(-1) ?? raise('nobody was called'),
     async tells(type, payload, o = {}) {
       const body = JSON.stringify({ data: { record_type: 'event', event_type: type, payload } });
@@ -184,14 +196,19 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
     const [, id = '', action] = /^\/calls\/([^/]+)(?:\/actions\/(\w+))?$/.exec(at) ?? [];
     const c = x.calls.find((one) => one.id === decodeURIComponent(id));
     if (c === undefined || (c.isOver && action !== undefined)) return json(null, 422);
-    if (action === undefined) return json({ call_control_id: c.id, is_alive: !c.isOver });
+    if (action === undefined) {
+      x.statusReads += 1;
+      if (x.status === 'offline') return json(null, 503);
+      if (x.status === 'incomplete') return json({ call_control_id: c.id });
+      return json({ call_control_id: c.id, is_alive: !c.isOver });
+    }
     if (takes(x.fails, action)) return json(null, 503);
     c.actions.push(action === 'send_dtmf' ? `${action} ${String(said['digits'])}` : action);
     if (action === 'answer') {
       c.order = said;
       later(x.picksUp(c));
     }
-    if (action === 'hangup') later(x.hangsUp(c));
+    if (action === 'hangup' && !x.ignoresHangup) later(x.hangsUp(c));
     if (takes(x.loses, action)) return json(null, 502);
     return json({ result: 'ok' });
   });

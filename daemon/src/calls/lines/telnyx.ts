@@ -76,8 +76,6 @@ export function telnyx(http: Pick<Http, 'ask'>): Carrier {
 
   return {
     ...{ id: 'telnyx', name: 'Telnyx', model: 'call-control', keepsTime: true },
-    // Call Control supports time_limit_secs on Dial. Answer has no documented equivalent.
-    keepsAnswerTime: false,
     rules:
       'Telnyx forbids calls in which a made voice leads anybody to believe that a person is speaking, and it can close the account for that and take the number back.',
 
@@ -144,9 +142,13 @@ export function telnyx(http: Pick<Http, 'ask'>): Carrier {
     },
     async isAlive(l, id) {
       const { status, data } = await ask(l, 'GET', `/calls/${encodeURIComponent(id)}`);
-      if (status === 404 || status === 422) return false;
       must(status);
-      return data['is_alive'] === true;
+      if (
+        typeof data['is_alive'] !== 'boolean' ||
+        (data['call_control_id'] !== undefined && data['call_control_id'] !== id)
+      )
+        throw new Error('Telnyx did not give the state of this call');
+      return data['is_alive'];
     },
     news({ key, heads, body, now }) {
       return isSigned({ key, heads, rest: body, now }) ? newsIn(body) : null;

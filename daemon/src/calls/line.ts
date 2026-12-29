@@ -109,6 +109,8 @@ export interface Ringing {
   number: string | null;
 }
 export interface TakeOrder {
+  /** The absolute deadline saved before the greeting was made. */
+  endsAt: number;
   actionId: string;
   greeting: string;
   mostSeconds: number;
@@ -144,8 +146,6 @@ export class NotTaken extends Error {}
  * connects it with a sheet of its own (R-697).
  */
 export interface PhoneLine {
-  /** An incoming call can end at the signed deadline without any further order from us. */
-  readonly canAnswer: boolean;
   /** Its accounts that are connected here. One of them can be put on a sheet. */
   accounts(r: Reader): { accountId: string; label: string }[];
   /** Of the account that is signed for, or of this one, before anybody signs. */

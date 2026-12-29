@@ -75,7 +75,7 @@ export function callsModule({
         ...{ budget: () => h.port('budget'), prices },
         ...{ ledger: () => h.port('revocationLedger'), fetchPage: () => h.optional('fetchPage') },
         ...{ deltas: () => h.optional('deltas'), followed: () => h.optional('pushStatus')?.look() },
-        canAnswer: answering && phone?.line.canAnswer === true,
+        canAnswer: answering && phone !== undefined,
         forgotten: new Set(),
       };
       const lines = new Live(p);
@@ -129,6 +129,7 @@ export function callsModule({
       registerSystemJob('calls.upkeep', 'every@5m', () =>
         Promise.try(() => {
           calls.upkeep();
+          answers.recover();
           void real?.look();
           h.store.tx((t) => answers.upkeep(t, clock.now()));
         }),
@@ -142,6 +143,7 @@ export function callsModule({
         calls.start();
         answers.start();
         const off = h.store.onCommit((events) => {
+          if (events.some((e) => e.type === 'connection.changed')) answers.recover();
           if (!events.some((e) => e.type === 'system.paused')) return;
           calls.hangUpAll();
           answers.hangUpAll();

@@ -344,3 +344,21 @@ test('answer.build_off: a signed line still calls but a pending calendar undo st
     d.phone.change('POST', '/calls/answering/offer', { minutes: 5, monthMicro: 100_000_000 }),
   );
 });
+
+test('answer.write_failed: if the deadline cannot be saved, nobody answers or keeps the money', async (t) => {
+  const { d, line, answers } = await desk(t);
+  await answers({ appointments: false });
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        `CREATE TRIGGER no_deadline BEFORE INSERT ON call_ins
+    BEGIN SELECT RAISE(FAIL, 'cannot save deadline'); END`,
+      )
+      .run([]),
+  );
+  line.rings(CALLER);
+  await until('the write failed', () => d.lines.some((s) => s.includes('calls.answer')));
+  assert.equal(line.takes.length, 0);
+  assert.equal(d.rows('SELECT 1 FROM call_ins').length, 0);
+  assert.equal(d.rows("SELECT 1 FROM reservations WHERE step_id GLOB 'call:*' AND state = 'held'").length, 0);
+});

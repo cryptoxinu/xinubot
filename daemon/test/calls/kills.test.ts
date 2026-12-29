@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { CallCard } from '@xinu/proto';
+import { until, untilTold } from '../support/model-lab.ts';
+import { CALLER, desk } from './support/desk.ts';
 import type { FakeLine } from './support/fake-line.ts';
 import { MINUTES, RATES, dialled, mostOf, office, sameWorld, signs } from './support/office.ts';
 
@@ -135,3 +137,56 @@ test('call.cut_off: a line that keeps no longest time or no highest price gets n
   }
   assert.deepEqual([x.cards(), x.line.lookUps], [[], []]);
 });
+
+for (const when of ['before_answer', 'before_reply', 'talking', 'expired'] as const)
+  test(`answer.kill_${when}: a new process finds the written call and ends it even with answering off`, async (t) => {
+    const x = await desk(t);
+    const { d, line } = x;
+    await x.answers({ appointments: false });
+    const env = sameWorld(x);
+    d.phone.drop();
+    const first = await d.asProcess({ ...env, XINU_TEST_ANSWER: 'yes' }, CHILD);
+    const kill = (): void => {
+      first.child.kill('SIGKILL');
+    };
+    if (when === 'before_answer')
+      line.before = (q) => {
+        if (q !== 'take') return;
+        kill();
+        throw new Error('no answer sent to the carrier');
+      };
+    if (when === 'before_reply') line.afterTake = kill;
+    const id = line.rings(CALLER);
+    const row = () => d.rows('SELECT * FROM call_ins WHERE service_id = ?', id)[0];
+    if (when === 'talking' || when === 'expired') {
+      await until('the greeting', () => line.calls().some((c) => c.said.length > 0));
+      await untilTold('the connection', () => Promise.resolve(row()?.['state'] === 'connected'));
+      kill();
+    }
+    assert.deepEqual(
+      await first.ended,
+      { code: null, signal: 'SIGKILL' },
+      first.lines().slice(-8).join('\n'),
+    );
+    const saved = row();
+    assert.equal(saved?.['ends_at'], Number(saved?.['created_at']) + 300_000);
+    const n = when === 'before_answer' ? 0 : 1;
+    assert.equal(line.takes.length, n);
+    const later = when === 'expired' ? 25 * 60 * 60_000 : 0;
+    const passed = String(Number(env['XINU_TEST_PASSED']) + later);
+    const checked = line.asked.length;
+    if (when === 'expired')
+      line.before = (q, count) => {
+        if (q === 'hangUp' && count <= 2) throw new Error('the service is still offline');
+      };
+    d.phone.drop();
+    const second = await d.asProcess({ ...env, XINU_TEST_PASSED: passed }, CHILD);
+    await until('the old call is hung up', () => line.hungUp.includes(id));
+    await untilTold('the end is recorded', () =>
+      Promise.resolve(['done', 'failed', 'unknown'].includes(String(row()?.['state']))),
+    );
+    assert.ok(line.asked.slice(checked).includes('ended'));
+    assert.equal(line.takes.length, n);
+    second.child.kill('SIGTERM');
+    assert.deepEqual(await second.ended, { code: 0, signal: null }, second.lines().slice(-8).join('\n'));
+  });

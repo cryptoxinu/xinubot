@@ -223,7 +223,7 @@ export async function office(
 }
 
 /** For a daemon that is a process of its own: the same web and the same line. */
-export function sameWorld({ d, web, line }: Office): NodeJS.ProcessEnv {
+export function sameWorld({ d, web, line }: Pick<Office, 'd' | 'web' | 'line'>): NodeJS.ProcessEnv {
   const folder = join(dirname(d.root), 'authority');
   mkdirSync(folder, { recursive: true });
   const passed = String(d.host.clock.now() - Date.now());

@@ -129,7 +129,7 @@ test('lines.found_late: the answer to the order is lost and the call shows only 
 });
 
 test('lines.carrier_deadline: the answering service ends the call even when only its own clock runs', async (t) => {
-  const x = await real(t);
+  const x = await real(t, 'gemini', true);
   await answers(x.d);
   const c = await x.telnyx.rings(CALLER);
   await isPlayed(() => c);
@@ -141,11 +141,37 @@ test('lines.carrier_deadline: the answering service ends the call even when only
   await x.telnyx.tells('call.hangup', { call_control_id: c.id, hangup_cause: 'timeout' });
 });
 
-test('lines.no_deadline: an outbound limit alone does not allow answering', async (t) => {
-  const x = await real(t, 'gemini', false);
-  const view = await x.d.phone.call('GET', '/calls');
-  assert.deepEqual([view['canCall'], view['canAnswer']], [true, false]);
-  await assert.rejects(answers(x.d));
+test('lines.no_deadline: Telnyx Answer runs against a written deadline and hangup needs confirmation', async (t) => {
+  const { d, telnyx } = await real(t);
+  await answers(d);
+  const c = await telnyx.rings(CALLER);
+  await isPlayed(() => c);
+  const row = () => d.rows('SELECT * FROM call_ins WHERE service_id = ?', c.id)[0];
+  assert.equal(row()?.['ends_at'], Number(row()?.['created_at']) + 300_000);
+  assert.equal(c.order['time_limit_secs'], undefined);
+  telnyx.fails.push('hangup', 'hangup');
+  telnyx.ignoresHangup = true;
+  await d.waited(300_000);
+  await until('two failures and a hangup request', () => c.actions.includes('hangup'));
+  const reads = telnyx.statusReads;
+  await until('a status read after accepting hangup', () => telnyx.statusReads > reads);
+  assert.equal(c.isOver, false);
+  assert.ok(['taken', 'connected'].includes(String(row()?.['state'])));
+  telnyx.ignoresHangup = false;
+  await d.waited(60_000);
+  await until('it really hangs up', () => c.isOver);
+  await until('the end is recorded', () => !['taken', 'connected'].includes(String(row()?.['state'])));
+  assert.ok(c.actions.filter((a) => a === 'hangup').length >= 2);
+});
+
+test('lines.incoming_media: losing the caller audio ends an incoming call', async (t) => {
+  const { d, telnyx } = await real(t);
+  await answers(d);
+  const c = await telnyx.rings(CALLER);
+  await isPlayed(() => c);
+  c.ws?.close();
+  await until('the line hangs up', () => c.isOver);
+  assert.ok(c.actions.includes('hangup'));
 });
 
 test('lines.owner_media: losing only the owner sound ends that leg and leaves room for another', async (t) => {
@@ -174,4 +200,24 @@ test('lines.owner_media: losing only the owner sound ends that leg and leaves ro
   telnyx.presses(telnyx.newest(), '1');
   await until('they take over again', () => owner(x) === 'on');
   await telnyx.hangsUp(c);
+});
+
+test('lines.reconnect: after a missed event only a confirmed inactive status ends the call', async (t) => {
+  const { d, telnyx } = await real(t);
+  await answers(d);
+  const c = await telnyx.rings(CALLER);
+  await isPlayed(() => c);
+  const state = () => d.rows('SELECT state FROM call_ins WHERE service_id = ?', c.id)[0]?.['state'];
+  await until('a connected call', () => state() === 'connected');
+  for (const mode of ['offline', 'incomplete'] as const) {
+    telnyx.status = mode;
+    const n = telnyx.statusReads;
+    await until('status is retried', () => telnyx.statusReads >= n + 2);
+    assert.equal(state(), 'connected');
+  }
+  // No hangup event reaches the daemon.
+  c.isOver = true;
+  telnyx.status = 'ok';
+  await until('the service confirms the end', () => state() !== 'connected');
+  assert.ok(!c.actions.includes('hangup'));
 });

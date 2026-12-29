@@ -56,7 +56,7 @@ export function lineConnection(clock: Clock, carrier: Carrier): ConnectionDescri
       { name: 'outside', label: 'Address from outside that leads to this Mac (https://…)', secret: false },
     ],
     keyPage: 'https://portal.telnyx.com/#/app/api-keys',
-    note: 'Give the application at Telnyx your own address from outside, with /v1/phone/events behind it, and your number that application. Nothing is called before you sign for it under Calls.',
+    note: 'In Telnyx, assign your number to the application and set its webhook to your public address followed by /v1/phone/events. Sign under Calls before use. Use prepaid credit and leave automatic top-up off. If this Mac stops, a call can continue until the caller hangs up.',
     removeBy: 'delete the API key in the Telnyx portal. The number costs money until you give it back there.',
     granted: (_a, _c, _scopes, use) => Promise.resolve(use === 'read' ? 'yes' : 'no'),
     identity: (_a, c) =>

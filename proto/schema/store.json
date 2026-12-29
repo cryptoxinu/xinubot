@@ -3493,7 +3493,8 @@
         "note": { "type": "text", "optional": true, "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "updated_at": { "type": "integer", "mark": "metadata" }
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "ends_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["call_id"]
     },

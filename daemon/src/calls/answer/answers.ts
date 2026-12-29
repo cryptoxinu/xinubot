@@ -23,7 +23,6 @@ import {
   type Over,
   type Running,
   breakOff,
-  catchUp,
   follow,
   lastWords,
   leave,
@@ -70,9 +69,6 @@ const RING_ASK_MS = 40_000;
 const AGAIN_MS = 5000;
 /** So many callers at a time. The next one hears it ring. */
 const MOST_AT_ONCE = 3;
-const SLACK_MS = 60_000;
-/** The service does not end by itself what it has answered. So long it is asked to, before nobody knows what became of it. */
-const HANGS_UP_MS = 24 * 60 * 60_000;
 const DAY_MINUTES = 24 * 60;
 
 const late = (why: string): never => {
@@ -154,8 +150,21 @@ export class Answers implements AnsweredCalls {
   look(): void {
     this.#wake.abort();
   }
+  /** Live calls already ask for the carrier's status continuously, including through a disconnection. */
+  recover(): void {
+    const { phone } = this.#p;
+    if (this.#isLeaving || phone === null) return;
+    for (const c of this.#p.store().readTx(insUnderWay)) {
+      if (this.#live.has(c.id) || this.#live.has(c.serviceId)) continue;
+      this.#go(c.id, (live) => {
+        // Nobody from the previous process is still talking. Hang up before asking for prices or words.
+        breakOff(live, 'stopped');
+        return this.#follow(c, { phone, rates: null, sheet: null }, live);
+      });
+    }
+  }
   start(): void {
-    for (const c of this.#p.store().readTx(insUnderWay)) this.#go(c.id, (live) => this.#resume(c, live));
+    this.recover();
     // Still close any call left by a previous build. Do no new work on the calendar or line.
     if (!this.#p.canAnswer) return;
     void this.#o.keeper.settleAll().catch((e: unknown) => this.#p.log().error('calls.promise', e));
@@ -250,7 +259,8 @@ export class Answers implements AnsweredCalls {
     this.#live.set(c.id, live);
     const order = {
       ...{ actionId: c.id, greeting: sheet.greeting, mostSeconds: sheet.mostSeconds },
-      ...{ mostMicro: rates.line(sheet.mostSeconds), recording: 'off' as const, isWanted },
+      ...{ mostMicro: rates.line(sheet.mostSeconds), recording: 'off' as const, endsAt: c.endsAt },
+      isWanted: () => this.#live.get(c.id) === live && !live.hangUp && p.clock.now() < c.endsAt && isWanted(),
     };
     const taken = await this.#ask(() => phone.line.take(ring.id, order)).catch((e: unknown) => {
       if (e instanceof LineClosed) closed(p, e);
@@ -292,29 +302,43 @@ export class Answers implements AnsweredCalls {
       p.log().info('calls.not_answered', { why: whyOf(e) });
       return null;
     }
-    return p.store().tx((t) => {
-      const at = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
-      const space = String(at?.['space']);
-      const number = ring.number === null ? null : plainNumber(ring.number);
-      const maybe = number === null ? null : this.#o.personAt(t, space, number);
-      // The times that are offered come from a calendar, so the call goes with it when that is forgotten.
-      const privateSources = sheet.appointments === undefined ? [] : [sheet.appointments.accountId];
-      const labels: Labels = { spaces: [space], private: true, untrusted: true, privateSources };
-      insertIn(
-        t,
-        {
-          ...{ id, serviceId: ring.id, bot: String(at?.['bot']), space, threadId, runId, epoch: epochOf(t) },
-          ...{ number, reservationId, mostMicro: sheet.mostMicro, labels },
-          caller: {
-            ...{ kind: 'call' as const, ...(number === null ? {} : { number }) },
-            ...(maybe === null ? {} : { maybe: maybe.slice(0, 60) }),
+    try {
+      return p.store().tx((t) => {
+        const at = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
+        const space = String(at?.['space']);
+        const number = ring.number === null ? null : plainNumber(ring.number);
+        const maybe = number === null ? null : this.#o.personAt(t, space, number);
+        // The times that are offered come from a calendar, so the call goes with it when that is forgotten.
+        const privateSources = sheet.appointments === undefined ? [] : [sheet.appointments.accountId];
+        const labels: Labels = { spaces: [space], private: true, untrusted: true, privateSources };
+        insertIn(
+          t,
+          {
+            ...{
+              id,
+              serviceId: ring.id,
+              bot: String(at?.['bot']),
+              space,
+              threadId,
+              runId,
+              epoch: epochOf(t),
+            },
+            ...{ number, reservationId, mostMicro: sheet.mostMicro, labels },
+            endsAt: now + sheet.mostSeconds * 1000,
+            caller: {
+              ...{ kind: 'call' as const, ...(number === null ? {} : { number }) },
+              ...(maybe === null ? {} : { maybe: maybe.slice(0, 60) }),
+            },
           },
-        },
-        now,
-      );
-      beginTalk(t, { callId: id, way: 'in', threadId, newId: p.newId, now });
-      return findIn(t, id);
-    });
+          now,
+        );
+        beginTalk(t, { callId: id, way: 'in', threadId, newId: p.newId, now });
+        return findIn(t, id);
+      });
+    } catch (e) {
+      p.budget().beside().settle(reservationId, null);
+      throw e;
+    }
   }
 
   /** Read once for each call, so that a number on the list means the same time to its end. */
@@ -389,17 +413,6 @@ export class Answers implements AnsweredCalls {
     p.followed();
   }
 
-  async #resume(c: InCall, live: Running): Promise<void> {
-    const { phone } = this.#p;
-    if (phone === null) return this.#over(c, 'unknown', { costMicro: c.mostMicro });
-    // The one who talked is gone with the last process.
-    breakOff(live, 'stopped');
-    const after = this.#p.store().readTx((r) => findTalk(r, c.id)?.cursor ?? 0);
-    await catchUp(this.#p, { phone, id: c.serviceId, callId: c.id, after }, this.#stop.signal);
-    const conn = await connected(this.#p, this.#stop.signal).catch(() => null);
-    await this.#follow(c, { phone, rates: conn?.rates ?? null, sheet: null }, live);
-  }
-
   async #follow(
     c: InCall,
     o: { phone: Phone; rates: Rates | null; sheet: AnsweringSheet | null },
@@ -415,9 +428,7 @@ export class Answers implements AnsweredCalls {
       p,
       {
         ...{ phone, rates, id: c.serviceId, callId: c.id, mostSeconds, mostMicro: c.mostMicro, paidMicro: 0 },
-        ...{ isConnected: c.state === 'connected', until: c.createdAt + HANGS_UP_MS },
-        // After a start nobody knows how long was signed, and nobody talks in it: it ends now.
-        endsAt: c.createdAt + (sheet === null ? 0 : mostSeconds * 1000 + SLACK_MS),
+        ...{ isConnected: c.state === 'connected', until: Infinity, endsAt: c.endsAt },
         // A purge ends the talk before the call is over.
         isThere: () => !p.forgotten.has(c.id) && p.store().readTx((r) => findTalk(r, c.id)?.endedAt === null),
         connected: () => {
@@ -439,7 +450,10 @@ export class Answers implements AnsweredCalls {
     if (news === null) {
       settleCall(p, c, { micro: c.mostMicro, units: {}, estimated: true });
       this.#over(c, 'unknown', { costMicro: c.mostMicro });
-    } else await this.#ended(c, { phone, rates, end, live }, news);
+    } else {
+      const finalRates = rates ?? (await connected(p, signal).catch(() => null))?.rates ?? null;
+      await this.#ended(c, { phone, rates: finalRates, end, live }, news);
+    }
   }
 
   async #ended(

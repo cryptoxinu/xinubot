@@ -351,7 +351,7 @@ export class Room {
     this.#from = this.#p.clock.now();
   }
   /** Their sound has come. */
-  joins(media: Media): void {
+  joins(media: Media, lost?: () => void): void {
     if (this.isOver) return;
     this.answered();
     const isBack = this.#them !== null;
@@ -368,7 +368,9 @@ export class Room {
     media.onMark((name) => this.#spoken(name));
     media.onEnd(() => {
       // Whatever was under way there is not heard any more.
-      if (this.#them?.media === media && this.#speaking !== null) this.#spoken(this.#speaking.key, true);
+      if (this.#them?.media !== media || this.isOver) return;
+      if (this.#speaking !== null) this.#spoken(this.#speaking.key, true);
+      lost?.();
     });
     if (isBack) return;
     if (!this.#o.greets) return this.#begins();

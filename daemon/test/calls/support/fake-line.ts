@@ -87,6 +87,8 @@ export interface FakeLine {
   keepsOwnerOut: boolean;
   /** Runs before a question is answered. `n` counts those of this kind from 1. */
   before: (q: Question, n: number) => void | Promise<void>;
+  /** The service has answered, but has yet to say so to the daemon. */
+  afterTake?: () => void;
   asked: Question[];
   dials: DialOrder[];
   takes: Omit<TakeOrder, 'isWanted'>[];
@@ -160,7 +162,6 @@ const soundAt = async (url: string, id: string): Promise<LineSound> => {
 /** The same line for a daemon in this process and for one in a process of its own. */
 export const phoneAt = (url: string): Phone => ({
   line: {
-    canAnswer: true,
     accounts: () => [{ accountId: SERVICE.accountId, label: 'The line of the test' }],
     service: (signal) => ask(url, 'service', null, signal),
     lookUp: (number, signal) => ask(url, 'lookUp', number, signal),
@@ -326,6 +327,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
           mostSeconds: order.mostSeconds,
           first: order.greeting,
         });
+        line.afterTake?.();
         return ok('taken');
       }
       case 'sound':
@@ -378,6 +380,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
         return line.dialAnswers === 'lost' ? 'cut' : ok({ id });
       }
       case 'ended':
+        if (ringing.some((r) => r.id === a)) return ok({ is: 'under_way', connected: false });
         return ok(newsOf(byId(a)));
       case 'ofAction': {
         if (line.finds === 'silent') return 'cut';
@@ -387,6 +390,8 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
       }
       case 'hangUp': {
         line.hungUp.push(a as string);
+        const at = ringing.findIndex((r) => r.id === a);
+        if (at >= 0) ringing.splice(at, 1);
         if (call !== undefined) call.isOver = true;
         wake();
         return ok();

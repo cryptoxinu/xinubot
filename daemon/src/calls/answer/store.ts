@@ -7,6 +7,7 @@ export interface InCall {
   id: string;
   /** The service's own id of it. */
   serviceId: string;
+  endsAt: number;
   bot: string;
   space: string;
   threadId: string;
@@ -40,6 +41,7 @@ const inOf = (r: Row): InCall => ({
   ...{ id: String(r['call_id']), serviceId: String(r['service_id']), bot: String(r['bot']) },
   ...{ space: String(r['space']), threadId: String(r['thread_id']), runId: String(r['run_id']) },
   ...{ cardId: nullable<string>(r['card_id']), state: r['state'] as InState, epoch: Number(r['epoch']) },
+  endsAt: Number(r['ends_at']),
   number: nullable<string>(r['number']),
   caller: { kind: 'call', ...(JSON.parse(String(r['caller'])) as Partial<CallCaller>) },
   ...(r['reservation_id'] === null ? {} : { reservationId: String(r['reservation_id']) }),
@@ -67,11 +69,19 @@ export function insertIn(
 ): void {
   t.prepare(
     `INSERT INTO call_ins (call_id, service_id, bot, space, thread_id, run_id, state, epoch, number, caller,
-       reservation_id, most_micro, labels, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'taken', ?, ?, ?, ?, ?, ?, ?, ?)`,
+       reservation_id, most_micro, labels, created_at, updated_at, ends_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'taken', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run([
     ...[c.id, c.serviceId, c.bot, c.space, c.threadId, c.runId, c.epoch, c.number],
-    ...[JSON.stringify(c.caller), c.reservationId ?? null, c.mostMicro, JSON.stringify(c.labels), now, now],
+    ...[
+      JSON.stringify(c.caller),
+      c.reservationId ?? null,
+      c.mostMicro,
+      JSON.stringify(c.labels),
+      now,
+      now,
+      c.endsAt,
+    ],
   ]);
 }
 

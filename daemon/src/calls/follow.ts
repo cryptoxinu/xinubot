@@ -113,14 +113,18 @@ export async function follow(
     if (signal.aborted) return 'stopped';
     const news = await ask(() => line.ended(f.id)).catch(() => null);
     if (signal.aborted) return 'stopped';
-    if (news?.is === 'not_known') break;
+    if (news?.is === 'not_known') {
+      // For an incoming call this is a confirmed inactive control id with no duration.
+      if (f.endsAt !== undefined) return null;
+      break;
+    }
     if (news?.is === 'over') return news;
     if (news?.is === 'under_way' && news.connected && !isConnected) {
       isConnected = true;
       await f.connected();
     }
     if (clock.now() > f.until) break;
-    const isLate = clock.now() > (f.endsAt ?? Infinity);
+    const isLate = clock.now() >= (f.endsAt ?? Infinity);
     if (isLate) breakOff(live, 'limit');
     if (isConnected && !live.hangUp && !(await isWithin())) breakOff(live, 'dear');
     const isAgain = hungUpAt === null || clock.now() - hungUpAt >= HUNG_UP_MS;
@@ -135,7 +139,7 @@ export async function follow(
       if (isDone) [hungUpAt, live.isCut] = [clock.now(), live.why !== null];
       if (isDone && isFirst) continue;
     }
-    await pause(clock, isLate ? HUNG_UP_MS : POLL_MS, signal);
+    await pause(clock, POLL_MS, signal);
   }
   if (signal.aborted) return 'stopped';
   await ask(() => line.hangUp(f.id)).catch(() => p.log().info('calls.hang_up', { callId: f.callId }));

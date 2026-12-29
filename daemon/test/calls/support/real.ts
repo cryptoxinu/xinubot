@@ -31,7 +31,7 @@ export interface Real {
   lines(): Promise<string[]>;
 }
 /** The daemon with the adapters of the build, on services that this test plays by their documents. */
-export async function real(t: TestContext, voice: CallVoice = 'gemini', timed = true): Promise<Real> {
+export async function real(t: TestContext, voice: CallVoice = 'gemini', timed = false): Promise<Real> {
   const web = await startFixtureWeb(t);
   web.set(`${HOST}${PATH}`, page());
   const port = await freePort();
@@ -58,7 +58,6 @@ export async function real(t: TestContext, voice: CallVoice = 'gemini', timed = 
               if (!timed) return carrier;
               return {
                 ...carrier,
-                keepsAnswerTime: true,
                 answer(l, id, o) {
                   const c = telnyx.calls.find((item) => item.id === id);
                   if (c !== undefined)
