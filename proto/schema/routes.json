@@ -5813,7 +5813,8 @@
       "properties": {
         "files": { "type": "array", "items": { "$ref": "#/$defs/FolderMatch" }, "maxItems": 30 },
         "choices": { "type": "array", "items": { "$ref": "helper.json#/$defs/FolderInfo" } },
-        "chunk": { "type": "string" }
+        "chunk": { "type": "string" },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
       }
     },
     "SentItem": {

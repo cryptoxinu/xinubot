@@ -55,6 +55,13 @@ public struct ChosenFolders: NamespaceHandling {
     let handle: FileHandle
     let facts: stat
     var folder: Bool { facts.st_mode & S_IFMT == S_IFDIR }
+    var version: String {
+      let m = facts.st_mtimespec
+      let c = facts.st_ctimespec
+      let key =
+        "\(facts.st_dev):\(facts.st_ino):\(facts.st_size):\(m.tv_sec):\(m.tv_nsec):\(c.tv_sec):\(c.tv_nsec)"
+      return SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
     var modified: Int {
       max(0, Int(facts.st_mtimespec.tv_sec) * 1000 + Int(facts.st_mtimespec.tv_nsec) / 1_000_000)
     }
@@ -116,14 +123,14 @@ public struct ChosenFolders: NamespaceHandling {
         }
         return try jsonValue(FileListResult(folders: live))
       }
-      return try list(place, depth: p.depth ?? 1, limit: p.limit ?? 200)
+      return try list(place, depth: p.depth ?? 1, limit: p.limit ?? 200, offset: p.offset ?? 0)
     case .filesStat:
       let p = try fromJSON(FileStatParams.self, params)
       let file = try opened(path(p.place))
       return try jsonValue(
         FileStat(
           kind: file.folder ? "folder" : "file", size: Int(file.facts.st_size),
-          modifiedAt: file.modified))
+          modifiedAt: file.modified, version: file.version))
     case .filesRead:
       let p = try fromJSON(FileReadParams.self, params)
       let bytes = try data(opened(path(p.place)))
@@ -164,7 +171,8 @@ public struct ChosenFolders: NamespaceHandling {
     return .object(["ok": .bool(true)])
   }
 
-  private func list(_ place: Place, depth: Int, limit: Int) throws -> JSONValue {
+  private func list(_ place: Place, depth: Int, limit: Int, offset: Int) throws -> JSONValue {
+    var skip = offset
     var entries: [JSONValue] = []
     var truncated = false
     func visit(_ current: Place, _ left: Int) throws {
@@ -179,19 +187,24 @@ public struct ChosenFolders: NamespaceHandling {
           $0.withMemoryRebound(to: CChar.self, capacity: length) { String(cString: $0) }
         }
         if name.hasPrefix(".") { continue }
-        if entries.count >= limit {
-          truncated = true
-          break
-        }
         let child = Place(
           folderId: place.folderId,
           relPath: current.relPath.isEmpty ? name : current.relPath + "/" + name)
         guard let file = try? opened(path(child)) else { continue }
+        if skip > 0 {
+          skip -= 1
+          if file.folder && left > 1 { try visit(child, left - 1) }
+          continue
+        }
+        if entries.count >= limit {
+          truncated = true
+          break
+        }
         entries.append(
           .object([
             "path": .string(child.relPath), "kind": .string(file.folder ? "folder" : "file"),
             "size": .integer(Int64(file.facts.st_size)),
-            "modifiedAt": .integer(Int64(file.modified)),
+            "modifiedAt": .integer(Int64(file.modified)), "version": .string(file.version),
           ]))
         if file.folder && left > 1 { try visit(child, left - 1) }
       }

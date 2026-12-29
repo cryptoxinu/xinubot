@@ -11183,11 +11183,13 @@ public struct FolderFilesPage: Codable, Sendable, Equatable {
   public var files: [FolderMatch]
   public var choices: [FolderInfo]?
   public var chunk: String?
+  public var sha256: Sha256?
 
-  public init(files: [FolderMatch], choices: [FolderInfo]? = nil, chunk: String? = nil) {
+  public init(files: [FolderMatch], choices: [FolderInfo]? = nil, chunk: String? = nil, sha256: Sha256? = nil) {
     self.files = files
     self.choices = choices
     self.chunk = chunk
+    self.sha256 = sha256
   }
 }
 

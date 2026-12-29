@@ -1752,12 +1752,14 @@ public struct FileStat: Codable, Sendable, Equatable {
   public var kind: String
   public var size: Int
   public var modifiedAt: Millis
+  public var version: String?
   public var sha256: Sha256?
 
-  public init(kind: String, size: Int, modifiedAt: Millis, sha256: Sha256? = nil) {
+  public init(kind: String, size: Int, modifiedAt: Millis, version: String? = nil, sha256: Sha256? = nil) {
     self.kind = kind
     self.size = size
     self.modifiedAt = modifiedAt
+    self.version = version
     self.sha256 = sha256
   }
 }
@@ -1766,11 +1768,13 @@ public struct FileStat: Codable, Sendable, Equatable {
 public struct FileListParams: Codable, Sendable, Equatable {
   public var place: Place?
   public var depth: Int?
+  public var offset: Int?
   public var limit: Int?
 
-  public init(place: Place? = nil, depth: Int? = nil, limit: Int? = nil) {
+  public init(place: Place? = nil, depth: Int? = nil, offset: Int? = nil, limit: Int? = nil) {
     self.place = place
     self.depth = depth
+    self.offset = offset
     self.limit = limit
   }
 }

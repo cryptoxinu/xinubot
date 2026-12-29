@@ -7346,6 +7346,7 @@ export interface FolderFilesPage {
   files: FolderMatch[];
   choices?: FolderInfo[];
   chunk?: string;
+  sha256?: Sha256;
 }
 
 export interface SentItem {
@@ -8245,6 +8246,7 @@ export interface FileStat {
   kind: string;
   size: number;
   modifiedAt: Millis;
+  version?: string;
   sha256?: Sha256;
 }
 
@@ -8252,6 +8254,7 @@ export interface FileStat {
 export interface FileListParams {
   place?: Place;
   depth?: number;
+  offset?: number;
   limit?: number;
 }
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import Look
 import SwiftUI
 import UniformTypeIdentifiers
@@ -50,6 +51,36 @@ enum MentionedFile: Sendable {
     }
   }
 
+  @MainActor private static func read(_ file: FolderMatch, in space: Slug, workspace: Workspace)
+    async throws -> Data
+  {
+    attempt: for _ in 0..<2 {
+      var data = Data()
+      var digest: String?
+      repeat {
+        try Task.checkCancellation()
+        let page: FolderFilesPage = try await workspace.load(
+          ReadPath.path(
+            "/folders",
+            [
+              "space": space, "folderId": file.folderId, "file": file.file,
+              "version": file.version, "offset": String(data.count),
+            ]))
+        guard let chunk = page.chunk, let next = Data(base64Encoded: chunk),
+          next.count <= file.size - data.count, !next.isEmpty || file.size == 0
+        else { throw PickedItem.Unreadable() }
+        if let current = page.sha256 {
+          if let digest, digest != current { continue attempt }
+          digest = current
+        }
+        data.append(next)
+      } while data.count < file.size
+      let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+      if digest == actual { return data }
+    }
+    throw PickedItem.Unreadable()
+  }
+
   @MainActor func item(in space: Slug, workspace: Workspace) -> PickedItem {
     PickedItem {
       var data = Data()
@@ -65,20 +96,7 @@ enum MentionedFile: Sendable {
         type = UTType(mimeType: file.mediaType) ?? UTType(filenameExtension: ext) ?? .data
       case .shared(let file):
         guard file.size <= Workspace.largestFile else { throw WorkspaceError.tooLarge }
-        repeat {
-          try Task.checkCancellation()
-          let page: FolderFilesPage = try await workspace.load(
-            ReadPath.path(
-              "/folders",
-              [
-                "space": space, "folderId": file.folderId, "file": file.file,
-                "version": file.version, "offset": String(data.count),
-              ]))
-          guard let chunk = page.chunk, let next = Data(base64Encoded: chunk),
-            next.count <= file.size - data.count, !next.isEmpty || file.size == 0
-          else { throw PickedItem.Unreadable() }
-          data.append(next)
-        } while data.count < file.size
+        data = try await Self.read(file, in: space, workspace: workspace)
         type = UTType(filenameExtension: ext) ?? .data
       }
       return PickedFile(data: data, name: name, type: type)

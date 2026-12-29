@@ -68,6 +68,17 @@ import XinuProtocol
   #expect(result == Data("after".utf8))
   let other = Place(folderId: choice.folderId, relPath: "second.txt")
   try bytes.write(to: root.appending(path: "second.txt"))
+  let rootPlace = Place(folderId: choice.folderId, relPath: "")
+  func page(_ offset: Int) async throws -> FileListResult {
+    let request = try jsonValue(FileListParams(place: rootPlace, offset: offset, limit: 1))
+    let value = try await folders.handle(.filesList, request)
+    return try fromJSON(FileListResult.self, value)
+  }
+  let first = try await page(0)
+  let second = try await page(1)
+  #expect(first.truncated == true && second.truncated == false)
+  #expect(first.entries?.count == 1 && second.entries?.count == 1)
+  #expect(first.entries != second.entries)
   let move = try jsonValue(FileMoveParams(from: place, to: other))
   await #expect(throws: HelperFailure.self) { try await folders.handle(.filesMove, move) }
 }

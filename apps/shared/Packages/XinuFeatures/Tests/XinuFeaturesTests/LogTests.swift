@@ -97,7 +97,13 @@ import XinuSync
         version: "1"))
     let picked = try await file.item(in: "personal", workspace: workspace).load()
     #expect(picked.data == bytes && picked.name == "a+b.txt")
-    await demo.daemon.set { $0.sharedFiles["May/a+b.txt"] = ("personal", "papers", "2", bytes) }
+    await demo.daemon.set { $0.replacedAfterFirstPart = Data(repeating: 65, count: bytes.count) }
+    let mixed = try? await file.item(in: "personal", workspace: workspace).load()
+    #expect(mixed == nil)
+    await demo.daemon.set {
+      $0.replacedAfterFirstPart = nil
+      $0.sharedFiles["May/a+b.txt"] = ("personal", "papers", "2", bytes)
+    }
     let stale = try? await file.item(in: "personal", workspace: workspace).load()
     #expect(stale == nil)
     await demo.daemon.set { $0.sharedFiles["May/a+b.txt"] = ("personal", "other", "1", bytes) }

@@ -1,4 +1,5 @@
 #if DEBUG
+  import CryptoKit
   import Foundation
   import XinuProtocol
   import XinuSigning
@@ -150,6 +151,7 @@
 
     public var auditPage = 200
     public var sent: [SentItem] = []
+    public var replacedAfterFirstPart: Data?
     public var sharedFiles:
       [String: (space: Slug, folder: FolderId, version: String, bytes: Data)] = [:]
 
@@ -235,10 +237,12 @@
             entry.folder == query("folderId"), entry.version == query("version"),
             let offset = query("offset").flatMap(Int.init), (0...entry.bytes.count).contains(offset)
           else { throw refusal(.notFound) }
-          let data = entry.bytes
+          let data = offset == 0 ? entry.bytes : (settings.replacedAfterFirstPart ?? entry.bytes)
+          let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
           return try json(
             FolderFilesPage(
-              files: [], chunk: data.dropFirst(offset).prefix(2).base64EncodedString()))
+              files: [], chunk: data.dropFirst(offset).prefix(2).base64EncodedString(),
+              sha256: digest))
         }
         return try json(FolderFilesPage(files: [], choices: []))
       case ["errands"] where query("sent") == "all":
