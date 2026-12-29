@@ -1,6 +1,8 @@
-import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
+import type { BotRecipe, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
 import { type DraftParts, MAX_SHOWN_BYTES, checkedDraft } from '../../bots/designer/draft.ts';
+import { MOST_OLD, type OldText, carried, oldTextsIn, piecesOf } from '../../bots/designer/old-texts.ts';
+import { HIDDEN } from '../../memory/tombstones.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
 import { spacesOfFiles, spacesOfName } from '../../bots/file-spaces.ts';
@@ -150,6 +152,8 @@ const PICTURE = {
   },
   additionalProperties: false,
 };
+const BRING = { type: 'object', properties: {}, additionalProperties: false };
+const MAX_OLD_BYTES = 1_000_000;
 const EXPORT = {
   type: 'object',
   properties: { bot: text(64), includeNotes: { type: 'boolean' } },
@@ -496,11 +500,63 @@ export function botAdmin(o: BotAdminParts): Tool {
     return answer({ path: name, cardId, removed: removed.map((r) => ({ ...r })) });
   }
 
+  /**
+   * The bots of another program, out of what the owner has pasted or attached last: a draft of each, with its own words. It
+   * makes none. Each is shown on a card and signed like any other draft.
+   */
+  async function bringOver(ctx: ToolContext): Promise<ToolResult> {
+    const pieces = o.store().readTx((r) => {
+      const rows = r
+        .prepare(
+          `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id AND d.is_owners = 1
+           WHERE m.thread_id = ? AND m.role = 'owner' AND m.id NOT IN (${HIDDEN}) ORDER BY m.n DESC LIMIT 20`,
+        )
+        .all([ctx.threadId]);
+      const each = rows.map((m) => piecesOf(JSON.parse(String(m['blocks'])) as MessageBlock[]));
+      return each.find((x) => x.length > 0) ?? [];
+    });
+    const texts: OldText[] = [];
+    for (const piece of pieces)
+      texts.push(
+        ...('text' in piece
+          ? oldTextsIn(piece.text)
+          : oldTextsIn(await textOf(o.blobs(), piece.blob, MAX_OLD_BYTES), piece.name)),
+      );
+    if (texts.length === 0)
+      throw new XinuError(
+        'not_found',
+        'the owner has pasted or attached no text of a bot here. Ask them for it: a text, or a .md, .txt or .json file',
+      );
+    if (texts.length > MOST_OLD)
+      throw new XinuError(
+        'invalid_argument',
+        `these are ${texts.length} bots, and ${MOST_OLD} at most are taken over at once. A whole installation is brought in as a folder, on the page Import`,
+      );
+    const labels = labelsOfText({ outside: true, space: ctx.space });
+    const clean = (words: string): string =>
+      o.redactor().redact(words, 'store', { thread: ctx.threadId }).text;
+    const taken = new Set(o.store().readTx((r) => o.roster.all(r).map((b) => b.slug)));
+    const bots: JsonObject[] = [];
+    for (const text of texts) {
+      const { slug: wished, recipe, notes } = carried(text, clean);
+      let slug = wished;
+      for (let n = 2; taken.has(slug); n++) slug = `${wished}-${n}`;
+      taken.add(slug);
+      const path = `${slug}${RECIPE_FORM}`;
+      const data = new TextEncoder().encode(recipeText(recipe));
+      await o.workspace().write(ctx.runId, data, { relPath: `files/${path}`, origin: 'agent', labels });
+      bots.push({ path, slug, name: recipe.profile.name, notes });
+    }
+    const note =
+      'Nothing is made yet. Show each file with send_card.file, as it is. Leave the words of its soul alone unless the owner wants them changed. Its list of tools is empty: name those that its job needs, after you have read the text.';
+    return answer({ bots, note }, { labels });
+  }
+
   return {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, save a bot as a recipe file, or take over an old bot (bring_over) from text or a file the owner put in this chat. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
     localSummary:
       'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
     operations: {
@@ -510,6 +566,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       propose_edit: { schema: EDIT, effect: 'internal_write', deletes: false, labels: NONE },
       set_picture: { schema: PICTURE, effect: 'internal_write', deletes: false, labels: NONE },
       export: { schema: EXPORT, effect: 'internal_write', deletes: false, labels: NONE },
+      bring_over: { schema: BRING, effect: 'internal_write', deletes: false, labels: 'per_result' },
     },
     async facts(op, given, ctx) {
       // Nothing else that it does leaves this Mac or needs a yes before it runs.
@@ -541,6 +598,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
         if (op === 'set_picture') return setPicture(args as Parameters<typeof setPicture>[0], ctx);
+        if (op === 'bring_over') return bringOver(ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
     resume: (_, args, ctx, end) => Promise.try(() => design.resume(args as DesignArgs, ctx, end)),
@@ -564,6 +622,7 @@ const SUMMARY: Partial<Record<string, string>> = {
     read: 'Reading the texts of a bot',
     export: 'Saving a bot as a file',
     set_picture: 'Changing the picture of a bot',
+    bring_over: 'Taking over the text of an old bot',
   },
 };
 /**

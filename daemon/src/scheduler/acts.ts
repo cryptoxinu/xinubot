@@ -27,7 +27,7 @@ export function actsOf(r: Reader, runId: string): string[] {
   return left <= 0 ? all : [...all.slice(0, MOST), `And ${left} more.`];
 }
 
-const SENT = { mail: 'a mail', slack: 'a Slack message', text: 'a text' } as const;
+const SENT = { mail: 'a mail', slack: 'a Slack message', text: 'a text', x: 'a post on X' } as const;
 
 function lineOf(r: Reader, a: Action): string {
   const isSure = a.state === 'confirmed';

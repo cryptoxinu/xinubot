@@ -66,6 +66,13 @@ test('acts.sent: a run that sent something was not one with nothing to do, and t
   ]);
 });
 
+test('acts.x: a routine that posted on X names the channel even without a recipient', async (t) => {
+  const lab = await start(t);
+  const target = { channel: 'x', account: ACCOUNT };
+  await day(lab, did(lab, { tool: 'draft_message', operation: 'send', target }));
+  assert.deepEqual((await last(lab))?.did, ['Sent a post on X.']);
+});
+
 test('acts.other: any other act outside counts too, and the first three are named', async (t) => {
   const lab = await start(t);
   const at = (operation: string, facts: JsonObject = {}): Act => ({ tool: 'calendar', operation, facts });

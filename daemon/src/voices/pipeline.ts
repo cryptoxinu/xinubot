@@ -18,6 +18,7 @@ import { NONE } from '../tools/labels.ts';
 import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
 import { accountOf } from './editing.ts';
+import { filesHere } from './chat-files.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
@@ -317,31 +318,17 @@ export class Pipeline {
       );
     return d;
   }
-  /**
-   * A file goes along only when this very chat shows it: its labels are those of the chat. How large it is the store knows,
-   * and whatever the call says of that counts for nothing.
-   */
+  /** The files of this chat that go along. Of a picture for X the owner's description and who made it are signed too. */
   #filesHere(r: Reader, a: DraftArgs, threadId: string): SignedAttachment[] {
-    return (a.attachments ?? []).map((f, n) => {
-      const there = r
-        .prepare(
-          `SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND body ->> 'blob' = ?2
-           UNION ALL SELECT 1 FROM messages m, json_each(m.blocks) b WHERE m.thread_id = ?1 AND b.value ->> 'blob' = ?2`,
-        )
-        .get([threadId, f.sha256]);
-      const kept = r.prepare('SELECT size, origin FROM blobs WHERE sha256 = ?').get([f.sha256]);
-      if (there === undefined || kept === undefined)
-        // By its place and not by its name, which can be a stranger's word and would stand in the log.
-        throw new XinuError(
-          'not_found',
-          `this chat has no such file as attachments[${n}]; show it on a card first`,
-        );
-      const file = { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
-      if (a.channel !== 'x') return file;
-      const description = f.description?.trim();
+    const asked = a.attachments ?? [];
+    const files = filesHere(r, asked, threadId);
+    if (a.channel !== 'x') return files;
+    return files.map((file, n) => {
+      const description = asked[n]?.description?.trim();
       if (!description || description.length > 1000)
         throw new XinuError('invalid_argument', 'give each X picture a short description');
-      return { ...file, xPicture: { description, madeWithAi: kept['origin'] === 'agent' } };
+      const kept = r.prepare('SELECT origin FROM blobs WHERE sha256 = ?').get([file.sha256]);
+      return { ...file, xPicture: { description, madeWithAi: kept?.['origin'] === 'agent' } };
     });
   }
 
@@ -435,7 +422,7 @@ export class Pipeline {
     };
     const seen = {
       ...base,
-      ...(a.intent === 'send_if_allowed' ? {} : { shown: lastEvent(t) }),
+      ...(a.intent === 'send_if_allowed' ? {} : { shownAtEvent: lastEvent(t) }),
     };
     const people = withPeople(t, account.id, seen, target, place.resolved);
     const { claims, context, needs } = this.#marked(t, people, w, by);
@@ -498,8 +485,8 @@ export class Pipeline {
             ...(kept.acted === undefined && old.context.acted !== undefined
               ? { acted: old.context.acted }
               : {}),
-            ...(kept.shown === undefined && old.context.shown !== undefined
-              ? { shown: old.context.shown }
+            ...(kept.shownAtEvent === undefined && old.context.shownAtEvent !== undefined
+              ? { shownAtEvent: old.context.shownAtEvent }
               : {}),
           },
           rev: old.rev + 1,
