@@ -51,6 +51,15 @@ import Testing
   var shows: String? = FakeMachine.value
   /// What the host wrote there, whether it was understood or not.
   private(set) var written: [String] = []
+  private var requests: [(InsideAsk, LineChannel)] = []
+
+  /// Taking and giving back the Mac also open connections. Only the request identifies its line.
+  func lines(for ask: InsideAsk) -> [LineChannel] {
+    requests.compactMap { $0.0 == ask ? $0.1 : nil }
+  }
+
+  /// The end of a connection to the helper of the account for work. Nil: nobody listens there.
+  var work: (@MainActor () -> Int32?)?
   /// Before a connection there stands.
   var whileCalling: (@MainActor () async -> Void)?
   var hasScreen = true
@@ -71,8 +80,9 @@ import Testing
     Task {
       for await data in line.lines {
         written.append(String(decoding: data, as: UTF8.self))
-        guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data),
-          let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
+        guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data) else { continue }
+        requests.append((ask, line))
+        guard let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
         else { continue }
         line.send(answer)
       }
@@ -85,6 +95,7 @@ import Testing
       await whileCalling?()
       return desk()
     }
+    if port == LinkPort.work { return work?() }
     var byte: UInt8 = 0
     // The host has ended the last one.
     _ = heard
@@ -347,6 +358,67 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     #expect(await ask() == .says(left))
   }
 
+  /// The helper of the other account shows another value, which the helper of root says of it. The owner's hands stop it.
+  @Test func theWorkCountsOnlyWithItsOwnValueAndStandsStillWhileTheOwnerHasControl() async throws {
+    let work = PlayedWork()
+    let look = WorkAsk.look(job: jobId(1), from: 0, most: 0)
+    let begin = WorkAsk.begin(jobs: [], projects: [])
+    let seen = InsideSays.work(.seen(WorkSeen(state: .running)))
+    let ready = InsideSays.work(.ready(isClosed: true, jobs: []))
+    work.says = { $0 == .work(look) ? seen : $0 == .work(begin) ? ready : .done }
+    lab.machine.work = { work.end() }
+    var number = 0
+    func ask(_ ask: DeskAsk) async -> DeskAnswer? {
+      number += 1
+      let mine = number
+      lab.run.take(.desk(attempt: 5, number: mine, ask: ask))
+      func answer() -> DeskAnswer? {
+        lab.reports.lazy.compactMap {
+          if case .answered(5, mine, let answer) = $0 { answer } else { nil }
+        }.first
+      }
+      await lab.inTime { answer() != nil }
+      return answer()
+    }
+    func says(_ value: String?) async throws {
+      var word = lab.word()
+      word.work = value
+      word.inside = Inside(level: .normal, swap: number + 1, diskFree: 1)
+      try lab.machine.says(word)
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    try await lab.ready()
+    let desk = try #require(lab.machine.heard.compactMap(\.desk).last)
+    work.shows = WorkValue.of(desk)
+    #expect(await ask(.work(look)) == .refused(.unsupported), "nobody has said that it is there")
+    try await says(desk)
+    #expect(await ask(.work(look)) == .refused(.unsupported), "that is the value of the desktop")
+    #expect(work.asked.isEmpty)
+    try await says(work.shows)
+    #expect(await ask(.work(look)) == .says(seen))
+    #expect(work.asked.first == .work(.freeze(false)))
+
+    #expect(await ask(.freeze(gen: 1, isFrozen: true)) == .done)
+    await lab.eventually { work.asked.contains(.work(.freeze(true))) }
+    #expect(await ask(.work(begin)) == .refused(.owner))
+    #expect(
+      await ask(.workFile(number: 1, ask: .work(.open(project: project, name: "a"))))
+        == .refused(.owner))
+    #expect(await ask(.work(look)) == .says(seen), "to look goes at any time")
+    #expect(await ask(.freeze(gen: 2, isFrozen: false)) == .done)
+    await lab.eventually { work.asked.last == .work(.freeze(false)) }
+    #expect(await ask(.work(begin)) == .says(ready))
+    work.says = { $0 == .work(.freeze(true)) ? .refused(.failed) : .done }
+    #expect(await ask(.freeze(gen: 3, isFrozen: true)) == .refused(.failed))
+    work.says = { _ in .done }
+    #expect(await ask(.freeze(gen: 4, isFrozen: true)) == .done)
+    work.says = { $0 == .work(.freeze(false)) ? .refused(.failed) : .done }
+    #expect(await ask(.freeze(gen: 5, isFrozen: false)) == .refused(.failed))
+    #expect(await ask(.work(begin)) == .refused(.owner))
+    work.says = { _ in .done }
+    #expect(await ask(.freeze(gen: 6, isFrozen: false)) == .done)
+  }
+
   @Test func inTheQuietHourItIsAwakeWithoutAWayOut() async throws {
     try await lab.ready()
     lab.run.take(.rest(attempt: 5))
@@ -537,41 +609,40 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
 
   /// Xinu Host holds the Keychain and has other work than to hear a guest.
   @Test func whoeverSpeaksWithoutEndIsHeardOnceASecondAndThenSentAway() async throws {
-    try await lab.ready()
+    func waitFor(_ what: String, _ holds: () -> Bool) async throws {
+      let end = ContinuousClock.now + .seconds(15)
+      while !holds(), ContinuousClock.now < end {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      try #require(holds(), "Waiting for \(what)")
+    }
+
+    lab.start()
+    try await waitFor("the helper connection") { lab.machine.heard.contains { $0.now != nil } }
     let before = lab.reports.count
+    // Only the last word asks for the kit. Its reply proves that the whole burst arrived before
+    // we advance the guest clock, so slow delivery cannot make a word too old to accept.
     for swap in 1...50 {
-      var word = lab.word()
+      var word = lab.word(helper: swap == 50 ? "0" : HelperKit.version)
       word.inside = Inside(level: .normal, swap: swap, diskFree: 1)
       try lab.machine.says(word)
     }
-    try? await Task.sleep(for: .milliseconds(100))
-    #expect(lab.reports.count <= before + 1)
-    let isLast = { [lab] () -> Bool in
-      if case .stage(_, _, _, _, _, let inside)? = lab.reports.last {
-        inside?.swap == 50
-      } else {
-        false
-      }
+    try await waitFor("the last word and the report timer") {
+      lab.machine.heard.contains(HostWord(kit: HelperKit.version))
+        && lab.clock.waits(GuestRun.reportEvery)
     }
-    // On a slow Mac the words are still being read when the first second is over.
-    var seconds = 0
-    while !isLast(), !Task.isCancelled {
-      await lab.eventually { lab.clock.waits(GuestRun.reportEvery) || isLast() }
-      guard !isLast() else { break }
-      lab.clock.advance(GuestRun.reportEvery)
-      seconds += 1
-      try? await Task.sleep(for: .milliseconds(20))
-    }
-    #expect(lab.reports.count <= before + 1 + seconds, "the last word counts, and few in between")
-    // From here on the clock stands still, so that it is the number of its lines that ends it, and no silence.
-    await lab.eventually { lab.clock.waits(GuestRun.reportEvery) }
+    #expect(lab.reports.count == before + 1)
     lab.clock.advance(GuestRun.reportEvery)
-    for _ in 0..<2 * GuestRun.mostLines { lab.machine.says(raw: "x\n") }
-    let end = ContinuousClock.now + .seconds(20)
-    while lab.stage != .started, ContinuousClock.now < end {
-      try? await Task.sleep(for: .milliseconds(1))
+    try await waitFor("the coalesced report and its timer") {
+      guard case .stage(_, _, _, _, _, let inside)? = lab.reports.last else { return false }
+      return inside?.swap == 50 && lab.clock.waits(GuestRun.reportEvery)
     }
-    #expect(lab.stage == .started, "whoever says too much is sent away")
+    #expect(lab.reports.count == before + 2)
+    // Let the reporting interval end. Freeze time through the flood so silence cannot close the line.
+    lab.clock.advance(GuestRun.reportEvery)
+    lab.machine.says(raw: String(repeating: "x\n", count: 2 * GuestRun.mostLines))
+    try await waitFor("the helper to be sent away") { lab.stage == .started }
   }
 
   /// The wake stood in the row already when the rest came. It must not leave a way behind.

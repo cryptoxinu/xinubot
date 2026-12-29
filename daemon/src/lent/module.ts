@@ -20,7 +20,7 @@ export function lentModule({ isOpen = LENT.open }: { isOpen?: boolean } = {}): D
   return {
     name: 'lent',
     core: false,
-    wants: ['nodes', 'computers', 'workspace', 'pathGuard'],
+    wants: ['nodes', 'computers', 'workspace', 'pathGuard', 'pictures'],
     requires: ['toolRegistry', 'roster'],
     wire(h) {
       if (isOpen) loans = wired(h);

@@ -24,7 +24,7 @@ struct PlugInDetails: View {
     }
     if let update = one.update { changes(update) }
     let programs = one.items.compactMap(Self.program)
-    listed("Programs, which stay off", "plug_in.programs", programs)
+    listed("Programs and connections", "plug_in.programs", programs)
     listed(
       "Would ask you for", "plug_in.variables",
       (one.variables ?? []).map { ($0.name, [$0.text]) })
@@ -79,8 +79,13 @@ struct PlugInDetails: View {
 
   private static func program(_ item: ExtensionItem) -> (String, [String])? {
     switch item {
-    case .script(let script): (script.path, [])
-    case .localServer(let server): (server.name, PlugInWords.wants(server))
+    case .script(let script): (script.path, [PlugInWords.program(script)])
+    case .localServer(let server):
+      (
+        server.name,
+        PlugInWords.runs(item)
+          ? PlugInWords.there(server) : PlugInWords.wants(server) + [PlugInWords.off(server)]
+      )
     case .remoteServer(let server): (server.name, PlugInWords.wants(server))
     case .unknown(let kind, _): (kind, ["A newer version of this app knows it."])
     case .skill: nil

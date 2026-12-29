@@ -56,8 +56,10 @@ const OWN_MAC_ACTS =
   'Sending, paying, deleting for good, signing in or agreeing to something in a program of its own Mac, and using Terminal, System Settings or its passwords there. Everything else there it does without asking';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
-const OWN_MAC =
+const OWN_MAC_HANDS =
   'Look at the programs in the Mac of its own, and bring files into and out of the folder Xinu there';
+const OWN_MAC_WORK =
+  'Work in its own Mac, which holds nothing of yours: run programs, build things, try out what others wrote and start Codex on your plan while you are there';
 const OTHER_MAC =
   'Work in the one program, the screen or the folder of another Mac of yours that you have lent it for that work';
 const OTHER_MAC_ACTS =
@@ -258,10 +260,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.close': FORMS,
   'calls.propose': CALLS,
   'calls.status': CALLS,
-  'computer.see': OWN_MAC,
-  'computer.programs': OWN_MAC,
-  'computer.files': OWN_MAC,
-  'computer.stop': OWN_MAC,
+  'computer.see': OWN_MAC_HANDS,
+  'computer.programs': OWN_MAC_HANDS,
+  'computer.files': OWN_MAC_HANDS,
+  'computer.stop': OWN_MAC_HANDS,
+  ...Object.fromEntries(
+    ['open', 'run', 'look', 'stop', 'give', 'take', 'skill', 'agent'].map((x) => [
+      `ownmac.${x}`,
+      OWN_MAC_WORK,
+    ]),
+  ),
   'other_mac.macs': OTHER_MAC,
   'other_mac.see': OTHER_MAC,
   'other_mac.programs': OTHER_MAC,

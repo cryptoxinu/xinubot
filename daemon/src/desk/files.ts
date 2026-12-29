@@ -158,7 +158,7 @@ export class GuestFiles {
             await this.#names.changed(who, name);
             throw notThere();
           }
-          const file = await this.#keep(path, { ...allowance.place(o.runId, 'mac'), name, most, said });
+          const file = await keep(path, { ...allowance.place(o.runId, 'mac'), name, most, said });
           await this.#names.got(who, name, { bytes: file.size, sha256: file.sha256 });
           return { ...file, labels: labelsOf(who.space) };
         }),
@@ -303,29 +303,31 @@ export class GuestFiles {
       later.catch((e: unknown) => this.#p.log().error('desk.files', e));
     }
   }
-  async #keep(
-    from: string,
-    o: { name: string; unfinished: string; path: string; most: number; said: VmFileWhole },
-  ): Promise<QuarantinedFile> {
-    const file = await openPlain(from);
-    const { unfinished, path } = o;
-    try {
-      const { size } = await file.stat();
-      if (size > o.most) throw tooLarge();
-      if (size !== o.said.bytes) throw notWhole();
-      await mkdir(dirname(unfinished), { recursive: true, mode: 0o700 });
-      const copied = await copyOf(file, unfinished, o.most);
-      if (copied.size !== o.said.bytes || copied.sha256 !== o.said.sha256) throw notWhole();
-      const mediaType = typeOf(o.name, copied.head);
-      // Only now it has the name of a file that somebody may take.
-      await rename(unfinished, path);
-      return { path, name: o.name, size: copied.size, sha256: copied.sha256, mediaType };
-    } catch (error) {
-      await rm(unfinished, { force: true });
-      throw error;
-    } finally {
-      await file.close();
-    }
+}
+
+/** Out of the hands and into the quarantine, once its size and its digest are those that Xinu Host has counted. */
+export async function keep(
+  from: string,
+  o: { name: string; unfinished: string; path: string; most: number; said: VmFileWhole },
+): Promise<QuarantinedFile> {
+  const file = await openPlain(from);
+  const { unfinished, path } = o;
+  try {
+    const { size } = await file.stat();
+    if (size > o.most) throw tooLarge();
+    if (size !== o.said.bytes) throw notWhole();
+    await mkdir(dirname(unfinished), { recursive: true, mode: 0o700 });
+    const copied = await copyOf(file, unfinished, o.most);
+    if (copied.size !== o.said.bytes || copied.sha256 !== o.said.sha256) throw notWhole();
+    const mediaType = typeOf(o.name, copied.head);
+    // Only now it has the name of a file that somebody may take.
+    await rename(unfinished, path);
+    return { path, name: o.name, size: copied.size, sha256: copied.sha256, mediaType };
+  } catch (error) {
+    await rm(unfinished, { force: true });
+    throw error;
+  } finally {
+    await file.close();
   }
 }
 

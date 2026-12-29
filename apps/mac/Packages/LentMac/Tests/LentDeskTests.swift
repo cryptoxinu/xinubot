@@ -42,9 +42,41 @@ import Testing
     let middle = ScreenPoint(x: 140, y: 110)
     #expect(
       lab.input.steps == [
-        .move(middle, holding: nil), .move(middle, holding: nil),
+        .move(middle, holding: nil),
         .button(.left, isDown: true, middle), .button(.left, isDown: false, middle),
       ])
+  }
+
+  @Test func aChangedPictureAndAnExpiredPressTakeNoInput() async throws {
+    try await lab.lent()
+    let view = try await desk.sight(1, 0)
+    let form = try await desk.confirmation(1, 0, sight: view.number, ref: nil, x: 200, y: 120)
+    #expect(form.picture != nil && form.regionDigest != nil)
+    var press = BotAct(
+      target: .point(x: 200, y: 120), doing: .click(.left, count: 1), sight: view.number)
+    press.approved = form
+    press.regionDigest = form.regionDigest
+    lab.screen.grey = 0.9
+    #expect(await fault { _ = try await desk.act(1, 0, press) } == .desk(.conflict))
+    #expect(lab.input.steps.isEmpty)
+    var expired = lab.click()
+    expired.until = 0
+    #expect(await fault { _ = try await desk.act(1, 0, expired) } == .desk(.timeout))
+    #expect(lab.input.steps.isEmpty)
+  }
+
+  @Test func theFormThatWasApprovedIsCheckedBeforeThePress() async throws {
+    try await lab.lent()
+    let sight = try await desk.sight(1, 0)
+    var press = lab.click()
+    press.approved = try await desk.confirmation(1, 0, sight: sight.number, ref: 0)
+    #expect(press.approved?.number == sight.number)
+    lab.system.now.withLock { $0.element.value = "Another report" }
+    #expect(await fault { _ = try await desk.act(1, 0, press) } == .desk(.conflict))
+    #expect(lab.input.steps.isEmpty)
+    lab.system.now.withLock { $0.element.value = nil }
+    _ = try await desk.act(1, 0, press)
+    #expect(!lab.input.steps.isEmpty)
   }
 
   @Test func anotherThingInItsPlaceTakesNoPress() async throws {

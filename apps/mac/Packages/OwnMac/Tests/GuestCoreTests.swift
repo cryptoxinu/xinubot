@@ -71,6 +71,27 @@ private final class Host: Sendable {
     return Host(ends.host)
   }
 
+  @Test("the desktop alone never starts the second account")
+  func workWaits() async throws {
+    final class Door: WorkDoor {
+      let value = Mutex<String?>(nil)
+      var shown: String? { value.withLock { $0 } }
+      func show(_ value: String) { self.value.withLock { $0 = value } }
+    }
+    let door = Door()
+    let guest = GuestHelper(system: system, clock: clock, work: door)
+    let ends = pair()
+    Task { await guest.serve(ends.guest) }
+    let host = Host(ends.host)
+    let desk = DeskValue.new()
+    try host.says(HostWord(desk: desk))
+    try host.says(HostWord(now: 10))
+    #expect(try await host.hears().work == nil)
+    host.says(Data("{\"desk\":\"\(desk)\",\"work\":true}".utf8))
+    try host.says(HostWord(now: 11))
+    #expect(try await host.hears().work == WorkValue.of(desk))
+  }
+
   @Test("the clock is set from the host before the first word, and the word says so")
   func setsTheClock() async throws {
     let host = meets()

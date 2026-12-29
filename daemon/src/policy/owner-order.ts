@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { isTelling, specificsOf, statedIn } from '../voices/specifics.ts';
+import { isOwnMac } from '../desk/own-mac.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
@@ -114,6 +115,7 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
   if (step === 4) {
     if (ruleId.startsWith('dup.')) return false;
     const reason = reasonOf(asking);
+    if (reason === 'desktop_commit' && isOwnMac(a.machine)) return a.desktopRead === true;
     if (reason === 'credential_release') return isInPlace(a.kept);
     if (reason === 'install') return (a.installs ?? []).length > 0;
     if (ANSWERS_AT_SITE.has(reason)) return a.sites !== undefined;
@@ -223,8 +225,17 @@ export function answerOf(c: Case): OrderAnswer {
   const { own, pays, installs = [] } = c.a;
   const said = own === undefined ? null : provenSaid(c);
   if (own === undefined || said === null) return NOBODY;
+  // A model cannot substitute for the signed terms of a payment.
+  if (c.a.desktopRead === true && c.a.target['kind'] === 'pay' && pays === undefined) return NOT;
   // It is an order of this work: an older one of the talk only says what "it" is.
   if (!said.some((m) => m.isHere && m.id === own.message)) return NOT;
+  const program = c.a.target['pictureWork'];
+  if (
+    c.a.desktopRead === true &&
+    typeof program === 'string' &&
+    !said.some((m) => m.isHere && stands(m.text, program))
+  )
+    return NOT;
   const words = wordsOf(said);
   // "Yes, do that": whom the bot had named to them. An address counts only in their own words or by a person they know.
   const agreed =
@@ -377,6 +388,27 @@ export function reachedBy(c: Case): Reached | undefined {
 
 /** They named this very package, and no other version or manager than what would come. "18" is any 18. */
 function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, manager }: Installed): boolean {
+  // A short owner/name means GitHub alone. Keep the whole path, including case on other hosts.
+  if (manager === 'git') {
+    const names = [name];
+    const short = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(name)?.[1];
+    if (short !== undefined) names.push(short);
+    const matches = packages.some(
+      (p) =>
+        p.version === '' &&
+        (p.manager === '' || p.manager === 'git') &&
+        names.includes(p.name.replace(/\/+$/, '').replace(/\.git$/, '')),
+    );
+    return (
+      matches &&
+      names.some((path) =>
+        new RegExp(
+          `(?:^|[\\s("'“‘])${RegExp.escape(path)}(?:\\.git)?/*(?=$|[\\s)"'”’,;!]|\\.(?:\\s|$))`,
+          'u',
+        ).test(words),
+      )
+    );
+  }
   const said = packages.find((p) => p.name.toLowerCase() === name.toLowerCase());
   if (said === undefined || !stands(words, said.name)) return false;
   const number = said.version.replace(/^\D+/, '');
@@ -435,7 +467,11 @@ function hasRefused(c: Case, message: string): boolean {
 function wasDone(c: Case, message: string): boolean {
   const { a } = c;
   const mine = peopleOf(c).sort().join('\n');
-  const isOnce = c.sends || a.pays !== undefined || (a.effect !== 'read' && (mine !== '' || goesOut(c)));
+  const isOnce =
+    a.desktopRead === true ||
+    c.sends ||
+    a.pays !== undefined ||
+    (a.effect !== 'read' && (mine !== '' || goesOut(c)));
   if (!isOnce) return false;
   return c.t
     .prepare(

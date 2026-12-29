@@ -12,6 +12,8 @@ export class VmHost {
   starts: HelperParams['vm.start'][] = [];
   wakes: HelperParams['vm.wake'][] = [];
   run: (Pick<HelperResults['vm.status'], 'stage' | 'resting' | 'inside'> & { attempt: number }) | null = null;
+  /** How far one that starts is at once. */
+  first: HelperResults['vm.status']['stage'] = 'started';
   about: Partial<HelperResults['vm.precheck']> = { guestSpace: 'work', guestOs: '27.0' };
 
   readonly fixtures: FixtureMap = {
@@ -29,7 +31,7 @@ export class VmHost {
     'vm.start': (p) => {
       const asked = p as unknown as HelperParams['vm.start'];
       this.starts.push(asked);
-      this.run = { attempt: asked.attempt, stage: 'started' };
+      this.run = { attempt: asked.attempt, stage: this.first };
       return this.#order('start');
     },
     'vm.stop': () => {

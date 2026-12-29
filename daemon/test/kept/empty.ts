@@ -47,6 +47,8 @@ export const EMPTY: Readonly<Record<string, string>> = {
   plan_turns: 'only once a run draws on a signed plan leave, which no kept installation does',
   plan_waits:
     'only once a run the owner did not start waits for a plan sign-in that his own work holds, which needs a leave',
+  desk_projects: 'only once a bot has worked in its own Mac, which is switched off',
+  desk_jobs: 'only once a bot has worked in its own Mac, which is switched off',
   vault_keys: 'only once a device of the owner has set up the vault, which is switched off',
   way_presses: 'only once the owner has pressed Undo or taken over, and it is one more line about that act',
   way_past: 'only once the owner has asked for the look at their past mail',

@@ -423,6 +423,91 @@ import XinuSync
     #expect(PlugInWords.notes(try skill("watering", scene)).isEmpty)
   }
 
+  // MARK: Its programs
+
+  private func beds(_ scene: Scene) throws -> ExtensionLocalServer {
+    let one = try #require(scene.model.plugIn("garden-helper"))
+    return try #require(
+      one.items.compactMap { if case .localServer(let server) = $0 { server } else { nil } }.first)
+  }
+
+  /// The app says which server is meant and never what it starts, and the key is asked for on the page of the connection.
+  @Test func aServerOfItIsAddedAsAConnection() async throws {
+    let scene = try await opened([FakePlugIns.withPrograms])
+    let server = try beds(scene)
+    let touches = PlugInWords.touches(FakePlugIns.withPrograms)
+    #expect(touches.contains { $0.contains("bot’s own Mac") })
+    #expect(!touches.contains { $0.contains("They stay off") })
+    #expect(PlugInWords.runs(.localServer(server)) && server.added == nil)
+    let words = PlugInWords.there(server)
+    #expect(
+      words.contains("May reach: weather.example") && words.contains("Asks you for: BEDS_KEY"))
+    #expect(!words.contains { $0.contains("~/Garden") }, "it gets no folder of the owner")
+
+    await scene.model.add(server, of: "garden-helper", to: "work")
+    #expect(scene.model.problem == nil)
+    let asked = try #require(
+      await scene.demo.daemon.seen.last { $0.method == "POST" && $0.path == "/accounts" })
+    let body = try JSONDecoder().decode(JSONObject.self, from: asked.body)
+    #expect(body["service"] == .string("mcp.address") && body["space"] == .string("work"))
+    #expect(
+      body["definition"]
+        == .object([
+          "plugIn": .object(["id": .string("garden-helper"), "server": .string("beds")]),
+          "hosts": .array([]),
+        ]))
+    let added = try #require(try beds(scene).added)
+    #expect(added.space == "work" && added.hosts == ["weather.example"])
+
+    // Another place is one more question, in the space where it is.
+    await scene.model.add(
+      try beds(scene), of: "garden-helper", to: added.space,
+      reaching: added.hosts + ["tiles.example"])
+    #expect(try beds(scene).added?.hosts == ["tiles.example", "weather.example"])
+  }
+
+  @Test func whatTheMacDoesNotTakeIsSaidOnThePage() async throws {
+    let scene = try await opened([FakePlugIns.withPrograms])
+    let server = try beds(scene)
+    await scene.demo.daemon.turn { $0.plugIns.refuses = "this plug-in is not installed now" }
+    await scene.model.add(server, of: "garden-helper", to: "personal")
+    #expect(
+      scene.model.problem == "Your Mac did not take this: this plug-in is not installed now.")
+    #expect(try beds(scene).added == nil)
+  }
+
+  @Test func aServerSaysWhereItWasKeptFromAndWhyItCannotRun() async throws {
+    let scene = try await opened([FakePlugIns.withPrograms])
+    var server = try beds(scene)
+    server.added = ExtensionServerAdded(
+      accountId: "acc_1", space: "work", older: true, hosts: ["weather.example"],
+      refused: ["other.example"])
+    let words = PlugInWords.there(server)
+    #expect(words.contains("Its tools are added for Work."))
+    #expect(words.contains("They are still those of the version before."))
+    #expect(words.contains("It also wanted to reach: other.example"))
+    server.cannot = "it wants a container"
+    #expect(!PlugInWords.runs(.localServer(server)))
+    #expect(PlugInWords.off(server) == "It wants a container.")
+
+    // A daemon without that Mac says that nothing is built, and nothing can be added.
+    let before = try await opened([FakePlugIns.garden])
+    let old = try beds(before)
+    #expect(!PlugInWords.runs(.localServer(old)) && PlugInWords.off(old) == PlugInWords.notYet)
+  }
+
+  /// One that brings no skill is no empty one.
+  @Test func aPlugInOfProgramsAloneSaysWhatCanBeAdded() throws {
+    var one = FakePlugIns.withPrograms
+    let sowing = try #require(PlugInWords.skills(one.items).first { $0.name == "sowing" })
+    #expect(
+      PlugInWords.notes(sowing, runsScripts: true) == ["1 program in it runs in the bot’s own Mac"])
+    one.items.removeAll { if case .skill = $0 { true } else { false } }
+    #expect(PlugInWords.state(one) == "Its tools can be added")
+    one.items.removeAll { if case .localServer = $0 { true } else { false } }
+    #expect(PlugInWords.state(one) == "Nothing in it can be turned on yet")
+  }
+
   @Test func eachSaysInOneSentenceWhatTheBotsCanDo() {
     var one = FakePlugIns.garden
     let theirs = "Its maker says: "

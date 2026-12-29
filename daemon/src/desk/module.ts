@@ -3,14 +3,14 @@ import { withDeadline } from '../clock.ts';
 import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { mayBegin } from '../engine/background.ts';
-import { isPaused } from '../engine/rows.ts';
+import { findRun, isPaused } from '../engine/rows.ts';
+import { beganAll, begunAt } from '../engine/links.ts';
 import type { BigPieces } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerFacts } from '../policy/index.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { callParts } from '../tasks/teach/call-parts.ts';
 import { COMPUTER_TOOL, computerTool } from '../tools/computer/computer.ts';
 import { TERMS, ask, isAsked } from './ask.ts';
 import { GuestFiles } from './files.ts';
@@ -22,12 +22,14 @@ import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
-import { pressReader } from './presses.ts';
+import { hostPressReader } from './presses.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
 import { MacSource } from './source.ts';
 import { homeKept, wayOut, wayPace } from './way-out.ts';
+import { WORK } from './work-open.ts';
+import { SHUTDOWN_KEY, goesOnIn } from './work-rows.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -66,7 +68,11 @@ export function macModule(o: {
   isMakingOpen?: boolean;
   /** For a test. A shipped daemon goes by `MAC_HANDS`. */
   areHandsOpen?: boolean;
+  isWorkOpen?: boolean;
 }): DaemonModule {
+  const isWorkOpen = o.isWorkOpen ?? WORK.open;
+  /** Work in the guest outlives this daemon, so the guest does too. */
+  let stays = (): boolean => false;
   let life: MacLife;
   let ready: MacReady;
   let home: HomeSeen;
@@ -92,7 +98,7 @@ export function macModule(o: {
     name: 'mac',
     // Everything else works without it.
     core: false,
-    wants: ['workspace', 'pathGuard'],
+    wants: ['workspace', 'pathGuard', 'pictures'],
     requires: [
       'helper',
       'hostAnswers',
@@ -112,6 +118,7 @@ export function macModule(o: {
         ask: () => proxy.knowsHome(),
       });
       const isEnabled = (space: string): boolean => store().readTx((r) => macWord(r, space)).isEnabled;
+      const shutdown = (): string | null => store().readTx((r) => metaOf(r, SHUTDOWN_KEY));
       life = new MacLife({
         ...{ clock: h.clock, log: h.log, proxy, mayGoOut: () => home.mayGoOut() },
         machine: new HostMac({
@@ -121,6 +128,33 @@ export function macModule(o: {
         }),
         admission: roomFrom(() => h.port('bigPieces')),
         kept: keptIn(store, h.clock),
+        goesOn: () => (isWorkOpen ? store().readTx(goesOnIn) : null),
+        onShutdown() {
+          store().tx((t) => {
+            const last = t.prepare('SELECT max(seq) AS n FROM events').get();
+            putMeta(t, h.clock, SHUTDOWN_KEY, String(last?.['n'] ?? 0));
+            t.prepare(
+              "UPDATE desk_jobs SET can_retry = 0, ended_by = 'shutdown' WHERE ended_at IS NULL AND stop_requested IS NULL",
+            ).run([]);
+          });
+          ready.stopped();
+        },
+        onDemand(runId) {
+          if (shutdown() !== null)
+            store().tx((t) => {
+              const seq = Number(metaOf(t, SHUTDOWN_KEY));
+              if (runId !== undefined) {
+                const run = findRun(t, runId);
+                if (run === null || begunAt(t, beganAll(t, run)) <= seq)
+                  throw new XinuError(
+                    'conflict',
+                    "The owner shut down the bot's Mac. Wait for a new request.",
+                  );
+              }
+              t.prepare('DELETE FROM meta WHERE key = ?').run([SHUTDOWN_KEY]);
+            });
+          ready.wanted();
+        },
         isPaused: () => h.optional('pauseSwitch')?.isHeld === true || store().readTx(isPaused),
         isEnabled,
         keeper: () => ready,
@@ -136,8 +170,11 @@ export function macModule(o: {
           else home.stop();
           if (facts !== null) sawOs(store(), h.clock, facts);
           // Keeping a guest ready asks for facts itself. Only a change needs another decision.
-          if (changed) ready.goOn();
-          else if (previous !== guestSpace) ready.look();
+          if (changed) {
+            // Making or resetting a guest is a new owner request after Shut Down.
+            if (hasGuest) life.wanted();
+            ready.goOn();
+          } else if (previous !== guestSpace) ready.look();
         },
         onState: () => source.look(),
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),
@@ -146,12 +183,16 @@ export function macModule(o: {
         ...{ clock: h.clock, log: h.log, life: () => life },
         word: (space) => store().readTx((r) => readyWord(r, space)),
         // It starts and airs the guest by itself, so it goes through the gate of all that nobody waits for.
-        mayBegin: () => mayBegin(h, 'desk-ready'),
+        mayBegin: () => shutdown() === null && mayBegin(h, 'desk-ready'),
         memory: () => h.port('bigPieces'),
         localTime: (at) => localTime(at, store().readTx(ownerZone)),
         onShortInside: () => store().tx((t) => shortInside(t, h.clock, ready.wish, h.port('bigPieces'))),
       });
       h.provide('ownMac', life);
+      stays = () => {
+        const at = isWorkOpen ? store().readTx((r) => (isPaused(r) ? null : goesOnIn(r))) : null;
+        return at !== null && life.attempt?.id === at.attempt && !life.attempt.isGoing;
+      };
       const node = new GuestNode({ call: (m, p) => h.port('helper').call(m, p) });
       files = new GuestFiles({
         ...{ node, folder: o.folder, life: () => life, store, clock: h.clock, log: () => h.log },
@@ -161,25 +202,25 @@ export function macModule(o: {
       });
       h.provide('ownMacFiles', files);
       const hands = new Hands({
-        ...{ clock: h.clock, life: () => life, source: () => source, node },
+        ...{ clock: h.clock, life: () => life, source: () => source, node, files },
         ...{ computers: () => h.optional('computers'), leases: () => h.port('leases') },
       });
       const areOpen = o.areHandsOpen ?? MAC_HANDS.open;
       source = new MacSource({
         ...(areOpen ? { hands } : {}),
         ...{ clock: h.clock, log: () => h.log, node, files, life: () => life },
-        wanted: () => ready.wanted(),
+        wanted: (runId) => life.wanted(runId),
         isKept: () => ready.memoryMb !== null,
       });
       h.extend('computers', (c) => c.add(source));
       if (areOpen) {
         registerFacts(COMPUTER_TOOL, '*', []);
         h.extend('leases', (l) => l.onExpire('vm', ({ id }) => Promise.try(() => hands.end(id))));
-        const reads = pressReader(callParts(h, 'background'));
+        const reads = hostPressReader(h);
         h.extend('toolRegistry', (r) =>
           r.register(
             computerTool({
-              ...{ hands, files, reads },
+              ...{ hands, files, reads, store },
               ...{ workspace: () => h.port('workspace'), guard: () => h.port('pathGuard') },
             }),
           ),
@@ -208,7 +249,7 @@ export function macModule(o: {
           }),
         ),
       );
-      answer(h, () => ({ life, ready, source, letGoOn: way.letGoOn }), look);
+      answer(h, () => ({ life, source, letGoOn: way.letGoOn }), look);
     },
     work(h) {
       unhook();
@@ -239,7 +280,8 @@ export function macModule(o: {
       home.close();
       ready.close();
       source.close();
-      const stopping = life.stop();
+      // Xinu Host keeps it for a few minutes, without a way out, and the next daemon takes it over (L60c).
+      const stopping = stays() ? Promise.resolve() : life.stop();
       life.close();
       await stopping;
     },
@@ -294,7 +336,7 @@ const proposed = (life: MacLife, room: BigPieces): number | undefined =>
 /** What Xinu Host asks for the page at the Mac. */
 function answer(
   h: Host,
-  own: () => { life: MacLife; ready: MacReady; source: MacSource; letGoOn: (t: Tx) => void },
+  own: () => { life: MacLife; source: MacSource; letGoOn: (t: Tx) => void },
   look: (changed?: boolean) => Promise<void>,
 ): void {
   const spaceIn = (space: string): string => {
@@ -340,12 +382,12 @@ function answer(
     host.handle('daemon.mac_start', async ({ space }) => {
       // Only the owner's tap at the Mac comes this way.
       h.store.tx((t) => own().letGoOn(t));
-      own().ready.wanted();
-      return attemptOf(await own().life.start(spaceIn(space)));
+      spaceIn(space);
+      own().life.wanted();
+      return attemptOf(await own().life.start(space));
     });
     host.handle('daemon.mac_stop', async ({ force }) => {
-      own().ready.stopped();
-      await own().life.stop({ force });
+      await own().life.stop({ force, owner: true });
       return { ok: true };
     });
     // Its answer lets the next picture come, so a daemon that is behind gets fewer of them.

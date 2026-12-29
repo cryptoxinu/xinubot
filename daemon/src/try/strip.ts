@@ -18,6 +18,8 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   approvals: { why: 'what the owner has signed for the real bots' },
   leases: { why: 'what the real daemon holds' },
   mac_holds: { why: 'who held the real Mac of the bots' },
+  desk_jobs: { why: 'programs and pending retries belong to the real guest alone' },
+  desk_projects: { why: 'the folders and their network permissions stay in the real guest' },
   vault_files: { why: 'what is in the vault' },
   vault_kept: { why: 'what is in the vault' },
   vault_takes: { why: 'what is in the vault' },

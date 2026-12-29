@@ -315,9 +315,11 @@ export function withoutWait(out: Outcome): Outcome {
 export const cardOf = (w: ToolWait): string | undefined => ('card' in w ? w.card : undefined);
 /** What the engine knows a wait by. */
 export const refOf = (stepId: string, w: ToolWait): string =>
-  w.needs === 'draft_review'
-    ? w.draftId
-    : (cardOf(w) ?? (w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
+  w.needs === 'limit' && w.shown === 'mac_room'
+    ? `mac_room:${stepId}`
+    : w.needs === 'draft_review'
+      ? w.draftId
+      : (cardOf(w) ?? (w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
 
 export const called = (stepId: string, r: StoredResult): Called => ({
   ...{ stepId, isError: r.isError, origin: r.origin, labels: r.labels },
@@ -343,9 +345,6 @@ function outcomeOf(a: Action): Outcome {
   switch (a.state) {
     case 'confirmed': {
       const ref = a.receipt?.ref as { part?: unknown } | undefined;
-      const end = openEnd(a.receipt);
-      if (end !== null) return { ...said(OPEN[end]), isError: false };
-      if (endedUnseen(a)) return unknown('it was taken');
       // The receipt confirms submission only, including for requests made before this version (R-632).
       if (a.tool === 'mail' && a.operation === 'leave_list')
         return {
@@ -354,6 +353,9 @@ function outcomeOf(a: Action): Outcome {
           ),
           isError: false,
         };
+      const end = openEnd(a.receipt);
+      if (end !== null) return { ...said(OPEN[end]), isError: false };
+      if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
       const of = partSeen(a);
       const level = a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`;

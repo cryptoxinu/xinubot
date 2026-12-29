@@ -117,6 +117,10 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DeskProjectId = string;
+
+export type DeskJobId = string;
+
 export type DocId = string;
 
 /** A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left. */
@@ -2562,7 +2566,7 @@ export interface NoticeCard {
   chips?: VaultChip[];
 }
 
-/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. */
+/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did. */
 export interface SecretFormCard {
   itemKind: VaultKind;
   fields: VaultFieldShown[];
@@ -2570,6 +2574,8 @@ export interface SecretFormCard {
   bot?: string;
   outside?: boolean;
   saved?: VaultChip;
+  once?: string;
+  given?: boolean;
 }
 
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
@@ -5019,6 +5025,7 @@ export interface ExtensionNotBuilt {
   lane: string;
 }
 
+/** A program of a skill. Without `unsupported` it runs in the bot's own Mac once its skill is on, and nowhere else (L28b). */
 export interface ExtensionScript {
   kind: "script";
   id: string;
@@ -5026,10 +5033,10 @@ export interface ExtensionScript {
   state: "needs_container";
   path: string;
   sha256: Sha256;
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
 }
 
-/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. */
+/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has. */
 export interface ExtensionLocalServer {
   kind: "local_server";
   id: string;
@@ -5042,7 +5049,18 @@ export interface ExtensionLocalServer {
   writePaths: string[];
   secrets: string[];
   more: string[];
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
+  cannot?: string;
+  added?: ExtensionServerAdded;
+}
+
+/** `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not. */
+export interface ExtensionServerAdded {
+  accountId: AccountId;
+  space: Slug;
+  older: boolean;
+  hosts: string[];
+  refused: string[];
 }
 
 /** A server on the web, which the owner adds under Connections. `secrets`: names of headers, never a value. */
@@ -7502,6 +7520,17 @@ export interface NodeHouse {
   devices: number;
 }
 
+/** What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it. */
+export interface SecretOnceRequest {
+  clientOpId: ClientOpId;
+  value: string;
+}
+
+/** Where the owner signs in, as the program that waits names it now. Always a page of the company that the card names. */
+export interface SecretOnceAnswer {
+  page: string;
+}
+
 export interface DevicesAnswer {
   devices: DeviceRecord[];
   sayFirst?: string;
@@ -8908,8 +8937,9 @@ export interface NodeLendId {
   lend: number;
 }
 
-/** gen: the number of the control that the bot has seen. */
+/** gen: the number of the control that the bot has seen. For a sight, confirm reads the form of a target in the previous look. */
 export interface NodeLendGen {
+  confirm?: VmTarget;
   lend: number;
   gen: number;
 }
@@ -9552,6 +9582,7 @@ export interface VmStartParams {
   attempt: number;
   size: VmSize;
   proxy: VmProxy;
+  copyFirst?: boolean;
 }
 
 export interface VmStopParams {
@@ -9629,6 +9660,7 @@ export interface VmApps {
 /** What a bot asks of its Mac. gen: the number of the control that it has seen. While the owner has this Mac, or has had it since, it is a conflict. */
 export interface VmBot {
   attempt: number;
+  confirm?: VmTarget;
   gen: number;
 }
 
@@ -9663,6 +9695,8 @@ export interface VmSight {
   app?: VmProgram;
   window: string;
   elements: VmElement[];
+  regionDigest?: string;
+  picture?: string;
   cut: boolean;
 }
 
@@ -9686,10 +9720,13 @@ export interface VmTarget {
 /** click takes button and count, scroll dx and dy, drag toX and toY, text text and replace, keys the names of keys as the web calls them, all but the last of them held. */
 export interface VmDoing {
   kind: "click" | "hover" | "scroll" | "drag" | "text" | "keys" | "unknown";
+  approved?: VmSight;
   button?: "left" | "right" | "unknown";
   count?: number;
   dx?: number;
   dy?: number;
+  toRef?: number;
+  until?: number;
   toX?: number;
   toY?: number;
   text?: string;
@@ -9708,6 +9745,7 @@ export interface VmActParams {
 /** What the step went to, as it stood right before. */
 export interface VmAimed {
   element?: VmElement;
+  typed?: number;
   window: string;
 }
 
@@ -9740,6 +9778,97 @@ export interface VmFileWhole {
 export interface VmFilePutParams {
   attempt: number;
   name: string;
+  hand: string;
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** Work goes on in the guest. When the channel of the daemon ends, the guest stays for so long, without a way out, and is shut down after that. 0: it ends with the channel, as before. A Stop and the end of Xinu Host wait for nothing. */
+export interface VmHoldParams {
+  attempt: number;
+  seconds: number;
+}
+
+/** Before each job. jobs: those that may still run; every other one is ended. projects: those that are still known; the folder of every other one is removed. */
+export interface VmWorkBeginParams {
+  attempt: number;
+  jobs: DeskJobId[];
+  projects: VmWorkFolder[];
+}
+
+/** What the helper of the account for work has tried out before it lets anything run. closed: neither the account of the desktop nor the way out of the guest can be reached from a job. Without it nothing is started. jobs: those of the named ones that it knows. */
+export interface VmWorkReady {
+  closed: boolean;
+  jobs: DeskJobId[];
+}
+
+/** The name of the folder of one project below ~/projects of the account for work. Our own id, so no word of a bot names a place. */
+export type VmWorkFolder = string;
+
+/** Starts a program in the account for work, inside the sandbox of that project. argv: the program and its arguments, as they are. way: the credential with which it reaches the hosts that the owner's word was for; absent, it has no network. talks: it reads what vm.job_say brings; else its input is empty. seconds, diskBytes: what it may take. The same job once more starts nothing. */
+export interface VmJobStartParams {
+  attempt: number;
+  job: DeskJobId;
+  project: VmWorkFolder;
+  argv: string[];
+  way?: VmProxy;
+  talks?: boolean;
+  agent?: "codex" | "claude" | "unknown";
+  seconds: number;
+  diskBytes: number;
+}
+
+export interface VmJobParams {
+  attempt: number;
+  job: DeskJobId;
+}
+
+/** from: the first byte of its output that is asked for. most: 0 asks only how it stands. */
+export interface VmJobLookParams {
+  attempt: number;
+  job: DeskJobId;
+  from: number;
+  most: number;
+}
+
+/** How a job stands, as the guest says it. gone: nobody there knows it. endedBy: exit, it ended by itself; the others name the limit, or who ended it. left: names of programs that it had left running and that were ended with it. bytes: all that it has written so far. data: a piece of that in base64. */
+export interface VmJobSeen {
+  state: "running" | "over" | "gone" | "unknown";
+  endedBy?: "exit" | "signal" | "time" | "memory" | "processes" | "disk" | "output" | "stopped" | "unknown";
+  exitCode?: number;
+  left?: string[];
+  bytes: number;
+  data?: string;
+}
+
+/** data: bytes for its input, in base64. last: nothing comes after them. */
+export interface VmJobSayParams {
+  attempt: number;
+  job: DeskJobId;
+  data: string;
+  last?: boolean;
+}
+
+export interface VmWorkListParams {
+  attempt: number;
+  project: VmWorkFolder;
+}
+
+/** One plain file out of the folder out of a project. hand and most: as for vm.file_get. */
+export interface VmWorkGetParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  hand: string;
+  most: number;
+}
+
+/** One file into the folder in of a project, in the place of what had that name. program: it is the program of a vendor instead, which goes where every project may start it and none may change it. hand, bytes and sha256: as for vm.file_put. */
+export interface VmWorkPutParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  program?: boolean;
   hand: string;
   bytes: number;
   sha256: Sha256;
@@ -10017,6 +10146,8 @@ export interface ReceivedTypes {
   "ExportState": ExportState;
   "DocEditId": DocEditId;
   "FileJobId": FileJobId;
+  "DeskProjectId": DeskProjectId;
+  "DeskJobId": DeskJobId;
   "DocId": DocId;
   "PageArea": PageArea;
   "FindId": FindId;
@@ -10798,6 +10929,7 @@ export interface ReceivedTypes {
   "ExtensionNotBuilt": ExtensionNotBuilt;
   "ExtensionScript": ExtensionScript;
   "ExtensionLocalServer": ExtensionLocalServer;
+  "ExtensionServerAdded": ExtensionServerAdded;
   "ExtensionRemoteServer": ExtensionRemoteServer;
   "ExtensionUnsupported": ExtensionUnsupported;
   "ExtensionSkipped": ExtensionSkipped;
@@ -11111,6 +11243,8 @@ export interface ReceivedTypes {
   "NodeLending": NodeLending;
   "NodeLentNow": NodeLentNow;
   "NodeHouse": NodeHouse;
+  "SecretOnceRequest": SecretOnceRequest;
+  "SecretOnceAnswer": SecretOnceAnswer;
   "DevicesAnswer": DevicesAnswer;
   "NotByYou": NotByYou;
   "EnrolRequest": EnrolRequest;
@@ -11449,6 +11583,18 @@ export interface ReceivedTypes {
   "VmFileGetParams": VmFileGetParams;
   "VmFileWhole": VmFileWhole;
   "VmFilePutParams": VmFilePutParams;
+  "VmHoldParams": VmHoldParams;
+  "VmWorkBeginParams": VmWorkBeginParams;
+  "VmWorkReady": VmWorkReady;
+  "VmWorkFolder": VmWorkFolder;
+  "VmJobStartParams": VmJobStartParams;
+  "VmJobParams": VmJobParams;
+  "VmJobLookParams": VmJobLookParams;
+  "VmJobSeen": VmJobSeen;
+  "VmJobSayParams": VmJobSayParams;
+  "VmWorkListParams": VmWorkListParams;
+  "VmWorkGetParams": VmWorkGetParams;
+  "VmWorkPutParams": VmWorkPutParams;
   "MacFrame": MacFrame;
   "MacFrameAnswer": MacFrameAnswer;
   "MacLookParams": MacLookParams;

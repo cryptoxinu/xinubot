@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { LENT_MANIFEST, PRESENT } from '../../src/access/rows.ts';
 import { LENT } from '../../src/lent/open.ts';
+import { dataDir } from '../../src/store/datadir.ts';
+import { Eyes } from '../pictures/support/eyes.ts';
 import { finds, says, uses } from '../kept/talk.ts';
 import { nodeOf, signs } from '../nodes/fake-node.ts';
 import { Line } from '../support/computer-line.ts';
@@ -28,6 +30,7 @@ async function lab(
   plays: Play[],
   o: { hold?: () => Promise<void>; may?: ('desk' | 'shell')[]; weight?: string } = {},
 ): Promise<Lab> {
+  const eyes = new Eyes();
   const read: string[] = [];
   let n = 0;
   const hold = fakeTool('hold', {
@@ -49,9 +52,11 @@ async function lab(
       if (seen.tools.length === 0) return says('{}');
       return plays[n++]?.(seen) ?? says('Done.');
     },
-    { helpers: true, lent: true, tools: [hold] },
+    { helpers: true, lent: true, tools: [hold], sees: true, backgroundSees: true, fixtures: eyes.fixtures },
   );
   const mac = await lentMac(t, d, o.may === undefined ? {} : { may: o.may });
+  eyes.folder = dataDir(d.root).blobs;
+  eyes.knows(Buffer.from(mac.guest.preview, 'base64'), [{}]);
   mac.guest.programs = [...mac.guest.programs, STOCK];
   mac.guest.front = {
     ...{ app: STOCK, window: 'Stock' },
@@ -100,6 +105,7 @@ test('lent.order: one sheet names the Mac, the program and the work, and after i
   await d.approve();
   assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
   assert.deepEqual(mac.guest.steps, ['text Name December', 'click Export']);
+  assert.equal(mac.guest.confirmations, 1, 'read the form for the press without taking a new look');
   assert.deepEqual(read, ['press button "Export": button "Export"']);
   assert.equal(cards(d).length, 1);
   const [lent] = mac.lends;
@@ -141,6 +147,29 @@ test('lent.outside: what leaves that Mac still asks, and the sheet says which Ma
   await d.approve();
   assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
   assert.deepEqual(mac.guest.steps, ['click Export']);
+});
+
+test('lent.changed: the approved form is still checked on the other Mac at the press', async (t) => {
+  const outside = { kind: 'send', what: 'Send the report to Ilse Brandt' };
+  const { d, mac } = await lab(t, [
+    () => lends(),
+    () => there('see'),
+    act('click', 'Export', { outside }),
+    () => says('I checked the report.'),
+  ]);
+  mac.guest.beforeInput = () => {
+    mac.guest.front.things[0]!.value = 'Another report';
+  };
+  const { runId } = await d.phone.send(await d.thread(), 'Send the report from Stock on my laptop.');
+  assert.equal(await d.settled(runId as string), 'needs_owner', tail(d));
+  await d.approve();
+  await until('the step asks', () => cards(d).length === 2);
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
+  assert.equal(mac.guest.confirmations, 1);
+  assert.ok(mac.node.asked.includes('node.desk_act'));
+  assert.deepEqual(mac.guest.steps, []);
+  assert.match(heard(d), /done.*false/);
 });
 
 test('lent.owner_wins: somebody types at that Mac in the middle, nothing more goes in, and it goes on when they say so', async (t) => {
@@ -187,7 +216,7 @@ test('lent.owner_wins: somebody types at that Mac in the middle, nothing more go
   await mac.letsGoOn();
   assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
   assert.deepEqual(mac.guest.steps, ['click Export']);
-  assert.match(heard(d), /has had this Mac since your last look/);
+  assert.match(heard(d), /Here is the window now. Choose the next step from this look/);
   assert.equal(cards(d).length, 1);
 });
 

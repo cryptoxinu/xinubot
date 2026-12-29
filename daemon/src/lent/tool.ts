@@ -261,6 +261,18 @@ export function lentTool(p: LentToolParts): Tool {
         ...{ run: 'Running a command there', job: 'Looking at a command there', stop: 'Leaving that Mac' },
       })[op] ?? 'Using another Mac',
 
+    async ready(op, ctx) {
+      const loan = loans.of(ctx.runId);
+      if (isStep(op) && loan !== null && loan.wish.see !== null) await hands.toolFor(loan).ready?.(op, ctx);
+    },
+
+    async beforeFacts(op, args, ctx) {
+      const loan = loans.of(ctx.runId);
+      if (op !== 'act' || loan === null || loan.wish.see === null) return null;
+      const tool = hands.toolFor(loan);
+      return (await tool.beforeFacts?.(op, args, ctx)) ?? null;
+    },
+
     async facts(op, args, ctx) {
       if (op === 'lend') return sheetOf(args as LendArgs, ctx);
       const loan = loans.of(ctx.runId);

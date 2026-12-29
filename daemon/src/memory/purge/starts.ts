@@ -73,6 +73,8 @@ export type RefStart =
   | 'doc_'
   | 'dvr:'
   | 'fjb_'
+  | 'dpr_'
+  | 'djb_'
   | 'fpk_'
   | 'fnd_'
   | 'apple:'

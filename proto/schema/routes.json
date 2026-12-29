@@ -2918,7 +2918,8 @@
     "ExtensionScript": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "id", "text", "state", "path", "sha256", "unsupported"],
+      "description": "A program of a skill. Without `unsupported` it runs in the bot's own Mac once its skill is on, and nowhere else (L28b).",
+      "required": ["kind", "id", "text", "state", "path", "sha256"],
       "properties": {
         "kind": { "const": "script" },
         "id": { "type": "string" },
@@ -2930,7 +2931,7 @@
       }
     },
     "ExtensionLocalServer": {
-      "description": "A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads.",
+      "description": "A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -2944,8 +2945,7 @@
         "readPaths",
         "writePaths",
         "secrets",
-        "more",
-        "unsupported"
+        "more"
       ],
       "properties": {
         "kind": { "const": "local_server" },
@@ -2959,7 +2959,22 @@
         "writePaths": { "type": "array", "items": { "type": "string" } },
         "secrets": { "type": "array", "items": { "type": "string" } },
         "more": { "type": "array", "items": { "type": "string" } },
-        "unsupported": { "$ref": "#/$defs/ExtensionNotBuilt" }
+        "unsupported": { "$ref": "#/$defs/ExtensionNotBuilt" },
+        "cannot": { "type": "string" },
+        "added": { "$ref": "#/$defs/ExtensionServerAdded" }
+      }
+    },
+    "ExtensionServerAdded": {
+      "description": "`older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "space", "older", "hosts", "refused"],
+      "properties": {
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "older": { "type": "boolean" },
+        "hosts": { "type": "array", "items": { "type": "string" } },
+        "refused": { "type": "array", "items": { "type": "string" } }
       }
     },
     "ExtensionRemoteServer": {
@@ -3539,7 +3554,8 @@
         "seen": { "$ref": "#/$defs/EntitiesSeen" },
         "useFormerName": {
           "description": "With seen, take the exact formerName offered in the preview.",
-          "type": "string", "maxLength": 8192
+          "type": "string",
+          "maxLength": 8192
         }
       }
     },
@@ -7089,6 +7105,23 @@
         "devices": { "type": "integer", "minimum": 0 }
       }
     },
+    "SecretOnceRequest": {
+      "description": "What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "value": { "type": "string", "maxLength": 4096 }
+      }
+    },
+    "SecretOnceAnswer": {
+      "description": "Where the owner signs in, as the program that waits names it now. Always a page of the company that the card names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page"],
+      "properties": { "page": { "type": "string", "maxLength": 8192 } }
+    },
     "DevicesAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -9287,6 +9320,17 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/VaultAddRequest" },
       "response": { "$ref": "#/$defs/VaultAddAnswer" }
+    },
+    "GET /secrets/once/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/SecretOnceAnswer" }
+    },
+    "POST /secrets/once/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SecretOnceRequest" },
+      "response": { "x-json": true }
     },
     "POST /secrets/{name}": {
       "auth": "device",

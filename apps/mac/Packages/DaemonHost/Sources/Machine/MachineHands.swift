@@ -11,7 +11,13 @@ extension MachineKeeper {
     switch method {
     case .vmSight:
       let p = try fromJSON(VmBot.self, params)
-      guard case .sight(let sight) = try await ask(.bot(gen: p.gen, ask: .sight), p.attempt) else {
+      let request: BotAsk
+      if let target = p.confirm, let number = target.sight {
+        request = .confirm(sight: number, ref: target.ref, x: target.x, y: target.y)
+      } else {
+        request = .sight
+      }
+      guard case .sight(let sight) = try await ask(.bot(gen: p.gen, ask: request), p.attempt) else {
         throw strange
       }
       return try jsonValue(VmSight(sight))
@@ -26,8 +32,18 @@ extension MachineKeeper {
       return .object(["ok": .bool(true)])
     case .vmAct:
       let p = try fromJSON(VmActParams.self, params)
-      let act = BotAct(target: try p.target.map(BotAct.Target.init), doing: try .init(p.act))
+      var act = BotAct(
+        target: try p.target.map(BotAct.Target.init), doing: try .init(p.act),
+        sight: p.target?.sight)
+      if let approved = p.act.approved {
+        act.approved = try InsideSight(approved)
+        act.regionDigest = approved.regionDigest
+      }
+      act.toRef = p.act.toRef
+      let latest = parts.clock.millis() + 8000
+      act.until = min(latest, p.act.until ?? latest)
       switch try await ask(.bot(gen: p.gen, ask: .act(act)), p.attempt) {
+      case .written(let count): return try jsonValue(VmAimed(typed: count, window: ""))
       case .aimed(let aim): return try jsonValue(VmAimed(aim))
       case .done: return try jsonValue(VmAimed(window: ""))
       default: throw strange
@@ -94,12 +110,31 @@ extension VmSight {
   public init(_ sight: InsideSight) {
     self.init(
       number: sight.number, app: sight.app.map(VmProgram.init), window: sight.window,
-      elements: sight.elements.map(VmElement.init), cut: sight.isCut)
+      elements: sight.elements.map(VmElement.init), regionDigest: sight.regionDigest,
+      picture: sight.picture?.base64EncodedString(),
+      cut: sight.isCut)
   }
 }
 
 extension VmAimed {
   public init(_ aim: InsideAim) {
     self.init(element: aim.element.map(VmElement.init), window: aim.window)
+  }
+}
+
+extension InsideSight {
+  public init(_ approved: VmSight) throws {
+    guard let app = approved.app, approved.picture == nil else { throw unknownAct }
+    let fields = try approved.elements.map { e in
+      let states = e.states.compactMap(InsideElement.State.init(rawValue:))
+      guard states.count == e.states.count else { throw unknownAct }
+      return InsideElement(
+        ref: e.ref, role: e.role, label: e.label, value: e.value, states: states, depth: e.depth,
+        x: e.x, y: e.y, width: e.width, height: e.height)
+    }
+    self.init(
+      number: approved.number,
+      app: InsideProgram(id: app.id, name: app.name, isRunning: app.running),
+      window: approved.window, elements: fields, isCut: approved.cut)
   }
 }

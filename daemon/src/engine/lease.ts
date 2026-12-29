@@ -63,6 +63,10 @@ export const PARK_MS = 30_000;
 /** A worker that waits again and again for what is over, and does nothing in between, would never stop by itself. */
 const MAX_IDLE_WAITS = 3;
 
+// Plan availability and room on the Mac each have their own wake-up condition.
+const isBudgetWait = (wait: Pick<Wait, 'needs' | 'ref'>): boolean =>
+  wait.needs === 'limit' && !isPlanWait(wait.ref) && !wait.ref.startsWith('mac_room:');
+
 interface Resumed {
   ref: string;
   by: ResumedBy;
@@ -210,7 +214,7 @@ export class Workers {
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
-      if (wait.needs === 'limit' && !isPlanWait(wait.ref) && waiting.leg !== undefined) {
+      if (waiting.leg !== undefined && isBudgetWait(wait)) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
@@ -442,9 +446,7 @@ export class Workers {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
       if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1))
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      // A plan has its own wake-up condition. The ordinary budget check would resume it immediately.
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && !isPlanWait(outcome.ref))
-        return this.#hold(t, h, run, outcome);
+      if (outcome.state === 'needs_owner' && isBudgetWait(outcome)) return this.#hold(t, h, run, outcome);
     }
     // Of a run below another one it is that one that hears of it.
     if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {

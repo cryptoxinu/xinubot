@@ -94,6 +94,7 @@ function ofCard(
     case 'question':
       return named(`${name} has a question`, card.body.prompt);
     case 'secret_form':
+      if (card.body.once !== undefined) return named(`${name} needs you to sign in`, card.body.why);
       return named(`${name} asks for something for your vault`, card.body.why);
     case 'draft':
       // Why it did not go by itself comes first, as a long text would push it off the line.

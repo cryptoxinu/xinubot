@@ -27,6 +27,7 @@ public protocol DeskSystem: Sendable {
   func canType() -> Bool
   func type(_ letter: Character)
   func sight() throws(DeskFault) -> InsideSight
+  func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight
   func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim
   func under(x: Double, y: Double) throws(DeskFault) -> InsideAim
   func programs() -> [InsideProgram]
@@ -131,6 +132,7 @@ public final class DeskHelper: Sendable {
     -> InsideSays
   {
     switch ask {
+    case .work: throw .invalid
     case .front:
       return .front(app: system.front().map { String($0.prefix(200)) }, isSecret: system.isSecret())
     case .taken(let isTheirs):
@@ -150,6 +152,62 @@ public final class DeskHelper: Sendable {
       guard theirs.isEmpty || system.quit(theirs) else { throw .conflict }
       return .done
     case .type(let text): return try type(text, end)
+    case .confirm(let sight, let ref):
+      return .sight(try system.confirmation(sight: sight, ref: ref))
+    case .check(let act):
+      guard let approved = act.approved else { throw .invalid }
+      let ref: Int?
+      switch act.target {
+      case .element(let item): ref = item.ref
+      case .point: ref = nil
+      case nil: throw .invalid
+      }
+      let live = try system.confirmation(sight: approved.number, ref: ref)
+      guard approved.matches(live) else { throw .conflict }
+      let aim: InsideAim
+      switch act.target {
+      case .element(let item):
+        if case .keys = act.doing {
+          aim = try system.aim(sight: item.sight, ref: item.ref)
+          guard aim.element?.states.contains(.focused) == true else { throw .conflict }
+        } else {
+          aim = try mouse(sight: item.sight, ref: item.ref)
+        }
+        guard let now = aim.element, now.ref == item.ref, now.label == item.label,
+          now.role == item.role,
+          !now.states.contains(.secret), !now.states.contains(.disabled)
+        else { throw .conflict }
+      case .point(let x, let y):
+        aim = try system.under(x: x, y: y)
+        guard aim.element == nil, act.regionDigest != nil else { throw .conflict }
+      case nil: throw .invalid
+      }
+      guard !system.isSecret(), aim.window == live.window, aim.app == live.app?.name else {
+        throw .conflict
+      }
+      return .checked(live, aim)
+    case .write(let text, let until, let field):
+      guard system.canType(), text.utf16.count <= 512,
+        !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+      else { throw .invalid }
+      var count = 0
+      for letter in text {
+        if count.isMultiple(of: 32) {
+          guard Self.isOpen(end), Int(Date.now.timeIntervalSince1970 * 1000) < until else { break }
+          guard let field, let hit = try? system.aim(sight: field.sight, ref: field.ref),
+            let now = hit.element, now.ref == field.ref, now.role == field.role,
+            now.label == field.label,
+            now.states.contains(.editable), now.states.contains(.focused),
+            !now.states.contains(.secret), !now.states.contains(.disabled)
+          else { break }
+        }
+        guard Self.isOpen(end), Int(Date.now.timeIntervalSince1970 * 1000) < until,
+          !system.isSecret()
+        else { break }
+        system.type(letter)
+        count += 1
+      }
+      return .written(count)
     case .files: return .files(try folder.list())
     case .open(let name):
       guard pass.reading == nil, pass.laying == nil else { throw .invalid }
@@ -171,13 +229,27 @@ public final class DeskHelper: Sendable {
       if isLast { pass.laying = nil }
       return .done
     case .sight: return .sight(try system.sight())
-    case .aim(let sight, let ref): return .aimed(try system.aim(sight: sight, ref: ref))
+    case .aim(let sight, let ref): return .aimed(try mouse(sight: sight, ref: ref))
+    case .focus(let sight, let ref): return .aimed(try system.aim(sight: sight, ref: ref))
     case .under(let x, let y): return .aimed(try system.under(x: x, y: y))
     case .programs: return .programs(Array(system.programs().prefix(InsideSight.mostPrograms)))
     case .launch(let id):
       try system.launch(id)
       return .done
     }
+  }
+
+  private func mouse(sight: Int, ref: Int) throws(DeskFault) -> InsideAim {
+    let aim = try system.aim(sight: sight, ref: ref)
+    guard let item = aim.element, item.ref == ref else { throw .conflict }
+    let hit = try system.under(x: item.x + item.width / 2, y: item.y + item.height / 2)
+    guard let actual = hit.element, actual.ref == item.ref, actual.role == item.role,
+      actual.label == item.label,
+      actual.x == item.x, actual.y == item.y, actual.width == item.width,
+      actual.height == item.height,
+      hit.app == aim.app, hit.window == aim.window
+    else { throw .conflict }
+    return hit
   }
 
   /// All of it can be typed, or none of it is. Whoever took their hands away has ended the connection, and then not one

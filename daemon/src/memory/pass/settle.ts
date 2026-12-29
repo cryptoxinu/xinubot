@@ -63,18 +63,12 @@ const MOST_ROWS = 12;
 /** A statement of the owner that may change rows. A guess changes none, and nor does what was so once. */
 const mayChange = (d: Decision): d is Statement & Decision =>
   d.do === 'keep' && !d.past && !d.unsure && !d.byBot;
-/** The statement of a card that may be spared: the owner's words can say themselves what it would ask. */
-const statementOf = (d: Decision): Decision =>
-  d.do === 'which' ? { ...d.statement, ...(d.from === undefined ? {} : { from: d.from }) } : d;
 /**
  * The rows to ask about: those that the reading was shown, as no others are for this model. Some things the owner alone
  * settles (`isTheirs`). Of money they do too, and there only the day counts from which something holds.
  */
 export function toSettle(decisions: readonly Decision[], shown: readonly Fact[]): Fact[] {
-  const named = decisions
-    .map(statementOf)
-    .filter(mayChange)
-    .flatMap((d) => d.of.filter((f) => !isTheirs(f, d)).map((f) => f.id));
+  const named = decisions.filter(mayChange).flatMap((d) => d.of.filter((f) => !isTheirs(f)).map((f) => f.id));
   return shown.filter((f) => named.includes(f.id)).slice(0, MOST_ROWS);
 }
 
@@ -125,20 +119,17 @@ export function settledBy(
   verdicts: ReadonlyMap<string, Verdict>,
   turn: Pick<Turn, 'words' | 'parts' | 'today'>,
 ): Decision[] {
-  return decisions.map((given) => {
-    const d = statementOf(given);
-    if (!mayChange(d)) return given;
+  return decisions.map((d) => {
+    if (!mayChange(d)) return d;
     const part = turn.parts?.find((x) => x.id === d.from?.message);
     const today = part?.day ?? turn.today;
     const message = { start: part?.start ?? 0, end: part?.end ?? turn.words.length };
     const said = d.of.flatMap((row) => {
       const verdict = verdicts.get(row.id);
-      if (verdict === undefined || isTheirs(row, d)) return [];
+      if (verdict === undefined || isTheirs(row)) return [];
       return saysIt(turn.words, message, verdict, row, d, today) ? [{ row, ...verdict }] : [];
     });
     const settled = said.filter((x) => x.answer === 'settled' && !isMoney(x.row.predicate));
-    // The card stays for whatever these words leave open.
-    if (given.do === 'which' && settled.length < d.of.length) return given;
     const starts = said.find((x) => x.answer === 'later')?.from;
     return {
       ...d,

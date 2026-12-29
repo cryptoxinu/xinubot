@@ -166,6 +166,12 @@ import XinuSync
       }
     case .nodeDeskSight:
       let p = try fromJSON(NodeLendGen.self, params)
+      if let target = p.confirm {
+        guard let sight = target.sight else { throw LentFault.desk(.invalid) }
+        let form = try await desk.confirmation(
+          p.lend, p.gen, sight: sight, ref: target.ref, x: target.x, y: target.y)
+        return try jsonValue(VmSight(form))
+      }
       return try jsonValue(VmSight(try await desk.sight(p.lend, p.gen)))
     case .nodeDeskPrograms:
       let p = try fromJSON(NodeLendGen.self, params)
@@ -176,7 +182,15 @@ import XinuSync
       try await desk.launch(p.lend, p.gen, p.program)
     case .nodeDeskAct:
       let p = try fromJSON(NodeLendAct.self, params)
-      let act = BotAct(target: try p.target.map(BotAct.Target.init), doing: try .init(p.act))
+      var act = BotAct(
+        target: try p.target.map(BotAct.Target.init), doing: try .init(p.act),
+        sight: p.target?.sight)
+      if let approved = p.act.approved {
+        act.approved = try InsideSight(approved)
+        act.regionDigest = approved.regionDigest
+      }
+      act.until = p.act.until
+      act.toRef = p.act.toRef
       let aim = try await desk.act(p.lend, p.gen, act)
       return try jsonValue(aim.map(VmAimed.init) ?? VmAimed(window: ""))
     case .nodeDeskLook:
@@ -265,6 +279,7 @@ extension HelperFailure {
     case .desk(.conflict): self.init(.conflict, "that Mac cannot do this now")
     case .desk(.invalid): self.init(.invalidArgument, "that Mac does not know what that is")
     case .desk(.notFound): self.init(.notFound, "there is no such thing on that Mac")
+    case .desk(.unknown): self.init(.outcomeUnknown, "the result of the step is not known")
     case .desk(.timeout): self.init(.timeout, "a program of that Mac did not answer in time")
     case .desk(.failed): self.init(.toolFailed, "that Mac could not do this")
     case .desk(.permission): self.init(.permissionMissing, "macOS does not allow it there")

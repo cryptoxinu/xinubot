@@ -216,6 +216,8 @@ export interface StoredFacts extends EffectFacts {
   ownRecords?: string[];
   /** The bundle ids touched: the target, the window under the pointer and the key window. */
   apps?: string[];
+  /** The guest identified the act and destination, or the program for ordinary picture clicks. */
+  desktopRead?: true;
   /** Only an exact `false` says that nothing in the app shares or sends (R-271). */
   canShare?: boolean;
   /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
@@ -264,6 +266,8 @@ export interface StoredFacts extends EffectFacts {
 }
 
 export interface ProposedAction extends StoredFacts {
+  /** Static screen content for the order reader alone. It is not stored with the action. */
+  windowText?: string;
   runId: string;
   stepId: string;
   actionId?: string;
@@ -281,9 +285,9 @@ export interface ProposedAction extends StoredFacts {
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }
 
-/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+/** A package as its registry calls it, or the full HTTPS address of a git repository. */
 export interface Installed {
-  /** `npm`, `pip`. */
+  /** `npm`, `pip`, `git`. */
   manager: string;
   name: string;
   /** The one that would come. */
@@ -415,6 +419,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.destination === undefined ? {} : { destination: p.destination }),
     ...(p.ownRecords === undefined ? {} : { ownRecords: p.ownRecords }),
     ...(p.apps === undefined ? {} : { apps: p.apps }),
+    ...(p.desktopRead === true ? { desktopRead: true as const } : {}),
     ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
     ...(p.reach === undefined ? {} : { reach: p.reach }),
     ...(p.keepsEarlier === undefined ? {} : { keepsEarlier: p.keepsEarlier }),

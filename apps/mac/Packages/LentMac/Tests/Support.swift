@@ -38,6 +38,13 @@ final class FakeSystem: DeskSystem {
         number: now.sights, app: now.front, window: "Month", elements: [now.element], isCut: false)
     }
   }
+  func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight {
+    let now = self.now.withLock { $0 }
+    guard sight == now.sights, ref == nil || ref == now.element.ref else { throw .conflict }
+    guard !now.isSecret else { throw .secret }
+    return InsideSight(
+      number: sight, app: now.front, window: "Month", elements: [now.element], isCut: false)
+  }
   func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim {
     let (count, element) = now.withLock { ($0.sights, $0.element) }
     guard sight == count, ref == 0 else { throw .conflict }

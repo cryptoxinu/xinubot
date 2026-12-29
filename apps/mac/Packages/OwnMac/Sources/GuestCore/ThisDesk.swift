@@ -13,11 +13,12 @@ public final class ThisDesk: DeskSystem {
   static let readsWithin: Double = 3
   static let launchesWithin: Double = 7
   static let quitsWithin: Double = 5
-  static let letterPause: UInt32 = 2_000
+  static let letterPause: UInt32 = 500
 
   private struct Last {
     var number = 0
     var process: pid_t = 0
+    var window = ""
     var nodes: [AXNode] = []
   }
   private let last = Mutex(Last())
@@ -104,21 +105,105 @@ public final class ThisDesk: DeskSystem {
       usleep(700_000)
       (window, reader) = Self.read(app)
     }
+    if isSecret()
+      || reader.elements.contains(where: {
+        $0.states.contains(.secret) && $0.states.contains(.focused)
+      })
+    {
+      let number = last.withLock { last in
+        last = Last(number: last.number + 1)
+        return last.number
+      }
+      let hidden = InsideElement(
+        ref: 0, role: "field", label: "", states: [.secret, .focused], x: 0, y: 0, width: 0,
+        height: 0)
+      return InsideSight(number: number, app: nil, window: "", elements: [hidden], isCut: false)
+    }
     let nodes = reader.nodes
     let number = last.withLock { last in
-      last = Last(number: last.number + 1, process: process, nodes: nodes)
+      last = Last(number: last.number + 1, process: process, window: window, nodes: nodes)
       return last.number
     }
     return InsideSight(
       number: number, app: Self.program(front), window: window, elements: reader.elements,
-      isCut: reader.isCut)
+      isCut: reader.isCut
+        || reader.elements.contains { item in
+          (item.value?.utf16.count ?? 0) >= InsideSight.longestValue && item.value?.last == "…"
+        })
+  }
+
+  /// Read only the enclosing form. A similarly named field in the menu bar or a sibling form is not evidence.
+  public func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight {
+    guard !isSecret(), let front = NSWorkspace.shared.frontmostApplication else { throw .secret }
+    let snapshot = last.withLock { $0 }
+    guard snapshot.number == sight, snapshot.process == front.processIdentifier,
+      Self.window(front) == snapshot.window
+    else { throw .conflict }
+    let app = AXNode(AXUIElementCreateApplication(snapshot.process))
+    let window = app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute)
+    var node: AXNode?
+    if let ref {
+      guard snapshot.nodes.indices.contains(ref) else { throw .conflict }
+      node = snapshot.nodes[ref]
+    } else {
+      // No accessible target ties this point to any of the fields in this window.
+      return InsideSight(
+        number: sight, app: Self.program(front), window: snapshot.window, elements: [], isCut: true)
+    }
+    var form: AXNode?
+    for _ in 0..<60 {
+      guard let current = node else { break }
+      if current.role == "AXForm" || current.text(kAXSubroleAttribute) == "AXLandmarkForm"
+        || current.role == kAXSheetRole
+      {
+        form = current
+        break
+      }
+      if let window, CFEqual(window.element, current.element) {
+        form = window
+        break
+      }
+      node = current.parent()
+    }
+    var result = InsideSight(
+      number: sight, app: Self.program(front), window: snapshot.window, elements: [], isCut: true)
+    guard let form else { return result }
+    let end = Date.now.addingTimeInterval(Self.readsWithin)
+    var reader = SightReader<AXNode>(screen: CGDisplayBounds(CGMainDisplayID())) { Date.now < end }
+    reader.read(AXNode(form.element, full: true))
+    guard let ref, let control = SightReader.element(snapshot.nodes[ref], ref: ref) else {
+      throw .conflict
+    }
+    result.elements = reader.elements.filter { item in
+      if ["text", "heading", "cell", "image"].contains(item.role) {
+        return control.near(item)
+      }
+      return item.states.contains(.editable)
+        || [
+          "field", "text area", "row", "pop-up", "combo box", "link", "checkbox",
+          "radio button",
+        ].contains(item.role)
+    }
+    result.isCut =
+      reader.isCut
+      || result.elements.contains {
+        (($0.value?.utf16.count ?? 0) >= InsideSight.longestValue && $0.value?.last == "…")
+          || ($0.label.utf16.count >= InsideSight.longestLabel && $0.label.last == "…")
+      }
+    guard !isSecret(),
+      !reader.elements.contains(where: {
+        $0.states.contains(.secret) && $0.states.contains(.focused)
+      })
+    else { throw .secret }
+    return result
   }
 
   public func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim {
     guard AXIsProcessTrusted() else { throw .permission }
     let front = NSWorkspace.shared.frontmostApplication
+    let window = Self.window(front)
     let node = last.withLock { last -> AXNode? in
-      guard last.number == sight, last.nodes.indices.contains(ref),
+      guard last.number == sight, last.window == window, last.nodes.indices.contains(ref),
         front?.processIdentifier == last.process
       else { return nil }
       return last.nodes[ref]
@@ -130,18 +215,31 @@ public final class ThisDesk: DeskSystem {
   public func under(x: Double, y: Double) throws(DeskFault) -> InsideAim {
     guard AXIsProcessTrusted() else { throw .permission }
     let front = NSWorkspace.shared.frontmostApplication
+    let window = Self.window(front)
+    guard let front, last.withLock({ $0.process == front.processIdentifier && $0.window == window })
+    else { throw .conflict }
     var found: AXUIElement?
     AXUIElementCopyElementAtPosition(
       AXUIElementCreateSystemWide(), Float(x), Float(y), &found)
-    var node = found.map(AXNode.init)
-    var element: InsideElement?
+    var process: pid_t = 0
+    guard let found else {
+      return InsideAim(element: nil, app: front.localizedName, window: window)
+    }
+    guard AXUIElementGetPid(found, &process) == .success,
+      process == front.processIdentifier
+    else { throw .conflict }
+    // A button can report its title as the hit. Only resolve through a parent from the same look.
+    let nodes = last.withLock { $0.nodes }
+    var node: AXNode? = AXNode(found)
     for _ in 0..<8 {
       guard let one = node else { break }
-      element = SightReader.element(one, ref: 0)
-      if element != nil { break }
+      if let ref = nodes.firstIndex(where: { CFEqual($0.element, one.element) }) {
+        let element = SightReader.element(one, ref: ref)
+        return InsideAim(element: element, app: front.localizedName, window: window)
+      }
       node = one.parent()
     }
-    return InsideAim(element: element, app: front?.localizedName, window: Self.window(front))
+    return InsideAim(element: nil, app: front.localizedName, window: window)
   }
 
   private static func read(_ app: AXUIElement) -> (window: String, SightReader<AXNode>) {
@@ -163,8 +261,8 @@ public final class ThisDesk: DeskSystem {
 
   private static func window(_ front: NSRunningApplication?) -> String {
     guard let front else { return "" }
-    let window = AXNode(AXUIElementCreateApplication(front.processIdentifier))
-      .node(kAXFocusedWindowAttribute)
+    let app = AXNode(AXUIElementCreateApplication(front.processIdentifier))
+    let window = app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute)
     return SightReader<AXNode>.cut(window?.text(kAXTitleAttribute) ?? "", to: 1000)
   }
 
@@ -242,7 +340,16 @@ struct AXNode: SeenNode, @unchecked Sendable {
   private static let written = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole]
 
   let element: AXUIElement
-  init(_ element: AXUIElement) { self.element = element }
+  let full: Bool
+  init(_ element: AXUIElement, full: Bool = false) {
+    self.element = element
+    self.full = full
+  }
+  static func fieldValue(full: Bool, visible: () -> AnyObject?, whole: () -> AnyObject?)
+    -> AnyObject?
+  {
+    full ? whole() : visible()
+  }
 
   func facts() -> SeenFacts? {
     var all: CFArray?
@@ -255,6 +362,11 @@ struct AXNode: SeenNode, @unchecked Sendable {
     facts.title = all[2] as? String
     facts.name = all[3] as? String
     facts.hint = all[4] as? String
+    if role == kAXMenuItemRole
+      && nodes(kAXChildrenAttribute).contains(where: { $0.role == kAXMenuRole })
+    {
+      facts.role = "AXSubmenu"
+    }
     facts.isDisabled = (all[5] as? Bool) == false
     facts.isFocused = (all[6] as? Bool) ?? false
     facts.isSelected = (all[7] as? Bool) ?? false
@@ -271,7 +383,10 @@ struct AXNode: SeenNode, @unchecked Sendable {
     }
     // The value of a field for a password is not even asked for.
     guard facts.subrole != kAXSecureTextFieldSubrole else { return facts }
-    let value = isWritten ? inSight() ?? get(kAXValueAttribute) : get(kAXValueAttribute)
+    let value =
+      isWritten
+      ? Self.fieldValue(full: full, visible: { inSight() }, whole: { get(kAXValueAttribute) })
+      : get(kAXValueAttribute)
     if [kAXCheckBoxRole, kAXRadioButtonRole].contains(role) {
       facts.isOn = (value as? NSNumber)?.intValue == 1
     } else if let text = value as? String {
@@ -303,12 +418,12 @@ struct AXNode: SeenNode, @unchecked Sendable {
 
   func node(_ name: String) -> AXNode? {
     guard let one = get(name), CFGetTypeID(one) == AXUIElementGetTypeID() else { return nil }
-    return AXNode(unsafeDowncast(one, to: AXUIElement.self))
+    return AXNode(unsafeDowncast(one, to: AXUIElement.self), full: full)
   }
 
   func nodes(_ name: String) -> [AXNode] {
     (get(name) as? [AnyObject] ?? []).filter { CFGetTypeID($0) == AXUIElementGetTypeID() }
-      .map { AXNode(unsafeDowncast($0, to: AXUIElement.self)) }
+      .map { AXNode(unsafeDowncast($0, to: AXUIElement.self), full: full) }
   }
 
   private func get(_ name: String) -> AnyObject? {

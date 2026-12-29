@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,7 +56,17 @@ export const wholeOf = (data: Uint8Array): VmFileWhole => ({
 
 /** A thing in a window, as far as a test cares about it. */
 export const thing = (role: string, label: string, more: Partial<VmElement> = {}): VmElement => ({
-  ...{ ref: 0, role, label, states: [], depth: 1, x: 100, y: 100, width: 80, height: 20 },
+  ...{
+    ref: 0,
+    role,
+    label,
+    states: role === 'field' || role === 'text area' ? ['editable'] : [],
+    depth: 1,
+    x: 100,
+    y: 100,
+    width: 80,
+    height: 20,
+  },
   ...more,
 });
 export const TEXT_EDIT: VmProgram = { id: 'com.apple.TextEdit', name: 'TextEdit', running: true };
@@ -104,6 +115,16 @@ export class FakeGuest implements Helper {
   /** Every step of the bot that went in. */
   readonly steps: string[] = [];
   #looks = 0;
+  confirmations = 0;
+  preview = jpeg('preview');
+  beforeInput: () => void = () => undefined;
+  #fields(ref: number | undefined): VmElement[] {
+    const control = this.front.things.find((e) => e.ref === ref);
+    return this.front.things.filter(
+      (e) =>
+        e.role !== 'text' || !control || (Math.abs(e.y - control.y) < 200 && Math.abs(e.x - control.x) < 360),
+    );
+  }
   /** Nobody inside answers. */
   isSilent = false;
   /** No picture can be made of what a capture shows, which Xinu Host says to the next want. */
@@ -239,6 +260,24 @@ export class FakeGuest implements Helper {
         this.ownerApps = false;
         return ok;
       case 'vm.sight': {
+        const { confirm }: HelperParams['vm.sight'] = p;
+        if (confirm !== undefined) {
+          this.confirmations++;
+          const { app, window } = this.front;
+          const elements = structuredClone(this.#fields(confirm.ref));
+          const content = elements.some(
+            (e) => e.role === 'image' && !e.label && Math.min(e.width, e.height) >= 64,
+          );
+          return {
+            number: this.#looks,
+            app,
+            window,
+            elements,
+            ...(content ? { regionDigest: wholeOf(Buffer.from(this.preview, 'base64')).sha256 } : {}),
+            picture: this.preview,
+            cut: false,
+          } as unknown as Json;
+        }
         this.#looks += 1;
         this.front.things = this.front.things.map((e, i) => ({ ...e, ref: i + 1 }));
         const { app, window, things } = this.front;
@@ -258,6 +297,21 @@ export class FakeGuest implements Helper {
       case 'vm.act': {
         const { target, act }: HelperParams['vm.act'] = p;
         if (this.isFrozen) throw new XinuError('conflict', 'a step beside the owner');
+        this.beforeInput();
+        if (act.approved) {
+          const { app, window, elements, regionDigest } = act.approved;
+          const fields = this.#fields(
+            target?.ref ?? this.front.things.find((e) => e.states.includes('focused'))?.ref,
+          );
+          if (
+            app?.id !== this.front.app.id ||
+            window !== this.front.window ||
+            !isDeepStrictEqual(elements, fields) ||
+            (regionDigest !== undefined &&
+              regionDigest !== wholeOf(Buffer.from(this.preview, 'base64')).sha256)
+          )
+            throw new XinuError('conflict', 'the approved region changed');
+        }
         const on =
           target?.ref === undefined
             ? this.front.things.find((e) => e.states.includes('focused'))

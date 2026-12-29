@@ -66,6 +66,14 @@ export interface Pace {
   /** After so many bytes have gone out. */
   sent(bytes: number): PaceWord;
 }
+/** One job in the account for work of a bot's Mac (L60c). It gets the hosts that the owner's word was for and no other. */
+export interface WorkRequest {
+  /** None: it is a server that came with a plug-in, and works for no single run. */
+  runId?: string;
+  hosts: readonly string[];
+  /** Hears of each host once that it asked for and does not get. */
+  refused?: (host: string) => void;
+}
 /**
  * The same way out for the bot's own Mac (L60a): every public name on the ports of the web. It comes in by a Unix
  * socket that only this account can open, `run/web.sock` in the data folder, so no port of this Mac stands between
@@ -73,6 +81,13 @@ export interface Pace {
  */
 export interface MachineProxy {
   issueToMachine(s: MachineRequest): Promise<Login>;
+  /**
+   * By the same socket, for a single job. The sources of packages are open to it as well: what it installs runs in that
+   * Mac alone, in an account that holds nothing of the owner's (R-682).
+   */
+  issueToWork(s: WorkRequest): Promise<Login & { digest: string }>;
+  /** Lets a job that runs already go on with the credential that it has. */
+  keepWork(s: WorkRequest & { kept: { id: string; digest: string } }): Promise<void>;
   revoke(id: string): void;
   /** False: nobody can say by which address the internet sees this home, so that one is not refused (R-604). */
   knowsHome(): Promise<boolean>;
@@ -86,11 +101,13 @@ interface Issued {
   id: string;
   door: DoorName;
   digest: Buffer;
-  client: EgressRequest['client'] | 'machine';
+  client: EgressRequest['client'] | 'machine' | 'machine_shell';
   runId?: string;
   hosts: ReadonlySet<string> | null;
   localEndpoint?: string;
   refuses?: { has(host: string): boolean; as: 'advertising' | 'kept_place'; tell?: (host: string) => void };
+  /** Hears of the hosts that are not among its own. */
+  misses?: (host: string) => void;
   /**
    * The refused hosts that stand in the log already: a page asks for the same one hundreds of times. A program can make up
    * a new name each time, so there is an end to it.
@@ -211,6 +228,24 @@ export class Proxy implements EgressProxy, MachineProxy {
     return login;
   }
 
+  async issueToWork(s: WorkRequest): Promise<Login & { digest: string }> {
+    const { login } = await this.#admit('socket', this.#ofWork(s));
+    return { ...login, digest: digestOf(login.password).toString('hex') };
+  }
+  async keepWork({ kept, ...s }: Parameters<MachineProxy['keepWork']>[0]): Promise<void> {
+    await this.#admit('socket', this.#ofWork(s), { id: kept.id, digest: Buffer.from(kept.digest, 'hex') });
+  }
+  #ofWork(s: WorkRequest): Omit<Issued, 'id' | 'door' | 'digest' | 'open' | 'told'> {
+    this.#refuseShut();
+    if (this.#p.socket === undefined)
+      throw new XinuError('unsupported', "there is no way out for a bot's Mac here");
+    return {
+      ...{ client: 'machine_shell', hosts: new Set(s.hosts.map(exactHost)) },
+      ...(s.runId === undefined ? {} : { runId: s.runId }),
+      ...(s.refused === undefined ? {} : { misses: s.refused }),
+    };
+  }
+
   knowsHome(): Promise<boolean> {
     return this.#p.knowsHome?.() ?? Promise.resolve(false);
   }
@@ -224,12 +259,11 @@ export class Proxy implements EgressProxy, MachineProxy {
   async #admit(
     door: DoorName,
     of: Omit<Issued, 'id' | 'door' | 'digest' | 'open' | 'told'>,
+    kept?: { id: string; digest: Buffer },
   ): Promise<{ login: Login; port: number | null }> {
-    const [id, password] = [this.#p.newId(), randomBytes(32).toString('base64url')];
-    this.#issued.set(id, {
-      ...of,
-      ...{ id, door, digest: digestOf(password), open: new Set(), told: new Set() },
-    });
+    const password = randomBytes(32).toString('base64url');
+    const { id, digest } = kept ?? { id: this.#p.newId(), digest: digestOf(password) };
+    this.#issued.set(id, { ...of, ...{ id, door, digest, open: new Set(), told: new Set() } });
     try {
       const [{ port }] = await Promise.all([
         (this.#doors[door] ??= this.#listen(door)),
@@ -359,7 +393,13 @@ export class Proxy implements EgressProxy, MachineProxy {
     const local = c.localEndpoint === undefined ? null : localEndpoint(c.localEndpoint);
     const isLocal = local !== null && host === hostOf(local.host) && port === local.port;
     if (c.hosts !== null && !isLocal) {
-      if (host === null || !c.hosts.has(host)) return refuse('not_allowed');
+      if (host === null || !c.hosts.has(host)) {
+        if (host !== null && !c.told.has(host) && c.told.size < MOST_TOLD) {
+          c.told.add(host);
+          c.misses?.(host);
+        }
+        return refuse('not_allowed');
+      }
       if (!WEB_PORTS.includes(port)) return refuse('port');
     }
     const o: DialOpts = { ...asker, signal, ...(isLocal ? { localEndpoint: local } : {}) };

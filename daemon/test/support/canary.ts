@@ -133,6 +133,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   },
   doc_edits: { kind: 'new', state: 'settled' },
   file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
+  desk_jobs: { kind: 'command', state: 'over', can_retry: 0, stop_requested: null },
   documents: {
     ...{ id: DOCUMENT, kind: 'contract', state: 'draft', template: 'lease', template_digest: 'as-it-was' },
     form_sha: 'e'.repeat(64),
@@ -202,6 +203,8 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_groups: 'grp',
     doc_edits: 'dce',
     file_jobs: 'fjb',
+    desk_projects: 'dpr',
+    desk_jobs: 'djb',
     find_picks: 'fpk',
     finds: 'fnd',
     wishes: 'wsh',
@@ -341,6 +344,7 @@ export function plant(x: MemoryTest): string {
     'update/listener',
     'work/file-jobs/fjb_1',
     'run/mac-files',
+    'run/mac-work',
   ]) {
     const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

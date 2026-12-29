@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import GuestCore
 import HostLine
@@ -64,6 +65,7 @@ import Observation
   @ObservationIgnored private var line: Task<Void, Never>?
   /// Counts what ends all that is under way.
   @ObservationIgnored private var cuts = 0
+  @ObservationIgnored private var lastSight: InsideSight?
   @ObservationIgnored private var gen = 0
   @ObservationIgnored private var isFrozen = false
   /// What asks other programs, one after the other.
@@ -188,14 +190,52 @@ import Observation
   // MARK: What a bot reads
 
   public func sight(_ number: Int, _ gen: Int) async throws(LentFault) -> InsideSight {
-    try await whileItsOwn(number, gen) { sees async throws(LentFault) in
+    let seen = try await whileItsOwn(number, gen) { sees async throws(LentFault) in
       try await comesForward(sees)
       let sight = try await ask { system throws(DeskFault) in try system.sight() }
       // Another one may have come to the front while it was read.
       guard parts.never.allows(sight.app?.id, in: sees) else { throw .never }
       return sight
     }
+    lastSight = seen
+    return seen
   }
+
+  /// Read the same form again without replacing the references of the last look.
+  public func confirmation(
+    _ number: Int, _ gen: Int, sight: Int, ref: Int?, x: Double? = nil, y: Double? = nil
+  ) async throws(LentFault) -> InsideSight {
+    try await whileItsOwn(number, gen) { sees async throws(LentFault) in
+      guard let last = lastSight, last.number == sight else { throw .desk(.conflict) }
+      var form = try await ask { system throws(DeskFault) in
+        try system.confirmation(sight: sight, ref: ref)
+      }
+      guard parts.never.allows(form.app?.id, in: sees) else { throw .never }
+      guard form.number == last.number, form.app == last.app, form.window == last.window else {
+        throw .desk(.conflict)
+      }
+      let control = last.elements.first { $0.ref == ref }
+      let unnamed = control?.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+      let hasPicture = form.elements.contains {
+        $0.role == "image" && $0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          && min($0.width, $0.height) >= 64
+      }
+      if form.isCut || unnamed || hasPicture {
+        guard let cx = control.map({ $0.x + $0.width / 2 }) ?? x,
+          let cy = control.map({ $0.y + $0.height / 2 }) ?? y,
+          !parts.system.isSecret(),
+          let image = await parts.screen.draw(
+            sees, never: parts.never, longest: Int(max(size.width, size.height))),
+          !parts.system.isSecret(),
+          let picture = Jpeg.preview(image, center: ScreenPoint(x: cx, y: cy), size: size)
+        else { throw .desk(.conflict) }
+        form.picture = picture
+        form.regionDigest = SHA256.hash(data: picture).map { String(format: "%02x", $0) }.joined()
+      }
+      return form
+    }
+  }
+
   /// The lent program is the one in front, or nothing is read.
   private func comesForward(_ sees: Loan.Sees) async throws(LentFault) {
     if parts.never.allows(await place({ $0.front() }), in: sees) { return }
@@ -232,6 +272,21 @@ import Observation
   ) async throws(LentFault) -> InsideAim? {
     try await inTurn { () async throws(LentFault) in
       let sees = try self.isBots(number, gen)
+      if let approved = act.approved {
+        let ref: Int?
+        var x: Double?
+        var y: Double?
+        switch act.target {
+        case .element(let named): ref = named.ref
+        case .point(let px, let py): (ref, x, y) = (nil, px, py)
+        case nil: ref = self.lastSight?.elements.first { $0.states.contains(.focused) }?.ref
+        }
+        let live = try await self.confirmation(
+          number, gen, sight: approved.number, ref: ref, x: x, y: y)
+        guard approved.matches(live), live.regionDigest == act.regionDigest else {
+          throw .desk(.conflict)
+        }
+      }
       // What was done is said to be done, also when somebody came right after it.
       do throws(LentFault) { return try await self.play(act, sees) } catch {
         _ = try self.isBots(number, gen)
@@ -258,6 +313,15 @@ import Observation
       }
       aim = found
     }
+    if let ref = act.toRef {
+      guard let sight = act.sight, case .drag(let x, let y) = act.doing else {
+        throw .desk(.invalid)
+      }
+      let to = try await ask { system throws(DeskFault) in try system.aim(sight: sight, ref: ref) }
+      guard let dest = to.element, x >= dest.x, x <= dest.x + dest.width,
+        y >= dest.y, y <= dest.y + dest.height
+      else { throw .desk(.conflict) }
+    }
     let isText = if case .text = act.doing { true } else { false }
     // A password is the owner's to type.
     if isText, aim?.element?.states.contains(.secret) == true { throw .desk(.secret) }
@@ -271,7 +335,7 @@ import Observation
       do throws(LentFault) {
         // The press before it may have led into such a field.
         if case .text = touch, parts.system.isSecret() { throw .desk(.secret) }
-        try await play(touch, sees)
+        try await play(touch, sees, until: act.until)
       } catch {
         if cut == cuts { release() }
         throw error
@@ -280,16 +344,18 @@ import Observation
     return aim
   }
 
-  private func play(_ touch: Touch, _ sees: Loan.Sees) async throws(LentFault) {
+  private func play(_ touch: Touch, _ sees: Loan.Sees, until: Int? = nil) async throws(LentFault) {
     let cut = cuts
     try await mayGo(touch, sees)
     guard cut == cuts else { throw .desk(.conflict) }
+    if let until, parts.clock.millis() >= until { throw .desk(.timeout) }
     if case .text(let text) = touch {
       for step in hands.liftModifiers() { try take(step) }
       for (index, letter) in text.enumerated() {
         if index % Self.lettersAtOnce == Self.lettersAtOnce - 1 {
           try? await parts.clock.sleep(seconds: Self.letterPause)
           guard cut == cuts else { throw .desk(.conflict) }
+          if let until, parts.clock.millis() >= until { throw .desk(.unknown) }
           // Where the letters go now, as a window may have come up meanwhile.
           try await mayGo(touch, sees)
           guard cut == cuts else { throw .desk(.conflict) }
@@ -357,6 +423,7 @@ import Observation
   /// Everything that is held goes up, and nothing that was under way goes on.
   private func release() {
     cuts += 1
+    lastSight = nil
     for step in hands.release() { parts.input.take(step) }
   }
 

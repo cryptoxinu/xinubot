@@ -7,6 +7,8 @@ import { type Seen, under } from '../../desk/sight.ts';
 export interface Outside {
   kind: Weight;
   what: string;
+  account?: string;
+  attachments?: string[];
   to?: string[];
   text?: string;
 }
@@ -31,7 +33,7 @@ export interface Step {
   target: VmTarget | undefined;
   /** What lies there as far as the last look tells, or what has the keyboard. */
   element: VmElement | null;
-  /** More than one only for a text with paragraphs. */
+  /** More than one for paragraphs or a long text. */
   acts: VmDoing[];
   /** In words of code, the same for the same step, also after another look. */
   words: string;
@@ -62,6 +64,8 @@ export const ACT: JsonObject = {
       properties: {
         kind: { type: 'string', enum: [...WEIGHTS] },
         what: { type: 'string', minLength: 1, maxLength: 300 },
+        account: { type: 'string', minLength: 1, maxLength: 300 },
+        attachments: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 300 }, maxItems: 50 },
         to: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 50 },
         text: { type: 'string', maxLength: 8000 },
       },
@@ -88,23 +92,10 @@ const NAMED: Readonly<Record<string, string>> = {
   ...{ '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash' },
   ...{ ';': 'Semicolon', "'": 'Quote', ',': 'Comma', '.': 'Period', '/': 'Slash', '`': 'Backquote' },
 };
-/** They only move about, or take back. */
-const MOVES: ReadonlySet<string> = new Set([
-  ...[
-    'Tab',
-    'Escape',
-    'Home',
-    'End',
-    'PageUp',
-    'PageDown',
-    'ArrowUp',
-    'ArrowDown',
-    'ArrowLeft',
-    'ArrowRight',
-  ],
-  ...['Backspace', 'Delete'],
-]);
 const MOST_KEYS = 5;
+const PUSH = new Set(['button', 'menu item', 'image']);
+export const pictureOnly = (e: VmElement | null): boolean =>
+  e === null || (PUSH.has(e.role) && !e.label.trim());
 
 /** `cmd+shift+s` as the web names those keys. */
 export function keysIn(text: string): string[] {
@@ -122,9 +113,6 @@ export function keysIn(text: string): string[] {
 }
 
 // -- A step
-
-/** Those that do something at once when they are pressed. What only chooses, opens a list or shows more is none of them. */
-const PRESSED: ReadonlySet<string> = new Set(['button', 'menu item', 'link', 'menu button', 'image', 'row']);
 
 function elementOf(seen: Seen, given: string): VmElement {
   const [, look, n] = /^(\d+)\.(\d+)$/.exec(given.trim()) ?? [];
@@ -148,7 +136,9 @@ function placeOf(
   }
   if (o.x === undefined || o.y === undefined) return null;
   const at = { x: o.x, y: o.y };
-  return { target: at, element: under(seen.sight, at), at };
+  const element = under(seen.sight, at);
+  const found = element === null ? {} : { ref: element.ref, role: element.role, label: element.label };
+  return { target: { ...at, sight: seen.sight.number, ...found }, element, at };
 }
 
 const named = (e: VmElement | null, target: VmTarget | undefined): string => {
@@ -161,6 +151,8 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
   const target = there?.target;
   const focused = seen.sight.elements.find((e) => e.states.includes('focused')) ?? null;
   const element = there === null ? focused : there.element;
+  const inForm =
+    element?.role === 'field' || seen.sight.elements.some((e) => e.role === 'button' || e.role === 'field');
   const at = named(there?.element ?? null, target);
   const needsPlace = (): void => {
     if (there === null) throw invalid(`\`${args.step}\` needs a \`ref\`, or \`x\` and \`y\` of a picture`);
@@ -173,10 +165,11 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
     case 'double_click': {
       needsPlace();
       const count = args.step === 'click' ? 1 : 2;
-      // Of a place that nobody can name, anything may lie there. A row is only chosen by one click.
-      const presses =
-        element === null || (PRESSED.has(element.role) && (count === 2 || element.role !== 'row'));
-      return step([{ kind: 'click', count }], `${count === 1 ? 'press' : 'press twice'}${at}`, presses);
+      return step(
+        [{ kind: 'click', count }],
+        `${count === 1 ? 'press' : 'press twice'}${at}`,
+        element === null || (PUSH.has(element.role) && !element.states.includes('disabled')),
+      );
     }
     case 'right_click':
       needsPlace();
@@ -195,17 +188,32 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
       needsPlace();
       const to = placeOf(seen, { ref: args.toRef, x: args.toX, y: args.toY });
       if (to === null) throw invalid('`drag` needs `toRef`, or `toX` and `toY`');
-      const act: VmDoing = { kind: 'drag', toX: to.at.x, toY: to.at.y };
+      const act: VmDoing = {
+        kind: 'drag',
+        toX: to.at.x,
+        toY: to.at.y,
+        ...(to.target.ref === undefined ? {} : { toRef: to.target.ref }),
+      };
       return step([act], `drag${at} to${named(to.element, to.target)}`, false);
     }
     case 'keys': {
+      if (there !== null && (element === null || element !== focused))
+        throw new XinuError('stale_reference', 'the keyboard is elsewhere: look again');
       const keys = keysIn(args.keys ?? '');
-      const isMove = keys.every((k) => MOVES.has(k) || k === 'ShiftLeft');
-      return step([{ kind: 'keys', keys }], `press the keys ${args.keys ?? ''}${at}`, !isMove);
+      return step(
+        [{ kind: 'keys', keys }],
+        `press the keys ${args.keys ?? ''}${at}`,
+        keys.at(-1) === 'Enter' && inForm,
+      );
     }
     case 'type': {
       if (args.text === undefined || args.text === '') throw invalid('`type` needs `text`');
-      return typed(args, step, at);
+      if (
+        !element?.states.includes('secret') &&
+        (!element?.states.includes('editable') || element.states.includes('disabled'))
+      )
+        throw invalid('choose a field that takes text');
+      return typed(inForm ? { ...args, paragraphs: false } : args, step, at);
     }
     case 'wait':
       return step([], 'wait', false);
@@ -218,14 +226,30 @@ function typed(
   step: (acts: VmDoing[], words: string, isPress: boolean) => Step,
   at: string,
 ): Step {
-  const words = `type ${JSON.stringify(text)}${at}`;
-  const lines = paragraphs === true ? text.split(/\r\n|\r|\n/) : [text];
-  if (lines.length > MOST_PARAGRAPHS) throw invalid(`at most ${MOST_PARAGRAPHS} paragraphs at once`);
-  const acts = lines.flatMap((line, i): VmDoing[] => [
-    ...(i === 0 ? [] : [{ kind: 'keys' as const, keys: ['Enter'] }]),
-    ...(line === ''
-      ? []
-      : [{ kind: 'text' as const, text: line, ...(i === 0 && replace ? { replace } : {}) }]),
-  ]);
-  return step(acts, words, lines.length > 1);
+  const words = `type ${JSON.stringify(text)}${at}${paragraphs ? ' with Return between paragraphs' : ''}`;
+  const acts: VmDoing[] = [];
+  if (replace && /^[\t\r\n]/.test(text)) acts.push({ kind: 'text', text: '', replace: true });
+  let part = '';
+  const flush = (): void => {
+    if (part !== '')
+      acts.push({ kind: 'text', text: part, ...(acts.length === 0 && replace ? { replace } : {}) });
+    part = '';
+  };
+  let breaks = 0;
+  for (const { segment: letter } of new Intl.Segmenter().segment(text)) {
+    if (letter.length > 512) throw invalid('a single character is too long to type');
+    if (letter === '\t' || /^[\r\n]+$/.test(letter)) {
+      if (++breaks >= MOST_PARAGRAPHS) throw invalid('too many breaks at once');
+      flush();
+      acts.push({
+        kind: 'keys',
+        keys: letter === '\t' ? ['Tab'] : paragraphs ? ['Enter'] : ['ShiftLeft', 'Enter'],
+      });
+      continue;
+    }
+    if (part.length + letter.length > 512) flush();
+    part += letter;
+  }
+  flush();
+  return step(acts, words, false);
 }

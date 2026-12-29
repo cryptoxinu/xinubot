@@ -24,6 +24,10 @@ private struct OneProgram: DeskSystem, LentPlaces {
   func sight() throws(DeskFault) -> InsideSight {
     InsideSight(number: 1, app: notes, window: "Month", elements: [], isCut: false)
   }
+  func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight {
+    guard sight == 1, ref == nil else { throw .conflict }
+    return try self.sight()
+  }
   func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim { throw .conflict }
   func under(x: Double, y: Double) throws(DeskFault) -> InsideAim {
     InsideAim(element: nil, app: notes.name, window: "Month")

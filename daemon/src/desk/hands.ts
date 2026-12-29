@@ -1,10 +1,11 @@
-import type { Labels, VmActParams, VmAimed, VmProgram } from '@xinu/proto';
+import type { Labels, VmActParams, VmAimed, VmProgram, VmTarget, VmSight } from '@xinu/proto';
 import { pause } from '../clock.ts';
 import type { Computers } from '../computers/index.ts';
 import type { ComputerInfo, Viewer } from '../computers/types.ts';
 import type { ResourceLeases } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import type { GuestFiles } from './files.ts';
 import { type GuestNode, SCREEN_SIZE } from './guest-node.ts';
 import type { MacLife } from './lifecycle.ts';
 import { type MacSource, macId } from './source.ts';
@@ -53,9 +54,10 @@ export interface HandsParts {
   clock: Clock;
   life: () => Pick<MacLife, 'hold'>;
   source: () => Pick<MacSource, 'list' | 'attempt' | 'worked' | 'start' | 'subscribe'>;
-  node: Pick<GuestNode, 'sight' | 'programs' | 'launch' | 'act'>;
+  node: Pick<GuestNode, 'sight' | 'programs' | 'launch' | 'act' | 'releaseAll'>;
   computers: () => Computers | null;
   leases: () => ResourceLeases;
+  files?: Pick<GuestFiles, 'list'>;
   /** What one run at a time holds, by its name. Without it, the Mac of the bots of its space. */
   resource?: string;
 }
@@ -68,7 +70,8 @@ interface AtWork {
   letGo: () => void;
   seen: Seen | null;
   progress: Progress;
-  /** The guarded programs that the owner has let it use. */
+  baseline?: Promise<unknown>;
+  /** Programs approved for guarded use or, for other apps, ordinary picture clicks. */
   allowed: Set<string>;
 }
 
@@ -112,6 +115,9 @@ export class Hands {
   /** Whether the owner has to be asked before this run uses the program. */
   asksFor(runId: string, program: string): boolean {
     return isGuarded(program) && this.#allowed(runId)?.has(program.toLowerCase()) !== true;
+  }
+  allowsPictures(runId: string, program: string): boolean {
+    return !isGuarded(program) && this.#allowed(runId)?.has(program.toLowerCase()) === true;
   }
   allow(runId: string, program: string): void {
     this.#allowed(runId)?.add(program.toLowerCase());
@@ -157,7 +163,11 @@ export class Hands {
 
   /** The run holds the Mac, and it is awake. */
   async ready(who: Caller): Promise<void> {
-    await this.#enter(who);
+    const { work, gate } = await this.#enter(who);
+    if (work.seen !== null && work.seen.gen !== gate.state().gen) {
+      work.seen = null;
+      work.progress.fresh();
+    }
   }
 
   async see(who: Caller, o: { picture?: boolean } = {}): Promise<Shown> {
@@ -181,12 +191,43 @@ export class Hands {
     await this.#settle(who);
     return this.#look(work, who, false);
   }
-  /** Nothing is done when it throws `conflict` or `stale_control`: the thing is another one, or the owner had the Mac. */
+  /** Full values are read only for the form containing the control the owner will approve. */
+  async confirmation(who: Caller, target: VmTarget): Promise<VmSight> {
+    const { work, gate, attempt } = await this.#enter(who);
+    if (!work.seen || gate.state().gen !== work.seen.gen)
+      throw new XinuError('stale_control', 'the owner has had the Mac');
+    const { gen } = work.seen;
+    const { value } = await gate.agentObserve(() => this.#p.node.sight(attempt(), gen, target));
+    if (value.elements.some((e) => e.states.includes('secret') && e.states.includes('focused'))) {
+      this.forget(who.runId);
+      throw new XinuError('policy_blocked', 'only the owner may use this field');
+    }
+    return value;
+  }
+
+  /** The host resolves the target and sends input in one operation. */
   async act(who: Caller, step: BotStep): Promise<VmAimed> {
     const { work, gate, attempt } = await this.#enter(who);
     if (work.seen === null) throw new XinuError('stale_reference', 'look first with `see`');
     const { gen } = work.seen;
-    return gate.agentAct(gen, () => this.#p.node.act(attempt(), gen, step));
+    const number = attempt();
+    const stop = (): void => {
+      this.forget(who.runId);
+      if (gate.state().gen === gen && work === this.#work)
+        void this.#p.node.releaseAll(number).catch(() => this.forget(who.runId));
+    };
+    who.signal.throwIfAborted();
+    who.signal.addEventListener('abort', stop, { once: true });
+    try {
+      return await gate.agentAct(gen, () => this.#p.node.act(number, gen, step));
+    } finally {
+      who.signal.removeEventListener('abort', stop);
+    }
+  }
+
+  forget(runId: string): void {
+    if (this.#work?.runId === runId) this.#work.seen = null;
+    if (this.#left?.runId === runId) this.#left.seen = null;
   }
   /** After a step: what is there now, and whether the run gets on. */
   async after(who: Caller, step: string): Promise<{ shown: Shown; advice: ReturnType<Progress['after']> }> {
@@ -214,15 +255,22 @@ export class Hands {
       const isSecret = sight.elements.some(
         (e) => e.states.includes('secret') && e.states.includes('focused'),
       );
-      if (!wants) return { sight, shot: null };
-      return { sight, shot: isSecret ? ('hidden' as const) : await this.#picture() };
+      return { sight, shot: isSecret ? ('hidden' as const) : wants ? await this.#picture() : null };
     });
-    const { sight, shot } = value;
+    const { shot } = value;
+    const sight =
+      shot === 'hidden' ? { number: value.sight.number, window: '', elements: [], cut: false } : value.sight;
     const picture = shot === 'hidden' ? null : shot;
-    const seen = { sight, gen, digest: digestOf(sight, picture) };
+    const last = work.seen;
+    const same =
+      last !== null &&
+      last.gen === gen &&
+      last.sight.app?.id === sight.app?.id &&
+      last.sight.window === sight.window;
+    const seen = { sight, gen, digest: digestOf(sight, picture), visit: same ? (last.visit ?? {}) : {} };
     // Whoever had it meanwhile may have changed anything, so what was in vain before may be right now.
     if (work.seen !== null && work.seen.gen !== gen) work.progress.fresh();
-    work.seen = seen;
+    work.seen = shot === 'hidden' ? null : seen;
     return { ...seen, picture, isHidden: shot === 'hidden' };
   }
 
@@ -269,7 +317,17 @@ export class Hands {
     if (gate.isClosed) await gate.agentObserve(() => Promise.resolve());
     const work = await this.#hold(who, info.space);
     this.#p.leases().touch(work.lease);
-    await this.#awake(who, info);
+    try {
+      await this.#awake(who, info);
+      if (this.#p.files !== undefined) {
+        work.baseline ??= this.#p.files.list({ runId: who.runId });
+        await work.baseline;
+      }
+    } catch (e) {
+      if (work === this.#work) this.stop(who.runId);
+      throw e;
+    }
+    if (work !== this.#work) throw new XinuError('stale_control', 'the Mac was given back');
     const attempt = (): number => {
       const there = this.#p.source().attempt;
       if (there === null) throw new XinuError('node_offline', "the bot's Mac is not there now");
@@ -298,11 +356,18 @@ export class Hands {
     const { runId, bot } = who;
     const seen = this.seen(runId);
     const allowed = this.#allowed(runId) ?? new Set<string>();
-    const { id: lease } = this.#p.leases().acquire({
-      ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
-    });
+    const letGo = this.#p.life().hold('hands');
+    let lease: string;
+    try {
+      lease = this.#p.leases().acquire({
+        ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
+      }).id;
+    } catch (error) {
+      letGo();
+      throw error;
+    }
     const work: AtWork = {
-      ...{ runId, bot, lease, letGo: this.#p.life().hold() },
+      ...{ runId, bot, lease, letGo },
       ...{ seen, progress: new Progress(), allowed },
     };
     this.#work = work;

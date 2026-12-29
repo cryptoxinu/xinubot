@@ -13,6 +13,8 @@ export interface ComputerRow {
   barred: boolean;
   /** Somebody of the owner's had it when this was written, in whatever scope. */
   closed: boolean;
+  /** The owner gave the Mac back, but the guest has yet to confirm it. */
+  thawPending?: true;
   /** The runs that stand still until it is given back. */
   runs: string[];
   /** The one among them that the owner has paused by itself. */

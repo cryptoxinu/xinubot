@@ -87,7 +87,12 @@ import XinuSync
     #expect(file.mediaType == "image/jpeg" && ShownFile(file).point == file.point)
     #expect(await workspace.ownFile(file.blob) == shown.data)
     // Another tap on the same picture moves the mark and keeps which screen it is.
-    composer.mark(CGPoint(x: 0.5, y: 0.75), at: 0)
+    let request = try #require(await composer.pointRequest(for: file, at: 0))
+    #expect(request.picture.place == CGPoint(x: 0.25, y: 0.5))
+    request.done(CGPoint(x: 0.5, y: 0.75))
+    #expect(composer.attachments.first?.point == PicturePoint(x: 0.5, y: 0.75, computer: id))
+    // A late answer from the old sheet cannot overwrite a newer mark.
+    request.done(.zero)
     #expect(composer.attachments.first?.point == PicturePoint(x: 0.5, y: 0.75, computer: id))
   }
 
@@ -326,6 +331,8 @@ import XinuSync
         == "Asleep. Your Mac has other large work to do right now.")
     info.reason = nil
     #expect(ComputerWords.state(info, bot: nil) == "Asleep")
+    (info.state, info.reason) = (.awake, .ownerInControl)
+    #expect(ComputerWords.state(info, bot: nil) == "Giving the Mac back…")
   }
 
   @Test func theListSaysWhoIsAtWork() {

@@ -4,10 +4,9 @@ import type { ResourceLeases } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { Hands, type HandsParts } from '../desk/hands.ts';
-import { pressReader } from '../desk/presses.ts';
+import { hostPressReader } from '../desk/presses.ts';
 import type { DeskMethod, NodeDesks } from '../nodes/ports.ts';
 import type { Clock } from '../ports.ts';
-import { callParts } from '../tasks/teach/call-parts.ts';
 import { type ComputerToolParts, computerTool } from '../tools/computer/computer.ts';
 import type { Operation, Tool } from '../tools/types.ts';
 import type { Loan, Loans } from './loans.ts';
@@ -26,12 +25,13 @@ export interface LentHandsParts {
   source: LentSource;
   desks: () => NodeDesks;
   computers: () => Computers | null;
-  tool: Pick<ComputerToolParts, 'reads' | 'workspace' | 'guard'>;
+  tool: Pick<ComputerToolParts, 'reads' | 'workspace' | 'guard' | 'store'>;
 }
 
 /** The parts of the tool that do not change with the Mac. In `wire`. */
 export const toolParts = (h: Host): LentHandsParts['tool'] => ({
-  reads: pressReader(callParts(h, 'background')),
+  store: () => h.store,
+  reads: hostPressReader(h),
   workspace: () => h.port('workspace'),
   guard: () => h.port('pathGuard'),
 });
@@ -84,7 +84,13 @@ export class LentHands {
 
 const notLent = (): XinuError => new XinuError('conflict', 'no Mac is lent for this work: `lend` one first');
 const refuses = (): Promise<never> => Promise.reject(notLent());
-const unlent: HandsParts['node'] = { sight: refuses, programs: refuses, launch: refuses, act: refuses };
+const unlent: HandsParts['node'] = {
+  sight: refuses,
+  programs: refuses,
+  launch: refuses,
+  act: refuses,
+  releaseAll: refuses,
+};
 
 function partsOf(p: LentHandsParts, loan: Loan | null): Omit<HandsParts, 'node'> {
   const { clock, loans, source, computers } = p;
@@ -164,9 +170,13 @@ function nodeOf(p: LentHandsParts, loan: Loan): HandsParts['node'] {
     }
   };
   return {
-    sight: (_, gen) =>
+    sight: (_, gen, confirm) =>
       reads(async () => {
         const { turn } = loan;
+        if (confirm !== undefined) {
+          if (seen !== turn) throw new XinuError('conflict', 'somebody was at that Mac meanwhile');
+          return ask('node.desk_sight', { lend, gen, confirm });
+        }
         const sight = await ask('node.desk_sight', { lend, gen });
         seen = turn;
         return sight;
@@ -175,6 +185,10 @@ function nodeOf(p: LentHandsParts, loan: Loan): HandsParts['node'] {
     async launch(_, gen, program) {
       await loans.free(loan);
       await ask('node.desk_launch', { lend, gen, program });
+    },
+    async releaseAll() {
+      if (loans.isOn(loan) && seen === loan.turn && loan.heldAt === null)
+        await ask('node.desk_release', { lend });
     },
     async act(_, gen, step) {
       await loans.free(loan);

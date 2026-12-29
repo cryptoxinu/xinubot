@@ -265,6 +265,9 @@ extension BotAct {
     switch doing {
     case .text(let text, let replaces):
       let goThere = place.map { press(.left, $0) } ?? []
+      if replaces && text.isEmpty {
+        return goThere + Self.chord(["MetaLeft", "KeyA"]) + Self.chord(["Backspace"])
+      }
       return goThere + (replaces ? Self.chord(["MetaLeft", "KeyA"]) : []) + [.text(text)]
     case .keys(let names):
       guard (1...Self.mostKeys).contains(names.count) else { throw .invalid }
@@ -276,7 +279,8 @@ extension BotAct {
     switch doing {
     case .click(let button, let count):
       guard (1...3).contains(count) else { throw .invalid }
-      return [move] + (0..<count).flatMap { _ in press(button, place) }
+      // A button down already moves to its point before pressing.
+      return (0..<count).flatMap { _ in press(button, place) }
     case .hover: return [move]
     case .scroll(let dx, let dy): return [.scroll(x: place.x, y: place.y, dx: dx, dy: dy)]
     case .drag(let toX, let toY):
