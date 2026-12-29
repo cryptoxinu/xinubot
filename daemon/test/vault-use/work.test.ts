@@ -126,6 +126,7 @@ test('work.two_tasks: the first of two that ends takes nothing from the other', 
 test('work.stopped: when the owner stops it in the middle, Xinu Host forgets at once', async (t) => {
   const page = door();
   const { x, run } = await begun(t, [signsIn(), begins('orders'), says('It is under way.')], [page]);
+  assert.deepEqual([ended(x), heldOf(x)], [[], ['held']]);
   await x.d.phone.change('POST', `/runs/${run}/cancel`, {});
   await until('Xinu Host has heard of it', () => heldOf(x)[0] === 'ended');
   assert.deepEqual([rootsAtWork(x, run), ended(x)], [0, [run]]);

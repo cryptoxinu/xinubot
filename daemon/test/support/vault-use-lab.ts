@@ -165,6 +165,8 @@ export async function useLab(
     web?: FixtureWeb;
     /** Invented services, where a request can go. The browser is still played. */
     internet?: FixtureWeb;
+    /** Commands run in the real sandbox, which only a Mac has. */
+    sandbox?: true;
     /** What came to the owner's phone. It is read behind the same questions as the real messages. */
     texts?: readonly SentCode[];
   } = {},
@@ -196,7 +198,7 @@ export async function useLab(
       ? {
           ...(o.internet === undefined ? {} : { web: o.internet }),
           swap: (m, root) =>
-            m.name === 'core-shell'
+            m.name === 'core-shell' && o.sandbox === undefined
               ? coreShellModule({ folder: root, runner: plainRunner })
               : m.name === 'vault_use'
                 ? vaultUseModule({
