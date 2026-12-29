@@ -212,6 +212,15 @@ extension ShownViews {
     Entry(id: "example", title: "Dinners this week", bot: .poppy, thread: "", card: "")
   ])
 }
+extension ShownHouse {
+  public static let example = ShownHouse(
+    parts: [
+      Part(
+        id: "1", name: "Lamp", symbol: "lightbulb", line: "On", state: .on, isOn: true,
+        act: .switches),
+      Part(id: "2", name: "Fan", symbol: "fan", line: "Off", act: .switches),
+    ], scenes: [])
+}
 extension ShownBot {
   static let poppy = ShownBot(
     slug: "poppy", name: "Poppy", look: BotLook(shape: "egg", colour: "tomato"))
