@@ -5,7 +5,7 @@ import { MEMORY } from '../../src/memory/pass/apply.ts';
 import { whyMoot } from '../../src/memory/pass/moot.ts';
 import { registeringAs } from '../../src/registry.ts';
 import { questionsOf } from '../support/asked.ts';
-import { asksToReplace, captureLab, item, row } from '../support/capture-lab.ts';
+import { asksToReplace, captureLab, isOver, item, row } from '../support/capture-lab.ts';
 
 const CHANGED = 'What I know of that has changed since, so I changed nothing.';
 
@@ -27,12 +27,9 @@ test('memory.moot: a question of the memory stands while its row does, and then 
   };
   const why = (id: string, answer?: string): string | null => s.store.readTx((r) => whyMoot(r, id, answer));
   const change = async (id: string, before: string, after: string) => {
-    await says(after, row(before));
-    const card = s.cards().at(-1) ?? assert.fail('no health question');
-    const yes = (card.body['options'] as string[]).find((option) => option.startsWith('Yes, '));
-    assert.ok(yes);
     assert.equal(why(id, 'Replace'), null);
-    await s.tap(card.id, yes);
+    s.settles = (_, words) => isOver(words);
+    await says(after, row(before));
     assert.deepEqual(
       s.facts('valid_to IS NULL').map((f) => f.value),
       [after],
@@ -46,11 +43,11 @@ test('memory.moot: a question of the memory stands while its row does, and then 
 
   await change(first, 'Dr Pell', 'Dr Moss');
   assert.deepEqual([why(first), why(first, 'Replace'), why(first, 'Leave it')], [CHANGED, CHANGED, null]);
-  assert.deepEqual(q.upkeep(), ['superseded', 'resolved']);
+  assert.deepEqual(q.upkeep(), ['superseded']);
 
   const second = replacement();
   await change(second, 'Dr Moss', 'Dr Lund');
   q.answer('Replace', undefined, second);
   assert.equal(q.said(), CHANGED);
-  assert.deepEqual(q.states(), ['superseded', 'resolved', 'resolved', 'resolved']);
+  assert.deepEqual(q.states(), ['superseded', 'resolved']);
 });

@@ -5,6 +5,7 @@ import { dayIn } from '../dates.ts';
 import { NONE_VALUE, factOf, inDoubt } from '../ledger.ts';
 import { placeIn } from '../pass/evidence.ts';
 import { ownWords, sentencesOf } from '../pass/own-words.ts';
+import { duringPause } from '../pauses.ts';
 import { spoken } from '../predicates.ts';
 import { type Tie, lineOf, tiesOf } from '../rivals.ts';
 import { masked } from '../secrets.ts';
@@ -55,12 +56,37 @@ export function together(r: Reader, q: Asking, items: readonly RecallItem[], now
     q.asOf === undefined,
   );
   const done = new Set<Group>();
-  return items.flatMap((i): RecallItem[] => {
+  const joined = items.flatMap((i): RecallItem[] => {
     const group = shown.includes(i) ? groups.find((g) => g.ids.has(i.ref)) : undefined;
     if (group === undefined) return [i];
     if (done.has(group)) return [];
     done.add(group);
     return asOne(r, q, group, { hits: shown.filter((x) => group.ids.has(x.ref)), first: i, now });
+  });
+  if (
+    !joined.some(
+      (i) =>
+        i.predicate?.startsWith('medication/') ||
+        i.unsettled?.sides.some((s) => s.predicate?.startsWith('medication/')),
+    )
+  )
+    return joined;
+  const at = q.asOf ?? now;
+  const today = dayIn(at, ownerZone(r));
+  return joined.map((item) => {
+    if (item.heldBy !== undefined) return item;
+    const shown = (side: Pick<Side, 'ref' | 'value' | 'predicate'>) =>
+      (side.predicate ?? item.predicate)?.startsWith('medication/') === true
+        ? duringPause(r, side.ref, side.value, today, at)
+        : side.value;
+    const doubt = item.unsettled;
+    return {
+      ...item,
+      value: shown(item),
+      ...(doubt === undefined
+        ? {}
+        : { unsettled: { ...doubt, sides: doubt.sides.map((s) => ({ ...s, value: shown(s) })) } }),
+    };
   });
 }
 

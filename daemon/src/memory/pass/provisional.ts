@@ -43,14 +43,16 @@ export function asTheOwnerSaid(
   space: string,
 ): Decision[] {
   return decisions.map((d) => {
-    const s = d.do === 'which' ? d.statement : d;
+    const s = d.do === 'care' ? d.base : d;
     if (s.do !== 'keep' || !(s.scope === 'owner' || s.scope.startsWith('space:'))) return d;
     const by = kept.find((k) => k.message === d.from?.message && k.row.knownBy === 'owner')?.row;
     if (by === undefined || (by.knownTo === null && s.scope === 'owner')) return d;
     const known = {
       ...{ scope: `space:${space}`, space, knownTo: by.knownTo, knownBy: 'owner' as const },
     };
-    return d.do === 'which' ? { ...d, statement: { ...d.statement, ...known } } : { ...d, ...known };
+    return d.do === 'care'
+      ? { ...d, base: { ...d.base, ...known }, words: { ...d.words, ...known } }
+      : { ...d, ...known };
   });
 }
 
