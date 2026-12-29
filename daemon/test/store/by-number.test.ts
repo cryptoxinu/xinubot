@@ -93,7 +93,7 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'created_at >': 'once a day',
   },
   'daemon/src/mcp/extensions/leans.ts': {
-    'b.created_at >=': 'a routine made again with the same slug shares no sequence with its runs',
+    'b.created_at >=': 'the run and the automation were created in different tables with no shared sequence',
   },
   'daemon/src/memory/module.ts': {
     'min(created_at)': 'since when a device had a word, as engine/in-question.ts asks it: by the time',
