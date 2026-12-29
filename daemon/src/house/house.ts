@@ -519,9 +519,9 @@ export class House {
     const parts = all();
     // A group shown while it is being changed is the wish itself, not evidence of its outcome.
     const was = this.acts.isGrouping(m.part) ? undefined : parts.find((p) => p.id === m.part);
-    const lowered = ('lowered' in done ? (done.lowered ?? []) : []).flatMap(({ ref, from }) => {
+    const lowered = ('lowered' in done ? (done.lowered ?? []) : []).flatMap(({ ref, from, to }) => {
       const part = parts.find((p) => p.via?.ref === ref)?.id;
-      return part === undefined ? [] : [{ part, from }];
+      return part === undefined ? [] : [{ part, from, to }];
     });
     const also = done.also.map((s) => ({ ...s, value: inParts(s.value, parts, was) }));
     return { ...done, also, lowered };

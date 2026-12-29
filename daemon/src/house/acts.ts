@@ -40,7 +40,17 @@ import { Silences } from './silences.ts';
 import type { Press } from './rules/types.ts';
 import type { News } from './rules/when.ts';
 import { Turns } from './turns.ts';
-import { changedPart, dropState, isNeverLeftOut, isUsable, newsOf, writeLog, writeState } from './values.ts';
+import {
+  changedPart,
+  dropState,
+  filledIn,
+  isNeverLeftOut,
+  isSameValue,
+  isUsable,
+  newsOf,
+  writeLog,
+  writeState,
+} from './values.ts';
 import { type Ceiling, byNight, clipped, stepIn, stepped, volumeIn } from './volume.ts';
 import {
   NOT_HOME,
@@ -113,6 +123,8 @@ export interface Target {
   sheet?: string;
   /** Undo restores volume only in the confirmed group. A speaker reference means together, null means alone. */
   requireGroup?: string | null;
+  /** A volume that is set only while the speaker still stands at this one: another hand counts more than "Undo". */
+  onlyAt?: number;
 }
 /** One of the acts that were asked for together. Its `row` is that of the log, whose end is still to come. */
 export interface Step {
@@ -132,8 +144,8 @@ export interface Started {
   steps: Step[];
   /** All that could be seen of the parts before, for "Undo". */
   before: HouseBefore[];
-  /** Those that were turned down on the way. "Undo" gives them back what they had, also where they only play along. */
-  lowered: Set<string>;
+  /** Those that were turned down on the way, and to what. "Undo" gives them back what they had, also where they only play along. */
+  lowered: Map<string, number>;
 }
 interface Pending extends Target, Wish {
   id: number;
@@ -164,7 +176,7 @@ interface Pending extends Target, Wish {
 }
 type Answer = Pick<MakerDone, 'result' | 'at' | 'words'> & {
   isUnasked?: true;
-  lowered?: readonly { part: string; from: number }[];
+  lowered?: readonly { part: string; from: number; to: number }[];
 };
 
 /** What the house says when it cannot do a thing now. It is no fault of ours, so no log speaks of it. */
@@ -222,6 +234,8 @@ export class Acts {
   readonly #heard = new Map<string, number>();
   /** Parts whose device nobody has listened to since: what they told before is old until each of them says it anew. */
   readonly #awaited = new Set<string>();
+  /** What a speaker said last, with what it has left out since. */
+  readonly #sounded = new Map<string, Value>();
   /** When a number of a part was last put in the log, and who moved it. */
   readonly #noted = new Map<string, { at: number; cause: Cause }>();
   readonly #turns: Turns;
@@ -264,7 +278,7 @@ export class Acts {
     o: { cause: Cause; reach: Keeper['reach']; tTap?: number },
   ): Started {
     const now = this.#o.clock.now();
-    const started: Started = { outcomes: [], rows: [], steps: [], before: [], lowered: new Set() };
+    const started: Started = { outcomes: [], rows: [], steps: [], before: [], lowered: new Map() };
     const ordered = isOrdered(t, o.cause);
     const sends: Pending[] = [];
     const request = {};
@@ -284,7 +298,7 @@ export class Acts {
       };
       const why = this.#isOldTap(target, o)
         ? { result: 'replaced' as const, words: replaced(part.name) }
-        : this.#whyNot(part, target, o);
+        : this.#whyNot(part, target, { ...o, ordered });
       if (why !== null) {
         const outcome = { part: part.id, at: now, ...why };
         started.outcomes.push(outcome);
@@ -335,8 +349,8 @@ export class Acts {
 
   /**
    * What a speaker is not set above: what the owner allows, and by night half of it for what they did not order. A number
-   * that they name counts as it is, and so do "quieter" and a "louder" that begins above the limit: undefined. What they
-   * only start keeps the volume that they gave it.
+   * that they name counts as it is, and so do "louder" and "quieter": undefined. What they only start keeps the volume
+   * that they gave it.
    */
   #ceilingOf(t: Tx, part: PartRow, value: Value, ordered: boolean): Ceiling | undefined {
     const volume = loudestOf(part.limits);
@@ -344,12 +358,7 @@ export class Acts {
       return quietUntil(t, this.#o.clock.now()) === null
         ? { volume }
         : { volume: byNight(volume), isNight: true };
-    const step = stepIn(value);
-    if (volumeIn(value) !== undefined || step < 0) return undefined;
-    if (step > 0) {
-      const now = volumeIn(stateOf(part.state, 'media')?.value) ?? 0;
-      return now > volume ? undefined : { volume };
-    }
+    if (volumeIn(value) !== undefined || stepIn(value) !== 0) return undefined;
     return { volume: Math.max(volume, levelOf(t, part.id)) };
   }
 
@@ -367,7 +376,7 @@ export class Acts {
   #whyNot(
     part: PartRow,
     { ability, value, authority }: Target,
-    o: { cause: Cause; reach: Keeper['reach'] },
+    o: { cause: Cause; reach: Keeper['reach']; ordered: boolean },
   ): { result: 'refused' | 'away'; words: string } | null {
     if (part.limits.missed === true) return { result: 'refused', words: isMissed(part.name) };
     if (part.limits.unsaid === true) return { result: 'refused', words: sayWhat(part.name) };
@@ -382,7 +391,9 @@ export class Acts {
       return { result: 'refused', words: showsOnly(part.kind) };
     const stopped = whyStopped(part);
     if (stopped !== null) return { result: 'refused', words: stopped };
-    if (part.untried === true && !isHis(o.cause)) return { result: 'refused', words: tryFirst(part.name) };
+    // What the owner orders, or a rule of theirs does, is done, and shows by itself whether the way to it works.
+    if (part.untried === true && !o.ordered && !o.cause.startsWith('rule:'))
+      return { result: 'refused', words: tryFirst(part.name) };
     // The account of a maker is reached from anywhere, and one thing at home by a program that starts when it is asked for.
     const isCut = part.via === undefined || (part.via.isNear === true && o.reach !== 'lost');
     if (o.reach !== 'here' && isCut) return { result: 'away', words: AWAY[o.reach] };
@@ -551,6 +562,7 @@ export class Acts {
         ...{ part, ability, value, deadlineMs },
         ...(p.request === undefined ? {} : { request: p.request }),
         ...(p.requireGroup === undefined ? {} : { requireGroup: p.requireGroup }),
+        ...(p.onlyAt === undefined ? {} : { onlyAt: p.onlyAt }),
         ...(quiet === undefined ? {} : { quiet }),
         ...(authority === undefined ? {} : { authority }),
         ...(sheet === undefined ? {} : { sheet }),
@@ -636,10 +648,9 @@ export class Acts {
     const { part, ability, cause, id: row } = p;
     this.#onNews(t, { part, ability, before, value, cause, at, row });
   }
-  /** An act of the owner's was done, and by the way that is in force now. */
+  /** An act was done, and by the way that is in force now. */
   #noteTried(t: Tx, p: Pending, part: PartRow): void {
-    if (part.untried !== true || part.via === undefined || !isHis(p.cause) || wayOf(t, part) !== p.way)
-      return;
+    if (part.untried !== true || part.via === undefined || wayOf(t, part) !== p.way) return;
     for (const id of noteTried(t, part.via.account, this.#o.clock.now())) this.#changed(t, id);
   }
   /**
@@ -660,6 +671,7 @@ export class Acts {
 
   /** A lamp is in one colour or in a white, so what is told of the one ends the other. */
   #write(t: Tx, part: string, s: HouseState): void {
+    if (s.ability === 'media') this.#sounded.set(part, filledIn(this.#sounded.get(part), s.value));
     writeState(t, part, s);
     const other = s.ability === 'colour' ? 'white' : s.ability === 'white' ? 'colour' : null;
     if (other !== null && !this.#pending.has(key(part, other))) dropState(t, part, other);
@@ -715,6 +727,7 @@ export class Acts {
     const { ability, at } = s;
     const before = stateOf(part.state, ability);
     const first = !isPress(s) && this.awaitsReading(s.part, ability);
+    const was = this.#inFull(s.part, before);
     const since = isPress(s) ? undefined : this.#unheardSince(part, ability, before);
     this.#heard.set(key(s.part, ability), at);
     // That somebody pressed a button says nothing of the rest of the part.
@@ -766,7 +779,8 @@ export class Acts {
       this.#tellDone(t, late, before?.value, value, at);
       return;
     }
-    const news = isPress(s) ? 'turn' : newsOf(part.kind, ability, before, value, at);
+    const isAsBefore = !isPress(s) && before !== undefined && isSameValue(before.value, value);
+    const news = isPress(s) ? 'turn' : isAsBefore ? null : newsOf(part.kind, ability, was, value, at);
     const again = since === undefined ? null : { part: s.part, ability, value, at, since };
     if (news === null) {
       if (again !== null) {
@@ -782,14 +796,15 @@ export class Acts {
     if (value === null && before === undefined) return;
     if (news === 'reading') return;
     this.#onNews(t, {
-      ...{ part: s.part, ability, before: before?.value, value, cause, at, row: null },
+      ...{ part: s.part, ability, before: was?.value, cause, at, row: null },
+      value: ability === 'media' ? filledIn(was?.value, value) : value,
       ...pressOf(s),
       ...(since === undefined ? {} : { since }),
       ...(first && since === undefined ? { resumed: true } : {}),
     });
     if (again !== null) this.#o.again?.(t, again);
     const row = {
-      ...{ part: s.part, ability, from: before?.value ?? null, to: value, cause, at },
+      ...{ part: s.part, ability, from: was?.value ?? null, to: value, cause, at },
       afterSilence: again !== null,
     };
     if (news === 'turn')
@@ -802,6 +817,10 @@ export class Acts {
     else if (news === 'word' || this.#isDue(s.part, cause, at)) writeLog(t, { ...row, result: 'told' });
   }
 
+  /** What a speaker left out of its last word, as it was before that. */
+  #inFull(part: string, s: HouseState | undefined): HouseState | undefined {
+    return s?.ability === 'media' ? { ...s, value: filledIn(this.#sounded.get(part), s.value) } : s;
+  }
   /** Of a word that comes now: since when nobody had heard how it is, where that is longer than usual. */
   #unheardSince(part: PartRow, ability: Ability, before: HouseState | undefined): number | undefined {
     const silent = this.#silences.heard(part.id, ability, part.tells);
@@ -866,6 +885,7 @@ export class Acts {
     for (const part of parts) {
       this.#recent.delete(part);
       this.#awaited.delete(part);
+      this.#sounded.delete(part);
       this.#silences.forget(part);
       this.#noted.delete(part);
       this.#turns.forget(part);
@@ -880,12 +900,12 @@ export class Acts {
  */
 function noteLowered(
   { part: asked, started }: Pending,
-  { part, from }: { part: string; from: number },
+  { part, from, to }: { part: string; from: number; to: number },
 ): void {
   const { before, lowered } = started;
   const of = (id: string) => before.find((b) => b.part === id && b.ability === 'media');
   if (of(asked) === undefined) return;
-  lowered.add(part);
+  lowered.set(part, to);
   const own = of(part);
   if (own === undefined) before.push({ part, ability: 'media', value: { volume: from } });
   else own.value = { ...(own.value as JsonObject), volume: from };

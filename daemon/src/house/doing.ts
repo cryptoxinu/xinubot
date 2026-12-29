@@ -205,6 +205,9 @@ export class Doings {
     const outcome = { part: part.id, result: 'replaced' as const, at: this.#p.clock.now(), words };
     started.steps.push({ target, outcome, row: null });
   }
+  /** Who was turned down by the last act of this card, and to what. */
+  loweredBy = (cardId: string): ReadonlyMap<string, number> =>
+    this.#last.get(cardId)?.started.lowered ?? new Map<string, number>();
   #restore(t: Tx, cardId: string, f: Followed, volumes: readonly Target[]): Started {
     const started = this.#p.house.start(t, volumes, f.cause);
     noteCard(t, cardId, started);
@@ -287,9 +290,14 @@ const isAskedSince = (r: Reader, cardId: string, part: string): boolean =>
  * What has to be asked to have the parts as they could be seen before, in an order in which nothing lights up on the
  * way: what was off is switched off first and takes the rest in the dark, and what was on gets its light last. Nothing
  * that needs a signature is among it (rule 28). `left`: speakers that were only turned down because another one began to
- * play, and that play elsewhere by now or were asked for something else since.
+ * play, and that play elsewhere by now or were asked for something else since. `lowered`: to what they were turned down.
  */
-export function setBack(r: Reader, cardId: string, { parts, undo }: Pick<HouseCard, 'parts' | 'undo'>) {
+export function setBack(
+  r: Reader,
+  cardId: string,
+  { parts, undo }: Pick<HouseCard, 'parts' | 'undo'>,
+  lowered: ReadonlyMap<string, number>,
+) {
   const before = undo?.before ?? [];
   const asked = new Set([
     ...parts.map((p) => String(p.id)),
@@ -306,7 +314,8 @@ export function setBack(r: Reader, cardId: string, { parts, undo }: Pick<HouseCa
     const wanted = mine.flatMap(({ ability, value }) =>
       asActs(ability, value).flatMap((v, index): Target[] => {
         if (classOf(part.kind, ability, v, part.limits) === 'guarded') return [];
-        const target = { part: id, ability, value: v };
+        const onlyAt = volumeIn(v) === undefined ? undefined : lowered.get(id);
+        const target = { part: id, ability, value: v, ...(onlyAt === undefined ? {} : { onlyAt }) };
         // When a pause or a change of group comes first, the volume waits for its answer.
         if (ability !== 'media' || index === 0 || volumeIn(v) === undefined) return [target];
         volumes.set(id, [target]);

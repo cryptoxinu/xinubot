@@ -119,7 +119,7 @@ import XinuSync
     #expect(house.model.plays(part(house, kitchen), with: part(house, bedroom)))
   }
 
-  @Test func theVolumeStopsAtItsLimit() async throws {
+  @Test func theVolumeGoesWhereTheFingerPutsIt() async throws {
     var sample = SampleHouse.speakers()
     sample.change(living) { $0.limits.loudest = 70 }
     let house = try await open(sample)
@@ -128,9 +128,9 @@ import XinuSync
     try await eventually("both were asked") { house.host.acts.count == 2 }
     let asked = Dictionary(
       uniqueKeysWithValues: house.host.acts.map { ($0.part, $0.setting) })
-    #expect(asked[house.id(kitchen)] == media(.object(["volume": .integer(50)])))
+    #expect(asked[house.id(kitchen)] == media(.object(["volume": .integer(90)])))
     #expect(asked[house.id(living)] == media(.object(["volume": .integer(65)])))
-    #expect(house.look(kitchen).line == "Volume to 50%")
+    #expect(house.look(kitchen).line == "Volume to 90%")
     house.model.setLoudest(house.id(kitchen), 30)
     try await eventually("the limit was sent") { house.host.changes.count == 1 }
     #expect(house.host.changes[0].body == ["loudest": .integer(30)])

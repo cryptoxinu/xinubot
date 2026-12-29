@@ -326,7 +326,7 @@ export class HouseTalk {
       sent: 'Setting it back.',
       done: (all: readonly Happened[]) => setBackLine(all.filter((h) => old.has(h.part.id))),
     };
-    const { targets, ...rest } = setBack(t, cardId, body);
+    const { targets, ...rest } = setBack(t, cardId, body, this.#doings.loweredBy(cardId));
     const groups = [{ targets, says }];
     let final: HouseCard | null = null;
     this.#doings.begin(t, { groups, cause, undo: rest }, (c) => {

@@ -106,7 +106,7 @@ async function rooms(t: TestContext, setup: 'together' | 'apart' | 'with Hall' =
         again.rows("SELECT 1 FROM occurrences WHERE 'rule:' || id = ? AND state <> 'due'", cause).length > 0,
       40_000,
     );
-    return log(again);
+    return again;
   };
   return { d, speakers, lead, member, id, tap, make, run, log, skips, memberLost, lost, restart, gate, hall };
 }
@@ -166,7 +166,7 @@ test('daemon.rule_next: a rule starts beside a silent room of the group, and its
   assert.match(String(card?.['body']), /Arrival music.* ran\. .*I couldn't check how loud Bath speaker is\./);
 });
 
-test('daemon.rule_next: a restart in the middle of a skip does not skip again', async (t) => {
+test('daemon.rule_next: a restart in the middle of a skip does not skip again, and the owner hears that its answer never came', async (t) => {
   const { d, make, run, log, skips, gate, lead, restart } = await rooms(t);
   const slug = await make('Arrival music', 'i_arrive');
   const held = Promise.withResolvers<void>();
@@ -177,8 +177,10 @@ test('daemon.rule_next: a restart in the middle of a skip does not skip again', 
   const stopped = restart(cause);
   held.resolve();
   delete gate.reply;
-  await stopped;
+  const again = await stopped;
   assert.deepEqual([skips(), lead.at], [1, 1], String(d.lines.at(-1)));
+  const [card] = again.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
+  assert.match(String(card?.['body']), /Arrival music.*did not answer/);
 });
 
 test('daemon.rule_next: a later occurrence, a different rule and separate taps each advance again', async (t) => {

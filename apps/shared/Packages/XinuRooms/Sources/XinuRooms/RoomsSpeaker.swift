@@ -160,9 +160,8 @@ extension RoomsModel {
     act(who.id, HouseSetting(ability: .media, value: .object(["with": .string(whom.id)])))
   }
 
-  /// The bar ends at the limit. Only a number that the owner says goes above it.
+  /// The limit is for what begins by itself. The owner's finger goes above it.
   func setVolume(_ part: HousePart, _ volume: Int) {
-    let volume = min(volume, part.loudest)
     act(
       part.id, HouseSetting(ability: .media, value: .object(["volume": .integer(Int64(volume))])))
   }

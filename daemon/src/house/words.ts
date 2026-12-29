@@ -337,7 +337,10 @@ export function notTurnedDown(tooLoud: readonly string[], unheard: readonly stri
 
 export const noAnswer = (what: string): string => `${what} did not answer.`;
 export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
-/** "Undo" leaves it: it plays with others now, or something else was asked of it since. */
+/** It stood louder than it may come back by itself, and nobody could hear that. */
+export const cameOffMute = (name: string, volume: number): string =>
+  `${name} was on mute, so it came back at ${volume}. “Louder” goes above that.`;
+/** "Undo" leaves it: it plays with others now, or somebody set it since. */
 export const keepsVolume = (name: string): string => `${name} keeps the volume that it has now.`;
 
 export const degrees = (tenths: number): string => `${tenths / 10}°`;

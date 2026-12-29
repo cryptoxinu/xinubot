@@ -158,9 +158,11 @@ test('house.media.unknown: a speaker that cannot say what plays has not been set
   h.driver.tells(1, 'media', { play: 'playing', volume: 20 });
   await h.clock.advance(20);
   assert.equal(told(), before, 'nor when it only cannot say who plays along');
+  h.driver.tells(1, 'media', { volume: 20 });
+  await h.clock.advance(20);
   h.is(1, { play: 'paused', volume: 20 });
   await h.clock.advance(20);
-  assert.equal(told(), before + 1, 'a pause is somebody');
+  assert.equal(told(), before + 1, 'a pause is somebody, also while it could not say what plays');
   await h.clock.advance(60_000);
   h.driver.tells(1, 'media', { volume: 35 });
   await h.clock.advance(20);

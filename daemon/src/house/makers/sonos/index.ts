@@ -10,7 +10,16 @@ import { savedAs } from '../../media/saved.ts';
 import { type Value, favouriteIn, shownText } from '../../model.ts';
 import { PLACES } from '../../nears.ts';
 import { stepped } from '../../volume.ts';
-import { NOTHING_LINED_UP, NO_STATION, listed, noneSaved, notTurnedDown, severalSaved } from '../../words.ts';
+import {
+  NOTHING_LINED_UP,
+  NO_STATION,
+  cameOffMute,
+  keepsVolume,
+  listed,
+  noneSaved,
+  notTurnedDown,
+  severalSaved,
+} from '../../words.ts';
 import {
   type AskPlayer,
   type Group,
@@ -84,8 +93,10 @@ export interface SonosWish {
   /** Of this speaker and of each that plays along with it. */
   allowed: (ref: string) => Allowed;
   /** Limits can change while the write waits for a channel. */
-  withinLimits?: (volumes: ReadonlyMap<string, number>) => boolean;
+  withinLimits?: (volumes: ReadonlyMap<string, number>, isUnmuted: boolean) => boolean;
   requireGroup?: string | null;
+  /** The volume is set only while it still stands at this one. */
+  onlyAt?: number;
   /** The owner ordered it: a speaker that plays along and stays loud or silent is named, and holds nothing back. */
   isOrdered?: true;
   /** A rule that the owner has set does it: one that is silent is named and holds nothing back, one that is loud does. */
@@ -110,6 +121,12 @@ export type SonosDone = Omit<Done, 'result'> & {
   isUnasked?: true;
 };
 class CannotDo extends Error {}
+/** Somebody moved a room since the group was read, and nothing was asked of it. */
+class GroupChanged extends CannotDo {
+  constructor() {
+    super('The speaker group changed.');
+  }
+}
 class PartialStart extends Error {}
 class WriteRefused extends PlayerSaidNo {}
 
@@ -123,7 +140,7 @@ interface Changes {
   /** The same of what went into the queue. */
   queue?: 'selected' | 'uncertain';
 }
-type Attempt = SonosWish & { changes: Changes; volumes: Map<string, number>; left: Left };
+type Attempt = SonosWish & { changes: Changes; volumes: Map<string, number>; left: Left; note?: string };
 /** Of an order or a rule of the owner: those that play all the same, too loud or without a word on how loud they are. */
 interface Left {
   loud: string[];
@@ -369,7 +386,7 @@ export class Sonos {
           : new Map([[ref, volume]]);
       const beforeSend = () => {
         this.#ours(refs);
-        if (volumes.size > 0 && w.withinLimits?.(volumes) === false)
+        if (volumes.size > 0 && w.withinLimits?.(volumes, unmute === true) === false)
           throw new CannotDo('The volume would exceed the current speaker limit.');
       };
       beforeSend();
@@ -384,7 +401,7 @@ export class Sonos {
               this.#ours([requireGroup]);
               const other = new Player(requireGroup, send);
               if (requireGroup === ref || (await other.leader().catch(silently)) !== source)
-                throw new CannotDo('The speaker group changed.');
+                throw new GroupChanged();
             }
             lead = source;
           }),
@@ -396,7 +413,7 @@ export class Sonos {
               groupFor(groups, group.lead) !== group ||
               (requireGroup === null ? group.members.length !== 1 : groupFor(groups, requireGroup) !== group)
             )
-              throw new CannotDo('The speaker group changed.');
+              throw new GroupChanged();
             refs = refsOf([group]);
           }),
         );
@@ -425,20 +442,23 @@ export class Sonos {
     });
     try {
       const result = await this.#do(p, ask, w).catch((e: unknown) => {
-        // Only an explicit 800 from the write itself permits another attempt. A readback can fail too.
         const { station, queue } = w.changes;
-        if (e instanceof WriteRefused && e.code === 800 && station === undefined && queue === undefined)
-          return this.#do(p, ask, w);
+        if (station !== undefined || queue !== undefined) throw e;
+        // Only an explicit 800 from the write itself permits another attempt. A readback can fail too.
+        const isMoved = e instanceof WriteRefused && e.code === 800;
+        // Two people can move rooms at once. What the owner wants goes on with the rooms as they are now, checked anew.
+        const isTheirs = (w.isOrdered === true || w.isRule === true) && w.requireGroup === undefined;
+        if (isMoved || (isTheirs && e instanceof GroupChanged)) return this.#do(p, ask, w);
         throw e;
       });
       if (result !== 'confirmed' && changed(w.changes)) return partial();
       if (result === 'refused' || result === 'no_answer') return { result, also: [] };
       const done = await this.#after(p, ask, w, result);
-      const more = alongside(w);
+      const more = [w.note, alongside(w)].filter((x) => x !== undefined).join(' ');
       return {
         ...done,
         ...(changed(w.changes) ? { others: true as const, ...lowered() } : {}),
-        ...(more === undefined || done.words !== undefined ? {} : { words: more }),
+        ...(more === '' || done.words !== undefined ? {} : { words: more }),
       };
     } catch (e) {
       if (e instanceof PartialStart) {
@@ -523,9 +543,14 @@ export class Sonos {
   async #do(p: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
     const { value } = w;
     if (isObject(value) && favouriteIn(value) === undefined) {
-      const { most, onMute = most } = w.allowed(p.ref);
-      if (typeof value['volume'] === 'number') return this.#loud(p, Math.min(value['volume'], most));
-      if (typeof value['step'] === 'number') return this.#step(p, value['step'], most, onMute);
+      const { name, most } = w.allowed(p.ref);
+      if (typeof value['volume'] === 'number') {
+        const to = Math.min(value['volume'], most);
+        if (w.onlyAt !== undefined && ![w.onlyAt, to].includes(await p.volume()))
+          throw new CannotDo(keepsVolume(name));
+        return this.#loud(p, to);
+      }
+      if (typeof value['step'] === 'number') return this.#step(p, value['step'], w);
       const other = value['with'];
       return typeof other === 'string' && isRef(other)
         ? this.#join(p, new Player(other, ask), ask, w)
@@ -601,7 +626,7 @@ export class Sonos {
   /** Some speakers release their followers on taking something else to play. No new room may start unchecked. */
   async #leftOf(lead: Player, before: CheckedGroup): Promise<Membership[]> {
     const { refs, affected } = await this.#group(lead, lead);
-    if (refs.some((ref) => !before.refs.includes(ref))) throw new CannotDo('The speaker group changed.');
+    if (refs.some((ref) => !before.refs.includes(ref))) throw new GroupChanged();
     return affected;
   }
   /** Puts it behind what plays now, and goes there. Whatever else is in the queue stays in it. */
@@ -669,7 +694,14 @@ export class Sonos {
     });
     skips.set(lead.ref, { said, changes: w.changes, left: w.left });
     this.#skips.set(request, skips);
-    return said;
+    return said.catch((e: unknown) => {
+      // It was not asked for, so the next try is the first one.
+      if (e instanceof GroupChanged) {
+        if (skips.get(lead.ref)?.said === said) skips.delete(lead.ref);
+        delete w.changes.isSkipping;
+      }
+      throw e;
+    });
   }
   /** One that was put on mute and is asked for a volume is meant to be heard, but never before it is as loud as that. */
   async #loud(p: Player, n: number): Promise<Said> {
@@ -692,13 +724,18 @@ export class Sonos {
       () => p.setVolume(n),
       async () => (await p.volume()) === n,
     );
-  async #step(p: Player, step: number, most: number, onMute: number): Promise<Said> {
+  async #step(p: Player, step: number, w: Attempt): Promise<Said> {
+    const { name, most, onMute = most } = w.allowed(p.ref);
     const now = await p.volume();
     const to = stepped(now, step, most);
     // On mute it is as quiet as it gets, and stays so.
     if (step < 0) return this.#setTo(p, to);
     // How loud one on mute stands nobody has heard, so it does not come back louder than it may be.
-    if (await p.isMuted()) return this.#loud(p, Math.min(to, onMute));
+    if (await p.isMuted()) {
+      const on = Math.min(to, onMute);
+      if (on < to) w.note = cameOffMute(name, on);
+      return this.#loud(p, on);
+    }
     return to === now ? 'confirmed' : this.#setTo(p, to);
   }
   async #join(p: Player, other: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
@@ -738,7 +775,7 @@ export class Sonos {
         new Set(refs).size !== refs.length ||
         refs.some((ref) => groupFor(groups, ref) !== current)
       )
-        throw new CannotDo('The speaker group changed.');
+        throw new GroupChanged();
     }
   }
   /** Those that play with `p` under `lead`, and for a join the group that `mover` leaves. */
@@ -754,13 +791,12 @@ export class Sonos {
       !refs.includes(lead.ref) ||
       new Set(refs).size !== refs.length
     )
-      throw new CannotDo('The speaker group changed.');
+      throw new GroupChanged();
     const affected = [{ lead: group.lead, refs }];
     if (mover !== undefined) {
       const from = groups.filter((g) => g.members.some((m) => m.ref === mover.ref));
       const [origin] = from;
-      if (from.length !== 1 || origin === undefined || origin === group)
-        throw new CannotDo('The speaker group changed.');
+      if (from.length !== 1 || origin === undefined || origin === group) throw new GroupChanged();
       affected.push({ lead: origin.lead, refs: refsOf(from) });
     }
     this.#ours(involved(affected));
@@ -954,7 +990,7 @@ async function leadOf(p: Player, ask: AskPlayer): Promise<{ lead: Player; source
   if (source.follows === undefined) return { lead: p, source };
   const lead = new Player(source.follows, ask);
   const playing = await lead.source();
-  if (playing.follows !== undefined) throw new CannotDo('The speaker group changed.');
+  if (playing.follows !== undefined) throw new GroupChanged();
   return { lead, source: playing };
 }
 /** Null while it changes: what it was is over, and what comes is not there yet. */

@@ -1130,7 +1130,7 @@
         "runs": { "type": "string", "maxLength": 40 },
         "asked": { "$ref": "#/$defs/HouseSetting" },
         "untried": {
-          "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
+          "description": "It is reached through a description, and no act was confirmed yet. Until then no bot moves it by itself; an order of the owner and a rule of theirs do.",
           "type": "boolean"
         },
         "ofAccount": {

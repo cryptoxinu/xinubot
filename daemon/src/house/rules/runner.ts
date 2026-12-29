@@ -134,7 +134,7 @@ export class Runs {
     cutOff: (r, o) => {
       const its = { bot: o.bot, automation: o.slug };
       const opened = this.#opened(r, o.id).flatMap((x) => this.#openedNotice(r, its, x));
-      const left = this.#unsaid(r, o.id).filter(isWatched);
+      const left = [...this.#unsaid(r, o.id).filter(isWatched), ...this.#cutSkips(r, o.id)];
       const told = [...opened, ...(left.length === 0 ? [] : this.#toldOf(r, its, left))];
       return told.length === 0 ? null : report(told);
     },
@@ -174,7 +174,7 @@ export class Runs {
     }
 
     const start = clock.now();
-    const failed: Happened[] = [];
+    const failed: Happened[] = hasBegun ? store().readTx((r) => this.#cutSkips(r, i.occurrenceId)) : [];
     // Done, and with something that the owner hears: a room beside it was silent or was turned down.
     const noted: Happened[] = [];
     let skips: string[] = [];
@@ -269,6 +269,13 @@ export class Runs {
         };
         return [{ part, ability, value, outcome }];
       });
+  }
+
+  /** A skip that a restart cut off is not asked for again, so nothing else will say that its answer never came. */
+  #cutSkips(r: Reader, occurrence: string): Happened[] {
+    const cut = this.#unsaid(r, occurrence).filter(isNext);
+    const rooms = cut.map((h) => h.part.id);
+    return hasSkipped(r, `rule:${occurrence}`, rooms) ? cut : [];
   }
 
   /** What this start has opened, by the word of the thing itself. */
