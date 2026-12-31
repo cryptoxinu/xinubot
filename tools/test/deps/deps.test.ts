@@ -367,11 +367,13 @@ test('deps.vulns: changing a comment cannot change the pinned versions', () => {
 });
 
 test('deps.vulns: notices continue past the first page for each maker', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (input: string) => {
+  t.mock.method(globalThis, 'fetch', (input: string) => {
     const page = Number(new URL(input).searchParams.get('page') ?? '1');
-    return Response.json([{ page }], {
-      headers: page === 1 ? { link: '<' + input + '&page=2>; rel="next"' } : {},
-    });
+    return Promise.resolve(
+      Response.json([{ page }], {
+        headers: page === 1 ? { link: '<' + input + '&page=2>; rel="next"' } : {},
+      }),
+    );
   });
   const answers = await makersAnswers();
   for (const answer of Object.values(answers))

@@ -142,7 +142,7 @@ async function makersAdvisories(repository: string): Promise<string> {
       throw new Error(`the advisories of ${repository} were not given: ${String(answer.status)}`);
     const entries: unknown = await answer.json();
     if (!Array.isArray(entries)) throw new Error("the maker's repository gave no list of advisories");
-    all.push(...entries);
+    all.push(...(entries as unknown[]));
     if (!/\brel="next"/i.test(answer.headers.get('link') ?? '')) return JSON.stringify(all);
   }
 }
