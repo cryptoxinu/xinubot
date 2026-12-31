@@ -46,6 +46,8 @@ const PEOPLE =
 const FIND =
   'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
+const MAIL_TRASH =
+  'Move mail of yours to the Trash of its mailbox, up to 100 a day with what goes to the Trash elsewhere. Undo puts it back until your mail service empties the Trash';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const WIKI = 'Read the wiki that it keeps of your people, matters and subjects, and where each line is from';
 const WIKI_ORDERS =
@@ -219,6 +221,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'contacts.same': PEOPLE,
   'mail.label': MAIL_ORDER,
   'mail.archive': MAIL_ORDER,
+  'mail.trash': MAIL_TRASH,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.picture': BOTS,

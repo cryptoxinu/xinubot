@@ -26,7 +26,14 @@ export interface Changer {
   label: ((c: Credentials, id: string, was: WithLabels, change: LabelPlan) => Promise<boolean>) | null;
   /** Whether a name is one of the provider's own, which does something else than to label: `Trash` deletes. */
   isTaken(name: string): boolean;
-  move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved>;
+  /** `folder`: the provider's own id of the place, where it has one. */
+  move(c: Credentials, id: string, way: Way, folder?: string): Promise<Moved>;
+}
+/** The places between which a mail is moved. The Trash is the service's own, which empties it by itself after a while. */
+export type Place = 'inbox' | 'archive' | 'bin';
+export interface Way {
+  from: Place;
+  to: Place;
 }
 export interface Moved {
   /** The id that it has there, or null when the provider does not say it. */

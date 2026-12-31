@@ -12,16 +12,18 @@ import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { readLabels as labelsOf, underOf, whyNot as whyOf } from '../account-answers.ts';
 import { type MailToolParts, refSource } from './read.ts';
 
-// Labels and the archive as effects outside (rule 31): each is an action with the mail in its target, so it is judged, written
+// Labels, the archive and the Trash as effects outside (rule 31): each is an action with the mail in its target, so it is judged, written
 // down, done once and looked up when nobody knows what came of it.
 
-export type ChangeOp = 'label' | 'archive';
-export const isChange = (op: string): op is ChangeOp => op === 'label' || op === 'archive';
+export type ChangeOp = 'label' | 'archive' | 'trash';
+const CHANGES: readonly string[] = ['label', 'archive', 'trash'] satisfies ChangeOp[];
+export const isChange = (op: string): op is ChangeOp => CHANGES.includes(op);
 export interface ChangeArgs {
   ref: MailRef;
   add?: string[];
   remove?: string[];
 }
+const LEFT = 'it is neither in the inbox nor in the archive, so it was left where it is';
 const wantedIn = ({ add = [], remove = [] }: ChangeArgs): LabelChange => ({ add, remove });
 
 function sameIds(kept: unknown, wanted: LabelChange, now: Standing): boolean {
@@ -45,15 +47,19 @@ export async function changeFacts(
   if (!p.changes.isAllowed(account))
     throw new Unlogged(
       'needs_sign_in',
-      `more_access_needed: ${account.label} may only be read so far. The owner has been asked to allow labels and archiving. Go on without it, and say so`,
+      `more_access_needed: ${account.label} may only be read so far. The owner has been asked to allow labels, archiving and the Trash. Go on without it, and say so`,
       { reason: 'more_access_needed' },
     );
-  const { from, subject, labelIds } = await standingOf(p, account, a.ref, ctx);
+  const { from, subject, labelIds, place } = await standingOf(p, account, a.ref, ctx);
+  // Undo knows the way back to these two alone, and nobody is asked about a move that would not happen.
+  if (op === 'trash' && place !== 'inbox' && place !== 'archive')
+    throw new XinuError('invalid_argument', LEFT);
   const { threadId, messageId } = a.ref;
   return {
     ...{ subject: { kind: 'account', account: account.id }, risks: [], account: account.id, machine: 'host' },
     // It touches the owner's own mailbox alone, and what it takes to undo it stands in the action.
     ...{ reach: 'own', keepsEarlier: true },
+    ...(op === 'trash' ? { trashes: 1, deletes: true } : {}),
     target: {
       ...{ account: account.id, threadId, messageId },
       ...{ from: from?.handle.value ?? '', subject: visible(p.mask(subject).text) },
@@ -61,6 +67,8 @@ export async function changeFacts(
       ...(op === 'label' && labelIds !== undefined
         ? { gmailLabelIds: requestedIds(wantedIn(a), labelIds) }
         : {}),
+      // Where the Undo puts it back when nobody saw the answer of the service.
+      ...(op === 'trash' ? { place } : {}),
     },
     payload: new TextEncoder().encode(argsText(a as unknown as JsonObject)),
   };
@@ -129,6 +137,15 @@ export async function change(
       isSeen,
     );
   }
+  if (op === 'trash') {
+    const trashed = await p.changes.trash(account, messageId, was, under);
+    if (trashed === null) return done({ trashed: false, note: LEFT }, { moved: false }, true);
+    return done(
+      { trashed: true, note: 'in the Trash of the mailbox; the owner has a notice with Undo' },
+      { moved: true, messageId: trashed.id, from: trashed.from },
+      trashed.isSeen,
+    );
+  }
   const moved = await p.changes.archive(account, messageId, was, under);
   if (moved === null)
     return done(
@@ -163,7 +180,7 @@ export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): P
     if (e instanceof XinuError && (e.code === 'not_found' || e.code === 'outcome_unknown')) return 'unknown';
     throw e;
   }
-  if (op === 'archive') return now.place === 'archive' ? 'applied' : 'unknown';
+  if (op !== 'label') return now.place === (op === 'trash' ? 'bin' : 'archive') ? 'applied' : 'unknown';
   const names = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
   if (!names(add) || !names(remove) || add.length + remove.length === 0) return 'unknown';
   if (configOf(row).backend === 'gmail') {

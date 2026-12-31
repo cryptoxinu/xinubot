@@ -929,6 +929,15 @@
       "lane": "L20b"
     },
     {
+      "rowId": "mail.trash",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "trash",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",

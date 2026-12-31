@@ -184,6 +184,7 @@ const ON: OnRow[] = [
   op('find.hand_over', 'find_file.hand_over', 'internal_write', 'L47a'),
   op('mail.label', 'mail.label', 'external_effect', 'L20b'),
   op('mail.archive', 'mail.archive', 'external_effect', 'L20b'),
+  op('mail.trash', 'mail.trash', 'external_effect', 'L20b'),
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.close', 'skill.close', 'internal_write', 'L89b'),

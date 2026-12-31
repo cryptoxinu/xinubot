@@ -227,22 +227,23 @@ export class Graph implements MailBackend {
   }
   async standing(c: Credentials, id: string): Promise<Standing> {
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
-    const [inbox, archive] = await Promise.all([this.#folder(c, 'inbox'), this.#folder(c, 'archive')]);
+    const [inbox, archive, bin] = await Promise.all([
+      this.#folder(c, 'inbox'),
+      this.#folder(c, 'archive'),
+      this.#folder(c, 'deleteditems'),
+    ]);
+    const places = { inbox, archive, bin };
     const { from, subject, threadId, draft } = headOf(m, NO_FOLDERS);
     const folder = textIn(m, 'parentFolderId');
     const tag = textIn(m, '@odata.etag');
     return {
       ...{ from, subject, threadId, draft },
       labels: namesIn(m, 'categories'),
-      folders: { inbox, archive },
+      folders: places,
+      // Without a name a folder is none of the three, and a mailbox may lack one of them.
       place:
-        folder === ''
-          ? 'elsewhere'
-          : folder === inbox
-            ? 'inbox'
-            : folder === archive
-              ? 'archive'
-              : 'elsewhere',
+        (['inbox', 'archive', 'bin'] as const).find((p) => folder !== '' && places[p] === folder) ??
+        'elsewhere',
       ...(tag === '' ? {} : { tag }),
     };
   }

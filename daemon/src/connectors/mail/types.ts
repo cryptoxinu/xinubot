@@ -155,10 +155,10 @@ export interface Linked {
 }
 /** Where one mail lies now, for whoever is to move it or to set its labels. */
 export interface Standing extends Pick<Head, 'from' | 'subject' | 'threadId' | 'draft'> {
-  /** `archive`: out of the inbox and kept. `elsewhere`: in another folder, in the bin or among spam. */
-  place: 'inbox' | 'archive' | 'elsewhere';
+  /** `archive`: out of the inbox and kept. `bin`: in the Trash. `elsewhere`: in another folder or among spam. */
+  place: 'inbox' | 'archive' | 'bin' | 'elsewhere';
   /** When a move names its destination by the mailbox's own folder id. */
-  folders?: { inbox: string; archive: string };
+  folders?: { inbox: string; archive: string; bin: string };
   /** The owner's own, by their names. Null when the provider did not show the list. */
   labels: string[] | null;
   /** Gmail's ids by lower-case name, from the same directory that gave the mail its labels. */
