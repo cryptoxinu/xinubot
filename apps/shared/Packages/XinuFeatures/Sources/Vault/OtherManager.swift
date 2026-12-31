@@ -8,7 +8,7 @@ struct OtherManager: View {
   @State private var picks = false
   @State private var isReading = false
   @State private var problem: String?
-  @State private var list: BroughtList?
+  @Environment(\.bringOver) private var bringOver
 
   /// What the managers write. The one of 1Password has no type of its own on this device.
   private static let types: [UTType] =
@@ -20,7 +20,6 @@ struct OtherManager: View {
       .fileImporter(isPresented: $picks, allowedContentTypes: Self.types) { picked in
         if case .success(let url) = picked { read(url) }
       }
-      .sheet(item: $list) { its in BringOverSheet(list: its) { list = nil }.sheetLook() }
   }
 
   private func read(_ url: URL) {
@@ -28,7 +27,7 @@ struct OtherManager: View {
     Task {
       defer { isReading = false }
       do {
-        list = BroughtList(try await LoginsFile.read(at: url), from: url)
+        bringOver?(BroughtList(try await LoginsFile.read(at: url), from: url))
       } catch {
         problem = LoginsFile.words(error)
       }

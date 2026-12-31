@@ -13,6 +13,8 @@ import XinuSync
   private static let known = [
     // Once, until the next offer to undo is over. The page stands in the window.
     "LogPage.swift": 1,
+    // Once, after a bot was called by its name: so long its list may take to come. It ends with the list.
+    "MacAround.swift": 1,
     // Once, when an answer was read to its end.
     "QuickAskView.swift": 1,
     // Once, after the last letter of what is looked for.

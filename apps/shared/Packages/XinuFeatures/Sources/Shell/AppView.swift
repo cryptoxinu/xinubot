@@ -366,7 +366,7 @@ struct WorkspaceView: View {
     .modifier(PointLayer())
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
-    .modifier(BringsPasswords(workspace: workspace))
+    .modifier(BroughtLayer(workspace: workspace))
     .environment(rooms)
     .environment(kept)
     .modifier(ShowLayer(workspace: workspace))
@@ -590,6 +590,24 @@ private struct PointLayer: ViewModifier {
       .sheet(item: $request) { item in
         PointSheet(item.picture) { item.done($0) }
       }
+  }
+}
+
+extension EnvironmentValues {
+  /// Shows what came from another password manager, for the owner to choose from.
+  @Entry var bringOver: (@MainActor (BroughtList) -> Void)?
+}
+
+/// One sheet for what the app Passwords hands over and for what a file of another manager holds.
+struct BroughtLayer: ViewModifier {
+  let workspace: Workspace
+  @State private var list: BroughtList?
+
+  func body(content: Content) -> some View {
+    content
+      .modifier(BringsPasswords(workspace: workspace) { list = $0 })
+      .environment(\.bringOver, { list = $0 })
+      .sheet(item: $list) { its in BringOverSheet(list: its) { list = nil }.sheetLook() }
   }
 }
 

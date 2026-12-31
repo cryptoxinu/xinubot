@@ -109,9 +109,7 @@ private struct ItemSheet: View {
     let item = desk?.item(id)
     FittedSheet(id: VaultItemSheet.id) {
       if let desk, let shown = desk.shown, shown.id == id, shown.isInPlace {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-          ShownValues(shown: shown, item: item, now: desk.now) { try await desk.data(of: $0) }
-        }
+        CountedValues(shown: shown, item: item, now: { desk.now }) { try await desk.data(of: $0) }
       } else {
         ItemSheetView(item: item, isRead: desk?.content.isRead == true, problem: problem)
       }

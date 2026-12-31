@@ -3,6 +3,7 @@ import Look
 import SwiftUI
 import Testing
 import XinuCards
+import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
 import XinuStore
@@ -122,6 +123,29 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
         !NoticeModule.opensPage(
           NoticeCard(code: "x", text: "", actions: [.open], opens: NoticePlace(place: place))))
     }
+  }
+
+  /// The page of an item and the sheet over a talk read different parameters, so each has a name of its own. Under one
+  /// name the page came first, and a notice opened it with nothing in it.
+  @Test func thePageAndTheSheetOfAnItemAreTwoSurfaces() async throws {
+    let catalog = Catalog(registrations)
+    #expect(catalog.problems.isEmpty)
+    #expect(catalog.hasSurface(VaultItemSurface.id) && catalog.hasSurface(VaultItemSheet.id))
+
+    let notice = NoticeCard(
+      code: "vault_item", text: "", actions: [.open, .ack],
+      opens: NoticePlace(place: .vaultItem, id: "itm_1"))
+    let effect = try #require(NoticeModule.actions(notice, CardStatus()).first?.effect)
+    let fromNotice = Stage(host: HarnessHost(), catalog: catalog)
+    await fromNotice.perform(effect, card: nil)
+    #expect(fromNotice.surface == VaultItemSheet.route("itm_1") && fromNotice.pageSurface == nil)
+
+    let fromChip = Stage(host: HarnessHost(), catalog: catalog)
+    await fromChip.perform(VaultItemSurface.open("itm_1"), card: nil)
+    #expect(
+      fromChip.pageSurface
+        == SurfaceRoute(surface: VaultItemSurface.id, parameters: ["id": "itm_1"]))
+    #expect(fromChip.surface == nil)
   }
 
   /// It says where they came from, and comes before what was the owner's.
