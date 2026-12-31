@@ -27,6 +27,7 @@ async function kept(t: TestContext, o: { mark?: () => Promise<Seen> } = {}) {
   let [stops, gone, fails] = [0, 0, 0];
   const keeper = new Keeper({
     ...{ clock, log: () => lines(), marks: () => ['a', 'b'], hasDevices: () => true },
+    ...{ hasHome: () => true, onSeen: () => undefined },
     host: {
       mark: o.mark ?? (() => Promise.resolve(markOf('a'))),
       onMark: (fn) => void (moved = fn),

@@ -851,12 +851,12 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 
 ### A lock, asked for in words
 
-- **His own words** ("unlock the front door"), with nothing from outside in what the bot has read: a card with the
-  app's mark and "Needs you", the question "Unlock Front door?", the room and since when it is locked, and two
-  actions. The black pill is "Keep locked". "Unlock once" is a plain word beside it and asks for Face ID.
-- **Words from outside** (a mail, a page, somebody else's message, a file, the name a device gives itself): no
-  card, no button and no notice, whatever the lock is set to. The bot says in a bubble what the text asked and that
-  it did nothing with it. If he wants the door open, he taps its tile.
+- **The owner asks to unlock the front door.** When a signature is needed, the card says “Unlock the front door?”
+  with the room and how long the door has been locked. The black button says “Unlock” and asks for Face ID.
+  “Not now” sits beside it. A fresh, clear order can be signed once even with Never. The card mentions that
+  choice and leaves it in place. For heating beyond the limits the black button names the temperature, “Set 28°”.
+- **The bot suggests it.** “Keep locked” stays black and “Unlock once” asks for Face ID. When a page or a mail
+  may have prompted the suggestion, the card says so. Neither a suggestion nor a routine can override Never.
 
 ### Routines and History
 
@@ -893,8 +893,9 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 - **No way in** is one bubble in his words ("Halden lets no other app in. I could sign in with your Halden account,
   but Halden may block that."), the black pill "Leave it" and the plain word "Use my account". It is never offered
   for a lock, an alarm or a camera.
-- **The first time:** the question "Is the server Mac at your home right now?" is a signed sheet (section 11) with
-  two facts and no name of any network. What was heard is one sentence ("I can hear 6 things at home."), then rows
+- **The first time:** the question "Is the server Mac at your home right now?" stands in "Add a device" in place of the
+  list, on one card with what code knows and no name of any network. The black pill "Yes, this is home" asks for the
+  face at the tap; there is no second sheet. "No, it is somewhere else" is a plain word. What was heard is one sentence ("I can hear 6 things at home."), then rows
   with an icon tile and no more than each thing says of itself, then under "Share each from the app it lives in"
   one row for each app with its steps and `chevron.right`, and one black pill "Scan a code" ("Type its code" on
   the Mac).
@@ -904,7 +905,9 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 Every room, every tile and the three words stay where they are. A thing that cannot be reached has the pale icon and
 the state "Out of reach"; the reason stands once, in the sentence ("The server is not at home. Radiators still
 answer."). Above the rooms one card asks, once: "The server has been on another network since Monday. Is this your
-new home?" with the plain word "No, just away" and the black pill "Yes", which is signed. A routine that needs a
+new home?" with the plain word "No, just away" and the black pill "Yes", which is signed at the tap. After a no the
+card goes, and the pale pill "This is my home" stays. When the network cannot be known again, the card says that a yes
+counts until the connection breaks and that the question comes again then. A routine that needs a
 thing at home is held, and History says so in two lines: "Evening did not run", "Held: the server is not at home."
 
 ### Outside the app

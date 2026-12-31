@@ -48,6 +48,7 @@ enum OwnerWords {
       "Switch \(camera.on ? "on" : "off") the picture of \(camera.name)"
     case .houseCameraSound(let camera):
       "Switch \(camera.on ? "on" : "off") the sound of \(camera.name)"
+    case .houseNetwork: "The server Mac is at your home"
     case .siteFill(let fill): "Sign in to \(site(fill))"
     case .codeSource: CodeWords.title(account)
     case .linkRelay(let relay):
@@ -106,6 +107,7 @@ enum OwnerWords {
     case .houseChoice(let thing): thing.choice == .ask ? "Let them ask" : "Allow"
     case .houseCamera(let camera): camera.on ? "Switch on" : "Switch off"
     case .houseCameraSound(let camera): camera.on ? "Switch on" : "Switch off"
+    case .houseNetwork: "This is my home"
     case .siteFill: "Sign in"
     case .codeSource: "Read these codes"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
@@ -186,7 +188,10 @@ enum OwnerWords {
           ("Thing", thing.name),
           ("Your bots", "Open it or turn it on when you ask them to, without a signature"),
           ("Your routines", "Do the same when you arrive, if you signed the routine"),
-          ("Never", "A bot that has read text from outside. It cannot even ask you"),
+          (
+            "Text from outside",
+            "Gives no orders, and takes nothing from yours. What you did not ask for needs your signature"
+          ),
         ]
       case .houseChoice(let thing) where thing.choice == .ask:
         [
@@ -206,8 +211,12 @@ enum OwnerWords {
         camera.on
           ? [
             ("Camera", camera.name),
-            ("Who can look", "You, with a tap, for 5 minutes at most. None of your bots"),
-            ("Sound", "Stays off. It has a signature of its own"), ("Other people", others),
+            ("You", "Look with a tap, for 5 minutes at most"),
+            (
+              "Your bots",
+              "Take one picture when you ask, or when a routine of yours names this camera. A model sees it, and it is kept only if you say so"
+            ),
+            ("Sound", "Stays off"), ("Other people", others),
           ] : [("Camera", camera.name), ("Sound", "Goes off too")]
       case .houseCameraSound(let camera):
         camera.on
@@ -215,6 +224,16 @@ enum OwnerWords {
             ("Camera", camera.name), ("When", "Only while you look at its picture"),
             ("Other people", others),
           ] : [("Camera", camera.name), ("Picture", "Stays on")]
+      case .houseNetwork(let network):
+        [
+          ("From now on", "I look for your things on the network that the server is on"),
+          (
+            "How long",
+            network.passing == true
+              ? "Until the connection breaks. This network does not say which one it is, so I ask again then"
+              : "For good. I do not ask again at this home"
+          ),
+        ]
       case .siteFill(let fill):
         [
           ("Page", PlainPlace.site(fill.address)),

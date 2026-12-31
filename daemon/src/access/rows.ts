@@ -232,6 +232,8 @@ const ON: OnRow[] = [
   op('house.find', 'house.find', 'read', 'L92a'),
   op('house.read', 'house.read', 'read', 'L92a'),
   op('house.explain', 'house.explain', 'read', 'L92a'),
+  // Only of a camera that the owner has signed for, on their order or for a routine that names it (R-726).
+  op('house.look', 'house.look', 'by_call', 'L92k'),
   op('house.name', 'house.name', 'internal_write', 'L92a'),
   op('house.room', 'house.room', 'internal_write', 'L92a'),
   op('house.group', 'house.group', 'internal_write', 'L92a'),

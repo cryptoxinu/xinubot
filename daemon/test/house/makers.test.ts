@@ -7,6 +7,7 @@ import { HASS, TEMPLATE } from '../../src/house/makers/hass.ts';
 import { HUE } from '../../src/house/makers/hue.ts';
 import { SHELLY } from '../../src/house/makers/shelly.ts';
 import { SMARTTHINGS } from '../../src/house/makers/smartthings.ts';
+import { codeIs } from '../support/temp-store.ts';
 import { FakeSmartThings, idOf } from './support/fake-smartthings.ts';
 
 /** What each request would change is asked as an act, and nothing else is: only a question is sent a second time. */
@@ -127,7 +128,7 @@ test('house.makers.shelly: each output is a thing, and what hangs on a relay is 
   await assert.rejects(SHELLY.list(ask), /expired/);
 });
 
-test('house.makers.hass: it passes on what is harmless, and a lock, a door, a contact or an alarm stays there', async () => {
+test('house.makers.hass: it passes on what is harmless and its cameras, and a lock, a door, a contact or an alarm stays there', async () => {
   const ha = new FakeHass();
   ha.tokens.add('token');
   ha.has(
@@ -145,7 +146,8 @@ test('house.makers.hass: it passes on what is harmless, and a lock, a door, a co
   ha.has('climate.hall', 'heat', { friendly_name: 'Hall', temperature: 68, current_temperature: 70 });
   ha.has('media_player.kitchen', 'paused', { friendly_name: 'Kitchen', volume_level: 0.2 });
   ha.has('light.gone', 'unavailable', { friendly_name: 'Gone', supported_color_modes: ['onoff'] });
-  const kept = ['lock.front', 'alarm_control_panel.home', 'binary_sensor.door', 'camera.yard', 'script.all'];
+  const kept = ['lock.front', 'alarm_control_panel.home', 'binary_sensor.door', 'script.all'];
+  ha.has('camera.yard', 'idle', { friendly_name: 'Yard' });
   for (const id of kept) ha.has(id, 'on', { friendly_name: id });
   for (const device_class of ['garage', 'gate', 'door', null])
     ha.has(`cover.${device_class}`, 'closed', { device_class });
@@ -162,6 +164,7 @@ test('house.makers.hass: it passes on what is harmless, and a lock, a door, a co
       ['climate.hall', 'thermostat', false, true],
       ['media_player.kitchen', 'speaker', false, true],
       ['light.gone', 'light', false, false],
+      ['camera.yard', 'camera', false, true],
     ],
   );
   assert.deepEqual(
@@ -185,13 +188,31 @@ test('house.makers.hass: it passes on what is harmless, and a lock, a door, a co
   assert.equal((await act('cover.blind', 'cover', 100)).result, 'sent', 'it is on its way');
   assert.equal((await act('light.gone', 'power', 'on')).result, 'no_answer');
   const count = ha.acts.length;
-  for (const id of [...kept, 'light.desk/../x', 'homeassistant.restart'])
+  for (const id of [...kept, 'camera.yard', 'light.desk/../x', 'homeassistant.restart'])
     assert.equal((await act(id, 'power', 'on')).result, 'refused', id);
   assert.equal((await act('light.desk', 'level', 40, { quiet: true })).result, 'refused');
   assert.equal(ha.acts.length, count, 'nothing of these was asked');
   await assert.rejects(HASS.list(asks(HASS, ha, 'old')), /expired/);
   // What is not asked for does not leave their server: the list of all states would.
-  assert.doesNotMatch(TEMPLATE, /lock|alarm|binary_sensor|camera|person|device_tracker/);
+  assert.doesNotMatch(TEMPLATE, /lock|alarm|binary_sensor|person|device_tracker/);
+});
+
+test('house.makers.hass: a camera hands out one still, and one that is off or gone says nothing of the account', async () => {
+  const ha = new FakeHass();
+  ha.tokens.add('token');
+  ha.has('camera.yard', 'idle', {});
+  ha.has('camera.off', 'off', {});
+  ha.has('camera.blank', 'idle', {});
+  ha.stills.set('camera.yard', Buffer.from('a still'));
+  const still = (ref: string, token = 'token') => HASS.still?.(asks(HASS, ha, token), ref);
+  assert.equal(Buffer.from((await still('camera.yard')) ?? []).toString(), 'a still');
+  for (const ref of ['camera.off', 'camera.blank', 'camera.gone'])
+    await assert.rejects(Promise.resolve(still(ref)), codeIs('house_no_answer'), ref);
+  await assert.rejects(Promise.resolve(still('camera.yard', 'old')), /expired/);
+  const count = ha.looks.length;
+  for (const ref of ['light.desk', 'camera.yard/../x', 'camera.Yard?x=1'])
+    await assert.rejects(Promise.resolve(still(ref)), codeIs('house_refused'), ref);
+  assert.equal(ha.looks.length, count, 'nothing of these was asked');
 });
 
 test('house.makers.smartthings: devices come in pages, a thing that opens a way or watches stays there, and a command is only sent', async () => {

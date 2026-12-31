@@ -1299,7 +1299,7 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   }
 }
 
-/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.
+/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: what the owner has to know first, as that they did not name this themselves, and a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.
 public struct ProposedRule: Codable, Sendable, Equatable {
   public var bot: Slug
   public var slug: Slug
@@ -2269,19 +2269,21 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
   public var parts: [PartId]
   public var set: [HouseSetting]
   public var words: String?
+  public var ordered: Bool?
   public var steps: [HouseAskStep]?
 
-  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
+  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, ordered: Bool? = nil, steps: [HouseAskStep]? = nil) {
     self.kind = kind
     self.parts = parts
     self.set = set
     self.words = words
+    self.ordered = ordered
     self.steps = steps
   }
 

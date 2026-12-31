@@ -3,15 +3,18 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { worksByMode } from '../policy/access.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import type { CallContext, Clock } from '../ports.ts';
+import { ownWordsIn } from '../runtime/input.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Cause, Started, Target } from './acts.ts';
+import { firstHouseQuestion } from './beside.ts';
 import { type CardParts, type Happened, houseCard, setBackLine } from './cards.ts';
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
 import { type Doing, Doings, type Group, setBack, spaceOf } from './doing.ts';
 import type { House } from './house.ts';
-import { isPlain } from './orders.ts';
+import { FRESH_MS, type SignatureOrder, directOrder } from './orders.ts';
 import { hasChoice, isEasy } from './classes.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
 import {
@@ -29,8 +32,6 @@ import {
 
 /** More parts than this are listed first, and done after a tap (R-475, point 4). What one tap sets back is not counted. */
 export const MOST_AT_ONCE = 8;
-/** A sentence that waited longer than this, behind a restart or a sleep of the Mac, is asked about first. */
-const FRESH_MS = 2 * 60_000;
 
 export interface TalkParts {
   house: House;
@@ -42,6 +43,10 @@ type Place = { threadId: string; runId?: string };
 /** What a bot asks for by itself. `taintSource`: what its run had read from outside. */
 interface Asked extends Place {
   taintSource?: string;
+}
+/** `note`: a sentence of ours that stands behind the question. */
+interface Unsure extends Asked {
+  note?: string;
 }
 
 /** The house in a chat: what the owner asks for in words that code reads, the card that says what came of it, and its buttons. */
@@ -69,12 +74,27 @@ export class HouseTalk {
       const view = house.view(r);
       const command = view.parts.length === 0 ? null : houseCommands.read(m.words, view, 'en');
       if (command === null) return null;
-      const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
+      // A first message has not yet been assigned to the run. Read its origin by id.
+      const row = r
+        .prepare(
+          `SELECT m.device_id, m.created_at, m.blocks, m.proof, d.kind,
+            m.source = 'owner' AND d.state = 'enrolled' AND d.is_owners = 1 AS theirs
+         FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+         WHERE m.id = ? AND m.thread_id = ? AND m.role = 'owner'`,
+        )
+        .get([m.id, m.threadId]);
+      const proof = String(row?.['proof']);
+      const theirs =
+        row?.['theirs'] === 1 &&
+        !/^(closed|denied|over):/.test(proof) &&
+        (!requiresProof(r) || /^(session|held):/.test(proof)) &&
+        ownWordsIn({ blocks: row['blocks'], kind: row['kind'] }) === m.words;
+      const age = clock.now() - Number(row?.['created_at'] ?? 0);
       return {
         command,
         cause: `you:${String(row?.['device_id'])}` as const,
-        age: clock.now() - Number(row?.['created_at'] ?? 0),
-        isPlain: isPlain(m.words),
+        age,
+        order: theirs ? directOrder(m.words, age) : ('not' as const),
         isFree: worksByMode(r, { bot: m.bot }),
       };
     });
@@ -87,7 +107,7 @@ export class HouseTalk {
     t: Tx,
     c: Command,
     at: Place,
-    { cause, age, isFree, isPlain }: { cause: Cause; age: number; isFree: boolean; isPlain: boolean },
+    { cause, age, isFree, order }: { cause: Cause; age: number; isFree: boolean; order: SignatureOrder },
   ): void {
     if (c.do === 'ask') {
       const { ability, value, words } = c;
@@ -101,8 +121,7 @@ export class HouseTalk {
       this.#put(t, at, { line, parts: [] });
       return;
     }
-    if (c.do === 'act' && c.isGuarded === true)
-      return this.#guarded(t, at, c, { cause, isSure: isPlain && !isLate });
+    if (c.do === 'act' && c.isGuarded === true) return this.#guarded(t, at, c, cause, order);
     const wishes = c.do === 'several' ? c.steps : [c];
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
     const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
@@ -120,25 +139,39 @@ export class HouseTalk {
   }
 
   /** One thing that needs a signature (R-478): what the owner has chosen for it says what words alone may do. */
-  #guarded(t: Tx, at: Place, c: Act, { cause, isSure }: { cause: Cause; isSure: boolean }): void {
+  #guarded(t: Tx, at: Place, c: Act, cause: Cause, order: SignatureOrder): void {
     const part = readPart(t, c.parts[0] ?? '');
     if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
     if (part.built === true) return this.says(t, at, notByProgram(part.name), [part.id]);
     const target = { part: part.id, ability: c.ability, value: c.value };
-    if (hasChoice(part) && part.choice === 'never')
+    if (hasChoice(part) && part.choice === 'never' && order === 'not')
       return this.says(t, at, isNeverOpened(part.name), [part.id]);
+    const isSure = order === 'ordered';
     const { standing } = part;
     if (hasChoice(part) && part.choice === 'always' && standing !== undefined && isSure)
       return void this.#do(t, at, { groups: [{ targets: [{ ...target, authority: standing }] }], cause });
-    this.askToSign(t, at, target);
+    this.askToSign(t, at, target, isSure);
   }
-  /** The card whose quiet button asks for the owner's face or finger, and does this one act (rule 56). */
-  askToSign(t: Tx, at: Asked, { part: id, ability, value }: Target): void {
+  /** The owner's face or finger signs just this act, even when they chose Never. */
+  askToSign(t: Tx, at: Unsure, { part: id, ability, value }: Target, ordered: boolean): void {
     const part = readPart(t, id);
     if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
-    const ask: HouseAsk = { kind: 'sign', parts: [part.id], set: [{ ability, value }] };
+    const never = hasChoice(part) && part.choice === 'never';
+    if (
+      (ordered || never) &&
+      at.runId !== undefined &&
+      !firstHouseQuestion(t, at.runId, this.#p.clock.now(), 'order')
+    )
+      throw new XinuError('house_refused', 'One card already asked for this order.');
+    const ask: HouseAsk = {
+      kind: 'sign',
+      parts: [part.id],
+      set: [{ ability, value }],
+      ...(ordered ? { ordered: true } : {}),
+    };
+    const note = never ? 'You chose Never, so this applies only once.' : at.note;
     this.#put(t, at, {
-      line: signFor(part, { ability, value }),
+      line: [signFor(part, { ability, value }), ...(note === undefined ? [] : [note])].join(' '),
       parts: [part.id],
       ability,
       ask,

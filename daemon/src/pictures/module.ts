@@ -51,6 +51,7 @@ export function picturesModule(o: PicturesOptions): DaemonModule {
       const client = () => h.port('modelClient');
       const pictures = new PictureService({
         ...{ clock, log, redactor, blobs, rows, desk: made, index, client, labels },
+        budget: () => h.port('budget'),
         allowed: () => h.port('allowedChain'),
         control: () => h.optional('modelControl'),
         choice: () => h.optional('modelChoice'),

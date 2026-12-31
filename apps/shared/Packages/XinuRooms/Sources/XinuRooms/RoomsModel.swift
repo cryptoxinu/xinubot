@@ -57,6 +57,9 @@ public final class RoomsModel {
   private(set) var asked: [PartId: Asked] = [:]
   /// The face is asked for this one.
   private(set) var signing: PartId?
+  /// It is being said whether the network of the server is home, and why that did not go through.
+  private(set) var isSayingHome = false
+  private(set) var homeProblem: String?
   /// What another device, a routine or a bot asked for.
   private(set) var assumed: [PartId: HouseSetting] = [:]
   /// A refused assumption can outlive the note, until the house takes it back or replaces it.
@@ -151,6 +154,9 @@ public final class RoomsModel {
   var sum: HouseSum? {
     view.map { HouseSum(parts: $0.parts, place: $0.place, line: $0.line) }
   }
+
+  /// The network that the server stands in, while it is not called home. What was so before is no question of now.
+  var network: HouseNetwork? { isStale ? nil : view?.network }
 
   /// The door that nobody knows about.
   var unconfirmed: HousePart? { isStale ? nil : sum?.unknown.first }
@@ -511,6 +517,40 @@ public final class RoomsModel {
         guard let ask = asked[id], ask.setting == opener.setting else { return say(note, of: id) }
         stop(id, ask, note)
       }
+    }
+  }
+
+  /// "Yes, this is home": the face is asked at once, and the house begins there when the server has taken it.
+  func saysHome(_ network: HouseNetwork) {
+    guard host.canApprove else {
+      homeProblem = HouseWords.cannotSign
+      return
+    }
+    says { [host] in try await host.isHome(network, reason: HomeWords.reason) }
+  }
+  /// It gives nothing, so it is a tap.
+  func saysNoHome(_ network: HouseNetwork) {
+    says { [host] in try await host.isNoHome(network) }
+  }
+  var homeMark: String? { canAct && !isStale ? view?.homeMark : nil }
+
+  func forgetHome(_ mark: String) {
+    says { [host] in try await host.forgetHome(mark) }
+  }
+
+  private func says(_ word: @escaping @MainActor () async throws -> Void) {
+    guard !isSayingHome else { return }
+    homeProblem = nil
+    guard canAct else {
+      homeProblem = HomeWords.problem(HouseError.notSent)
+      return
+    }
+    isSayingHome = true
+    Task {
+      do { try await word() } catch { homeProblem = HomeWords.problem(error) }
+      isSayingHome = false
+      // Also when it was refused: the server may stand in another network by now.
+      read()
     }
   }
 

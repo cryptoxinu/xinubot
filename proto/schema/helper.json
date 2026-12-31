@@ -1517,14 +1517,15 @@
       }
     },
     "NetworkMark": {
-      "description": "The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up.",
+      "description": "The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. passing: nothing tells this network from another one, so the mark is good for this connection alone (R-628, point 9).",
       "type": "object",
       "additionalProperties": false,
       "required": ["mark", "link", "since"],
       "properties": {
         "mark": { "$ref": "common.json#/$defs/Base64Url32" },
         "link": { "type": "string", "enum": ["wifi", "ethernet"] },
-        "since": { "type": "integer", "minimum": 0 }
+        "since": { "type": "integer", "minimum": 0 },
+        "passing": { "type": "boolean" }
       }
     },
     "NetworkSeen": {
@@ -1533,6 +1534,7 @@
       "additionalProperties": false,
       "properties": {
         "mark": { "$ref": "#/$defs/NetworkMark" },
+        "discoveryOff": { "type": "boolean" },
         "unknown": { "type": "boolean" }
       }
     },

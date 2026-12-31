@@ -5897,7 +5897,7 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Roborock, Dreame and other vacuums | `matter` (current models, by update on some older ones) | `hass` | Switches Matter on in the maker's app | Without Matter there is only the maker's cloud, by the app's own sign-in: unofficial (R-467) |
 | Ecobee | `matter` or `hass` | | | The maker has taken no new developers since 2024 |
 | Nest | `matter` for the thermostats that have it | Google's device interface: a project of his own, 5 dollars once, a sign-in | Makes the project | Since 2026-11-30 its events need a topic in his own cloud project |
-| Ring | `hass` | Its developer interface, not built | | Read again on 2026-12-27: Ring has a public interface for developers now, with events, device state and live video without sound, for apps that pass its certification (https://developer.ring.com). The earlier line, that it offers none, was wrong. Whether an owner may use it for their own house without that is not said there; until it is known, no picture (R-639, point 6) |
+| Ring | `hass` | Its developer interface, not built | | Read again on 2026-12-27: Ring has a public interface for developers now, with events, device state and live video without sound, for apps that pass its certification (https://developer.ring.com). The earlier line, that it offers none, was wrong. Whether an owner may use it for their own house without that is not said there; until it is known, no picture (R-639, point 6). One that a Home Assistant of theirs reaches is a camera of that (R-726) |
 | SmartThings | `matter` for what it shares | Its cloud interface with a sign-in | Signs in | A personal token lasts 24 hours; only the sign-in holds |
 | Lutron | `hass` | A built connector for the bridge's local interface | Presses the bridge's button | The local interface is not published by the maker for every bridge |
 | MQTT, Zigbee2MQTT | `hass` | A built connector to his broker | Gives the broker's address and login | We run no broker |
@@ -5913,16 +5913,22 @@ when it is used, and the bot reads the maker's page again before it relies on it
    hardware address of the default router, the subnet and the on-link IPv6 prefixes of the physical interface that the
    home gave itself (R-626, point 4), with the kind of link and the time since it is up. The network's name is not read: that would need the
    permission for location. A VPN on the host does not change the mark.
-3. The first time anything of the house is wanted, the app asks on a sheet of its own (`DESIGN.md`, section 11):
-   "Is the server Mac at your home right now?" It shows what code knows: "On Wi-Fi since Tuesday 18:04", and
-   "Your phone is on the same network" when the link has a direct local path. The answers are "Yes, this is home",
-   signed with Face ID or Touch ID as the body `house_network`, and "No, it is somewhere else" (R-487).
+3. The first time anything of the house is wanted, the app asks where the owner is, in "Add a device":
+   "Is the server Mac at your home right now?" It says what code knows: "It has been on Wi-Fi since Tuesday at 18:04."
+   Whether the phone is on the same network is not said: a direct way to the server does not prove it. The answers are
+   "Yes, this is home", where the tap itself asks for Face ID or Touch ID and signs the body `house_network`, and "No, it
+   is somewhere else" (R-487). There is no second sheet after the question. A no is remembered for this network: nothing
+   asks about it again, and the quiet button "This is my home" stays. (CHANGES 2174)
 4. When the mark changes, local work stops inside 10 seconds: nothing is browsed and nothing is dialled. Local
    tiles say "Out of reach", and the reason stands once, in the sentence above the rooms: "The server is not at
    home." Cloud ways go on. Nothing is asked until he opens Rooms or 24 hours have passed on the new network;
-   then one card: "The server has been on another network since Monday. Is this your new home?", with "Yes"
-   (signed) and "No, just away". A new router at home leads to the same card.
-5. A home holds at most 2 marks. No tool, no bot, no card answer and no text from outside can add one.
+   then one question, in Rooms: "The server has been on another network since Monday. Is this your new home?", with
+   "Yes" (signed) and "No, just away". After 24 hours the chat says it once and leads to Rooms; an answer in the chat
+   changes nothing. A new router at home leads to the same question.
+5. A home holds at most 8 marks, and the one that was said first goes for a ninth. With 2 a home with two routers and one
+   place to stay would ask again and again. The IPv6 prefixes of point 2 count only where nothing says who the router is
+   (R-628, point 8): a border router of Thread brings and takes some, and the same home would be asked about again. No
+   tool, no bot, no card answer and no text from outside can add one. (CHANGES 2174)
 
 **R-465. Finding.** `xinu-house` listens for what devices say about themselves and asks nobody else.
 
@@ -6051,7 +6057,7 @@ device, or read a file. Its digest is what he signed, and a change asks again.
 | `media` | playing, paused, volume 0 to 100, a title; of a speaker that says so also who it is by, whether it is the radio, and which parts play along | play, pause, volume; where `limits.plays` names them also the next title, the radio, a step louder or quieter, and playing along or alone (CHANGES 1380) |
 | `vacuum` | docked, cleaning, paused, returning, stuck | start, pause, dock |
 | `energy` | watts now, kilowatt-hours counted | none |
-| `camera` | present | none for a bot, a rule or a view; the owner's own look (R-639) |
+| `camera` | present | none for a rule or a view; the owner's own look (R-639), and one still for a bot by `house.look` (R-726) |
 
 A kind of thing (a light, a plug, a lock, a garage door, a thermostat, a blind, a speaker, a vacuum, a sensor, a
 camera, an alarm, a valve, a cooker) is worked out by code from what the device says it is, never from its name.
@@ -6174,7 +6180,7 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 |---|---|
 | `open` | Lights, plugs and switches not marked as heating, blinds, speakers, fans, a vacuum; a thermostat's target inside its limits; every scene made of these |
 | `safer` | To lock, to close a garage door or a gate, to arm an alarm, to close a valve, to switch a cooker or a heater off |
-| `guarded` | To unlock, to open a garage door or a gate, to disarm an alarm, to open a valve; to switch on a cooker, an oven, a heater or a plug he said runs one; a thermostat's target outside its limits; a siren; anything of a camera but the owner's own look at it (R-639); a thing of kind `other` |
+| `guarded` | To unlock, to open a garage door or a gate, to disarm an alarm, to open a valve; to switch on a cooker, an oven, a heater or a plug he said runs one; a thermostat's target outside its limits; a siren; anything of a camera but the owner's own look at it (R-639) and a bot's still of one that is switched on (R-726); a thing of kind `other` |
 
 A thermostat's limits are 16 and 25 degrees until he says otherwise. A plug becomes "heating" when its device says
 so or when he says so; the way back needs his signature.
@@ -6184,9 +6190,11 @@ so or when he says so; the way back needs his signature.
 | Who acts | `open` and `safer` | `guarded` |
 |---|---|---|
 | He taps a tile, a widget or a control | At once | His signature for that one act (`house_act`): "Unlock" on the part's own sheet asks for Face ID or Touch ID at once. The line on the sheet (on the Mac the system's own line) and the signed body name the part and the act. A locked phone unlocks first |
-| He taps the picture of a camera that he has switched on | | At once: the tap is the authority for that one look on that device, 5 minutes at most (R-639). No other row of this table opens a camera |
+| He taps the picture of a camera that he has switched on | | At once: the tap is the authority for that one look on that device, 5 minutes at most (R-639). |
+| A bot takes one still of a camera that he has switched on (`house.look`) | In a run of his own message, or of his routine whose task names the camera | At once, with no card. Not for what a mail, a page or a visitor's text asks (R-726) |
 | His own words to a bot, whatever else its run has read (R-709) | By the bot's mode, as any tool | The part's choice (R-478). Under "Ask me": one proposal card, on which "Keep locked" is the main button and "Unlock once" the quiet one, and "Unlock once" asks for his face. At once under "Always" |
-| A bot, where only a text from outside asks for it and nothing of his own (R-709) | By the bot's mode | **Refused.** The operation answers `house_refused` before anything is asked: no proposal, no card, no row in Needs you, no notice with a button, whatever the choice. The bot says in one line what asked for which thing and that it did nothing |
+| A bot in a run of his that has read a text from outside, where no word of his speaks of the home (R-709) | By the bot's mode | One card for the whole run, whatever the choice, that needs his signature and says that he did not name this and what was read beside his message. A second one is refused |
+| A bot, where no message of his is there at all (R-709) | By the bot's mode | **Refused.** The operation answers `house_refused` before anything is asked: no proposal, no card, no row in Needs you, no notice with a button, whatever the choice. The bot says in one line what asked for which thing and that it did nothing |
 | A rule (R-479) | Runs | Only what its signed sentence names, and only by R-478, point 4. A rule that a run with text from outside made can name a `guarded` act only when his own words asked for that rule (R-709) |
 | A run nobody watches: an automation with a prompt, a run that prepares for a find, a child | `open` only if the automation lists the tool; `safer` always | Never. The unattended gate refuses it at evaluation and at dispatch |
 | Words in a mail, a page, a calendar entry, a device's name, a guest in a group chat | Never an act. They are data | Never |
@@ -6204,13 +6212,15 @@ proposal learnt from it and recalled later, a routine such a run made or changed
 a run composed. A part's name is his word once he set it; a name the device gave and he never changed is the
 device's. So "unlock the front door", typed or spoken by him, is read by the command grammar and resolved by
 R-470 with no model, and the card is made by code; a model reaches a `guarded` act on his own order, which code reads
-in his own words (R-709). What a model says about where its words came from changes nothing.
+in his own words (R-709), or by the one card of a run that says that he did not name it. What a model says about where its
+words came from changes nothing.
 
 **R-478. Always, Ask me, Never, for each part that is guarded.**
 
 1. Every part with a `guarded` act has the one three-way control of R-326. It says what bots and rules may do.
    His own tap is not ruled by it: that always works and always needs his signature.
-2. "Ask me" is the start. "Never" refuses bots and rules. "Always" lets a bot act on his own words and lets a
+2. "Ask me" is the start. "Never" refuses what a bot thinks of, what a text from outside asks and what a rule would do. An
+   order of his own still brings one card, and his signature on it does it once (R-709). "Always" lets a bot act on his own words and lets a
    rule he signed run. To widen a choice he signs (`house_choice`); to narrow it he taps.
 3. Limits stand beside the choice as a sentence with pills: "The heating may be set between **16°** and **25°**
    without asking."
@@ -6325,7 +6335,7 @@ the log for patterns, and nothing else about the house speaks unasked beyond R-4
 
 | Data | Where | How long | What a model may see |
 |---|---|---|---|
-| A camera's picture or sound | Nowhere. It passes the host sealed, to the owner's screen, during a look (R-639, slice L92k). Until that slice a camera is a tile with its sensors | Not kept | Nothing, but a still that the owner sends into a chat |
+| A camera's picture or sound | Nowhere. It passes the host sealed, to the owner's screen, during a look (R-639, slice L92k). A bot's still is in memory until a model has answered (R-726) | Not kept, but for a still that the owner asked to keep: a file in the chat | One still for one question, of a camera that is switched on |
 | A camera's motion and doorbell events | `house_log` | 30 days | As any row of the log: on his own question |
 | "Home" and "away", with times | `house_presence` | 30 days, then only that this phone is `unknown`, until it speaks again or is sent away. A phone that says the same again stays known. In doubt nobody has left: "the last of us leaves" starts nothing while one is unknown, and the log of the rule holds `unseen` | In a run his own message started: whether somebody is home now. Never the times, never in an unattended run |
 | Where home is | On the phone only, as its region. The host holds a label and two numbers rounded to a tenth of a degree for the sun | Until the house is removed | Nothing |
@@ -6333,7 +6343,7 @@ the log for patterns, and nothing else about the house speaks unasked beyond R-4
 | Keys of devices and the fabric | The helper's Keychain | Until removed | Never |
 | Names he gave | `house_names` | Until removed | The names; they are his words |
 
-How a picture goes, who may open it and when it ends: R-639.
+How a picture goes, who may open it and when it ends: R-639 and R-726.
 
 As built (CHANGES 1764): the owner turns presence on in Rooms, under "When I am home", while at home. The phone then
 hands the region to the system, which wakes the app for a crossing. The word goes out signed, without the store of the
@@ -6386,7 +6396,7 @@ nothing pretends.
 | His own words ask a bot for a guarded act, on "Ask me" | "Unlock [name]?" with "Keep locked" as the main button and "Unlock once" as the quiet one |
 | A rule that would unlock on anything but his arrival | "A routine can unlock only when you arrive." |
 | A rule that could not be sure of his arrival | "[Rule] did not unlock: I could not be sure it was you." |
-| "Never" on a part | "You set [name] to Never. Only your own tap opens it." |
+| "Never" on a part | "You set [name] to Never. Only your own tap or order opens it, and you sign it." |
 | Outside the limits | "[Name] is set to stay between 16° and 25°. Set 28° once?" |
 | A pairing code that every device asked refuses | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
 | No device answers in time, also because the code is old | "The device did not answer in time. Open pairing mode again; a code lasts 15 minutes." |
@@ -6449,7 +6459,7 @@ shows as `switch` in the log. "The last of us" counts the phones paired here.
 | HomeKit as the base | R-461 |
 | A scan of the network for devices that keep silent | It touches things that are not his to touch, and finds little that announces nothing |
 | Bluetooth and radios at the host | A closed lid, a developer profile, and no Zigbee or Thread radio in a Mac we could use |
-| Camera pictures for a bot, a rule or a model, and kept ones | The most private data of the house; the owner looks alone (R-639) |
+| Camera pictures that a rule or a view opens, a stream for a bot, and clips | The most private data of the house. A bot gets one still, by R-726 |
 | Queued acts for a device that is away | A lamp that comes on hours later is worse than one that did not |
 | Unlocking by a time or a sensor | R-478 |
 | A map or a floor plan of the house | Tiles by room do the work; a drawing is a kept view he can ask a bot for |
@@ -9584,7 +9594,8 @@ connection opened; of a flood of names no more than the limit are held), `house.
    refuse these addresses. Not known is said as `null`. One address that cannot be read makes the whole list `null` and
    never a shorter one, and whoever asks refuses then too. It goes into no log, no prompt and no app.
 4. **The mark** counts of the IPv6 prefixes only those that the home gave itself (`fc00::/7`). The one of a provider can be
-   another one tomorrow, and the home would be a strange network then.
+   another one tomorrow, and the home would be a strange network then. They count only where nothing says who the router
+   is (R-464, point 5).
 5. **One text for "Local Network" at the Mac,** since an app has one, and the link with the owner's devices needs it too:
    "Your devices reach this Mac directly, and Xinu Bot finds and controls the things in your home. It touches none of them
    before you have said that this is your home. Without this, your devices go through a relay, and nothing at home can be
@@ -9652,10 +9663,10 @@ nothing), `house.ways_out`, and in `DaemonHost` `house.keeper`, `house.start`, `
    many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP, HSRP and GLBP). With none of them the mark is a number by
    chance for this one connection: it ends when the interface was down, after sleep, with another router, subnet or address
    of this Mac, and with Xinu Host, and the owner is asked again. The kind is part of the mark, so one never passes for
-   another, and the marks of R-464 stay what they were. A weaker way waits 10 seconds for the router to answer, and as long
+   another. A weaker way waits 10 seconds for the router to answer, and as long
    as the connection stands it never takes the place of a better one.
-9. **A mark of the last way is passing.** Changes R-464 (5). To be built with `POST /house/network`, which brings the field
-   that says so, with a test for each sentence:
+9. **A mark of the last way is passing.** Changes R-464 (5). Built with `POST /house/network` (CHANGES 2174): the mark, the
+   question and the signed body say `passing`, and `house.network.passing` has a test for each sentence:
    - A new passing mark takes the place of the last passing one, and never of a lasting one.
    - It counts for the present connection alone. It is not kept over a restart of the Mac or a change of the network.
    - It goes into no backup.
@@ -10264,7 +10275,8 @@ Not proven: that every tool of its own can be closed off, and that it keeps to o
 sign-in; one with a line missing, "not seen" or bad does not), `antigravity.lock`, `antigravity.no_proxy`,
 `antigravity.private_waits`, `antigravity.first_with_owner`, and those of L32.
 
-**R-639. The live picture of a camera, on the owner's screen alone (W30).** Changes R-469, R-476, R-477 and R-485.
+**R-639. The live picture of a camera, on the owner's screen alone (W30).** Changes R-469, R-476, R-477 and R-485. Points 3, 5 and
+6 are changed by R-726: a bot may take one still.
 
 1. **Off until switched on for each camera,** with one signature (`house_camera`). The sheet says at the first one: "Other
    people may be seen and heard here. In many places they must know of it, above all where there is sound."
@@ -10303,7 +10315,7 @@ showed it, and the picture takes the sound along when it goes off, so that it ne
 a camera rises in the database itself with every change of the camera, its room, its device and its switches. Used
 requests are held in memory, and a daemon that has just begun takes no tap from before its start. "In front" is what
 the app says on its stream. A camera that shows nothing for 10 seconds has stopped. After a restore every camera is off.
-No driver of a maker shows a picture yet: the first one gets it when a house needs it (point 6). Point 7 waits.
+The first maker's way is that of Home Assistant (R-726). Point 7 waits.
 
 **R-640. Apple's Notes are read through the owner's own Mac (W31; amended by CHANGES 1415 after the trial of 1324).**
 Replaces point 4 of R-520, which said that Apple gives no way in. On a Mac there is one: the scripting dictionary that
@@ -10897,12 +10909,12 @@ and R-631.
 2. **A bridge is known by its certificate.** It signs for itself, so no authority can vouch for it. The certificate that it shows
    while somebody presses its button is kept, and from then on the key goes out only over a connection that shows the same one.
    Another one gets nothing, and the owner reads why. Because of that a new address of the bridge needs no yes.
-3. **What closes a way or watches a home stays there:** a lock, a door, a garage, a gate, an alarm, a contact, a camera, water and
-   smoke, by whatever name. A hub's word about one of these is not the word of the thing (R-537, points 8 and 9).
+3. **What closes a way or watches a home stays there:** a lock, a door, a garage, a gate, an alarm, a contact, water and
+   smoke, by whatever name. A camera of Home Assistant comes along, with its picture off (R-726). A hub's word about one of these is not the word of the thing (R-537, points 8 and 9).
 4. **A relay says nothing of what hangs on it.** One in a wall can open a gate. So a relay of Shelly, a bare switch of Home
    Assistant or SmartThings, and a motor of Shelly wait for the word of the owner, as the things of a bot's connector do (R-631).
-5. **As little as possible is read.** Home Assistant renders one list on its side, with the lamps, plugs, blinds and climate
-   sensors and nothing else. Who is home, where a phone is and what a lock did never leave it.
+5. **As little as possible is read.** Home Assistant renders one list on its side, with the lamps, plugs, blinds, climate
+   sensors and cameras and nothing else. Who is home, where a phone is and what a lock did never leave it.
 6. **SmartThings ends such a token after a day.** The owner reads that before they paste one. A sign-in that lasts needs a paid
    plan there and a public address, and there is neither.
 
@@ -10950,16 +10962,20 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 2. **Names and titles are data.** They are shown as such. They give no order, they hold up none, and no card says that one of
    them led a bot to it.
 3. **One place reads the order,** `orderOf` in `daemon/src/house/orders.ts`, from what the owner typed or spoke and from nothing
-   that was pasted, quoted from a mail or written by a bot. It gives one of three answers. *Ordered:* the whole message is one
+   that was pasted, quoted from a mail or written by a bot. It gives one of four answers. *Ordered:* the whole message is one
    plain sentence that names the thing and the act and nothing else, read in full by the grammar of the house, so that what they
    chose for the thing counts. One order opens a thing once. *Perhaps:* anything less certain, and one card settles it, also with
-   "Always": more stands in the message, it is for later, it tells or quotes, it goes on with what was said before. *Not:* a text
-   from outside was read, and neither their message nor, where it goes on with that, what was said just before it speaks of
-   anything at home. A name or a title of the house is no such text. Nobody is refused because code could not read their
-   sentence. When the lock's own answer to "did the owner order it" is there, it takes its place in this function, so it is
+   "Always": more stands in the message, it is for later, it tells or quotes, it goes on with what was said before. *Unnamed:* a
+   text from outside was read, and neither their message nor, where it goes on with that, what was said just before it speaks
+   of anything at home. *Not:* no message of theirs is there at all. A name or a title of the house is no text from outside.
+   Nobody is refused because code could not read their sentence. When the lock's own answer to "did the owner order it" is there, it takes its place in this function, so it is
    taught no more words.
-4. **Without a word of theirs nothing opens.** Then there is no act, no approval and no card that tempts to tap. The bot is told
-   where it read that, and tells the owner in one line what asked for what, and that nothing was done. A yes of theirs is enough.
+4. **What they did not name is one card in a run, and it says so.** "You did not name this yourself. Read beside your message: a
+   mail." Nothing is done without their signature, on "Always" too. There is never a second such card in the same run or in one
+   that works for it, whatever they answered, so that a text from outside fills no screen; the bot is told that, and tells them
+   in one line what else asked for what. Where no message of theirs is there, as in work that a time or a mail began, there is
+   no act, no approval and no card. (Decided on 2026-12-28: an order of theirs is never refused, and code cannot know every way
+   to say one.)
 5. **"Unlock the front door when I come home" is signed once,** when the rule is made. The sheet names the door and the
    condition. That signature is all that the rule needs: the door need not stand on "Always", and bots gain nothing by it. The
    program at home checks it again at each opening, against the text that was signed. "Never" on the door, a changed rule and a
@@ -10982,6 +10998,39 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 *Tests:* `house.order`, `house.guard`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`,
 `daemon.house_order`, `daemon.house_own_card`, `HoldTests`, `house.tool`, `house.talk`,
 `house.media.talk`, `house.rules.check`.
+
+**R-726. A bot can look through a camera that the owner has switched on (O99, W30).** Changes R-476, R-485 and points 3, 5 and 6
+of R-639. What else R-639 says about the owner's own look stays.
+
+1. **The first real source is Home Assistant,** at home or with an address on the internet over TLS. It hands out one still at a
+   time by a request that it documents, whatever the maker of the camera is and whether it speaks ONVIF or RTSP to it. The list
+   that it renders (R-674, point 5) names its cameras too, and nothing of a picture. Lights, sensors, locks and doors are as they
+   were.
+2. **One consent for each camera, once.** The signature `house_camera` that switches the picture on is it, for the owner's own
+   look and for a bot's. The sheet says both. There is none for sound: these cameras are reached without it (`silent`), and a
+   signature for their sound is refused.
+3. **The owner's look** is as before: a tap, one screen, five minutes at most, the same ends. In the place of a stream one still
+   follows the other, about one in a second. Away from home nothing is asked of a server there.
+4. **A bot's look** is the operation `house.look`: one still, one question, one answer in words. It goes when the owner is there
+   and has written, or when the task of their own routine names this camera or says "camera". Where a text from outside was
+   read, the owner has to have spoken of the camera or of looking at the home. A mail, a page, or what code found for a
+   routine starts none. One place decides that, `mayLook` beside `orderOf`. No card is shown and no second signature asked.
+5. **Nothing is kept unless the owner says so.** The still is in memory until a model has answered, and stands in no table, file,
+   log or backup. Whatever stands in the file beside the picture itself (who took it, where, with what) is cut off before anybody
+   sees it. It goes only to a model that can see and that the rules of the space allow, and counts as one of the looks of a day.
+   `keep` puts it into the chat as a file, and is refused where neither the owner nor the task of their routine asked for that.
+6. **What a camera shows is a text from outside.** Somebody can hold up a sheet of paper. A talk that has looked is marked like
+   one that has read a page, so nothing that it saw opens a door (R-709). A still is not searched for secrets before a model
+   sees it, as nothing reads it before: a camera that looks at a desk shows what lies there, and the owner decides that with
+   the switch.
+7. **Not built, and why.** *A camera asked straight, by ONVIF or RTSP:* the program for things at home speaks only with what
+   announces itself there (R-624), which these do in a way of their own, and a stream needs a decoder; Home Assistant does both.
+   *A Matter camera:* its picture goes over a connection that our side of Matter does not have. *The clouds of makers:* the
+   owner wants none, and the unofficial ways stay closed.
+
+*Tests:* `house.makers.hass` (a camera), `pictures.bare_jpeg`, `house.camera_stills` (four), `house.look` (two), `house.look_keep`,
+`house.look_text`, `daemon.house_stills`, `daemon.house_stills_keep`, `daemon.house_stills_routine`, `daemon.house_stills_owner`.
+Not proven: a real Home Assistant with a real camera.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that

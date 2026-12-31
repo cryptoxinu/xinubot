@@ -48,6 +48,31 @@ const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
 
 /** A routine began this work. What the owner writes in its talk meanwhile joins it. */
 export const isOfRoutine = (r: Reader, run: Run): boolean => readRun(r, run.rootId).automation !== undefined;
+/**
+ * The approved prompt alone, frozen when the scheduler queued this run: the second block, before what the routine may do by
+ * itself. An old combined message is one block and proves no task.
+ */
+export function approvedTask(r: Reader, run: Run): Said | null {
+  const row = r
+    .prepare(
+      `SELECT id, blocks, created_at FROM messages WHERE run_id = ? AND role = 'system'
+       AND source = 'automation' AND origin = 'system' ORDER BY n LIMIT 1`,
+    )
+    .get([run.rootId]);
+  if (row === undefined) return null;
+  const [, task] = blocksOf(row);
+  if (task?.type !== 'text' || !task.text.trim()) return null;
+  return {
+    id: String(row['id']),
+    text: task.text,
+    at: Number(row['created_at']),
+    deviceId: '',
+    isHere: true,
+    isCut: false,
+    isProved: false,
+  };
+}
+
 /** What the routine of this work does by itself. Null: none began it. */
 export function routineOf(r: Reader, run: Run): string | null {
   if (!isOfRoutine(r, run)) return null;

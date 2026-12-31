@@ -46,6 +46,7 @@ import {
   WHICH_ASKER,
   placeOf,
   placeOfStanding,
+  readLook,
   reachedBy,
   refusedSince,
 } from './owner-order.ts';
@@ -56,6 +57,7 @@ import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import type {
+  CameraOrder,
   ApprovalOffer,
   ApprovalOutcome,
   Decision,
@@ -210,6 +212,16 @@ export class StoredPolicy implements Policy, OwnerOrder {
     if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
     const order = await this.#orderOf(p, keys);
     return { p: order === null ? p : { ...p, order } };
+  }
+
+  async look(act: CameraOrder): Promise<OrderAnswer> {
+    const { store, clock, readOwner, log } = this.#o;
+    try {
+      return await readLook(store(), clock.now(), readOwner(), act);
+    } catch (e) {
+      log.error('policy.owner_order', e, { run: act.runId, tool: 'house' });
+      return NOBODY;
+    }
   }
 
   /** The port `ownerOrder` (R-708). */

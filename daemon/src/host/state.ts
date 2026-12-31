@@ -1,4 +1,5 @@
 import { type Reader as EngineReader, isHeldBy } from '../engine/rows.ts';
+import type { NetworkNotes } from '../house/home-network.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import type { PowerState } from './power.ts';
 import type { ReadinessState } from './readiness.ts';
@@ -30,6 +31,8 @@ export interface HostState {
     since?: number;
     cardId?: string;
   };
+  /** What is known of the networks that this Mac was in, beside the homes that last (R-464, R-628). */
+  networks: NetworkNotes;
 }
 type Reader = Pick<SqlDriver, 'prepare'> | Pick<Tx, 'prepare'>;
 

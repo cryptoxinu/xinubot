@@ -11,6 +11,8 @@ export interface Mark {
   mark: string;
   link: 'wifi' | 'ethernet';
   since: number;
+  /** Nothing tells this network from another one: the mark is good until the connection breaks. */
+  passing?: boolean;
 }
 /** Null: the server stands in no network. `unknown`: Xinu Host cannot tell yet which one it is, and tries again. */
 export type Seen = Mark | null | 'unknown';
@@ -34,7 +36,9 @@ export interface HelperPort {
   secretStore(name: string, value: Uint8Array): Promise<void>;
   secretRead(name: string): Promise<Uint8Array | null>;
 }
-export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
+export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'> & {
+  discoveryOff?(): boolean;
+};
 /** What else Xinu Host starts: `xinu-near`, one process for each device at home that a connector of a bot speaks to (R-631). */
 export interface NearChannel extends Channel {
   /** Absent on simulated channels. Only the daemon may ask for a connection for this start. */

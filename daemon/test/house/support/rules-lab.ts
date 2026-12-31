@@ -53,6 +53,7 @@ export async function rulesLab(
         const [drivers, keys] = [[driver], (authorities ??= new Authorities(clock))];
         host = new FakeHost(
           mark,
+          clock,
           ({ stream }) => new HouseProgram({ stream, signs, drivers, clock, log, authorities: keys }),
         );
         own = houseModule({ dir, host });

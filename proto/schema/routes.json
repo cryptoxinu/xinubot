@@ -7766,6 +7766,17 @@
         "words": { "type": "string", "maxLength": 300 }
       }
     },
+    "HouseNetworkNo": {
+      "description": "The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "mark"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "mark": { "type": "string", "maxLength": 128 },
+        "forget": { "type": "boolean" }
+      }
+    },
     "HouseCandidatePatch": {
       "type": "object",
       "additionalProperties": false,
@@ -9459,6 +9470,19 @@
       "mutation": true,
       "approvalKey": ["house_camera", "house_camera_sound"],
       "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /house/network": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_network"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /house/network/no": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseNetworkNo" },
       "response": { "x-json": true }
     },
     "POST /house/presence": {

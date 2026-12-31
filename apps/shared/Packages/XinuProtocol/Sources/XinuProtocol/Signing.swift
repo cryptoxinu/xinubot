@@ -1903,6 +1903,57 @@ public struct OwnerHouseCameraSound: Codable, Sendable, Equatable {
   }
 }
 
+/// The network that the server stands in is the owner's home (R-464). mark: that of HouseView.network as the owner read it, and the daemon refuses it when the server stands in another one by then. at: since when it stood there, as the owner read it. passing: the home counts until this connection breaks, and the owner read that.
+public struct OwnerHouseNetwork: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var mark: String
+  public var at: Int
+  public var passing: Bool?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, mark: String, at: Int, passing: Bool? = nil) {
+    self.v = 1
+    self.kind = "house_network"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.mark = mark
+    self.at = at
+    self.passing = passing
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, mark, at, passing
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "mark", "at", "passing"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "house_network", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.mark = try values.decode(String.self, forKey: .mark)
+    try decoder.require(self.mark.utf16.count <= 128, "mark")
+    self.at = try values.decode(Int.self, forKey: .at)
+    try decoder.require((0...9007199254740991).contains(self.at), "at")
+    self.passing = try values.decodeIfPresent(Bool.self, forKey: .passing)
+  }
+}
+
 /// One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.
 public struct OwnerSiteFill: Codable, Sendable, Equatable {
   public let v: Int
@@ -4269,6 +4320,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case houseChoice(OwnerHouseChoice)
   case houseCamera(OwnerHouseCamera)
   case houseCameraSound(OwnerHouseCameraSound)
+  case houseNetwork(OwnerHouseNetwork)
   case linkRelay(OwnerLinkRelay)
   case healthKinds(OwnerHealthKinds)
   case planLeave(OwnerPlanLeave)
@@ -4311,6 +4363,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "house_choice": self = .houseChoice(try OwnerHouseChoice(from: decoder))
     case "house_camera": self = .houseCamera(try OwnerHouseCamera(from: decoder))
     case "house_camera_sound": self = .houseCameraSound(try OwnerHouseCameraSound(from: decoder))
+    case "house_network": self = .houseNetwork(try OwnerHouseNetwork(from: decoder))
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
     case "health_kinds": self = .healthKinds(try OwnerHealthKinds(from: decoder))
     case "plan_leave": self = .planLeave(try OwnerPlanLeave(from: decoder))
@@ -4355,6 +4408,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .houseChoice(let value): try value.encode(to: encoder)
     case .houseCamera(let value): try value.encode(to: encoder)
     case .houseCameraSound(let value): try value.encode(to: encoder)
+    case .houseNetwork(let value): try value.encode(to: encoder)
     case .linkRelay(let value): try value.encode(to: encoder)
     case .healthKinds(let value): try value.encode(to: encoder)
     case .planLeave(let value): try value.encode(to: encoder)

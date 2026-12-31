@@ -95,13 +95,34 @@ import XinuProtocol
     }
     #expect(OwnerWords.title(choice(.always)) == "Let your bots work Front door")
     #expect(OwnerWords.act(choice(.always)) == "Allow")
-    #expect(OwnerWords.fields(choice(.always)).contains { $0.name == "Never" })
+    // An order of the owner counts, whatever the bot has read beside it (R-709).
+    let always = OwnerWords.fields(choice(.always))
+    #expect(!always.contains { $0.name == "Never" || $0.value.contains("cannot even ask") })
+    #expect(
+      always.first { $0.name == "Text from outside" }?.value.contains("takes nothing from yours")
+        == true)
     #expect(OwnerWords.title(choice(.ask)) == "Let your bots ask to work Front door")
     #expect(OwnerWords.act(choice(.ask)) == "Let them ask")
     let wider = choice(nil, 160, 285)
     #expect(OwnerWords.title(wider) == "Let Front door be set between 16° and 28.5°")
     #expect(OwnerWords.act(wider) == "Allow")
     #expect(OwnerWords.fields(wider).contains { $0.name == "Beyond that" })
+  }
+
+  /// A yes for one connection says so (R-628, point 9).
+  @Test func theSheetOfTheHomeNetwork() {
+    let home = { (passing: Bool?) in
+      OwnerBody.houseNetwork(
+        OwnerHouseNetwork(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", mark: "m", at: 0, passing: passing))
+    }
+    let long = { (body: OwnerBody) in
+      OwnerWords.fields(body).first { $0.name == "How long" }?.value ?? ""
+    }
+    #expect(OwnerWords.title(home(nil)) == "The server Mac is at your home")
+    #expect(OwnerWords.act(home(nil)) == "This is my home")
+    #expect(long(home(nil)).hasPrefix("For good."))
+    #expect(long(home(true)).hasPrefix("Until the connection breaks."))
   }
 
   /// The sheet for the picture says that the sound stays off, and both name the other people.
@@ -122,6 +143,11 @@ import XinuProtocol
     #expect(
       OwnerWords.fields(picture(true)).first { $0.name == "Sound" }?.value.hasPrefix("Stays off")
         == true)
+    // One signature lets a bot take a picture too, so the sheet says so before it is signed.
+    let bots = OwnerWords.fields(picture(true)).first { $0.name == "Your bots" }?.value
+    #expect(
+      bots?.contains("A model sees it") == true && bots?.contains("kept only if you say so") == true
+    )
     for sheet in [picture(true), sound(true)] {
       let words = OwnerWords.fields(sheet).first { $0.name == "Other people" }?.value
       #expect(words?.hasPrefix("Other people may be seen and heard here.") == true)

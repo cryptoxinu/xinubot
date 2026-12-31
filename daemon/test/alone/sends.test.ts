@@ -160,6 +160,15 @@ test('alone.sends: a routine ordered in the open app sends ten Fridays in a row 
     await over(x);
     assert.equal(mails.taken.length, n, `Friday ${n}: ${x.why()}`);
   }
+  // The task stands alone, so that nothing beside it passes for the owner's words. What it may do comes after it.
+  const [told] = x.d.rows(
+    `SELECT m.blocks FROM messages m JOIN runs r ON r.id = m.run_id
+     WHERE r.automation = 'friday' AND m.role = 'system' ORDER BY m.n LIMIT 1`,
+  );
+  const blocks = JSON.parse(String(told?.['blocks'])) as { text: string }[];
+  assert.equal(blocks.length, 3);
+  assert.equal(blocks[1]?.text, 'Write the report and mail it.');
+  assert.match(blocks[2]?.text ?? '', /^The owner ordered this with it/);
   for (const [week, mail] of mails.taken.entries()) {
     assert.deepEqual([lineIn(mail.lines, 'To'), lineIn(mail.lines, 'Cc')], [DANA, undefined]);
     assert.ok(mail.text.includes(report(week)), mail.text);

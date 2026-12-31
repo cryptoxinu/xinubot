@@ -365,14 +365,16 @@ test('house.camera_nowhere: what is no picture or too large goes no further, and
   assert.throws(() => fromHouse('CANARY'), { message: 'a line is no JSON' });
 });
 
-test('house.camera_no_bot: a bot sees that the camera is there, and nothing that it can say opens it', async (t) => {
+test('house.camera_no_bot: a bot sees that the camera is there, and nothing that it can say opens one that is off', async (t) => {
   const h = await chatHouse(t, (d) => d.has(CAMERA, PORCH));
   h.store.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
-  assert.equal(
-    Object.keys(h.tool.operations).some((op) => /look|camera|picture/.test(op)),
-    false,
+  // One still is all there is for a bot (R-726), and only of a camera that the owner has switched on.
+  assert.deepEqual(
+    Object.keys(h.tool.operations).filter((op) => /look|camera|picture/.test(op)),
+    ['look'],
   );
   const said = 'show me the porch camera';
+  await assert.rejects(h.calls('look', { part: prt(CAMERA) }, { said }), /is off, and nobody has looked/);
   const { json } = await h.calls('read', { part: prt(CAMERA) }, { said });
   assert.doesNotMatch(JSON.stringify(json), /"look"|"rev"/);
   for (const value of ['on', 'present', 'look'])

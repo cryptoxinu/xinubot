@@ -480,11 +480,14 @@ export class Versions implements Automations, AutomationDigests {
     const sheet = this.#withText(t, this.sheetOf(t, a, id.bot, version), a).text;
     const { offer } = from;
     const isQuiet = offer !== undefined && from.threadId === undefined;
-    const shown = offer === undefined ? sheet : `${offer.line}\n\n${sheet}`;
-    const rule = findJob(a.job?.runner ?? '')?.ruleOf?.(t, a, {
+    const job = findJob(a.job?.runner ?? '');
+    const note = job?.proposed?.(t, a.job?.params ?? {}, from) ?? undefined;
+    const shown = [offer?.line, note, sheet].filter((x) => x !== undefined).join('\n\n');
+    const rule = job?.ruleOf?.(t, a, {
       ...{ bot: id.bot, version },
       ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
       ...(offer === undefined ? {} : { offer: offer.line }),
+      ...(note === undefined ? {} : { note }),
     });
     const proposalId = this.#proposals().queue(t, {
       ...{ kind: 'automation', target: path, origin: this.#origin(from) },

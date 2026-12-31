@@ -327,6 +327,9 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /house/act/signed': 'key',
   'POST /house/parts/{id}/choice': 'key',
   'POST /house/parts/{id}/camera': 'key',
+  // A yes gives the home to the house, and a no gives nothing.
+  'POST /house/network': 'key',
+  'POST /house/network/no': 'write',
   'POST /house/presence': 'write',
   'PATCH /house/rules/{bot}/{slug}': 'write',
   'POST /house/rules/{bot}/{slug}/try': 'write',
