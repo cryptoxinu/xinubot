@@ -199,6 +199,13 @@ export const runsWhere = (r: Reader, where: string, p: readonly SqlValue[], most
     .all(p)
     .map(runOf);
 
+/** What stands in any run of it that is kept. */
+export const labelsOfRuns = (r: Reader, { bot, slug }: SystemId): Labels[] =>
+  r
+    .prepare('SELECT DISTINCT labels FROM system_runs WHERE bot = ? AND slug = ?')
+    .all([bot, slug])
+    .map((x) => parsed(x['labels']) as unknown as Labels);
+
 const big = (v: SqlValue | undefined): bigint => BigInt(Number(v));
 /** The plans of the versions of a system, by their digests. */
 const plansOf = (r: Reader, { bot, slug }: SystemId): Map<string, BookPlan> =>
@@ -315,6 +322,6 @@ export function dropRows(t: Tx, { bot, slug }: SystemId): void {
   // The names of its keys stay until the helper has let go of them.
   t.prepare(
     `DELETE FROM cursors WHERE (account_id = ? AND stream NOT GLOB 'key:*')
-       OR (account_id GLOB ? AND stream = 'state')`,
+       OR (account_id GLOB ? AND stream IN ('state', 'state_labels'))`,
   ).run([...[`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`]]);
 }

@@ -19,6 +19,7 @@ import { onDisk } from './disk.ts';
 import { KeyWanted, MovedAway, StepFailed } from './failed.ts';
 import type { MadeFile } from './files.ts';
 import { type GatherParts, type Gathered, gather } from './gather.ts';
+import { keptOf, markKept } from './kept.ts';
 import type { SystemKeys } from './keys.ts';
 import {
   type BookPlan,
@@ -34,7 +35,7 @@ import {
 import { type MadePage, putPage } from './page-rows.ts';
 import { readPagesOf } from './pages.ts';
 import type { SystemParts } from './parts.ts';
-import { reachOf, stillMay, wouldLeave } from './reach.ts';
+import { reachOf, readsTheirs, stillMay, wouldLeave } from './reach.ts';
 import { type FormInput, type KeptRow, type StepInput, type StepResult, readResult } from './result.ts';
 import {
   type StepRun,
@@ -385,14 +386,16 @@ export class StepJob {
       return {
         ...{ ...now, ledger: ledgerFor(r, now.s, system.book), steps: Object.fromEntries(saved) },
         ...{ zone: ownerZone(r), hasPages: system.pages !== undefined, mark: standOf(r, now.s, system) },
+        kept: keptOf(r, now.s),
       };
     });
     if (found === null) throw notInForce();
-    const { s, v, step, ledger, steps, zone, mark, hasPages } = found;
+    const { s, v, step, ledger, steps, zone, mark, hasPages, kept } = found;
     const form = formOf(i.events);
     // Whoever starts it while it waits wants all of it.
     const isRedraw = i.key.startsWith(REDRAW) && i.missed === 0 && form === undefined;
-    let labels = labelsOf(v);
+    // What its steps have saved and the book are given to it, whatever this version reads.
+    let labels = unionLabels(labelsOf(v), kept.labels);
     const row = {
       ...{ occurrenceId: i.occurrenceId, bot: s.bot, slug: s.slug, space: s.space, step: step.name },
       ...{ digest: s.digest, dueAt: i.dueAt },
@@ -468,6 +471,9 @@ export class StepJob {
           putFiles(t, p.blobs(), done, labels);
           const { book } = v.draft.system;
           if (posted !== null && book !== undefined) putPosted(t, s, book, posted, p.clock.now());
+          // The scheduler saves the state in this same transaction.
+          if (posted !== null || r.state !== undefined)
+            markKept(t, s, step.name, { labels, isTheirs: readsTheirs(reachOf(v.draft)) }, p.clock.now());
           putPages(t, o.id);
         },
       });
@@ -513,7 +519,7 @@ const notInForce = (): StepFailed => new StepFailed('it is not in force', 'not_i
 function requireRight(r: Reader, at: Params): void {
   const now = inForce(r, at);
   if (now === null) throw notInForce();
-  if (!stillMay(r, now.s, now.v.draft) || wouldLeave(r, now.s.space, reachOf(now.v.draft)))
+  if (!stillMay(r, now.s, now.v.draft) || wouldLeave(r, now.v))
     throw new StepFailed('what it reads or writes is not open to it now', 'access');
 }
 

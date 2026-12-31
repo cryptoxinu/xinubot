@@ -100,7 +100,8 @@ export function coveredBy(uses: readonly Use[], a: Asking): { use: Use; url: URL
   if (place !== undefined && 'query' in place && url.searchParams.has(place.query))
     throw refused(`${a.use}: Xinu Bot adds ${place.query} itself`);
   if (op.method === 'GET') {
-    if (a.body !== undefined) throw refused(`${a.use} is a line of GET, which sends no body`);
+    if (a.body !== undefined || a.type !== undefined)
+      throw refused(`${a.use} is a line of GET, which sends no body and no type of one`);
     if (!isBelow(url.pathname, op.pathPrefix))
       throw refused(`${a.use} covers ${op.pathPrefix} and not ${url.pathname}`);
     return { use, url };
@@ -121,6 +122,13 @@ const echoesOf = (key: string): string[] =>
       Buffer.from(key).toString('base64url'),
     ]),
   ].sort((a, b) => b.length - a.length);
+/** `text/csv` and nothing that stands behind it: a header is no place for words of a site, or for a key that it says back. */
+function mediaType(header = '', key: string | null): string {
+  const [type = ''] =
+    /^[a-z]{1,20}\/[a-z0-9][a-z0-9.+-]{0,99}(?=\s*(?:;|$))/.exec(header.trim().toLowerCase()) ?? [];
+  const echoes = key === null || key === '' ? [] : echoesOf(key);
+  return echoes.some((x) => type.includes(x.toLowerCase())) ? '' : type;
+}
 const parsed = (text: string): { v: Json } | null => {
   try {
     return { v: JSON.parse(text) as Json };
@@ -219,7 +227,7 @@ export class Asker implements Answers {
       if (next === undefined || a.body !== undefined)
         return {
           status: got.status,
-          type: got.headers['content-type'] ?? '',
+          type: mediaType(got.headers['content-type'], key),
           bytes: cleanAnswer(this.#p.redactor(), got.body, key),
         };
       const to = URL.parse(next, at);

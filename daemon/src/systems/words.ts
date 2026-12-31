@@ -2,10 +2,12 @@ import type { SystemBook } from '@xinu/proto';
 import { ownerZone, clockTime, dayOf } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { whenWords } from '../scheduler/words.ts';
+import { keptOf } from './kept.ts';
 import type { BookPlan, Draft, Step, System } from './manifest.ts';
 import { plain } from './plain.ts';
-import { reachWords, restWords } from './reach-words.ts';
+import { keptWords, reachWords, restWords } from './reach-words.ts';
 import type { StepResult } from './result.ts';
+import type { SystemId } from './rows.ts';
 
 export { plain } from './plain.ts';
 
@@ -165,13 +167,15 @@ function bookChanges(was: BookPlan | undefined, now: BookPlan | undefined): stri
   ];
 }
 /** What the owner signs. */
-export function sheetWords(r: Reader, draft: Draft): string {
+export function sheetWords(r: Reader, v: SystemId & { draft: Draft }): string {
+  const { draft } = v;
   const { system: s } = draft;
+  const { isTheirs } = keptOf(r, v);
   return [
     `${plain(s.name)}: ${plain(s.purpose)}`,
     ...s.steps.map((x) => `- ${stepWords(r, x)}.`),
-    restWords(draft),
-    ...reachWords(r, draft).map((x) => `- ${x}.`),
+    restWords(draft, isTheirs),
+    ...[...reachWords(r, draft), ...keptWords(draft, isTheirs)].map((x) => `- ${x}.`),
     ...(s.inputs.length === 0
       ? []
       : [

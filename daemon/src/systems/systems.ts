@@ -16,7 +16,7 @@ import { SYSTEM_JOB, paramsOf } from './job.ts';
 import { MANIFEST, automationSlug, folderOf, manifestText } from './manifest.ts';
 import { dropLostPages, dropPages } from './page-rows.ts';
 import type { SystemParts } from './parts.ts';
-import { hasAccess, isBare, isSignedFor, reachOf, wouldLeave } from './reach.ts';
+import { hasAccess, isBare, isSignedFor, reachOf, readsTheirs, wouldLeave } from './reach.ts';
 import {
   type Right,
   type State,
@@ -58,8 +58,11 @@ export class Systems {
   /** Another version is in force than before, or the first one. */
   onVersion: (t: Tx, now: Stored, v: Version, was: Stored | null) => void = () => undefined;
   onRestored: (t: Tx, id: SystemId, removedAt: number) => void = () => undefined;
-  /** It is in force and at work: what it still lacks from the owner is asked for. */
-  onReady: (t: Tx, s: Stored, v: Version) => void = () => undefined;
+  /**
+   * It is in force and at work: what it still lacks from the owner is asked for. `isAnew`: this is another version, or the
+   * owner has let it go on, so what they did not want to give before is asked for once more.
+   */
+  onReady: (t: Tx, s: Stored, v: Version, isAnew: boolean) => void = () => undefined;
   /** In the transaction that forgets old systems, before what is remembered of them goes. */
   onForgotten: (t: Tx) => void = () => undefined;
   /** The button of this card lets it go on, with this version. */
@@ -92,13 +95,15 @@ export class Systems {
     return hasAccess(r, v.bot, reach) ? { by: 'access' } : null;
   }
   /** Throws for one that would carry something out of a space that is for this Mac only. */
-  requireInside(r: Reader, { space, draft }: Pick<Version, 'space' | 'draft'>): void {
-    if (wouldLeave(r, space, reachOf(draft)))
-      throw new XinuError(
-        'policy_blocked',
-        'nothing leaves this space, so a system of it that reads something of the owner’s asks no site by itself',
-        { field: 'manifest.uses' },
-      );
+  requireInside(r: Reader, v: Pick<Version, 'bot' | 'slug' | 'space' | 'draft'>): void {
+    if (!wouldLeave(r, v)) return;
+    throw new XinuError(
+      'policy_blocked',
+      readsTheirs(reachOf(v.draft))
+        ? 'nothing leaves this space, so a system of it that reads something of the owner’s asks no site by itself'
+        : 'nothing leaves this space, and this system has kept what it made from things of the owner’s, so no version of it asks a site by itself. One under another short name begins with nothing',
+      { field: 'manifest.uses' },
+    );
   }
   /**
    * Throws for a name that cannot be used, in words for the bot. `there`: who reads along. What is not for them is not
@@ -162,7 +167,7 @@ export class Systems {
     keepSystemAudience(t, s, now);
     this.#steps(t, s, v, isOn);
     if (!isSame) this.onVersion(t, s, v, was);
-    if (s.state === 'on') this.onReady(t, s, v);
+    if (s.state === 'on') this.onReady(t, s, v, !isSame || isOn);
     dropSigned(t, s);
     if (typeof was?.removedAt === 'number') this.onRestored(t, s, was.removedAt);
     this.announce(t, s);

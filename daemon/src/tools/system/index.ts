@@ -13,6 +13,7 @@ import { isHeard, isVersionHeard } from '../../systems/audience.ts';
 import { StepFailed } from '../../systems/failed.ts';
 import { healthOf, viewOf } from '../../systems/health.ts';
 import { labelsOf } from '../../systems/job.ts';
+import { keptOf } from '../../systems/kept.ts';
 import { type Draft, PACKAGES, SYSTEM } from '../../systems/manifest.ts';
 import { type Signed, signedFor } from '../../systems/reach.ts';
 import {
@@ -22,6 +23,7 @@ import {
   type Version,
   findSystem,
   findVersion,
+  labelsOfRuns,
   newestVersion,
   runsWhere,
   systemsWhere,
@@ -108,7 +110,7 @@ export function systemTool(p: SystemToolParts): Tool {
         ...{ subject: { kind: 'job', bot: ctx.bot, name: v.slug }, account: null, machine: 'host' },
         ...{
           target: { slug: v.slug, digest: v.digest, inputs },
-          payload: bytes(sheetWords(r, v.draft)),
+          payload: bytes(sheetWords(r, v)),
         },
         risks: ['automation_change'],
       };
@@ -240,16 +242,19 @@ export function systemTool(p: SystemToolParts): Tool {
   const outside = (labels: Labels, value: Json, more?: string): ToolResult => ({
     ...{ origin: 'untrusted', labels: { ...labels, untrusted: true }, content: said(value, more) },
   });
-  const labelsFor = (r: Reader, s: Stored): Labels => {
+  /** Of the system, and of whatever of its runs is shown: a run can hold what its version alone says nothing of. */
+  const labelsFor = (r: Reader, s: Stored, shown: readonly Labels[]): Labels => {
     const v = findVersion(r, s, s.digest);
-    return v === null ? s.labels : unionLabels(s.labels, labelsOf(v));
+    return [...(v === null ? [] : [labelsOf(v)]), ...shown].reduce(unionLabels, s.labels);
   };
   function status(slug: string, ctx: ToolContext): ToolResult {
     return read((r) => {
       const s = own(r, slug, ctx);
       const view = viewOf(parts, r, s, (pages) => p.views.places(r, s, pages));
       if (view === null) throw new XinuError('not_found', 'its version is not there any more');
-      return outside(labelsFor(r, s), view as unknown as Json);
+      // Its last results come from its runs, and the book from what they have kept.
+      const behind = [...labelsOfRuns(r, s), keptOf(r, s).labels];
+      return outside(labelsFor(r, s, behind), view as unknown as Json);
     });
   }
   /** What was kept, from which "what was it last Tuesday" is answered. */
@@ -270,7 +275,8 @@ export function systemTool(p: SystemToolParts): Tool {
       const wanted = all
         .filter((x) => day === undefined || dayOf(x.dueAt, zone).name === day)
         .slice(0, RUNS_SHOWN);
-      return outside(labelsFor(r, s), {
+      const shown = wanted.map((x) => x.labels);
+      return outside(labelsFor(r, s, shown), {
         zone,
         runs: wanted.map((x) => ({
           ...{ step: x.step, day: dayOf(x.dueAt, zone).name, result: x.result },
@@ -401,10 +407,7 @@ export function systemTool(p: SystemToolParts): Tool {
           case 'checkout':
             return checkout(args as Named, ctx);
           case 'try':
-            return tryDraft(p, args as TryArgs, ctx).catch((e: unknown) => {
-              if (e instanceof StepFailed) return failedTry(p, e, ctx);
-              throw e;
-            });
+            return tryDraft(p, args as TryArgs, ctx);
           case 'run_step':
             return runStepNow(args as { slug: string; step: string }, ctx);
           case 'pause':

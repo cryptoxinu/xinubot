@@ -8,7 +8,7 @@ import { NONE } from '../tools/labels.ts';
 import type { Tool } from '../tools/types.ts';
 import { type Automation, type AutomationId, runsADay, runsWithoutTools } from './automation.ts';
 import { isOvertaken } from './beside.ts';
-import { labelsOfAll, move, saveState, stateAccount } from './occurrences.ts';
+import { labelsOfAll, move, saveState, stateAccount, wakeKey } from './occurrences.ts';
 import { RESULTS, threadFor } from './delivery.ts';
 import type { Parts } from './parts.ts';
 import { causeOf, hasShown } from './registries.ts';
@@ -134,7 +134,6 @@ export function hasOnlyLooked(r: Reader, tools: readonly Tool[], runId: string):
 const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;
 const forRunKey = (occurrenceId: string): string => `for_run:${occurrenceId}`;
 const beforeKey = (occurrenceId: string): string => `before:${occurrenceId}`;
-const wakeKey = (occurrenceId: string): string => `wake:${occurrenceId}`;
 function keep(p: Parts, t: Tx, id: AutomationId, stream: string, position: string): void {
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',

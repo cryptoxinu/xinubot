@@ -109,10 +109,18 @@ const byLine = (part: string, at = 0): Found[] =>
 
 /**
  * A system that asks a site says how its key is called and where it goes, and never holds it: "Example key" beside the
- * header "X-Api-Key" is no key with its value. So these lines are read one by one, and all the rest as a whole.
+ * header "X-Api-Key" is no key with its value. So these lines are read one by one, where they have the very form that code
+ * writes, and all the rest as a whole.
  */
 const SYSTEM = /^bots\/[^/]+\/systems\/[^/]+\/system\.json$/;
-const CREDENTIAL_PART = /(?<=\n)( +)"credential": \{\n[\s\S]*?\n\1\}/g;
+const VALUE = String.raw`"(?:[^"\\\n]|\\.)*"`;
+const LABEL_LINE = String.raw` {8}"label": ${VALUE}`;
+const HEADER_LINES = String.raw` {10}"header": ${VALUE}(?:,\n {10}"prefix": ${VALUE})?| {10}"prefix": ${VALUE},\n {10}"header": ${VALUE}`;
+const PLACE_LINES = String.raw` {8}"place": \{\n(?:${HEADER_LINES}| {10}"query": ${VALUE})\n {8}\}`;
+const CREDENTIAL_PART = new RegExp(
+  String.raw`(?<=\n) {6}"credential": \{\n(?:${LABEL_LINE},\n${PLACE_LINES}|${PLACE_LINES},\n${LABEL_LINE})\n {6}\}`,
+  'g',
+);
 function inSystem(text: string): Found[] {
   const parts = [...text.matchAll(CREDENTIAL_PART)];
   const rest = text.replace(CREDENTIAL_PART, (part) => part.replace(/[^\n]/g, ' '));

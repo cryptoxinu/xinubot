@@ -66,3 +66,21 @@ test('wake.held: a run that is held back before it begins is asked for again, an
   assert.deepEqual(did, ['run', 'kept'], 'its work was done');
   assert.deepEqual([x.runs().map((r) => r.state), kept()], [['cancelled', 'nothing_to_do'], []]);
 });
+
+test('wake.over: when nobody will ask for that run any more, nothing is kept for it', async (t) => {
+  let isHeld = false;
+  const stops: { hold: (tx: Tx) => void } = { hold: () => undefined };
+  const { x, come, kept } = await lab(t, (tx) => {
+    if (!isHeld) stops.hold(tx);
+    isHeld = true;
+  });
+  stops.hold = (tx) => void x.b.port('accountHolds').hold(tx, ACCOUNTS.slack);
+  await come();
+  await x.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([x.states('waiting'), kept().length], [['due'], 1]);
+  await x.b.route('POST /automations/{bot}/{slug}/state', {
+    params: { bot: 'primary', slug: 'waiting' },
+    body: { clientOpId: 'op-disable', state: 'disable' },
+  });
+  assert.deepEqual([x.states('waiting'), kept()], [['skipped'], []]);
+});

@@ -8,31 +8,12 @@ import { type MailWorld, connectMail, mailWorld, mayConnect, switchMail } from '
 import { until } from '../support/model-lab.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { answers, builds, logOf, signed, systemDay, tries } from './day.ts';
+import { answers, builds, logOf, passes, signed, systemDay, tries } from './day.ts';
 import { type Sample, byHand } from './samples.ts';
 
 // What starts a step from outside: a file that appears, and a message that comes in.
 
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-/** Time passes, with room for a look between two steps of it, until this holds. */
-async function passes(y: Awaited<ReturnType<typeof systemDay>>, what: string, holds: () => boolean) {
-  let last = performance.now();
-  await until(
-    what,
-    () => {
-      if (holds()) return true;
-      if (performance.now() - last > 1500) {
-        last = performance.now();
-        void y.d.waited(MINUTE + 1000);
-      }
-      return false;
-    },
-    90_000,
-  ).catch((e: unknown) => {
-    throw new Error(`${what}: ${y.failed()}`, { cause: e });
-  });
-}
+const DAY = 24 * 60 * 60_000;
 
 test('file.journey: a file that appears starts the step with that file, and what lies in another folder does not', async (t) => {
   const next: Turn[] = [];

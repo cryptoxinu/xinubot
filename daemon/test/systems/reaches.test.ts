@@ -176,6 +176,40 @@ test('uses.private: the form of a system in a private talk is there for that pho
   assert.deepEqual(reasons(y), ['report'], y.failed());
 });
 
+test('uses.declined: after “Not now” its steps ask for the key no more, until the owner or another version does', async (t) => {
+  const other = rates();
+  const y = await systemDay(
+    t,
+    [
+      ...builds(rates()),
+      ...[system('run_step', { slug: 'counter', step: 'count' }), says('It has begun.')],
+      ...builds({ ...other, manifest: { ...other.manifest, purpose: 'Tells the rate of the day' } }),
+    ],
+    { sites: (web) => ratesSite(web, () => KEY) },
+  );
+  const { d } = y;
+  const states = (): string[] => forms(d).map((f) => f.state);
+  const declines = (): Promise<unknown> =>
+    d.phone.answer(forms(d).at(-1)?.id ?? assert.fail('no form'), { action: 'decline' });
+  const thread = await d.thread();
+  await signed(y, thread);
+  await declines();
+  assert.equal(await d.ask(thread, 'Start it.'), 'succeeded', logOf(d));
+  await y.kept(1);
+  assert.deepEqual([reasons(y), states()], [['no_key'], ['resolved']], y.failed());
+
+  await y.start('counter', 'count');
+  await y.kept(2);
+  assert.deepEqual(states(), ['resolved', 'open'], 'the owner has started it, so they are asked');
+  await declines();
+  assert.equal(await d.ask(thread, 'Make it better.'), 'succeeded', y.back());
+  assert.deepEqual(states(), ['resolved', 'resolved', 'open'], 'another version asks once');
+  await d.phone.change('POST', `/secrets/once/${forms(d).at(-1)?.id ?? ''}`, { value: KEY });
+  await y.kept(3);
+  assert.equal(reasons(y).at(-1), 'report', y.failed());
+  d.script.check();
+});
+
 const tracker = (d: WholeDaemon, slug: string, text = PIPELINE): void =>
   d.store.tx((tx) => {
     d.host.port('homeRepo').commitIn(tx, {

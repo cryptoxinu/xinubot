@@ -133,7 +133,10 @@ export function systemsModule(o: {
         describe: () => 'when you start it',
         poll: () => Promise.resolve({ firings: [], state: null }),
       });
-      systems.onReady = (t, s, { draft }) => keys.askFor(t, s, draft, s.threadId);
+      systems.onReady = (t, s, { draft }, isAnew) => {
+        if (isAnew) keys.askAnew(t, s);
+        keys.askFor(t, s, draft, s.threadId);
+      };
       systems.onForgotten = (t) => keys.leave(t);
       registerSystemJob('systems.upkeep', 'daily@04:50', async () => {
         systems.upkeep();
@@ -167,6 +170,11 @@ export function systemsModule(o: {
         const typed = form === undefined ? {} : { event: formEvent(form), alone: true as const };
         return h.port('fire')(t, at, { key, labels: labels ?? v.labels, ...typed });
       };
+      /** By the hand of the owner: a key that they did not want to give before is asked for once more. */
+      const tapped: typeof start = (t, id, ...more) => {
+        keys.askAnew(t, id);
+        return start(t, id, ...more);
+      };
       /** What code starts. A step that the owner has stopped stays where it is, and says so on its page. */
       const goOn = (t: Tx, s: Stored, step: string, key: string, labels: Labels = s.labels): void => {
         try {
@@ -195,14 +203,14 @@ export function systemsModule(o: {
           systems.announce(t, s);
         },
       });
-      const shown = new ShownPages({ p, start });
+      const shown = new ShownPages({ p, start: tapped });
       const views = new PageViews({
         ...{ shown, kept: () => h.optional('keptViews'), cards: () => h.optional('viewCards') },
       });
       registerReadyView(SYSTEM_VIEW, shown.ready);
       registerViewSource(SYSTEM_VIEW, shown.source);
       // `fire` looks for work itself, after the commit.
-      mountSystems({ systems, start, shown, views });
+      mountSystems({ systems, start: tapped, shown, views });
       systems.onVersion = (t, s, { draft }, was) => {
         const { pages = [] } = draft.system;
         views.keepNew(t, s, pages);

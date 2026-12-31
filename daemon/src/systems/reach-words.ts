@@ -58,14 +58,22 @@ export function reachWords(r: Reader, draft: Draft): string[] {
   ];
 }
 
-/** What a version does not do. Only what holds is said. */
-export function restWords(draft: Draft): string {
+/** What the owner reads of what earlier versions have kept, when nothing else says that something of theirs is in it. */
+export const keptWords = (draft: Draft, hasTheirs: boolean): string[] => {
+  const reach = reachOf(draft);
+  if (!hasTheirs || readsTheirs(reach)) return [];
+  const more = reach.uses.length === 0 ? '' : ', and that can reach these sites too';
+  return [`It goes on with what it has kept so far, which was made from things of yours${more}`];
+};
+
+/** What a version does not do. Only what holds is said. `hasTheirs`: so does what it goes on with. */
+export function restWords(draft: Draft, hasTheirs: boolean): string {
   const reach = reachOf(draft);
   const typed = draft.system.pages === undefined ? '' : ' but what you type into its pages';
   const parts = [
     ...(reach.judges.length > 0 ? [] : ['asks no model']),
     'has no network of its own',
-    ...(readsTheirs(reach) ? [] : [`sees nothing of yours${typed}`]),
+    ...(readsTheirs(reach) || hasTheirs ? [] : [`sees nothing of yours${typed}`]),
   ];
   const last = parts.pop() ?? '';
   return `It is code. It ${parts.length === 0 ? '' : `${parts.join(', ')} and `}${last}.`;

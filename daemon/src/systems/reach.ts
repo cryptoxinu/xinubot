@@ -3,8 +3,9 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { accessCovers } from '../policy/access.ts';
 import { isLocalOnly } from '../policy/settings.ts';
+import { keptOf } from './kept.ts';
 import { type Draft, type Judge, PACKAGES, type Start, type Use, isStart } from './manifest.ts';
-import type { Right, Stored } from './rows.ts';
+import type { Right, Stored, Version } from './rows.ts';
 
 /** What a system may do beside reading whole addresses. All of it stands on the sheet that the owner signs. */
 export interface Reach {
@@ -106,6 +107,11 @@ export function stillMay(
   if (isBare(reach)) return true;
   return authority.by === 'signed' ? isWithin(reach, authority.reach) : hasAccess(r, bot, reach);
 }
-/** In a space that is for this Mac only, nothing of the owner's goes to code that can ask a site (R-266). */
-export const wouldLeave = (r: Reader, space: string, reach: Reach): boolean =>
-  reach.uses.length > 0 && readsTheirs(reach) && isLocalOnly(r, space);
+/**
+ * In a space that is for this Mac only, nothing of the owner's goes to code that can ask a site (R-266). What an earlier
+ * version has made of it and kept is given to this one too.
+ */
+export function wouldLeave(r: Reader, v: Pick<Version, 'bot' | 'slug' | 'space' | 'draft'>): boolean {
+  const reach = reachOf(v.draft);
+  return reach.uses.length > 0 && isLocalOnly(r, v.space) && (readsTheirs(reach) || keptOf(r, v).isTheirs);
+}

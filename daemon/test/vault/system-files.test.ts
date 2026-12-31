@@ -54,4 +54,7 @@ test('system_files.credential: the name of a key and its header are no key, and 
   reads('system.json', withKey('Example key'));
   isRefused('system.json', withKey(`password ${PASSWORD}`));
   isRefused('system.json', withKey('Example key', `The wifi password is ${PASSWORD}`));
+  // A block of another form was not written by code, so its lines are not read one by one.
+  const more = `"label": "Example key",\n        "password":\n          "${PASSWORD}",`;
+  isRefused('system.json', withKey('Example key').replace('"label": "Example key",', more));
 });

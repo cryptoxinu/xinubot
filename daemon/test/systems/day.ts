@@ -143,6 +143,26 @@ export async function systemDay(
   };
   return y;
 }
+
+/** Time passes, with room for a look between two steps of it, until this holds. */
+export async function passes(y: Awaited<ReturnType<typeof systemDay>>, what: string, holds: () => boolean) {
+  let last = performance.now();
+  await until(
+    what,
+    () => {
+      if (holds()) return true;
+      if (performance.now() - last > 1500) {
+        last = performance.now();
+        void y.d.waited(61_000);
+      }
+      return false;
+    },
+    90_000,
+  ).catch((e: unknown) => {
+    throw new Error(`${what}: ${y.failed()}`, { cause: e });
+  });
+}
+
 export const logOf = (x: WholeDaemon): string => x.lines.slice(-8).join('');
 
 /** What each call of the run gave back to the model, in its order. */

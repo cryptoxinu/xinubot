@@ -1,8 +1,8 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { audienceOfRun } from '../../engine/automation-visibility.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
-import { XinuError } from '../../errors.ts';
+import { Quoted, XinuError } from '../../errors.ts';
 import { names, toolsOf } from '../../policy/settings.ts';
 import type { Policy } from '../../policy/types.ts';
 import { readAutomation } from '../../scheduler/automation.ts';
@@ -27,6 +27,7 @@ import {
   runStep,
   tryRows,
 } from '../../systems/job.ts';
+import { keptOf } from '../../systems/kept.ts';
 import {
   type Draft,
   PACKAGES,
@@ -99,16 +100,22 @@ const LOG_SHOWN = 1500;
 
 /**
  * A trial that came to nothing. What the code said as it failed is text from outside, for it may be a line of a page, and
- * so is whatever is made of it here. A trial only writes at its end, so it is known that nothing was done.
+ * so is whatever is made of it here. `given`: of what the code was given, which can stand in that text as well as in a
+ * result. A trial only writes at its end, so it is known that nothing was done.
  */
-export function failedTry(p: Pick<TryParts, 'labels'>, e: StepFailed, ctx: ToolContext): ToolResult {
+export function failedTry(
+  p: Pick<TryParts, 'labels'>,
+  e: StepFailed,
+  ctx: ToolContext,
+  given: Labels = NONE,
+): ToolResult {
   const { labels } = p.labels().read(ctx.threadId);
   const failed = {
     ...{ status: 'it failed, and nothing was kept', reason: e.reason, why: e.message },
     ...(e.log === '' ? {} : printed(e.log)),
   };
   return {
-    ...{ origin: 'untrusted', labels: unionLabels(labels, { ...NONE, untrusted: true }) },
+    ...{ origin: 'untrusted', labels: { ...unionLabels(labels, given), untrusted: true } },
     ...{ content: said(failed), isError: true, applied: false },
   };
 }
@@ -119,6 +126,25 @@ const printed = (log: string): JsonObject => ({
 
 /** Checks a draft, runs it on what this run has read, and keeps it by its digest. Nothing starts by it. */
 export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Promise<ToolResult> {
+  const theirs: { labels: Labels } = { labels: NONE };
+  try {
+    return await tried(p, args, ctx, theirs);
+  } catch (e) {
+    const { labels } = theirs;
+    if (e instanceof StepFailed) return failedTry(p, e, ctx, labels);
+    // A refusal can name what the code has written, as the path of a question that it asked.
+    if (e instanceof XinuError && (labels.private || labels.untrusted))
+      throw new Quoted(e, { ...labels, untrusted: true });
+    throw e;
+  }
+}
+/** `theirs`: of all that its code was given so far, also when it does not come to its end. */
+async function tried(
+  p: TryParts,
+  args: TryArgs,
+  ctx: ToolContext,
+  theirs: { labels: Labels },
+): Promise<ToolResult> {
   const { systems } = p;
   const { clock, store } = systems.p;
   const wanted = readSystem({
@@ -143,13 +169,14 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
       if (isStart(step.trigger))
         triggerOf(step.trigger.kind).check(step.trigger, { bot: ctx.bot, slug: a.slug }, { r, a });
     }
-    systems.requireInside(r, { space: ctx.space, draft });
+    systems.requireInside(r, { ...id, space: ctx.space, draft });
     requireTools(r, ctx.bot, draft);
     for (const collection of system.writes?.trackers ?? [])
       p.trackers()?.requireWriter(r, { space: ctx.space, collection, bot: ctx.bot });
     return {
       mayRun: mayRunPackages(r, id, draft, clock.now()),
       zone: ownerZone(r),
+      kept: keptOf(r, id).labels,
       // A later version goes on from what the one before it has kept.
       ledger: ledgerFor(r, id, system.book),
       states: new Map(
@@ -176,14 +203,14 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
   };
   const isWhole = args.step === undefined;
   const tests = isWhole ? await prove(p, base, ctx) : 0;
-  let theirs = NONE;
+  theirs.labels = now.kept;
   let { ledger } = now;
   const { states } = now;
   if (args.state !== undefined && args.step !== undefined) states.set(args.step, args.state);
   const ran: { step: Step; f: Finished }[] = [];
   for (const [i, step] of only.entries()) {
     const beside = await givenIn(p, draft, step, ctx);
-    theirs = unionLabels(theirs, beside.labels);
+    theirs.labels = unionLabels(theirs.labels, beside.labels);
     const f = await runStep(
       p.runner,
       {
@@ -224,7 +251,7 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
     ...{ ...id, space: ctx.space, digest, version: null, draft, given, labels: { ...labels } },
     ...{ threadId: ctx.threadId, runId: ctx.runId, createdAt: at },
   };
-  const all = unionLabels(unionLabels(labelsOf(version), theirs), { ...labels, untrusted: true });
+  const all = unionLabels(unionLabels(labelsOf(version), theirs.labels), { ...labels, untrusted: true });
   if (!isWhole)
     return {
       origin: 'untrusted',

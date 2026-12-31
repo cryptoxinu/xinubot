@@ -68,7 +68,10 @@ export class SystemKeys {
     }
   }
 
-  /** One form for each key that this version needs and that nobody has given, in the talk of the system. */
+  /**
+   * One form for each key that this version needs and that nobody has given, in the talk of the system. After "Not now" its
+   * steps ask no more by themselves: see `askAnew`.
+   */
   askFor(t: Tx, s: Stored, { system }: Draft, threadId: string | null): void {
     if (threadId === null) return;
     const asked = new Set<string>();
@@ -77,7 +80,7 @@ export class SystemKeys {
       if (use.credential === undefined || asked.has(name)) continue;
       asked.add(name);
       const was = markOf(t, s, name);
-      if (was === GIVEN || (was !== null && isOpen(t, was))) continue;
+      if (was === GIVEN || (was !== null && isAsked(t, was))) continue;
       const host = new URL(use.origin).hostname;
       const why = `“${system.name}” asks ${host} for data and needs: ${use.credential.label}.`;
       const card = t.putCard({
@@ -90,6 +93,14 @@ export class SystemKeys {
       });
       putMark(t, account(s), mark(name), card, this.#p.clock.now());
     }
+  }
+
+  /** The owner does something with it, or there is another version: "Not now" was said of what was before. */
+  askAnew(t: Tx, id: SystemId): void {
+    t.prepare(
+      `DELETE FROM cursors WHERE account_id = ? AND stream GLOB 'key:*' AND position <> '${GIVEN}'
+         AND position NOT IN (SELECT id FROM cards WHERE state = 'open')`,
+    ).run([account(id)]);
   }
 
   /** The key of this line is not there, or its site does not take it: whatever was given before counts no more. */
@@ -162,5 +173,7 @@ export class SystemKeys {
 }
 export const tooLate = (): XinuError =>
   new XinuError('conflict', 'This system does not ask for that key any more.', { reason: 'too_late' });
-const isOpen = (r: Reader, cardId: string): boolean =>
-  r.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([cardId]) !== undefined;
+/** The form is there, or the owner has said "Not now" to it. One that was closed in any other way was never answered. */
+const isAsked = (r: Reader, cardId: string): boolean =>
+  r.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state IN ('open', 'resolved')").get([cardId]) !==
+  undefined;
