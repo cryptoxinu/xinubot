@@ -741,8 +741,10 @@ export class Tab {
       await this.#reach(a, target, look, left, makesAccount === true);
       if (to !== undefined) {
         this.#to = to;
-        await this.#guard.hold((r) =>
-          this.#mayGo(r, isFilling, sends === true && a.kind === 'click' ? bankCheck : undefined),
+        const bank = sends === true && a.kind === 'click' ? bankCheck : undefined;
+        await this.#guard.hold(
+          (r) => this.#mayGo(r, isFilling, signal?.aborted ? undefined : bank),
+          bank !== undefined,
         );
         if (isFilling) await this.#holdForms();
         else if (signal === undefined) await this.#freeForms();
@@ -843,7 +845,7 @@ export class Tab {
   // While a form is filled in and sent.
 
   /** Whether this may leave the page: what stands in the form goes to nobody who is not on the sheet. */
-  #mayGo(r: Going, isFilling: boolean, bankCheck?: Holding['bankCheck']): boolean {
+  #mayGo(r: Going, isFilling: boolean, bankCheck?: Holding['bankCheck']): boolean | 'challenge' {
     const url = URL.parse(r.url);
     if (url === null || !/^https?:$/.test(url.protocol)) return true;
     const onlyAsks = ONLY_ASKS.has(r.method);
@@ -859,8 +861,8 @@ export class Tab {
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
     }
-    // The only form sent beyond these origins is the challenge itself. A request
-    // with a missing body, a query or any of the fields of the order stays here.
+    // The challenge may open once. The bank can then handle its own form in that
+    // frame. Neither step may carry the shop's fields or an unread body.
     if (
       !isFilling &&
       !holds &&
@@ -868,12 +870,13 @@ export class Tab {
       r.isDocument &&
       r.body !== undefined &&
       url.protocol === 'https:' &&
-      !url.search &&
       !url.username &&
       !url.password &&
-      bankCheck?.(r.body) === true
-    )
-      return true;
+      bankCheck !== undefined
+    ) {
+      if (r.inChallenge) return true;
+      if (!url.search && bankCheck(r.body)) return 'challenge';
+    }
     const isOfSite = this.#to.some((o) => isOneSite(siteOf(r.url), siteOf(o)));
     const isUnread = r.hasBody && r.body === undefined;
     // Whoever only counts visitors gets nothing either, and that says nothing of the form.

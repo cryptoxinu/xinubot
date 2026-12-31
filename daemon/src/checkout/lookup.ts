@@ -45,19 +45,22 @@ export async function lookupPurchase(p: LookupParts, action: Action): Promise<Lo
     return 'not_applied';
   if (bought.state === 'paid') return paidWith(p, bought, bought.ref);
   const found = await confirmationOf(p, bought, action.space);
-  if (typeof found === 'string') return paidWith(p, bought, found);
+  if (found.state === 'confirmed') return paidWith(p, bought, found.ref);
   const { ref, said } =
-    found === false
+    found.state === 'conflict'
       ? { ref: undefined, said: 'The mail does not identify a single order.' }
       : await onOrders(p, bought, action.space);
-  if (ref !== undefined) return paidWith(p, bought, ref);
+  const disagrees =
+    ref !== undefined && found.state === 'check' && found.ref !== undefined && found.ref !== ref;
+  if (ref !== undefined && !disagrees) return paidWith(p, bought, ref);
+  const explanation = disagrees ? 'The mail and the shop show different order numbers.' : said;
   const now = p.clock.now();
   if (now < bought.updatedAt + WAIT_MS)
     return { state: 'not_yet', until: Math.min(now + AGAIN_MS, bought.updatedAt + WAIT_MS) };
   const zone = p.store().readTx((r) => ownerZone(r));
   return {
     state: 'unsure',
-    text: `The order for ${totalText(bought)} was sent to ${hostOf(bought)} and no answer came. ${p.mail() === null || found === false ? '' : 'No clear confirmation is in your mail. '}${said} Look there or at your card before it is bought again. Looked last: ${clockTime(now, zone)}.`,
+    text: `The order for ${totalText(bought)} was sent to ${hostOf(bought)} and no answer came. ${p.mail() === null || found.state === 'conflict' || disagrees ? '' : 'No clear confirmation is in your mail. '}${explanation} Look there or at your card before it is bought again. Looked last: ${clockTime(now, zone)}.`,
     no: 'not_done',
   };
 }
@@ -130,36 +133,48 @@ const paidWith = (p: LookupParts, { id, shop, total, currency }: Purchase, ref: 
   keep: (t) => void move(t, id, 'paid', p.clock.now(), ref ?? undefined),
 });
 
+type Confirmation =
+  { state: 'confirmed'; ref: string } | { state: 'check'; ref?: string } | { state: 'conflict' };
+
 /**
  * The number of the order in a mail of the shop itself that names this very sum and says that the order is there. The
  * provider has to vouch for the sender, as anybody can write a name into a mail.
  */
-async function confirmationOf(
-  p: LookupParts,
-  bought: Purchase,
-  space: string,
-): Promise<string | null | false> {
+async function confirmationOf(p: LookupParts, bought: Purchase, space: string): Promise<Confirmation> {
   const mail = p.mail();
-  // Without a shop the owner has had its words forgotten.
-  if (mail === null || bought.shop === '') return null;
+  if (mail === null || bought.shop === '') return { state: 'check' };
+  // A failed read cannot retract a number already seen in this or another mailbox.
   const orders = new Set<string>();
+  let accounts: Account[];
   try {
-    for (const a of mail.accounts(space)) {
-      const found = await inMailbox(p, mail, a, bought);
-      if (found === null) return null;
-      for (const ref of found) orders.add(ref);
-    }
+    accounts = mail.accounts(space);
   } catch (e) {
     p.log().error('checkout.lookup', e);
-    return null;
+    return { state: 'check' };
   }
-  const [order] = orders;
-  if (order === undefined) return null;
+  let complete = true;
+  for (const a of accounts) {
+    try {
+      if (!(await inMailbox(p, mail, a, bought, orders))) complete = false;
+    } catch (e) {
+      p.log().error('checkout.lookup', e);
+      complete = false;
+    }
+    if (orders.size > 1) return { state: 'conflict' };
+  }
+  const [ref] = orders;
+  if (ref === undefined) return { state: 'check' };
   const { others, hasTwin } = p.store().readTx((r) => othersAt(r, bought, 2 * DAY_MS));
-  if (orders.size !== 1 || others.has(order) || (hasTwin && bought.ref === null)) return false;
-  return order;
+  if (others.has(ref) || (hasTwin && bought.ref === null)) return { state: 'conflict' };
+  return complete ? { state: 'confirmed', ref } : { state: 'check', ref };
 }
-function inMailbox(p: LookupParts, mail: MailToRead, a: Account, bought: Purchase): Promise<string[] | null> {
+function inMailbox(
+  p: LookupParts,
+  mail: MailToRead,
+  a: Account,
+  bought: Purchase,
+  orders: Set<string>,
+): Promise<boolean> {
   const since = bought.createdAt;
   const until = Math.min(p.clock.now(), bought.updatedAt + WAIT_MS);
   const host = shopHost(bought.shop);
@@ -169,15 +184,17 @@ function inMailbox(p: LookupParts, mail: MailToRead, a: Account, bought: Purchas
   return mail.at(a, async (b, c) => {
     const heads = await b.search(c, { from: host, after }, MOST_MAILS);
     const choices = heads.filter((h) => isOfShop(h, host, since) && h.date <= until);
-    if (heads.length >= MOST_MAILS || choices.length > MOST_READ) return null;
-    const orders: string[] = [];
-    for (const { id } of choices) {
+    let complete = heads.length < MOST_MAILS && choices.length <= MOST_READ;
+    for (const { id } of choices.slice(0, MOST_READ)) {
       const whole = await b.message(c, id);
-      if (!isOfShop(whole, host, since) || whole.date > until || whole.body.cut) return null;
+      if (!isOfShop(whole, host, since) || whole.date > until || whole.body.cut) {
+        complete = false;
+        continue;
+      }
       const order = orderIn(`${whole.subject}\n${readBody(whole.body).text}`, bought);
-      if (order !== null) orders.push(order);
+      if (order !== null) orders.add(order);
     }
-    return orders;
+    return complete;
   });
 }
 const isOfShop = (h: Head, host: string, since: number): boolean => {

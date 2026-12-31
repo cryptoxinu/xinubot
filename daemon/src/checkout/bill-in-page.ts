@@ -119,36 +119,54 @@ export function readBill({ codes }: BillAsk): RawBill {
     textContent: string | null;
     options?: ArrayLike<{ text: string; value: string }>;
   }>;
-  const selected = Array.from(choices).flatMap((e, index) => {
-    const key = [e.name ?? '', e.id, e.getAttribute('aria-label') ?? ''].join(' ');
-    const chooser =
-      /pay(?:ment)?[ _-]?(?:method|option|type|source|card)|billing[ _-]?method|wallet|(?:^|\s)(?:method|payment|card)(?:\s|$)|(?:stored|saved)[ _-]?card/i;
-    const named = chooser.test(key);
+  const chooser =
+    /pay(?:ment)?[ _-]?(?:method|option|type|source|card)|billing[ _-]?method|wallet|(?:^|\s)(?:payment|card)(?:\s|$)|(?:stored|saved)[ _-]?card/i;
+  const card = /^cc$|\b(?:new|credit|debit)?card\b/i;
+  const stored =
+    /\b(?:ending|stored|saved|existing|on\s*file|last\s*(?:four|4))(?:card)?\b|[•●·.*]{2,}|\b\d{4}\b|^pm\s/i;
+  const other = /\b(?:pay\s*pal|klarna|(?:apple|google|samsung)\s*pay|bank\s*transfer|wallet|gift\s*card)\b/i;
+  const controls = Array.from(choices).flatMap((e) => {
+    const spoken = e.getAttribute('aria-label')?.trim() ?? '';
+    const key = [e.name ?? '', e.id, spoken].join(' ');
     const list = e.tagName === 'SELECT';
     const hidden = e.type === 'hidden';
-    if (list || hidden) {
-      if (!named) return [];
-    } else if (
-      !e.checked &&
-      !['aria-checked', 'aria-selected', 'aria-pressed'].some((a) => e.getAttribute(a) === 'true')
-    )
-      return [];
+    const method = /(?:^|\s)method(?:\s|$)/i.test(key);
+    if ((list || hidden) && !chooser.test(key) && !method) return [];
     const option = e.options?.[e.selectedIndex ?? -1];
-    const value = option?.value ?? e.getAttribute('value') ?? '';
+    const value = (option?.value ?? e.getAttribute('value') ?? '').trim();
     const label = list
-      ? (option?.text ?? '')
-      : [e.textContent, ...Array.from(e.labels ?? []).map((l) => l.textContent)].join(' ');
-    const words = [key, value, label].join(' ');
-    const saved = /(?:stored|saved|existing|ending|on[ _-]?file|[•*]{2,}|\d{4}\b|\bpm_)/i.test(words);
-    const payment = named || /\b(?:card|visa|mastercard|amex|paypal|klarna|wallet)\b/i.test(words) || saved;
-    if (payment) {
-      // A stable identifier alone can belong to a saved card. Require the selected
-      // option itself to name card entry, even when empty fields are also visible.
-      const entry = /^(?:new|(?:new[ _-]?)?(?:(?:credit|debit)[ _-]?)?card|cc)$/i;
-      const title = (label.trim() || e.getAttribute('aria-label') || '').trim();
-      if (saved || (!entry.test(value) && !entry.test(title))) page.requiresNewCard = true;
-    }
-    return [[index, key, value, label]];
+      ? (option?.text ?? '').trim()
+      : [e.textContent, ...Array.from(e.labels ?? []).map((l) => l.textContent)].join(' ').trim();
+    const selected =
+      list ||
+      hidden ||
+      e.checked ||
+      ['aria-checked', 'aria-selected', 'aria-pressed'].some((a) => e.getAttribute(a) === 'true');
+    // Digits alone also name a delivery time or a shipping service. Only identify
+    // a group by an explicit payment name or by one of its payment options.
+    const parts = [value, label, spoken].map((part) => part.replace(/[_-]+/g, ' '));
+    const words = parts.join(' ');
+    const payment =
+      chooser.test(key) ||
+      parts.some((part) => card.test(part)) ||
+      /\b(?:visa|mastercard|amex)\b/i.test(words) ||
+      other.test(words) ||
+      /^pm_/i.test(value) ||
+      (method && /\b(?:ending|stored|saved|existing)\b|[•*]{2,}/i.test(words));
+    const group = e.type === 'radio' ? e.name : undefined;
+    return [{ key, group, payment, selected, value, label, parts }];
+  });
+  const groups = new Set(controls.flatMap((c) => (c.payment && c.group ? [c.group] : [])));
+  const selected = controls.flatMap(({ key, group, payment, selected, value, label, parts }) => {
+    if (!selected || (!payment && (!group || !groups.has(group)))) return [];
+    // IDs and logo names say nothing either way. A saved card or a different
+    // payment choice contradicts even an explicit card-entry value.
+    if (
+      !parts.some((part) => card.test(part) || /^new$/i.test(part)) ||
+      parts.some((part) => stored.test(part) || other.test(part))
+    )
+      page.requiresNewCard = true;
+    return [[key, value, label]];
   });
   if (selected.length > 0) page.method = JSON.stringify(selected);
 
