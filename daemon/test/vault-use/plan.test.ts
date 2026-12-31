@@ -6,7 +6,17 @@ import { openOf } from '../../src/store/index.ts';
 import { readItem } from '../../src/vault/list.ts';
 import { tellOfMany } from '../../src/vault/use/module.ts';
 import { loginFor, stillMay } from '../../src/vault/use/plan.ts';
-import { endLeftUses, endUse, holdsValues, insertUse, moveUse, wasSent } from '../../src/vault/use/rows.ts';
+import {
+  type KnownWay,
+  endLeftUses,
+  endUse,
+  holdsValues,
+  insertUse,
+  moveUse,
+  noteWay,
+  wasSent,
+} from '../../src/vault/use/rows.ts';
+import { until } from '../support/model-lab.ts';
 import { SHOP, onlyIn, says, signsIn, useLab } from '../support/vault-use-lab.ts';
 
 const NOTHING_CLOSED = (): boolean => false;
@@ -67,6 +77,49 @@ test('ask.every_way_round: a run that nobody of the owner began, another bot and
   assert.equal(look()?.isAlways, false, 'not signed');
   set('UPDATE vault_items SET bots = \'["another"]\' WHERE id = ?', item);
   assert.equal(look(), null, 'this bot is not named');
+});
+
+test('always.another_person: a login that nobody has confirmed is not used by itself after another one has signed in', async (t) => {
+  const x = await useLab(t, [signsIn(), says('Hello.')]);
+  const item = await x.keep();
+  await x.owner.choose(item, 'always', { places: [{ kind: 'site', origin: SHOP }] });
+  x.page.showsWho = false;
+  const first = (await x.d.phone.send(await x.d.thread(), `Sign in to ${SHOP}.`))['runId'] as string;
+  assert.equal(await x.d.settled(first), 'needs_owner');
+  await x.allow();
+  await until('the login is typed', () => x.uses()[0]?.['outcome'] === 'to_confirm');
+  const run = (await x.d.phone.send(await x.d.thread(), 'Hello.'))['runId'] as string;
+  await x.d.settled(run);
+
+  const { store, host } = x.d;
+  const { sites } = host.port('signInBrowser');
+  const [row] = x.d.rows("SELECT id FROM accounts WHERE kind = 'site'");
+  const account = String(row?.['id']);
+  const now = () => {
+    const [its] = x.d.rows('SELECT binding, config FROM accounts WHERE id = ?', account);
+    const { tried } = JSON.parse(String(its?.['config'])) as { tried?: KnownWay & { tab: string } };
+    return { binding: Number(its?.['binding']), tried };
+  };
+  const isAlways = (): boolean | undefined =>
+    store.readTx((r) => loginFor(r, { runId: run, account, site: SHOP }, NOTHING_CLOSED))?.isAlways;
+  const signsInAt = (tab: string | undefined, same: boolean): void => {
+    const seen = { account, binding: now().binding, who: null, same, ...(tab === undefined ? {} : { tab }) };
+    store.tx((tx) => assert.notEqual(sites.claim(tx, seen), null));
+  };
+  const tried = now().tried ?? assert.fail('nothing was noted');
+  assert.equal(tried.item, item);
+  assert.equal(isAlways(), false, 'nobody has said yet that it is them');
+  signsInAt(undefined, false);
+  assert.equal(isAlways(), false, 'the owner signed in elsewhere, perhaps as somebody else');
+  assert.equal(now().tried, undefined);
+
+  // The same login once more, and now they say it on its own page.
+  const { binding } = now();
+  store.tx((tx) => {
+    noteWay(tx, account, 'tried', { ...tried, binding });
+  });
+  signsInAt(tried.tab, true);
+  assert.equal(isAlways(), true, 'confirmed there');
 });
 
 test('log.rows: a use that a stop has left is known as sent, and one that only waited gave nothing', async (t) => {

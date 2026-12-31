@@ -36,6 +36,11 @@ interface Waiting {
   again: boolean;
   /** The owner said with "Done" that it is the person who was signed in there before. */
   same: boolean;
+  /**
+   * Code had typed a login there, and the page asked for none any more when the owner got it. As long as it stands as it did
+   * their word is about that login; where it asked or has gone on, they may have typed another.
+   */
+  isAsLeft: (() => boolean) | null;
   /** Of a question that is no check of the site: when it is over. */
   isOver: (() => Promise<boolean>) | null;
   timer: { cancel(): void } | null;
@@ -111,11 +116,12 @@ export class Challenges {
   signIn(
     tab: OpenTab,
     { account, label, origin, asksSame }: Pick<Site, 'account' | 'label' | 'origin' | 'asksSame'>,
+    { isAsLeft }: { isAsLeft?: (() => boolean) | undefined } = {},
   ): Waiting {
     // A page that was opened in Connections gives way to the run that needs the same account.
     for (const w of this.#open.values())
       if (w.tab !== tab && w.tab.runId === null && isAt(w, account)) this.lost(w.tab.id, 'superseded');
-    return this.#raise(tab, 'sign_in', {}, (t, until) => {
+    return this.#raise(tab, 'sign_in', { isAsLeft }, (t, until) => {
       // At most one card for a connection (R-157). One that another run left is written again for this one.
       const old = t
         .prepare(
@@ -129,7 +135,12 @@ export class Challenges {
     });
   }
 
-  #raise(tab: OpenTab, kind: Kind, o: AskMore, make: (t: Tx, until: number) => string): Waiting {
+  #raise(
+    tab: OpenTab,
+    kind: Kind,
+    o: AskMore & { isAsLeft?: (() => boolean) | undefined },
+    make: (t: Tx, until: number) => string,
+  ): Waiting {
     const there = this.#open.get(tab.id);
     if (there !== undefined) return there;
     const until = Math.min(o.until ?? Infinity, this.#p.clock.now() + WAIT_MS);
@@ -154,6 +165,7 @@ export class Challenges {
     }
     const mine: Waiting = {
       ...{ kind, tab, cardId, until, busy: null, again: false, same: false, timer: null },
+      isAsLeft: o.isAsLeft ?? null,
       isOver: o.isOver ?? null,
       end: Promise.withResolvers<ChallengeEnd>(),
     };
@@ -207,10 +219,17 @@ export class Challenges {
       return false;
     }
     w.busy = { asked };
+    // Before the look, which may open another page itself.
+    const isOfCode = asked === 'owner' && w.isAsLeft?.() === true;
     try {
       const over = await (w.isOver?.() ?? this.#p.isOver(w.tab, w.kind, asked));
       if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
-      const seen = typeof over === 'boolean' ? (over ? null : false) : { ...over, same: w.same };
+      const seen =
+        typeof over === 'boolean'
+          ? over
+            ? null
+            : false
+          : { ...over, ...(isOfCode ? { tab } : {}), same: w.same };
       if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))
         return this.#ends.get(w.cardId) === 'solved';
     } catch {

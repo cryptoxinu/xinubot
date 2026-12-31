@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { wayOf } from '../../src/vault/use/rows.ts';
 import { cardComes, cards } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
@@ -26,7 +27,7 @@ test(
     // Afterwards a tool shows the bot a page that repeats the password.
     const lab = await useLab(t, [signsIn(), reads(`Your password is ${PASSWORD}.`), says('Done.')], { web });
     const { d } = lab;
-    await lab.keep();
+    const item = await lab.keep();
     const asked = await d.ask(await d.thread(), 'Sign in to the shop please.');
     assert.equal(asked, 'needs_owner', lab.heard().slice(-800));
     assert.equal(sent.length, 0, 'nothing is typed before the yes');
@@ -42,6 +43,9 @@ test(
     await d.phone.change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     d.script.check();
+    // The page stood as code had left it, so their word is about this very login.
+    const [account] = d.rows("SELECT config FROM accounts WHERE kind = 'site'");
+    assert.equal(wayOf(account?.['config'])?.item, item);
 
     const forms = sent.map((body) => new URLSearchParams(body));
     assert.deepEqual(

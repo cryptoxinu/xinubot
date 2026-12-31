@@ -58,6 +58,16 @@ test(
     const d = await wholeDaemon(t, [], { web, browser: testChrome(web) });
     assert.equal(await d.host.need('credentials'), 'ready');
     const { phone } = d;
+    // What the phone hears names no reason, so a failed test shows why no page opened.
+    const browser = d.host.port('signInBrowser');
+    const whys: unknown[] = [];
+    const openDoor = browser.openDoor.bind(browser);
+    t.mock.method(browser, 'openDoor', (id: string, space: string) =>
+      openDoor(id, space).catch((e: unknown) => {
+        whys.push(e);
+        throw e;
+      }),
+    );
     const change = async <T>(method: string, path: string, body: JsonObject = {}): Promise<T> =>
       (await phone.change(method, path, body)) as unknown as T;
     const { accounts } = await change<AccountAnswer>('POST', '/accounts', {
@@ -74,7 +84,8 @@ test(
             return (await phone.call('POST', `/accounts/${account}/reauth`, body)) as unknown as SignInAnswer;
           } catch (e) {
             const isSilent = e instanceof Error && e.message.startsWith('no answer');
-            if (!isSilent || performance.now() > end) throw e;
+            if (!isSilent || performance.now() > end)
+              throw e instanceof Error ? Object.assign(e, { whys, log: d.lines.slice(-12) }) : e;
           }
         }
       };
@@ -83,7 +94,7 @@ test(
     const stands = () => {
       const [row] = d.rows('SELECT state, binding, config FROM accounts WHERE id = ?', account);
       const binding = Number(row?.['binding']);
-      return { state: row?.['state'], binding, way: wayOf(row?.['config'], binding) };
+      return { state: row?.['state'], binding, way: wayOf(row?.['config']) };
     };
     const onPage = async (once = tap()) => {
       const { status, card, site } = await once();

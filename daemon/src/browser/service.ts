@@ -717,14 +717,19 @@ export class Browser implements BrowserService {
     // Whoever was signed in there is so no more, whatever becomes of this one.
     this.sites.begins(site.account);
     [o.hold, o.address, o.title] = ['owner_sign_in', site.signInUrl, ''];
-    await this.#in(o, (page) => page.open(site.signInUrl), {
-      opens: true,
-      holder: true,
-      asOwner: true,
-      signal,
-    });
+    const isAsLeft = await this.#in(
+      o,
+      async (page) => {
+        await page.open(site.signInUrl);
+        // Nobody has typed here yet but code, and that only for a run. A page that does not say it counts as one that asks.
+        if (o.runId === null || (await page.asksToSignIn().catch(() => 'form')) !== null) return undefined;
+        const { moves } = page;
+        return () => o.page === page && page.moves === moves;
+      },
+      { opens: true, holder: true, asOwner: true, signal },
+    );
     await this.#toFront(o);
-    const { cardId, until, end } = this.challenges.signIn(o, site);
+    const { cardId, until, end } = this.challenges.signIn(o, site, { isAsLeft });
     // No run takes the page over at the end.
     if (o.runId === null) void end.promise.then(() => this.#leaveDoor(o));
     return { cardId, until };

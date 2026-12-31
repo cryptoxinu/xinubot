@@ -316,6 +316,10 @@ export class Tab {
   get url(): string {
     return this.page.url();
   }
+  /** Rises each time that the page itself goes on. */
+  get moves(): number {
+    return this.#documents;
+  }
   /** The addresses of what it shows in frames. */
   get frameUrls(): string[] {
     const own = this.page.mainFrame();

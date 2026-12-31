@@ -82,7 +82,7 @@ function lab(t: TestContext) {
     account: string,
     w: ReturnType<typeof who> | null,
     from = Number(row(account).binding),
-    o: { same?: boolean } = {},
+    o: { same?: boolean; tab?: string } = {},
   ) => s.store.tx((x) => sites.signedIn(x, account, w, from, o));
   const begins = (account: string): void =>
     s.store.tx((x) => {
@@ -283,6 +283,36 @@ test('sites.known_login: the login that is noted for an account goes when it may
   note();
   x.signIn(FIRST, who('alex'));
   assert.equal(isNoted(), true, 'the site says who it is');
+});
+
+test('sites.tried_login: a login that waits for the owner’s word is known by their word on its own page alone', (t) => {
+  const way = (item: string) => ({ item, version: 1, loginUrl: null, flow: ['a page'] });
+  /** The login of before, and one that code has typed in `tab_1` since. */
+  const lies = (isFirst: boolean) => {
+    const x = lab(t);
+    x.put(FIRST);
+    if (!isFirst) x.signIn(FIRST, null);
+    const tried = { ...way('itm_new'), binding: Number(x.row(FIRST).binding), tab: 'tab_1' };
+    const config = JSON.stringify({ tried, ...(isFirst ? {} : { kept: way('itm_old') }) });
+    x.s.store.tx(
+      (tx) =>
+        void tx
+          .prepare('UPDATE accounts SET config = json_patch(config, ?) WHERE id = ?')
+          .run([config, FIRST]),
+    );
+    return (o: { same?: boolean; tab?: string }): unknown[] => {
+      assert.notEqual(x.signIn(FIRST, null, undefined, o), null);
+      const { kept, tried: left } = x.row(FIRST).config;
+      return [kept, left];
+    };
+  };
+  assert.deepEqual(lies(true)({ tab: 'tab_1' }), [way('itm_new'), undefined], 'the first one there');
+  assert.deepEqual(lies(true)({ tab: 'tab_2' }), [undefined, undefined], 'signed in on another page');
+  assert.deepEqual(lies(true)({}), [undefined, undefined], 'nobody said it of this login');
+  assert.deepEqual(lies(false)({ same: true, tab: 'tab_1' }), [way('itm_new'), undefined], 'the same person');
+  assert.deepEqual(lies(false)({ same: true }), [way('itm_old'), undefined], 'the same, by another login');
+  assert.deepEqual(lies(false)({ tab: 'tab_1' }), [undefined, undefined], 'somebody else');
+  assert.deepEqual(lies(false)({}), [undefined, undefined], 'somebody else, on another page');
 });
 
 test('sites.alone: when an account of a site goes, not one word of the others changes', (t) => {
