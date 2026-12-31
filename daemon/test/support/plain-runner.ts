@@ -28,7 +28,6 @@ async function runPlain(
   const file = openSync(output, 'w');
   try {
     const env = { ...job.env, PATH: `${job.env['PATH'] ?? ''}:${dirname(process.execPath)}` };
-    await job.beforeStart?.();
     const child = spawn('/bin/bash', ['--noprofile', '--norc', job.commandFile], {
       ...{
         cwd: job.cwd,
@@ -38,7 +37,6 @@ async function runPlain(
         stdio: [job.input === undefined ? 'ignore' : 'pipe', file, 'ignore'],
       },
     });
-    child.once('spawn', () => job.onStart?.());
     child.stdin?.on('error', () => undefined);
     child.once('spawn', () => {
       job.onStart?.();

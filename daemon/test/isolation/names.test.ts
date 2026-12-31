@@ -38,7 +38,6 @@ const JUDGED: Readonly<Record<string, string>> = {
   'column contacts_sent.owner_confirmed_at': 'when the one owner said yes to it',
   'column wiki_sources.by_owner': YES_OR_NO,
   'column wiki_lines.by_owner': YES_OR_NO,
-  'column site_pace.person': 'the constant owner, so all bots and spaces share one rate limit per site',
   'column vault_items.person': 'content: whom a card or a paper is made out to',
   'column vault_versions.next_owner': KEYS,
   'column vault_keys.owner_pub': KEYS,

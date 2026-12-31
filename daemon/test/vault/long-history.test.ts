@@ -100,6 +100,7 @@ test(
     await until('the older messages are clean', isDone, MOST_MS);
     loop.disable();
     const busy = Math.round(loop.max / 1e6);
+    t.diagnostic(`it took ${Math.round(took)} ms, and at most ${busy} ms at once`);
     assert.ok(busy < MOST_BUSY_MS, `the daemon did nothing else for ${busy} ms`);
 
     const after = texts(d, 'personal');

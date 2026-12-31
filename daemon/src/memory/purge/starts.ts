@@ -34,7 +34,6 @@ export type RefStart =
   | 'tsk_'
   | 'ofr_'
   | 'trn_'
-  | 'ofr_'
   | 'spc:'
   | 'wsh_'
   | 'kpt:'
