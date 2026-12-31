@@ -278,11 +278,12 @@ for (const [what, change, why] of ASKS)
   });
 
 /** The owner signs "Always" for this address, which would be one for every seller that is paid there. */
-const alwaysAt = async (x: PayLab, origin: string): Promise<void> =>
-  x.owner.choose(await x.keepCard(), 'always', {
+const alwaysAt = async (x: PayLab, origin: string): Promise<void> => {
+  await x.owner.choose(await x.keepCard(), 'always', {
     places: [{ kind: 'site', origin }],
     limit: { currency: 'EUR', shops: [origin], perPurchase: 6000 },
   });
+};
 test('link.hosted: a payment link is paid once with a yes that names the service and the seller, and "Always" never covers it', async (t) => {
   const x = await payLab(t, [buys(), says('It is paid.')]);
   await alwaysAt(x, LINK);
