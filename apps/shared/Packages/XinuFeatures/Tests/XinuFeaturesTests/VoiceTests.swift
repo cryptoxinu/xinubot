@@ -74,7 +74,7 @@ import XinuSync
     try await booth.say("The Wi-Fi is")
     #expect(!booth.voice.talk.isLeaving)
     #expect(booth.model.text == "The Wi-Fi is" && booth.voice.sends == 0)
-    #expect(await booth.voice.field?.send("The Wi-Fi is") == false)
+    #expect(await booth.voice.field?.send("The Wi-Fi is", heard: .button) == false)
     #expect(await booth.said().count == before)
   }
 

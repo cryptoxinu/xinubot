@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftUI
 import XinuCards
+import XinuProtocol
 import XinuSpeech
 
 /// What a Mac has for hearing a name. A phone has none of it: there Siri alone may listen all the time.

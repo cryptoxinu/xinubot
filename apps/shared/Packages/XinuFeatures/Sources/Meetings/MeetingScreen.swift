@@ -13,7 +13,7 @@ public enum MeetingSurface: Surface {
     SurfaceRoute(surface: id, parameters: ["id": meeting])
   }
 
-  public static func screen(
+  @ViewBuilder public static func screen(
     _ parameters: [String: String], _ context: SurfaceContext
   ) -> some View {
     if let workspace = context.stage.host as? Workspace, let id = parameters["id"] {

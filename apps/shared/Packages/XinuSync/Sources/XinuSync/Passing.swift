@@ -196,7 +196,7 @@ extension Client {
     }
   }
 
-  public static func message(_ words: String, in thread: ThreadId) -> Mutation {
+  nonisolated public static func message(_ words: String, in thread: ThreadId) -> Mutation {
     let block: JSONObject = [
       "type": .string("text"), "text": .string(words), "inputKind": .string("typed"),
     ]

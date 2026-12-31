@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import XinuCards
+import XinuProtocol
 import XinuSpeech
 
 /// Decides when this Mac listens for the name of a bot: when the owner has switched it on, the Mac is awake and open, and
