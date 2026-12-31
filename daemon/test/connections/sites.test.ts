@@ -293,13 +293,16 @@ test('sites.tried_login: a login that waits for the owner’s word is known by t
     x.put(FIRST);
     if (!isFirst) x.signIn(FIRST, null);
     const tried = { ...way('itm_new'), binding: Number(x.row(FIRST).binding), tab: 'tab_1' };
-    const config = JSON.stringify({ tried, ...(isFirst ? {} : { kept: way('itm_old') }) });
-    x.s.store.tx(
-      (tx) =>
-        void tx
-          .prepare('UPDATE accounts SET config = json_patch(config, ?) WHERE id = ?')
-          .run([config, FIRST]),
-    );
+    // Each is set as `noteWay` does it. A `json_patch` would take a `loginUrl` of null out of it.
+    const note = (key: 'kept' | 'tried', of: JsonObject): void =>
+      x.s.store.tx(
+        (tx) =>
+          void tx
+            .prepare(`UPDATE accounts SET config = json_set(config, '$.${key}', json(?)) WHERE id = ?`)
+            .run([JSON.stringify(of), FIRST]),
+      );
+    if (!isFirst) note('kept', way('itm_old'));
+    note('tried', tried);
     return (o: { same?: boolean; tab?: string }): unknown[] => {
       assert.notEqual(x.signIn(FIRST, null, undefined, o), null);
       const { kept, tried: left } = x.row(FIRST).config;
