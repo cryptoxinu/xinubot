@@ -381,7 +381,6 @@ export class Chats {
       .map(oneLine)
       .filter((l) => l !== '');
     const start = p.clock.elapsed();
-    let isEmpty = false;
     let isIdle = false;
     for (;;) {
       const look = await this.#look(id).then(
@@ -401,7 +400,7 @@ export class Chats {
         }
         const isShown = lines.some((l) => !chatOf(look.e).mine.includes(l));
         if (isShown) return this.#done(id, { isShown, isTyped: o.isTyped, look: look.look });
-        isEmpty = talk === undefined ? facts.pressed === 'seen' : oneLine(talk.box.value) === '';
+        const isEmpty = talk === undefined ? facts.pressed === 'seen' : oneLine(talk.box.value) === '';
         isIdle = talk !== undefined && !isEmpty && facts.pressed === 'nothing';
         if (isEmpty && waited >= EMPTY_MS)
           return this.#done(id, { isShown, isTyped: o.isTyped, look: look.look });

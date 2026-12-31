@@ -32,6 +32,7 @@ import { addToRelease, change, errandFor, findErrand, readErrand, releasesOf } f
 import { ErrandTabs, type Look, click, refOf } from './tab.ts';
 import { Chats, type Heard, type Told, wordsFor } from './chat.ts';
 import { CHAT_PAGE, begun } from './talk.ts';
+import type { SiteChoice } from '../browser/new-site.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
 import type { Errand, KeptField, PageMap, Plan, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
@@ -164,7 +165,7 @@ export class Errands {
     try {
       const seen = await this.#readOnce(e, ctx);
       if (seen.look.map.wants !== 'sign_in' || e.plan.as !== undefined) return this.#took(id, seen);
-      const choice = p.browser().chooseSite(e.space, seen.look.map.origin, { runId: e.runId });
+      const choice = this.#choose(e, seen.look.map.origin);
       if (choice === null) return this.#took(id, seen);
       // The page of nobody in particular is of no use any more, and a run has only so many tabs.
       await this.tabs.close(e);
@@ -184,9 +185,21 @@ export class Errands {
       };
     }
   }
+  /**
+   * In whose account a site is opened. Null: no bot can do anything about its sign-in, also where this build has no sites
+   * to sign in to, and then the form is the owner's as it stands.
+   */
+  #choose(e: Errand, origin: string): SiteChoice {
+    try {
+      return this.#p.browser().chooseSite(e.space, origin, { runId: e.runId });
+    } catch (error) {
+      if (error instanceof XinuError && error.code === 'unsupported') return null;
+      throw error;
+    }
+  }
   /** The bot may name one of the accounts that the owner has at this very site, and no other one. */
   #named(e: Errand, account: string): string {
-    const choice = this.#p.browser().chooseSite(e.space, e.origin, { runId: e.runId });
+    const choice = this.#choose(e, e.origin);
     const all =
       choice === null ? [] : 'which' in choice ? choice.which.map((x) => x.account) : [choice.account];
     if (!all.includes(account)) throw new XinuError('not_found', 'there is no such account at this site');

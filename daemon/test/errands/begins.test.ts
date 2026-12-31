@@ -5,6 +5,7 @@ import type { TabLease } from '../../src/browser/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { OrderAnswer, ProposedAction } from '../../src/policy/types.ts';
 import { finds, says } from '../kept/talk.ts';
+import { openSites } from '../support/browser-lab.ts';
 import { formCard, formState, goes, inOrder } from '../support/form-owner.ts';
 import { FORMS, playedForms } from '../support/played-forms.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -107,8 +108,12 @@ for (const [what, from, answer] of [
   });
 
 const [DOOR, INSIDE] = [`${FORMS}/members`, `${FORMS}/inside`];
-/** A form behind a sign-in, and an owner who signs in when the bot has said that they have to. */
-async function signInDay(t: TestContext, o: { comesIn: boolean; turns: Turn[] }) {
+/**
+ * A form behind a sign-in, and an owner who signs in when the bot has said that they have to. `sites`: whether the build has
+ * sites to sign in to at all. Its switch is on for this test alone.
+ */
+async function signInDay(t: TestContext, o: { sites: boolean; comesIn: boolean; turns: Turn[] }) {
+  if (o.sites) openSites(t);
   const at = { isIn: false };
   const opens = (): Turn => finds('errand', 'open', { address: DOOR, purpose: 'Change my address' });
   const now: { d?: WholeDaemon } = {};
@@ -116,7 +121,7 @@ async function signInDay(t: TestContext, o: { comesIn: boolean; turns: Turn[] })
   const again = after(() => void (at.isIn = o.comesIn), opens());
   const d = await wholeDaemon(
     t,
-    [opens(), again, ...inOrder(late, o.comesIn ? [goes('ask')] : []), ...o.turns],
+    [opens(), ...(o.sites ? [again] : []), ...inOrder(late, o.comesIn ? [goes('ask')] : []), ...o.turns],
     { forms: true },
   );
   now.d = d;
@@ -150,7 +155,7 @@ const toldAbout = (d: WholeDaemon): string => JSON.stringify(d.script.seen.map((
 
 test('sign_in.first: a form behind a sign-in is opened anew in the account of the owner, who alone signs in', async (t) => {
   const { d, thread, state, leases, played } = await signInDay(t, {
-    comesIn: true,
+    ...{ sites: true, comesIn: true },
     turns: [says('It waits.')],
   });
   assert.equal(state, 'needs_owner', story(d));
@@ -171,7 +176,21 @@ test('sign_in.first: a form behind a sign-in is opened anew in the account of th
 
 test('sign_in.again: a site that wants a sign-in again and again leaves the form to the owner', async (t) => {
   const more = finds('errand', 'open', { address: DOOR, purpose: 'Change my address' });
-  const { d } = await signInDay(t, { comesIn: false, turns: [more, says('That is yours to do.')] });
+  const { d } = await signInDay(t, {
+    ...{ sites: true, comesIn: false },
+    turns: [more, says('That is yours to do.')],
+  });
   const [row] = d.rows('SELECT id FROM errands');
   assert.equal(formState(d, String(row?.['id'])), 'handed_over', story(d));
+});
+
+test('sign_in.not_there: where no site can be signed in to yet, a form behind a sign-in is the owner’s at once', async (t) => {
+  const { d, state, leases, played } = await signInDay(t, {
+    ...{ sites: false, comesIn: false },
+    turns: [says('That is yours to do.')],
+  });
+  assert.equal(state, 'succeeded', story(d));
+  const rows = d.rows('SELECT state FROM errands').map((e) => e['state']);
+  assert.deepEqual([rows, leases, played.sent], [['handed_over'], ['public'], []], story(d));
+  assert.deepEqual(d.rows("SELECT id FROM accounts WHERE kind = 'site'"), []);
 });

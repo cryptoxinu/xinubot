@@ -61,7 +61,8 @@ export function askWhether(p: ErrandParts, t: Tx, e: Errand, o: { text: string; 
   return withChat(p, t, e, { asks: { is: 'say', text: o.text, card } });
 }
 
-const errandIn = (r: Reader, kept: JsonObject): Errand | null => findErrand(r, String(kept['errandId']));
+const errandIn = (r: Reader, { errandId }: JsonObject): Errand | null =>
+  typeof errandId === 'string' ? findErrand(r, errandId) : null;
 /** Both are answered by the owner alone, while the chat goes on. `then`: what their answer makes of it. */
 function answeredBy(
   p: ErrandParts,
