@@ -66,10 +66,21 @@ test('access.undo_beside: what a kill left goes by what stands in the row, and n
   const begun = (): OwnCopy => OwnCopy.make({ folder, notes: (said) => void (last = said) });
   x.put('papers/a.txt', 'a');
   let id = await trashed(x, 'a.txt');
-  writeFileSync(begun().path, 'half of it');
+  const whole = begun();
+  writeFileSync(whole.path, 'a');
+  whole.noteCopy();
   note(id, last);
   await x.undo();
   assert.deepEqual([names(x), text(x.path('a.txt'))], [['a.txt'], 'a']);
+
+  // The kill came before the copy was noted, so what lies in our folder can be anybody's.
+  id = await trashed(x, 'a.txt');
+  writeFileSync(begun().path, 'of the owner');
+  note(id, last);
+  await x.undo();
+  assert.deepEqual([names(x), text(x.path('a.txt'))], [['.a.txt.0.back', 'a.txt'], 'a']);
+  assert.equal(text(x.path('.a.txt.0.back/copy')), 'of the owner');
+  rmSync(folder, { recursive: true });
 
   // A folder of the owner that has this name by now is another one, whatever is in it.
   id = await trashed(x, 'a.txt');

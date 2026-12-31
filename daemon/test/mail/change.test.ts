@@ -8,12 +8,14 @@ import { LeaseLost } from '../../src/engine/types.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import type { Host } from '../../src/host.ts';
 import type { Called } from '../../src/tools/types.ts';
+import { LOCK } from '../../src/unlock/open.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { type Mail, MailBox } from '../support/fake-mail/box.ts';
 import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { turnOn, wireAccess } from '../support/full-access.ts';
+import { OPEN } from '../support/joins.ts';
 import { type MailTest, caughtUp, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
 import { MailWatch } from '../support/mail-watch.ts';
 import { inTime } from '../support/mcp-start.ts';
@@ -542,6 +544,41 @@ test('imap.trash: a bot that runs everything asks before each move, and no word 
     assert.equal(m.folder, 'bin');
   }
   assert.equal(asked(x), 2, 'one yes is for one mail');
+});
+
+test('imap.trash: an order of the owner in the chat does not take the place of the card', async (t) => {
+  LOCK.open = true;
+  t.after(() => (LOCK.open = false));
+  // Whatever is asked, the owner has ordered it.
+  const { x, imap, box } = await cloud(t, {
+    readOwner: (q) =>
+      Promise.resolve({
+        ...{ message: q.said.at(-1)?.id ?? '', receivers: [] },
+        ...(q.place === undefined ? {} : { places: [q.place.name] }),
+      }),
+  });
+  const actionOf = (c: Called): string =>
+    String(x.read((r) => r.prepare('SELECT id FROM actions WHERE step_id = ?').get([c.stepId]))?.['id']);
+  for (const [subject, mode] of [
+    ['Lunch', 'ask'],
+    ['Dinner', 'run_everything'],
+  ] as const) {
+    const m = box.put({ subject, at: x.clock.now() });
+    const looks = await x.atWork();
+    const ref = mailsOf(await x.tool(looks, 'search', { query: { subject } }))[0]?.['ref'] as JsonObject;
+    await looks.end();
+    const moves = imap.writes().length;
+    const w = await x.atWork({ thread: x.thread(), words: 'Throw these away', proof: OPEN, mode });
+    const c = await x.tool(w, 'trash', { ref });
+    assert.equal(c.wait?.needs, 'approval', `${mode}: ${textOf(c)}`);
+    assert.deepEqual(rulesOf(x, actionOf(c)), ['full_access.asks.not_kept'], mode);
+    assert.deepEqual([m.folder, imap.writes().length], ['inbox', moves], mode);
+    x.decide(actionOf(c), 'once');
+    assert.equal(factsOf(await x.goOn(w, c, 'decision'))['trashed'], true, mode);
+    await w.end();
+    assert.equal(m.folder, 'bin', mode);
+  }
+  assert.equal(asked(x), 2);
 });
 
 test('mail.trash: a bot that runs everything asks nothing where Undo is sure to find the mail', async (t) => {

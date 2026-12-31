@@ -600,10 +600,21 @@ test('kept.killed_copy: what a kill leaves of a copy to another disk goes by wha
 
 test('kept.killed_copy: only what is still the very copy that the row names goes', async (t) => {
   const NAME = '.a.txt.00000003-0000-4000-8000-000000000000.copy';
-  /** What is there at the next start, and what of it stays. The first ones are ours, and all others the owner's. */
+  /** What is there at the next start, and what of it stays. What is ours goes, and all else is the owner's. */
   const cases: [string, (at: string, away: string) => string, string | null][] = [
-    ['half of a copy', (at) => begun(at, 'half of it').note(), null],
-    ['a whole one', (at) => begun(at, 'old', true).note(), null],
+    ['a whole copy', (at) => begun(at, 'old', true).note(), null],
+    ['our folder with nothing in it yet', (at) => begun(at, null).note(), null],
+    ['a file in our folder before any copy was noted', (at) => begun(at, 'theirs').note(), 'copy'],
+    [
+      'a folder in our folder before any copy was noted',
+      (at) => {
+        const { note } = begun(at, null);
+        mkdirSync(join(at, 'copy'));
+        writeFileSync(join(at, 'copy/own.txt'), 'theirs');
+        return note();
+      },
+      'copy/own.txt',
+    ],
     [
       'another file in the place of the copy',
       (at, away) => {
@@ -668,10 +679,10 @@ test('kept.killed_copy: only what is still the very copy that the row names goes
     });
 });
 /** A copy as a kill leaves it, and what the row then says of it. */
-function begun(folder: string, holds: string, isWhole = false): { note: () => string } {
+function begun(folder: string, holds: string | null, isWhole = false): { note: () => string } {
   let last = '';
   const own = OwnCopy.make({ folder, notes: (said) => void (last = said) });
-  writeFileSync(own.path, holds);
+  if (holds !== null) writeFileSync(own.path, holds);
   if (isWhole) own.noteCopy();
   return { note: () => last };
 }

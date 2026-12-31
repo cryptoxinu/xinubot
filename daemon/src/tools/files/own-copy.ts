@@ -38,7 +38,7 @@ const has = (path: string, number: string): boolean => {
 /**
  * A copy on its way, in a folder that was made for it alone. A path does not say whose it is, for somebody else can have
  * come to stand there. So the folder is known by its number before there is anything in it, and the copy by its own once it
- * is there, and only what still has them is ever removed.
+ * is there, and only what still has them is ever removed. While the copy has none, nothing in the folder is known to be ours.
  */
 export class OwnCopy {
   readonly #folder: string;
@@ -99,9 +99,12 @@ export class OwnCopy {
     return has(this.#folder, this.#number) && (this.#copy === null || has(this.path, this.#copy));
   }
 
-  /** Takes it away, and nothing that came to stand in its place or beside it. Twice does no harm. */
+  /**
+   * Takes it away, and nothing that came to stand in its place or beside it. Twice does no harm. Of a copy without a number
+   * only the empty folder goes: `copyTree` clears up its own half, and after a kill nobody can say whose it is.
+   */
   async drop(): Promise<void> {
-    const what = this.isStill() ? lookAt(this.path) : undefined;
+    const what = this.#copy !== null && this.isStill() ? lookAt(this.path) : undefined;
     // A second name of a file goes as a name, for its flags and rights are those of the file.
     if (what?.isFile() === true && what.nlink > 1n) unlinkSync(this.path);
     else if (what !== undefined) await removeTree(this.path, () => this.isStill());
