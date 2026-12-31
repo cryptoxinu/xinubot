@@ -130,7 +130,7 @@
         set(id, request, .assumed)
       }
       try? await Task.sleep(for: house?.delay ?? .zero)
-      if isLocking, let ended = lockEnds(id, part.name) { return ended }
+      if isLocking, let ended = lockEnds(part) { return ended }
       if house?.silent.contains(id) == true {
         tell(id) {
           $0 = before
@@ -194,14 +194,18 @@
     }
 
     /// How a lock ends that does not lock, in the words of the house.
-    private func lockEnds(_ id: PartId, _ name: String) -> HouseActAnswer? {
-      let name = name.prefix(1).lowercased() + name.dropFirst()
+    private func lockEnds(_ part: HousePart) -> HouseActAnswer? {
+      let id = part.id
+      let plain = part.name.prefix(1).lowercased() + part.name.dropFirst()
+      // A name that the lock gave itself stands in quotation marks.
+      let isOwn = part.nameBy == .device
+      let name = isOwn ? "“\(part.name)”" : "the \(plain)"
       if house?.jams.contains(id) == true {
         tell(id) {
           $0.state = [HouseState(ability: .lock, value: .string("jammed"), at: $1, source: .told)]
           $0.asked = nil
         }
-        let words = "The \(name) is jammed. It did not lock."
+        let words = "\(isOwn ? name : "The \(plain)") is jammed. It did not lock."
         return HouseActAnswer(
           outcomes: [HouseActOutcome(part: id, result: .failed, at: time, words: words)],
           code: .houseRefused, words: words)
@@ -218,7 +222,7 @@
       return HouseActAnswer(
         outcomes: [
           HouseActOutcome(
-            part: id, result: .init(rawValue: "sent"), at: time, words: "Locking the \(name) ...")
+            part: id, result: .init(rawValue: "sent"), at: time, words: "Locking \(name) ...")
         ])
     }
 

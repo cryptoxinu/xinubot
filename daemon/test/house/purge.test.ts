@@ -68,7 +68,7 @@ test('house.purge: the late answer of a lamp whose row was purged is not taken f
   for (const n of [1, 2]) h.driver.answers.set(prt(n), () => new Promise(() => undefined));
   assert.equal(h.says('turn on the desk lamp'), true);
   await h.clock.advance(3_000);
-  assert.equal(h.last().body.line, 'Desk lamp did not answer.');
+  assert.equal(h.last().body.line, '“Desk lamp” did not answer.');
   const gone = rowsOf(h, h.last().id);
   const last = h.log_().at(-1)?.['id'];
   assert.deepEqual(gone, [`hlg:${Number(last)}`], 'it is the last row');
@@ -78,13 +78,13 @@ test('house.purge: the late answer of a lamp whose row was purged is not taken f
   await h.clock.advance(10);
   h.driver.tells(1, 'power', 'on');
   await h.clock.advance(10);
-  assert.equal(h.last().body.line, 'Big lamp: on, sent and not confirmed yet.');
+  assert.equal(h.last().body.line, '“Big lamp”: on, sent and not confirmed yet.');
   // What the desk lamp says now is a line of its own, and ends no act of anybody.
   const big = h.log_().findLast((l) => l['part_id'] === prt(2));
   assert.equal(big?.['result'], 'sent');
   h.driver.tells(2, 'power', 'on');
   await h.clock.advance(10);
-  assert.equal(h.last().body.line, 'Big lamp: on.');
+  assert.equal(h.last().body.line, '“Big lamp”: on.');
 });
 
 test('house.known: each name he uses for a thing is one line in his own space, and its undo takes it back', async (t) => {

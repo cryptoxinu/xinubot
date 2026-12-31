@@ -165,7 +165,7 @@ test('house.trouble: an away server holds only its own part of a two-house routi
   assert.deepEqual(l.holds(slug), []);
   await l.passes(MINUTE, 1000);
   assert.deepEqual(
-    l.lake.asked.filter((a) => a.startsWith('act ')),
+    l.lake().asked.filter((a) => a.startsWith('act ')),
     ['act power "on"'],
   );
   assert.deepEqual(l.acts(), []);
@@ -182,11 +182,11 @@ test('house.trouble: a routine does not repeat a remote send with no answer', as
     d.has(11, { name: 'Porch lamp', kind: 'light', told: { power: 'off' } }, THERE);
   });
   await l.on('Porch', { when: MOTION, do: [power(11, 'on')] });
-  l.lake.answers.set(prt(11), () => Promise.resolve('no_answer'));
+  l.lake().answers.set(prt(11), () => Promise.resolve('no_answer'));
   await l.tells(SENSOR, 'sensor', moves(true));
   await l.passes(MINUTE, 1000);
   assert.deepEqual(
-    l.lake.asked.filter((a) => a.startsWith('act ')),
+    l.lake().asked.filter((a) => a.startsWith('act ')),
     ['act power "on"'],
   );
   assert.ok(l.houseCards().some((c) => c.line.includes('Porch lamp')));

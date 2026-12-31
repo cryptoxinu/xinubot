@@ -16,12 +16,12 @@ test('house.truth: a card says "done" of nothing but what a device said after th
   // The row says off, from before. The lamp was switched on at the wall and nobody heard it.
   h.driver.answers.set(prt(1), NEVER);
   assert.equal(h.says('turn off the desk lamp'), true);
-  assert.equal(h.last().body.line, 'Desk lamp: off, sent and not confirmed yet.');
+  assert.equal(h.last().body.line, '“Desk lamp”: off, sent and not confirmed yet.');
   await h.clock.advance(2_000);
   assert.deepEqual(acts(h.driver), ['act power "off"'], 'it is asked');
-  assert.equal(h.last().body.line, 'Desk lamp: off, sent and not confirmed yet.');
+  assert.equal(h.last().body.line, '“Desk lamp”: off, sent and not confirmed yet.');
   await h.clock.advance(1_000);
-  assert.equal(h.last().body.line, 'Desk lamp did not answer.');
+  assert.equal(h.last().body.line, '“Desk lamp” did not answer.');
 });
 
 test('house.truth: a late word still counts for what the device had taken, for a lamp after 3 seconds and for a lock after 30', async (t) => {
@@ -34,25 +34,25 @@ test('house.truth: a late word still counts for what the device had taken, for a
   h.says('turn on the desk lamp');
   await h.clock.advance(3_000);
   const lamp = h.last();
-  assert.equal(lamp.body.line, 'Desk lamp did not answer.');
+  assert.equal(lamp.body.line, '“Desk lamp” did not answer.');
 
   h.driver.answers.set(prt(2), () => Promise.resolve('sent'));
   h.says('lock the front door');
   await h.clock.advance(20_000);
-  assert.equal(h.last().body.line, 'Locking the front door ...');
+  assert.equal(h.last().body.line, 'Locking “Front door” ...');
 
   h.driver.tells(1, 'power', 'on');
   await h.clock.advance(1);
   const mended = h.cards().find((c) => c.id === lamp.id)?.body;
-  assert.equal(mended?.line, 'Desk lamp: on.');
+  assert.equal(mended?.line, '“Desk lamp”: on.');
   assert.deepEqual(mended?.undo?.before, [{ part: prt(1), ability: 'power', value: 'off' }]);
   assert.equal(h.part(1)?.reach, 'ok');
 
   await h.clock.advance(10_000);
-  assert.equal(h.last().body.line, 'The front door did not say that it is locked.');
+  assert.equal(h.last().body.line, '“Front door” did not say that it is locked.');
   h.driver.tells(2, 'lock', 'locked');
   await h.clock.advance(1);
-  assert.equal(h.last().body.line, 'Front door: locked.');
+  assert.equal(h.last().body.line, '“Front door”: locked.');
 });
 
 test('house.truth: what a lamp says later does not make an act done that it never took', async (t) => {
@@ -67,7 +67,7 @@ test('house.truth: what a lamp says later does not make an act done that it neve
   await h.clock.advance(1);
   const power = h.part(1)?.state.find((s) => s.ability === 'power');
   assert.deepEqual([power?.value, power?.source, h.part(1)?.reach], ['on', 'told', 'ok']);
-  assert.equal(h.last().body.line, 'Desk lamp did not answer.');
+  assert.equal(h.last().body.line, '“Desk lamp” did not answer.');
 });
 
 test('house.truth: a long blind is on its way for as long as it moves', async (t) => {
@@ -84,7 +84,7 @@ test('house.truth: a long blind is on its way for as long as it moves', async (t
   assert.match(h.last().body.line, /sent and not confirmed yet/);
   h.driver.tells(1, 'cover', { position: 0, moving: false });
   await h.clock.advance(1);
-  assert.equal(h.last().body.line, 'Study blind: closed.');
+  assert.equal(h.last().body.line, '“Study blind”: closed.');
 });
 
 test('house.truth: of a blind that says nothing nobody says that it did not close', async (t) => {
@@ -94,7 +94,7 @@ test('house.truth: of a blind that says nothing nobody says that it did not clos
   h.driver.answers.set(prt(1), NEVER);
   h.says('close the study blind');
   await h.clock.advance(30_000);
-  assert.equal(h.last().body.line, 'Study blind did not say that it is closed.');
+  assert.equal(h.last().body.line, '“Study blind” did not say that it is closed.');
 });
 
 test('house.truth: "Undo" sets back all that could be seen, and nothing lights up on the way', async (t) => {
@@ -132,12 +132,12 @@ test('house.truth: a crash in the middle of an act leaves a card that says what 
   h.says('turn off the desk lamp and the shelf lamp');
   await h.clock.advance(10);
   const { id, body } = h.last();
-  assert.match(body.line, /Shelf lamp: off, sent and not confirmed yet/);
+  assert.match(body.line, /“Shelf lamp”: off, sent and not confirmed yet/);
   // Another daemon on the same store, as after a crash.
   const again = h.make();
   await again.begin();
   const mended = h.cards().find((c) => c.id === id)?.body;
-  assert.match(mended?.line ?? '', /^Desk lamp: off\. .*Shelf lamp/);
+  assert.match(mended?.line ?? '', /^“Desk lamp”: off\. .*“Shelf lamp”/);
   assert.doesNotMatch(mended?.line ?? '', /not confirmed yet/);
   assert.equal(mended?.undo, undefined);
   await again.end();
@@ -150,7 +150,7 @@ test('house.truth: a sentence works in every space of his, and its card belongs 
   const at = h.wrote('turn off the desk lamp', undefined, work);
   assert.equal(h.says('turn off the desk lamp', { at, space: 'work' }), true);
   await h.clock.advance(10);
-  assert.deepEqual([h.last().body.line, h.last().labels.spaces], ['Desk lamp: off.', ['work']]);
+  assert.deepEqual([h.last().body.line, h.last().labels.spaces], ['“Desk lamp”: off.', ['work']]);
 });
 
 test('house.truth: a sentence that waited for more than two minutes is asked about first', async (t) => {
@@ -185,27 +185,27 @@ test('house.truth: the words for one and for many read like sentences', async (t
     await h.calls('act', { parts: parts.map(prt), ability, value }, { said: 'I am home', reads: 'web' });
     return h.last().body.line;
   };
-  assert.equal(await asked([1], 'power', 'on'), 'Turn on Coffee corner?');
-  assert.equal(await asked([1, 2], 'power', 'on'), 'Turn on Coffee corner and Radio?');
+  assert.equal(await asked([1], 'power', 'on'), 'Turn on “Coffee corner”?');
+  assert.equal(await asked([1, 2], 'power', 'on'), 'Turn on “Coffee corner” and “Radio”?');
   assert.equal(await asked([4, 5, 6, 7], 'power', 'on'), 'Turn on 4 lights?');
   assert.equal(await asked([1, 2, 4, 5], 'power', 'on'), 'Turn on 4 things?');
-  assert.equal(await asked([4], 'level', 40), 'Set Lamp a to 40%?');
+  assert.equal(await asked([4], 'level', 40), 'Set “Lamp a” to 40%?');
   assert.equal(await asked([4, 5, 6, 7], 'level', 40), 'Set 4 lights to 40%?');
-  assert.equal(await asked([3], 'cover', 100), 'Open Study blind?');
+  assert.equal(await asked([3], 'cover', 100), 'Open “Study blind”?');
 
   const line = async (words: string): Promise<string> => {
     assert.equal(h.says(words), true, words);
     await h.clock.advance(10);
     return h.last().body.line;
   };
-  assert.equal(await line('turn on the radio'), 'Radio: on.');
-  assert.equal(await line('set lamp a to 40%'), 'Lamp a: 40%.');
-  assert.equal(await line('open the study blind'), 'Study blind: open.');
+  assert.equal(await line('turn on the radio'), '“Radio”: on.');
+  assert.equal(await line('set lamp a to 40%'), '“Lamp a”: 40%.');
+  assert.equal(await line('open the study blind'), '“Study blind”: open.');
   h.driver.tells(1, 'power', 'on');
   await h.clock.advance(1);
   h.driver.answers.set(prt(1), () => Promise.resolve('no_answer'));
   h.driver.answers.set(prt(2), () => Promise.resolve('no_answer'));
-  assert.equal(await line('turn off all the plugs'), 'Coffee corner and Radio did not answer.');
+  assert.equal(await line('turn off all the plugs'), '“Coffee corner” and “Radio” did not answer.');
 });
 
 test('house.truth: a card says which text from outside led a bot to it', async (t) => {
@@ -266,7 +266,7 @@ test('house.scene: "Save this as a scene called ..." keeps what is there, by a s
   assert.equal(h.says('save this as a scene called cosy evening'), true);
   assert.equal(
     h.last().body.line,
-    'Saved: cosy evening, with Desk lamp, Shelf lamp and Study blind as they are now.',
+    'Saved: cosy evening, with “Desk lamp”, “Shelf lamp” and “Study blind” as they are now.',
   );
   assert.deepEqual(acts(h.driver), []);
   for (const words of ['turn off the desk lamp', 'turn on the shelf lamp', 'close the study blind'])
@@ -291,7 +291,7 @@ test('house.scene: "Save this as a scene called ..." keeps what is there, by a s
     { name: 'Cosy evening', parts: [prt(1)] },
     { said: 'make cosy evening only the desk lamp' },
   );
-  assert.equal(json['tell'], 'Saved anew: Cosy evening, with Desk lamp as it is now.');
+  assert.equal(json['tell'], 'Saved anew: Cosy evening, with “Desk lamp” as it is now.');
   assert.deepEqual(
     h.view().groups.map((g) => [g.kind, g.members.map((m) => m.part)]),
     [['scene', [prt(1)]]],

@@ -178,9 +178,8 @@ export async function rulesLab(
       b.tx((x) => answer.handled(x));
       return houseCards().at(-1) ?? null;
     },
-    get lake() {
-      return the(lake);
-    },
+    /** Of the other house. A lab without one has none. */
+    lake: () => the(lake),
     get driver() {
       return the(driver);
     },

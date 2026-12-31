@@ -9,7 +9,7 @@ import type { Ability, Kind, Limits, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { readPart } from './rows.ts';
 import { dropState, writeState } from './values.ts';
-import { didNot } from './words.ts';
+import { didNot, partName } from './words.ts';
 
 /** How an act ended, as the log keeps it. `sent` and `away` are no end. */
 export type End = 'confirmed' | 'no_answer' | 'refused' | 'replaced' | 'failed';
@@ -70,13 +70,15 @@ export class Results {
 function outcomeIn(r: Reader, id: number): HouseActOutcome | null {
   const row = r
     .prepare(
-      `SELECT l.*, p.name, p.kind, p.limits FROM house_log l JOIN house_parts p ON p.id = l.part_id WHERE l.id = ?`,
+      `SELECT l.*, p.name, p.name_by, p.kind, p.limits FROM house_log l JOIN house_parts p ON p.id = l.part_id WHERE l.id = ?`,
     )
     .get([id]);
   if (row === undefined || !ENDS.has(row['result'])) return null;
   const result = row['result'] as End;
   const { ability, asked } = askedIn(row);
-  const [name, kind] = [String(row['name']), row['kind'] as Kind];
+  // As the sentence said it at the time: a name that a device gave itself stands in quotation marks.
+  const name = partName({ name: String(row['name']), nameBy: String(row['name_by']) });
+  const kind = row['kind'] as Kind;
   const limits = JSON.parse(String(row['limits'])) as Limits;
   const words = didNot(
     { name, kind, ability, value: asked, isWatched: needsItsWord(kind, ability, asked, limits) },
