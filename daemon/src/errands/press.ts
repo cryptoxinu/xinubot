@@ -204,7 +204,7 @@ export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Pro
   requireLetOut(p, e, look);
   if (e.plan.chat !== undefined) {
     // Its window comes up some time after the form before it was sent.
-    if (look.talk === undefined && look.map.fields.length === 0)
+    if (look.talk === undefined ? look.map.fields.length === 0 : look.talk.cases.length === 0)
       look = await lookForChat(p, tabs, e, { page: e.plan.at, isOpened: opens, signal: o.ctx.signal });
     const { talk } = look;
     const { visit } = look.facts;

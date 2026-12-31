@@ -364,3 +364,39 @@ test(
     assert.deepEqual([desk.heard(), d.releases()], [[], ['step unknown']], d.story());
   },
 );
+
+test(
+  'support.swapped: another case that begins after the first message gets none, though all the words stand there',
+  skip,
+  async (t) => {
+    const HELLO = 'Hello, the lamp of order LK-20417 came broken.';
+    const { d, desk, run } = await chat(
+      t,
+      (bot) => [
+        ...[writes(bot, HELLO), writes(bot, 'I would like my money back for it.')],
+        ...[bot.does('close'), says('It is another chat now.')],
+      ],
+      '/help/later',
+    );
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    assert.deepEqual([desk.heard(), d.releases()], [[HELLO], ['step done']], d.story());
+    assert.match(
+      JSON.stringify(d.script.seen.map((s) => s.blocks)),
+      /another chat than the one that was signed for/,
+    );
+  },
+);
+
+test(
+  'support.nameless: a chat that says nowhere which case it is belongs to the owner before anybody signs for it',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => [opens(bot, '/help/nameless'), says('That one is yours.')]);
+    const desk = laysDesk(d.web);
+    const state = await d.ask(await d.thread(), `Write to the help desk at ${SITE}/help/nameless. ${WISH}`);
+    assert.equal(state, 'succeeded', d.story());
+    assert.deepEqual([desk.heard(), d.errand()['state']], [[], 'handed_over'], d.story());
+    assert.match(String(d.errand()['outcome']), /names the case/);
+  },
+);

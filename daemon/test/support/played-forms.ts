@@ -61,6 +61,8 @@ export interface PlayedPage {
   lines?: string[];
   /** The pieces that it is made of. */
   places?: string[] | undefined;
+  /** The number of its case. Empty: it names none. */
+  case?: string | undefined;
   /** A check for people beside its fields. */
   isSolved?: boolean | undefined;
   /** Nobody can read what it sends. */
@@ -175,7 +177,10 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
       ...{ payment: FREE, money: moneyLines([text]), ...pressedIn(p) },
       visit: page.visit ?? p.lease.id,
-      places: (page.places ?? ['1.1/0']).map((n) => ({ n, text: '' })),
+      places: [
+        { n: `@ data-case ${page.case ?? '20417'}`, text: '', holds: true as const },
+        ...(page.places ?? ['1.1/0']).map((n) => ({ n, text: '' })),
+      ].slice(page.places?.length === 0 ? 1 : 0),
       ...(page.lines === undefined ? {} : { lines: [...page.lines] }),
       ...(page.isSolved === undefined
         ? {}

@@ -24,6 +24,8 @@ export interface Talk {
   lines: string[];
   /** The pieces of the window by their digests. A chat that was put in the place of this one has others. */
   places: string[];
+  /** What names this very case or session, by its digests. Without one nobody can say that it stays the same. */
+  cases: string[];
   /** Whoever reads what is written there. */
   receives: string[];
 }
@@ -63,6 +65,7 @@ export function talkOf(facts: FormFacts): Talk | null {
     ...(send === undefined ? {} : { send: { ref: send.ref, name: send.name } }),
     lines: saidOn(facts, documents),
     places: placesIn(facts.places ?? []),
+    cases: casesIn(facts.places ?? []),
     // A window without an address of its own is one of the page. What it sends goes to an address, and that is watched.
     receives: [...new Set([facts.origin, ...documents, ...facts.sendsTo])].filter((o) => o !== 'null').sort(),
   };
@@ -119,7 +122,7 @@ export function begun(
   const lines = talk.lines.slice(-TALK_READ).map((l) => clean(l.slice(0, MOST_LINE)));
   return {
     ...{ ...chat, seen: seenIn(talk.lines, chat.seen), window: visit, isRead: undefined },
-    ...{ opening: marksIn(talk.lines), exchanged: [], places: talk.places },
+    ...{ opening: marksIn(talk.lines), exchanged: [], places: talk.places, cases: talk.cases },
     log: lines.map((text) => ({ by: 'desk' as const, text, at: now, isOld: true as const })),
   };
 }
@@ -187,6 +190,46 @@ export const placesIn = (all: NonNullable<FormFacts['places']>): string[] => [
       .map(({ n, text }) => markOf(text.replace(TIMES, '') === text ? n : n.replace(/\/\d+$/, ''))),
   ),
 ];
+/** A name of one case or session, and not of the window that shows it, of its page or of one message in it. */
+const CASE =
+  /^(?:.*-)?(?:(?:session|case|ticket|thread|conversation)s?(?:-?(?:id|key|no|nr|number|uuid|ref|token))?|chats?-?(?:id|key|no|nr|number|uuid|ref|token))$/;
+const NO_CASE = /(?:^|-)(?:widget|site|account|app|embed|test|theme|message|msg)(?:-|$)/;
+const CASE_ID = /^(.*(?:session|case|ticket|thread|conversation|chat))s?[-_:]+(.+)$/i;
+const plainName = (name: string): string =>
+  name
+    .replace(/([a-z])([A-Z])/g, '$1-$2')
+    .replace(/[_:.]+/g, '-')
+    .toLowerCase();
+/** A word such as "open" or "1" names no case. */
+const isId = (value: string): boolean => /\d/.test(value) && value.replace(/[^a-z\d]/gi, '').length >= 4;
+/** The names and values in an address: `?case=20417`, `/tickets/20417`, and the same behind its `#`. */
+function namedIn(address: string): [string, string][] {
+  const url = URL.parse(address);
+  if (url === null) return [];
+  const [path = '', ...more] = url.hash.slice(1).split('?');
+  const steps = `${url.pathname}/${path}`.split('/').filter((x) => x !== '');
+  return [
+    ...url.searchParams,
+    ...new URLSearchParams(more.length > 0 ? more.join('?') : path),
+    ...steps.slice(1).map((x, i): [string, string] => [`${steps[i] ?? ''}-id`, x]),
+  ];
+}
+/** What names the very case or session in which somebody writes: around the field, or in the address of its document. */
+export function casesIn(all: NonNullable<FormFacts['places']>): string[] {
+  const names = all.flatMap(({ n, holds }): [string, string][] => {
+    if (holds !== true || !n.startsWith('@ ')) return [];
+    const [, name = '', value = ''] = /^@ (\S+) ([^]*)$/.exec(n) ?? [];
+    if (name === '') return namedIn(n.slice(2));
+    if (name !== 'id') return [[name, value]];
+    if (NO_CASE.test(plainName(value))) return [];
+    const [, of = '', id = ''] = CASE_ID.exec(value) ?? [];
+    return [[`${of}-id`, id]];
+  });
+  const own = names
+    .map(([name, value]): [string, string] => [plainName(name), value])
+    .filter(([name, value]) => CASE.test(name) && !NO_CASE.test(name) && isId(value));
+  return [...new Set(own.map(([name, value]) => markOf(`${name} ${value}`)))].sort();
+}
 /** What stands there beyond what the window had when it was first seen: all that was said since, by either side. */
 export function exchangedIn(lines: readonly string[], opening: readonly string[]): string[] {
   const left = new Map<string, number>();
@@ -211,33 +254,32 @@ export const isBlank = ({
   opening = [],
   exchanged = [],
   places = [],
-}: Pick<Chat, 'opening' | 'exchanged' | 'places'>): boolean =>
-  opening.length + exchanged.length === 0 || places.length === 0;
+  cases = [],
+}: Pick<Chat, 'opening' | 'exchanged' | 'places' | 'cases'>): boolean =>
+  opening.length + exchanged.length === 0 || places.length === 0 || cases.length === 0;
 /**
  * Whether the conversation that the owner has signed for stands in the window still (rule 18). A site can end it and begin
- * another one in the same place, and every desk greets and asks alike, so one line proves nothing, and neither does the
- * document alone. All that was said there since has to stand there, in its order. With it goes what the window had when it
- * was first seen, unless a message from here stands in the very same document; and in another document, as when the page
- * loads itself anew, one has to stand there. Before the first message from here the window also has to be made of the very
- * same pieces, for another case can begin with the same words. `unknown`: a message from here was never shown, or there is
- * nothing by which the window could be known.
+ * another one in the same place, and every desk greets and asks alike, so words prove nothing alone. Before each message it
+ * has to be the very same document, which names the very same case, with the pieces that the window was made of when the first
+ * message was written, and with all that was said since, in its order. `unknown`: a message from here was never shown, or
+ * there is nothing by which the window could be known.
  */
 export function isSameTalk(
-  chat: Pick<Chat, 'log' | 'mine' | 'seen' | 'window' | 'opening' | 'exchanged' | 'places'>,
-  { lines, places }: { lines: readonly string[]; places: readonly string[] },
+  chat: Pick<Chat, 'mine' | 'seen' | 'window' | 'opening' | 'exchanged' | 'places' | 'cases'>,
+  is: { [K in 'lines' | 'places' | 'cases']: readonly string[] },
   visit: string | undefined,
 ): 'same' | 'other' | 'unknown' {
-  const { opening = [], exchanged = [] } = chat;
-  const now = marksIn(lines);
-  const { left } = newLines(lines, chat.seen, chat.mine);
-  const isThere = visit !== undefined && chat.window === visit;
-  const hasOurs = chat.log
-    .filter((l) => l.by === 'me')
-    .flatMap((l) => l.text.split('\n').map(oneLine))
-    .some((l) => l !== '' && !left.includes(l));
-  if (!standsIn(exchanged, now) || (!isThere && !hasOurs)) return 'other';
-  if (!(isThere && hasOurs) && !standsIn(opening, now)) return 'other';
-  if (!hasOurs && chat.places?.every((x) => places.includes(x)) === false) return 'other';
+  const { opening = [], exchanged = [], places = [], cases = [] } = chat;
+  const now = marksIn(is.lines);
+  const { left } = newLines(is.lines, chat.seen, chat.mine);
+  const isIts =
+    visit !== undefined &&
+    chat.window === visit &&
+    cases.join(' ') === is.cases.join(' ') &&
+    places.every((x) => is.places.includes(x)) &&
+    standsIn(opening, now) &&
+    standsIn(exchanged, now);
+  if (!isIts) return 'other';
   return left.length > 0 || isBlank(chat) ? 'unknown' : 'same';
 }
 

@@ -598,6 +598,8 @@ export interface RawPlace {
   n: string;
   /** What it says. Empty for a field, and for what the page calls the window. */
   text: string;
+  /** Such a name, of the very part of the page in which somebody writes: its address, or an element around the field. */
+  holds?: true;
 }
 /**
  * Tells the pieces of a window apart by what they are and not by what they say: a chat that is replaced by another one
@@ -623,13 +625,16 @@ export function watchPlaces(): { now: () => RawPlace[] } {
   const watched = new WeakSet<object>();
   const names = /session|case|ticket|thread|conversation|chat|uuid|(?:^|[-_])(?:id|key)$/i;
   /** It changes with what somebody does there, and says nothing of which one it is. */
-  const changes = /(?:state|status|count|unread|open|size|width|height|index|time|at|version|focus(?:ed)?)$/i;
+  const changes =
+    /(?:state|status|count|unread|open|size|width|height|index|time|[-_]at|version|focus(?:ed)?)$/i;
   const most = 4000;
   return {
     now: () => {
       note(observer.takeRecords());
       const trees: (DomDocument | DomTree)[] = [document];
-      const found: RawPlace[] = [{ n: `@ ${document.location.href}`, text: '' }];
+      const found: RawPlace[] = [];
+      const named: { e: Dom; n: string }[] = [];
+      const fields: Dom[] = [];
       for (let i = 0; i < trees.length && i < 2000; i++) {
         const tree = trees[i];
         if (tree === undefined) break;
@@ -637,22 +642,23 @@ export function watchPlaces(): { now: () => RawPlace[] } {
         watched.add(tree);
         for (const e of list(tree.querySelectorAll('*'))) {
           if (e.shadowRoot !== null) trees.push(e.shadowRoot);
-          if (found.length > most) return [];
+          if (found.length + named.length > most) return [];
           for (const { name, value } of list(e.attributes)) {
             // Its own name says something only when it speaks of a chat: many a page makes up new ones all the time.
             const isName = name === 'id' ? /\d/.test(value) && names.test(value) : names.test(name);
             if (isName && !changes.test(name) && !/^(?:|true|false|open|closed)$/.test(value))
-              found.push({ n: `@ ${name} ${value.slice(0, 300)}`, text: '' });
+              named.push({ e, n: `@ ${name} ${value.slice(0, 300)}` });
           }
           if (e.tagName === 'INPUT' && e.type === 'hidden') {
             const { name = '', value = '' } = e;
-            if (names.test(name)) found.push({ n: `@ ${name} ${value.slice(0, 300)}`, text: '' });
+            if (names.test(name)) named.push({ e, n: `@ ${name} ${value.slice(0, 300)}` });
             continue;
           }
           if (/^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName)) continue;
           if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
           const isField = e.matches('input, textarea, [contenteditable]');
           if (isField) found.push({ n: numberOf(e), text: '' });
+          if (isField && e.type !== 'file') fields.push(e);
           // What somebody writes in a field is no part of the window.
           if (isField || e.isContentEditable === true) continue;
           for (const x of list(e.childNodes)) {
@@ -661,7 +667,19 @@ export function watchPlaces(): { now: () => RawPlace[] } {
           }
         }
       }
-      return found;
+      const around = new Set<Dom>();
+      for (const f of fields)
+        for (let e: Dom | null = f; e !== null; e = e.parentElement ?? e.getRootNode().host ?? null)
+          around.add(e);
+      const holds = (e: Dom): boolean =>
+        around.has(e) || (e.type === 'hidden' && e.form != null && fields.some((f) => f.form === e.form));
+      const nameOf = (n: string, isIts: boolean): RawPlace =>
+        isIts ? { n, text: '', holds: true } : { n, text: '' };
+      return [
+        nameOf(`@ ${document.location.href}`, fields.length > 0),
+        ...named.map(({ e, n }) => nameOf(n, holds(e))),
+        ...found,
+      ];
     },
   };
 }

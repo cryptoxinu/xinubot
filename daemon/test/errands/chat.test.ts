@@ -25,6 +25,8 @@ interface Desk {
   visit: string;
   /** The pieces that it is made of. */
   places?: string[];
+  /** The number of the case that it names. Empty: none. */
+  case?: string;
   /** Whom it talks to through a line that stays open. */
   open?: string[];
   /** A check for people in it, once there is one, and whether nobody can read what it sends. */
@@ -95,6 +97,9 @@ async function chatDay(t: TestContext, turns: readonly Do[], before?: PlayedPage
     },
     get places() {
       return desk.places;
+    },
+    get case() {
+      return desk.case;
     },
     get lines() {
       return desk.open ?? [];
@@ -412,6 +417,42 @@ test('chat.other: a window whose pieces nobody can tell apart is the owner’s',
   await d.over();
   assert.deepEqual([d.state(), d.heard()], ['handed_over', []], story(d));
 });
+
+test('chat.case: a window that names no case and no session is the owner’s, and no word is written there', async (t) => {
+  const d = await chatDay(t, [...BEGINS, write(HELLO), ends]);
+  d.desk.case = '';
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  await d.over();
+  assert.deepEqual([d.state(), d.heard()], ['handed_over', []], story(d));
+  assert.match(String(d.rows('SELECT outcome FROM errands')[0]?.['outcome']), /names the case/);
+});
+
+for (const [what, changes] of [
+  ['names another case', { case: '20418' }],
+  ['is made of other pieces', { places: ['1.2/0'] }],
+] as const)
+  test(`chat.case: a window that ${what} after the first message has to be signed for anew, whatever stands in it`, async (t) => {
+    const d = await chatDay(t, [
+      ...[...BEGINS, write(HELLO), write(MORE), write('Is it on its way?'), ask],
+      ...[write(MORE), close, ends],
+    ]);
+    d.desk.moves = (act) => {
+      if (act.kind === 'click' && act.ref === 'e3' && d.heard().length === 1) Object.assign(d.desk, changes);
+    };
+    await d.ask(d.talk, ORDER);
+    await d.signs('sheet');
+    await until(
+      'the second sheet',
+      () => d.rows("SELECT 1 FROM errands WHERE step = 'more'").length > 0,
+      40_000,
+    ).catch(() => assert.fail(`${d.heard().join(' | ')}\n${story(d)}`));
+    assert.deepEqual(d.desk.lines, [WELCOME, `You: ${HELLO}`], 'its words tell it apart');
+    assert.deepEqual([d.heard(), releases(d)], [[HELLO], ['step done', 'step done']], story(d));
+    await d.signs('more');
+    await d.over();
+    assert.deepEqual(d.heard(), [HELLO, MORE], story(d));
+  });
 
 test('chat.asked_first: who writes is for the owner also when the desk had asked it before anybody came', async (t) => {
   const [ASKED, OWN] = ['Are you a bot?', 'It is me. A program helps me to write.'];

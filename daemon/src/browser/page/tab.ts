@@ -259,6 +259,8 @@ export class Tab {
   #message: Pick<Going, 'url' | 'method' | 'body'> | null = null;
   /** Another one was to take it to another address, and was held back. */
   #isElsewhere = false;
+  /** Before a message goes to another origin, the browser itself asks there once whether it may. */
+  #ahead: string | null = null;
   /** When the message of a chat was sent, by the clock that nobody sets. */
   #saidAt: number | null = null;
   /** The page wanted to send its form while a field was filled in, and was not let. */
@@ -451,7 +453,7 @@ export class Tab {
   #begins(): void {
     [this.#sent, this.#form, this.#strayed] = [[], null, null];
     [this.#isOut, this.#sentItself, this.#held] = [false, false, []];
-    [this.#message, this.#isElsewhere, this.#saidAt] = [null, false, null];
+    [this.#message, this.#isElsewhere, this.#saidAt, this.#ahead] = [null, false, null, null];
     this.#gone.clear();
   }
   /** Nobody fills in a form here any more, so nothing that leaves the page is held back. */
@@ -904,7 +906,8 @@ export class Tab {
     const url = URL.parse(r.url);
     if (url === null || !/^https?:$/.test(url.protocol)) return true;
     const onlyAsks = ONLY_ASKS.has(r.method);
-    const takes = isTalk && this.#takesWritten(r);
+    const isSaying = isTalk && this.#isSaying;
+    const takes = isTalk && !(isSaying && r.isAhead) && this.#takesWritten(r);
     const holds = takes || this.#finder.isIn(r.url, r.body);
     if (this.#to.includes(url.origin)) {
       // A page that goes on by itself with what stands in it has sent its form.
@@ -922,7 +925,7 @@ export class Tab {
     const isUnread = r.hasBody && r.body === undefined;
     // Whoever only counts visitors gets nothing either, and that says nothing of the form.
     const isForm = holds || isUnread || (r.isDocument && !onlyAsks);
-    if (!isForm && (onlyAsks || (isOfSite && !(isTalk && this.#isSaying)))) return true;
+    if (!isForm && (isSaying ? r.isLedOn : onlyAsks || isOfSite)) return true;
     if (isForm) this.#stray(url);
     return false;
   }
@@ -937,9 +940,9 @@ export class Tab {
   }
   /**
    * One press sends one message, and the owner's signature counts it once: whatever else is to take it along stays here, also
-   * under another number or to another address. While it is on its way nothing else is sent either, since nobody can say that
-   * it is not the same message in other signs, and what nobody can read is not sent at all. A site that leads the first one
-   * on asks for it again itself.
+   * under another number or to another address. While it is on its way nothing else leaves either, not even what only asks,
+   * since nobody can say that it is not the same message in other signs; and what nobody can read is not sent at all. A site
+   * that leads the first one on asks for it again itself.
    */
   #isOnly(r: Going, takes: boolean): boolean {
     if (r.isLedOn) return true;
@@ -947,7 +950,7 @@ export class Tab {
     const it = { url, method, ...(body === undefined ? {} : { body }) };
     if (!takes) {
       const isUnread = r.hasBody && body === undefined;
-      if (ONLY_ASKS.has(method) || !(this.#isSaying || isUnread)) return true;
+      if (this.#isSaying ? this.#goesAhead(r) : !isUnread) return true;
       this.#held = [...this.#held, { ...it, isNew: true }];
       return false;
     }
@@ -961,11 +964,17 @@ export class Tab {
     this.#isElsewhere ||= first.method !== method || addressIn(first.url) !== addressIn(url);
     return false;
   }
+  /** The one question of the browser before the message. What it asks for has to be where the message goes then. */
+  #goesAhead({ url, isAhead }: Going): boolean {
+    if (!isAhead || this.#message !== null || this.#ahead !== null) return false;
+    this.#ahead = url;
+    return true;
+  }
   /** Nobody has seen that the message left once and that the site has answered it. What the page shows proves nothing. */
   get #isUntold(): boolean {
     if (this.#saidAt === null) return false;
     const it = this.#message;
-    if (it === null || this.#isElsewhere) return true;
+    if (it === null || this.#isElsewhere || (this.#ahead ?? it.url) !== it.url) return true;
     // Of a beacon or a picture that takes it along no answer comes, so it is not among these.
     const sent = this.#sent.find(({ request: q }) => isRequest(q, it));
     return sent?.isOver !== true || sent.status === null || sent.status >= 400;
@@ -1670,7 +1679,7 @@ export class Tab {
     const said = all.filter((x) => x !== null).filter((x) => x.known.length > 0);
     if (said.length < all.length) return null;
     return said.flatMap(({ no, known }) =>
-      known.map(({ n, text }) => ({ n: n.startsWith('@') ? n : `${no}.${n}`, text })),
+      known.map((x) => (x.n.startsWith('@') ? x : { ...x, n: `${no}.${x.n}` })),
     );
   }
   /** The forms in which this frame stands, in the document around it and in those around that. Null: nobody can say it. */

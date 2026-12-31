@@ -57,6 +57,8 @@ const HAS_LINE =
 const OTHER_CHAT = 'this is another chat than the one that was signed for: use `ask`, or `close` it';
 const NOTHING_THERE =
   'nothing stands in the chat by which it could be known again, so nobody can say that it stays the same one: it is the owner’s';
+const NO_CASE =
+  'nothing on the page names the case or the session of this chat, so nobody can say that it stays the same one: it is the owner’s';
 const UNTOLD =
   'nobody has seen that the message left once and that the site took it, whatever the window shows';
 const THEY_WROTE = 'they have written meanwhile, and nothing was sent: call `listen`, and answer that';
@@ -98,6 +100,7 @@ export function theirsIn({ facts, talk }: Pick<Look, 'facts' | 'talk'>): string 
   if (facts.challenge !== undefined && !facts.challenge.solved)
     return 'the chat shows a check that only the owner can pass';
   if (talk !== undefined && (facts.lines ?? []).length > 0) return HAS_LINE;
+  if (talk?.cases.length === 0) return NO_CASE;
   return null;
 }
 
@@ -312,8 +315,8 @@ export class Chats {
       const next = withChat(p, t, e, {
         ...{ seen: seenIn(lines, chat.seen), mine: left, window },
         exchanged: exchangedIn(lines, chat.opening ?? []),
-        // What it was not known by when it was signed for it is not known by later.
-        ...(isBlank(chat) || places.length === 0 ? {} : { places }),
+        // What came to the window before the first message belongs to it. From there on it is known by what is said.
+        ...(isBlank(chat) || places.length === 0 || chat.log.some((l) => l.by === 'me') ? {} : { places }),
         ...(isFirst ? { isRead: true as const } : {}),
         unread: [...chat.unread, ...texts].slice(-MOST_LOG),
         log: [...chat.log, ...texts.map((text) => ({ by: 'desk' as const, text, at: now }))].slice(-MOST_LOG),

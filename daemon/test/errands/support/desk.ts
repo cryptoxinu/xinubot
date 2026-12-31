@@ -14,13 +14,19 @@ export interface Desk {
 /** How a window sends what is written there. */
 const POST =
   "await fetch('/desk', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: text });";
-/** A window that sends by its button, and shows what is written there and what the desk answers. */
-const WINDOW = `<div id=talk hidden><div id=log></div><textarea id=box aria-label="Message"></textarea>
+/** What names its case. */
+const NAMED = ' data-case="HD-20417"';
+/**
+ * A window that sends by its button, and shows what is written there and what the desk answers. It asks for that again when
+ * it was not let.
+ */
+const WINDOW = `<div id=talk${NAMED} hidden><div id=log></div><textarea id=box aria-label="Message"></textarea>
   <button type=button id=go>Send</button></div><script>
   const [talk, log, box, go] = ['talk', 'log', 'box', 'go'].map((id) => document.getElementById(id));
   const shows = (text) => { const p = document.createElement('p'); p.textContent = text; log.append(p) };
-  const hears = async () => { for (;;) for (const l of await (await fetch('/desk/next')).json()) shows(l) };
-  const opens = () => { talk.hidden = false; shows('${NOTICE}'); hears().catch(() => undefined) };
+  const hears = async () => { for (;;) try { for (const l of await (await fetch('/desk/next')).json()) shows(l) }
+    catch { await new Promise((go) => setTimeout(go, 500)) } };
+  const opens = () => { talk.hidden = false; shows('${NOTICE}'); void hears() };
   go.addEventListener('click', async () => { const text = box.value; box.value = '';
     ${POST} shows('You: ' + text) });`;
 
@@ -62,6 +68,15 @@ export function laysDesk(web: FixtureWeb): Desk {
   web.set(`${HOST}/help/swaps`, {
     body: `<title>Help</title><h1>Help</h1>${WINDOW} opens();
       go.addEventListener('pointerenter', () => { log.replaceChildren(); shows('${NOTICE}') })</script>`,
+  });
+  // It begins another case while the second message is written, and leaves all the words of the first one.
+  web.set(`${HOST}/help/later`, {
+    body: `<title>Help</title><h1>Help</h1>${WINDOW} opens();
+      box.addEventListener('input', () => { if (log.textContent.includes('You: ')) talk.dataset.case = 'HD-20418' })</script>`,
+  });
+  // It says nowhere which case it is.
+  web.set(`${HOST}/help/nameless`, {
+    body: `<title>Help</title><h1>Help</h1>${WINDOW.replace(NAMED, '')} opens()</script>`,
   });
   // It shows each message as sent, and sends none.
   web.set(`${HOST}/help/echo`, {

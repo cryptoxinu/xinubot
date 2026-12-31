@@ -178,9 +178,10 @@ export interface FormFacts {
   /**
    * Of a page with one field, as the window of a chat is: the pieces that it is made of. One that was put in the place of
    * another has another `n`, also when it says the same, and of `3/1` the last number says how often its text was written
-   * anew. Missing: nobody could tell them apart.
+   * anew. A name that the page gives begins with `@`, and `holds` says that it is one of the part around the field. Missing:
+   * nobody could tell them apart.
    */
-  places?: { n: string; text: string }[];
+  places?: { n: string; text: string; holds?: true }[];
   /** Whoever a page can talk to through a line that stays open, which nobody can hold back. */
   lines?: string[];
   /**

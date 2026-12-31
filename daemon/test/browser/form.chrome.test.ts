@@ -472,7 +472,7 @@ describe('what a form asks', { skip: noChrome }, () => {
   });
 
   test('press.one_message: of one press one request takes the message along, under whatever number and to whatever address', async () => {
-    for (const path of ['/desk', '/desk/2', '/settled']) x.web.set(path, { body: 'ok' });
+    for (const path of ['/desk', '/desk/2']) x.web.set(path, { body: 'ok' });
     const post = (path: string, body: string): string =>
       `fetch('${path}', { method: 'POST', body: ${body} })`;
     const REVERSED = "[...text].reverse().join('')";
@@ -498,6 +498,19 @@ describe('what a form asks', { skip: noChrome }, () => {
         1,
       ],
       [
+        'and then in an address that nobody can read',
+        'Order LK-20417',
+        [post('/desk', numbered(1)), `fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`],
+        1,
+      ],
+      [
+        'after such an address',
+        'Order LK-20417',
+        [`fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`, post('/desk', numbered(1))],
+        1,
+      ],
+      ['beside a plain question', 'Order LK-20417', [post('/desk', numbered(1)), "fetch('/desk/2')"], 1],
+      [
         'to two addresses',
         'Order LK-20417',
         [post('/desk', numbered(1)), post('/desk/2', numbered(2))],
@@ -514,9 +527,9 @@ describe('what a form asks', { skip: noChrome }, () => {
           document.querySelector('button').addEventListener('click', () => {
             const text = document.querySelector('textarea').value;
             document.body.append('You: ' + text);
-            Promise.allSettled([${sends.join(', ')}]).then(() => fetch('/settled')) })</script>`,
+            Promise.allSettled([${sends.join(', ')}]).then(() => { document.title = 'settled' }) })</script>`,
       });
-      const [before, settled] = [count(), x.web.hits('/settled')];
+      const before = count();
       const tab = await opened(`/one/${n}`);
       const does = async (
         role: string,
@@ -531,7 +544,7 @@ describe('what a form asks', { skip: noChrome }, () => {
       };
       await does('textbox', 'Message', (ref) => ({ kind: 'type', ref, text, replace: true }), {});
       await does('button', 'Send', (ref) => ({ kind: 'click', ref }), { sends: true });
-      await until(`${what}: all of it is over`, () => x.web.hits('/settled') > settled);
+      await tab.page.waitForFunction("document.title === 'settled'");
       assert.equal(count() - before, arrives, what);
       assert.equal((await tab.form()).isUntold, isUntold, what);
     }
@@ -564,6 +577,21 @@ describe('what a form asks', { skip: noChrome }, () => {
       const now = await places();
       assert.ok(!before.every((n) => now.includes(n)), what);
     }
+  });
+
+  test('form.places: a name of a chat counts for the field when it stands around it, in its form or in its address', async () => {
+    x.web.set('/named', {
+      body: `<div data-ticket-id=20418><p>An older one</p></div>
+        <main data-session-id=ab12cd><form><input type=hidden name=thread_id value=t-4711>
+        <textarea aria-label=Message></textarea></form></main>`,
+    });
+    const tab = await opened('/named?case=20417');
+    const { places = [] } = await tab.form();
+    assert.deepEqual(
+      places.filter((p) => p.holds === true).map((p) => p.n),
+      [`@ ${SITE}/named?case=20417`, '@ data-session-id ab12cd', '@ thread_id t-4711'],
+    );
+    assert.ok(places.some((p) => p.n === '@ data-ticket-id 20418' && p.holds === undefined));
   });
 
   test('form.now: a check for people that has run out since the look is told as open', async () => {

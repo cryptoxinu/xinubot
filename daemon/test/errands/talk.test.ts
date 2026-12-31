@@ -5,6 +5,7 @@ import { chatSays } from '../../src/errands/chat-reader.ts';
 import { limitOf, sizeDeclared, sizeInWords, sizeSaid } from '../../src/errands/file-limit.ts';
 import { type SourceParts, insisted, valueOf } from '../../src/errands/sources.ts';
 import {
+  casesIn,
   exchangedIn,
   isBlank,
   isPassing,
@@ -133,7 +134,7 @@ test('talk.lines: what is new was said by the desk, but for our own words, each 
   assert.deepEqual(newLines(['Yes', 'Yes'], {}, ['Yes']), { said: ['Yes'], left: [] });
 });
 
-test('talk.same: a chat is known by all that was said in it, and before that by its window and what stood there', () => {
+test('talk.same: a chat is known by its case, its window and all that was said in it, before each message', () => {
   const [HELLO, ONE, MORE] = ['Hello, my lamp came broken.', 'Which lamp is it?', 'The one of last week.'];
   const [WELCOME, CASE] = ['Welcome to the help desk.', 'Case 7'];
   const opened = [WELCOME, CASE];
@@ -142,11 +143,12 @@ test('talk.same: a chat is known by all that was said in it, and before that by 
     lines: readonly string[],
     visit: string | undefined,
     places = ['a'],
-  ): string => isSameTalk(chat, { lines, places }, visit);
+    cases = ['c'],
+  ): string => isSameTalk(chat, { lines, places, cases }, visit);
   /** The chat as it is kept once these lines were seen, the first two of them at its beginning. */
   const kept = (lines: string[], own: string[] = [], mine: string[] = []) => ({
     log: own.map((text) => ({ by: 'me' as const, text, at: 1 })),
-    ...{ mine, seen: seenIn(lines), window: 'one', places: ['a'] },
+    ...{ mine, seen: seenIn(lines), window: 'one', places: ['a'], cases: ['c'] },
     ...{ opening: marksIn(opened), exchanged: exchangedIn(lines, marksIn(opened)) },
   });
   // Nobody has said anything yet, and a greeting stands in every window.
@@ -160,6 +162,9 @@ test('talk.same: a chat is known by all that was said in it, and before that by 
   assert.equal(same(fresh, opened, 'one', ['a', 'b']), 'same', 'something came to it');
   const nameless = { ...fresh, places: [] };
   assert.deepEqual([isBlank(nameless), same(nameless, opened, 'one')], [true, 'unknown']);
+  assert.equal(same(fresh, opened, 'one', ['a'], ['d']), 'other', 'it names another case');
+  const caseless = { ...fresh, cases: [] };
+  assert.deepEqual([isBlank(caseless), same(caseless, opened, 'one', ['a'], [])], [true, 'unknown']);
   const asked = kept([...opened, ONE]);
   assert.equal(same(asked, [...opened, ONE], 'one'), 'same');
   assert.equal(same(asked, [...opened, ONE], 'two'), 'other', 'every desk asks that');
@@ -168,9 +173,11 @@ test('talk.same: a chat is known by all that was said in it, and before that by 
   const all = [...opened, `You: ${HELLO}`, ONE, `You: ${MORE}`];
   const chat = kept(all, [HELLO, MORE]);
   assert.equal(same(chat, all, 'one'), 'same');
-  assert.equal(same(chat, all, 'one', ['b']), 'same', 'it is drawn anew, and our own words stand in it');
-  assert.equal(same(chat, all, 'two'), 'same', 'its page has loaded itself anew');
-  assert.equal(same(chat, all.slice(2), 'one'), 'same', 'the greeting has gone');
+  assert.equal(same(chat, all, 'one', ['b']), 'other', 'it is drawn anew, also with our own words in it');
+  assert.equal(same(chat, all, 'one', ['a'], ['d']), 'other', 'the same words under another case');
+  assert.equal(same(chat, all, 'one', ['a'], []), 'other', 'it names its case no more');
+  assert.equal(same(chat, all, 'two'), 'other', 'its page has loaded itself anew');
+  assert.equal(same(chat, all.slice(2), 'one'), 'other', 'the greeting has gone');
   assert.equal(same(chat, all.slice(2), 'two'), 'other');
   assert.equal(same(chat, [...all.slice(0, 4), '14:05', `You: ${MORE}`, 'Thank you.'], 'one'), 'same');
   for (const [what, lines] of [
@@ -185,10 +192,36 @@ test('talk.same: a chat is known by all that was said in it, and before that by 
   const sent = kept(opened, [HELLO], [HELLO]);
   assert.equal(same(sent, opened, 'one'), 'unknown');
   assert.equal(same(sent, opened, 'two'), 'other');
-  assert.equal(same(sent, [...opened, HELLO], 'two'), 'same');
+  assert.equal(same(sent, [...opened, HELLO], 'one'), 'same');
   // By a window in which nothing stands nobody knows it again.
   const blank = { ...kept([]), opening: [] };
   assert.deepEqual([isBlank(blank), same(blank, [], 'one')], [true, 'unknown']);
+});
+
+test('talk.cases: a case is named around the field or in the address, by a number of its own', () => {
+  const of = (n: string, holds = true): number =>
+    casesIn([{ n: `@ ${n}`, text: '', ...(holds ? { holds: true as const } : {}) }]).length;
+  for (const n of [
+    ...['data-case HD-20417', 'data-session-id 7f3a-91', 'data-conversationid 20417', 'threadId t-4711'],
+    ...['id chat-20417', 'chat_id 20417', `${SITE}/help?case=20417`, `${SITE}/tickets/20417`],
+    ...[`${SITE}/help#/chat/20417`, `${SITE}/help#session=ab12cd`],
+  ])
+    assert.equal(of(n), 1, n);
+  for (const n of [
+    // The window, the company, one message, or a word that says how it stands.
+    ...[
+      'data-chat-widget-id 20417',
+      'id chat-widget-20417',
+      'data-account-id 20417',
+      'data-message-id 20417',
+    ],
+    ...['data-case open', 'data-session 1', 'data-chat 20417', 'data-showcase 20417', 'data-id 20417'],
+    ...[`${SITE}/help`, `${SITE}/help/20417`, `${SITE}/chat/support`, `${SITE}/help?page=20417`],
+  ])
+    assert.equal(of(n), 0, n);
+  assert.equal(of('data-case HD-20417', false), 0, 'it stands somewhere else on the page');
+  const named = (id: string): string[] => casesIn([{ n: `@ data-case ${id}`, text: '', holds: true }]);
+  assert.notDeepEqual(named('HD-20417'), named('HD-20418'));
 });
 
 test('talk.places: of a piece that says a time only its place counts, and one that goes on by itself not at all', () => {

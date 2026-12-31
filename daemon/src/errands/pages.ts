@@ -63,8 +63,11 @@ export async function lookForChat(
   const until = p.clock.elapsed() + CHAT_COMES_MS;
   for (;;) {
     const look = await tabs.look(e, page);
+    // The name of its case can come a moment after the window.
     const isThere =
-      look.talk !== undefined || look.map.fields.length > 0 || (!isOpened && opensChat(look.facts) !== null);
+      look.talk === undefined
+        ? look.map.fields.length > 0 || (!isOpened && opensChat(look.facts) !== null)
+        : look.talk.cases.length > 0;
     if (isThere || signal.aborted || p.clock.elapsed() >= until) return look;
     await pause(p.clock, CHAT_LOOK_MS, signal);
   }
