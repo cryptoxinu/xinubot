@@ -62,6 +62,13 @@ private final class Kept: Sendable {
     // The very words that the daemon looks for. With one of them missing this Mac counts as one that cannot help.
     let words = ["house_mark", "house_say", "house_start", "house_stop"]
     #expect(can.namespaces[0].operations == words)
+    // The key of the marks comes with the pairing. Before that nobody can say which network this is.
+    #expect(await work.network() == NetworkSeen(unknown: true))
+    let trust: JSONObject = [
+      "network": .string(Data(repeating: 7, count: 32).base64EncodedString()),
+      "approvals": .object(["epoch": .integer(1), "keys": .array([])]),
+    ]
+    try await work.receiveTrust(JSONEncoder().encode(trust), host: "test")
     let seen = try fromJSON(
       NetworkSeen.self, try await work.answer(.nodeHouseMark, .object([:])).get())
     #expect(seen.mark != nil)
