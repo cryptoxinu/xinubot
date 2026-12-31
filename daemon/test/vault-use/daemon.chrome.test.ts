@@ -24,8 +24,9 @@ test(
       isThere = true;
       return { body: '<h1>Hello</h1>' };
     });
-    // Afterwards a tool shows the bot a page that repeats the password.
-    const lab = await useLab(t, [signsIn(), reads(`Your password is ${PASSWORD}.`), says('Done.')], { web });
+    // Afterwards a tool shows the bot a page that repeats the password. In the words of its own call it would be gone before.
+    const shows = (): string => `Your password is ${PASSWORD}.`;
+    const lab = await useLab(t, [signsIn(), reads(), says('Done.')], { web, shows });
     const { d } = lab;
     const item = await lab.keep();
     const asked = await d.ask(await d.thread(), 'Sign in to the shop please.');
@@ -53,7 +54,7 @@ test(
       forms.map((f) => [f.get('mail'), f.get('pass')]),
       [[NAME, PASSWORD]],
     );
-    assert.match(lab.heard(), /\[vault: Shop\]/);
+    assert.match(lab.heard(), /Your password is \[vault: Shop\]\./);
 
     // scan.recorded_run: not in what the model was told, not in the log, and in no file or row, however it is written.
     const seen = new Map([
