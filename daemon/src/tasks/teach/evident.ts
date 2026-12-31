@@ -71,6 +71,14 @@ const TAUGHT_AS = cue.any(
   "learn (?:this|how|to|the following)|(?:teach|train) you|(?:i want|i need|i'd like|i would like) you to learn",
   '(?:keep|kept|stick|stuck) to (?:this|that)',
 );
+/**
+ * "This is how I want my invoices done: ...": a way for all of them. "This is how I want it" can be praise of what was
+ * just shown, and so it proves nothing.
+ */
+const SHOWS_HOW = cue.any(
+  "(?:this|here)(?: is|'s)(?: exactly| basically)? (?:how|the way) (?:i|we)(?:'d| would| always| usually| normally| really)? (?:want|like|need|prefer|expect) (?!(?:it|this|that|these|those|them)(?!\\p{L}))[^:;,.]{2,60} (?:done|handled|made|sorted|filed|written|prepared|booked|planned|checked)",
+  "(?:this|here)(?: is|'s)(?: exactly| basically)? (?:how|the way) (?:i|we)(?: always| usually| normally)? (?:do|handle|sort|file|write|prepare|book|plan|check) (?:my|our)",
+);
 /** Of work that is over: to keep it, or to do it so the next time. "Do it again" is one more time. */
 const KEEPS_IT = cue.any(
   'save|keep|store|remember|memori[sz]e|learn|record|note|next time|for later|for the future',
@@ -125,6 +133,7 @@ function makesTask(words: string, plain: string): boolean {
   if (pointsAtWork(words)) return lasts(plain) || KEEPS_IT.test(plain);
   if (THIS_ONCE.test(plain)) return false;
   if (EACH_TIME.test(plain) || TAUGHT_AS.test(plain) || cue.MEANS.test(plain)) return true;
+  if (SHOWS_HOW.test(plain)) return !forOnce(plain);
   const said = plain.replace(ONE_MOMENT, ' ');
   if (cue.ASKING.test(said) || cue.ASKED_SOMEHOW.test(said)) return !forOnce(said) || lasts(plain);
   return cue.WANTING.test(said) && !forOnce(said);
@@ -158,7 +167,10 @@ export function isEvident(words: string, to: { home: Home; task?: string }, o: A
       return (
         cue.ALL_BOTS.test(plainOf(words)) && said.every((s) => lasts(s.plain) || isOfTheAnswers(s.plain))
       );
-    default:
+    // They have an owner of their own, which looks at the words itself.
+    case 'memory':
+    case 'vault':
+    case 'routine':
       return true;
   }
 }

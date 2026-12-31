@@ -413,9 +413,9 @@ export class Teacher {
         const read = this.read(r, w, ask.messageIds);
         const { tasks } = this.#p.keep.around(r, w);
         holdsTask(ask, tasks);
-        const known = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
+        const taken = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
         const todo = read.said.flatMap((s) =>
-          meantIn(s, read.statements, known, ask, tasks).map((x): Placed =>
+          meantIn(s, read.statements, taken, ask, tasks.map(known)).map((x): Placed =>
             s.announced === 'sure' ? { ...x, asks: true } : x,
           ),
         );
@@ -808,7 +808,15 @@ function meantIn(
   });
   // Without a teaching statement or a named task, a bare call could turn an ordinary errand into a recurring one.
   const isBare = as === undefined && found.task === undefined && found.act === undefined;
-  return [isBare ? { ...found, asks: true } : asked(found)];
+  const meant = isBare ? { ...found, asks: true } : asked(found);
+  // "The password for the portal is ...": the vault has it, and the words say nothing that a task or a rule could hold.
+  const isOnlyGiven = (x: { start: number; end: number }): boolean => {
+    const items = s.items.filter((i) => i.start >= x.start && i.end <= x.end);
+    return items.length > 0 && saysNothingElse(s.words.slice(x.start, x.end), items);
+  };
+  const isOfVault =
+    found.act === undefined && found.task === undefined && s.hasUnread !== true && free.every(isOnlyGiven);
+  return meant.asks === true && isOfVault ? [] : [meant];
 }
 
 /** What stands in the vault already is of the vault, however little the words around it say of that. */
