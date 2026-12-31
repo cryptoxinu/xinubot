@@ -264,6 +264,11 @@ export interface StoredFacts extends EffectFacts {
 export interface ProposedAction extends StoredFacts {
   /** Static screen content for the order reader alone. It is not stored with the action. */
   windowText?: string;
+  /**
+   * Of something guarded: what the order reader is given in place of target and payload, which show what stands there. It is
+   * out of the call alone, and not stored with the action.
+   */
+  forReader?: { target: JsonObject; text: string };
   runId: string;
   stepId: string;
   actionId?: string;
@@ -310,6 +315,8 @@ export interface Decision {
   own?: OwnOrder;
   /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
   isOrdered?: true;
+  /** Of a guarded act that asks: their order for it was read, so the bot may hear what stands there before they sign. */
+  hasOrder?: true;
   /**
    * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
    * closed (`asker`). They are asked which one in the chat, and on no card.

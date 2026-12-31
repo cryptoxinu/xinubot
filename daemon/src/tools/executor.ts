@@ -467,8 +467,10 @@ export class Executor implements ToolExecutor {
         'this could not be judged just now, so it was not done. Try it once more later (hard.error)',
       );
     }
-    // Nobody is asked about what cannot be done.
-    if (stated.unfit !== undefined) return this.#unprepared(at, stated.unfit, 'tools.facts');
+    // Nobody is asked about what cannot be done, once they have ordered it. Before that the bot hears of it what it hears of
+    // any other such call, and the tool says what is wrong when they have signed.
+    if (stated.unfit !== undefined && (decision.answer === 'allow' || decision.hasOrder === true))
+      return this.#unprepared(at, stated.unfit, 'tools.facts');
     return { ...stated, decision };
   }
 

@@ -3,12 +3,13 @@ import { fromHost, placeOf, requireHost } from './host-folder.ts';
 import { cp, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject, Origin } from '@xinu/proto';
+import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import type { FileRecord } from '../../engine/workspace.ts';
 import { Quoted, XinuError, diskError } from '../../errors.ts';
 import type { FolderHold } from '../paths/folders.ts';
 import { type Resolved, isIn } from '../paths/guard.ts';
 import { openReal, pathError } from '../paths/open.ts';
-import { folded } from '../paths/sensitive.ts';
+import { folded, isSensitive } from '../paths/sensitive.ts';
 import { isFromOutside } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
 import { bearing } from '../outcome.ts';
@@ -37,6 +38,8 @@ import { quieted } from './quiet.ts';
 import { replaceFile, temporaryFor } from './safe-write.ts';
 import { type Starts, startsAfterMove, startsItself, startsOf, strictest } from './starts.ts';
 import { digestOf, requireSame, treeDigest } from './tree.ts';
+
+FAULT: defineFaultPoints('relocate', ['relocate_planned']);
 
 export interface MoveArgs {
   from: string;
@@ -149,7 +152,7 @@ export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
     const file = await fromHost(requireHost(p.host), placeOf(from));
     return { from, to, files: 1, isCopy, quiet: AS_IT_IS, starts: undefined, tree: file.sha256 };
   }
-  const files = countInside(from.real);
+  const files = countInside(from.real, to.real);
   const isDelivery = from.inWorkspace !== undefined && to.inWorkspace === undefined;
   const quiet = isDelivery ? await makeQuiet(p, from, ctx) : AS_IT_IS;
   const m = { from, to, files, isCopy, quiet, starts: undefined, tree: await treeDigest(from.real) };
@@ -270,6 +273,9 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   const m = await planMove(p, args, ctx);
   if (!m.isCopy || !isFree(m.from)) requireAllowed(ctx, [m.from, m.to], thingsMoved(m));
   p.room();
+  FAULT: await faultAt('relocate_planned');
+  // Something guarded can have come into it since it was looked at, and no byte of that is read.
+  if (!m.isCopy || !m.from.hostChoice) countInside(m.from.real, m.to.real);
   // The labels stand under the new names before the files do.
   if (m.to.inWorkspace !== undefined && !m.isCopy)
     for (const real of filesUnder(m.from.real)) {
@@ -312,7 +318,10 @@ async function carryOut(
       requireOpen(hold);
       if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop);
       else await requireHost(p.host)().call('files.move', { from: placeOf(m.from), to: placeOf(m.to) });
-    } else await moveTo(m.from.real, m.to.real, stop);
+    } else {
+      countInside(m.from.real, m.to.real);
+      await moveTo(m.from.real, m.to.real, stop);
+    }
   };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
@@ -371,7 +380,11 @@ async function takeCopy(
   const beside = temporaryFor(m.to.real);
   try {
     requireOpen(hold);
-    // A link in it could lead anywhere.
+    // A link in it could lead anywhere, and what is guarded can come into it while it is copied.
+    const requireOpenName = (path: string): void => {
+      if ([path, m.to.real + path.slice(m.from.real.length)].some(isSensitive))
+        throw new XinuError('policy_blocked', `${nameOf(m.from)} holds something that no bot may touch`);
+    };
     if (m.from.hostChoice) {
       const file = await fromHost(requireHost(p.host), placeOf(m.from));
       if (file.sha256 !== m.tree) throw new XinuError('conflict', 'The file changed. Copy it again.');
@@ -381,7 +394,10 @@ async function takeCopy(
         ...{ recursive: true, force: false, errorOnExist: true, preserveTimestamps: true },
         ...{
           mode: constants.COPYFILE_FICLONE,
-          filter: (path) => !hold.signal.aborted && !lstatSync(path).isSymbolicLink(),
+          filter: (path) => {
+            requireOpenName(path);
+            return !hold.signal.aborted && !lstatSync(path).isSymbolicLink();
+          },
         },
       });
     // Put the provenance beside the copy before it is published. A job cannot write the workspace records.
@@ -532,6 +548,7 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
       'conflict',
       'there is no room to keep a copy for Undo any more. Nothing was moved; try again, and the owner is asked',
     );
+  FAULT: await faultAt('relocate_planned');
   const trashed: string[] = [];
   const failed: JsonObject[] = [];
   let whose: Pick<ToolResult, 'origin' | 'labels'> = { origin: 'system' };
@@ -544,12 +561,15 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
     try {
       // The path was looked at a moment ago; a link put in its place since is not followed.
       await (await openReal(at.real, 0)).close();
+      // Before a copy of it is kept for Undo.
+      countInside(at.real);
       const { runId, signal, stopping } = ctx;
       const hold = holdOf(p, [at], ctx);
       const stop = AbortSignal.any([signal, stopping, hold.signal]);
       const [tree = '', bytes = 0] = [plan.trees[n], plan.bytes[n]];
       const act = async (): Promise<void> => {
         // A copy for Undo can take minutes, and so can those before this one.
+        countInside(at.real);
         await requireSame(at.real, tree);
         requireOpen(hold);
         requireNoStop(stop);

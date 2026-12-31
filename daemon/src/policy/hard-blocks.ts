@@ -2,6 +2,7 @@ import { BlockList, isIP } from 'node:net';
 import { userInfo } from 'node:os';
 import { posix } from 'node:path';
 import type { Json, JsonObject, Subject } from '@xinu/proto';
+import { folded } from '../tools/paths/sensitive.ts';
 import type { Case } from './case.ts';
 import {
   CONTROL_SITES,
@@ -212,10 +213,11 @@ function* pathBlocks(value: string, o: { root: string; runId: string }): Generat
     .replaceAll(/(^|[\s=:,;(])~(?=\/|$)/g, `$1${home}`)
     .replaceAll(/\$(?:HOME\b|\{HOME\})/g, home)
     .replaceAll(/\/(?:\.?\/)+/g, '/');
-  const text = undotted(plain).toLowerCase();
+  // As the guard of the file tools compares: the same letters, and every folder on the way and not the last name alone.
+  const text = folded(undotted(plain));
   if (dataBlock(text, o)) yield 'data_folder';
   for (const [name, list] of Object.entries(GUARDED_PATHS)) if (list.some((p) => holds(text, p))) yield name;
-  if (/\.sb$/.test(text) || text.split(/[\s;|&<>()]+/).some((w) => GUARDED_FILE.test(posix.basename(w))))
+  if (/\.sb$/.test(text) || text.split(/[\s;|&<>()/]+/).some((part) => GUARDED_FILE.test(part)))
     yield 'sensitive_path';
 }
 
@@ -245,7 +247,7 @@ function holds(text: string, segments: string): boolean {
 
 /** The data folder, but for the run's own workspace. */
 function dataBlock(text: string, o: { root: string; runId: string }): boolean {
-  const root = o.root.normalize('NFC').toLowerCase().replace(/\/$/, '');
+  const root = folded(o.root).replace(/\/$/, '');
   const names = [root, root.replace(/^\/private\//, '/'), 'library/application support/xinubot'];
   const own = `/workspaces/${o.runId.toLowerCase()}/`;
   return names.some((name) => {

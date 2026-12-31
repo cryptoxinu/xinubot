@@ -249,6 +249,30 @@ test('create: new files go into a folder of the owner without a question, are re
   assert.deepEqual(x.names(), []);
 });
 
+test('create.guarded: whether a guarded folder has such a file already is told to nobody before they have signed', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/.ssh/there.xlsx', PRICES);
+  const heard = new Set<string>();
+  for (const [name, isThere] of [
+    ['.ssh/new.xlsx', false],
+    ['.ssh/there.xlsx', true],
+    ['.ssh/there.xlsx/in.xlsx', true],
+  ] as const) {
+    const w = await x.p.atWork();
+    const c = await x.call(w, 'sheet', {
+      ...{ op: 'create', path: x.path(name), kind: 'xlsx' },
+      sheets: [{ name: 'Data', columns: [{ name: 'Item', type: 'text' }], rows: [['Tea']] }],
+    });
+    assert.equal(c.wait?.needs, 'approval', `${name}: ${words(c)}`);
+    heard.add(JSON.stringify([c.content, c.isError, c.code ?? null]));
+    const sheet = JSON.stringify(x.p.card(x.actionOf(c).id).body);
+    assert.equal(sheet.includes('As it stands this cannot be done'), isThere, name);
+    await x.answer(w, c, 'deny');
+    await w.end();
+  }
+  assert.equal(heard.size, 1, [...heard].join('\n'));
+});
+
 test('create.csv: a unit or a total that a CSV cannot hold is refused, and nothing is written', async (t) => {
   const x = await editTools(t);
   const w = await x.p.atWork();

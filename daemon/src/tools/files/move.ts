@@ -23,13 +23,21 @@ FAULT: defineFaultPoints('move', ['move_before_name', 'move_after_name']);
 const codeOf = (e: unknown): unknown => (e as { code?: unknown }).code;
 const MOST_ENTRIES = 100_000;
 
-/** How many files are in it, itself included; it throws for one that no tool may touch, and for a folder without end. */
-export function countInside(real: string): number {
+/**
+ * How many files are in it, itself included; it throws for one that no tool may touch, for one that would get a guarded name
+ * at `to`, as `gh` in `.config`, and for a folder without end.
+ */
+export function countInside(real: string, to = real): number {
   let count = 0;
   const look = (path: string): void => {
     if (++count > MOST_ENTRIES) throw new XinuError('invalid_argument', `${real} holds too many files`);
     if (isSensitive(path))
       throw new XinuError('policy_blocked', `${real} holds something that no bot may touch`);
+    if (isSensitive(to + path.slice(real.length)))
+      throw new XinuError(
+        'policy_blocked',
+        `at ${to} something in it would get a guarded name; choose another place`,
+      );
     if (lstatSync(path).isDirectory()) for (const name of readdirSync(path)) look(join(path, name));
   };
   try {

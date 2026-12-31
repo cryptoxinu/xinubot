@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { Layer } from './folders.ts';
@@ -19,6 +19,10 @@ export interface Resolved {
   relPath?: string;
   /** In the workspace: the path from its root, as `files/notes.txt`. */
   inWorkspace?: string;
+  /** Guarded by a name on the way to it, as a link `.zshrc` into a folder of settings: that name. */
+  named?: string;
+  /** Of a guarded place that no path leads to: why. It says something of what stands there, so not everybody is told. */
+  unreached?: XinuError;
 }
 export interface PathGuard {
   /** Only for reads through Host, which checks the selected root and every component itself. */
@@ -66,7 +70,22 @@ export class FileGuard implements PathGuard {
   }
   resolve(input: string, runId: string, journalMate?: string): Resolved {
     const raw = this.#whole(input, runId);
-    const real = realPath(raw, input);
+    requirePath(raw, input);
+    const closed = this.#closedOnTheWay(withoutEnd(raw), runId);
+    let real: string;
+    try {
+      real = realPath(raw, input);
+    } catch (e) {
+      // The error would say what stands in a place that is closed.
+      const at = closed.find((c) => c.zone === 'sensitive') ?? closed.at(-1);
+      if (at === undefined) throw e;
+      const why = e instanceof XinuError ? e : new XinuError('tool_failed', `${input} cannot be looked at`);
+      return at.zone === 'guarded' ? { ...at, unreached: why } : at;
+    }
+    const zone = this.#closedAt(real, runId);
+    if (zone !== undefined) return { real, zone };
+    const named = closed.find((c) => c.zone === 'guarded')?.real;
+    if (named !== undefined) return { real, zone: 'guarded', named };
     if (
       ((real !== withoutEnd(raw) &&
         !(dirname(real) === dirname(raw) && folded(real) === folded(raw) && !this.isLink(input, runId))) ||
@@ -89,17 +108,31 @@ export class FileGuard implements PathGuard {
     return join(realpathSync.native(this.#root), 'workspaces', runId, 'files', input);
   }
 
+  /** The path from the root of the workspace of the run, for what lies in it. */
+  #inWorkspace(real: string, runId: string): string | undefined {
+    const own = join(realpathSync.native(this.#root), 'workspaces', runId);
+    return isIn(real, join(own, 'files')) || isIn(real, join(own, 'tmp')) ? relative(own, real) : undefined;
+  }
+  /** Whether its name alone closes a path: to every order, or until the owner signs for it. */
+  #closedAt(path: string, runId: string): 'sensitive' | 'guarded' | undefined {
+    const inWorkspace = this.#inWorkspace(path, runId);
+    if (inWorkspace !== undefined) return isSensitive(`/${inWorkspace}`) ? 'guarded' : undefined;
+    if (isOurs(path) || isIn(folded(path), folded(realpathSync.native(this.#root)))) return 'sensitive';
+    return isSensitive(path) ? 'guarded' : undefined;
+  }
+  /** The closed ones among the paths by which one leads on, the one where it ends last. */
+  #closedOnTheWay(path: string, runId: string): (Resolved & { zone: 'sensitive' | 'guarded' })[] {
+    return waysOf(path).flatMap((real) => {
+      const zone = this.#closedAt(real, runId);
+      return zone === undefined ? [] : [{ real, zone }];
+    });
+  }
+
   zoneOf(real: string, runId: string, journalMate?: string): Resolved {
-    const root = realpathSync.native(this.#root);
-    const own = join(root, 'workspaces', runId);
-    if (isIn(real, join(own, 'files')) || isIn(real, join(own, 'tmp'))) {
-      const inWorkspace = relative(own, real);
-      return isSensitive(`/${inWorkspace}`)
-        ? { real, zone: 'guarded' }
-        : { real, zone: 'workspace', inWorkspace };
-    }
-    if (isOurs(real) || isIn(folded(real), folded(root))) return { real, zone: 'sensitive' };
-    if (isSensitive(real)) return { real, zone: 'guarded' };
+    const closed = this.#closedAt(real, runId);
+    if (closed !== undefined) return { real, zone: closed };
+    const inWorkspace = this.#inWorkspace(real, runId);
+    if (inWorkspace !== undefined) return { real, zone: 'workspace', inWorkspace };
 
     const found = this.#layers(this.#spaceOf(runId)).findLast((l) => isIn(real, l.path));
     if (found === undefined) return { real, zone: 'outside' };
@@ -136,8 +169,41 @@ export class FileGuard implements PathGuard {
 
 const withoutEnd = (path: string): string => normalize(path).replace(/(.)\/+$/, '$1');
 
-/** The real path of something that may not exist yet: links are followed as far as there is anything. */
-function realPath(path: string, input: string): string {
+const MOST_LINKS = 40;
+/**
+ * The path as it was named, the path that each link on the way makes of it, and where it ends, as far as the disk says it.
+ * Unlike `realPath` it needs nothing to be there: a link whose end is missing leads somewhere as well.
+ */
+function waysOf(path: string): string[] {
+  const all = [path];
+  let at = '/';
+  let left = path.split('/');
+  let links = 0;
+  for (let name = left.shift(); name !== undefined; name = left.shift()) {
+    // `join` takes out what is empty or `.`, and goes up for `..`.
+    const next = join(at, name);
+    const leads = next === at || name === '..' ? null : linkAt(next);
+    if (leads === null) {
+      at = next;
+      continue;
+    }
+    if (++links > MOST_LINKS) return all;
+    if (isAbsolute(leads)) at = '/';
+    left = [...leads.split('/'), ...left];
+    all.push(join(at, ...left));
+  }
+  return [...all, at];
+}
+/** Where a link leads, and null for whatever is none. */
+function linkAt(path: string): string | null {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return null;
+  }
+}
+
+function requirePath(path: string, input: string): void {
   if (input === '' || input.includes('\0') || path.length > MAX_PATH)
     throw new XinuError('invalid_argument', 'this is not a path');
   if (/^~|^\$/.test(input))
@@ -145,6 +211,10 @@ function realPath(path: string, input: string): string {
       'invalid_argument',
       '~ and variables are not expanded in a path; write the whole path, or one relative to the workspace',
     );
+}
+
+/** The real path of something that may not exist yet: links are followed as far as there is anything. */
+function realPath(path: string, input: string): string {
   const whole = withoutEnd(path);
   const missing: string[] = [];
   for (let at = whole; ; at = dirname(at)) {

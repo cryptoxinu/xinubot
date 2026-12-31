@@ -3,9 +3,10 @@ import type { Effect } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Resolved } from '../paths/guard.ts';
 import { pathError } from '../paths/open.ts';
-import { Unfitting, bearing } from '../outcome.ts';
+import { bearing } from '../outcome.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
+import { ofGuarded } from './guarded.ts';
 import { type FileParts, type InRun, bytes, isFree, readable, textAt } from './parts.ts';
 import { requireHost, placeOf } from './host-folder.ts';
 import { isDigest } from './read.ts';
@@ -31,6 +32,7 @@ export async function lookAt(
   const at = readable(p, path, ctx.runId);
   if (!isFree(at) && ctx.approved?.target['path'] !== at.real)
     throw new XinuError('policy_blocked', `${path} is in no folder that the owner has opened`);
+  if (at.unreached !== undefined) throw at.unreached;
   return at;
 }
 
@@ -46,16 +48,17 @@ export async function readFacts(
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
   // Without a subject: a grant can name a folder that the owner chose and nothing else on the Mac.
-  const facts = { ...none, target: { path: at.real }, payload: bytes(`${says}: ${at.real}`) };
-  try {
-    if (at.hostChoice) await requireHost(p.host)().call('files.stat', { place: placeOf(at) });
-    else statSync(at.real);
-  } catch (e) {
-    const why = pathError(e, path);
-    if (at.zone === 'guarded' && why instanceof XinuError) throw new Unfitting(facts, why);
-    throw why;
-  }
-  return facts;
+  const text = `${says}: ${at.named === undefined ? '' : `${at.named}, which leads to `}${at.real}`;
+  const look = async (): Promise<ActionFacts> => {
+    try {
+      if (at.hostChoice) await requireHost(p.host)().call('files.stat', { place: placeOf(at) });
+      else statSync(at.real);
+    } catch (e) {
+      throw pathError(e, path);
+    }
+    return { ...none, target: { path: at.real }, payload: bytes(text) };
+  };
+  return at.zone === 'guarded' ? ofGuarded(at, { path, text, facts: none }, look) : look();
 }
 
 /** A read that failed has changed nothing, also one that the owner had to allow. */

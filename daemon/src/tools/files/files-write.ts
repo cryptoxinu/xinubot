@@ -5,7 +5,6 @@ import type { Action } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { isTrash } from '../../policy/trash.ts';
-import { Unfitting } from '../outcome.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
 import {
@@ -16,12 +15,13 @@ import {
   planChange,
   targetOfChange,
 } from './change.ts';
-import { diffOf } from './edit.ts';
+import { ofGuarded } from './guarded.ts';
 import { presentAt } from './safe-write.ts';
 import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
-import { type FileParts, bytes, isFree, isUnopened, provably, readable, textAt } from './parts.ts';
+import { type FileParts, asNamed, bytes, isFree, isUnopened, provably, readable, textAt } from './parts.ts';
 import { lossIn } from './loss.ts';
 import { textOf } from './read.ts';
+import { startsItself } from './starts.ts';
 import {
   type MoveArgs,
   type TrashArgs,
@@ -122,29 +122,6 @@ export function filesWriteTool(p: FileParts): Tool {
     }
   };
 
-  /** Whether a guarded file is there, or is the one that a call takes it for, says something of it. */
-  async function planned(args: WriteArgs | EditArgs, ctx: ToolContext): Promise<Change> {
-    try {
-      return await planChange(p, args, ctx);
-    } catch (e) {
-      const at = readable(p, args.path, ctx.runId);
-      if (at.zone !== 'guarded' || !(e instanceof XinuError)) throw e;
-      const text = 'edits' in args ? args.edits.map((x) => x.replace).join('\n') : args.content;
-      const target = { path: at.real, folderId: at.folderId ?? '' };
-      throw new Unfitting(
-        {
-          ...COMMON,
-          ...EACH_TIME,
-          reach: 'own',
-          subject: null,
-          target,
-          payload: bytes(diffOf(null, text)),
-        },
-        e,
-      );
-    }
-  }
-
   async function stated(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts> {
     // A folder that the owner opened is the owner's own, unless its reader finds that others have it.
     const own = effect(args, ctx) === 'external_effect' ? { reach: 'own' as const } : {};
@@ -189,7 +166,29 @@ export function filesWriteTool(p: FileParts): Tool {
         ),
       };
     }
-    const c = await planned(args as WriteArgs | EditArgs, ctx);
+    const change = args as WriteArgs | EditArgs;
+    const at = readable(p, change.path, ctx.runId);
+    if (at.zone !== 'guarded') return changed(change, own, ctx);
+    const isStarting = [at.real, asNamed(change.path, at.real)].some((x) => startsItself(x));
+    return ofGuarded(
+      at,
+      {
+        ...{ path: change.path, text: saidOf(change) },
+        facts: {
+          ...{ ...COMMON, ...own, ...EACH_TIME, subject: null },
+          ...(isStarting ? { starts: 'itself' as const } : {}),
+        },
+      },
+      () => changed(change, own, ctx),
+    );
+  }
+
+  async function changed(
+    args: WriteArgs | EditArgs,
+    own: Pick<ActionFacts, 'reach'>,
+    ctx: ToolContext,
+  ): Promise<ActionFacts> {
+    const c = await planChange(p, args, ctx);
     const deletes = lossOf(c);
     return {
       ...{ ...COMMON, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
@@ -254,6 +253,11 @@ const COMMON: Pick<ActionFacts, 'risks' | 'account' | 'machine'> = {
   account: null,
   machine: 'host',
 };
+/** What a call would change, in its own words: nothing here has seen the file. */
+const saidOf = (args: WriteArgs | EditArgs): string =>
+  'edits' in args
+    ? args.edits.map((x) => `Take out:\n${x.find}\nPut in its place:\n${x.replace}`).join('\n\n')
+    : `Write this as the whole file:\n${args.content}`;
 /** The owner has opened no folder around it, so only their word for this one act lets it stand there. */
 const EACH_TIME = { asksEachTime: true as const };
 

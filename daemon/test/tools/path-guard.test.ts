@@ -111,6 +111,40 @@ test('path_guard.links', (t) => {
     assert.throws(() => zone(wrong), codeIs('invalid_argument'));
 });
 
+test('path_guard.closed_on_the_way: what stands in a closed place is not told by the way it fails', (t) => {
+  const { root, own, data, guard, zone } = lab(t);
+  const files = join(own, 'files');
+  const to = (name: string, end: string): void => symlinkSync(end, join(files, name));
+  to('there', join(root, 'papers/.ssh/key'));
+  to('gone', join(root, 'papers/.ssh/none'));
+  to('far', 'gone');
+  to('up', '../../../../papers/.ssh/none');
+  symlinkSync('round', join(root, 'papers/.ssh/round'));
+  writeFileSync(join(data, 'xinu.db'), 'rows');
+  for (const path of ['there', 'there/x', 'gone', 'gone/x', 'far', 'up', '.ssh/none/x']) {
+    const at = guard.resolve(path, RUN);
+    assert.equal(at.zone, 'guarded', path);
+    assert.equal(at.inWorkspace, undefined, path);
+  }
+  for (const path of ['papers/.ssh/key/x', 'papers/.ssh/round', 'papers/.ssh/none', 'papers/.env/x'])
+    assert.equal(zone(join(root, path)), 'guarded', path);
+  assert.equal(guard.resolve('gone', RUN).real, join(root, 'papers/.ssh/none'));
+  // Whoever may act there is told why it does not go.
+  assert.equal(guard.resolve('gone', RUN).unreached?.code, 'invalid_argument');
+  assert.equal(guard.resolve('there/x', RUN).unreached?.code, 'not_found');
+  assert.equal(guard.resolve('there', RUN).unreached, undefined);
+  assert.equal(zone(join(data, 'xinu.db/x')), 'sensitive');
+
+  // A guarded name that is a link to something open is that name all the same.
+  symlinkSync(join(root, 'papers/a.txt'), join(root, 'papers/.ssh/config'));
+  const linked = guard.resolve(join(root, 'papers/.ssh/config'), RUN);
+  assert.deepEqual(linked, {
+    ...{ real: join(root, 'papers/a.txt'), zone: 'guarded' },
+    named: join(root, 'papers/.ssh/config'),
+  });
+  assert.equal(zone(join(root, 'papers/a.txt')), 'folder_read');
+});
+
 test('path_guard.spellings', ON_MAC, (t) => {
   const { root, zone, guard } = lab(t);
   mkdirSync(join(root, 'papers/Caf\u00e9'));

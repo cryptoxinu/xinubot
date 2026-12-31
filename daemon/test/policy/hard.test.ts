@@ -114,6 +114,11 @@ test('hard.blocks', async (t) => {
     ['sensitive_path', at(`file://${home}/.ssh/id`)],
     ['sensitive_path', at(`${home}/%2essh/id`)],
     ['sensitive_path', at('/work/project/.env.production')],
+    // The guard of the file tools goes by every folder on the way as well, and by the same letters.
+    ['sensitive_path', at('/work/project/.env/keys.txt')],
+    ['sensitive_path', at('/work/project/.ENV.d/deep/keys.txt')],
+    ['sensitive_path', run('cat project/.env/keys.txt')],
+    ['sensitive_path', at(`${home}/.\u017fsh/id`)],
     ['sensitive_path', run('cat $HOME/.ssh/id_ed25519')],
     ['sensitive_path', run(['cat', '~/.ssh/id_ed25519'])],
     ['sensitive_path', run(`cat "\${HOME}"/.ss\\h/id`)],

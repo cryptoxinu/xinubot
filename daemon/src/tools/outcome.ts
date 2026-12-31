@@ -58,7 +58,7 @@ export class CannotDo extends Error {
 }
 /**
  * Thrown by `Tool.facts` for something guarded, where what stands there does not fit the call. That alone tells what stands
- * there, so the policy judges the call by `facts` first, and `why` is told only where it does not refuse (R-711).
+ * there, so the policy judges the call by `facts`, and `why` is told only to one that the owner has ordered (R-711).
  */
 export class Unfitting extends Error {
   readonly facts: ActionFacts;
