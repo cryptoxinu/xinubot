@@ -86,8 +86,10 @@ test('always.another_person: a login that nobody has confirmed is not used by it
   x.page.showsWho = false;
   const first = (await x.d.phone.send(await x.d.thread(), `Sign in to ${SHOP}.`))['runId'] as string;
   assert.equal(await x.d.settled(first), 'needs_owner');
+  const handOver = t.mock.method(x.d.host.port('signInBrowser'), 'bySignIn');
   await x.allow();
   await until('the login is typed', () => x.uses()[0]?.['outcome'] === 'to_confirm');
+  await until('the owner gets the page', () => handOver.mock.callCount() > 0);
   const run = (await x.d.phone.send(await x.d.thread(), 'Hello.'))['runId'] as string;
   await x.d.settled(run);
 
@@ -109,10 +111,11 @@ test('always.another_person: a login that nobody has confirmed is not used by it
   };
   const tried = now().tried ?? assert.fail('nothing was noted');
   assert.equal(tried.item, item);
-  const [tab] = host.port('signInBrowser').tabs.all;
+  // Asked of the tab as the owner got it: here nobody makes their card, so the run may have ended and closed it since.
+  const [tab] = handOver.mock.calls[0]?.arguments ?? assert.fail('the owner got no page');
   assert.deepEqual(
-    [tab?.typed, x.uses()[0]?.['id']],
-    [tried.attempt, tried.attempt],
+    [tab.typed, x.uses()[0]?.['id'], handOver.mock.callCount()],
+    [tried.attempt, tried.attempt, 1],
     'the tab knows whose word it waits for',
   );
   assert.equal(isAlways(), false, 'nobody has said yet that it is them');
