@@ -31,14 +31,19 @@ test('teaching a price watch reaches the page the owner named and tells the firs
       () => {
         if (!make) return says('Done.');
         make = false;
-        return calls('tool_call', { op: 'call', name: 'schedule', operation: 'create', args: { automation } });
+        return calls('tool_call', {
+          op: 'call',
+          name: 'schedule',
+          operation: 'create',
+          args: { automation },
+        });
       },
     ),
     writes: () =>
       proposal({
         title: 'Grain prices',
         when,
-        sources: [{ label: page }],
+        sources: [{ label: page, name: null, site: null }],
         steps: [{ words: step, source: page }],
         result: { form: 'table', fields: ['price'] },
       }),

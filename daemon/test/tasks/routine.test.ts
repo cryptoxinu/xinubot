@@ -72,6 +72,16 @@ async function day(t: TestContext, more: Turn[] = []) {
   const app = automationApp(d.phone);
   const firings = (slug: string) =>
     d.rows('SELECT state, reason, run_id FROM occurrences WHERE automation = ? ORDER BY rowid', slug);
+  /** Each firing as it ended: one that became one with another that waited is over when that one is. */
+  const ended = (slug: string) =>
+    d
+      .rows(
+        `SELECT head.state, head.reason, head.run_id FROM occurrences o
+           JOIN occurrences head ON head.id = coalesce(o.folded_into, o.id)
+         WHERE o.automation = ? ORDER BY o.rowid`,
+        slug,
+      )
+      .filter((o) => !['due', 'running'].includes(String(o['state'])));
   return {
     ...{ ...y, thread, shop, teach, app, firings },
     /** The cards that a routine has put into its thread. */
@@ -80,9 +90,8 @@ async function day(t: TestContext, more: Turn[] = []) {
     async fires(slug: string): Promise<Record<string, unknown>> {
       const n = firings(slug).length;
       await app.run(slug);
-      const over = () => firings(slug).filter((o) => !['due', 'running'].includes(String(o['state'])));
-      await until(`${slug} is over: ${JSON.stringify(firings(slug))}`, () => over().length > n, 60_000);
-      return over().at(-1) ?? {};
+      await until(`${slug} is over: ${JSON.stringify(firings(slug))}`, () => ended(slug).length > n, 60_000);
+      return ended(slug).at(-1) ?? {};
     },
   };
 }
@@ -234,7 +243,7 @@ test('a place that stood still at the first firing has nothing new when it is re
   assert.doesNotMatch(y.told().at(-1) ?? '', /Rye|Oats/);
 });
 
-test('hand-back-once: a failure of the code makes one run of a model that day, and then it is held', async (t) => {
+test('hand-back-once: a failure of the code makes one run of a model that day, and then it is told once', async (t) => {
   const y = await day(t);
   const money = { budget: { perRunMicro: 50_000, perDayMicro: 250_000 } };
   await y.app.on(ofTask('watch', {}, money));
@@ -248,7 +257,13 @@ test('hand-back-once: a failure of the code makes one run of a model that day, a
   assert.match(JSON.stringify(y.d.script.seen.at(-1)), /The task “grain” failed/);
   assert.deepEqual(await holds(y, 'watch'), '[]');
   assert.equal((await y.fires('watch'))['state'], 'failed');
-  assert.match(await holds(y, 'watch'), /check_failed/);
+  const told = y.notices('automation_failed').map((n) => n.text);
+  assert.equal(told.length, 1, JSON.stringify(told));
+  assert.match(told[0] ?? '', /failed again after a repair\. It is tried again at its next time/);
+  // What the owner set up goes on until they say otherwise (R-707), and the same failure is not told twice.
+  assert.equal((await y.fires('watch'))['state'], 'failed');
+  assert.deepEqual(await holds(y, 'watch'), '[]');
+  assert.equal(y.notices('automation_failed').length, 1);
   assert.equal(y.d.script.seen.length, requests + 1, 'no second run on that day');
   assert.ok(!y.told().some((c) => /Gone/.test(c)), 'a page that cannot be read has lost no row');
 });
