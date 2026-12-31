@@ -192,6 +192,13 @@ private final class Kept: Sendable {
     #expect(code(files) == .unsupported)
   }
 
+  /// The daemon has words of its own for this code, and none for the one of the bot's own Mac.
+  @Test func anOwnerInControlIsSomebodyAtThisMac() {
+    #expect(HelperFailure(LentFault.desk(.owner)).code == .staleControl)
+    #expect(HelperFailure(LentFault.held).code == .staleControl)
+    #expect(HelperFailure(LentFault.desk(.tooLarge)).code == .tooLarge)
+  }
+
   @Test func namesFromTheOtherMacStayInTheirPlace() {
     let loan = Loan(
       number: 1, sees: .program(notes), folder: "/homes/lake/work",

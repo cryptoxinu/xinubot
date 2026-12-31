@@ -272,7 +272,7 @@ import XinuSync
 extension HelperFailure {
   init(_ why: LentFault) {
     switch why {
-    case .held: self.init(.staleControl, "somebody is at that Mac")
+    case .held, .desk(.owner): self.init(.staleControl, "somebody is at that Mac")
     case .never: self.init(.policyBlocked, "this is not lent")
     case .locked: self.init(.hostLocked, "the screen of that Mac is locked")
     case .desk(.unsupported): self.init(.unsupported, "that Mac does not do this")
@@ -284,6 +284,7 @@ extension HelperFailure {
     case .desk(.failed): self.init(.toolFailed, "that Mac could not do this")
     case .desk(.permission): self.init(.permissionMissing, "macOS does not allow it there")
     case .desk(.secret): self.init(.policyBlocked, "only the owner fills in this field")
+    case .desk(.tooLarge): self.init(.tooLarge, "this is more than that Mac takes")
     }
   }
 }
