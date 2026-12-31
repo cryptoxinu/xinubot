@@ -169,6 +169,8 @@ export const modules = (o: {
   ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: the same for a copy of the person's that comes back (R-725). */
+  freeForCopy?: () => Promise<number>;
   /** Only a test gives it: the program of a try-out, and what is free for one. */
   tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free' | 'reserve'>;
   /** Only a test gives it: where other programs of this Mac call. */
@@ -185,7 +187,13 @@ export const modules = (o: {
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
     // Whose computer this is, before any part begins that would do too much on one of another person (L70).
-    { module: installationModule(o), whenPaused: true },
+    {
+      module: installationModule({
+        ...o,
+        ...(o.freeForCopy === undefined ? {} : { free: o.freeForCopy }),
+      }),
+      whenPaused: true,
+    },
     // The Mac itself (L85b): right behind its helper, so that the first news after a restart is how long it was away.
     ...(o.waits === undefined ? [{ module: hostModule(o), whenPaused: true as const }] : []),
     { module: modelsModule(o.models) },

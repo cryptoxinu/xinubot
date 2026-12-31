@@ -32,7 +32,7 @@ final class CopyModel {
   @ObservationIgnored private let source: Source
   @ObservationIgnored private let clock: any Clock<Duration>
   /// The folder that it makes in the place that was picked.
-  static let folder = "Xinu Bot backup"
+  nonisolated static let folder = "Xinu Bot backup"
   private static let look: Duration = .seconds(5)
   /// A backup of everything can take long. After this the page says so and nothing is lost.
   private static let looks = 720

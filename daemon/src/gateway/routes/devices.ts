@@ -12,6 +12,7 @@ import type {
   UnfollowRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { INCOMING_KEY } from '../../installation/incoming.ts';
 import { noteSignIn } from '../../installation/payer.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { onlyOn } from '../../vault/unseen.ts';
@@ -216,6 +217,7 @@ export function mountDevices(p: Parts): void {
         throw new XinuError('invalid_argument', 'the key of a provider has no entries');
       // Of a person who has no window at Xinu Host. A key that opens nothing must not take the place of one that does.
       if (name === 'backup.key') await h().optional('installation')?.checkKey(value);
+      if (name === INCOMING_KEY) await h().port('restoreParts').checkKey(value);
       const account = connectionOf(name);
       const connections = account === null ? null : await p.owners.port('connections');
       const carrier = await p.owners.port('secretCarrier');
@@ -262,6 +264,7 @@ export function mountDevices(p: Parts): void {
       if (waits !== true) {
         h().optional('keptSecret')?.kept(t, name);
         if (name === 'backup.key') h().optional('installation')?.tookKey(t);
+        if (name === INCOMING_KEY) h().port('restoreParts').tookKey(t);
         return { status: 200, response: {} };
       }
       p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: `${ASIDE}${name}` });

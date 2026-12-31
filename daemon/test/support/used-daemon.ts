@@ -11,6 +11,7 @@ import type { Tool } from '../../src/tools/types.ts';
 import { flip, openSet } from './backup-lab.ts';
 import { startDaemon } from './daemon-process.ts';
 import { Gone } from './fake-helper.ts';
+import { hostedBy } from './hosted.ts';
 import { until } from './model-lab.ts';
 import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
@@ -193,6 +194,7 @@ export async function tryRestore(
     ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
     env,
   });
+  if (mac.hosted !== undefined) run.helper.hosted = hostedBy(mac.hosted);
   let over = false;
   void run.ended.then(() => (over = true));
   let status: Tried['status'] = null;

@@ -140,7 +140,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   });
   const cli = await add('cli');
   // The decision and mandate routes use only approval, grant or mandate. All other K routes are tried here.
-  assert.equal(own.length, 35);
+  assert.equal(own.length, 37);
   assert.deepEqual(
     ALL.filter((entry) => (entry.route.approvalKey?.length ?? 0) > 0 && !own.includes(entry))
       .map(({ id }) => id)
@@ -251,6 +251,7 @@ const SIGNED: Record<string, JsonObject> = {
   rollback: { version: '1.0.0' },
   hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
   retire: { choice: 'discard' },
+  restore: { step: 'open', set: 'a-set', fingerprint: 'ab', without: 0 },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

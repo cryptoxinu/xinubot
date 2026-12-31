@@ -2806,6 +2806,74 @@ public struct OwnerRetire: Codable, Sendable, Equatable {
   }
 }
 
+/// The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF.
+public struct OwnerRestore: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var step: Step
+  public var set: String
+  public var fingerprint: String
+  public var without: Int
+  public var manifestSha256: String?
+  public var missingSha256: String?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, step: Step, set: String, fingerprint: String, without: Int, manifestSha256: String? = nil, missingSha256: String? = nil) {
+    self.v = 1
+    self.kind = "restore"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.step = step
+    self.set = set
+    self.fingerprint = fingerprint
+    self.without = without
+    self.manifestSha256 = manifestSha256
+    self.missingSha256 = missingSha256
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, step, set, fingerprint, without, manifestSha256, missingSha256
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "step", "set", "fingerprint", "without", "manifestSha256", "missingSha256"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "restore", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.step = try values.decode(Step.self, forKey: .step)
+    self.set = try values.decode(String.self, forKey: .set)
+    try decoder.require(self.set.utf16.count <= 64, "set")
+    self.fingerprint = try values.decode(String.self, forKey: .fingerprint)
+    try decoder.require(self.fingerprint.utf16.count <= 16, "fingerprint")
+    self.without = try values.decode(Int.self, forKey: .without)
+    try decoder.require((0...9007199254740991).contains(self.without), "without")
+    self.manifestSha256 = try values.decodeIfPresent(String.self, forKey: .manifestSha256)
+    try decoder.require(self.manifestSha256 == nil || (self.manifestSha256!.utf16.count <= 64), "manifestSha256")
+    self.missingSha256 = try values.decodeIfPresent(String.self, forKey: .missingSha256)
+    try decoder.require(self.missingSha256 == nil || (self.missingSha256!.utf16.count <= 64), "missingSha256")
+  }
+
+  public enum Step: String, Codable, Sendable, CaseIterable {
+    case open = "open"
+    case place = "place"
+  }
+}
+
 /// Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.
 public struct OwnerRollback: Codable, Sendable, Equatable {
   public let v: Int
@@ -4312,6 +4380,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case rollback(OwnerRollback)
   case hostedNotice(OwnerHostedNotice)
   case retire(OwnerRetire)
+  case restore(OwnerRestore)
   case device(OwnerDevice)
   case mandate(MandateBody)
   case houseRemove(OwnerHouseRemove)
@@ -4355,6 +4424,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "rollback": self = .rollback(try OwnerRollback(from: decoder))
     case "hosted_notice": self = .hostedNotice(try OwnerHostedNotice(from: decoder))
     case "retire": self = .retire(try OwnerRetire(from: decoder))
+    case "restore": self = .restore(try OwnerRestore(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
     case "mandate": self = .mandate(try MandateBody(from: decoder))
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
@@ -4400,6 +4470,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .rollback(let value): try value.encode(to: encoder)
     case .hostedNotice(let value): try value.encode(to: encoder)
     case .retire(let value): try value.encode(to: encoder)
+    case .restore(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
     case .mandate(let value): try value.encode(to: encoder)
     case .houseRemove(let value): try value.encode(to: encoder)

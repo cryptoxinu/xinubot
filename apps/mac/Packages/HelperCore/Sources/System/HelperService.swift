@@ -343,6 +343,8 @@ final class HelperSession: Sendable {
       // Nobody types it at this Mac, so it comes from a device of the owner (R-251).
       if parts.installation.isHosted, by == nil, SecretName(name) == .backup {
         try parts.secrets.keepBackupKey(try KeyBundle(sent: value))
+      } else if parts.installation.isHosted, by == nil, SecretName(name) == .incoming {
+        try parts.secrets.keepIncomingKey(try KeyBundle(sent: value))
       } else if let by {
         try parts.secrets.putAside(name, value, by: by)
       } else {

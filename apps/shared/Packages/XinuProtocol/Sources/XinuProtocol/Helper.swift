@@ -2571,6 +2571,19 @@ public struct BackupName: Codable, Sendable, Equatable {
   }
 }
 
+/// The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests.
+public struct BackupPlaceBackParams: Codable, Sendable, Equatable {
+  public var authority: OwnerSigned
+  public var session: String
+  public var without: [String]
+
+  public init(authority: OwnerSigned, session: String, without: [String]) {
+    self.authority = authority
+    self.session = session
+    self.without = without
+  }
+}
+
 public struct BackupListParams: Codable, Sendable, Equatable {
   public var prefix: String
 
@@ -5003,6 +5016,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case backupPut = "backup.put"
   case backupGet = "backup.get"
   case backupRemove = "backup.remove"
+  case backupPlaceBack = "backup.place_back"
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"

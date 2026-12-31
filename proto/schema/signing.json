@@ -1068,6 +1068,37 @@
         "set": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerRestore": {
+      "description": "The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "step",
+        "set",
+        "fingerprint",
+        "without"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "restore" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "step": { "type": "string", "enum": ["open", "place"] },
+        "set": { "type": "string", "maxLength": 64 },
+        "fingerprint": { "type": "string", "maxLength": 16 },
+        "without": { "type": "integer", "minimum": 0 },
+        "manifestSha256": { "type": "string", "maxLength": 64 },
+        "missingSha256": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerRollback": {
       "description": "Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.",
       "type": "object",
@@ -1690,6 +1721,7 @@
         { "$ref": "#/$defs/OwnerRollback" },
         { "$ref": "#/$defs/OwnerHostedNotice" },
         { "$ref": "#/$defs/OwnerRetire" },
+        { "$ref": "#/$defs/OwnerRestore" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },

@@ -151,6 +151,14 @@ public struct HelperState: Codable, Sendable, Equatable {
     }
   }
 
+  /// The copy that the owner has signed for on their own device, from the moment when it goes in place until its epoch
+  /// counts here (R-725).
+  public var ownersCopy: OwnersCopy?
+  public struct OwnersCopy: Codable, Sendable, Equatable {
+    public let set: String
+    public init(set: String) { self.set = set }
+  }
+
   public init() {}
 
   func activeKey(of deviceId: String) -> String? {

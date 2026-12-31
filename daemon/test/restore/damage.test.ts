@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { reasonOf } from '../../src/backup/destination.ts';
@@ -11,7 +11,30 @@ import { LedgerFile } from '../../src/ledger/file.ts';
 import { partsOf } from '../../src/restore/fetch.ts';
 import { type BackupLab, backupLab, flip } from '../support/backup-lab.ts';
 import { DAY } from '../support/jobs-lab.ts';
+import { tryRestore } from '../support/used-daemon.ts';
 import { type NewMac, newMac, step3 } from '../support/new-mac.ts';
+
+test('restore.verified: a restart checks attachments both before and after their move', async (t) => {
+  const lab = await backupLab(t);
+  const name = String(await lab.say('the harbour', 3000));
+  await lab.runner.run('nightly');
+  const [set = ''] = lab.sets();
+  const mac = newMac(t, { disk: lab.to.root, key: lab.key, set });
+  const killed = await tryRestore(t, mac, { XINU_FAULT: 'before_restore_placed:1' });
+  assert.equal(killed.signal, 'SIGKILL');
+  assert.equal(mac.files.journal()?.step, 'verified');
+  const staged = join(partsOf(mac.files.staging).blobs, name);
+  const moved = join(mac.root, 'blobs', name);
+  flip(staged, -1);
+  await assert.rejects(step3(mac), (e) => reasonOf(e) === 'blob_missing');
+  assert.equal(mac.files.journal()?.step, 'verified');
+  renameSync(staged, moved);
+  await assert.rejects(step3(mac), (e) => reasonOf(e) === 'blob_missing');
+  assert.equal(mac.files.journal()?.step, 'verified');
+  flip(moved, -1);
+  await step3(mac);
+  assert.equal(mac.files.journal()?.step, 'placed');
+});
 
 const filesLost = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'files_lost';
 const lostIn = (mac: NewMac): Whereabouts[] =>

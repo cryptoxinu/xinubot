@@ -11249,6 +11249,44 @@ record of the sweep is in `does-as-told.md`.
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
 
+**R-725. The person of a hosted installation brings their own copy back from their own device.** Adds to R-252, R-253 and
+R-342, point 1.
+
+1. **The way of the copy the other way round.** The sealed files go from the device to the daemon, and from there the same
+   restore begins as on a Mac of the owner's. There is no second restore.
+2. **A folder of its own.** Everything that comes in (the files, the ledger, the claim) lies in a folder that is named by the
+   session, and the working key beside the one in force, as `backup.incoming`. There all of it is checked: the format, each digest,
+   the schema, the key of the place and of the copy, and which of the two ledgers knows more. The place of the backups is
+   only read.
+3. **One switch.** Xinu Host puts all of it in force at once, the key included, and writes the journal last. Before the journal a cut
+   or a "Not after all" means that the folder and its key go and nothing else has changed. After it a cut goes on
+   forward. What stops for another reason is given up by itself, and what was there before is back.
+4. **Only into a bot that nobody has used.** The database says so of itself (`never_used`), from the first start on. The mark goes
+   before the first request of a device is carried out that would keep anything, and Xinu Host reads it once more while no
+   daemon runs. A bot in use is never written over.
+5. **Two signatures.** The first names the copy and the fingerprint of its key before a byte is taken. The second comes when
+   all of it is here and names how many of its files are lost. Xinu Host checks the second itself, so a daemon alone cannot
+   put anything in place.
+6. **In parts, and from where it stopped.** A file goes on at the byte where it was cut, after a start of the daemon too. Which bytes
+   a part has stands in the signed address. The format is known before the key leaves the device, and the schema and the
+   room for the whole copy before anything large is sent.
+7. **A day.** A session that nobody goes on with for 24 hours ends by itself. It holds up no backup in the meantime.
+8. **The ledger that knows more goes along.** The same person's bot may have gone on at the place after the copy was made.
+   What was removed or revoked since stays so: the longer ledger is taken, with the highest epoch, and where the two do not
+   agree the claim says that the devices are to be asked for the rest.
+9. **Nobody stands at the computer of the operator to press a button.** Xinu Host takes the new epoch by itself, since the owner has
+   signed for exactly this copy. That is not the reading of the report: nothing goes on before the person has read it
+   (R-564). The operator can neither begin nor hold it up from the window, whose own restore is not offered in a
+   hosted installation, and sees no name and no content. What was there before stays aside until they delete it.
+10. **No word without proof.** The restored bot has another key and does not know the device that sent the copy. So the app says "Not
+    known yet, looking again" until the bot answers as before, which means that nothing came of it, or the person has paired again
+    and reads the report.
+11. **Afterwards** every earlier device has ended (R-252). The person comes in with a new code at the host and the recovery key and
+    signs the notice again. The list of installations knows the bot by the id that it had there before the copy came.
+
+*Tests:* `restore.staging` in `daemon/test/installation/put-back.test.ts`, `put_back.whole`, `put_back.unused`, `put_back.newest`,
+`hosted_restore` in the package Backup, `put_back` in XinuFeatures.
+
 **R-729. Servers of plug-ins and Claude Code in the bot's own Mac.** Adds to R-682, and is off with the same switch.
 
 1. **A server that came with a plug-in runs in that Mac or not at all.** Nothing of it starts on a Mac of the owner, also
