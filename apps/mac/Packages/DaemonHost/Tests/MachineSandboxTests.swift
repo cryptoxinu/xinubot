@@ -124,7 +124,8 @@ import Testing
         NSRect place = NSMakeRect(-20000, -20000, 64, 64);
         NSWindow *window = [[NSWindow alloc] initWithContentRect:place
             styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
-        NSView *view = [[VZVirtualMachineView alloc] initWithFrame:NSMakeRect(0, 0, 64, 64)];
+        VZVirtualMachineView *view = [[VZVirtualMachineView alloc] initWithFrame:NSMakeRect(0, 0, 64, 64)];
+        view.capturesSystemKeys = NO;
         view.wantsLayer = YES;
         window.contentView = view;
         IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)@{
@@ -146,14 +147,31 @@ import Testing
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
         NSBitmapImageRep *picture = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
         [view cacheDisplayInRect:view.bounds toBitmapImageRep:picture];
-        NSColor *dot = [picture colorAtX:32 y:32];
-        BOOL isGreen = dot.greenComponent > 0.9 && dot.redComponent < 0.5 && dot.alphaComponent > 0.9;
-        printf("window %d surface %d picture %d green %d\\n", window.windowNumber > 0, surface != NULL,
-            picture.CGImage != NULL, isGreen);
+        printf("window %d surface %d picture %d\\n", window.windowNumber > 0, surface != NULL,
+            picture.CGImage != NULL);
       }
       return 0;
     }
     """
+
+  /// On GitHub's machines it is green without the keyboard service too, as no guest runs there. What falls when that is
+  /// shut is the list of the services below.
+  @Test("the first picture survives the view's asynchronous connection")
+  func firstPicture() async throws {
+    try scratch.write("view.m", Self.windowProbe)
+    let probe = path("view")
+    let built = await SystemCommands(patience: 90).run(
+      "/usr/bin/cc",
+      [
+        "-o", probe, path("view.m"), "-framework", "Cocoa", "-framework", "Virtualization",
+        "-framework", "IOSurface", "-framework", "QuartzCore",
+      ])
+    try #require(built?.status == 0, "\(built?.output ?? "no compiler answer")")
+    let plan = running.plan(program: probe, data: scratch.url)
+    let answer = await SystemCommands().run(plan.program, plan.arguments)
+    #expect(answer?.status == 0, "\(answer?.output ?? "the view did not answer")")
+    #expect(answer?.output.contains("window 1 surface 1 picture 1") == true)
+  }
 
   @Test("one that runs a guest reaches these services for its window, and no other ones")
   func window()
@@ -165,16 +183,43 @@ import Testing
       "com.apple.system.logger", "com.apple.system.notification_center",
       "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
       "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
-      "com.apple.FontObjectsServer",
+      "com.apple.FontObjectsServer", "com.apple.bsd.dirhelper",
     ]
     let names: String = services.map { " (global-name \"\($0)\")" }.joined()
-    let machine = "(xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
+    let machine =
+      "(xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
+      + " (xpc-service-name \"com.apple.Virtualization.EventTap\")"
     let lookups: [String] = rules.filter { $0.contains("mach-lookup") }.map(String.init)
     #expect(lookups == ["(allow mach-lookup \(machine)\(names))"])
     let clients: String = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]
       .map { " (iokit-user-client-class \"\($0)\")" }.joined()
     let opened: [String] = rules.filter { $0.contains("iokit") }.map(String.init)
     #expect(opened == ["(allow iokit-open\(clients))"])
+    // What it may hand on to Apple's process: the graphics, and nothing of this Mac that a guest could use otherwise.
+    let rights: String = [
+      "paravirtualized-graphics", "io-surface", "videotoolbox", "fp", "avp.rtc", "strong-identity",
+      "usb-hci",
+    ]
+    .map { " (extension-class \"com.apple.virtualization.extension.\($0)\")" }.joined()
+    let handed: [String] = rules.filter { $0.contains("generic-issue") }.map(String.init)
+    #expect(handed == ["(allow generic-issue-extension\(rights))"])
+  }
+
+  /// Without them the framework starts no guest with a screen, which only a host can show (CHANGES 1821).
+  @Test(
+    "one that runs a guest has the folders for its graphics among the caches, and no other cache")
+  func caches() async throws {
+    let place = try #require(MachineSandbox.cacheFolder)
+    let mark = UUID().uuidString
+    for (name, isOpen) in [
+      ("com.apple.paravirtualizedgraphics-", true), ("com.apple.metal-", true),
+      ("com.apple.metal", false),
+      ("other-", false),
+    ] {
+      let file = "\(place)/\(name)\(isOpen ? "" : ".")\(mark)"
+      defer { try? FileManager.default.removeItem(atPath: file) }
+      #expect(await tries(running, "/usr/bin/touch", [file]) == (isOpen, true), "\(name)")
+    }
   }
 
   @Test("the one that makes a guest opens nothing of the home folder and starts no other program")
