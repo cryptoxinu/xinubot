@@ -32,7 +32,7 @@ async function start(t: TestContext) {
     remind: (text: string, at: string, asked: Asked = from) =>
       b.tx((x) => b.port('reminders').make(x, { space: 'personal', text, when: { at } }, asked)),
     putAway: (): void =>
-      b.tx((x) => x.prepare('UPDATE threads SET archived_at = 1 WHERE id = ?').run([talk])),
+      b.tx((x) => void x.prepare('UPDATE threads SET archived_at = 1 WHERE id = ?').run([talk])),
   };
 }
 

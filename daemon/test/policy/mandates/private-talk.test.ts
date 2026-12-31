@@ -54,18 +54,18 @@ async function start(t: TestContext) {
           )
           .all([]),
       ),
-    /** The kinds of the cards with these words that stand in a talk which is not put away, and for whom. */
+    /** The cards with these words that stand in a talk which is not put away: the kind, for whom, and the state. */
     told: (words: string): unknown[][] =>
       p
         .read((r) =>
           r
             .prepare(
-              `SELECT c.kind, h.private_to FROM cards c JOIN threads h ON h.id = c.thread_id
+              `SELECT c.kind, h.private_to, c.state FROM cards c JOIN threads h ON h.id = c.thread_id
                WHERE h.archived_at IS NULL AND instr(c.body, ?) > 0 ORDER BY c.rowid`,
             )
             .all([words]),
         )
-        .map((c) => [c['kind'], c['private_to']]),
+        .map((c) => [c['kind'], c['private_to'], c['state']]),
     heard: (by: Signer): string =>
       JSON.stringify(
         p.read((r) => {
@@ -86,7 +86,7 @@ test('mandate.private_talk: with its talk put away, what is due and its end are 
   assert.deepEqual(talks(), []);
   p.clock.set(3 * DAY);
   upkeep();
-  assert.deepEqual(told(SECRET), [['mandate', phone]], 'it is offered again on the phone');
+  assert.deepEqual(told(SECRET), [['mandate', phone, 'open']], 'it is offered again on the phone');
   const [talk, ...more] = talks();
   assert.deepEqual([talk?.['title'], talk?.['private_to'], more], ['Notices', phone, []]);
   assert.deepEqual(
@@ -97,14 +97,18 @@ test('mandate.private_talk: with its talk put away, what is due and its end are 
   p.clock.set(7 * DAY);
   upkeep();
   assert.deepEqual([lab.view(id).why, lab.view(shared).why], ['time', 'time']);
-  assert.deepEqual(told(SECRET), [
-    ['mandate', phone],
-    ['notice', phone],
-  ]);
+  // The sheet of before was drawn over a revision that has passed, so it lapses, and one is offered over that of now.
+  const steps = (whose: string | null): unknown[][] => [
+    ['mandate', whose, 'superseded'],
+    ['notice', whose, 'open'],
+    ['mandate', whose, 'open'],
+  ];
+  assert.deepEqual(told(SECRET), steps(phone));
+  assert.deepEqual(told('Open to all.'), steps(null), 'of the other one every device hears the same');
   assert.deepEqual(
-    told('Open to all.').filter(([kind]) => kind === 'notice'),
-    [['notice', null]],
-    'of the other one every device hears',
+    (await seenBy(p.phone)).waiting.map((x) => x.sheet.mandateId).toSorted(),
+    [id, shared].toSorted(),
+    'each waits once',
   );
   assert.deepEqual(talks(), [talk], 'one talk is enough for all of it');
   assert.ok(heard(p.phone).includes(SECRET));
@@ -116,7 +120,7 @@ test('mandate.private_talk: more money is offered there too, once', async (t) =>
   const offer = (): void => p.tx((x) => (lab.m as StoredMandates).offerMore(x, id, 'mandate_day'));
   offer();
   offer();
-  assert.deepEqual(told(SECRET), [['mandate', p.phone.deviceId]]);
+  assert.deepEqual(told(SECRET), [['mandate', p.phone.deviceId, 'open']]);
   assert.equal(talks().length, 1);
 });
 
