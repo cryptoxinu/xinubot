@@ -27,11 +27,11 @@ struct RelayTests {
 
   private func way(
     to host: Host, _ choice: LinkChoice = .auto, relays: [LinkRelay] = [own, free],
-    others: [String] = [], factor: Int = 10
+    others: [String] = [], factor: Int = 10, whole: Set<Duration> = []
   ) -> LinkTransport {
     LinkTransport(
       to: LinkPlace(id: host.place.id, relays: relays), secret: phone, carrier: net, choice: choice,
-      others: others, network: Network(), clock: FastClock(factor: factor))
+      others: others, network: Network(), clock: FastClock(factor: factor, whole: whole))
   }
 
   /// As the app does it: again until it is through.
@@ -414,7 +414,10 @@ struct RelayTests {
   func moved() async throws {
     let host = try await host(on: [LinkRelay(kind: .free, url: "third")])
     defer { host.end() }
-    let way = way(to: host, relays: [Self.free], others: ["free", "second", "third"], factor: 50)
+    // Each relay without the host costs the whole limit of a call, and the call that finds it has no longer.
+    let way = way(
+      to: host, relays: [Self.free], others: ["free", "second", "third"], factor: 5,
+      whole: FastClock.answers)
     try await ask(way)
     #expect(way.way == .free)
     #expect(net.dialled.count == 3 && net.dialled.count { $0 == "free" } == 1)

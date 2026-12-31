@@ -12,12 +12,20 @@ import XinuSync
 
 /// Time passes so many times faster, so that no test waits for a limit of seconds.
 struct FastClock: Clock {
+  /// What a line that lives has to answer within. The work for an answer takes a busy machine as long as ever, so a test
+  /// in which such a line must not be left gives it the whole time.
+  static let answers: Set<Duration> = [LinkLine.question, LinkLine.silence]
+  private static let start = ContinuousClock.now
+
   var factor = 20
-  var now: ContinuousClock.Instant { .now }
+  /// These limits last as long as in the app.
+  var whole: Set<Duration> = []
+  /// It stands still, so that a deadline says exactly which limit was asked for.
+  var now: ContinuousClock.Instant { Self.start }
   var minimumResolution: Duration { .nanoseconds(1) }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
-    let rest = ContinuousClock.now.duration(to: deadline)
-    try await Task.sleep(for: rest / factor)
+    let limit = Self.start.duration(to: deadline)
+    try await Task.sleep(for: whole.contains(limit) ? limit : limit / factor)
   }
 }
 

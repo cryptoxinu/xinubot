@@ -460,7 +460,7 @@ struct TransportTests {
   func onlyOne() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     _ = try await way.send(request("GET", "/bytes/1"))
     net.change { $0.stalls = true }
     way.woke()
@@ -518,7 +518,7 @@ struct TransportTests {
   func silence() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     await #expect(throws: TransportError.hostSilent) {
       try await way.send(request("GET", "/never"))
     }
@@ -532,7 +532,7 @@ struct TransportTests {
   func deadLine() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
     net.deaden()
     await #expect(throws: TransportError.hostSilent) {
