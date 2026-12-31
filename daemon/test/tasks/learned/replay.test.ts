@@ -89,10 +89,11 @@ function goes({ at = SITE, results = at, ...o }: Page) {
       Promise.resolve(NAMES.includes(name) ? [{ snapshotId: 's1', ref: `e${NAMES.indexOf(name)}` }] : []),
     judge: (_: unknown, __: string, act: BrowserAct) => Promise.resolve(judged(act)),
     text: (_: unknown, at: { ref: string }) => Promise.resolve(textOf(at)),
-    carry: (_: unknown, { act, check }: Order) =>
+    carry: (_: unknown, order: Order) =>
       Promise.try(async () => {
+        const { act } = order;
         if (act.kind === 'click') o.hover?.(fields);
-        await check(judged(act), {
+        await order.check(judged(act), {
           textNow: (at: { ref: string }) => Promise.resolve(textOf(at)),
         } as unknown as PageView);
         const name = 'ref' in act ? nameOf(String(act.ref)) : '';

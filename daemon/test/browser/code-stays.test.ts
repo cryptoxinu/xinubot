@@ -528,7 +528,11 @@ test('code-unseen: no file is taken from a tab with a code, and that is said bef
   const d = await lab(t);
   await d.gives();
   d.log.length = 0;
-  const check = (): void => void d.log.push('looks');
+  // Whoever comes this far would wait for a file that this page never sends.
+  const check = (): void => {
+    d.log.push('looks');
+    throw new Error('the file was asked for');
+  };
   await assert.rejects(d.browser.fetch(d.o, { id: 'snp_1', act: press, check }), codeIs('policy_blocked'));
   assert.deepEqual(d.log, [], 'the file was on its way');
   const said = await d.does({ op: 'download', snapshotId: 'snp_1', ref: 'e2' });
