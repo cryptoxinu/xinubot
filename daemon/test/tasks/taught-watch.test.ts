@@ -5,7 +5,7 @@ import { priceReader } from '../../src/tasks/routine/price-reader.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
-import { calls, says, proposal, teachDay } from '../support/teach-day.ts';
+import { calls, decidesBy, says, proposal, teachDay } from '../support/teach-day.ts';
 
 test('teaching a price watch reaches the page the owner named and tells the first drop', async (t) => {
   const web = await startFixtureWeb(t);
@@ -25,11 +25,15 @@ test('teaching a price watch reaches the page the owner named and tells the firs
   };
   const d = await teachDay(t, {
     web,
-    chat: () => {
-      if (!make) return says('Done.');
-      make = false;
-      return calls('tool_call', { op: 'call', name: 'schedule', operation: 'create', args: { automation } });
-    },
+    // Code knows no job that begins with "watch", so the model says what the sentence is, as the note asks it to.
+    chat: decidesBy(
+      (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
+      () => {
+        if (!make) return says('Done.');
+        make = false;
+        return calls('tool_call', { op: 'call', name: 'schedule', operation: 'create', args: { automation } });
+      },
+    ),
     writes: () =>
       proposal({
         title: 'Grain prices',
