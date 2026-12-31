@@ -176,10 +176,10 @@ struct TurnOnView: View {
           Text(verbatim: item.title).exactly().font(Letters.message.medium)
             .foregroundStyle(Tint.ink)
           Text(
-            verbatim: left.contains(item.id)
+            address: left.contains(item.id)
               ? "This changed since then. Choose again on its page." : Self.line(item, name)
           )
-          .exactly().font(Letters.second).foregroundStyle(Tint.text2)
+          .font(Letters.second).foregroundStyle(Tint.text2)
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -100,7 +100,8 @@ private struct FloatingLook: ViewModifier {
       content.lifted(.float, in: kind.shape)
         .overlay {
           if contrast == .increased {
-            kind.shape.strokeBorder(Tint.hairline, lineWidth: Size.line * 2)
+            kind.shape.strokeBorder(
+              Tint.hairline, style: StrokeStyle(lineWidth: Size.line * 2, lineJoin: .round))
           }
         }
     } else {
@@ -124,7 +125,12 @@ extension View {
 
   /// A line around what floats, while a file is held over it.
   public func outlined(_ kind: Floating, _ isOutlined: Bool) -> some View {
-    overlay { if isOutlined { kind.shape.strokeBorder(Tint.ink, lineWidth: Space.hair) } }
+    overlay {
+      if isOutlined {
+        kind.shape.strokeBorder(
+          Tint.ink, style: StrokeStyle(lineWidth: Space.hair, lineJoin: .round))
+      }
+    }
   }
 
   /// A field to write in, inside a card or a sheet.

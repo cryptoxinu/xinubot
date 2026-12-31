@@ -149,8 +149,8 @@ struct SiteSignInParts {
 
   @ViewBuilder private var time: some View {
     if let until = flow.until {
-      TimelineView(.periodic(from: .now, by: 1)) { _ in
-        Text(verbatim: Words.countdown(until: until, now: flow.now()) ?? SiteWords.over)
+      Countdown(until: until, now: flow.now) { time in
+        Text(verbatim: Words.countdown(until: until, now: time) ?? SiteWords.over)
           .font(Letters.small).monospacedDigit().foregroundStyle(Tint.text2)
       }
       .accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("site.time")

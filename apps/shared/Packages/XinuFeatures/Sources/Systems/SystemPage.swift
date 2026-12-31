@@ -36,14 +36,15 @@ struct SystemPageView: View {
   }
 
   private var stage: Stage { model.stage }
-  private var system: SystemView? { model.bot.flatMap { model.system($0, slug) } }
   private var face: BotFace {
     faces.first { $0.slug == model.bot }
       ?? model.bot.map { BotFace(slug: $0, name: Words.space($0)) } ?? .app
   }
 
   var body: some View {
-    SidePage(
+    let page = model.bot.flatMap { model.page($0, slug) }
+    let system = page?.system
+    return SidePage(
       "\(system.map { MarkedText.legible($0.name) } ?? "System")", id: "system", isList: true
     ) {
       if let system {
@@ -56,7 +57,7 @@ struct SystemPageView: View {
         .padding(.horizontal, Space.page).padding(.top, Space.l)
         if let closed = system.closedBooks, !closed.isEmpty { earlier(closed) }
         if let pages = system.pages, !pages.isEmpty { shown(pages, system) }
-        steps(system)
+        steps(system, runs: page?.runs ?? [])
         Text(verbatim: SystemWords.reach(system)).font(Letters.small).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,7 +190,7 @@ struct SystemPageView: View {
 
   // MARK: What it does
 
-  @ViewBuilder private func steps(_ system: SystemView) -> some View {
+  @ViewBuilder private func steps(_ system: SystemView, runs: [SystemRun]) -> some View {
     GroupLabel("What it does").padding(.top, Space.m)
     ForEach(system.steps, id: \.name) { step in
       let about = SystemWords.about(step)
@@ -208,7 +209,7 @@ struct SystemPageView: View {
       }
       .accessibilityElement(children: .contain)
     }
-    if let runs = model.runs[system.place], !runs.isEmpty {
+    if !runs.isEmpty {
       RunMarks(runs: runs).padding(.horizontal, Space.page).padding(.top, Space.s)
     }
   }

@@ -69,7 +69,7 @@ import XinuVerify
     let command = use([
       "kind": .string("command"), "prefix": .array([.string("gpg"), .string("--import")]),
     ])
-    #expect(ActionWords.question(command) == "Give something from your vault to a command?")
+    #expect(ActionWords.question(command) == "Give something from your vault to this command?")
     #expect(ActionWords.place(command.target)?.words == "gpg --import")
     let place = VaultPlace.command(CommandPlace(prefix: ["gpg", "--import"]))
     #expect(UseWords.always(place) == "Always for “gpg --import”")

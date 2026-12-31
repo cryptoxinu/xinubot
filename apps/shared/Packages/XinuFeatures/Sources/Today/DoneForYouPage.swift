@@ -49,8 +49,8 @@ struct DoneForYouPage: View {
 
   /// Only one that waits counts its seconds. No clock runs for the others.
   @ViewBuilder private func row(_ done: ActivityRow) -> some View {
-    if done.undoUntil != nil {
-      TimelineView(.periodic(from: .now, by: 1)) { line(done, at: max($0.date, workspace.now())) }
+    if done.state == .waiting, let until = done.undoUntil {
+      Countdown(until: Date(millis: until), now: workspace.now) { line(done, at: $0) }
     } else {
       line(done, at: workspace.now())
     }

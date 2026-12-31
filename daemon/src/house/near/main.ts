@@ -5,6 +5,8 @@ import { createLogger } from '../../log.ts';
 import { PatternRedactor } from '../../redact/pattern-redactor.ts';
 import { inherited } from '../local/dialer.ts';
 import { type Faces, isFrom } from './judge.ts';
+import { received } from './received.ts';
+import { simulatedOpen } from './send.ts';
 import { nearProgram } from './program.ts';
 
 /** Whoever starts it leaves the way to `xinud` here, and the one on which it says the routers. */
@@ -33,15 +35,22 @@ function main(): void {
     log.error('near.crashed', e);
     process.exit(1);
   });
-  const [stream, host] = [inherited(CHANNEL_FD), inherited(HOST_FD)];
+  const stream = inherited(CHANNEL_FD);
+  const channel = () => {
+    SIMULATED: if (simulated === true && process.send === undefined)
+      return { host: inherited(HOST_FD), open: simulatedOpen };
+    if (process.send === undefined) throw new Error('the host channel is missing');
+    return received();
+  };
+  const { host, open } = channel();
   // It keeps nothing, so there is nothing to put in order.
   for (const s of [stream, host]) s.once('close', () => process.exit(0));
   process.once('SIGTERM', () => process.exit(0));
   let faces: () => Faces = networkInterfaces;
   let from = (address: string, on: string): boolean => isFrom(address, networkInterfaces(), on);
-  // A release is built without this: there it would open the way to this Mac.
+  // The simulated house has its own network table in development builds.
   SIMULATED: if (simulated === true) [faces, from] = [() => PLAYED, (address) => address === PLAYED_FROM];
-  nearProgram({ stream, host, port: Number(port), faces, isFrom: from, clock, log });
+  nearProgram({ stream, host, open, port: Number(port), faces, isFrom: from, clock, log });
 }
 
 main();

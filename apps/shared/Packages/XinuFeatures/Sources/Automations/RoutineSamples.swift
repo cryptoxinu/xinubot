@@ -52,7 +52,7 @@
     static func routineView(_ slug: Slug, name: String, now: Date = .now) -> AutomationView {
       var view = AutomationView(
         bot: "poppy", slug: slug, name: name, space: "personal", version: 1, approvedVersion: 1,
-        enabled: true, holds: [], provenance: "user", priority: "normal", notify: "push",
+        enabled: true, holds: [], provenance: "user", priority: "high", notify: "push",
         form: .check, cost: routineCost, when: "every weekday at 07:30, Berlin time",
         next: [(now + 3600).millis], unread: 0, threadId: "thr_shop",
         last: AutomationLast(at: (now - 7200).millis, state: "done"))
@@ -89,7 +89,7 @@
       changed.again = routineSheet("news", name: changed.name, digest: "b")
 
       var better = routineView("shop", name: "The shop", now: now)
-      (better.version, better.priority) = (2, "high")
+      better.version = 2
       better.waiting = routineSheet("shop", name: better.name, version: 2, digest: "c")
 
       var stuck = held(

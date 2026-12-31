@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 /// A folder of a test, gone with the test.
-final class Scratch {
+final class Scratch: Sendable {
   let url: URL
 
   init() throws {

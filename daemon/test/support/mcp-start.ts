@@ -121,7 +121,7 @@ export async function mcpStart(
         quarantined: () => Promise.resolve(false),
       }),
       ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
-      mcpModule({ folder: root, ca: web.ca, directory: o.directory }),
+      mcpModule({ folder: root, ca: web.ca, directory: o.directory, ownMac: false }),
     ],
   });
   let calls = 0;

@@ -7,6 +7,8 @@ import { type Entry, type SkipReason, type Source, Unread } from './types.ts';
 
 const unpack = promisify<Uint8Array, { maxOutputLength: number }, Buffer>(inflateRaw);
 const [LOCAL, RECORD, END] = [0x04034b50, 0x02014b50, 0x06054b50];
+/** Beside an entry: when the file was written, in seconds. */
+const UNIX_TIME = 0x5455;
 /** The whole archive is held in memory while it is read, and nothing of it is unpacked to the disk. */
 export const MAX_ARCHIVE = 100_000_000;
 const MOST_ENTRIES = 0xffff;
@@ -23,6 +25,8 @@ export interface Packed {
   method: number;
   /** It is marked as a program. */
   runs: boolean;
+  /** When the file was last written. */
+  at?: number;
   fault?: { fault: SkipReason; note?: string };
 }
 const broken = (): never => {
@@ -55,7 +59,7 @@ export function openArchive(bytes: Buffer, name: string): Source {
       if (!folders.has(closed.path)) folders.set(closed.path, room.put(closed.path, 0, closed.why));
       continue;
     }
-    const entry = room.put(path, e.size, fault ?? closedBy(path, false) ?? undefined);
+    const entry = room.put(path, e.size, fault ?? closedBy(path, false) ?? undefined, e.at);
     if (fault === undefined) byPath.set(path, e);
     entries.push(entry);
   }
@@ -116,6 +120,10 @@ export function entriesOf(bytes: Buffer): Packed[] {
     const mode = bytes.readUInt32LE(at + 38) >>> 16;
     const name = bytes.toString('utf8', at + 46, at + 46 + length).normalize('NFC');
     const kind = mode & KIND;
+    const from = at + 46 + length;
+    const written =
+      momentIn(bytes.subarray(from, from + extra)) ??
+      momentOf(bytes.readUInt16LE(at + 12), bytes.readUInt16LE(at + 14));
     const fault = ((): Packed['fault'] => {
       if (kind === LINK) return { fault: 'link' };
       if (kind !== 0 && kind !== FILE && kind !== FOLDER)
@@ -128,10 +136,30 @@ export function entriesOf(bytes: Buffer): Packed[] {
       ...{ packed: bytes.readUInt32LE(at + 20), size: bytes.readUInt32LE(at + 24) },
       ...{ start: bytes.readUInt32LE(at + 42), runs: (mode & 0o100) !== 0 },
       ...(fault === undefined ? {} : { fault }),
+      ...(written === null ? {} : { at: written }),
     });
     at += 46 + length + extra + comment;
   }
   return all;
+}
+
+/** The moment as Unix writes it beside an entry, or null. */
+function momentIn(extra: Buffer): number | null {
+  for (let at = 0; at + 4 <= extra.length; at += 4 + extra.readUInt16LE(at + 2)) {
+    const isWhole = extra.readUInt16LE(at + 2) >= 5 && at + 9 <= extra.length;
+    if (extra.readUInt16LE(at) === UNIX_TIME && isWhole && ((extra[at + 4] ?? 0) & 1) !== 0)
+      return extra.readInt32LE(at + 5) * 1_000;
+  }
+  return null;
+}
+/**
+ * The day and the time as every archive has them, in steps of two seconds and on the clock of whoever packed it. That
+ * clock is not known, so it is taken for the one of the world: it is only held against another archive.
+ */
+function momentOf(time: number, day: number): number | null {
+  const [year, month, date] = [1980 + (day >>> 9), (day >>> 5) & 15, day & 31];
+  if (month === 0 || date === 0) return null;
+  return Date.UTC(year, month - 1, date, time >>> 11, (time >>> 5) & 63, (time & 31) * 2);
 }
 
 /** What one entry holds, counted while it is unpacked and held against its sum. */

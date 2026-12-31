@@ -91,6 +91,12 @@ struct ImportPage: View {
         BigPill(ImportWords.keep(model.count), id: "import.keep") { await model.keep() }
           .disabled(model.isBusy || !model.workspace.link.isLive)
       }
+      if let id = model.importId, model.list?.holdsAnything == true, model.workspace.canApprove {
+        WordButton(ImportWords.takeBack, .danger, id: "import.take_back") {
+          Task { await stage.perform(MessageAct.purge(id), card: nil) }
+        }
+        .disabled(model.isBusy || !model.workspace.link.isLive)
+      }
     }
   }
 

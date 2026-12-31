@@ -8,17 +8,22 @@ export const LIMITS = {
   total: 50_000_000,
   /** So many entries are listed beside those that are read. What lies in a folder after that is listed with it. */
   listed: 5_000,
-  /** Of old conversations (R-518): the file of one, all of them together, and how many there may be. */
-  chatFile: 20_000_000,
+  /**
+   * Of old conversations (R-518): one file, all of them together, and how many there may be. Some programs write all that
+   * was ever said into one file.
+   */
+  chatFile: 100_000_000,
   chats: 200_000_000,
   /** So much of them is opened to say how many had no room. A file after that counts as one. */
   chatsCounted: 1_000_000_000,
+  /** Beyond the room for them only a file of this size is opened to be counted. A larger one counts as one, too. */
+  chatFileCounted: 5_000_000,
   chatCount: 50_000,
 } as const;
 
 /** Where old conversations lie as text. */
 export const CHATS =
-  /^(?:.*\/)?(?:(?:sessions|conversations|chats|history|transcripts)\/.*\.(?:jsonl?|md)|conversations\.jsonl?)$/i;
+  /^(?:.*\/)?(?:(?:sessions|conversations|chats|history|transcripts)\/.*\.(?:jsonl?|md)|conversations(?:-\d{1,4})?\.jsonl?)$/i;
 const isChat = (path: string): boolean =>
   CHATS.test(path) && !/(?:^|\/)(?:skills|memory|memories|notes)\//i.test(path);
 /** The most that is read of a file. */

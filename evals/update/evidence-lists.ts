@@ -31,6 +31,8 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
     'com.apple.security.app-sandbox': true,
     'com.apple.security.application-groups': [`${team}.${prefix}`],
     'com.apple.security.device.audio-input': true,
+    // The Mac app uses read-only security-scoped bookmarks to reopen folders the owner picked.
+    'com.apple.security.files.bookmarks.app-scope': true,
     'com.apple.security.files.user-selected.read-write': true,
     'com.apple.security.network.client': true,
     'com.apple.security.network.server': true,

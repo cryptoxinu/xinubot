@@ -7112,8 +7112,8 @@ that keeps the list. The first import has gone through the folder by then and le
 5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
    that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
    and in one that another bot has asked for, the same search does not say that there are any.
-6. A JSON file is read whole, up to its 20 MB, as no part of it means anything alone; one with an entry on each line is
-   read line by line, with a turn for the others in between. The shapes are those that public documents of such programs
+6. A JSON file is read whole, up to its 100 MB, and a long list in it is taken apart entry by entry; one with an entry on
+   each line is read line by line. Both leave a turn for the others in between (CHANGES 1760). The shapes are those that public documents of such programs
    show: a role or a sender, a text, a time. A shape that is none of them is `unsupported_format`.
 
 ## 31. More briefs, read against what is built (round B)
@@ -11378,8 +11378,8 @@ lock off, everything is as it was before there was one.
 3. **Such words and the work of an order never join.** They are answered beside it, in a talk of their own, and what the owner
    says in the open app while such a request waits goes on in one of its own too. So nobody can stop or steer
    what the owner has ordered. When the owner then writes only "yes, do it" and either can be meant, the bot asks which.
-4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. "Pause these too" is a choice,
-   off at first, and its page says that scheduled work then stops.
+4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. The owner can choose to pause
+   routines while every app is closed. This is off at first, and its page says that scheduled work then stops.
 5. **"Who tried" is a page of its own, and works without the lock.** It tells when, by which way, from where, what was asked and
    what was done, and what can be done now. Other parts write to it. Many tries are one notice, and many of one kind push out
    none of another. A new PIN, a PIN that is taken away and a changed lock are told on every device.

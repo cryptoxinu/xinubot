@@ -206,6 +206,60 @@ test('people.audience: who somebody is holds at once when the owner says it, wit
   assert.deepEqual(known(), ['colleague', 1]);
 });
 
+test('people.audience: what an import had said, and the owner says again in a chat, is their own word from then on', async (t) => {
+  const audiences = () => ['customer', 'colleague'];
+  let states: string | null = null;
+  const x = await calendarStart(t, {
+    wire: (h) => h.provide('voices', { audiences } as never),
+    readAudience: () => Promise.resolve(states),
+  });
+  await x.linkBook('google', sam);
+  x.book(sam).people.push({ name: 'Dana Reed', mails: ['dana@acorn.example'] });
+  const [p] = peopleIn(await search(x, 'dana'));
+  const entityId = p?.['entityId'] as string;
+  const [importId, proposalId] = ['imp_1', `prp_${'0'.repeat(26)}`];
+  x.tx((tx) => {
+    tx.prepare(
+      "INSERT INTO imports (id, kind, state, report, created_at) VALUES (?, 'folder', 'ready', '{}', 1)",
+    ).run([importId]);
+    tx.prepare(
+      `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at, change)
+       VALUES (?, 'audience', 'people/dana', 'customer', 'imported', ?, 1, 0, 'accepted', 1, ?)`,
+    ).run([
+      ...[proposalId, JSON.stringify({ sourceId: importId })],
+      JSON.stringify({ entity: entityId, audience: 'customer' }),
+    ]);
+    x.port('people').says(tx, entityId, 'customer');
+  });
+  const isTheirs = (): unknown =>
+    x.read((r) =>
+      r.prepare("SELECT source ->> '$.saidSince' AS is_ FROM proposals WHERE id = ?").get([proposalId]),
+    )?.['is_'];
+  const says = async (words: string): Promise<void> => {
+    const w = await x.atWork({ words });
+    const ownerWords = 'Dana is a customer';
+    const args = { entityId, audience: 'customer', reason: 'You said so', ownerWords };
+    await x.tool(w, 'set_audience_proposal', args, 'contacts');
+    await w.end();
+  };
+  // Words that the bot only says are the owner's change nothing.
+  await says('Who is Dana?');
+  assert.equal(isTheirs(), null);
+  await says('Are you sure Dana is a customer?');
+  assert.equal(isTheirs(), null);
+  states = 'Dana is a customer of mine';
+  await says('Dana is a customer of ours');
+  assert.equal(isTheirs(), null);
+  states = 'Dana is a customer';
+  await says('Dana is a customer of ours');
+  assert.equal(isTheirs(), 1);
+  assert.equal(x.proposed.length, 0);
+  assert.equal(
+    x.cards('notice').some((c) => c.body['code'] === 'person_audience'),
+    false,
+  );
+});
+
 async function audienceCase(t: TestContext) {
   const words = 'Dana Reed is a customer';
   const x = await calendarStart(t, {
