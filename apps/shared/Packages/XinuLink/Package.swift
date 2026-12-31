@@ -36,6 +36,7 @@ let package = Package(
       dependencies: [
         "LinkCore", .product(name: "IrohLib", package: "iroh-ffi"),
         .product(name: "XinuProtocol", package: "XinuProtocol"),
+        .product(name: "XinuSigning", package: "XinuProtocol"),
       ]),
     .target(
       name: "XinuLink",

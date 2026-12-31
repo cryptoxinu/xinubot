@@ -3,6 +3,7 @@ import IrohLib
 import LinkCore
 import Synchronization
 import XinuProtocol
+import XinuSigning
 
 /// The link over the library: QUIC between two keys, directly where the networks allow it and through a relay otherwise.
 /// Nothing of it is published at the maker's name service (R-358), and no log of the library is ever switched on.
