@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CardRecord, JsonObject } from '@xinu/proto';
+import { Manifests } from '../../src/access/covers.ts';
+import { MANIFESTS, readManifests } from '../../src/access/manifest.ts';
 import { MAIL_ARCHIVED, MAIL_BACK, MAIL_TRASHED } from '../../src/connectors/mail/change/notice.ts';
+import { LeaseLost } from '../../src/engine/types.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
+import type { Host } from '../../src/host.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { type Mail, MailBox } from '../support/fake-mail/box.ts';
 import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
 import type { AtWork } from '../support/engine-start.ts';
+import { turnOn, wireAccess } from '../support/full-access.ts';
 import { type MailTest, caughtUp, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
 import { MailWatch } from '../support/mail-watch.ts';
 import { inTime } from '../support/mcp-start.ts';
@@ -393,8 +398,8 @@ interface Cloud {
   box: MailBox;
   id: string;
 }
-async function cloud(t: TestContext): Promise<Cloud> {
-  const x = await mailStart(t);
+async function cloud(t: TestContext, o: Parameters<typeof mailStart>[1] = {}): Promise<Cloud> {
+  const x = await mailStart(t, o);
   const imap = await startImap(t, x.web);
   const box = new MailBox({ ...sam, id: 'person-cloud', email: ADDRESS });
   imap.users.set('sam.doe', { password: PASSWORD, box });
@@ -457,6 +462,57 @@ test('imap.trash: one mail goes to the Trash of the server, and comes back on a 
   undo(x, undefined, MAIL_TRASHED);
   await undone(x);
   assert.deepEqual([m.folder, said(x, MAIL_BACK)], ['inbox', '1 mail is back where it was.']);
+});
+
+/** The list of this build, as the daemon has it. */
+const FULL = new Manifests(readManifests(MANIFESTS));
+const withFull = { more: (h: Host): void => wireAccess(h, FULL, []) };
+const rulesOf = (x: MailTest, id: string): string[] => x.action(id).decision.rules.map((r) => r.ruleId);
+
+test('mail.trash: with full access it goes unasked where the service keeps the id, and Undo is there', async (t) => {
+  const x = await mailStart(t, withFull);
+  const id = await x.link('google', sam);
+  await allow(x, 'google', id);
+  turnOn(x, [], FULL.current().manifest);
+  const m = x.box(sam).put();
+  const w = await x.atWork();
+  assert.equal(factsOf(await x.tool(w, 'trash', { ref: refOf(id, m) }))['trashed'], true);
+  await w.end();
+  assert.deepEqual([m.folder, asked(x), notices(x, MAIL_TRASHED).length], ['bin', 0, 1]);
+});
+
+test('imap.trash: full access does not cover it, for nobody knows before the move whether Undo will find the mail', async (t) => {
+  const { x, imap, box } = await cloud(t, withFull);
+  turnOn(x, [], FULL.current().manifest);
+  const [first, m] = ['Lunch', 'Dinner'].map((subject) => box.put({ subject, at: x.clock.now() }));
+  assert.ok(first !== undefined && m !== undefined);
+  const actionOf = (c: Called): string =>
+    String(x.read((r) => r.prepare('SELECT id FROM actions WHERE step_id = ?').get([c.stepId]))?.['id']);
+  // The run has read what a stranger wrote.
+  const w = await x.atWork();
+  const refs: JsonObject[] = [];
+  for (const subject of ['Lunch', 'Dinner'])
+    refs.push(mailsOf(await x.tool(w, 'search', { query: { subject } }))[0]?.['ref'] as JsonObject);
+  assert.equal((await x.tool(w, 'trash', { ref: refs[0] ?? {} })).wait?.needs, 'approval');
+  await w.end();
+  assert.deepEqual([first.folder, imap.writes()], ['inbox', []]);
+
+  // And one that has read nothing asks for this reason alone.
+  const other = await x.atWork({ thread: x.thread() });
+  const c = await x.tool(other, 'trash', { ref: refs[1] ?? {} });
+  assert.equal(c.wait?.needs, 'approval');
+  assert.deepEqual(rulesOf(x, actionOf(c)), ['full_access.asks.not_kept']);
+  assert.deepEqual([m.folder, imap.writes()], ['inbox', []]);
+
+  // After their yes the server moves it and does not say where: no notice promises an Undo, and the owner hears of it.
+  imap.tellsPlace = false;
+  x.decide(actionOf(c), 'once');
+  await x.goOn(other, c, 'decision').catch((e: unknown) => {
+    assert.ok(e instanceof LeaseLost, String(e));
+  });
+  assert.equal(m.folder, 'bin');
+  assert.equal(x.action(actionOf(c)).state, 'unconfirmed');
+  assert.deepEqual([notices(x, MAIL_TRASHED), notices(x, 'outcome_unknown').length], [[], 1]);
 });
 
 test('imap.archive: a server that cannot move, or does not say where the mail is', async (t) => {

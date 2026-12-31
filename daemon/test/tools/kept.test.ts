@@ -5,6 +5,7 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -554,18 +555,65 @@ test('kept.killed_between_names: a file that a kill left with both names gets on
   );
 });
 
-test('kept.killed_copy: what a kill leaves of a copy to another disk goes, and nothing else of that kind', async (t) => {
+/** Things of the owner that by their names could be such a copy: a file, and a folder with something in it. */
+function lookalikes(folder: string, stem: string): string[] {
+  const names = [1, 2].map((n) => `.${stem}.0000000${n}-0000-4000-8000-000000000000.copy`);
+  const [file = '', inside = ''] = names;
+  writeFileSync(join(folder, file), 'theirs');
+  mkdirSync(join(folder, inside));
+  writeFileSync(join(folder, inside, 'own.txt'), 'theirs, too');
+  return names;
+}
+const areWhole = (folder: string, [file = '', inside = '']: string[]): void =>
+  assert.deepEqual(
+    [textOf(join(folder, file)), textOf(join(folder, inside, 'own.txt'))],
+    ['theirs', 'theirs, too'],
+  );
+
+test('kept.killed_copy: what a kill leaves of a copy to another disk goes by the name in the row, and nothing else', async (t) => {
   const x = await killed(t, 'move_before_name', 'old', 'across');
   const folder = dirname(x.file);
   const hidden = readdirSync(folder).filter((name) => name !== 'a.txt');
   assert.equal(hidden.length, 1);
   assert.match(hidden[0] ?? '', /^\.a\.txt\.moved\..*\.copy$/);
+  assert.equal(x.rows()[0]?.['temporary'], join(folder, hidden[0] ?? ''));
   // A save of the owner can wait under such a name, and this copy is of another file.
   const others = [(hidden[0] ?? '').replace(/copy$/, 'new'), (hidden[0] ?? '').replace('a.txt', 'b.txt')];
   for (const name of others) writeFileSync(join(folder, name), 'theirs');
+  // These have the very form of ours, for the same place.
+  const alike = lookalikes(folder, 'a.txt.moved');
   await x.kept.resume();
-  assert.deepEqual(readdirSync(folder).sort(), [...others, 'a.txt'].sort());
+  assert.deepEqual(readdirSync(folder).sort(), [...others, ...alike, 'a.txt'].sort());
+  areWhole(folder, alike);
   assert.deepEqual([x.now(), x.rows()], ['old', []]);
+});
+
+test('kept.killed_copy: on the way back, too, only the file that the row names goes', async (t) => {
+  for (const [what, left] of [
+    ['a file', (path: string) => writeFileSync(path, 'half of it')],
+    // Never what a move has made, so it is not ours, whatever the row says.
+    ['a folder', (path: string) => mkdirSync(path)],
+  ] as const)
+    await t.test(what, async (t) => {
+      const x = await killed(t, null, 'old', 'move');
+      const folder = dirname(x.file);
+      assert.deepEqual([readdirSync(folder), x.rows()[0]?.['temporary']], [['a.txt.moved'], null]);
+      const alike = lookalikes(folder, 'a.txt');
+      const ours = '.a.txt.00000003-0000-4000-8000-000000000000.copy';
+      left(join(folder, ours));
+      x.s.store.tx((tx) => {
+        x.kept.undo(tx, String(x.rows()[0]?.['card_id']), false);
+        tx.prepare('UPDATE kept_files SET temporary = ?').run([join(folder, ours)]);
+      });
+      await x.kept.resume();
+      const stays = what === 'a folder' ? [ours] : [];
+      assert.deepEqual(readdirSync(folder).sort(), [...alike, ...stays, 'a.txt'].sort());
+      areWhole(folder, alike);
+      assert.deepEqual(
+        [x.now(), x.rows()[0]?.['state'], x.rows()[0]?.['temporary']],
+        ['old', 'undone', null],
+      );
+    });
 });
 
 test('kept.killed_and_made_again: a new thing of the old name does not end Undo of the Trash', async (t) => {

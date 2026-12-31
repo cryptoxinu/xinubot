@@ -58,7 +58,10 @@ export async function changeFacts(
   return {
     ...{ subject: { kind: 'account', account: account.id }, risks: [], account: account.id, machine: 'host' },
     // It touches the owner's own mailbox alone, and what it takes to undo it stands in the action.
-    ...{ reach: 'own', keepsEarlier: true },
+    reach: 'own',
+    // A server with folders alone gives a moved mail another number and need not say which. Then no Undo finds it in the
+    // Trash, and nobody knows that before the move, so the owner is asked first.
+    ...(op === 'trash' && configOf(account).backend === 'imap' ? {} : { keepsEarlier: true }),
     ...(op === 'trash' ? { trashes: 1, deletes: true } : {}),
     target: {
       ...{ account: account.id, threadId, messageId },

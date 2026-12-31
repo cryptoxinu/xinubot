@@ -1,3 +1,4 @@
+import type { NoticeCard } from '@xinu/proto';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -50,22 +51,30 @@ export function keepLetOn(t: Tx, names: readonly string[], now: number): void {
 }
 
 export const REMOVAL_OPEN = 'removal_open';
-const told = (t: Tx): string[] =>
+const told = (t: Tx): { id: string; canGoOn: boolean }[] =>
   t
-    .prepare("SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = ?")
+    .prepare(
+      `SELECT id, EXISTS (SELECT 1 FROM json_each(body, '$.actions') WHERE value = 'go_on') AS can_go_on
+       FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = ?`,
+    )
     .all([REMOVAL_OPEN])
-    .map((c) => String(c['id']));
+    .map((c) => ({ id: String(c['id']), canGoOn: c['can_go_on'] === 1 }));
 /** All of it is done: the notice has nothing left to say. */
 export function tellDone(t: Tx): void {
-  for (const id of told(t)) t.updateCard(id, { state: 'resolved', resolvedBy: null });
+  for (const { id } of told(t)) t.updateCard(id, { state: 'resolved', resolvedBy: null });
 }
-/** Once: a line that fails again and again says nothing new. */
+/**
+ * Once: a line that fails again and again says nothing new. A notice of a version that had no button gets it, for without
+ * one the owner could not let anything go on (LC-35).
+ */
 export function tellOpen(t: Tx, spaces: ReadonlySet<string> | 'all'): void {
-  if (told(t).length > 0) return;
+  const open = told(t);
   const where = spaces === 'all' ? 'nothing runs' : 'nothing runs where it stood';
-  putNotice(t, {
+  const body: NoticeCard = {
     code: REMOVAL_OPEN,
     text: `Something that you had removed could not be taken out of the data of this Mac yet. Until that is done ${where}. I try again by myself. You can let it go on before that. A bot may then still read what you had removed.`,
     actions: ['go_on'],
-  });
+  };
+  if (open.length === 0) return void putNotice(t, body);
+  for (const { id, canGoOn } of open) if (!canGoOn) t.updateCard(id, { body });
 }

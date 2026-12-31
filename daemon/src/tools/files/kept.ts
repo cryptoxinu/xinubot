@@ -45,7 +45,7 @@ import {
   touchesNow,
   touchesSame,
 } from './kept-places.ts';
-import { dropCopies } from './move.ts';
+import { copyBeside, dropCopy } from './move.ts';
 import { type OwnWrite, type Publish, presentAt, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { digestOf } from './tree.ts';
@@ -260,20 +260,22 @@ export class KeptFiles {
 
   /**
    * Does something with a file or folder of the owner that Undo can take back: what is needed for that is kept first, or
-   * nothing is done.
+   * nothing is done. `act` gets the name for a copy that a move to another disk needs on its way. It stands in the row
+   * first, so that after a kill that very file goes, and none that only looks like it.
    */
-  async place(c: Placing, act: () => Promise<void>): Promise<void> {
+  async place(c: Placing, act: (beside?: string) => Promise<void>): Promise<void> {
+    const beside = c.kind === 'trash' ? undefined : copyBeside(c.movedTo ?? c.path);
     const row = this.#p.store().tx((t) => {
       if (c.kind === 'trash') this.#makeRoom(t, c.bytes ?? 0);
       const now = this.#p.clock.now();
       const made = t
         .prepare(
-          `INSERT INTO kept_files (run_id, folder_id, kind, path, moved_to, new_digest, bytes, thing_id, made_folders,
-             not_after, state, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
+          `INSERT INTO kept_files (run_id, folder_id, kind, path, moved_to, temporary, new_digest, bytes, thing_id,
+             made_folders, not_after, state, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
         )
         .get([
-          ...[c.runId, c.folderId, c.kind, c.path, c.movedTo ?? null, c.tree, c.bytes ?? 0],
+          ...[c.runId, c.folderId, c.kind, c.path, c.movedTo ?? null, beside ?? null, c.tree, c.bytes ?? 0],
           c.kind === 'made' ? null : thingAt(c.path),
           ...[JSON.stringify(c.madeFolders ?? []), now + KEPT_DAYS * DAY_MS, now],
         ]);
@@ -285,7 +287,7 @@ export class KeptFiles {
     try {
       FAULT: await faultAt('kept_after_row');
       if (c.kind === 'trash') await keepCopy(this.#p.folder, row, c.stop);
-      await act();
+      await act(beside);
       hasFailed = false;
       FAULT: await faultAt('kept_after_place');
     } finally {
@@ -388,7 +390,7 @@ export class KeptFiles {
     try {
       if (row.kind !== 'change') {
         if (this.#closed(row) !== null) return 'unseen';
-        if (row.kind !== 'trash') await this.#dropCopies(row, row.movedTo ?? row.path);
+        await this.#clearCopy(row);
         const state = await placeState(row, { kept: this.#p.folder, hasFailed });
         this.#p.store().tx((t) => {
           if (state === null) this.#drop(t, row);
@@ -415,11 +417,20 @@ export class KeptFiles {
     }
   }
 
-  /** One that stays does no harm but to be there, so what the row is about goes on. */
-  async #dropCopies(row: Row, to: string): Promise<void> {
-    await dropCopies(to).catch((e: unknown) => {
+  /**
+   * Of what was moved: lets go of the copy that was on its way to another disk. One that stays does no harm but to be
+   * there, so what the row is about goes on.
+   */
+  async #clearCopy(row: Row): Promise<void> {
+    if (row.kind === 'trash' || row.temporary === null) return;
+    try {
+      await dropCopy(row.temporary);
+      this.#p.store().tx((t) => {
+        t.prepare('UPDATE kept_files SET temporary = NULL WHERE id = ?').run([row.id]);
+      });
+    } catch (e) {
       this.#p.log.error('files.left_copy', e, { run: row.runId });
-    });
+    }
   }
 
   /** Lets go of the file beside it. Where a save of the owner was in it, that is in its place again, or named. */
@@ -666,9 +677,9 @@ export class KeptFiles {
         const why = this.#closed(row);
         at = 'writing';
         if (why !== null) return waits(why);
+        await this.#clearCopy(row);
         if (row.kind !== 'trash' && this.#isBackSince(row))
           return row.kind === 'move' ? { state: 'left', why: 'moved' } : { state: 'undone', why: null };
-        if (row.kind === 'move') await this.#dropCopies(row, row.path);
         const became = await putPlaceBack(row, {
           ...{ kept: this.#p.folder, toTrash: this.#p.toTrash },
           aside: (path) =>

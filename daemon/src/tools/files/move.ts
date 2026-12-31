@@ -161,9 +161,9 @@ export function finishMove(from: string, to: string): boolean {
 
 /**
  * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
- * ends the copy to another disk; what is done in one step is done.
+ * ends the copy to another disk; what is done in one step is done. `beside`: from `copyBeside`, for that copy.
  */
-export async function moveTo(from: string, to: string, stop?: AbortSignal): Promise<void> {
+export async function moveTo(from: string, to: string, stop?: AbortSignal, beside?: string): Promise<void> {
   try {
     const what = await lstat(from);
     if (what.isSymbolicLink())
@@ -186,7 +186,7 @@ export async function moveTo(from: string, to: string, stop?: AbortSignal): Prom
     }
     await syncFolder(dirname(to));
   } catch (e) {
-    if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
+    if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop, beside);
     if (codeOf(e) === 'EEXIST' || codeOf(e) === 'ENOTEMPTY') throw taken(to);
     throw e instanceof XinuError ? e : pathError(e, from);
   }
@@ -209,23 +209,21 @@ async function stillHolds(path: string, read: BigIntStats, digest: string): Prom
 }
 
 /**
- * Beside its place until it is whole. No `.new`, for that can hold a save of the owner (`settle`): under this name there is
- * never anything but a copy.
+ * The name of a copy beside its place until it is whole. No `.new`, for that can hold a save of the owner (`settle`).
+ * Whoever wants it gone after a kill keeps this very name before there is anything of it (`dropCopy`).
  */
-const COPY = /^\.(.*)\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.copy$/su;
-const stemOf = (to: string): string => basename(to).slice(0, 60);
-/** Those that are being made now. */
-const beingMade = new Set<string>();
+export const copyBeside = (to: string): string =>
+  join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.copy`);
 
-/** Takes away what a kill has left of a copy that was on its way to this name. The first file is where it was. */
-export async function dropCopies(to: string): Promise<void> {
-  const folder = dirname(to);
-  if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) return;
-  for (const name of readdirSync(folder)) {
-    const path = join(folder, name);
-    if (COPY.exec(name)?.[1]?.normalize() !== stemOf(to).normalize() || beingMade.has(path)) continue;
-    await removeTree(path);
-  }
+/**
+ * Takes away what a kill has left of the copy that was to have this very name. The first file is where it was. Only one
+ * file is ever copied so, and a folder there is none of ours. A second name of what was moved goes as a name alone.
+ */
+export async function dropCopy(copy: string): Promise<void> {
+  const what = lstatSync(copy, { throwIfNoEntry: false });
+  if (what?.isFile() !== true) return;
+  if (what.nlink === 1) await dropRules(copy);
+  await unlink(copy);
 }
 
 /** The first file cannot go, so the copy does, under each name that it has. What the owner has put there since stays. */
@@ -238,22 +236,17 @@ async function takeBack(names: readonly string[], copy: Numbered): Promise<void>
 }
 
 /** To another disk: a copy with all that belongs to it, whole and read back before the first one goes. For one file. */
-export async function acrossVolumes(from: string, to: string, stop?: AbortSignal): Promise<void> {
+export async function acrossVolumes(
+  from: string,
+  to: string,
+  stop?: AbortSignal,
+  temporary: string = copyBeside(to),
+): Promise<void> {
   if ((await lstat(from)).isDirectory())
     throw new XinuError(
       'invalid_argument',
       'a folder is not moved to another disk; move its files one by one',
     );
-  const temporary = join(dirname(to), `.${stemOf(to)}.${randomUUID()}.copy`);
-  beingMade.add(temporary);
-  try {
-    await acrossBy(temporary, from, to, stop);
-  } finally {
-    beingMade.delete(temporary);
-  }
-}
-
-async function acrossBy(temporary: string, from: string, to: string, stop?: AbortSignal): Promise<void> {
   let hasBoth: boolean;
   let read: BigIntStats;
   let digest: string;

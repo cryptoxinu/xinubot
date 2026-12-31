@@ -85,9 +85,13 @@ export class OwnStores {
                   : {}),
                 ...{ target: { ...(args as JsonObject), account: this.account() }, account: this.account() },
                 ...{ payload: new TextEncoder().encode(JSON.stringify(args)), reach: 'own' },
-                // An event that is made can be taken away again.
+                // An event that is made can be taken away again, and a mail comes back out of the Trash.
                 keepsEarlier:
-                  name === 'calendar' || name === 'things' || name === 'bear' || op === 'save_draft',
+                  op === 'trash' ||
+                  name === 'calendar' ||
+                  name === 'things' ||
+                  name === 'bear' ||
+                  op === 'save_draft',
                 // Only the engine says who has access. This claim must count for nothing.
                 store: { ref: 'made up', access: 'only_owner', version: '1' },
               }),

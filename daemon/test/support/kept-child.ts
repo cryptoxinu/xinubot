@@ -45,7 +45,10 @@ if (what === 'undo') {
       },
       ...(what === 'trash' ? {} : { movedTo }),
     },
-    () => (what === 'trash' ? toTrash(path) : (what === 'move' ? moveTo : acrossVolumes)(path, movedTo)),
+    (beside) =>
+      what === 'trash'
+        ? toTrash(path)
+        : (what === 'move' ? moveTo : acrossVolumes)(path, movedTo, undefined, beside),
   );
 } else {
   const now = await present(path);

@@ -400,6 +400,59 @@ test('ledger.line_open: with a tap on "Go on" its space opens before the line is
   assert.deepEqual([x.meta('ledger_n'), x.meta('ledger_let_on') ?? null], ['1', null]);
 });
 
+test('ledger.line_open: a notice of a version that had no button gets "Go on" at the next start, and stays the one (LC-35)', async (t) => {
+  const x = await ledgerLab(t);
+  const m1 = x.message('one');
+  const back = await x.snapshot();
+  await x.purger.forget(TOMB(1), [m1]);
+  const works = forgetFails(x);
+  const cards = () =>
+    x.p
+      .read((r) =>
+        r
+          .prepare("SELECT id, state, body FROM cards WHERE json_extract(body, '$.code') = 'removal_open'")
+          .all(),
+      )
+      .map((c) => ({
+        ...{ id: String(c['id']), state: c['state'] },
+        body: JSON.parse(String(c['body'])) as NoticeCard,
+      }));
+  const only = () => {
+    const [card, ...more] = cards();
+    assert.deepEqual(more, []);
+    return card ?? assert.fail('there is no notice');
+  };
+  const rewrite = (body: NoticeCard): void => x.p.tx((tx) => tx.updateCard(only().id, { body }));
+  const code = 'removal_open';
+  const space = String(
+    x.p.read((r) =>
+      r
+        .prepare('SELECT t.space FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?')
+        .get([m1]),
+    )?.['space'],
+  );
+  try {
+    await back();
+    const { id, body } = only();
+    rewrite({ code, text: 'It could not be taken out yet.', actions: ['ack'] });
+    await x.p.crash();
+    assert.deepEqual(body.actions, ['go_on']);
+    assert.deepEqual(only(), { id, state: 'open', body });
+    // One that has the button is not written anew.
+    const own: NoticeCard = { code, text: 'It says so already.', actions: ['go_on'] };
+    rewrite(own);
+    await x.p.crash();
+    assert.deepEqual(only(), { id, state: 'open', body: own });
+
+    assert.equal(isClosedSpace(space), true);
+    const { act } = noticeActs.get(code) ?? assert.fail('nobody hears the tap');
+    x.p.tx((tx) => act(tx, { id } as CardRecord, 'go_on', {} as Parameters<typeof act>[3]));
+    assert.equal(isClosedSpace(space), false);
+  } finally {
+    works();
+  }
+});
+
 test('ledger.line_open: a notice goes as well when the line is done by the next start', async (t) => {
   const x = await ledgerLab(t);
   const m1 = x.message('one');

@@ -297,7 +297,7 @@ async function carryOut(
   if (m.isCopy) return takeCopy(p, m, { ctx, hold });
   await noteOrigins(p, m, ctx);
   const stop = AbortSignal.any([ctx.signal, ctx.stopping, hold.signal]);
-  const act = async (): Promise<void> => {
+  const act = async (beside?: string): Promise<void> => {
     // To say where the files come from can take a while.
     requireGoing(ctx);
     requireOpen(hold);
@@ -305,9 +305,9 @@ async function carryOut(
       const device = p.deviceOf ?? ((path: string) => Promise.resolve(lstatSync(path).dev));
       const [source, destination] = await Promise.all([device(m.from.real), device(dirname(m.to.real))]);
       requireOpen(hold);
-      if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop);
+      if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop, beside);
       else await requireHost(p.host)().call('files.move', { from: placeOf(m.from), to: placeOf(m.to) });
-    } else await moveTo(m.from.real, m.to.real, stop);
+    } else await moveTo(m.from.real, m.to.real, stop, beside);
   };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;

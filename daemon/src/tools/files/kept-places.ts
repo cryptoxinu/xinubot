@@ -9,7 +9,7 @@ import { folded } from '../paths/sensitive.ts';
 import { isIn } from '../paths/guard.ts';
 import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
 import type { Row, State, Why } from './kept-words.ts';
-import { finishMove, hasName, isSameEntry, moveTo } from './move.ts';
+import { copyBeside, finishMove, hasName, isSameEntry, moveTo } from './move.ts';
 import { nameBeside } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { treeDigest } from './tree.ts';
@@ -201,7 +201,7 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
   if (row.kind === 'trash' && !(await isWhole(o.kept, row))) return { state: 'undo', why: 'lost' };
   if (isThere(row.path)) await putAside(row.path, o);
   await mkdir(dirname(row.path), { recursive: true, mode: 0o700 });
-  if (row.kind === 'move') await moveTo(from, row.path);
+  if (row.kind === 'move') await moveBack(from, row.path, o);
   else await bringBack(from, row.path, o);
   return done;
 }
@@ -215,6 +215,14 @@ const sameOriginal = async (row: Row, at: string): Promise<boolean> =>
 
 const isWhatMoved = async (row: Row, at: string): Promise<boolean> =>
   row.thingId === null || isThing(at, row.thingId) || (await isSameTree(at, row.newDigest));
+
+/** To another disk it goes by way of a copy, whose name stands in the row before there is anything of that name. */
+async function moveBack(from: string, to: string, o: BackParts): Promise<void> {
+  const beside = copyBeside(to);
+  o.beside(beside);
+  await moveTo(from, to, undefined, beside);
+  o.beside(null);
+}
 
 /**
  * Under its own name there is never half of it, also after a kill. The name beside it is one that nothing of the owner
