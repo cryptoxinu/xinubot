@@ -1443,6 +1443,25 @@ func botMessage(
     #expect(live.restarts[thread] == 1)
   }
 
+  /// The daemon cannot say yet of a piece that it stays. Once it can, its word holds for all that came until then.
+  @Test func whatWasOpenIsOfferedOnceItIsSettled() throws {
+    let live = LiveTexts(frame: .seconds(60))
+    func add(_ text: String, _ from: Int?, of id: String = "msg_1") {
+      live.add(
+        MessageDelta(messageId: id, blockIndex: 0, text: text, cleanFrom: from), thread: thread)
+    }
+    add("Listen. ", 0)
+    #expect(live.byThread[thread]?.clean == [0: "Listen. "])
+    add("The heron sleeps.", nil)
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
+    add(" Over the lake.", "Listen. The heron sleeps.".utf16.count)
+    #expect(live.byThread[thread]?.clean == [0: "Listen. The heron sleeps. Over the lake."])
+    // Whoever has missed a piece never has the length that is named, so nothing with a gap comes back.
+    add("Two.", 5, of: "msg_2")
+    add(" Three.", 9, of: "msg_2")
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
+  }
+
   @Test func wordsThatDoNotCountGoAtOnce() async throws {
     let live = LiveTexts(frame: .milliseconds(1))
     let taken = MessageDelta(messageId: "msg_1", blockIndex: 0, text: "", restart: true)

@@ -402,18 +402,13 @@ extension MeetingDesk: OwnerMeetings {
     func said(_ id: MeetingId?, _ reason: MeetingSaid.Reason? = nil) -> MeetingSaid {
       MeetingSaid(askId: asked.askId, meetingId: id, reason: reason)
     }
-    if asked.what == .stop, let id = asked.meetingId {
-      // This one and no other: the word can be late, and the next meeting may have begun since.
-      guard let meeting = spool?.all().first(where: { $0.remote == id }) else {
-        return said(nil, MeetingSaid.Reason.none)
-      }
+    if asked.what == .stop {
+      // This one and no other: the word can be late, and the next meeting may have begun since. Without a name the talk
+      // that asks may see none, and what this Mac writes down is not its to end.
+      guard let id = asked.meetingId, let meeting = spool?.all().first(where: { $0.remote == id })
+      else { return said(nil, MeetingSaid.Reason.none) }
       await taker?.end(meeting.id)
       return said(id)
-    }
-    guard asked.what != .stop else {
-      guard let meeting = now?.meeting else { return said(nil, MeetingSaid.Reason.none) }
-      await end()
-      return said(meeting.remote)
     }
     guard asked.what == .start, let thread = asked.threadId else { return said(nil, .failed) }
     do {

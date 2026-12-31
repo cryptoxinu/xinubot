@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TextBlock } from '@xinu/proto';
-import { mail, read, send } from '../fakes/fixture-tools.ts';
+import { registerFacts } from '../../src/policy/registries.ts';
+import { type Call, mail, read, send } from '../fakes/fixture-tools.ts';
 import { policyStart } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
 
@@ -39,4 +40,35 @@ test('policy.heard: work that such words handed on asks too, and one yes lets th
   await p.send(above.ctx, action?.id ?? '');
   assert.equal(p.service.done.length, 1);
   assert.equal(p.cards('approval').length, 1, 'it asks once');
+});
+
+test('policy.heard: such words let no Mac listen to a meeting unasked, and end one at once', async (t) => {
+  const p = await policyStart(t, {
+    wire: () => {
+      registerFacts('meeting', '*', []);
+    },
+  });
+  const meeting = (operation: string): Call => ({
+    ...{ tool: 'meeting', operation, effect: 'internal_write', target: {}, account: null },
+    ...{ payload: new TextEncoder().encode('{}'), subject: null, risks: [] },
+  });
+  for (const [how, answer, rules] of [
+    [undefined, 'allow', []],
+    ['button', 'allow', []],
+    ['worn', 'allow', []],
+    ['open', 'ask', ['heard_open']],
+    ['name', 'ask', ['heard_open']],
+  ] as const) {
+    const w = await p.atWork({ mode: 'run_everything', ...(how === undefined ? {} : { heard: how }) });
+    const begins = await p.judge(w.ctx, meeting('start'));
+    const ends = await p.judge(w.ctx, meeting('stop'));
+    await w.end();
+    assert.equal(begins.answer, answer, `${how}`);
+    assert.deepEqual(
+      ruleIds(begins).filter((r) => r === 'heard_open'),
+      rules,
+      `${how}`,
+    );
+    assert.equal(ends.answer, 'allow', `${how}: the end takes nothing from anybody`);
+  }
 });

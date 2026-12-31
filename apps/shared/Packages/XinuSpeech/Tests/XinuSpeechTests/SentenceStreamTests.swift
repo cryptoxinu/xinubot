@@ -34,6 +34,7 @@ import Testing
 
   @Test(arguments: [
     ("1. Pack\n2) Go", ["Pack", "Go"]),
+    ("Ana has paid. Ben | 40\n---|---\nCleo | 20", ["Ana has paid.", PlainSpeech.table]),
     ("- [ ] Water the plants", ["Water the plants"]),
     ("---\nNext", ["Next"]),
     ("A snake_case_name stays.", ["A snake_case_name stays."]),

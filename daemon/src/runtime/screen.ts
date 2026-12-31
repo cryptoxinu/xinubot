@@ -204,12 +204,18 @@ export class Screen {
     const isClean = (): boolean => this.#isClean(block);
     this.#p.deltas()?.push({ threadId, messageId: this.#id(at), blockIndex, text, at: from, isClean });
   }
-  /** Whether nothing would be taken out of the block or put into it. Once there was something, the rest waits too. */
+  /**
+   * Whether nothing would be taken out of the block or put into it, whatever comes next. Once there was something, the
+   * rest waits too. Where the block stops inside of what could still go, only this piece waits, and the next look begins
+   * at the same place: words that were read aloud cannot be taken back.
+   */
   #isClean(block: OpenBlock): boolean {
     if (block.isClean && block.looked < block.text.length) {
       const part = block.text.slice(block.text.lastIndexOf(' ', Math.max(0, block.looked - AGAIN)) + 1);
-      block.looked = block.text.length;
       block.isClean = this.#clean(part) === part;
+      const { threadId } = this.#ctx.run;
+      if (block.isClean && this.#p.redactor().stopsInside(part, { thread: threadId })) return false;
+      block.looked = block.text.length;
     }
     return block.isClean;
   }

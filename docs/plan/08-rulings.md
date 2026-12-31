@@ -11593,6 +11593,10 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
 3. **The first word counts most.** An answer is read sentence by sentence while it is written. The daemon says of each
    piece where it begins and that the store would take the block until now as it is (`cleanFrom`). Without that, or with a
    gap, the block is read once it is stored. What is never read of a stored text is not read of this either.
+   Words that were spoken cannot be taken back. So a piece that stops inside of something that may still go, such as a
+   value of the vault or a password in quotes, is not called clean until it is certain, and a line with a cell, a quote or
+   other signs waits until nothing behind it can make it a part of a table. Sentences that stand finished before the first
+   cell of a line are read, in the finished text too.
 4. **The loudspeaker is allowed,** as opening the talk is the wish to hear it. When headphones go away in the middle of an
    answer, the rest of that answer is not said in the room, also when they go between two of its sentences.
 5. **Nothing is lost.** A call or the lock ends the listening, and on the iPhone another app does too. What was being said
@@ -11611,13 +11615,16 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
 9. **One sentence is one message.** What was sent before it was certain is not sent again when its end comes late.
 
 *Tests:* `heard.test.ts`, `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
-`theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `screen.clean`, `daemon.spoken`.
+`theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `whatWasOpenIsOfferedOnceItIsSettled`,
+`noCellIsReadWhileATableIsWritten`, `screen.clean`, `screen.clean_running`, `spellings.stops`, `daemon.spoken`.
 
 **R-680. A meeting is written down on the owner's Mac, and its words are data (W8).**
 
 1. **One tap or one sentence begins and ends it.** The button is in the menu bar of the Mac app. A bot can begin it too,
    on a Mac whose app is open, and only in a run that the owner or their own work began. macOS asks the owner once for
-   the microphone, and once more where they want the sound of the Mac as well.
+   the microphone, and once more where they want the sound of the Mac as well. So for a bot to begin it has weight: words
+   that the open room gave (R-679) or that came while the app was closed (R-704) bring one card first, and no Mac is asked
+   before the yes.
 2. **For as long as it listens, a sign says so,** in the menu bar and in the app.
 3. **Speech becomes text on the Mac.** The sound is thrown away piece by piece as soon as its words are written down,
    unless the owner wants it kept, and then it stays on that Mac. The daemon gets lines and never sound.
@@ -11628,7 +11635,9 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    is held in memory and tried again. Sound that cannot be read leaves a mark in the transcript, and when what the Mac
    plays cannot be heard, the sign says so at once. Two lines are one only with the same words at the same time.
 5. **The end is the owner's order.** It names its meeting and stands in the daemon until the Mac that listens has said that
-   it is over. So a Mac that was away hears it when it is back, and a late word never ends the next meeting. It puts one
+   it is over. So a Mac that was away hears it when it is back, and a late word never ends the next meeting. A bot ends only
+   one that its talk may see: of its space, and none of another talk that the owner keeps to one device. Of any other nothing
+   is written and no Mac is asked. The end takes nothing from anybody, so it needs no card. It puts one
    ordinary message of theirs into the talk, and the bot writes the notes in a run like any other, also with every app
    closed. That run writes the notes of this meeting and of no other. What the owner writes in that talk before or during
    the meeting are the instructions for it.
@@ -11641,7 +11650,7 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    of the notes, in the backup, seen only
    by the devices that see the talk, and a value of the vault that is noticed later is taken out of it.
 
-*Tests:* `daemon/test/meetings/meetings.test.ts`, the part `meetings` of `kept`, `content.every_table`.
+*Tests:* `daemon/test/meetings` (`meetings`, `closed`), `policy.heard`, `aBotBeginsAndEndsItWhenTheOwnerAsks`, the part `meetings` of `kept`, `content.every_table`.
 
 **R-715. A Watch is a second pair of ears for the iPhone, and nothing more (W51).**
 

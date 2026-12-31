@@ -96,6 +96,18 @@ export function meetingForBot(
     .get([o.space, o.threadId, o.id ?? null]);
   return row === undefined ? null : rowOf(row);
 }
+/**
+ * The one that a stop in this talk means: what is being taken for it, else the newest of those that it may see. Another
+ * space, and a talk that the owner keeps to one device, have none here (R-680).
+ */
+export function takingForBot(r: Reader, o: { space: string; threadId: string }): Meeting | null {
+  const row = r
+    .prepare(
+      `${SELECT} WHERE ${FOR_BOT} AND x.state = 'taking' ORDER BY x.thread_id = ?2 DESC, x.id DESC LIMIT 1`,
+    )
+    .get([o.space, o.threadId]);
+  return row === undefined ? null : rowOf(row);
+}
 /** The newest of a talk, for the line that its bot reads before each message there. */
 export function newestIn(r: Reader, threadId: string): Meeting | null {
   const row = r.prepare(`${SELECT} WHERE x.thread_id = ? ORDER BY x.id DESC LIMIT 1`).get([threadId]);

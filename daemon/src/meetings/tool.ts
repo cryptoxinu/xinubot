@@ -15,6 +15,7 @@ import {
   meetingsForBot,
   noteReader,
   orderedIn,
+  takingForBot,
   writeNotes,
 } from './rows.ts';
 import { clockOf, lineText } from './text.ts';
@@ -95,6 +96,7 @@ const not = (row: string): ToolResult => ({
   ...{ content: [], origin: 'system', labels: NONE, notYet: row },
 });
 
+const NONE_TO_END = 'No meeting that this talk may see is written down now, so there is nothing to end.';
 const WHO = { room: 'room', mac: 'mac' };
 /** As many whole lines as go into a page, and at least one. */
 function pageOf(all: readonly MeetingLine[], sound: MeetingSound): { texts: string[]; next?: number } {
@@ -215,13 +217,19 @@ export function meetingTool(p: MeetingToolParts): Tool {
         'only the owner begins or ends the notes of a meeting, and this work was begun by somebody else',
       );
   }
+  /** It stands from here on, also when that Mac does not hear of it now. Nothing is written of one that is not seen here. */
+  const stopped = (ctx: ToolContext): Meeting | null =>
+    p.store().tx((t) => {
+      const m = takingForBot(t, { space: ctx.space, threadId: ctx.threadId });
+      if (m !== null) askStop(t, m.id, ctx.clock.now());
+      return m;
+    });
   async function ask(asked: MeetingQuestion, ctx: ToolContext): Promise<ToolResult> {
     requireOwners(ctx);
     // For a stop the Mac that listens, and otherwise the one in front of the owner.
-    const listening =
-      asked.what === 'stop' ? read<OpenOne | undefined>((r) => openIn(r, ctx.threadId)) : undefined;
-    // It stands from here on, also when that Mac does not hear of it now.
-    if (listening !== undefined) p.store().tx((t) => askStop(t, listening.id, ctx.clock.now()));
+    const listening = asked.what === 'stop' ? stopped(ctx) : undefined;
+    // No Mac is asked then: with no name it would end whatever it has, also what this talk may not know of.
+    if (listening === null) return ours(NONE_TO_END);
     const open = read<NotesMac[]>((r) => p.macs().macs(r)).filter((m) => m.isOpen);
     const mac = listening === undefined ? open[0] : open.find((m) => m.id === listening.deviceId);
     if (mac === undefined) return not(listening === undefined ? 'no_mac' : 'not_heard');
@@ -237,7 +245,7 @@ export function meetingTool(p: MeetingToolParts): Tool {
       return ours(
         'That Mac already takes notes of a meeting. It goes on. End that one first if the owner wants a new one.',
       );
-    if (reason === 'none') return ours('No Mac takes notes of a meeting now, so there is nothing to end.');
+    if (reason === 'none') return ours(NONE_TO_END);
     if (reason !== undefined) return not(reason);
     return ours(
       question.what === 'start'
@@ -328,18 +336,4 @@ export function meetingTool(p: MeetingToolParts): Tool {
     run,
     summary: (op) => DOING[op] ?? 'Looking at a meeting',
   };
-}
-
-interface OpenOne {
-  id: string;
-  deviceId: string;
-}
-/** What is being taken for this talk, or for any. */
-function openIn(r: Parameters<Parameters<Store['readTx']>[0]>[0], threadId: string): OpenOne | undefined {
-  const row = r
-    .prepare(
-      "SELECT id, device_id FROM meetings WHERE state = 'taking' ORDER BY thread_id = ? DESC, id DESC LIMIT 1",
-    )
-    .get([threadId]);
-  return row === undefined ? undefined : { id: String(row['id']), deviceId: String(row['device_id']) };
 }

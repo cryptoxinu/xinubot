@@ -20,6 +20,16 @@ import XinuProtocol
     ("| Who | When |\n", false, ""),
     ("Take the `one that", true, ""),
     ("Ask Dr. Novak", true, ""),
+    // The first rows of a table look like words until the line of dashes is there.
+    ("Who | When\n", false, ""),
+    ("Who | When\n---|---\n", false, ""),
+    ("Who | When\n---|---\nAna | Friday\nThat", false, ""),
+    ("All is well.\nWho | When\n---|---\nAna", false, "All is well.\n"),
+    ("Ana paid. Ben | 40", false, "Ana paid."),
+    // The number of an item is not read, and a quote can still end further on.
+    ("1. Take", true, ""),
+    ("It is 'quiet there. And", false, ""),
+    ("The boys' hats. And", false, "The boys' hats."),
     ("", true, ""),
   ])
   func onlyWhatStaysIsRead(running: String, isFirst: Bool, settled: String) {
@@ -32,7 +42,31 @@ import XinuProtocol
     "Your code is 482913. Do not show it.\n\n| Who | When |\n|---|---|\n| Ana | Friday. |\n\nThe rest is **bold**, [here](https://example.com/a). Done.",
     "It said \"come at noon. Bring money.\" and nothing else. I would not.",
     "```\nlet a = 1. And more.\n```\nThat was the code. See `a. b`. End.",
+    // Tables without a sign at the beginning, and one whose head stands behind a sentence.
+    "Here it is.\n\nWho | When\n---|---\nAna. Late | Friday. Noon\nBen | Monday\n\nThat is all. Good night.",
+    "Ana has paid. Ben | 40\n---|---\nCleo paid. Late | 20\n\nThat is all.",
+    "When you have found the two of them at last, Ana | Ben\n---|---\n1 | 2\n\nDone.",
+    "1. Take the early boat. Then walk.\n2. Buy bread.\n\nIt is 'quiet there. Really' and warm. Go.",
   ]
+
+  /// Of a table that comes piece by piece no cell is spoken, also when no sign stands at its beginning.
+  @Test(arguments: [1, 3, 11])
+  func noCellIsReadWhileATableIsWritten(step: Int) {
+    let text =
+      "Here it is.\n\nPerson. Name | Weekday. Time\n---|---\nAnaline. Late | Friday. Noon\n\nThat is all. Go."
+    var reader = Self.reader()
+    var said: [String] = []
+    for end in stride(from: step, to: text.count, by: step) {
+      said += reader.take(Self.now(running: String(text.prefix(end)))).map(\.text)
+    }
+    said += reader.take(Self.now(stored: text)).map(\.text)
+    let spoken = said.joined(separator: " ")
+    for cell in ["Weekday", "Time", "Late", "Friday", "Noon", "---"] {
+      #expect(!spoken.contains(cell), "\(cell) is for the eyes")
+    }
+    #expect(said.first == "Here it is." && said.last == "Go.")
+    #expect(said.filter { $0 == PlainSpeech.table }.count == 1)
+  }
 
   /// However it is cut into pieces, the same words are read, each once and in their order.
   @Test(arguments: texts, [1, 7, 40])

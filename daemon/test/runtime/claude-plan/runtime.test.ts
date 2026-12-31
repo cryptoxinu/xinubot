@@ -1738,6 +1738,7 @@ test('BR8-3: the plan lane stores the answer and tool arguments with a secret re
       places.push(place);
       return { value: place === 'store' ? (JSON.parse(strip(JSON.stringify(v))) as Json) : v, hits: [] };
     },
+    stopsInside: () => false,
     keep: () => () => undefined,
     isKept: () => false,
     withhold: () => () => undefined,

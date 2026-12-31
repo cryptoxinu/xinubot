@@ -2,7 +2,14 @@ import type { Json } from '@xinu/proto';
 import type { RedactEdit, RedactHit, RedactKind, RedactPlace, Redactor } from '../ports.ts';
 import { KeptList, type KeptWords, type Span } from './kept.ts';
 import { reading, remembered } from './remembered.ts';
-import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, STAND_IN, placeholder } from './patterns.ts';
+import {
+  IN_A_QUOTED_VALUE,
+  PATTERNS,
+  PLACEHOLDERS,
+  SECRET_NAMES,
+  STAND_IN,
+  placeholder,
+} from './patterns.ts';
 import { type Held, type Whose, WithheldList } from './withheld.ts';
 
 export interface Found {
@@ -111,6 +118,10 @@ export class PatternRedactor implements Redactor {
   }
   withoutWithheld<T>(value: T, whose: Whose, whole?: 'args'): T {
     return this.#withheld.without(value, whose, whole);
+  }
+
+  stopsInside(text: string, whose: Whose): boolean {
+    return IN_A_QUOTED_VALUE.test(text) || this.#withheld.stopsIn(text, whose);
   }
 
   redact(

@@ -2,7 +2,7 @@ import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
 import { WHILE_CLOSED, isWhileClosed } from './closed-app.ts';
-import { hasWeight } from './free-list.ts';
+import { hasWeight, listens } from './free-list.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -199,7 +199,7 @@ function judgeAlone(
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const heard = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const heard = c.external || listens(c.a) ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
   const isClosed = isWhileClosed(c);
   const errand = isClosed ? null : errandOf(c);
   const weighs = errand === null && hasWeight(c);

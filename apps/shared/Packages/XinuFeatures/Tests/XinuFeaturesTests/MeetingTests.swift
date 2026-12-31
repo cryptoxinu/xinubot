@@ -136,13 +136,18 @@ private final class Bureau {
     let second = await bureau.desk.answer(
       MeetingAsked(askId: "b", what: .start, threadId: talk.id))
     #expect(second == MeetingSaid(askId: "b", reason: .busy))
+    // The daemon names the one that the talk may see. With no name there is none, and this one goes on.
     #expect(
-      await bureau.desk.answer(MeetingAsked(askId: "c", what: .stop))
+      await bureau.desk.answer(MeetingAsked(askId: "n", what: .stop))
+        == MeetingSaid(askId: "n", reason: MeetingSaid.Reason.none))
+    #expect(bureau.source.isOn)
+    #expect(
+      await bureau.desk.answer(MeetingAsked(askId: "c", what: .stop, meetingId: id))
         == MeetingSaid(askId: "c", meetingId: id))
     #expect(!bureau.source.isOn)
     try await eventually("it is over") { bureau.desk.now == nil }
     #expect(
-      await bureau.desk.answer(MeetingAsked(askId: "d", what: .stop))
+      await bureau.desk.answer(MeetingAsked(askId: "d", what: .stop, meetingId: id))
         == MeetingSaid(askId: "d", reason: MeetingSaid.Reason.none))
   }
 

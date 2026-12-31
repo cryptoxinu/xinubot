@@ -231,6 +231,78 @@ test('meetings.asked: the owner asks for notes in a talk, and the Mac in front o
   assert.ok(ownersIn(x, thread).includes(WRITE_UP));
 });
 
+test('meetings.heard_open: words out of the open room begin no notes before the owner has said yes, once', async (t) => {
+  const x = await desk(t);
+  const { d } = x;
+  const asked = listens(t, x, async (q) => ({
+    meetingId: (await x.start({ threadId: q.threadId ?? '' })).id,
+  }));
+  const thread = await d.thread();
+  const words = 'Take notes of this meeting';
+  x.next.push(meeting('start', {}), says('The Mac listens.'));
+  const { runId } = await d.phone.send(thread, words, {
+    blocks: [{ type: 'text', text: words, inputKind: 'spoken', heard: 'open' }],
+  });
+  assert.equal(await d.settled(runId as string), 'needs_owner', x.why());
+  assert.equal(asked.length, 0, 'a Mac was asked before the owner');
+  assert.deepEqual(d.rows('SELECT id FROM meetings'), []);
+  const [card, ...more] = d.rows("SELECT body FROM cards WHERE kind = 'approval'");
+  assert.equal(more.length, 0);
+  assert.match(String(card?.['body']), /Your Mac then listens and writes down what is said there/);
+
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', x.why());
+  assert.deepEqual(
+    asked.map((q) => [q.what, q.threadId]),
+    [['start', thread]],
+  );
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 1, 'it asks once');
+});
+
+test('meetings.stop_elsewhere: a talk ends no meeting that it may not see, and nothing is written of one', async (t) => {
+  const x = await desk(t);
+  const { d } = x;
+  const m = await x.start();
+  await x.heard(m.id, LINES);
+  const asked = listens(t, x, () => Promise.resolve({ meetingId: m.id }));
+  const other = await d.thread();
+  const stops = async (thread: string): Promise<string> => {
+    x.next.push(meeting('stop', {}), says('So it is.'));
+    assert.equal(await d.ask(thread, 'Stop the notes'), 'succeeded', x.why());
+    return textOf(d.script.seen.at(-1) ?? assert.fail());
+  };
+  const isUntouched = (why: string): void => {
+    assert.deepEqual(asked, [], `${why}: a Mac was asked`);
+    assert.deepEqual(
+      d.rows('SELECT state, stop_asked_at FROM meetings').map((r) => [r['state'], r['stop_asked_at']]),
+      [['taking', null]],
+      why,
+    );
+  };
+  const keep = (device: string | null): void =>
+    d.store.tx(
+      (w) => void w.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([device, m.threadId]),
+    );
+  const space = (name: string): void =>
+    d.store.tx((w) => void w.prepare('UPDATE meetings SET space = ? WHERE id = ?').run([name, m.id]));
+
+  keep(x.listener.id);
+  assert.match(await stops(other), /nothing to end/);
+  isUntouched('kept to one device');
+  keep(null);
+  space('work');
+  assert.match(await stops(other), /nothing to end/);
+  isUntouched('of another space');
+  space('personal');
+
+  // One that the owner keeps nowhere is seen there, so they can end it from there as well.
+  assert.match(await stops(other), /has stopped listening/);
+  assert.deepEqual(
+    asked.map((q) => [q.what, q.meetingId]),
+    [['stop', m.id]],
+  );
+});
+
 for (const [reason, words] of [
   ['refused', /may not use the microphone on that Mac/],
   ['busy', /already takes notes of a meeting/],

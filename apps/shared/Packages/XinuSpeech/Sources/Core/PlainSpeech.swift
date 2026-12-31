@@ -22,10 +22,9 @@ public enum PlainSpeech {
   static func settled(_ running: String, isFirst: Bool) -> String {
     var lines = running.components(separatedBy: "\n")
     let last = lines.removeLast()
-    // The line after it says whether this one is the head of a table.
-    if let line = lines.last, line.contains("|") {
-      return lines.dropLast().map { $0 + "\n" }.joined()
-    }
+    // Only a line without a cell ends a table, and until then the lines below say whether the first one is its head.
+    let cells = lines.reversed().prefix { $0.contains("|") }.count
+    if cells > 0 { return lines.dropLast(cells).map { $0 + "\n" }.joined() }
     return lines.map { $0 + "\n" }.joined() + ended(last, isFirst: isFirst && lines.isEmpty)
   }
 
@@ -36,20 +35,30 @@ public enum PlainSpeech {
   /// Fewer words sound cut off.
   private static let fewestWords = 8
 
+  /// What of a line is read before the rest of it is there. The finished text is read by the same rule: such words stay
+  /// words, also when the line becomes a row of a table behind them.
   private static func ended(_ line: String, isFirst: Bool) -> String {
     let letters = Array(line)
-    let end = letters.firstIndex(where: undecided.contains) ?? letters.count
+    let end = letters.indices.first { isUndecided(letters, at: $0) } ?? letters.count
     var (now, cut) = ("", 0)
     for at in 0..<end {
       now.append(letters[at])
       let rest = letters[(at + 1)...]
-      guard endsHere(now, before: rest), rest.contains(where: { !$0.isWhitespace }) else {
-        continue
-      }
+      guard endsHere(now, before: rest), rest.contains(where: { !$0.isWhitespace }),
+        // The number of an item is no sentence, and is not read.
+        cut > 0 || !now.contains(/^\s*(?:#{1,6}\s+)?\d{1,3}\.$/)
+      else { continue }
       (now, cut) = ("", at + 1)
     }
     if cut == 0, isFirst { cut = pause(in: letters[..<end], of: letters) }
     return String(letters[..<cut])
+  }
+
+  private static func isUndecided(_ letters: [Character], at: Int) -> Bool {
+    if undecided.contains(letters[at]) { return true }
+    // Between letters or behind one it is an apostrophe, and elsewhere it can open a quote.
+    guard "'‘".contains(letters[at]) else { return false }
+    return at == 0 || !(letters[at - 1].isLetter || letters[at - 1].isNumber)
   }
 
   /// Where a voice breathes. Beside a digit it may stand inside a number.
@@ -82,7 +91,7 @@ public enum PlainSpeech {
   // MARK: Blocks
 
   private struct Reader {
-    let lines: [String]
+    private var lines: [String]
     private var said: [String] = []
     /// The sign that ends a quote which goes on into the next line.
     private var quoted: Character?
@@ -94,6 +103,13 @@ public enum PlainSpeech {
       var at = 0
       var isAfterGap = true
       while at < lines.count {
+        // Sentences that stand before the first cell were read while the line was written, so they are read here too.
+        if isTable(at) {
+          let words = PlainSpeech.ended(lines[at], isFirst: at == 0)
+          if !words.isEmpty {
+            lines.replaceSubrange(at...at, with: [words, String(lines[at].dropFirst(words.count))])
+          }
+        }
         let raw = lines[at]
         let line = raw.trimmingCharacters(in: .whitespaces)
         if line.isEmpty {

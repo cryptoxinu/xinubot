@@ -1,7 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { type Visitor, inContent, isObject } from './content.ts';
 import { put } from './edits.ts';
-import { type Place, finderOf, isMarked, isUnique } from './spellings.ts';
+import { type Place, finderOf, isMarked, isUnique, stopsIn } from './spellings.ts';
 
 export { isMarked, isUnique };
 
@@ -212,6 +212,11 @@ export class WithheldList {
       swaps,
       held.flatMap((h) => h.was ?? []),
     )(text);
+  }
+  /** Whether the text stops inside of a value that would go out there. */
+  stopsIn(text: string, whose: Whose): boolean {
+    if (whose === null || this.#all.size === 0) return false;
+    return this.#for(whose).some((h) => h.swaps.some((s) => stopsIn(text, s.words)));
   }
   /** In a log nothing is lost with a word too much. */
   inLog(text: string): Put[] {

@@ -118,11 +118,6 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(surface == VaultItemSheet.id && parameters == ["item": "itm_1"])
     #expect(Catalog(registrations).hasSurface(surface))
     if case .open? = effect(nil) { Issue.record("it opens an item without a name") }
-    for place in [NoticePlace.Place.closedRequests, .attempts, .routines] {
-      #expect(
-        !NoticeModule.opensPage(
-          NoticeCard(code: "x", text: "", actions: [.open], opens: NoticePlace(place: place))))
-    }
   }
 
   /// The page of an item and the sheet over a talk read different parameters, so each has a name of its own. Under one

@@ -150,3 +150,23 @@ test('withheld.number: a value that is stored as a number goes as well, and a co
   assert.deepEqual(swapped({ at: 4471829 }, [pin], { numbers: true }), { at: 4471829 });
   assert.deepEqual(swapped(only(12), [short], { numbers: true }), only(12));
 });
+
+test('withheld.stops: a text that is still written stops inside of a value only in the conversation that keeps it', () => {
+  const redactor = new PatternRedactor();
+  assert.equal(redactor.stopsInside('a house for the sum', here), false);
+  const letsGo = redactor.withhold({ threads: ['thr_a'], swaps: [know] });
+  assert.equal(redactor.stopsInside('a house for the sum', here), true);
+  assert.equal(redactor.stopsInside('a house for the sun', here), false);
+  for (const whose of [there, { thread: null }, null])
+    assert.equal(redactor.stopsInside('a house for the sum', whose), false);
+  letsGo();
+  assert.equal(redactor.stopsInside('a house for the sum', here), false);
+});
+
+test('redact.stops: behind the name of a secret an open quote can hold whole sentences, and a closed one holds none', () => {
+  const redactor = new PatternRedactor();
+  for (const text of ["password: 'come in. Then", 'The password is "come in. Then', 'api_key = "one. Two'])
+    assert.equal(redactor.stopsInside(text, here), true, text);
+  for (const text of ["password: 'come in' and", 'She said "come in. Then', 'The password is not here. It'])
+    assert.equal(redactor.stopsInside(text, here), false, text);
+});

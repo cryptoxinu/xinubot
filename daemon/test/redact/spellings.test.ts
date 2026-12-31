@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isMarked, placesIn } from '../../src/redact/spellings.ts';
+import { isMarked, placesIn, stopsIn } from '../../src/redact/spellings.ts';
 
 const found = (text: string, words: string): string[] =>
   placesIn(text, words).map(({ start, end }) => text.slice(start, end));
@@ -49,4 +49,29 @@ test('spellings.marked: a word, a name or a small number can stand anywhere by c
     'the dog, of course',
   ])
     assert.ok(!isMarked(s), s);
+});
+
+test('spellings.stops: a text that stops inside of a value says so, however the value is written there', () => {
+  for (const [words, text] of [
+    ['The heron sleeps. Under the lamp', 'Listen. The heron sleeps.'],
+    ['The heron sleeps. Under the lamp', 'Listen. the  heron\nsleeps. Und'],
+    ['4471', 'It is 44'],
+    ['4471', 'It is 4 4 7 '],
+    ['4471', 'It is four four'],
+    ['8830', 'It is 88-'],
+    ['Blue-Door-77', 'It is blue door'],
+  ] as const)
+    assert.ok(stopsIn(text, words), `${words} in ${text}`);
+});
+
+test('spellings.stops: a text that goes on otherwise, or has the whole value behind it, stops in none', () => {
+  for (const [words, text] of [
+    ['The heron sleeps. Under the lamp', 'Listen. The heron sleeps. Over'],
+    ['The heron sleeps. Under the lamp', 'Listen.'],
+    ['marigold', 'We walk in the farm'],
+    ['4471', 'It is 45 now'],
+    ['4471', 'It is 4471, right?'],
+    ['', 'Anything.'],
+  ] as const)
+    assert.ok(!stopsIn(text, words), `${words} in ${text}`);
 });

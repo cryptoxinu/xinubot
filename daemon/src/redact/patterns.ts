@@ -27,6 +27,15 @@ const TO_ADDRESS = /\sto\s+[\w.+-]+@[\w-]+(?:\.[\w-]+)+[.,;:!?)]*$/i;
 const QUOTE = String.raw`\\{0,3}["']?`;
 const ASSIGN = String.raw`${QUOTE}\s{0,3}(?:=>|:=|=(?!=)|:)\s{0,3}`;
 
+/**
+ * A text that stops in a quoted value behind a name for a secret. Every other value has no blank in it and is found with
+ * its first letters, but this one is seen only once its quote is closed, and whole sentences can stand in it.
+ */
+export const IN_A_QUOTED_VALUE = new RegExp(
+  String.raw`(?:${PASSWORD_WORD}|${SECRET_WORD}|${TOKEN_WORD}|pass|key|secret|signature|authorization)${QUOTE}(?:\s{0,3}(?:=>|:=|=|:)\s{0,3}|\s+(?:(?:is|ist|es|est|was|to)\s+)?)\\{0,3}(?:"[^"\n]*|'[^'\n]*)$`,
+  'iu',
+);
+
 const hasDigitOrSign = (s: string): boolean => /[\d!@#$%^&*_+=?~-]/.test(s);
 /** Tells a key in a link from words joined by hyphens, as in `?code=welcome-everyone`. */
 const isNoPhrase = (s: string): boolean => /[\d!@$%^*+~]|[a-z][A-Z]|[A-Z]{2}[a-z]/.test(s);

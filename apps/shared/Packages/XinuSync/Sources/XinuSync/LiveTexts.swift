@@ -11,7 +11,9 @@ public final class LiveText: Identifiable {
   /// What is drawn. It follows `received` in even steps.
   public private(set) var shown = ""
   @ObservationIgnored private var received: [Int: String] = [:]
-  /// Blocks of which a part is missing here, or holds something that the daemon will take out before it stores them.
+  /// Blocks of which a part is missing here, or holds something that the daemon will take out before it stores them, or
+  /// stops where it cannot say so yet. What the last piece says holds for all of the block until there, and whoever
+  /// misses a piece never again has the length that it names.
   @ObservationIgnored private var unclean: Set<Int> = []
   /// What may be read aloud before the message is stored, by its place in it: ahead of what is drawn.
   public var clean: [Int: String] { received.filter { !unclean.contains($0.key) } }
@@ -28,7 +30,11 @@ public final class LiveText: Identifiable {
   }
 
   func add(_ text: String, block: Int, cleanFrom: Int? = nil) {
-    if cleanFrom != received[block, default: ""].utf16.count { unclean.insert(block) }
+    if cleanFrom == received[block, default: ""].utf16.count {
+      unclean.remove(block)
+    } else {
+      unclean.insert(block)
+    }
     if received[block] == nil, !received.isEmpty { pending += Array("\n\n") }
     received[block, default: ""] += text
     pending += Array(text)
