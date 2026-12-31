@@ -543,17 +543,25 @@ test('tool.private: a shared routine tells nothing of a system that a private ta
   /** What the owner and the others see of a firing after the system went from them in this way. */
   const after = async (goes: (y: Day) => Promise<void>): Promise<unknown[]> => {
     const y = await day(t);
+    // The system pulls the page each morning for itself, and noon may be that of the next day. Without its own clock
+    // nobody but the routine can ask for the page.
+    y.d.store.tx((tx) =>
+      tx.prepare("UPDATE automations SET enabled = 0 WHERE slug = 'sys-morning-prices-pull'").run([]),
+    );
     await y.noon();
     await y.app.on(ofTask('table', undefined, { trigger: every('0 14 * * *') }));
+    const before = askedOf(y, 'example.com').length;
     await y.fires('table');
     assert.match(y.told().at(-1) ?? '', /Rye/, 'as long as it is shared');
     const [looked, told] = [askedOf(y, 'example.com').length, y.told().length];
+    assert.ok(looked > before, 'each look of the routine is seen here');
     await goes(y);
     // By hand it does not begin, and the answer says why.
     const byHand = await y.app.run('table').then(() => 'begun', String);
     const failed = () => y.notices('automation_failed').map((n) => n.text);
     await byClock(y, 'table', () => failed().length > 0);
     const last = y.firings('table').at(-1);
+    assert.deepEqual(y.runs(), [], 'the system did nothing for itself');
     assert.equal(askedOf(y, 'example.com').length, looked, 'and it does not run for them');
     const said = [byHand, ...y.told().slice(told), ...failed()];
     assert.ok(!said.some((c) => /Morning prices|Rye|Oats|120/i.test(c)), said.join());
