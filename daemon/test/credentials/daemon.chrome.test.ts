@@ -179,11 +179,11 @@ test(
     await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     const kept = () => d.rows('SELECT kind, choice, places FROM vault_items').map((r) => ({ ...r }));
-    await until(() => kept().length > 0, 'the login in the vault');
+    await until('the login in the vault', () => kept().length > 0);
     assert.deepEqual(kept(), [
       { kind: 'login', choice: 'ask', places: JSON.stringify([{ kind: 'site', origin: SHOP }]) },
     ]);
-    await until(() => d.mac.stage.stages.size === 0, 'the helper forgets it');
+    await until('the helper forgets it', () => d.mac.stage.stages.size === 0);
     const seen = new Map([
       ['a request', d.script.seen.map((s) => JSON.stringify(s)).join('')],
       ['the log', d.lines.join('')],

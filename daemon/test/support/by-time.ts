@@ -81,6 +81,8 @@ export function byTimeInSql(statement: string): string[] {
     const order = orders.find((o) => o.from < m.index && m.index < o.to);
     // An order by one of the others only keeps a list the same each time.
     if (order !== undefined && !isSure) continue;
+    // `run_id = ? DESC` puts those of one run first, and says nothing of when.
+    if (order !== undefined && /^\s*=/.test(sql.slice(m.index + m[0].length))) continue;
     if (order !== undefined) {
       if (!order.isFound) found.push(sql.slice(order.from, order.to));
       order.isFound = true;

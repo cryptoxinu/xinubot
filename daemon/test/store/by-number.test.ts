@@ -343,6 +343,10 @@ test('store.by_number: the look finds each way to go by a time, and nothing wher
     ['SELECT max(s.message_id) FROM sent s', 'max(s.message_id)'],
     ['AND a.card_id BETWEEN ? AND ?', 'a.card_id BETWEEN'],
     ['run_id < ?', 'run_id <'],
+    [
+      'SELECT id FROM messages ORDER BY run_id = ? DESC, created_at DESC',
+      'ORDER BY run_id = ? DESC, created_at DESC',
+    ],
   ];
   for (const [sql, what] of wrong) assert.deepEqual(inSql(sql), [what], sql);
   const right = [
@@ -355,6 +359,7 @@ test('store.by_number: the look finds each way to go by a time, and nothing wher
     'SELECT id FROM cursors WHERE at > ? ORDER BY at',
     'SELECT id FROM house_log WHERE id > ?',
     'SELECT run_id FROM steps WHERE run_id = ? AND run_id <> ? ORDER BY run_id',
+    'SELECT id FROM messages WHERE run_id = ?1 ORDER BY run_id = ?1 DESC, n DESC LIMIT 1',
     'id = ? AND id <> ?',
     'run:<id>:final or card:<id>',
   ];

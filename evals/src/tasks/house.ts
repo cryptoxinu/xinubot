@@ -40,6 +40,7 @@ export function room() {
   const signs = { open: () => () => undefined, ask: () => Promise.resolve(), hear: () => () => undefined };
   const host = new FakeHost(
     'home',
+    systemClock,
     ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock: systemClock, log: lines() }),
   );
   return {
