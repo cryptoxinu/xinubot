@@ -52,6 +52,8 @@ test('scan.fields: a passport proves its number and its end, also when a reader 
   // Blanks, the sign for two at once, a wrong count of the filling signs, and letters where figures stand.
   const poor = `${FIRST.replace('<<', '«').slice(0, 41)}\nL898902C3 6UTO74O8l22F12O4159ZE184226B<<<<<10`;
   assert.deepEqual(said(sortScan(poor)), PASSPORT);
+  // As a phone has read the drawn specimen: a figure where the letters of the country stand.
+  assert.deepEqual(said(sortScan(`${FIRST}\n${SECOND.replace('UTO', 'UT0')}`)), PASSPORT);
 });
 
 test('scan.fields: an identity card with three lines', () => {

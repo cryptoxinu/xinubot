@@ -59,7 +59,10 @@ import XinuProtocol
       "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
     ]
     let text = try await PhotoReader.text(in: photo(lines, font: "Menlo", size: 46))
-    #expect(text.filter { !$0.isWhitespace }.contains("L898902C36UTO7408122F1204159"))
+    // A reader takes an O for a 0 and the other way round. The Mac tells them apart by where they stand.
+    let read = text.filter { !$0.isWhitespace }.replacing("O", with: "0")
+    #expect(read.contains("P<UT0ERIKSS0N<<ANNA<MARIA"))
+    #expect(read.contains("L898902C36UT07408122F1204159"))
   }
 
   @Test func whatIsNoPictureSaysSo() async throws {
