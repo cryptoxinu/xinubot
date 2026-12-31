@@ -160,6 +160,10 @@ export class Outcomes {
       const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
       return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
+    if (found.mayTell?.(t) === false) {
+      move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      return null;
+    }
     if (found.wake !== undefined)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
     const job = findJob(f.a.job?.runner ?? '');

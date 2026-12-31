@@ -26,7 +26,7 @@ interface Hook {
 /** A balance of a mandate is reached, in the transaction that refuses a request for it. */
 export type OnMandateLimit = (t: Tx, mandateId: string, limit: LimitName) => void;
 export type AutomationGate = (t: Tx, run: Run) => string | null;
-type AutomationRun = Pick<Run, 'bot' | 'automation' | 'occurrenceId'>;
+type AutomationRun = Pick<Run, 'bot' | 'automation' | 'occurrenceId' | 'linkTools'>;
 export interface AutomationParts {
   /** The accounts that an automation names: its runs wait for the first try of their modules. */
   accounts?: (run: Run) => string[];

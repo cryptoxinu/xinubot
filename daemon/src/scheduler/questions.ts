@@ -7,6 +7,7 @@ import { HOLDS_UP, QUESTIONS_WAIT } from '../gateway/push/gate.ts';
 import type { Tx } from '../store/index.ts';
 import { type Automation, type AutomationId, nameOf } from './automation.ts';
 import { inForce } from './holds.ts';
+import { isTrial } from './convert-offer.ts';
 import type { Parts } from './parts.ts';
 import { digestFor } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
@@ -71,8 +72,10 @@ const changed = (work: unknown, s: Stored, now: string | null): boolean =>
 /** Recheck the work in the transaction that resumes it. The scheduler may not yet have seen the change. */
 export function replacedWork(p: Parts, r: Reader, run: Run): boolean {
   const root = run.id === run.rootId && run.link !== 'handoff' ? run : beganAll(r, run);
-  if (root.automation === undefined || root.occurrenceId === undefined) return false;
+  if (root.automation === undefined) return false;
   const s = findAutomation(r, { bot: root.bot, slug: root.automation });
+  if (isTrial(root)) return s === null || !s.enabled || s.holds.length > 0;
+  if (root.occurrenceId === undefined) return false;
   if (s === null || !s.enabled) return true;
   const a = inForce(p, r, s);
   const work = r.prepare('SELECT begun_as FROM occurrences WHERE id = ?').get([root.occurrenceId])?.[

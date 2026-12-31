@@ -87,6 +87,7 @@ import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
 import { stricterIn, uncheckedIn } from './unchecked.ts';
 import { type Undone, pointsAtWork, saysUndo } from './undoing.ts';
+import { takesAway, takesRuleAway } from './evident.ts';
 import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 
@@ -144,7 +145,7 @@ export interface KeepParts {
   useOffered: (t: Tx, item: string, source: Source) => ReplacedLine;
 }
 
-/** One unread part could be the limit on everything else in the message. */
+/** One unread part could be the limit on everything else in the message, or say that nothing is to go. */
 function requireRead(said: readonly Said[]): void {
   if (said.some((s) => s.hasUnread === true))
     throw new XinuError('invalid_argument', 'part of the instruction is still in the vault', {
@@ -271,13 +272,15 @@ export class Keep {
     t: Tx,
     w: Where,
     said: readonly Said[],
-    s: Pick<Placed, 'sure' | 'asks'>,
+    s: Pick<Placed, 'sure' | 'asks' | 'messageId'>,
     doing: Doing,
     proposal: Proposal | null,
   ): Reply | null {
     if ('reply' in doing) return doing.reply;
     const { wish } = doing;
-    if ('messageId' in wish) requireRead(said.filter((s) => s.messageId === wish.messageId));
+    // What takes away, renames or takes back names no words in its wish. It is of the message that asked for it.
+    const from = 'messageId' in wish ? [s.messageId, wish.messageId] : [s.messageId];
+    if (wish.do !== 'nothing') requireRead(said.filter((x) => from.includes(x.messageId)));
     if ((w.tapped !== true && doing.asks === true) || isAskedFirst(w, s))
       return this.#confirm(t, w, said, wish);
     try {
@@ -288,16 +291,21 @@ export class Keep {
       return { text: `There is a **${title}** already. Do you mean that one?`, home: 'task' };
     }
   }
-  /** What the owner chose on a card, with the words of its button. Null: nothing is to be done. */
+  /**
+   * What the owner chose on a card, with the words of its button. Null: nothing is to be done. `messageId`: the message
+   * that the card asks about. A tap says yes to what was shown, and what was not read of that message was not.
+   */
   chosen(
     t: Tx,
     w: Where,
-    on: { wish: Wish; option: string },
-    said: (messageId: string) => Said[],
+    on: { wish: Wish; option: string; messageId: string },
+    said: (messageIds: string[]) => Said[],
   ): Reply | null {
+    const { messageId } = on;
     const wish = this.#shownRule(t, w, on.wish, on.option);
-    const own = 'messageId' in wish ? said(wish.messageId) : [];
-    return this.carryOut(t, { ...w, tapped: true }, own, { sure: true }, { wish }, null);
+    if (wish.do === 'nothing') return null;
+    const own = said('messageId' in wish ? [messageId, wish.messageId] : [messageId]);
+    return this.carryOut(t, { ...w, tapped: true }, own, { sure: true, messageId }, { wish }, null);
   }
   /** Whether a button still has what it was made for. */
   isThere(r: Reader, w: Where, { wish, option }: { wish: Wish; option: string }): boolean {
@@ -676,25 +684,31 @@ export class Keep {
           })),
         );
       const wish: Wish = { do: 'drop_task', task: only.id };
-      if (s.sure || OF_A_TASK.test(plain)) return { wish };
+      if (s.sure) return { wish };
+      // The model says which task it is and that it is to go. The words have to say both, or the owner is asked.
+      const isNamed =
+        tasks.length === 1 ||
+        namedTask(words, tasks.map(known)) !== null ||
+        tasksLike(tasks, words).some((x) => x.id === only.id);
+      if (OF_A_TASK.test(plain) && takesAway(words)) return isNamed ? { wish } : { wish, asks: true };
       // "Cancel the rental car" is work, and whoever takes it for a removal is wrong (R-529).
       // Where the words may be a text for somebody else, the owner says which it is.
       if (ORDINARY.test(plain)) return s.asks === true ? { wish, asks: true } : null;
-      return UNLEARNS.test(plain) ? { wish } : { wish, asks: true };
+      return UNLEARNS.test(plain) && takesAway(words) && isNamed ? { wish } : { wish, asks: true };
     }
+    const isClear = s.sure || takesRuleAway(words);
+    const removes = (wish: Wish): Doing => (isClear ? { wish } : { wish, asks: true });
     // "Forget that rule": the one that was said last.
     if (nothingSaidOf(words) && last.receipt?.change === 'rule')
-      return { wish: { do: 'undo', version: last.receipt.version } };
+      return removes({ do: 'undo', version: last.receipt.version });
     const named = task !== undefined && namesIt([task], words, task.name) ? task.name : undefined;
     const like = this.#rulesLike(r, w, words, named);
     const [only] = like;
     if (only !== undefined && like.length === 1)
-      return {
-        wish: {
-          ...{ do: 'drop_rule', rule: only.rule },
-          ...(only.task === undefined ? {} : { task: only.task.id }),
-        },
-      };
+      return removes({
+        ...{ do: 'drop_rule', rule: only.rule },
+        ...(only.task === undefined ? {} : { task: only.task.id }),
+      });
     return reply(whichRule(like, s.home));
   }
   /**

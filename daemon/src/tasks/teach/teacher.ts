@@ -18,11 +18,12 @@ import {
   readMessage,
   sentencesIn,
 } from '../route/read.ts';
-import { dictatedIn, holdsForGood } from '../route/dictated.ts';
+import { dictatedIn } from '../route/dictated.ts';
 import { mayTakeBack } from '../route/taking-back.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { bare, isDoubtful } from '../route/sure.ts';
 import { holdsTask, sentencesAsked } from './asked.ts';
+import { isEvident } from './evident.ts';
 import { leftOver, saysNothingElse } from './items.ts';
 import { MAX_OWN } from '../../skills/library.ts';
 import type { Home, Statement } from '../schema/types.ts';
@@ -548,7 +549,9 @@ export class Teacher {
         };
         const task = tasks.find((y) => y.id === x.task)?.name;
         delete placed.task;
-        return task === undefined ? placed : { ...placed, task };
+        const now = task === undefined ? placed : { ...placed, task };
+        // Another reading has agreed with the doubt of code. What the owner's words do not say is still asked.
+        return x.isTapped || isClear(now, said, tasks.map(known), s?.task) ? now : { ...now, asks: true };
       });
       return { w: of.some((x) => x.isTapped) ? { ...w, tapped: true as const } : w, said, todo };
     });
@@ -635,7 +638,8 @@ export class Teacher {
         );
         return later(() => this.redo());
       }
-      const reply = isChosen ? this.#chosen(t, w, { wish, option: answer ?? '' }) : null;
+      const { messageId } = row;
+      const reply = isChosen ? this.#chosen(t, w, { wish, option: answer ?? '', messageId }) : null;
       markTaught(
         t,
         { ...row, state: reply === null ? 'left' : 'done', task: reply?.task ?? row.task },
@@ -652,9 +656,9 @@ export class Teacher {
       this.#tell(t, w, [reply], row.messageId);
     });
   }
-  #chosen(t: Tx, w: Where, on: { wish: Wish; option: string }): Reply | null {
+  #chosen(t: Tx, w: Where, on: { wish: Wish; option: string; messageId: string }): Reply | null {
     try {
-      return t.savepoint(() => this.#p.keep.chosen(t, w, on, (id) => saidBy(t, w.threadId, [id])));
+      return t.savepoint(() => this.#p.keep.chosen(t, w, on, (ids) => saidBy(t, w.threadId, ids)));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
       return { text: notKept(e), home: 'task' };
@@ -714,9 +718,24 @@ function notKept(e: XinuError): string {
 }
 const SO_MANY = `I could not keep that: this bot has ${MAX_OWN} skills already. Forget one that you no longer need first.`;
 
-/** "Keep the answers short": more than one answer is how the bot is to be, and no work for now. */
-const OF_ITS_ANSWERS =
-  /(?<!\p{L})(?:answers|replies|responses|your (?:tone|style|wording|language|voice|messages|sentences))(?!\p{L})/u;
+/**
+ * Whether the words of a teaching need no tap. Code was sure of them, or they say themselves that they teach, what it is
+ * for and that it lasts. What takes something away is looked at where that is done, and so is a value of the vault.
+ */
+const isClear = (
+  x: Placed,
+  said: readonly Said[],
+  tasks: readonly KnownTask[],
+  read: string | undefined,
+): boolean =>
+  x.sure ||
+  x.act !== undefined ||
+  x.gives !== undefined ||
+  isEvident(wordsAt(said, x), x, {
+    message: said.find((s) => s.messageId === x.messageId)?.words ?? '',
+    tasks,
+    read,
+  });
 
 /** What the model means in one message. What code was sure of stays as code read it. */
 function meantIn(
@@ -768,20 +787,10 @@ function meantIn(
       ...(of === undefined ? {} : { task: of }),
     };
   };
-  // A call that does not say what the words are leaves code with its guess, and an errand reads like a rule of the task
-  // that was spoken of last, or like one of the bot: "Call the garage and ask if the van is done." So it is one only when
-  // the words hold for good, open with the name of the task or speak of the bot's own answers.
-  const mayBeErrand = (x: Placed): boolean =>
-    as === undefined &&
-    !x.sure &&
-    x.act === undefined &&
-    x.gives === undefined &&
-    (x.home === 'task_rule' ||
-      (x.home === 'bot_rule' && !OF_ITS_ANSWERS.test(spokenPlainly(s.words.slice(x.start, x.end))))) &&
-    !holdsForGood(s.words.slice(x.start, x.end)) &&
-    addressedTo(s.words, tasks) === null;
-  const asked = (x: Placed): Placed => (mayBeErrand(x) ? { ...x, asks: true } : x);
-  if (ours.length > 0) return ours.map((x) => asked(read(x)));
+  // An errand reads like a rule of the task that was spoken of last, or like one of the bot: "Call the garage and ask if
+  // the van is done.", "Keep the answer short." Whatever the call says that it is, only the owner's words make it one.
+  const asked = (x: Placed, was?: string): Placed => (isClear(x, [s], tasks, was) ? x : { ...x, asks: true });
+  if (ours.length > 0) return ours.map((x) => asked(read(x), x.home === 'task_rule' ? x.task : undefined));
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.
   // "Change Rental car:" says which task is meant, and is no word of its rule. An undo may be found by that name.
@@ -797,14 +806,9 @@ function meantIn(
     ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
     ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
   });
-  // Without a teaching statement or a named task, a bare call could turn an ordinary
-  // errand into a recurring one. A lone preference may also be about this answer.
-  const words = s.words.slice(found.start, found.end);
-  const unclear =
-    found.act === undefined &&
-    found.task === undefined &&
-    (as === undefined || (free.length === 1 && found.home === 'bot_rule' && !holdsForGood(words)));
-  return [unclear ? { ...found, asks: true } : asked(found)];
+  // Without a teaching statement or a named task, a bare call could turn an ordinary errand into a recurring one.
+  const isBare = as === undefined && found.task === undefined && found.act === undefined;
+  return [isBare ? { ...found, asks: true } : asked(found)];
 }
 
 /** What stands in the vault already is of the vault, however little the words around it say of that. */

@@ -7,10 +7,12 @@ import { idMaker } from '../../ids.ts';
 import { registerHoldWords } from '../../scheduler/holds.ts';
 import type { InputValue } from '../inputs/resolve.ts';
 import { startTask, writeInputs } from '../pick/runs.ts';
+import { taskAt } from '../teach/files.ts';
 import { registerSourceReader } from './class.ts';
 import { TASK_CHANGED, TASK_HOLD, TaskHolds } from './holds.ts';
 import { priceReader } from './price-reader.ts';
 import { runTask } from './run.ts';
+import { ASKS_SITE, SiteRules } from './sites.ts';
 import { type StandingParts, standingOf } from './standing.ts';
 import { toolReader } from './tool-reader.ts';
 
@@ -54,6 +56,10 @@ export const routinesModule = (): DaemonModule => {
       );
       holds = new TaskHolds({ ...p, holds: () => h.optional('holds') });
       const its = holds;
+      const sites = new SiteRules({ clock: h.clock, holds: () => h.optional('holds') });
+      onNoticeAction(ASKS_SITE, (t, card, action) => {
+        sites.answered(t, card.id, action);
+      });
       h.provide('taskSettingsChanged', (t) => its.all(t));
       h.extend('homeRepo', (repo) => repo.onChange((t, _, { paths }) => its.changed(t, paths)));
       onNoticeAction(TASK_CHANGED, (t, card, action) => {
@@ -67,7 +73,23 @@ export const routinesModule = (): DaemonModule => {
         }),
       );
       h.provide('taskRunner', (i, a, signal) =>
-        runTask({ find: (bot, x) => h.store.readTx((r) => standingOf(p, r, bot, x)) }, i, a, signal),
+        runTask(
+          {
+            find: (bot, x) =>
+              h.store.readTx((r) => {
+                const found = standingOf(p, r, bot, x);
+                // What the owner has forbidden since holds also for one that goes on by the task as it was.
+                const now =
+                  found?.asItWas === undefined ? null : taskAt(available(r, p.home()), bot, x.task.name);
+                return found === null || now === null ? found : { ...found, now };
+              }),
+            mayOpen: (bot, x, tasks, addresses) =>
+              h.store.tx((t) => sites.why(t, { bot, a: x, tasks }, addresses)),
+          },
+          i,
+          a,
+          signal,
+        ),
       );
       h.provide('beginTask', (t, a, run) => {
         const found = standingOf(p, t, run.bot, a);

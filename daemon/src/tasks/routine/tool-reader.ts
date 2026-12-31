@@ -30,12 +30,12 @@ export const toolReader = (readStep: () => ReadStep | null): SourceReader => ({
       ? 'was read by a system that is gone'
       : null;
   },
-  async read({ bot, space, source }, signal) {
+  async read({ bot, space, source, automation, mayOpen }, signal) {
     const run = readStep();
-    if (run === null || source.tool === undefined)
+    if (run === null || source.tool === undefined || automation === undefined || mayOpen === undefined)
       throw new XinuError('unsupported', 'no system can be asked now', { reason: 'not_in_force' });
     const { system, step } = source.tool;
-    const read = await run({ bot, slug: system, step, space }, signal);
+    const read = await run({ bot, slug: system, step, space, automation, mayOpen }, signal);
     if (read.is === 'not_checked') return read;
     const { rows, ...rest } = read;
     return {

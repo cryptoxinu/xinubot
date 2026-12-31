@@ -31,7 +31,7 @@ import {
   digestAnswer,
   registerBriefGate,
 } from './brief.ts';
-import { convert, offerCode } from './convert-offer.ts';
+import { convert, isTrial, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
@@ -425,6 +425,10 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
 /** Why a run of an automation may not be taken up now, in the transaction that would (rule 4). */
 function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   const s = run.automation === undefined ? null : findAutomation(t, { bot: run.bot, slug: run.automation });
+  if (s !== null && isTrial(run)) {
+    const j = judge(p, t, s);
+    return j.ok ? null : j.why;
+  }
   if (s === null || run.occurrenceId === undefined) return 'removed';
   const o = readOccurrence(t, run.occurrenceId);
   if (o.state !== 'running' || o.runId !== run.rootId) return 'over';
@@ -465,14 +469,16 @@ const accountsIn = (p: SchedulerParts, run: Run): string[] => {
 function workOf(
   p: SchedulerParts,
   r: Reader,
-  { bot, automation: slug, occurrenceId }: Pick<Run, 'bot' | 'automation' | 'occurrenceId'>,
+  run: Pick<Run, 'bot' | 'automation' | 'occurrenceId' | 'linkTools'>,
 ): AutomationWork | null {
+  const { bot, automation: slug, occurrenceId } = run;
   const s = slug === undefined ? null : findAutomation(r, { bot, slug });
   const a = s === null ? null : inForce(p, r, s);
   if (s === null || a === null) return null;
   const o = occurrenceId === undefined ? [] : foldedIn(r, readOccurrence(r, occurrenceId));
+  const tools = isTrial(run) ? (run.linkTools ?? []) : a.tools;
   return {
-    ...{ tools: a.tools, perRunMicro: a.budget.perRunMicro, model: a.model, models: a.models ?? [] },
+    ...{ tools, perRunMicro: a.budget.perRunMicro, model: a.model, models: a.models ?? [] },
     ...(isTimed(a.trigger) ? {} : { isEvent: true }),
     labels: labelsOfAll(o, s.labels),
   };

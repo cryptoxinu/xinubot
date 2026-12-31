@@ -2,17 +2,21 @@ import { accessCovers } from '../policy/access.ts';
 import { writeOrigin } from '../engine/origin.ts';
 import type { Json, Labels } from '@xinu/proto';
 import type { Proposal, Proposals, Taken } from '../bots/proposals.ts';
+import { waitsFor } from '../engine/budget.ts';
 import type { Reader } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { ofAutomation, settled } from '../engine/usage.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolRegistry } from '../tools/types.ts';
 import { type Automation, type AutomationId, fileOf, nameOf } from './automation.ts';
 import { dollars } from './cost-line.ts';
+import { hadItsDay } from './daily-cap.ts';
 import { threadFor } from './delivery.ts';
 import { formOf, isOfTask } from './forms.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
+import { judge } from './right.ts';
 import { type Stored, automationsWhere, findAutomation, patchStored, talkOf } from './rows.ts';
 import { MESSAGE, isRead } from './runs.ts';
 
@@ -42,7 +46,8 @@ export function offerCode(p: OfferParts, t: Tx): void {
     if (a === null || a.brief === true || isAway(t, s, now)) continue;
     const to = betterForm(p, t, s, a);
     if (to === 'system' && a.task !== undefined && accessCovers(t, s.bot, 'system', 'try')) {
-      if (s.offerAfter === null || now >= s.offerAfter) trySystem(p, t, s, a, a.task.name);
+      if ((s.offerAfter === null || now >= s.offerAfter) && mayTry(p, t, s, now))
+        trySystem(p, t, s, a, a.task.name);
     } else if (to !== null) offer(p, t, s, a, to);
   }
 }
@@ -172,6 +177,24 @@ export function convert(t: Tx, p: Proposal, deviceId: string): { taken: Taken; t
   return { taken: {}, threadId };
 }
 
+/**
+ * A trial is work of the routine that nobody asked for. So it has the right to run that a firing of it has, and it begins
+ * only where a firing could: with money left for the day. One that may not begin now is looked at again the next time.
+ */
+function mayTry(p: OfferParts, t: Tx, s: Stored, now: number): boolean {
+  const j = judge(p, t, s);
+  if (!j.ok || hadItsDay(t, s, j.a, now)) return false;
+  return (
+    waitsFor(t, { bot: s.bot, slug: s.slug, mandateId: s.mandateId, priority: j.a.priority }, now) === null
+  );
+}
+/**
+ * Whether this run is a trial for a routine. It carries the name of the routine, for its money and for whatever stops the
+ * routine, and it is no firing: it has only the tools that it was given.
+ */
+export const isTrial = (run: Pick<Run, 'automation' | 'occurrenceId' | 'linkTools'>): boolean =>
+  run.automation !== undefined && run.occurrenceId === undefined && run.linkTools !== undefined;
+
 /** Full access covers a trial. An unattended suggestion is no order to put it to work. */
 function trySystem(p: OfferParts, t: Tx, s: Stored, a: Automation, task: string): void {
   const threadId = threadFor(p, t, s, a);
@@ -195,18 +218,20 @@ function trySystem(p: OfferParts, t: Tx, s: Stored, a: Automation, task: string)
   ];
   t.prepare(
     `INSERT INTO runs (id,root_id,thread_id,bot,space,source,mode,attended,state,model,lane,budget_micro,
-       spent_micro,generation,link_tools,created_at)
-     VALUES (:id,:id,:thread,:bot,:space,'bot','ask',0,'queued','','native',:budget,0,0,:tools,:at)`,
+       spent_micro,generation,automation,link_tools,created_at)
+     VALUES (:id,:id,:thread,:bot,:space,'bot','ask',0,'queued','','native',:budget,0,0,:slug,:tools,:at)`,
   ).run({
     id: runId,
     thread: threadId,
     bot: s.bot,
     space: s.space,
     budget: a.budget.perRunMicro,
+    slug: s.slug,
     tools: JSON.stringify([...new Set(tools)]),
     at: now,
   });
   writeOrigin(t, runId, 'proactive');
+  if (s.mandateId !== null) p.mandates().bind(t, { runId }, s.mandateId);
   t.append({ type: 'run.state', threadId, payload: { runId, state: 'queued' } });
   const text = `Load the taught task \`${task}\`. Build a system for its repeated reads and test it with system.try. Do not turn it on. Tell the owner in one line with send_card.text what worked or what stopped you.`;
   t.putMessage({

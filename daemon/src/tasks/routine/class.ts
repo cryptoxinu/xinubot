@@ -10,10 +10,16 @@ export interface SourceAt {
   space: string;
   source: TaskSource;
   automation?: string;
+  /** The rules of the task about other addresses than those of the place itself: why not, or null. */
+  mayOpen?: (addresses: readonly string[]) => string | null;
 }
-/** The rows of a place, or in words for the owner why nobody could look. A failure is thrown. */
-export type SourceRead =
-  { is: 'read'; rows: ResultRow[]; labels: Labels; asOf?: string } | { is: 'not_checked'; why: string };
+/**
+ * The rows of a place, or in words for the owner why nobody could look. A failure is thrown. `mayTell`: whether those who
+ * read the cards of the routine may be told of this, asked in the transaction that tells them.
+ */
+export type SourceRead = (
+  { is: 'read'; rows: ResultRow[]; labels: Labels; asOf?: string } | { is: 'not_checked'; why: string }
+) & { mayTell?: (r: Reader) => boolean };
 /** Reads the places of one route by code alone (rule 42). */
 export interface SourceReader {
   /** Null when code can read this place now; else why not, as the end of "“Kestrel” …". */

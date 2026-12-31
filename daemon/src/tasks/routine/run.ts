@@ -1,4 +1,5 @@
 import type { JsonObject, Labels } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { TaskAutomation } from '../../scheduler/forms.ts';
 import type { JobInput, JobOutput } from '../../scheduler/registries.ts';
@@ -17,9 +18,20 @@ import { changesOf, keyOf, readSeen, seenFor, seenNow } from './watch.ts';
 const AT_ONCE = 2;
 const FIELDS_SHOWN = 6;
 
+/** What a routine goes by. `now`: the task as it is, where the routine goes on by an earlier one. */
+export interface Goes extends Pick<Fits, 'task' | 'space'> {
+  now?: TaskJson;
+}
 export interface RunParts {
   /** The task that this routine goes by now, with its space. Null: there is none any more. */
-  find: (bot: string, a: TaskAutomation) => Pick<Fits, 'task' | 'space'> | null;
+  find: (bot: string, a: TaskAutomation) => Goes | null;
+  /** What the rules of these tasks say of addresses that code is about to open: why not, or null. */
+  mayOpen: (
+    bot: string,
+    a: TaskAutomation,
+    tasks: readonly TaskJson[],
+    addresses: readonly string[],
+  ) => string | null;
 }
 
 /** Places in their order. The first failure is thrown once those beside it have ended, so that nothing goes on unseen. */
@@ -74,7 +86,8 @@ function byRules(
 /**
  * One firing of a routine that code does alone (rules 43 and 44): its places are read, the owner's rules are held against
  * the rows, and the rows against the last ones. A place that could not be read is a failure and never "nothing changed". A
- * system that stands still is told once, and again when it stands still for another reason.
+ * system that stands still is told once, and again when it stands still for another reason. A place that a rule keeps it
+ * from is not asked for anything, not even for its robots.txt.
  */
 export async function runTask(
   p: RunParts,
@@ -86,14 +99,20 @@ export async function runTask(
   const { inputs, watch } = a.task;
   const found = p.find(bot, a);
   if (found === null) throw new XinuError('not_found', 'this bot has no such task', { reason: 'task_gone' });
-  const { task, space } = found;
+  const { task, space, now } = found;
+  const mayOpen = (addresses: readonly string[]): string | null =>
+    p.mayOpen(bot, a, now === undefined ? [task] : [now, task], addresses);
   const all = await readAll(task.sources, (source) => {
     const reader = readerOf(source.route);
     if (reader === undefined)
       throw new XinuError('unsupported', 'no code reads this place', { reason: 'no_reader' });
-    return reader.read({ bot, space, source, automation: a.slug }, signal);
+    const why = mayOpen([source.page, source.origin].filter((x) => x !== undefined));
+    if (why !== null) return Promise.resolve({ is: 'not_checked', why });
+    return reader.read({ bot, space, source, automation: a.slug, mayOpen }, signal);
   });
   signal.throwIfAborted();
+  const asks = all.flatMap(([, x]) => x.mayTell ?? []);
+  const mayTell = (r: Reader): boolean => asks.every((may) => may(r));
   const read = all.flatMap(([, x]) => (x.is === 'read' ? [x] : []));
   const labels = read.reduce<Labels>((sum, x) => unionLabels(sum, x.labels), NONE);
   const open = Object.fromEntries(all.flatMap(([s, x]) => (x.is === 'read' ? [] : [[s.id, x.why]])));
@@ -112,8 +131,7 @@ export async function runTask(
     return {
       result: 'report',
       ...card(reportOf(task, { result, said, open, unchecked: [...unchecked] })),
-      state,
-      labels,
+      ...{ state, labels, mayTell },
     };
   const changes = changesOf(before, checked, {
     unchecked,
@@ -124,9 +142,9 @@ export async function runTask(
   const earlier = new Set(before?.unchecked);
   const missed = [...unchecked].filter((key) => !earlier.has(key));
   if (missed.length === 0 && changes.length === 0 && Object.keys(news).length === 0)
-    return { result: 'nothing', state, labels };
+    return { result: 'nothing', state, labels, mayTell };
   return {
-    ...{ result: 'report', state, labels },
+    ...{ result: 'report', state, labels, mayTell },
     ...card(reportOf(task, { result, changes, said, open: news, unchecked: missed })),
   };
 }

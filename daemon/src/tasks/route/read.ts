@@ -63,7 +63,7 @@ const at = (home: Home, sure = true, task?: string | null): Reading => ({
   ...(task === undefined || task === null ? {} : { task }),
 });
 
-const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+export const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 /** The task whose title or name the words hold. The longest name wins. */
 export function namedTask(words: string, tasks: readonly KnownTask[]): string | null {
   const said = spokenPlainly(words);
