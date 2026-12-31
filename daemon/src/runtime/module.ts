@@ -274,6 +274,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             return ref === undefined || lane === null ? null : { ref, make: () => lane.make(ref) };
           },
           waitsForPlan: (run) => planLeaves.waitForPlan(run, plansOf(run)),
+          wouldWaitForPlan: (run) => planLeaves.wouldWait(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           handlers: new TurnHandlers({ clock, log, store }),

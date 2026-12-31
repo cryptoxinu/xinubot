@@ -86,11 +86,13 @@ export async function mailStart(
   });
   let [calls, signed] = [0, 0];
   const again = c.restart.bind(c);
+  let starts = 0;
   const x: MailTest = Object.assign(c, {
     mails: new FakeMail(c.web, c.clock, { google: c.auth.google, microsoft: c.auth.microsoft }),
     refusedSearches,
     mailPort: c.port('mail'),
     async restart() {
+      starts += 1;
       await again();
       await c.f.host?.need('mail');
       Object.assign(x, { mailPort: c.port('mail') });
@@ -132,7 +134,9 @@ export async function mailStart(
     async beginOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait === undefined ? called.stepId : refOf(called.stepId, wait);
-      const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));
+      const mine = starts;
+      const resumed = got.executor.resume({ ...w.ctx, resumed: { ref, by } });
+      const all = await inTime(c, resumed, () => mine === starts);
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
       );

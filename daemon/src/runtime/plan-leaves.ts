@@ -700,7 +700,7 @@ export class PlanLeaves {
    * ask, in their order. Null: it waits for none of them.
    */
   waitForPlan(run: { id: string; attended: boolean }, accounts: readonly string[]): { until: number } | null {
-    const busy = accounts.find((a) => this.probe(run, a) && this.ownerBusy(a, run.id));
+    const busy = this.#busyOf(run, accounts);
     if (busy !== undefined) return { until: this.beginWait(run.id, busy) + PLAN_BUSY_WAIT_MS };
     return this.#store().tx((t) => {
       for (const account of accounts) {
@@ -713,6 +713,17 @@ export class PlanLeaves {
       }
       return null;
     });
+  }
+  /** Whether `waitForPlan` finds one to wait for. Writes nothing. */
+  wouldWait(run: { id: string; attended: boolean }, accounts: readonly string[]): boolean {
+    return (
+      this.#busyOf(run, accounts) !== undefined ||
+      this.#store().readTx((r) => accounts.some((a) => this.usedUp(r, run, a) !== null))
+    );
+  }
+  /** The first plan that it may use and that the owner is on. */
+  #busyOf(run: { id: string; attended: boolean }, accounts: readonly string[]): string | undefined {
+    return accounts.find((a) => this.probe(run, a) && this.ownerBusy(a, run.id));
   }
 
   /** Ends what devices that were never the owner's have signed (R-718), and says so in one line. */

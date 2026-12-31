@@ -104,6 +104,8 @@ export interface WorkerParts extends OpeningParts {
   healthWords?: () => ((r: Pick<Tx, 'prepare'>, run: Run) => string) | null;
   /** No model answers this work of the owner's but a plan that it cannot have now: until when it waits for that (R-718). */
   waitsForPlan?: (run: Run) => { until: number } | null;
+  /** Whether there is such a plan, without beginning the wait. */
+  wouldWaitForPlan?: (run: Run) => boolean;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
 }
@@ -392,6 +394,7 @@ export class Worker implements RunWorker {
           isOver: () => o.way !== null && this.#hasNumber(run) && !this.#mayRead(o.way.ref, run),
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
+          asksAgain: (e) => this.#asksAgain(run, e),
         });
         hasActed ||= activity.any;
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
@@ -457,6 +460,8 @@ export class Worker implements RunWorker {
       isOver: () => boolean;
       answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>;
       by: (e: Extract<RuntimeEvent, { type: 'answer' }>) => AnsweredBy | undefined;
+      /** The run gets its answer anew by itself. */
+      asksAgain: (e: ErrorBody) => boolean;
     },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
@@ -494,7 +499,9 @@ export class Worker implements RunWorker {
           break; // the budget has stored it already
         case 'waiting':
         case 'done':
-          screen?.end();
+          // What broke off goes when the whole answer comes later, or its words would stand twice.
+          if (e.type === 'done' && e.error !== undefined && tell.asksAgain(e.error)) screen?.restart();
+          else screen?.end();
           return e;
       }
     }
@@ -570,26 +577,22 @@ export class Worker implements RunWorker {
   /** How a run ends that could not do its work. The owner of an attended one reads why. */
   #ended(ctx: RunContext, screen: Screen | null, error: ErrorBody): RunOutcome {
     const { run } = ctx;
-    const { code, message, details, retryable } = error;
+    const { code, message, details } = error;
     if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return this.#plainNumbers(ctx, screen);
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     // The owner has let it use a plan, and nothing else can go on in its place: it waits for that one (R-718).
-    if (code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run))
+    if (waitsForReset(run, error))
       return {
         state: 'needs_owner',
         needs: 'limit',
         ref: PLAN_QUOTA,
-        until: quotaRetry(this.#p.clock.now(), details['resetsAt']),
+        until: quotaRetry(this.#p.clock.now(), details?.['resetsAt']),
       };
-    const waits =
-      NOBODY.has(code) && !loginChanged(details?.['reason']) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
+    const waits = hasNobody(error) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
     if (waits !== null) return { state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until: waits.until };
-    // Nothing that was ordered ends with a lost line or a plan that is used up: it waits, and tries again by itself
-    // (R-707). The owner of what has only begun is told at once, for they may look at it. What works below another run says
-    // so to that one. A request that was lost on its way may be billed, so short work is not sent again unasked.
-    const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
-    if (isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])))) {
+    // The owner of what has only begun is told at once, for they may look at it.
+    if (this.#waitsForModel(run, error)) {
       if (!this.#isLong(run) && ctx.resumed?.by !== 'limit')
         screen?.say(`${details?.['ownText'] === true ? message : (WAITS[code] ?? WAITS_NOW)} ${BY_ITSELF}`);
       const at = details?.['resetsAt'];
@@ -614,6 +617,23 @@ export class Worker implements RunWorker {
       reason === NO_RULES;
     screen?.say(own ? message : (TOLD[code] ?? FAILED));
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
+  }
+
+  /**
+   * Nothing that was ordered ends with a lost line or a plan that is used up: it waits, and tries again by itself (R-707).
+   * What works below another run says so to that one. A request that was lost on its way may be billed, so short work is
+   * not sent again unasked.
+   */
+  #waitsForModel(run: Run, { code, details, retryable }: ErrorBody): boolean {
+    const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
+    return isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])));
+  }
+
+  /** Whether `#ended` lets the run wait and answer anew, so that the words of the answer that broke off have to go. */
+  #asksAgain(run: Run, error: ErrorBody): boolean {
+    if (this.#waitsForModel(run, error)) return true;
+    if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return false;
+    return waitsForReset(run, error) || (hasNobody(error) && this.#p.wouldWaitForPlan?.(run) === true);
   }
 
   /** Work in legs that has come so far that its owner may be gone. */
@@ -829,6 +849,11 @@ const isLeaveRefusal = (err: ErrorBody): boolean =>
 const NOBODY: ReadonlySet<string> = new Set([
   ...['provider_not_allowed', 'unsupported', 'provider_auth', 'price_unknown'],
 ]);
+const hasNobody = ({ code, details }: ErrorBody): boolean =>
+  NOBODY.has(code) && !loginChanged(details?.['reason']);
+/** Its plan has reached the limit of the vendor, and it waits for the reset. A turn of the owner's waits for its model. */
+const waitsForReset = (run: Run, { code, details }: ErrorBody): boolean =>
+  code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run);
 
 const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
 const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;
