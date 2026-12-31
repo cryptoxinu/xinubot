@@ -106,6 +106,17 @@ test('ofx.broker: an export in XML gives holdings, cash and what moved, each fro
   }
 });
 
+test('ofx.xml: a remark and a text that is written as it is change nothing of what an export in XML says', async () => {
+  const plain = await read('holdings', BROKER);
+  const written = BROKER.replace(
+    '<SECNAME>Wren Foods</SECNAME>',
+    '<!-- a <SECNAME> of its own --><SECNAME><![CDATA[Wren Foods]]></SECNAME><MEMO/>',
+  );
+  assert.deepEqual((await read('holdings', written)).rows, plain.rows);
+  const signs = BROKER.replace('<SECNAME>Wren Foods<', '<SECNAME><![CDATA[Wren <&amp;> Foods]]><');
+  assert.equal((await read('holdings', signs)).rows[0]?.key['instrument'], 'Wren <&amp;> Foods');
+});
+
 test('ofx.accounts: two accounts whose numbers end alike keep apart, and no number is shown whole', async () => {
   const one = /<STMTTRNRS>[^]*<\/STMTTRNRS>\n/u.exec(BANK)?.[0] ?? assert.fail();
   const other = one.replace('00000004411', '00000014411').replace('<BALAMT>2543.00', '<BALAMT>-12,50');
@@ -128,6 +139,24 @@ test('ofx.refused: a file that ends early, that is no sound export or whose figu
   await refuses(read(PAYMENTS, BANK.slice(0, BANK.indexOf('<FITID>L-3'))), /ends too early/, 'invalid_file');
   const crossed = BANK.replace('</LEDGERBAL>\n', '');
   await refuses(read(PAYMENTS, crossed), /do not close in their order/, 'invalid_file');
+  // In XML each part has an end of its own, in order: what lacks one is a file that somebody has cut or changed.
+  for (const [from, to] of [
+    ['</DTTRADE>', ''],
+    ['</UNITS>', ''],
+    ['<DTTRADE>', ''],
+    ['</INVBUY>\n', ''],
+    ['</FITID>', '</fitid>'],
+    ['</FITID><DTTRADE>20241202</DTTRADE>', '<DTTRADE>20241202</FITID></DTTRADE>'],
+    ['<INVBAL>', '<INVBAL>12'],
+    ['<UNITS>40', '<UNITS>4<0'],
+    ['</OFX>', '</OFX><OFX></OFX>'],
+  ] as const) {
+    assert.ok(BROKER.includes(from), from);
+    for (const slug of ['holdings', PAYMENTS])
+      await refuses(read(slug, BROKER.replace(from, to)), /do not close in their order/, 'invalid_file');
+  }
+  await refuses(read('holdings', BROKER.replace('</OFX>', '')), /ends too early/, 'invalid_file');
+  await refuses(read('holdings', BROKER.slice(0, BROKER.indexOf('  <SECLISTMSGSRSV1>'))), /ends too early/);
   const typed = BROKER.replace('<OFX>', '<!DOCTYPE OFX [<!ENTITY a SYSTEM "file:///etc/hosts">]><OFX>');
   await refuses(read(PAYMENTS, typed), /document type definition/, 'invalid_file');
   const empty = BANK.replace(/<BANKMSGSRSV1>[^]*<\/BANKMSGSRSV1>\n/u, '');

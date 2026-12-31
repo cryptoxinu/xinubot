@@ -66,6 +66,8 @@ export interface RawControl {
   isSecret: boolean;
   isFilled: boolean;
   value: string;
+  /** Of a list of choices: the text of the chosen ones, of which the value is a sign for the site alone. */
+  chosen: string;
   isChecked: boolean;
   /** The texts of the calendar, the list or the dialog that it stands in, and of what stands around that. */
   around: string[];
@@ -416,6 +418,14 @@ export function readControl(el: Dom): RawControl {
     isSecret: secret(pressed),
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
+    chosen:
+      pressed.options === undefined
+        ? ''
+        : list(pressed.options)
+            .map((x) => x as Dom & { text: string; selected: boolean })
+            .filter((x) => x.selected)
+            .map((x) => cut(x.text, 200))
+            .join(', '),
     name: pressed.name ?? '',
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
     around: stands,
@@ -440,6 +450,16 @@ export function readFocus(): 'choice' | 'frame' | 'other' {
     'select, input[type=radio], input[type=range], input[type=number], [role=slider], [role=radio], [role=radiogroup], [role=spinbutton], [role=option], [role=listbox], [role=menuitemradio]';
   // Nobody can look into a part of a page that is closed.
   return at.matches(choice) || at.tagName.includes('-') ? 'choice' : 'other';
+}
+
+/** Holds this document to a policy from now on, beside its own, and says of which origin it is. */
+export function keepIn(policy: string): string {
+  const meta = document.createElement('meta');
+  meta.setAttribute('http-equiv', 'Content-Security-Policy');
+  meta.setAttribute('content', policy);
+  (document.head ?? document.documentElement).prepend(meta);
+  // Of a part that is shut off from its own site `location` would still name that site.
+  return (globalThis as unknown as { origin: string }).origin;
 }
 
 /** Hides what stands in a field, and gives the style that it had. */

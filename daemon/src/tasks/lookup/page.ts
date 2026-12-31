@@ -5,6 +5,8 @@ export interface PageLine {
   /** Its name and the text in it, as one reads them. */
   said: string;
   url?: string;
+  /** Of a frame: its reference in the snapshot. What stands in it is deeper than its own line. */
+  frame?: string;
 }
 const LINE = /^(\s*)([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?((?: \[[^\]]*\])*)(?: <([^>\s]*)>)?(?:: ([\s\S]*))?$/;
 
@@ -20,14 +22,26 @@ export function linesOf(outline: string): PageLine[] {
   return outline.split('\n').flatMap((row): PageLine[] => {
     const m = LINE.exec(row);
     if (m === null) return [];
-    const [, indent = '', role = '', name, , url, text = ''] = m;
+    const [, indent = '', role = '', name, marks = '', url, text = ''] = m;
+    const frame = role === 'iframe' ? /\[ref=([^\]]+)\]/.exec(marks)?.[1] : undefined;
     const said = [...new Set([nameOf(name), text])].filter((s) => s.trim() !== '').join(' ');
     return [
       {
         ...{ depth: indent.length / 2, role, said: said.replace(/\s+/g, ' ').trim() },
         ...(url === undefined || url === '' ? {} : { url }),
+        ...(frame === undefined ? {} : { frame }),
       },
     ];
+  });
+}
+
+/** Without what stands in these frames. */
+export function outsideOf(lines: readonly PageLine[], frames: ReadonlySet<string>): PageLine[] {
+  let inside: number | null = null;
+  return lines.filter(({ depth, frame }) => {
+    if (inside !== null && depth > inside) return false;
+    inside = frame !== undefined && frames.has(frame) ? depth : null;
+    return true;
   });
 }
 

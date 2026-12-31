@@ -13,12 +13,14 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 /** The tabs of a person with pages that are only counted. */
 function lab(most = 3) {
   const clock = new FakeClock();
-  const s = { most, watched: false, broken: false, replaced: false };
+  const s = { most, watched: false, broken: false, replaced: false, loose: false };
   const open = new Map<PageView, OpenTab>();
   const leases = new Map<string, { until: number }>();
   const log: string[] = [];
   const lost: string[] = [];
   const faults: string[] = [];
+  /** What is done to a new page before anything else is. */
+  const first: string[] = [];
   let n = 0;
   const held: Partial<ResourceLeases> = {
     acquire: ({ ttlMs, resource }) => {
@@ -44,7 +46,13 @@ function lab(most = 3) {
         tabs.lostAll(o);
         await settle();
       }
-      const page = { page: { isClosed: () => !open.has(page) }, url: 'about:blank' } as unknown as PageView;
+      const page = {
+        ...{ page: { isClosed: () => !open.has(page) }, url: 'about:blank' },
+        keepTo: (origin: string) =>
+          s.loose
+            ? Promise.reject(new XinuError('policy_blocked', 'no'))
+            : Promise.resolve(void first.push(`kept to ${origin}`)),
+      } as unknown as PageView;
       open.set(page, o);
       if (open.size > s.most) faults.push(`${open.size} pages are open`);
       // The one in which its place is, which for a page without an account can be that of an account.
@@ -69,7 +77,7 @@ function lab(most = 3) {
   };
   const tabs = new Tabs({
     ...{ clock, leases: () => held as ResourceLeases, pages, most: () => s.most, isWatched: () => s.watched },
-    go: () => Promise.resolve(),
+    go: (_, __, url) => Promise.resolve(void first.push(`goes to ${url}`)),
     lost: (o) => void lost.push(o.id),
     ended: () => undefined,
   });
@@ -78,7 +86,7 @@ function lab(most = 3) {
     const as = account === undefined ? 'public' : ({ account } as const);
     return tabs.lease({ runId, space: 'work', as, chrome }, { wait, signal });
   };
-  return { clock, s, tabs, open, leases, log, lost, faults, lease };
+  return { clock, s, tabs, open, leases, log, lost, faults, first, lease };
 }
 
 test('governor.caps_property: 1,000 random courses never pass a limit, and all of it ends', async () => {
@@ -346,4 +354,30 @@ test('line.accounts: one run at a time acts in the session of an account', async
   const refused = assert.rejects(late, codeIs('lease_limit'));
   await x.clock.advance(15 * MINUTE);
   await refused;
+});
+
+test('code-stays: a tab with a code that lost its page gets one that is kept to its site before it goes anywhere', async () => {
+  const x = lab();
+  const o = await x.lease('a');
+  await x.tabs.use(o, () => settle());
+  assert.deepEqual(x.first, [], 'a tab without one is kept nowhere');
+  Object.assign(o, { codeAt: 'https://shop.example.com', address: 'https://shop.example.com/found?code=K1' });
+  x.open.clear();
+  x.tabs.lostAll();
+  await x.tabs.use(o, () => settle());
+  assert.deepEqual(x.first, [
+    'kept to https://shop.example.com',
+    'goes to https://shop.example.com/found?code=K1',
+  ]);
+
+  // One that cannot be kept there is closed again, and its address is not opened.
+  x.open.clear();
+  x.tabs.lostAll();
+  x.first.length = 0;
+  x.s.loose = true;
+  await assert.rejects(
+    x.tabs.use(o, () => settle()),
+    codeIs('policy_blocked'),
+  );
+  assert.deepEqual([x.first, x.open.size, o.page], [[], 0, null]);
 });

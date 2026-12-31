@@ -81,13 +81,14 @@ const judged = (o: { origin?: string; role?: string; inputType?: string } = {}):
     line: { role: o.role ?? 'textbox', name: 'Company code' },
     facts: { takesText: true, ...(o.inputType === undefined ? {} : { inputType: o.inputType }) },
   }) as unknown as Judged;
-const played = (now: () => Judged, typed: string[] = []): Browser =>
+const played = (now: () => Judged, typed: string[] = [], kept: unknown[] = []): Browser =>
   ({
     tabs: { get: () => ({ id: 'lse_1' }) },
     judged: now,
     labelsOf: () => ({}),
-    carry: (_: unknown, o: { act: { text: string }; check: (j: Judged) => void }) =>
+    carry: (_: unknown, o: { act: { text: string }; only?: string; check: (j: Judged) => void }) =>
       Promise.try(() => {
+        kept.push(o.only);
         o.check(now());
         o.check(now());
         typed.push(o.act.text);
@@ -129,8 +130,10 @@ test('code-own-site: a page that changed its field right before the letters gets
   await assert.rejects(give(browser), { code: 'policy_blocked' });
   assert.deepEqual([letters, sending, codes.isIn('run_1', 'lse_1')], [[], [], false]);
 
-  const said = await give(played(() => judged(), letters));
+  const kept: unknown[] = [];
+  const said = await give(played(() => judged(), letters, kept));
   assert.deepEqual([letters, sending], [[CODE], ['sent']]);
+  assert.deepEqual(kept, [RONDO], 'the tab is not kept to the site of the code');
   assert.ok(!JSON.stringify(said).includes(CODE));
   // The search with it is still a search, for this run and this site alone.
   assert.equal(codes.isIts('run_1', RONDO, CODE), true);

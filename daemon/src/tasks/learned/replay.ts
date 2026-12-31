@@ -3,11 +3,10 @@ import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { Snapshot } from '../../browser/types.ts';
 import { XinuError } from '../../errors.ts';
-import { siteKey } from '../../policy/named-sites.ts';
 import type { InputValue } from '../inputs/resolve.ts';
 import { requireSearch } from '../lookup/control.ts';
-import { type PageLine, type PageRow, rowsOf } from '../lookup/page.ts';
-import { type Used, isOtherField, spelt } from '../lookup/planned.ts';
+import { type PageLine, type PageRow, outsideOf, rowsOf } from '../lookup/page.ts';
+import { type Used, isOtherField, shows, spelt } from '../lookup/planned.ts';
 import type { Control } from './build.ts';
 import { type LearnedStep, type LearnedSteps, inputOf } from './types.ts';
 
@@ -39,17 +38,24 @@ export interface Replayed {
   read: ReadByCode[];
   used: Used[];
 }
+/** All lines of a page, its address, and its frames of another origin. */
+export interface WholePage {
+  lines: PageLine[];
+  url: string;
+  frames: { ref: string; origin: string }[];
+}
 export interface ReplayParts {
   browser: Browser;
   tab: OpenTab;
-  source: { origin: string; label: string };
+  /** What the owner calls the place. */
+  label: string;
   inputs: readonly Pick<InputValue, 'name' | 'value'>[];
   signal: AbortSignal;
   /** Before each act: whether the run still goes on. */
   going(): void;
   wait(ms: number): Promise<void>;
   /** The page as it is now, from its first line to its last. */
-  whole(): Promise<{ lines: PageLine[]; url: string }>;
+  whole(): Promise<WholePage>;
   /** Keeps the page as the proof of its rows. */
   capture?(): Promise<string | undefined>;
   /** The names of the cells without one of which a line is no row. */
@@ -58,20 +64,29 @@ export interface ReplayParts {
 const LOOK_AGAIN_MS = 1_000;
 /** So often a page of results without a row is looked at again. */
 const ROWS_COME = 4;
+const originOf = (url: string): string => URL.parse(url)?.origin ?? '';
 
 /**
  * Takes the learned steps on a page that stands at the front of its site (rule 84). It knows the steps of the closed list
  * and nothing else, types values of the plan alone, and looks after each step whether that came about. What the page says
- * is compared with names and never followed.
+ * is compared with names and never followed. The steps are good for the one origin at which they were proved: the page, the
+ * control that is used and the rows that are read are all of it, and "www." before its name is another one.
  */
-export async function replay({ steps }: Pick<LearnedSteps, 'steps'>, p: ReplayParts): Promise<Replayed> {
-  const { browser: b, tab, source, signal } = p;
+export async function replay(
+  { origin, steps }: Pick<LearnedSteps, 'origin' | 'steps'>,
+  p: ReplayParts,
+): Promise<Replayed> {
+  const { browser: b, tab, label, signal } = p;
   const controls = new Map<string, Control>();
   const out: Replayed = { read: [], used: [] };
+  /** What was put into the page since it was last sent off. */
+  let filled: { at: Control; isIt: (now: string) => boolean }[] = [];
+  const requireHere = (is: string): void => {
+    if (is !== origin) throw new PageChanged('it leads to another site');
+  };
   const seen = (s: Snapshot): Snapshot => {
     if (s.refusal !== undefined || (s.challenge?.kind === 'wall' && !s.challenge.solved)) throw new Met(s);
-    if (siteKey(URL.parse(s.url)?.origin ?? '') !== siteKey(source.origin))
-      throw new PageChanged('it leads to another site');
+    requireHere(originOf(s.url));
     return s;
   };
   const look = async (): Promise<Snapshot> => seen(await b.look(tab, { signal }));
@@ -92,11 +107,17 @@ export async function replay({ steps }: Pick<LearnedSteps, 'steps'>, p: ReplayPa
     const act = make(ref);
     const check = (now: Parameters<typeof requireSearch>[0]): void => {
       p.going();
-      requireSearch(now, { ...source, name: c.name });
+      // It can stand in a frame of the page.
+      requireHere(now.origin);
+      requireSearch(now, { origin, label, name: c.name });
     };
     check(await b.judge(tab, id, act, signal));
     const done = await b.carry(tab, { id, act, check }, signal);
     if (done.seen !== undefined) seen(done.seen);
+  };
+  const requireFilled = async ({ at, isIt }: (typeof filled)[number]): Promise<void> => {
+    const { text, entry = '' } = await b.text(b.tabs.view(tab), await one(at));
+    if (!isIt(text) && !isIt(entry)) throw new PageChanged('a field holds something else than was put in');
   };
   const types = async (step: Extract<LearnedStep, { do: 'type' | 'choose' }>): Promise<void> => {
     const c = controlOf(step.ref);
@@ -112,9 +133,19 @@ export async function replay({ steps }: Pick<LearnedSteps, 'steps'>, p: ReplayPa
         : { kind: 'type', ref, text, replace: true },
     );
     await look();
-    const { text: now } = await b.text(b.tabs.view(tab), await one(c));
-    if (now.trim() === '') throw new PageChanged('a field took nothing');
-    out.used.push({ ...of, text });
+    const used: Used = { ...of, text };
+    const its = { at: c, isIt: (now: string) => shows(now, used, value ?? '') };
+    await requireFilled(its);
+    filled.push(its);
+    out.used.push(used);
+  };
+  /** A page can change one field when another one is filled in, so all of them are looked at right before it goes off. */
+  const presses = async (c: Control): Promise<void> => {
+    if (filled.length > 0) await look();
+    for (const x of filled) await requireFilled(x);
+    filled = [];
+    await does(c, (ref) => ({ kind: 'click', ref }));
+    await look();
   };
 
   await look();
@@ -124,8 +155,8 @@ export async function replay({ steps }: Pick<LearnedSteps, 'steps'>, p: ReplayPa
       case 'open': {
         // The place was opened at its front already.
         if (n === 0 && step.path === '/') break;
-        const to = new URL(step.path, source.origin);
-        if (siteKey(to.origin) !== siteKey(source.origin)) throw new PageChanged('a step leads elsewhere');
+        const to = new URL(step.path, origin);
+        requireHere(to.origin);
         seen(await b.visit(tab, to.href, { signal }));
         break;
       }
@@ -139,8 +170,7 @@ export async function replay({ steps }: Pick<LearnedSteps, 'steps'>, p: ReplayPa
         break;
       case 'press_search':
       case 'next_page':
-        await does(controlOf(step.ref), (ref) => ({ kind: 'click', ref }));
-        await look();
+        await presses(controlOf(step.ref));
         break;
       case 'wait': {
         const c = { role: step.forRole, name: step.forLabel };
@@ -158,10 +188,10 @@ export async function replay({ steps }: Pick<LearnedSteps, 'steps'>, p: ReplayPa
       case 'read': {
         const row = { role: step.rowRole, ...(step.rowHas === undefined ? {} : { has: step.rowHas }) };
         const reads = async (): Promise<ReadByCode> => {
-          const { lines, url } = await p.whole();
-          if (siteKey(URL.parse(url)?.origin ?? '') !== siteKey(source.origin))
-            throw new PageChanged('it leads to another site');
-          return { kind: step.into, url, ...rowsOf(lines, row, step.cells, p.needs) };
+          const { lines, url, frames } = await p.whole();
+          requireHere(originOf(url));
+          const others = new Set(frames.filter((f) => f.origin !== origin).map((f) => f.ref));
+          return { kind: step.into, url, ...rowsOf(outsideOf(lines, others), row, step.cells, p.needs) };
         };
         let found = await reads();
         // A page can bring its rows a moment after it is there.

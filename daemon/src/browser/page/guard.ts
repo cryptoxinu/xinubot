@@ -1,4 +1,5 @@
 import type { CDPSession, Page } from 'playwright-core';
+import { XinuError } from '../../errors.ts';
 
 export interface GuardRules {
   /** Why this address may not be the address of the tab; null when it may. */
@@ -20,15 +21,42 @@ export interface Going {
 }
 /** The address of a form that would carry a password. Nothing of it is kept, not even for the message of the refusal. */
 export const HOLDS_SECRET = 'it would carry what was typed to sign in';
+/** Of a tab in which a code of the owner was typed. Its addresses can hold that code, so none of them is kept either. */
+export const STAYS_THERE =
+  'a code of the owner stands in this tab, so it stays at the site of that code: open the address in another tab';
+const UNSAID: ReadonlySet<string> = new Set([HOLDS_SECRET, STAYS_THERE]);
+/** What a document may do that reaches one origin alone. What it has inside itself goes on as before. */
+export const policyFor = (origin: string): string =>
+  [
+    `default-src ${origin} data: blob: 'unsafe-inline' 'unsafe-eval'`,
+    `connect-src ${origin} ${origin.replace(/^http/, 'ws')}`,
+    `frame-src ${origin}`,
+    `form-action ${origin}`,
+    "worker-src 'none'",
+    "object-src 'none'",
+  ].join('; ');
+/** These ask nobody for anything. */
+const NOWHERE: ReadonlySet<string> = new Set(['data:', 'about:']);
+/** Whether something at this address is at another origin. */
+export const isElsewhere = (address: string, origin: string): boolean => {
+  const url = URL.parse(address);
+  return url === null || (!NOWHERE.has(url.protocol) && url.origin !== origin);
+};
 export interface Refusal {
   url: string;
   why: string;
+}
+interface Answered {
+  requestId: string;
+  responseStatusCode?: number;
+  responseHeaders?: { name: string; value: string }[];
 }
 
 /**
  * Stands before every document that a tab would load, whoever asks for it: an address that was typed, a link, a script or
  * a redirect (rules 24 to 26). Nothing else is stopped here, so the cache of Chrome works as it does for a person. Only
- * while a form is filled in and sent it also stands before everything else that leaves the page.
+ * while a form is filled in and sent it also stands before everything else that leaves the page, and for good once a code
+ * of the owner was typed there (`keepTo`).
  */
 export class Guard {
   readonly #page: Page;
@@ -40,6 +68,8 @@ export class Guard {
   #askedToSignIn = false;
   /** While a form is filled in or sent: whether something may go where it is going. */
   #mayGo: ((r: Going) => boolean) | null = null;
+  /** The one origin that anything of this page may still reach. */
+  #only: string | null = null;
 
   private constructor(page: Page, rules: GuardRules) {
     [this.#page, this.#rules] = [page, rules];
@@ -57,19 +87,27 @@ export class Guard {
     const { frameTree } = await cdp.send('Page.getFrameTree');
     const top = frameTree.frame.id;
     this.#frame = top;
-    cdp.on('Fetch.requestPaused', ({ requestId, frameId, request, resourceType, redirectedRequestId }) => {
+    cdp.on('Fetch.requestPaused', (paused) => {
+      if (paused.responseStatusCode !== undefined || paused.responseErrorReason !== undefined) {
+        this.#answered(cdp, paused);
+        return;
+      }
+      const { requestId, frameId, request, resourceType, redirectedRequestId } = paused;
       const isDocument = resourceType === 'Document';
       const { url, method, postData: body, hasPostData } = request;
       const isTop = isDocument && frameId === top;
       const isRefused = isTop && this.#judge(url) !== null;
+      // Whatever it carries, and in whatever spelling: another origin is not asked at all.
+      const isAway = this.#only !== null && isElsewhere(url, this.#only);
       const mayGo =
         isRefused ||
-        this.#mayGo === null ||
-        this.#mayGo({
-          ...{ url, method, isDocument, isTop, hasBody: hasPostData === true },
-          isLedOn: redirectedRequestId !== undefined,
-          ...(body === undefined ? {} : { body }),
-        });
+        (!isAway &&
+          (this.#mayGo === null ||
+            this.#mayGo({
+              ...{ url, method, isDocument, isTop, hasBody: hasPostData === true },
+              isLedOn: redirectedRequestId !== undefined,
+              ...(body === undefined ? {} : { body }),
+            })));
       const go = isRefused
         ? cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
         : mayGo
@@ -92,21 +130,62 @@ export class Guard {
       if (f.url().startsWith('chrome-error:')) return;
       if (this.#judge(f.url()) !== null) void this.#page.goto('about:blank').catch(() => undefined);
     });
-    await this.#watch({ urlPattern: '*', resourceType: 'Document' });
+    await this.#watch();
   }
-  async #watch(pattern: { urlPattern: string; resourceType?: 'Document' }): Promise<void> {
-    await this.#cdp?.send('Fetch.enable', { handleAuthRequests: true, patterns: [pattern] });
+  /** Asks Chrome for what has to be looked at now. */
+  async #watch(): Promise<void> {
+    const [all, documents] = [{ urlPattern: '*' }, { urlPattern: '*', resourceType: 'Document' as const }];
+    const patterns =
+      this.#only !== null
+        ? [all, { ...documents, requestStage: 'Response' as const }]
+        : [this.#mayGo === null ? documents : all];
+    await this.#cdp?.send('Fetch.enable', { handleAuthRequests: true, patterns });
+  }
+  /**
+   * A document has come for a page that is kept to one origin. It is told so before any script of it runs, since a line that
+   * stays open is no request that could be stopped here.
+   */
+  #answered(cdp: CDPSession, { requestId, responseStatusCode, responseHeaders = [] }: Answered): void {
+    const only = this.#only;
+    const status = responseStatusCode ?? 0;
+    const isLedOn = status >= 300 && status <= 399;
+    const go =
+      only === null || status === 0 || isLedOn
+        ? cdp.send('Fetch.continueRequest', { requestId })
+        : cdp.send('Fetch.continueResponse', {
+            ...{ requestId, responseCode: status },
+            responseHeaders: [
+              ...responseHeaders,
+              { name: 'Content-Security-Policy', value: policyFor(only) },
+            ],
+          });
+    // Without that word it is not shown.
+    void go
+      .catch(() => cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }))
+      .catch(() => undefined);
+  }
+  /**
+   * From now on, and for as long as the page is there, nothing leaves it but to this very origin: no document, no picture,
+   * no script, no redirect. Neither `hold` nor `letGo` changes that.
+   */
+  async keepTo(origin: string): Promise<void> {
+    if (this.#only !== null && this.#only !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    this.#only = origin;
+    await this.#watch();
+  }
+  get only(): string | null {
+    return this.#only;
   }
   /** From now on `mayGo` is asked of everything that leaves, also of a redirect, until `letGo`. */
   async hold(mayGo: (r: Going) => boolean): Promise<void> {
     const isNew = this.#mayGo === null;
     this.#mayGo = mayGo;
-    if (isNew) await this.#watch({ urlPattern: '*' });
+    if (isNew) await this.#watch();
   }
   async letGo(): Promise<void> {
     if (this.#mayGo === null) return;
     this.#mayGo = null;
-    await this.#watch({ urlPattern: '*', resourceType: 'Document' });
+    await this.#watch();
   }
   /** A form is filled in or sent here. */
   get isHeld(): boolean {
@@ -116,7 +195,7 @@ export class Guard {
   #judge(address: string): string | null {
     const url = URL.parse(address);
     const why = url === null ? 'it is no address' : this.#rules.why(url);
-    if (why !== null) this.#refused = { url: why === HOLDS_SECRET ? '' : address, why };
+    if (why !== null) this.#refused = { url: UNSAID.has(why) ? '' : address, why };
     return why;
   }
 

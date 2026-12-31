@@ -110,6 +110,13 @@ export interface Seen extends MadeOfShown {
   old: TaskJson | null;
 }
 
+/** All that a yes to it would do. The number and the time that a new task gets are no part of that. */
+const cardOf = ({ task, steps, old }: Seen): string =>
+  JSON.stringify([
+    ...[steps, task.sources.map((s) => [s.label, s.origin, s.account ?? null])],
+    old === null ? { ...task, id: '', taughtAt: '' } : [old.id, old.name, old.title],
+  ]);
+
 /** Who is taught, and where it was said. */
 export interface Where {
   bot: string;
@@ -511,16 +518,24 @@ export class Keep {
     return { ...made, old: tasks.find((x) => isShownAgain(x, made.task)) ?? null };
   }
   /**
-   * The owner has said yes to what they showed (R-385). The way that they went is kept beside the task as steps that nobody
+   * The owner has said yes to what they showed (R-385), as `read` says it, which stood on their card. When it would come to
+   * something else by now, nothing is kept, and what it comes to is given back for a card of its own. The way that they went is kept beside the task as steps that nobody
    * has proved, so code goes them alone only once they gave the same rows as a model read (rule 102).
    */
-  learnShown(t: Tx, w: Who & Pick<Where, 'space' | 'threadId'>, shown: Shown): Reply | null {
+  learnShown(
+    t: Tx,
+    w: Who & Pick<Where, 'space' | 'threadId'>,
+    shown: Shown,
+    read: Seen,
+  ): Reply | { other: Seen } | null {
     const seen = this.seen(t, w, shown);
     if (seen === null) return null;
-    const { steps, open, old } = seen;
+    if (cardOf(seen) !== cardOf(read)) return { other: seen };
+    const { steps, open, old } = read;
     const task = old ?? seen.task;
     const at = { bot: w.bot, task: task.name, origin: task.sources[0]?.origin ?? shown.origin };
-    const way = steps === null ? [] : [shownFile(this.#p.home().view(t), at, steps)];
+    const way =
+      steps === null ? [] : [shownFile(this.#p.home().view(t), at, { origin: shown.origin, steps })];
     if (old !== null) {
       if (way.length === 0) return iDoThat(old);
       const info = this.#commit(t, w, 'edit', way);

@@ -9,12 +9,18 @@ import { requireGoing } from '../../tools/limits.ts';
 import type { ToolContext } from '../../tools/types.ts';
 import { CASH, type Offer, POINTS, TOTAL } from '../compare/offer.ts';
 import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
-import type { AtSite, SiteSteps } from '../learned/book.ts';
+import { siteKey } from '../../policy/named-sites.ts';
+import type { AtSite, SiteSteps, Way } from '../learned/book.ts';
 import { areSame, isSameWay, stepsOf, traceOf } from '../learned/build.ts';
-import { Met, PageChanged, type ReadByCode, type Replayed, replay } from '../learned/replay.ts';
-import type { LearnedStep } from '../learned/types.ts';
+import {
+  Met,
+  PageChanged,
+  type ReadByCode,
+  type Replayed,
+  type WholePage,
+  replay,
+} from '../learned/replay.ts';
 import type { Desk, Work } from './desk.ts';
-import type { PageLine } from './page.ts';
 
 /** So long code tries out whether it can go a way by itself, while the model waits for its answer. */
 export const PROOF_MS = 45_000;
@@ -37,7 +43,7 @@ export interface ByCodeParts {
   desk: Desk;
   steps: SiteSteps;
   wait: (ms: number, signal: AbortSignal) => Promise<void>;
-  whole: (tab: OpenTab, signal: AbortSignal) => Promise<{ lines: PageLine[]; url: string }>;
+  whole: (tab: OpenTab, signal: AbortSignal) => Promise<WholePage>;
   /** The page as it is now, as the proof of its rows. */
   capture: (tab: OpenTab) => Promise<string | undefined>;
   offers: (at: AtSite, tab: OpenTab, found: ReadByCode & { capture?: string }) => Offer[];
@@ -75,7 +81,7 @@ export class ByCode {
     const front = `${at.source.origin}/`;
     try {
       if (!isAtFront) await browser().visit(tab, front, { signal });
-      const done = await this.#goes(at, tab, learned.steps, ctx, signal, (t) => this.#p.capture(t));
+      const done = await this.#goes(at, tab, learned, ctx, signal, (t) => this.#p.capture(t));
       w.used = done.used;
       return { is: 'read', offers: this.#keepRows(w, at, tab, done) };
     } catch (e) {
@@ -112,7 +118,7 @@ export class ByCode {
     const front = `${at.source.origin}/`;
     try {
       if (!isAtFront) await browser().visit(tab, front, { signal });
-      const { used } = await this.#goes(at, tab, shown.steps, ctx, signal);
+      const { used } = await this.#goes(at, tab, shown, ctx, signal);
       const page = await browser().look(tab, { signal });
       w.used = used;
       w.trace?.push(...traceOf(shown.steps));
@@ -149,12 +155,15 @@ export class ByCode {
     const { store, steps, browser, clock, desk, failed } = this.#p;
     const way = w.trace === null ? null : stepsOf(w.trace);
     if (way === null) return;
+    // Where the results stood. A way that begins at another origin than it ends at is none that code goes.
+    const origin = URL.parse(browser().tabs.view(tab).url)?.origin ?? '';
+    if (siteKey(origin) !== siteKey(w.source.origin)) return;
     const { at, may, rows } = store().readTx((r) => {
       const now = this.#now(r, w);
       const known = steps.proved(r, now);
       return {
         at: now,
-        may: steps.mayLearn(r, now) && (known === null || !isSameWay(known.steps, way)),
+        may: steps.mayLearn(r, now) && (known?.origin !== origin || !isSameWay(known.steps, way)),
         rows: offersOf(r, now.row.runId).filter((o) => o.source === w.source.id),
       };
     });
@@ -167,12 +176,12 @@ export class ByCode {
     try {
       const page = await browser().visit(tab, `${w.source.origin}/`, { signal });
       if (page.refusal !== undefined) throw new Met(page);
-      const done = await this.#goes(at, tab, way, ctx, signal);
+      const done = await this.#goes(at, tab, { origin, steps: way }, ctx, signal);
       const again = done.read.flatMap((found) => this.#p.offers(at, tab, found));
       if (!areSame(rows, again)) return;
       requireGoing(ctx);
       store().tx((t) => {
-        steps.keep(t, this.#now(t, w), way);
+        steps.keep(t, this.#now(t, w), { origin, steps: way });
       });
     } catch (e) {
       if (e instanceof Met && e.page.refusal !== undefined)
@@ -191,25 +200,22 @@ export class ByCode {
   #goes(
     { row, source }: AtSite,
     tab: OpenTab,
-    steps: LearnedStep[],
+    way: Way,
     ctx: ToolContext,
     signal: AbortSignal,
     capture?: (tab: OpenTab) => Promise<string | undefined>,
   ): Promise<Replayed> {
     const { browser, wait, whole } = this.#p;
-    return replay(
-      { steps },
-      {
-        ...{ browser: browser(), tab, source, inputs: row.inputs, signal },
-        going: () => {
-          requireGoing(ctx);
-        },
-        wait: (ms) => wait(ms, signal),
-        whole: () => whole(tab, signal),
-        needs: [TOTAL, POINTS, CASH],
-        ...(capture === undefined ? {} : { capture: () => capture(tab) }),
+    return replay(way, {
+      ...{ browser: browser(), tab, label: source.label, inputs: row.inputs, signal },
+      going: () => {
+        requireGoing(ctx);
       },
-    );
+      wait: (ms) => wait(ms, signal),
+      whole: () => whole(tab, signal),
+      needs: [TOTAL, POINTS, CASH],
+      ...(capture === undefined ? {} : { capture: () => capture(tab) }),
+    });
   }
   #keepRows(w: Work, at: AtSite, tab: OpenTab, { read }: Replayed): Offer[] {
     const { store, blobs, clock, desk } = this.#p;

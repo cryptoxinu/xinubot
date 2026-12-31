@@ -37,7 +37,7 @@ import { NOT_USABLE, actFailure, blocked, notGiven, openFailure, unreadable } fr
 import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
-import { type Going, Guard, type GuardRules } from './guard.ts';
+import { type Going, Guard, type GuardRules, isElsewhere, policyFor } from './guard.ts';
 import { type PlaceOf, alongOf, besideFields, chosenOf } from './forms.ts';
 import {
   Finder,
@@ -63,6 +63,7 @@ import {
   coverWhole,
   formAround,
   isMet,
+  keepIn,
   maybeClosed,
   readAround,
   readControl,
@@ -101,6 +102,8 @@ const MOST_STEPS = 20;
 const MOST_STRAYS = 10;
 const SENDS_ITSELF =
   'the page sends its form when this field is filled in, and it was not let: the owner fills it in by hand';
+const NOT_KEPT =
+  'this page could not be kept to its own site, so no code was typed there: the owner types it by hand';
 const IN_THE_WAY =
   'something lies over this button, as a notice about cookies does: only the owner can put it away in the page';
 /** How often it is looked whether the site has answered what a press sent. */
@@ -235,6 +238,8 @@ export class Tab {
   #to: readonly string[] = [];
   /** In each document: what lets no form be sent while its fields are filled in. */
   readonly #stops = new Map<Frame, JSHandle<ReturnType<typeof stopSending>>>();
+  /** The lines that the page holds open, by their addresses: nothing that goes through them can be held back. */
+  readonly #lines = new Map<object, string>();
   #dialog: { type: string; message: string } | null = null;
 
   private constructor(page: Page, p: TabParts, guard: Guard) {
@@ -252,14 +257,19 @@ export class Tab {
       if (sent !== undefined) sent.isOver = true;
     });
     // What goes through a line that stays open is held back by nobody, and has no answer that could be told.
-    page.on('websocket', (line) =>
+    page.on('websocket', (line) => {
+      this.#lines.set(line, line.url());
+      line.on('close', () => this.#lines.delete(line));
+      // A page that is kept to one origin and still gets a line to another one is given up.
+      if (this.#guard.only !== null && this.#hasLineOut(this.#guard.only))
+        void page.close().catch(() => undefined);
       line.on('framesent', ({ payload }) => {
         this.#isOut = true;
         const url = URL.parse(line.url());
         if (this.#guard.isHeld && url !== null && !this.#to.includes(url.origin.replace(/^ws/, 'http')))
           if (this.#finder.isIn('', String(payload))) this.#stray(url);
-      }),
-    );
+      });
+    });
   }
 
   static async on(page: Page, p: TabParts): Promise<Tab> {
@@ -417,9 +427,53 @@ export class Tab {
     await this.#freeForms();
     await this.#guard.letGo();
   }
+  /**
+   * Before a code of the owner is typed here: whatever the page is, it reaches this very origin and no other from now on, for
+   * as long as it is there. Throws when that is not so for a part of it, and then nothing may be typed.
+   */
+  async keepTo(origin: string): Promise<void> {
+    try {
+      await this.#guard.keepTo(origin);
+      if (this.#hasLineOut(origin)) throw new XinuError('policy_blocked', NOT_KEPT);
+      const late = (): Error => new XinuError('policy_blocked', NOT_KEPT);
+      await withDeadline(this.#p.clock, ACT_MS, this.#shutIn(origin), late);
+    } catch (e) {
+      throw e instanceof XinuError ? e : new XinuError('policy_blocked', NOT_KEPT);
+    }
+  }
+  #hasLineOut(origin: string): boolean {
+    const own = origin.replace(/^http/, 'ws');
+    return [...this.#lines.values()].some((address) => isElsewhere(address, own));
+  }
+  /** A part of another site asks for its things in a process of its own, where the guard of this page does not stand. */
+  async #shutIn(origin: string): Promise<void> {
+    const policy = policyFor(origin);
+    for (const frame of this.page.frames()) {
+      if (frame.isDetached()) continue;
+      try {
+        const its = await frame.evaluate(keepIn, policy);
+        if (frame === this.page.mainFrame() || its === origin) continue;
+        await (
+          await frame.frameElement()
+        ).evaluate((el: unknown) => {
+          (el as { remove(): void }).remove();
+        });
+      } catch (e) {
+        // It went with the part around it.
+        if (!frame.isDetached()) throw e;
+      }
+    }
+    await Promise.all(
+      this.page.workers().map(async (worker) => {
+        // It can be gone before it has answered.
+        await worker.evaluate('close()').catch(() => undefined);
+        if (this.page.workers().includes(worker)) await worker.waitForEvent('close', { timeout: TELL_MS });
+      }),
+    );
+  }
   /** It wanted to open another window, which nobody can watch. */
   refuseWindow(): boolean {
-    if (!this.#guard.isHeld) return false;
+    if (!this.#guard.isHeld && this.#guard.only === null) return false;
     this.#strayed ??= { host: siteOf(this.url), origins: [] };
     return true;
   }
@@ -1210,6 +1264,12 @@ export class Tab {
     const text = await this.#soon(this.page.getByRef(at.ref).innerText({ timeout: TELL_MS }));
     if (text === null) throw stale();
     return text.replace(/\s+/g, ' ').trim().slice(0, 2000);
+  }
+
+  /** What a list of choices says of the chosen one. Its text is what `text` gives, the sign that the site has for it. */
+  entry(at: { snapshotId: string; ref: string }): string | null {
+    const look = this.#look;
+    return (look?.id === at.snapshotId ? look.known.get(at.ref)?.raw?.chosen : undefined) || null;
   }
 
   /** The text of the one element that the owner has pointed at. Null: it is not there, or there are several. */

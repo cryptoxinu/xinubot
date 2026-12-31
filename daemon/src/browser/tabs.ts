@@ -65,6 +65,8 @@ export interface OpenTab {
   keepsOut: ((url: URL) => boolean) | null;
   /** The document that code looked at after it had typed a login, or `NO_PAGE`. The bot gets this one or an empty page. */
   covered: string | null;
+  /** The origin for which a code of the owner was typed here: until the tab closes nothing of it leaves for another one. */
+  codeAt: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;
   /** Its page was opened anew, and whoever reads it next is told so. */
@@ -165,7 +167,7 @@ export class Tabs {
       },
       ...{
         above: [],
-        ...{ keepsOut: null, covered: null, isEnding: false },
+        ...{ keepsOut: null, covered: null, codeAt: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),
@@ -268,10 +270,22 @@ export class Tabs {
     if (o.page !== null && !o.page.page.isClosed()) return o.page;
     if (this.#all.get(o.id) !== o) return this.#gone(o);
     const { address } = o;
-    const page = await this.#made(o, () => this.#p.pages.make(o, () => this.#all.get(o.id) === o));
+    const page = await this.#made(o, () => this.#fresh(o));
     if (address === '' || opens) return page;
     o.reopened = true;
     await this.#p.go(o, page, address);
+    return page;
+  }
+  /** Where a code was typed the address can hold it, so its new page is kept to that origin before it goes there. */
+  async #fresh(o: OpenTab): Promise<PageView> {
+    const page = await this.#p.pages.make(o, () => this.#all.get(o.id) === o);
+    if (o.codeAt === null) return page;
+    try {
+      await page.keepTo(o.codeAt);
+    } catch (e) {
+      await this.#p.pages.close(page);
+      throw e;
+    }
     return page;
   }
   /** Its page, unless it was closed meanwhile: whoever closed it then closes that too. */
@@ -322,8 +336,8 @@ export class Tabs {
     if (url === undefined || url === 'about:blank' || url === o.address || url.startsWith('chrome-error:'))
       return;
     o.address = url;
-    // The row is for whoever asks where a tab is. A code of a sign-in stands behind `?` or `#`.
-    const [plain = ''] = url.split(/[?#]/, 1);
+    // The row is for whoever asks where a tab is. A code of a sign-in stands behind `?` or `#`, and one of the owner anywhere.
+    const [plain = ''] = (o.codeAt ?? url).split(/[?#]/, 1);
     if (this.#all.get(o.id) === o) this.#p.leases().note(o.id, { resource: plain.slice(0, 2048) });
   }
 

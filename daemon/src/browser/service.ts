@@ -34,7 +34,7 @@ import {
   endLogin,
   loginToEnd,
 } from './new-site.ts';
-import { HOLDS_SECRET } from './page/guard.ts';
+import { HOLDS_SECRET, STAYS_THERE, isElsewhere } from './page/guard.ts';
 import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
@@ -121,6 +121,8 @@ export interface Order {
   to?: readonly string[];
   sends?: true;
   makesAccount?: true;
+  /** What is typed is a code of the owner for this origin: before the first letter the tab is kept to it for good. */
+  only?: string;
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
   check(now: Judged, page: PageView): void | Promise<void>;
 }
@@ -196,7 +198,7 @@ export class Browser implements BrowserService {
     this.#pages = new ChromePages({
       ...{ clock, running: this.running },
       why: (o, url) => this.#why(o, url),
-      whyFrame: (o, url) => this.#ruledOut(o, url, { frame: true }),
+      whyFrame: (o, url) => leavesCode(o, url) ?? this.#ruledOut(o, url, { frame: true }),
       isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       isOfAds: (host) => this.ads.has(host),
@@ -357,6 +359,8 @@ export class Browser implements BrowserService {
   }
   #why(o: OpenTab, url: URL): string | null {
     if (o.keepsOut?.(url) === true) return HOLDS_SECRET;
+    const leaves = leavesCode(o, url);
+    if (leaves !== null) return leaves;
     let site: Site | null;
     try {
       site = this.siteOf(o);
@@ -615,13 +619,17 @@ export class Browser implements BrowserService {
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(id, act);
           this.#requireUntaken(o);
+          requireInside(order.only ?? o.codeAt, now, page.url, act);
           await order.check(now, page);
           // The owner can have taken over while it was looked at.
           this.#requireUntaken(o);
         };
         // Whatever says no here says it before the page was given anything, and its error carries that proof.
         const paths = await check()
-          .then(() => (files.length === 0 ? [] : this.files.lay(o.id, files)))
+          .then(async () => {
+            if (order.only !== undefined) await this.#keepCodeIn(o, page, order.only);
+            return files.length === 0 ? [] : this.files.lay(o.id, files);
+          })
           .catch((e: unknown) => {
             throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
           });
@@ -639,6 +647,12 @@ export class Browser implements BrowserService {
       { signal },
     );
   }
+  /** Said of the tab first, so that a page which comes anew meanwhile is kept there too. */
+  async #keepCodeIn(o: OpenTab, page: PageView, origin: string): Promise<void> {
+    if (o.codeAt !== null && o.codeAt !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    o.codeAt = origin;
+    await page.keepTo(origin);
+  }
   #endedSession(o: OpenTab): never {
     if (o.as !== 'public') this.sites.signedOut(o.as.account);
     throw new XinuError('needs_sign_in', 'the site asks for a password now: use sign_in');
@@ -650,6 +664,7 @@ export class Browser implements BrowserService {
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(order.id, order.act);
           this.#requireFree(o);
+          requireInside(o.codeAt, now, page.url, order.act);
           await order.check(now, page);
           this.#requireFree(o);
         };
@@ -660,7 +675,14 @@ export class Browser implements BrowserService {
     );
   }
   shoot(o: OpenTab, at?: RefAt, signal: AbortSignal = NEVER): Promise<BlobRef> {
-    return this.#in(o, async (page) => this.#kept(o, await page.picture(at), 'image/png'), { signal });
+    return this.#in(
+      o,
+      async (page) => {
+        requireNoCode(o);
+        return this.#kept(o, await page.picture(at), 'image/png');
+      },
+      { signal },
+    );
   }
   async #kept(o: OpenTab, bytes: Uint8Array, mediaType: string): Promise<BlobRef> {
     const about = { mediaType, origin: 'untrusted' as const, labels: this.labelsOf(o) };
@@ -1223,6 +1245,7 @@ export class Browser implements BrowserService {
   capture(l: TabLease): Promise<BlobRef> {
     const o = this.#of(l);
     return this.#in(o, async (page) => {
+      requireNoCode(o);
       const { bytes, mediaType } = await page.print();
       return this.#kept(o, bytes, mediaType);
     });
@@ -1269,9 +1292,13 @@ export class Browser implements BrowserService {
   async locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]> {
     return this.#in(this.#of(l), (page) => Promise.resolve(page.locate(by)));
   }
-  async text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }> {
+  async text(l: TabLease, at: RefAt): Promise<{ text: string; entry?: string; labels: Labels }> {
     const o = this.#of(l);
-    return { text: await this.#in(o, (page) => page.text(at)), labels: this.labelsOf(o) };
+    const said = await this.#in(o, async (page) => {
+      const entry = page.entry(at);
+      return { text: await page.text(at), ...(entry === null ? {} : { entry }) };
+    });
+    return { ...said, labels: this.labelsOf(o) };
   }
   line(runId: string): { place: number; since: number } | null {
     return this.tabs.line.of(runId);
@@ -1279,6 +1306,33 @@ export class Browser implements BrowserService {
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }> {
     return this.tabs.line.keepAccount(account, runId);
   }
+}
+/** Why a tab with a code of the owner does not go there; null for its own site and for a tab without one. */
+const leavesCode = (o: Pick<OpenTab, 'codeAt'>, url: URL): string | null =>
+  o.codeAt !== null && isElsewhere(url.href, o.codeAt) ? STAYS_THERE : null;
+/** What only looks, or moves the page, sends nothing that stands in it. */
+const MOVES: ReadonlySet<BrowserAct['kind']> = new Set(['scroll', 'hover']);
+/**
+ * In a tab for a code of `at`: the page, the part of it that is touched, and where its form or link leads are all of that
+ * very origin. Else nothing is typed or pressed there at all.
+ */
+function requireInside(at: string | null, now: Judged, address: string, { kind }: BrowserAct): void {
+  if (at === null || MOVES.has(kind)) return;
+  const to = now.facts?.form?.actionOrigin ?? at;
+  const leads = now.url !== null && /^https?:/i.test(now.url) ? now.url : at;
+  if (isElsewhere(address, at) || now.origin !== at || to !== at || isElsewhere(leads, at))
+    throw new XinuError(
+      'policy_blocked',
+      'this would give a code of the owner to another address than that of its own site, so nothing was typed or pressed',
+    );
+}
+/** Nobody can take a code out of a picture, so none is made of a page that can show one (rule 35). */
+function requireNoCode(o: Pick<OpenTab, 'codeAt'>): void {
+  if (o.codeAt !== null)
+    throw new XinuError(
+      'policy_blocked',
+      'a code of the owner was typed in this tab, so no picture is made of it: read the page with `snapshot`',
+    );
 }
 interface InTab {
   opens?: boolean;

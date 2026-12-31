@@ -26,7 +26,7 @@ import type { Control } from '../learned/build.ts';
 import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
 import { endTurn, takeTurn } from '../sites/pace.ts';
 import type { AtSite, SiteSteps } from '../learned/book.ts';
-import type { ReadByCode } from '../learned/replay.ts';
+import type { ReadByCode, WholePage } from '../learned/replay.ts';
 import { ByCode, PROOF_MS, type Taken } from './by-code.ts';
 import { requireSearch } from './control.ts';
 import { AT_ONCE, type Desk, type SiteSource, type TaskAt, type Work } from './desk.ts';
@@ -795,13 +795,16 @@ export function lookupTool(p: LookupParts): Tool {
     tab: OpenTab,
     signal: AbortSignal,
     clean?: (text: string) => Promise<string>,
-  ): Promise<{ lines: PageLine[]; url: string }> {
+  ): Promise<WholePage> {
     const lines: PageLine[] = [];
+    const frames = new Map<string, string>();
     let offset = 0;
     for (let n = 0; n < MOST_PIECES; n++) {
       const s = await browser().look(tab, { offset, signal });
       lines.push(...linesOf(clean === undefined ? s.outline : await clean(s.outline)));
-      if (s.nextOffset === undefined) return { lines, url: s.url };
+      for (const { ref, origin } of s.frames ?? []) frames.set(ref, origin);
+      if (s.nextOffset === undefined)
+        return { lines, url: s.url, frames: [...frames].map(([ref, origin]) => ({ ref, origin })) };
       offset = s.nextOffset;
     }
     throw new XinuError('unsupported', 'the page is longer than what is read: make the search narrower');
@@ -841,8 +844,11 @@ export function lookupTool(p: LookupParts): Tool {
     } catch (e) {
       throw sentAway(w, e);
     }
-    const { lines, url } = found;
-    if (siteKey(URL.parse(url)?.origin ?? '') !== siteKey(x.source.origin))
+    const { lines } = found;
+    const origin = URL.parse(found.url)?.origin ?? '';
+    // The address of results can hold the code too, and it is kept with each row.
+    const url = isTyped ? `${origin}/` : found.url;
+    if (siteKey(origin) !== siteKey(x.source.origin))
       throw new XinuError(
         'policy_blocked',
         `this page is not of ${x.source.label}, so nothing of it is a row`,

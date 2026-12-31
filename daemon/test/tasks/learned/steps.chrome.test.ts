@@ -60,6 +60,7 @@ test(
       const json =
         fileOf(d, host) ?? assert.fail(`nothing learned at ${host}: ${d.lines.slice(-8).join('')}`);
       assert.notEqual(readSteps(json).provedAt, '');
+      assert.equal(readSteps(json).origin, `https://${host}`);
       assert.doesNotMatch(json, /Lisbon|2026-03|EUR|42,000/, host);
       // The model has searched once, and code once more before it kept the way.
       assert.equal(results(d, host).length, 2, results(d, host).join(' '));

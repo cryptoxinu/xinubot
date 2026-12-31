@@ -25,6 +25,8 @@ const SAVE = 'Save it';
 const DROP = 'Don’t save';
 const GONE =
   'What you showed me is not there any more, so nothing was saved. Show it to me once more, please.';
+const OTHER =
+  'Something about it is not as it was when I asked you, so I have saved nothing yet. Here is the question as it is now.';
 const NOTHING =
   'I saw nothing in what you showed me that I could do again: you filled in no field that has a name. Tell me in a few words what I should do there.';
 
@@ -44,8 +46,11 @@ interface Take {
 }
 interface Kept {
   shown: Shown;
+  /** By the time of day. A timer can come late, as after a sleep of the Mac, and then this alone counts. */
+  until: number;
   timer: { cancel(): void };
-  cardId?: string;
+  /** The card that asks about it, and what stands on it: a yes is good for that and nothing else. */
+  asked?: { cardId: string; seen: Seen; n: number };
 }
 /** The talk in which the owner is asked, and whose bot learns it. */
 interface Talk {
@@ -90,10 +95,11 @@ export class ShowMe implements TakeRecorder {
     if (take?.id !== takeId || why === 'lost') return;
     const shown = shownIn(take.acts);
     if (shown !== null) {
+      const until = this.#p.clock.now() + KEPT_MS;
       const timer = this.#p.clock.setTimer(KEPT_MS, () => {
         this.#overdue(takeId);
       });
-      this.#kept.set(takeId, { shown, timer });
+      this.#kept.set(takeId, { shown, until, timer });
     }
     this.#later(() => {
       this.#asks(take, shown);
@@ -119,13 +125,22 @@ export class ShowMe implements TakeRecorder {
         this.#forget(take.id);
         return say(t, talk, { text: NOTHING });
       }
-      const cardId = putQuestion(t, {
-        ...{ kind: SHOWN, asks: take.id, prompt: promptOf(seen), options: [SAVE, DROP] },
-        ...{ threadId: talk.threadId, labels: labelsOf(talk), kept: { takeId: take.id } },
-      });
-      const kept = this.#kept.get(take.id);
-      if (kept !== undefined) kept.cardId = cardId;
+      const asked = this.#putCard(t, talk, { takeId: take.id, seen, n: 1 });
+      const kept = this.#here(take.id);
+      if (kept !== undefined) kept.asked = asked;
     });
+  }
+  #putCard(
+    t: Tx,
+    talk: Talk,
+    { takeId, seen, n }: { takeId: string; seen: Seen; n: number },
+  ): NonNullable<Kept['asked']> {
+    const cardId = putQuestion(t, {
+      // Each has a name of its own: the one before it is being answered while the next one is put.
+      ...{ kind: SHOWN, asks: `${takeId} ${n}`, prompt: promptOf(seen), options: [SAVE, DROP] },
+      ...{ threadId: talk.threadId, labels: labelsOf(talk), kept: { takeId } },
+    });
+    return { cardId, seen, n };
   }
 
   readonly question: QuestionKind = {
@@ -136,22 +151,33 @@ export class ShowMe implements TakeRecorder {
         t.prepare('SELECT is_owners FROM devices WHERE id = ?').get([deviceId])?.['is_owners'] !== 0;
       if (!isTheirs) throw new XinuError('policy_blocked', 'only the owner decides what a bot learns');
     },
-    over: (_, { kept, answer }) => (answer === DROP || this.#kept.has(takeOf(kept)) ? null : GONE),
+    over: (_, { kept, answer }) => (answer === DROP || this.#here(takeOf(kept)) !== undefined ? null : GONE),
     act: (t, card, { answer, kept }, { deviceId }) => {
       const takeId = takeOf(kept);
-      const there = this.#kept.get(takeId);
+      const there = this.#here(takeId);
       const { threadId } = card;
+      let next: Kept['asked'];
       // Once the answer holds. When it does not, the card is open again and what was shown is still there.
       this.#later(() => {
-        const row = this.#p
-          .store()
-          .readTx((r) => r.prepare('SELECT state FROM cards WHERE id = ?').get([card.id]));
-        if (row?.['state'] !== 'open') this.#forget(takeId);
+        const isOpen = (id: string): boolean =>
+          this.#p.store().readTx((r) => r.prepare('SELECT state FROM cards WHERE id = ?').get([id]))?.[
+            'state'
+          ] === 'open';
+        if (isOpen(card.id)) return;
+        const now = this.#here(takeId);
+        if (next !== undefined && now !== undefined && isOpen(next.cardId)) now.asked = next;
+        else this.#forget(takeId);
       });
       const talk = talkIn(t, threadId);
-      if (answer !== SAVE || there === undefined || talk === null)
+      if (answer !== SAVE || there?.asked === undefined || talk === null)
         return void say(t, { threadId }, { text: 'All right, I have kept nothing of it.' });
-      const reply = this.#p.keep.learnShown(t, { ...talk, deviceId, tapped: true }, there.shown);
+      const { seen, n } = there.asked;
+      const reply = this.#p.keep.learnShown(t, { ...talk, deviceId, tapped: true }, there.shown, seen);
+      if (reply !== null && 'other' in reply) {
+        say(t, talk, { text: OTHER });
+        next = this.#putCard(t, talk, { takeId, seen: reply.other, n: n + 1 });
+        return;
+      }
       say(t, talk, reply ?? { text: NOTHING });
       if (reply !== null) saved(t, talk, reply.receipt);
     },
@@ -159,12 +185,19 @@ export class ShowMe implements TakeRecorder {
 
   // -- Its end
 
+  /** What was shown, while its half hour lasts. */
+  #here(takeId: string): Kept | undefined {
+    const kept = this.#kept.get(takeId);
+    if (kept === undefined || this.#p.clock.now() < kept.until) return kept;
+    this.#forget(takeId);
+    return undefined;
+  }
   #forget(takeId: string): void {
     this.#kept.get(takeId)?.timer.cancel();
     this.#kept.delete(takeId);
   }
   #overdue(takeId: string): void {
-    const cardId = this.#kept.get(takeId)?.cardId;
+    const cardId = this.#kept.get(takeId)?.asked?.cardId;
     this.#forget(takeId);
     if (cardId === undefined) return;
     this.#safely(() => {

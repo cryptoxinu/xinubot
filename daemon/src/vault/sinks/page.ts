@@ -7,7 +7,7 @@ import { XinuError } from '../../errors.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import type { ToolContext } from '../../tools/types.ts';
 import type { Kind } from '../kinds.ts';
-import type { KeptItem } from '../use/items.ts';
+import { type KeptItem, PAGE_FIELD } from '../use/items.ts';
 import type { Sink } from '../use/give.ts';
 
 /** One field of the page that stands open in a tab of the run, as the last snapshot names it. */
@@ -45,8 +45,8 @@ export function planField(
   const now = browser.judged(tab, args.snapshotId, { kind: 'type', ref: args.ref, text: '' });
   requireField(now, kept);
   return {
-    // Beside a header or a field of a request it is one more place at a service, and "Always" for the site is not one for it.
-    place: { kind: 'service', origin: now.origin, field: 'page' },
+    // Beside a header or a field of a request it is one more place at a service, and one that is always asked for.
+    place: { kind: 'service', origin: now.origin, field: PAGE_FIELD },
     ...{ host: new URL(now.origin).host, tab, args },
   };
 }
@@ -104,7 +104,7 @@ export function fieldSink(
     };
     const done = await browser.carry(
       tab,
-      { id, act: { kind: 'type', ref, text, replace: true }, check },
+      { id, act: { kind: 'type', ref, text, replace: true }, only: place.origin, check },
       ctx.signal,
     );
     const { seen } = done;

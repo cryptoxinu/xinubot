@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { OwnerAct } from '../../../src/computers/index.ts';
+import { takeBack } from '../../../src/gateway/asked.ts';
 import { shownSteps, stepsOf, traceOf } from '../../../src/tasks/learned/build.ts';
 import { readSteps } from '../../../src/tasks/learned/types.ts';
 import { readTask } from '../../../src/tasks/schema/check.ts';
@@ -87,7 +88,7 @@ test('shown-task: typed examples become what is asked for each time, and the way
 test('shown-task: only a file that says so may end at the results, and never one that claims a proof', () => {
   const steps = made(acts(...TRIP))?.steps ?? assert.fail();
   const file = (more: object): string =>
-    JSON.stringify({ v: 1, host: 'farefinch.example', version: 1, provedAt: '', steps, ...more });
+    JSON.stringify({ v: 1, origin: SITE, version: 1, provedAt: '', steps, ...more });
   assert.equal(readSteps(file({ shown: true })).shown, true);
   for (const more of [{}, { shown: false }, { shown: true, provedAt: '2027-01-04T00:00:00.000Z' }])
     assert.throws(() => readSteps(file(more)), { code: 'invalid_argument' }, JSON.stringify(more));
@@ -225,4 +226,89 @@ test('recording-goes: what was shown is there for half an hour, and a take that 
     [],
   );
   assert.ok(!temp.everything().includes('Quillmouth') && !lines.some((l) => l.includes('Quillmouth')));
+});
+
+/** One recording and its card, with what a yes to it would do in the hands of the test. */
+async function asked(
+  t: TestContext,
+  learnShown: ConstructorParameters<typeof ShowMe>[0]['keep']['learnShown'],
+) {
+  const { store, clock, newId, log } = tempStore(t);
+  const runId = store.tx((tx) => finished(newId, tx, { bot: 'primary', state: 'running' }));
+  const seen: Seen = { ...(made(acts(...TRIP)) ?? assert.fail()), old: null };
+  const show = new ShowMe({
+    ...{ clock, log: () => log, store: () => store, runIn: () => runId },
+    keep: { seen: () => seen, learnShown },
+  });
+  show.begin({ takeId: TAKE, computer: 'cmp_a', space: 'personal', at: '' });
+  for (const a of acts(...TRIP)) show.act(a);
+  show.end(TAKE, 'stop');
+  await settle();
+  const cards = () =>
+    store
+      .readTx((r) =>
+        r.prepare("SELECT id, body, thread_id FROM cards WHERE state = 'open' ORDER BY rowid").all(),
+      )
+      .map((c) => ({ id: String(c['id']), body: String(c['body']), threadId: String(c['thread_id']) }));
+  const about = ({ id, threadId }: { id: string; threadId: string }) => ({
+    ...{ cardId: id, threadId, runId: null, askedAt: 0, kept: { takeId: TAKE } },
+  });
+  return {
+    ...{ clock, seen, cards },
+    over: (card: { id: string; threadId: string }) => store.readTx((r) => show.question.over(r, about(card))),
+    /** The owner says yes to this card, as the gateway hands it on: the card is closed with the answer. */
+    async yes(card: { id: string; threadId: string }): Promise<void> {
+      store.tx((tx) => {
+        takeBack(tx, card.id);
+        const given = { ...about(card), answer: 'Save it' };
+        show.question.act?.(
+          tx,
+          { id: card.id, threadId: card.threadId } as never,
+          given as never,
+          {
+            deviceId: 'dev_1',
+          } as never,
+        );
+      });
+      await settle();
+    },
+  };
+}
+
+test('recording-goes: the half hour is over by the time of day, also when no timer has said so', async (t) => {
+  const d = await asked(t, () => assert.fail('it was saved after its time'));
+  const [card = assert.fail()] = d.cards();
+  d.clock.set(KEPT_MS - 1);
+  assert.equal(d.over(card), null);
+  d.clock.set(1);
+  assert.match(d.over(card) ?? '', /nothing was saved/);
+  await d.yes(card);
+  assert.deepEqual(d.cards(), []);
+  assert.equal(d.clock.waiting, 0);
+});
+
+test('shown-task: a yes is good for what stood on its card, and for anything else there is a new card', async (t) => {
+  const given: Seen[] = [];
+  const saved: Seen[] = [];
+  let now: Seen | null = null;
+  const d = await asked(t, (_, __, ___, read) => {
+    given.push(read);
+    if (now !== null && now !== read) return { other: now };
+    saved.push(read);
+    return null;
+  });
+  const [first = assert.fail()] = d.cards();
+  assert.doesNotMatch(first.body, /with your account/);
+  const [source = assert.fail()] = d.seen.task.sources;
+  now = { ...d.seen, task: { ...d.seen.task, sources: [{ ...source, account: 'acc_other' }] } };
+  await d.yes(first);
+  assert.deepEqual([given, saved], [[d.seen], []], 'what was on the card is what was asked for');
+  const [next = assert.fail(), ...more] = d.cards();
+  assert.deepEqual(more, []);
+  assert.notEqual(next.id, first.id);
+  assert.match(next.body, /with your account/);
+  // The old card is good for nothing any more, and the new one for what stands on it.
+  await d.yes(next);
+  assert.deepEqual([given.at(-1), saved], [now, [now]]);
+  assert.deepEqual(d.cards(), []);
 });

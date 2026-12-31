@@ -10,6 +10,15 @@ import { botsOf, isSeenIn } from './plan.ts';
 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 
+/** What stands for the field of a page, beside the headers and the fields of a request. */
+export const PAGE_FIELD = 'page';
+/**
+ * A page can do with a code what it likes, unlike a service that gets one request. So the owner is asked for each code in
+ * a page, whatever "Always" says of the site.
+ */
+const isAskedEachTime = (place: VaultPlace): boolean =>
+  place.kind === 'service' && place.field === PAGE_FIELD;
+
 /** An item of the vault that a run may use, and nothing of what is in it. */
 export interface KeptItem {
   item: string;
@@ -92,6 +101,7 @@ export function useOf(
   const wrap = row['host_wrap'];
   const isAlways =
     choice === 'always' &&
+    !isAskedEachTime(o.place) &&
     typeof wrap === 'string' &&
     places.some((p) => sameJson(p, o.place)) &&
     run.origin === 'owner' &&

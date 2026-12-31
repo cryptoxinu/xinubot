@@ -23,7 +23,8 @@ export type LearnedStep =
   | { do: 'expect'; role: string; label: string };
 export interface LearnedSteps {
   v: 1;
-  host: string;
+  /** The very origin at which code has proved them, or the owner has shown them. They are good for no other one. */
+  origin: string;
   version: number;
   /** When code alone has read the same rows with them as a model did. Empty: nobody has proved them. */
   provedAt: string;
@@ -87,7 +88,7 @@ const step: Rule = (v) => {
 const FILE = record(
   {
     v: (v) => v === 1,
-    host: text(255, /^[a-z0-9.-]+(?::\d+)?$/),
+    origin: text(255, /^https?:\/\/[a-z0-9.-]+(?::\d+)?$/),
     version: whole(1, Number.MAX_SAFE_INTEGER),
     provedAt: (v) => v === '' || text(40, /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)(v),
     steps: (v) => Array.isArray(v) && v.length > 0 && v.length <= MOST_STEPS && v.every(step),
@@ -124,7 +125,7 @@ export function readSteps(json: string): LearnedSteps {
 }
 /** Whether code can keep these as a way to go again. */
 export function areSteps(steps: LearnedStep[], more: Pick<LearnedSteps, 'shown'> = {}): boolean {
-  const file: LearnedSteps = { v: 1, host: 'a.example', version: 1, provedAt: '', ...more, steps };
+  const file: LearnedSteps = { v: 1, origin: 'https://a.example', version: 1, provedAt: '', ...more, steps };
   try {
     return readSteps(JSON.stringify(file)) !== null;
   } catch (e) {

@@ -1,0 +1,406 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Page } from 'playwright-core';
+import type { BrowserAct } from '../../src/browser/classify.ts';
+import { browserModule } from '../../src/browser/module.ts';
+import { Guard, isElsewhere, policyFor } from '../../src/browser/page/guard.ts';
+import { type Judged, Tab } from '../../src/browser/page/tab.ts';
+import type { Browser, Order } from '../../src/browser/service.ts';
+import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
+import type { Helper } from '../../src/helper/client.ts';
+import { browserTool } from '../../src/tools/browser/browser-tool.ts';
+import type { VaultUsePort } from '../../src/vault/use/port.ts';
+import { filesWith } from '../support/computer-lab.ts';
+import { refusedWith, words } from '../support/core-tools.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { codeIs } from '../support/temp-store.ts';
+import { SPACE, webLab } from '../support/web-lab.ts';
+import { control, form } from './controls.ts';
+
+// A tab in which a code of the owner was typed: nothing of it leaves for another site, and nothing that is kept holds it.
+
+const SITE = 'https://shop.example.com';
+const OTHER = 'https://other.example';
+const CODE = 'QUILL-4471-ZX';
+
+/** The guard of a page whose Chrome only writes down what it is told. */
+async function guarded() {
+  const sent: { method: string; params: Record<string, unknown> }[] = [];
+  const hears = new Map<string, (e: unknown) => void>();
+  const cdp = {
+    on: (name: string, does: (e: unknown) => void) => void hears.set(name, does),
+    send: (method: string, params: Record<string, unknown> = {}) => {
+      sent.push({ method, params });
+      return Promise.resolve({ frameTree: { frame: { id: 'top' } } });
+    },
+  };
+  const page = { context: () => ({ newCDPSession: () => Promise.resolve(cdp) }), on: () => undefined };
+  const guard = await Guard.on(page as unknown as Page, { why: () => null });
+  /** What becomes of something that is about to leave the page, or of an answer that has come. */
+  const pauses = (url: string, more: Record<string, unknown> = {}) => {
+    sent.length = 0;
+    hears.get('Fetch.requestPaused')?.({
+      ...{ requestId: 'r1', frameId: 'top', resourceType: 'Fetch', request: { url, method: 'GET' } },
+      ...more,
+    });
+    return sent[0] ?? assert.fail('Chrome was told nothing, so it waits for ever');
+  };
+  const goes = (url: string, more?: Record<string, unknown>): string => {
+    const { method, params } = pauses(url, more);
+    return method === 'Fetch.fulfillRequest' ? `stays ${String(params['responseCode'])}` : method.slice(6);
+  };
+  return { guard, sent, pauses, goes };
+}
+const doc = (frameId = 'top') => ({ resourceType: 'Document', frameId });
+
+test('code-stays: from a page with a code nothing reaches another origin, whatever carries it and however it is spelt', async () => {
+  const x = await guarded();
+  assert.equal(x.goes(`${OTHER}/pixel?c=${CODE}`), 'continueRequest', 'a page without a code is left alone');
+  await x.guard.keepTo(SITE);
+  const watched = x.sent.at(-1) ?? assert.fail();
+  assert.equal(watched.method, 'Fetch.enable');
+  assert.deepEqual((watched.params['patterns'] as object[])[0], { urlPattern: '*' }, 'not all is looked at');
+
+  const spelt = [CODE, Buffer.from(CODE).toString('base64url'), [...CODE].toReversed().join(''), ''];
+  const stopped = (): void => {
+    for (const code of spelt)
+      for (const resourceType of ['Fetch', 'XHR', 'Image', 'Ping', 'Script', 'Stylesheet', 'Font', 'Other'])
+        assert.equal(x.goes(`${OTHER}/a?c=${code}`, { resourceType }), 'failRequest', resourceType);
+    // The page stays as it is, with all that stands in it.
+    assert.equal(x.goes(`${OTHER}/results`, doc()), 'stays 204');
+    assert.equal(x.goes(`${OTHER}/frame`, doc('inner')), 'stays 204');
+    // One that the own site leads on, and one whose name only looks like that of the site.
+    assert.equal(x.goes(`${OTHER}/on`, { redirectedRequestId: 'r0' }), 'failRequest');
+    for (const near of [
+      'https://www.shop.example.com',
+      'http://shop.example.com',
+      `${SITE}:8443`,
+      `${SITE}.other.example`,
+    ])
+      assert.equal(x.goes(`${near}/a`), 'failRequest', near);
+    assert.equal(x.goes(`${SITE}/search?c=${CODE}`), 'continueRequest');
+    assert.equal(x.goes(`${SITE}/search?c=${CODE}`, doc()), 'continueRequest');
+    assert.equal(x.goes('data:image/png;base64,AA=='), 'continueRequest');
+  };
+  stopped();
+  // A form that is filled in here and let go again changes nothing of that.
+  await x.guard.hold(() => true);
+  stopped();
+  await x.guard.letGo();
+  assert.deepEqual((x.sent.at(-1)?.params['patterns'] as object[])[0], { urlPattern: '*' });
+  stopped();
+  await assert.rejects(x.guard.keepTo(OTHER), codeIs('policy_blocked'));
+  assert.equal(x.guard.only, SITE);
+});
+
+test('code-stays: each later document of the page is told so before its scripts run, as a line that stays open is no request', async () => {
+  const x = await guarded();
+  await x.guard.keepTo(SITE);
+  const { patterns } = (x.sent.at(-1) ?? assert.fail()).params as { patterns: object[] };
+  assert.deepEqual(patterns[1], { urlPattern: '*', resourceType: 'Document', requestStage: 'Response' });
+  const own = { name: 'Content-Security-Policy', value: "img-src 'self'" };
+  const { method, params } = x.pauses(`${SITE}/found`, {
+    ...{ ...doc(), responseStatusCode: 200, responseHeaders: [own] },
+  });
+  assert.equal(method, 'Fetch.continueResponse');
+  assert.deepEqual(params, {
+    ...{ requestId: 'r1', responseCode: 200 },
+    responseHeaders: [own, { name: 'Content-Security-Policy', value: policyFor(SITE) }],
+  });
+  assert.match(policyFor(SITE), /connect-src https:\/\/shop\.example\.com wss:\/\/shop\.example\.com;/);
+  for (const answer of [{ responseStatusCode: 302 }, { responseErrorReason: 'Failed' }])
+    assert.equal(x.goes(`${SITE}/found`, { ...doc(), ...answer }), 'continueRequest');
+  assert.deepEqual(
+    [`${SITE}/a`, 'about:blank', 'data:,a', `${OTHER}/`, 'wss://shop.example.com/', 'no address'].map((a) =>
+      isElsewhere(a, SITE),
+    ),
+    [false, false, false, true, true, true],
+  );
+});
+
+/** A page with these parts beside itself, each by the origin that it says it has. */
+async function parted(...parts: string[]) {
+  const did: string[] = [];
+  const hears = new Map<string, (e: unknown) => void>();
+  const partOf = (its: string) => ({
+    isDetached: () => did.includes(`removed ${its}`),
+    evaluate: (_: unknown, policy: string) => {
+      assert.equal(policy, policyFor(SITE));
+      did.push(`told ${its}`);
+      return Promise.resolve(its);
+    },
+    frameElement: () => Promise.resolve({ evaluate: () => Promise.resolve(void did.push(`removed ${its}`)) }),
+  });
+  const main = partOf(SITE);
+  const workers: object[] = [];
+  workers.push({
+    evaluate: () => {
+      did.push('worker ended');
+      workers.length = 0;
+      return Promise.resolve();
+    },
+  });
+  const cdp = {
+    on: () => undefined,
+    send: (method: string) => {
+      if (method === 'Fetch.enable') did.push('guarded');
+      return Promise.resolve({ frameTree: { frame: { id: 'top' } } });
+    },
+  };
+  const page = {
+    context: () => ({ newCDPSession: () => Promise.resolve(cdp) }),
+    on: (name: string, does: (e: unknown) => void) => void hears.set(name, does),
+    ...{ url: () => `${SITE}/`, mainFrame: () => main, frames: () => [main, ...parts.map(partOf)] },
+    ...{ workers: () => [...workers], close: () => Promise.resolve(void did.push('closed')) },
+  };
+  const tab = await Tab.on(
+    page as unknown as Page,
+    { clock: new FakeClock(), rules: { why: () => null } } as unknown as Parameters<typeof Tab.on>[1],
+  );
+  did.length = 0;
+  const line = (url: string) => hears.get('websocket')?.({ url: () => url, on: () => undefined });
+  return { tab, did, line };
+}
+
+test('code-stays: parts of another site leave the page before the code comes, as do workers, and no line stays open', async () => {
+  const x = await parted(SITE, OTHER, 'null');
+  assert.equal(x.tab.refuseWindow(), false);
+  x.line('wss://shop.example.com/live');
+  await x.tab.keepTo(SITE);
+  assert.equal(x.did[0], 'guarded', 'the guard comes first');
+  assert.deepEqual(x.did.slice(1), [
+    ...[`told ${SITE}`, `told ${SITE}`, `told ${OTHER}`, `removed ${OTHER}`, 'told null', 'removed null'],
+    'worker ended',
+  ]);
+  assert.equal(x.tab.refuseWindow(), true, 'another window would be watched by nobody');
+  x.line('wss://other.example/live');
+  assert.equal(x.did.at(-1), 'closed');
+
+  const talks = await parted();
+  talks.line('wss://other.example/live');
+  await assert.rejects(talks.tab.keepTo(SITE), codeIs('policy_blocked'));
+});
+
+type Fields = { label: string; value: string | null; isFilled: boolean }[];
+/** A control of the page, inside a form of its own site unless the test says otherwise. */
+const judged = (
+  o: { origin?: string; to?: string; url?: string; name?: string; fields?: Fields } = {},
+): Judged =>
+  ({
+    ...{ class: 'write', reason: '', origin: o.origin ?? SITE, url: o.url ?? null },
+    ...{ line: { role: 'button', name: o.name ?? 'Send' } },
+    facts: control(o.name ?? 'Send', { form: form({ actionOrigin: o.to ?? SITE }) }),
+    raw: { form: { fields: o.fields ?? [], hidden: [] } },
+  }) as unknown as Judged;
+
+/** The real browser of the daemon with a played page, and Xinu Host as far as it takes a code out of texts. */
+async function lab(t: TestContext) {
+  const host = { answers: true };
+  const vault: VaultUsePort = {
+    isUse: () => false,
+    beforeCard: () => Promise.resolve(),
+    shown: () => null,
+    allowed: () => undefined,
+    holds: () => true,
+    scrub: (_, content) =>
+      Promise.resolve(
+        host.answers
+          ? content.map((b) =>
+              b.type === 'text' ? { ...b, text: b.text.replaceAll(CODE, '[vault: Shop code]') } : b,
+            )
+          : [{ type: 'text' as const, text: '[held back]' }],
+      ),
+  };
+  const x = await webLab(t, {
+    wire: (h) => {
+      h.provide('helper', { call: () => Promise.resolve(null) } as unknown as Helper);
+      h.provide('vaultUse', vault);
+    },
+    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })],
+  });
+  const browser = x.p.port('browser') as Browser;
+  const w = await x.p.atWork();
+  await browser.begin();
+  const about = { runId: w.run.id, space: SPACE, as: 'public', chrome: SPACE } as const;
+  const o: OpenTab = await browser.tabs.lease(about, { wait: false, signal: new AbortController().signal });
+  const log: string[] = [];
+  const state = { now: judged(), keeps: true, url: `${SITE}/tents`, title: 'Tents', outline: '' };
+  const notes = <T>(what: string, value: T): Promise<T> => {
+    log.push(what);
+    return Promise.resolve(value);
+  };
+  o.page = {
+    page: { isClosed: () => false, close: () => Promise.resolve(), bringToFront: () => Promise.resolve() },
+    get url() {
+      return state.url;
+    },
+    get origin() {
+      return new URL(state.url).origin;
+    },
+    ...{ challenge: null, mayAsk: false, frameUrls: [] },
+    title: () => Promise.resolve(state.title),
+    judged: () => state.now,
+    judgedNow: () => Promise.resolve(state.now),
+    keepTo: (origin: string) => {
+      log.push(`kept to ${origin}`);
+      return state.keeps ? Promise.resolve() : Promise.reject(new Error('it goes on'));
+    },
+    act: async (_: string, act: BrowserAct, __: string[], again: () => Promise<void>) => {
+      await again();
+      return notes(act.kind, { outcome: 'done' });
+    },
+    open: (url: string) => notes(`opens ${url}`, undefined),
+    letGo: () => Promise.resolve(),
+    asksForPassword: () => Promise.resolve(false),
+    snapshot: () =>
+      Promise.resolve({
+        ...{ snapshotId: 'snp_2', url: state.url, title: state.title },
+        ...{ outline: state.outline, truncated: false },
+      }),
+    picture: () => notes('picture', Buffer.from('a picture')),
+    print: () => notes('print', { bytes: Buffer.from('a page'), mediaType: 'image/png' }),
+  } as unknown as PageView;
+  const carries = (act: BrowserAct, more: Partial<Order> = {}) =>
+    browser.carry(o, { id: 'snp_1', act, check: () => void log.push('looks'), ...more });
+  /** As the sink of the vault does it. */
+  const gives = () => carries({ kind: 'type', ref: 'e1', text: CODE, replace: true }, { only: SITE });
+  const does = (args: Record<string, unknown>) => x.call(w, 'browser', { tab: o.id, ...args } as never);
+  const presses = () => does({ op: 'act', snapshotId: 'snp_1', action: { kind: 'click', ref: 'e2' } });
+  return { x, w, browser, o, log, state, host, carries, gives, does, presses };
+}
+const press: BrowserAct = { kind: 'click', ref: 'e2' };
+
+test('code-stays: the tab is kept to the site before the first letter, and a page that cannot be kept gets none', async (t) => {
+  const d = await lab(t);
+  d.state.keeps = false;
+  await assert.rejects(d.gives());
+  assert.deepEqual(d.log.splice(0), ['looks', `kept to ${SITE}`], 'it was typed all the same');
+  d.state.keeps = true;
+  await d.gives();
+  assert.deepEqual(d.log.splice(0), ['looks', `kept to ${SITE}`, 'looks', 'type']);
+  assert.equal(d.o.codeAt, SITE);
+  await d.w.end();
+});
+
+test('code-stays: a field or a form that leads to another site gets no code', async (t) => {
+  const d = await lab(t);
+  for (const now of [judged({ to: OTHER }), judged({ origin: OTHER }), judged({ url: `${OTHER}/a` })]) {
+    d.state.now = now;
+    await assert.rejects(d.gives(), codeIs('policy_blocked'));
+  }
+  // The field stands in a part of the right site, and the page around it is of somebody else.
+  [d.state.now, d.state.url] = [judged(), `${OTHER}/around`];
+  await assert.rejects(d.gives(), codeIs('policy_blocked'));
+  assert.deepEqual([d.log, d.o.codeAt], [[], null]);
+  await d.w.end();
+});
+
+test('code-stays: with a code in the tab a search is sent to its own site alone, and no other address is opened there', async (t) => {
+  const d = await lab(t);
+  d.state.now = judged({ to: OTHER });
+  await d.carries(press);
+  assert.deepEqual(d.log.splice(0), ['looks', 'looks', 'click'], 'a tab without a code is left alone');
+  d.state.now = judged();
+  await d.gives();
+  d.log.length = 0;
+  for (const now of [judged({ to: OTHER }), judged({ url: `${OTHER}/a` })]) {
+    d.state.now = now;
+    await assert.rejects(d.carries(press), codeIs('policy_blocked'));
+    await assert.rejects(d.browser.fetch(d.o, { id: 'snp_1', act: press, check: () => undefined }));
+  }
+  await assert.rejects(d.browser.visit(d.o, `${OTHER}/`), codeIs('policy_blocked'));
+  assert.deepEqual(d.log, [], 'something was pressed or opened');
+  d.state.now = judged();
+  await d.carries(press);
+  await d.browser.visit(d.o, `${SITE}/again`);
+  assert.deepEqual(d.log, ['looks', 'looks', 'click', `opens ${SITE}/again`]);
+  await d.w.end();
+});
+
+test('code-unseen: no picture is made of a tab with a code, and that is said before one is taken', async (t) => {
+  const d = await lab(t);
+  await d.browser.shoot(d.o);
+  assert.deepEqual(d.log.splice(0), ['picture'], 'a tab without a code has its picture');
+  await d.gives();
+  d.log.length = 0;
+  refusedWith(await d.does({ op: 'screenshot' }), 'policy_blocked', /no picture/);
+  await assert.rejects(d.browser.shoot(d.o), codeIs('policy_blocked'));
+  await assert.rejects(d.browser.capture(d.browser.tabs.view(d.o)), codeIs('policy_blocked'));
+  assert.deepEqual(d.log, []);
+  await d.w.end();
+});
+
+test('code-unseen: what is frozen, asked and kept of a later act holds no code, and the act is still the one that was allowed', async (t) => {
+  const d = await lab(t);
+  await d.gives();
+  // What the site makes of the search: the code stands in the address, in the title, in a name and in a field.
+  Object.assign(d.state, {
+    ...{ url: `${SITE}/found?code=${CODE}`, title: `Rates for ${CODE}`, outline: `text: Rate ${CODE}` },
+    now: judged({
+      ...{ name: `Ask for the rate of ${CODE}` },
+      fields: [{ label: 'Company code', value: CODE, isFilled: true }],
+    }),
+  });
+  assert.doesNotMatch(words(await d.does({ op: 'snapshot' })), new RegExp(CODE));
+  d.log.length = 0;
+  const asked = await d.presses();
+  const action = d.x.actionOf(asked);
+  assert.deepEqual(d.log, [], 'it was pressed before the owner had said anything');
+  assert.match(JSON.stringify(action.target), /\[vault: Shop code\]/);
+  const parts: Uint8Array[] = [];
+  for await (const part of d.x.p.port('blobs').open(action.payloadBlob)) parts.push(part);
+  const payload = Buffer.concat(parts).toString();
+  assert.match(payload, /^Page: https:\/\/shop\.example\.com\/found\?code=\[vault: Shop code\]$/m);
+  assert.match(payload, /“Company code”: “\[vault: Shop code\]”/);
+
+  const done = await d.x.answer(d.w, asked);
+  assert.notEqual(done.isError, true, words(done));
+  assert.deepEqual(d.log, ['click']);
+  for (const text of [payload, JSON.stringify(action), words(asked), words(done)])
+    assert.ok(!text.includes(CODE), text);
+  await d.w.end();
+  assert.deepEqual(filesWith(d.x.p.f.dir.root, CODE), [], 'it stands in a file of the data folder');
+});
+
+test('code-unseen: while Xinu Host cannot look for the code nothing of the page is frozen, and nothing is pressed', async (t) => {
+  const d = await lab(t);
+  await d.gives();
+  d.log.length = 0;
+  d.state.now = judged({ fields: [{ label: 'Company code', value: CODE, isFilled: true }] });
+  d.host.answers = false;
+  const said = await d.presses();
+  assert.equal(said.isError, true);
+  const rows = d.x.p.read((r) => r.prepare('SELECT id FROM actions WHERE step_id = ?').all([said.stepId]));
+  assert.deepEqual([d.log, rows], [[], []]);
+  await d.w.end();
+});
+
+test('code-unseen: where a control leads and what is typed beside it are written down without the code too', async () => {
+  const at = `${SITE}/found?code=${CODE}`;
+  const asked: string[] = [];
+  const tab = { id: 'tab_1', as: 'public', address: at, codeAt: SITE as string | null };
+  const tool = browserTool({
+    browser: {
+      tabs: { get: () => tab },
+      judge: () => Promise.resolve(judged({ name: `More at ${CODE}`, url: `${SITE}/more?code=${CODE}` })),
+    },
+    withoutVault: (_: string, texts: string[]) =>
+      Promise.resolve(texts.map((text) => text.replaceAll(CODE, '[vault: Shop code]'))),
+    addresses: () => ({
+      facts: (_: string, url: string) => Promise.resolve(void asked.push(url)).then(() => ({ url })),
+    }),
+  } as never);
+  const args = { tab: 'tab_1', snapshotId: 'snp_1', action: { kind: 'click', ref: 'e2' } };
+  const stated = async (): Promise<string> => {
+    const facts =
+      (await tool.facts?.('act', args, { runId: 'run_1', threadId: 'thr_1' } as never)) ?? assert.fail();
+    return `${JSON.stringify({ ...facts, payload: '' })}\n${Buffer.from(facts.payload).toString()}`;
+  };
+  const said = await stated();
+  assert.ok(!said.includes(CODE), said);
+  assert.deepEqual(asked, [`${SITE}/more?code=[vault: Shop code]`]);
+  assert.match(said, /^Leads to: https:\/\/shop\.example\.com\/more\?code=\[vault: Shop code\]$/m);
+  // Without a code in the tab the owner reads the page as it is.
+  tab.codeAt = null;
+  assert.ok((await stated()).includes(`Page: ${at}`));
+});

@@ -33,7 +33,16 @@ import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { ACTION, REF, actIn } from './act-args.ts';
 import { NEEDS_CHROME, NO_SITES } from './not-yet.ts';
-import { answerOf, mayEndUnclear, notDone, risksOf, shownAct, signedClass, targetOf } from './payload.ts';
+import {
+  type Shown,
+  answerOf,
+  mayEndUnclear,
+  notDone,
+  risksOf,
+  shownAct,
+  signedClass,
+  targetOf,
+} from './payload.ts';
 
 export const BROWSER_TOOL = 'browser';
 /** A tab can wait for a quarter of an hour in the line; then the page has its own time. */
@@ -50,6 +59,9 @@ const SILENT =
   'address may work. If it is on, the owner looks on the host in System Settings, Privacy & Security, Local Network, ' +
   'whether Xinu Host is allowed there.';
 
+const NOT_CLEAN =
+  'a code of the owner was typed in this tab, and Xinu Host cannot look for it now, so nothing of this page is written down: nothing was done';
+
 export interface BrowserToolParts {
   browser: Browser;
   store(): Store;
@@ -58,6 +70,11 @@ export interface BrowserToolParts {
   citations(): Citations | null;
   workspace(): Workspace;
   guard(): PathGuard;
+  /**
+   * The same texts without any value of the vault that this work was given, as Xinu Host takes them out of every result.
+   * Null: it cannot look for them now.
+   */
+  withoutVault(runId: string, texts: readonly string[]): Promise<readonly string[] | null>;
   /** Which device at home an address means (R-732). */
   deviceAt: EgressProxy['deviceAt'];
 }
@@ -196,12 +213,46 @@ export function browserTool(p: BrowserToolParts): Tool {
       address: await p.addresses().facts(ctx.threadId, url),
     };
   };
+  /** Of a tab in which a code of the owner was typed. For any other one the texts are as they came. */
+  const withoutCode = async (
+    o: OpenTab,
+    texts: readonly string[],
+    ctx: ToolContext,
+  ): Promise<readonly string[] | null> => (o.codeAt === null ? texts : p.withoutVault(ctx.runId, texts));
+  /**
+   * An act as it is frozen, signed and kept: no code of the owner stands in it, whether the page has it in its address, in
+   * a field or in a name. Made anew before the act, it must be the same.
+   */
+  const written = async (
+    o: OpenTab,
+    s: Shown,
+    ctx: ToolContext,
+  ): Promise<{ payload: Uint8Array; now: Judged; url: string }> => {
+    const { now, url } = s;
+    const payload = shownAct(s);
+    if (o.codeAt === null) return { payload, now, url };
+    const texts = [new TextDecoder().decode(payload), url, now.url ?? '', now.line?.name ?? ''];
+    const clean = await withoutCode(o, texts, ctx);
+    if (clean === null) throw new XinuError('policy_blocked', NOT_CLEAN);
+    const [text = '', at = '', leads = '', name = ''] = clean;
+    return {
+      ...{ payload: new TextEncoder().encode(text), url: at },
+      now: {
+        ...now,
+        ...{ url: now.url === null ? null : leads, line: now.line === null ? null : { ...now.line, name } },
+      },
+    };
+  };
   const factsOfAct = async (op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts> => {
     const { tab, id: snapshotId, act } = actOf(op, args);
     const o = mine(tab, ctx);
-    const now = await browser.judge(o, snapshotId, act, ctx.signal);
+    const seen = await browser.judge(o, snapshotId, act, ctx.signal);
     const files = listed(await filesOf(act, ctx));
-    const url = o.page?.url ?? o.address;
+    const { payload, now, url } = await written(
+      o,
+      { act, now: seen, url: o.page?.url ?? o.address, files, downloads: op === 'download' },
+      ctx,
+    );
     const account = o.as === 'public' ? null : o.as.account;
     const text = act.kind === 'type' ? act.text : act.kind === 'select' ? act.values.join('\n') : null;
     const { origin } = now;
@@ -220,7 +271,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       ...{ subject: looksUp ? (siteOfLookup(target)[0] ?? null) : null, risks: risksOf(act, now.class) },
       ...{ machine: 'host', account, target },
       ...(xPosts === undefined ? {} : { xPosts }),
-      payload: shownAct({ act, now, url, files, downloads: op === 'download' }),
+      payload,
       ...(text === null
         ? {}
         : {
@@ -237,8 +288,14 @@ export function browserTool(p: BrowserToolParts): Tool {
 
   /** Nothing of the page changes when this throws. */
   const check =
-    (op: string, act: BrowserAct, ctx: ToolContext, files: readonly { name: string; data: Uint8Array }[]) =>
-    (now: Judged, page: { url: string }): void => {
+    (
+      o: OpenTab,
+      op: string,
+      act: BrowserAct,
+      ctx: ToolContext,
+      files: readonly { name: string; data: Uint8Array }[],
+    ) =>
+    async (now: Judged, page: { url: string }): Promise<void> => {
       const { approved } = ctx;
       if (approved === undefined) {
         if (now.class !== 'read')
@@ -246,7 +303,8 @@ export function browserTool(p: BrowserToolParts): Tool {
         return;
       }
       const { url } = page;
-      const seen = shownAct({ act, now, url, files: listed(files), downloads: op === 'download' });
+      const shown = { act, now, url, files: listed(files), downloads: op === 'download' };
+      const { payload: seen } = await written(o, shown, ctx);
       const isSame =
         signedClass(now) === approved.target['class'] && now.money?.digest === approved.target['money'];
       if (!isSame || !Buffer.from(seen).equals(approved.payload))
@@ -321,8 +379,11 @@ export function browserTool(p: BrowserToolParts): Tool {
       return { ...plain(`tool_failed: ${text}`), isError: true };
     }
     const { outline, ...rest } = s;
-    const at = { url: s.url, title: s.title, retrievedAt: ctx.clock.now() };
-    const marks = /^https?:/.test(s.url) ? p.citations()?.mark(ctx.runId, [at], ctx.stepId) : undefined;
+    // The list of sources is kept too. Where nobody can look for the code, the page is no source.
+    const [url, title = ''] = (await withoutCode(o, [s.url, s.title], ctx)) ?? [];
+    const at =
+      url === undefined || !/^https?:/.test(url) ? [] : [{ url, title, retrievedAt: ctx.clock.now() }];
+    const marks = at.length === 0 ? undefined : p.citations()?.mark(ctx.runId, at, ctx.stepId);
     const [source] = (await marks) ?? [];
     const said = {
       ...facts,
@@ -388,12 +449,13 @@ export function browserTool(p: BrowserToolParts): Tool {
         return plain('the check in this page is passed: take a new snapshot, then press again');
       }
       const files = await filesOf(a, ctx);
-      const first = check(op, a, ctx, files);
+      const first = check(o, op, a, ctx, files);
       const order = {
         ...{ id: snapshotId, act: a, files },
-        check: (now: Judged, where: { url: string }) => {
+        check: async (now: Judged, where: { url: string }) => {
           requireGoing(ctx);
-          first(now, where);
+          await first(now, where);
+          requireGoing(ctx);
           // Last, so that nothing else can still say no to what is written down as on its way.
           pressGateFor(where.url)?.before(watched(o, a, now, where.url, ctx));
           at.touched = true;

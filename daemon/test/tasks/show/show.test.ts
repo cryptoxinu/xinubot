@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { filesWith } from '../../support/computer-lab.ts';
 import { playedComputer } from '../../support/computer-line.ts';
 import { until } from '../../support/scripted-client.ts';
-import { showing } from '../../support/show-day.ts';
+import { type Showing, showing } from '../../support/show-day.ts';
 import { teachDay } from '../../support/teach-day.ts';
 
 // "Show me" through the whole daemon: a signed take, the real socket, the one recorder, and a card (L89g).
@@ -104,4 +104,57 @@ test('recording-goes: a no keeps nothing, and a second answer cannot bring it ba
     `the answer ${d.lines.slice(-8).join('')}`,
   );
   assert.equal(d.question(thread), null);
+});
+
+test('shown-task: a yes to a card saves what stood there, and when that has changed there is a new card first', async (t) => {
+  const played = playedComputer();
+  const d = await teachDay(t, { swap: played.swap });
+  const thread = await d.thread();
+  const shows = async (takeId: string, ...fills: Parameters<Showing['fills']>[]) => {
+    const before = d.question(thread)?.id;
+    const owner = await showing(t, d, played, { origin: SITE, takeId });
+    for (const fill of fills) await owner.fills(...fill);
+    await owner.presses('Search');
+    owner.line.say({ kind: 'hand_back' });
+    const isNew = (): boolean => ![undefined, before].includes(d.question(thread)?.id);
+    await until(isNew, `the question ${d.lines.slice(-8).join('')}`);
+    return d.question(thread) ?? assert.fail();
+  };
+  const saves = (id: string) =>
+    d.phone.change('POST', `/cards/${id}/answer`, { answer: { option: 'Save it' } });
+  const changes = (): number => d.rows('SELECT n FROM home_changes').length;
+  /** The card that took the place of this one. */
+  const nextAfter = async (id: string) => {
+    await until(() => ![undefined, id].includes(d.question(thread)?.id), 'the new card');
+    return d.question(thread) ?? assert.fail();
+  };
+
+  // The owner gets an account at the place between the card and their yes.
+  const first = await shows('take-1', ['Password', PASSWORD, { secret: true }], ['Where to', PLACE]);
+  assert.doesNotMatch(first.prompt, /with your account/);
+  const account = 'acc_01JZ0000000000000000000001';
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        "INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, origin_url, created_at) VALUES (?, 'personal', 'site', 'Farefinch', 'ok', 0, 1, 1, 1, ?, ?, 1)",
+      )
+      .run([account, JSON.stringify({ namedTo: ['primary'] }), SITE]),
+  );
+  const before = changes();
+  await saves(first.id);
+  assert.deepEqual([d.task(NAME), changes()], [null, before], 'it was not on the card');
+  const second = await nextAfter(first.id);
+  assert.match(second.prompt, /with your account/);
+
+  // A task that the owner has saved meanwhile is not changed by a yes to a card that spoke of a new one.
+  const other = await shows('take-2', ['Password', PASSWORD, { secret: true }], ['Where to', PLACE]);
+  await saves(other.id);
+  assert.equal(d.task(NAME)?.sources[0]?.account, account);
+  const after = changes();
+  await saves(second.id);
+  assert.equal(changes(), after, 'the card had said nothing of the task that is there now');
+  assert.match(
+    (await nextAfter(second.id)).prompt,
+    /^I do that already, as \*\*Search farefinch\.example\*\*/,
+  );
 });

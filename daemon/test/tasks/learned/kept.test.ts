@@ -6,7 +6,7 @@ import { XinuError } from '../../../src/errors.ts';
 import { idMaker } from '../../../src/ids.ts';
 import { HomeSkills } from '../../../src/skills/home-source.ts';
 import { putOffers } from '../../../src/tasks/compare/store.ts';
-import { StepBook, stepsFile } from '../../../src/tasks/learned/book.ts';
+import { StepBook, stepsAt, stepsFile } from '../../../src/tasks/learned/book.ts';
 import type { LearnedStep } from '../../../src/tasks/learned/types.ts';
 import { closeShapes } from '../../../src/tasks/learned/shape.ts';
 import type { SiteSource } from '../../../src/tasks/lookup/desk.ts';
@@ -74,9 +74,9 @@ async function taught(t: TestContext) {
   };
   return {
     ...{ ...d, home, book, task, run, source },
-    learns: (runId: string, field: string): void => {
+    learns: (runId: string, field: string, origin = ORIGIN): void => {
       d.store.tx((tx) => {
-        book.keep(tx, at(tx, runId), way(field));
+        book.keep(tx, at(tx, runId), { origin, steps: way(field) });
       });
     },
     usable: (runId: string): string | null =>
@@ -114,6 +114,20 @@ test('learned.proved_here: steps hold only as code has proved them here, and a h
     ...{ verb: 'edit', actor: d.device, origin: 'owner', files: [{ path: FILE, text: '{"do":"script"}' }] },
   });
   assert.equal(d.usable(run), null);
+});
+
+test('learned.origin: the file says at which origin the way was proved, and only the site of the task has one', async (t) => {
+  const d = await taught(t);
+  const run = d.run(0, ['241 EUR']);
+  const originOf = (): string | undefined => {
+    const home = d.store.readTx((r) => d.home.view(r));
+    return stepsAt(home, 'primary', 'trip-search', ORIGIN)?.origin;
+  };
+  d.learns(run, 'Where to', `https://www.${LARKWING}`);
+  assert.equal(originOf(), `https://www.${LARKWING}`);
+  assert.equal(d.usable(run), 'Where to', 'the page tells whether it is still that one');
+  d.learns(run, 'Where to', 'https://partner.example');
+  assert.deepEqual([originOf(), d.usable(run)], [undefined, null]);
 });
 
 test('learned.two_a_week: after two new ways within a week no more are learned, and the place wants a look', async (t) => {

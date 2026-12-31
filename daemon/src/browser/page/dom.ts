@@ -56,6 +56,9 @@ export interface DomTree {
 }
 export interface DomDocument {
   title: string;
+  documentElement: { prepend(el: Dom): void };
+  head: { prepend(el: Dom): void } | null;
+  createElement(tag: string): Dom & { setAttribute(name: string, value: string): void };
   body: Dom | null;
   activeElement: Dom | null;
   location: { origin: string; href: string };

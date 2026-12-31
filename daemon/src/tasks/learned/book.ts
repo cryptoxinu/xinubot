@@ -2,6 +2,7 @@ import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import { changesOf } from '../../bots/home-log.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { siteKey } from '../../policy/named-sites.ts';
 import type { Clock } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
 import type { SiteSource } from '../lookup/desk.ts';
@@ -9,7 +10,7 @@ import { type TaskRun, taskRunAt, writeNote } from '../pick/runs.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { wasRefused } from '../sites/pace.ts';
 import { folderOf } from '../teach/files.ts';
-import { type LearnedStep, type LearnedSteps, fileOf, readSteps } from './types.ts';
+import { type LearnedSteps, fileOf, readSteps } from './types.ts';
 
 /** Who makes the commits of this lane, as the history of `home/` names it. */
 export const JOB = 'steps';
@@ -25,6 +26,8 @@ export interface AtSite {
   task: TaskJson;
   source: SiteSource;
 }
+/** Steps and the origin at which they go. */
+export type Way = Pick<LearnedSteps, 'origin' | 'steps'>;
 /** What the lookup asks of the steps that were learned. */
 export interface SiteSteps {
   /** Steps that code may take now. Null: a model looks there. */
@@ -40,7 +43,7 @@ export interface SiteSteps {
   /** Whether the steps led nowhere in this run. */
   missed(t: Tx, at: AtSite, isMissed: boolean): void;
   /** Code has proved them on the live page: they are in force from now on, and the ones before stay as a version. */
-  keep(t: Tx, at: AtSite, steps: LearnedStep[]): void;
+  keep(t: Tx, at: AtSite, way: Way): void;
 }
 export const NO_STEPS: SiteSteps = {
   usable: () => null,
@@ -65,7 +68,7 @@ export function stepsAt(
   if (json === null) return null;
   try {
     const steps = readSteps(json);
-    return steps.host === new URL(origin).host ? steps : null;
+    return siteKey(steps.origin) === siteKey(origin) ? steps : null;
   } catch (e) {
     if (e instanceof XinuError) return null;
     throw e;
@@ -76,12 +79,12 @@ export function stepsAt(
 export function shownFile(
   view: HomeView | null,
   at: { bot: string; task: string; origin: string },
-  steps: LearnedStep[],
+  way: Way,
 ): { path: string; text: string } {
   const was = stepsAt(view, at.bot, at.task, at.origin);
   const now: LearnedSteps = {
-    ...{ v: 1, host: new URL(at.origin).host, version: (was?.version ?? 0) + 1, provedAt: '' },
-    ...{ shown: true, steps },
+    ...{ v: 1, origin: way.origin, version: (was?.version ?? 0) + 1, provedAt: '' },
+    ...{ shown: true, steps: way.steps },
   };
   return { path: stepsFile(at.bot, at.task, at.origin), text: `${JSON.stringify(now, null, 2)}\n` };
 }
@@ -133,7 +136,7 @@ export class StepBook implements SiteSteps {
     this.#note(t, row, 'missed', source.id, isMissed);
   }
 
-  keep(t: Tx, at: AtSite, steps: LearnedStep[]): void {
+  keep(t: Tx, at: AtSite, { origin, steps }: Way): void {
     const { row, task, source } = at;
     const home = this.#p.home();
     const path = stepsFile(row.bot, task.name, source.origin);
@@ -141,7 +144,7 @@ export class StepBook implements SiteSteps {
     const wasProved = this.proved(t, at) !== null;
     const was = stepsAt(view, row.bot, task.name, source.origin);
     const now: LearnedSteps = {
-      ...{ v: 1, host: new URL(source.origin).host, version: (was?.version ?? 0) + 1 },
+      ...{ v: 1, origin, version: (was?.version ?? 0) + 1 },
       ...{ provedAt: new Date(this.#p.clock.now()).toISOString(), steps },
     };
     const json = `${JSON.stringify(now, null, 2)}\n`;
