@@ -1,7 +1,9 @@
 import ts from 'typescript';
 
 /** The columns that say when, and the ids, which are made of the time. `at` is one in the tables of `BY_AT` alone. */
-const COLUMN = /(?:\b(\w+)\s*\.\s*)?\b(id|created_at|ended_at|at)\b(?!\s*[.(])/g;
+const COLUMN = /(?:\b(\w+)\s*\.\s*)?\b(id|created_at|ended_at|at|run_id|message_id|card_id)\b(?!\s*[.(])/g;
+/** The id of a run, a message or a card, in whatever table it stands. */
+const REFERS: ReadonlySet<string> = new Set(['run_id', 'message_id', 'card_id']);
 const TABLE =
   /\b(?:FROM|JOIN|UPDATE)\s+(\w+)(?:\s+INDEXED\s+BY\s+\w+)?(?:\s+(?:AS\s+)?(?!(?:WHERE|INNER|JOIN|CROSS|LEFT|ORDER|ON|SET|INDEXED|GROUP|LIMIT|UNION|USING)\b)([a-z]\w*))?/g;
 /** What was outside, and has nothing but the time that is given there. */
@@ -54,6 +56,13 @@ function isOfOurs(from: Group, table: string | undefined, column: string | undef
   return table !== undefined && CALLED.has(table);
 }
 
+/** `AND id < ?` in a part that names no table: whose id it is, the part cannot say, so it counts. `<id>` in a text is none. */
+const isLooseId = (sql: string, m: RegExpExecArray): boolean =>
+  m[0] === 'id' &&
+  sql.search(TABLE) < 0 &&
+  (/^\s*[<>]=?\s*[?(\d]/.test(sql.slice(m.index + 2)) || /[?)\d]\s*[<>]=?\s+$/.test(sql.slice(0, m.index))) &&
+  sql[m.index - 1] !== '<';
+
 /** Where a statement takes a message, a run or a card by its time or its id: its order, the first or the last, and what is before. */
 export function byTimeInSql(statement: string): string[] {
   const sql = bare(statement);
@@ -67,8 +76,11 @@ export function byTimeInSql(statement: string): string[] {
   });
   for (const m of sql.matchAll(COLUMN)) {
     const group = groupAt(m.index);
-    if (!isOfOurs(group, m[1], m[2])) continue;
+    const isSure = isOfOurs(group, m[1], m[2]);
+    if (!isSure && !REFERS.has(m[2] ?? '') && !isLooseId(sql, m)) continue;
     const order = orders.find((o) => o.from < m.index && m.index < o.to);
+    // An order by one of the others only keeps a list the same each time.
+    if (order !== undefined && !isSure) continue;
     if (order !== undefined) {
       if (!order.isFound) found.push(sql.slice(order.from, order.to));
       order.isFound = true;
