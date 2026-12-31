@@ -35,6 +35,14 @@ export const mug = (name = 'Blue mug', price = 14.5): RawBill =>
     ['Total', `€${(price + 3.9).toFixed(2)}`],
   ]);
 
+export const LINK = 'https://buy.stripe.com';
+export const LINK_PATH = '/test_cN25nr0iZ7bUa7meUY';
+/** The same behind a payment link: a page of the service, which names the seller. */
+export const linked = (payee = 'Mug Studio', origin = LINK): RawBill => ({
+  ...{ ...mug(), origin, path: LINK_PATH, title: 'Checkout' },
+  text: `Pay ${payee}\n${mug().text}`,
+});
+
 /** The last page of a shop, which the test plays: nothing of a Chrome is here. */
 export class PlayedShop implements Till {
   now: Reading = {
@@ -65,7 +73,9 @@ export class PlayedShop implements Till {
   }
   async pay(o: PayOrder): Promise<Paid> {
     o.same(await this.read());
-    this.typed.push(Object.fromEntries(await o.open(['number', 'expiry', 'code'])));
+    const card = Object.fromEntries(await o.open(['number', 'expiry', 'code']));
+    o.same(await this.read());
+    this.typed.push(card);
     o.filled();
     this.filled();
     o.same(await this.read());
@@ -97,13 +107,20 @@ export interface PayLab extends UseLab {
 export async function payLab(
   t: TestContext,
   turns: Parameters<typeof useLab>[1],
-  o: { background?: boolean; isOpen?: boolean; vaultOpen?: boolean; shop?: PlayedShop; again?: UseLab } = {},
+  o: {
+    background?: boolean;
+    isOpen?: boolean;
+    vaultOpen?: boolean;
+    shop?: PlayedShop;
+    till?: Till;
+    again?: UseLab;
+  } = {},
 ): Promise<PayLab> {
   const shop = o.shop ?? new PlayedShop();
   const x = await useLab(t, turns, {
     isOpen: o.vaultOpen ?? true,
     background: o.background ?? false,
-    checkout: { isOpen: o.isOpen ?? true, till: shop },
+    checkout: { isOpen: o.isOpen ?? true, till: o.till ?? shop },
     ...(o.again === undefined ? {} : { again: o.again }),
   });
   const { d } = x;

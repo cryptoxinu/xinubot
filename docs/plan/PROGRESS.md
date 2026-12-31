@@ -188,7 +188,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L89e | Tasks: accounts and codes | todo | | | | | | | | After L89d, L18a and L82a. ST-247 runs here. S26 passes here but for its step 6, which is L89f's (R-503) |
 | L89f | Tasks: learned steps | todo | | | | | | | | After L89d |
 | L82b | The vault: a service, a command, a person, a file | todo | | | | | | | | |
-| L83 | Paying with a card | in_audit | | | | | | | | Merged, and switched off. Replaces L43c. Left: one real purchase with the owner at its gate |
+| L83 | Paying with a card | in_audit | | | | | | | | Merged, and switched off. Replaces L43c. Left, before the switch opens (R-706): two real purchases that the owner wants, one under "Ask me" and one under "Always", each paid once with its receipt, and a search that finds no number of the card anywhere |
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
 | E23 | Is the frame of a free page closed | open | | | | | | n/a | | Measured on a rented Mac and in the simulator: yes for the form of R-625. Left: the owner's ten minutes with a real iPhone (`spikes/E23/OWNER-STEPS.md`) |
 | L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |

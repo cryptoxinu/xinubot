@@ -1,13 +1,26 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { cartKey, cartOf } from '../../src/checkout/cart.ts';
 import { type LookupParts, type MailToRead, lookupPurchase } from '../../src/checkout/lookup.ts';
 import { spentInMonth } from '../../src/checkout/purchases.ts';
 import type { Action } from '../../src/engine/types.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import type { PageLine } from '../../src/tasks/lookup/page.ts';
-import { CODE, NUMBER, type PayLab, billOf, buys, mug, payLab } from '../support/checkout-lab.ts';
+import {
+  CODE,
+  LINK,
+  LINK_PATH,
+  NUMBER,
+  type PayLab,
+  billOf,
+  buys,
+  linked,
+  mug,
+  payLab,
+} from '../support/checkout-lab.ts';
 import { until } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { SHOP, readsOutside, says } from '../support/vault-use-lab.ts';
@@ -264,17 +277,16 @@ for (const [what, change, why] of ASKS)
     assert.deepEqual([x.shop.typed, x.d.mac.vault.releases.asked], [[], []]);
   });
 
-const LINK = 'https://buy.stripe.com';
-const LINK_PATH = '/test_cN25nr0iZ7bUa7meUY';
+/** The owner signs "Always" for this address, which would be one for every seller that is paid there. */
+const alwaysAt = async (x: PayLab, origin: string): Promise<void> =>
+  x.owner.choose(await x.keepCard(), 'always', {
+    places: [{ kind: 'site', origin }],
+    limit: { currency: 'EUR', shops: [origin], perPurchase: 6000 },
+  });
 test('link.hosted: a payment link is paid once with a yes that names the service and the seller, and "Always" never covers it', async (t) => {
   const x = await payLab(t, [buys(), says('It is paid.')]);
-  const item = await x.keepCard();
-  // Whatever the owner signed for this address, it would be for every seller that has a link there.
-  await x.owner.choose(item, 'always', {
-    places: [{ kind: 'site', origin: LINK }],
-    limit: { currency: 'EUR', shops: [LINK], perPurchase: 6000 },
-  });
-  x.shop.now.page = { ...mug(), origin: LINK, path: LINK_PATH, title: 'Mug Studio' };
+  await alwaysAt(x, LINK);
+  x.shop.now.page = linked();
   x.shop.now.buttons = ['Pay'];
   const run = await send(x, `Pay for the blue mug with this link: ${LINK}${LINK_PATH}`);
   assert.equal(await x.d.settled(run), 'needs_owner', last(x) + x.heard().slice(-600));
@@ -282,7 +294,7 @@ test('link.hosted: a payment link is paid once with a yes that names the service
   assert.match(payload, /^Pay 18\.40 EUR at buy\.stripe\.com with /);
   assert.match(
     payload,
-    /^This page belongs to Stripe, which takes payments for many sellers\. It calls itself “Mug Studio”\.$/m,
+    /^This page belongs to Stripe, which takes payments for many sellers\. The page says that “Mug Studio” is paid\.$/m,
   );
   assert.equal((target as { payment: Record<string, unknown> }).payment['once'], true);
   assert.deepEqual([x.shop.typed, x.d.mac.vault.releases.asked], [[], []], 'nothing before the yes');
@@ -295,16 +307,66 @@ test('link.hosted: a payment link is paid once with a yes that names the service
   assert.deepEqual(numberIn(x), []);
 });
 
-test('link.seller: the page of another seller after the yes gets no card', async (t) => {
-  const x = await payLab(t, [buys(), says('The page changed.')]);
+for (const origin of [
+  ...['https://invoice.stripe.com', 'https://billing.stripe.com', 'https://checkout.stripe.com'],
+  // Its papers name no such page, and it is the service's all the same.
+  ...['https://pay.stripe.com', 'https://squareup.com', 'https://app.squareup.com'],
+])
+  test(`link.shared: "Always" never covers ${origin}`, async (t) => {
+    const x = await payLab(t, [buys()]);
+    await alwaysAt(x, origin);
+    x.shop.now.page = linked('Mug Studio', origin);
+    const text = `Buy the blue mug for 18.40 EUR at ${origin}${LINK_PATH}`;
+    assert.equal(await x.d.settled(await send(x, text)), 'needs_owner', last(x) + x.heard().slice(-600));
+    const { payload, target } = x.card();
+    assert.match(payload, /You are asked although this card is on “Always”/);
+    assert.equal((target as { payment: Record<string, unknown> }).payment['once'], true);
+    assert.deepEqual([x.shop.typed, x.d.mac.vault.releases.asked], [[], []]);
+  });
+
+test('link.unnamed: a page of the service that names no seller is not paid, whatever its title says', async (t) => {
+  const x = await payLab(t, [buys(), says('I cannot see who is paid.')]);
   await x.keepCard();
-  x.shop.now.page = { ...mug(), origin: LINK, path: LINK_PATH, title: 'Mug Studio' };
-  const run = await send(x, `Pay for the blue mug with this link: ${LINK}${LINK_PATH}`);
+  x.shop.now.page = { ...linked(), title: 'Mug Studio', text: mug().text };
+  assert.equal(await x.d.settled(await send(x)), 'succeeded', last(x));
+  assert.match(x.heard(), /does not say plainly which one is paid/);
+  assert.deepEqual([x.waiting(), x.shop.typed, x.d.mac.vault.releases.asked], [0, [], []]);
+});
+
+const SELLERS: [string, (x: PayLab) => void][] = [
+  ['another one', (x) => (x.shop.now.page = linked('Somebody Else'))],
+  ['none', (x) => (x.shop.now.page = { ...linked(), text: mug().text })],
+];
+for (const [who, change] of SELLERS) {
+  test(`link.seller: ${who} on the page after the yes, and no card is asked for`, async (t) => {
+    const x = await payLab(t, [buys(), says('The page changed.')]);
+    await x.keepCard();
+    x.shop.now.page = linked();
+    const run = await send(x);
+    assert.equal(await x.d.settled(run), 'needs_owner', last(x));
+    change(x);
+    await x.allow();
+    assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', last(x));
+    assert.deepEqual([x.shop.typed, x.shop.presses, x.d.mac.vault.releases.asked], [[], 0, []]);
+  });
+}
+
+test('link.signed: the seller is a part of what is signed, beside the page and the cart', async (t) => {
+  const x = await payLab(t, [buys()]);
+  await x.keepCard();
+  x.shop.now.page = linked();
+  const run = await send(x);
   assert.equal(await x.d.settled(run), 'needs_owner', last(x));
-  x.shop.now.page.title = 'Somebody Else';
-  await x.allow();
-  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', last(x));
-  assert.deepEqual([x.shop.typed, x.shop.presses], [[], 0]);
+  const [{ root_id: root } = {}] = x.d.rows('SELECT root_id FROM runs WHERE id = ?', run);
+  const signedFor = (seller: string): string => {
+    const cart = cartOf(linked(seller), 'Place order');
+    if ('unreadable' in cart) assert.fail(cart.unreadable);
+    const intent = sha256Hex(canonicalJson({ root: String(root), shop: LINK, cart: cartKey(cart) }));
+    return sha256Hex(canonicalJson({ intent, path: LINK_PATH, payee: seller, method: null }));
+  };
+  const { payment } = x.card().target as { payment: Record<string, unknown> };
+  assert.equal(payment['intent'], signedFor('Mug Studio'));
+  assert.notEqual(payment['intent'], signedFor('Somebody Else'));
 });
 
 test('always.expired: an expired card never covers the order', async (t) => {

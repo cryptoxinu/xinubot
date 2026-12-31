@@ -5,6 +5,7 @@
       "name": "Stripe",
       "source": "https://docs.stripe.com/security/guide#content-security-policy",
       "origins": ["https://js.stripe.com", "https://*.js.stripe.com"],
+      "own": ["https://stripe.com", "https://*.stripe.com"],
       "pages": [
         {
           "read": "2026-12-31",
@@ -15,6 +16,16 @@
           "read": "2026-12-31",
           "source": "https://docs.stripe.com/api/checkout/sessions/object",
           "origins": ["https://checkout.stripe.com"]
+        },
+        {
+          "read": "2026-12-31",
+          "source": "https://docs.stripe.com/invoicing/hosted-invoice-page",
+          "origins": ["https://invoice.stripe.com"]
+        },
+        {
+          "read": "2026-12-31",
+          "source": "https://docs.stripe.com/payments/checkout/custom-domains",
+          "origins": ["https://billing.stripe.com"]
         }
       ]
     },
@@ -22,6 +33,7 @@
       "name": "Square",
       "source": "https://developer.squareup.com/docs/web-payments/content-security-policy",
       "origins": ["https://web.squarecdn.com"],
+      "own": ["https://squareup.com", "https://*.squareup.com"],
       "pages": [
         {
           "read": "2026-12-31",

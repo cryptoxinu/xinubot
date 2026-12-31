@@ -102,9 +102,12 @@ export function buyTool(p: BuyParts): Tool {
         target: {
           ...{ item: card.item, version: card.version, fields, place },
           payment: {
-            // Bind the page and method to approval. A change to either does not make this a new purchase.
+            // Bind who is paid, the page and the method to approval. Another page or method makes no new purchase.
             intent: sha256Hex(
-              canonicalJson({ intent, path: reading.page.path, method: cart.method ?? null }),
+              canonicalJson({
+                ...{ intent, path: reading.page.path },
+                ...{ payee: cart.payee ?? null, method: cart.method ?? null },
+              }),
             ),
             total: cart.total,
             currency: cart.currency,
@@ -332,6 +335,7 @@ const NOT_READ: Readonly<Record<Unreadable, string>> = {
   two_totals: 'this page names more than one total, so nobody can say what it charges',
   button: 'the button names another sum than the page',
   items: 'the page does not say in plain lines what is bought. Look for a summary of the order and open it',
+  payee: `this page belongs to a service that takes payments for many sellers, and it does not say plainly which one is paid. ${HAND_OVER}`,
 };
 const NO_FIELDS: Readonly<Record<NoFields, string>> = {
   none: 'the page asks for no card here. Choose to pay by card, or go on to the page that asks for one',
