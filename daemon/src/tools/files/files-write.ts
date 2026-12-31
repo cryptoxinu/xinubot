@@ -5,6 +5,7 @@ import type { Action } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { isTrash } from '../../policy/trash.ts';
+import { Unfitting } from '../outcome.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
 import {
@@ -15,9 +16,10 @@ import {
   planChange,
   targetOfChange,
 } from './change.ts';
+import { diffOf } from './edit.ts';
 import { presentAt } from './safe-write.ts';
 import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
-import { type FileParts, bytes, isFree, isUnopened, provably, textAt } from './parts.ts';
+import { type FileParts, bytes, isFree, isUnopened, provably, readable, textAt } from './parts.ts';
 import { lossIn } from './loss.ts';
 import { textOf } from './read.ts';
 import {
@@ -120,8 +122,30 @@ export function filesWriteTool(p: FileParts): Tool {
     }
   };
 
+  /** Whether a guarded file is there, or is the one that a call takes it for, says something of it. */
+  async function planned(args: WriteArgs | EditArgs, ctx: ToolContext): Promise<Change> {
+    try {
+      return await planChange(p, args, ctx);
+    } catch (e) {
+      const at = readable(p, args.path, ctx.runId);
+      if (at.zone !== 'guarded' || !(e instanceof XinuError)) throw e;
+      const text = 'edits' in args ? args.edits.map((x) => x.replace).join('\n') : args.content;
+      const target = { path: at.real, folderId: at.folderId ?? '' };
+      throw new Unfitting(
+        {
+          ...COMMON,
+          ...EACH_TIME,
+          reach: 'own',
+          subject: null,
+          target,
+          payload: bytes(diffOf(null, text)),
+        },
+        e,
+      );
+    }
+  }
+
   async function stated(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts> {
-    const common = { risks: [], account: null, machine: 'host' };
     // A folder that the owner opened is the owner's own, unless its reader finds that others have it.
     const own = effect(args, ctx) === 'external_effect' ? { reach: 'own' as const } : {};
     if (op === 'move') {
@@ -129,7 +153,7 @@ export function filesWriteTool(p: FileParts): Tool {
       if ('pairs' in move) {
         const batch = await planPairs(p, move, ctx);
         return {
-          ...common,
+          ...COMMON,
           ...own,
           ...aimed(batch.target),
           payload: bytes(batch.says),
@@ -142,7 +166,7 @@ export function filesWriteTool(p: FileParts): Tool {
       const m = await planMove(p, move, ctx);
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
       return {
-        ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) },
+        ...{ ...COMMON, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) },
         ...([m.from, m.to].some(isUnopened) ? EACH_TIME : { keepsEarlier: true }),
         // Out of a folder of the owner, a large one counts as one to the Trash does (R-535).
         ...(m.from.inWorkspace === undefined && !m.isCopy ? { trashes: m.files } : {}),
@@ -155,7 +179,7 @@ export function filesWriteTool(p: FileParts): Tool {
       const t = await planTrash(p, args as TrashArgs, ctx);
       const isOutside = t.all.some((at) => at.inWorkspace === undefined);
       return {
-        ...{ ...common, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
+        ...{ ...COMMON, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
         ...(t.isKept ? { keepsEarlier: true } : {}),
         ...(t.all.some(isUnopened) ? EACH_TIME : {}),
         deletes: isOutside,
@@ -165,10 +189,10 @@ export function filesWriteTool(p: FileParts): Tool {
         ),
       };
     }
-    const c = await planChange(p, args as WriteArgs | EditArgs, ctx);
+    const c = await planned(args as WriteArgs | EditArgs, ctx);
     const deletes = lossOf(c);
     return {
-      ...{ ...common, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
+      ...{ ...COMMON, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
       ...(c.isKept ? { keepsEarlier: true } : {}),
       ...(deletes === undefined ? {} : { deletes }),
       ...(c.isPlain ? { plain: true } : {}),
@@ -225,6 +249,11 @@ export function filesWriteTool(p: FileParts): Tool {
   };
 }
 
+const COMMON: Pick<ActionFacts, 'risks' | 'account' | 'machine'> = {
+  risks: [],
+  account: null,
+  machine: 'host',
+};
 /** The owner has opened no folder around it, so only their word for this one act lets it stand there. */
 const EACH_TIME = { asksEachTime: true as const };
 

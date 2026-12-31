@@ -154,6 +154,20 @@ test('zones: what each operation may do in each place, with real signatures', as
       'policy_blocked',
       /has not ordered it/,
     );
+    // Whether it is there, and what stands in it, is told to nobody without an order: not by a digest that is missing or
+    // wrong, nor by a text to find.
+    const none = join(read, '.ssh/none');
+    const edits = [{ find: 'nowhere', replace: '' }];
+    const guess = sha256(Buffer.from('a guess'));
+    for (const args of [
+      { op: 'write', path: key, content: '' },
+      { op: 'write', path: key, content: '', expectedSha256: guess },
+      { op: 'write', path: none, content: '', expectedSha256: guess },
+      { op: 'edit', path: key, edits, expectedSha256: digest },
+      { op: 'edit', path: none, edits, expectedSha256: digest },
+    ])
+      refusedWith(await alone(x, 'files_write', args), 'policy_blocked', /has not ordered it/);
+    refusedWith(await alone(x, 'files', { op: 'read', path: none }), 'policy_blocked', /has not ordered it/);
     for (const args of [
       { op: 'trash', paths: [key] },
       { op: 'move', from: key, to: 'mine' },
@@ -207,6 +221,11 @@ test('zones: a guarded file is read or changed when the owner ordered it and sig
   const done = await x.answer(w, asked);
   assert.equal(done.isError, false, words(done));
   assert.equal(readFileSync(path, 'utf8'), 'export A=1\nalias ll="ls -l"\n');
+
+  // They have ordered it, so the bot hears why it cannot be done like this, and nobody signs for nothing.
+  const late = await x.call(w, 'files_write', change);
+  assert.equal(late.wait, undefined, words(late));
+  refusedWith(late, 'conflict', /read it again/);
 
   const read = await x.call(w, 'files', { op: 'read', path });
   assert.equal(read.wait?.needs, 'approval', 'one sheet for one act');
@@ -282,12 +301,21 @@ test('zones.unopened: the word of the owner opens one place around which no fold
     assert.ok(!existsSync(loose));
   });
   await t.test('what is closed stays closed, whoever says so', async () => {
-    const path = x.put('.ssh/id_test', 'planted');
+    const path = join(x.p.f.dir.root, 'xinu.db');
     refusedWith(
       await x.call(w, 'files_write', { op: 'write', path, content: '' }),
       'policy_blocked',
       /no bot/,
     );
+    // Keys are guarded, and a sheet for them needs a word of the owner (R-711). Work that began by itself has none.
+    const key = x.put('.ssh/id_test', 'planted');
+    const itself = await x.p.atWork({ itself: 'system' });
+    refusedWith(
+      await x.call(itself, 'files_write', { op: 'write', path: key, content: '' }),
+      'policy_blocked',
+      /has not ordered it/,
+    );
+    assert.equal(readFileSync(key, 'utf8'), 'planted');
   });
 });
 

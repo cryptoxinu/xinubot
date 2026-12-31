@@ -46,14 +46,19 @@ export interface TrashArgs {
   paths: string[];
 }
 
-// A rename or Trash needs both names checked against the local journal. Copies only read the source.
-function journalPlace(p: FileParts, input: string, ctx: ToolContext): Resolved {
+/** A sheet for a guarded file is for one act on that file. A copy of it elsewhere would be guarded by nothing. */
+function unguarded(p: FileParts, input: string, ctx: ToolContext): Resolved {
   const at = readable(p, input, ctx.runId);
   if (at.zone === 'guarded')
     throw new XinuError(
       'policy_blocked',
       'Only one guarded file at a time may be read, written or edited. It cannot be moved or removed.',
     );
+  return at;
+}
+// A rename or Trash needs both names checked against the local journal. Copies only read the source.
+function journalPlace(p: FileParts, input: string, ctx: ToolContext): Resolved {
+  const at = unguarded(p, input, ctx);
   if (!at.hostChoice) return at;
   if (at.zone !== 'folder_write')
     throw new XinuError('permission_missing', 'This folder is open for reading only.');
@@ -96,7 +101,7 @@ function requireWhole(p: FileParts, input: string, at: Resolved, ctx: ToolContex
  * it is asked about, as reading it there is.
  */
 function takeable(p: FileParts, input: string, ctx: ToolContext): Resolved {
-  const at = readable(p, input, ctx.runId);
+  const at = unguarded(p, input, ctx);
   if (!at.hostChoice) requireWhole(p, input, at, ctx);
   return at;
 }

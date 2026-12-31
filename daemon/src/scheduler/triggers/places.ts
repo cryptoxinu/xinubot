@@ -79,7 +79,7 @@ export class OwnPlaces {
       return at.real;
     }
     const { real, zone } = this.#guard.resolve(join(folder.path, relPath), space);
-    if (zone === 'sensitive')
+    if (zone === 'sensitive' || zone === 'guarded')
       throw new XinuError('policy_blocked', 'nothing is ever started by a place like this', field);
     if (!isIn(real, folder.path))
       throw new XinuError('policy_blocked', 'this leads out of the folder that you opened', field);

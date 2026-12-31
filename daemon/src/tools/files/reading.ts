@@ -3,7 +3,7 @@ import type { Effect } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Resolved } from '../paths/guard.ts';
 import { pathError } from '../paths/open.ts';
-import { bearing } from '../outcome.ts';
+import { Unfitting, bearing } from '../outcome.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
 import { type FileParts, type InRun, bytes, isFree, readable, textAt } from './parts.ts';
@@ -45,14 +45,17 @@ export async function readFacts(
   await p.folders.refresh?.();
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
+  // Without a subject: a grant can name a folder that the owner chose and nothing else on the Mac.
+  const facts = { ...none, target: { path: at.real }, payload: bytes(`${says}: ${at.real}`) };
   try {
     if (at.hostChoice) await requireHost(p.host)().call('files.stat', { place: placeOf(at) });
     else statSync(at.real);
   } catch (e) {
-    throw pathError(e, path);
+    const why = pathError(e, path);
+    if (at.zone === 'guarded' && why instanceof XinuError) throw new Unfitting(facts, why);
+    throw why;
   }
-  // Without a subject: a grant can name a folder that the owner chose and nothing else on the Mac.
-  return { ...none, target: { path: at.real }, payload: bytes(`${says}: ${at.real}`) };
+  return facts;
 }
 
 /** A read that failed has changed nothing, also one that the owner had to allow. */
