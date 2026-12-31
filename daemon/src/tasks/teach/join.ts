@@ -13,18 +13,22 @@ export function joined(old: TaskJson, now: TaskJson): TaskJson {
   for (const s of now.sources) {
     const same = sources.findIndex(
       (x) =>
-        (x.origin !== undefined && x.origin === s.origin) ||
-        letters(x.label).includes(letters(s.label)) ||
-        letters(s.label).includes(letters(x.label)),
+        // The same site with another account of the owner is another place (rule 80).
+        !(x.account !== undefined && s.account !== undefined && x.account !== s.account) &&
+        ((x.origin !== undefined && x.origin === s.origin) ||
+          letters(x.label).includes(letters(s.label)) ||
+          letters(s.label).includes(letters(x.label))),
     );
     const there = sources[same];
     if (there !== undefined) {
       ids.set(s.id, there.id);
       const items = [...new Set([...(there.items ?? []), ...(s.items ?? [])])];
       const origin = there.origin ?? s.origin;
+      const account = there.account ?? s.account;
       sources[same] = {
         ...there,
         ...(origin === undefined ? {} : { origin }),
+        ...(account === undefined ? {} : { account }),
         ...(items.length === 0 ? {} : { items }),
       };
       continue;

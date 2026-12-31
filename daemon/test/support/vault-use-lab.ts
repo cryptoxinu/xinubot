@@ -151,6 +151,41 @@ export interface UseLab {
   uses(): Record<string, unknown>[];
 }
 
+/** The approval card that waits. */
+export function approvalOf(d: Pick<WholeDaemon, 'rows'>): ApprovalCard {
+  const [row] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
+  return JSON.parse((row?.['body'] ?? assert.fail('no card waits')) as string) as ApprovalCard;
+}
+/** The owner says yes on their phone, which sends the key of the item with it. */
+export async function allows(
+  { d, owner }: { d: Pick<WholeDaemon, 'rows' | 'phone' | 'mac'>; owner: VaultOwner },
+  wrap?: 'none' | 'other',
+): Promise<void> {
+  const { phone, mac } = d;
+  const card = approvalOf(d);
+  const { actionId, epoch, expiresAt, policyVersion, digestInput, vault } = card;
+  const offer = vault?.offer ?? assert.fail('the card has no offer');
+  assert.ok(verifySignature(offer.body, offer.signature, mac.vault.signs.publicKey));
+  const { pub, digest } = JSON.parse(offer.body) as VaultOffer;
+  assert.equal(digest, sha256Hex(digestInput), 'the offer is for the act that is signed');
+  const its = (await phone.call(
+    'GET',
+    `/vault/items/${vault?.item ?? ''}/envelope`,
+  )) as unknown as VaultEnvelopeAnswer;
+  const key = PairOfKeys.of(owner.chip.open(its.ownerWrap)).open(sealedText(its.envelope.owner));
+  const to = wrap === 'other' ? new PairOfKeys().pub : pub;
+  const body = canonicalJson({
+    ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
+    ...{ deviceId: phone.id, nonce: phone.nonce() },
+  });
+  const by = phone.approve ?? assert.fail('this phone cannot approve');
+  const authority = { kind: 'approval', body, keyId: by.keyId, signature: by.sign(body) };
+  await phone.change('POST', `/actions/${actionId}/decision`, {
+    ...{ decision: 'once', authority },
+    ...(wrap === 'none' ? {} : { vaultWrap: { ...wrapOf(sealFor(to, key), to) } }),
+  });
+}
+
 /**
  * The whole daemon with a vault and a login in it. The browser has no Chrome: the page of the sign-in is played. With
  * `web` it is a real Chrome, on these invented sites.
@@ -246,34 +281,8 @@ export async function useLab(
       });
       return (chip as { item: string }).item;
     },
-    card() {
-      const [row] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
-      return JSON.parse((row?.['body'] ?? assert.fail('no card waits')) as string) as ApprovalCard;
-    },
-    async allow({ wrap } = {}) {
-      const card = x.card();
-      const { actionId, epoch, expiresAt, policyVersion, digestInput, vault } = card;
-      const offer = vault?.offer ?? assert.fail('the card has no offer');
-      assert.ok(verifySignature(offer.body, offer.signature, mac.vault.signs.publicKey));
-      const { pub, digest } = JSON.parse(offer.body) as VaultOffer;
-      assert.equal(digest, sha256Hex(digestInput), 'the offer is for the act that is signed');
-      const its = (await phone.call(
-        'GET',
-        `/vault/items/${vault?.item ?? ''}/envelope`,
-      )) as unknown as VaultEnvelopeAnswer;
-      const key = PairOfKeys.of(owner.chip.open(its.ownerWrap)).open(sealedText(its.envelope.owner));
-      const to = wrap === 'other' ? new PairOfKeys().pub : pub;
-      const body = canonicalJson({
-        ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
-        ...{ deviceId: phone.id, nonce: phone.nonce() },
-      });
-      const by = phone.approve ?? assert.fail('this phone cannot approve');
-      const authority = { kind: 'approval', body, keyId: by.keyId, signature: by.sign(body) };
-      await phone.change('POST', `/actions/${actionId}/decision`, {
-        ...{ decision: 'once', authority },
-        ...(wrap === 'none' ? {} : { vaultWrap: { ...wrapOf(sealFor(to, key), to) } }),
-      });
-    },
+    card: () => approvalOf(d),
+    allow: ({ wrap } = {}) => allows(x, wrap),
     heard: () => textOf(d.script.seen.at(-1)),
     uses: () => d.rows('SELECT * FROM vault_uses ORDER BY rowid').map((r) => ({ ...r })),
   };

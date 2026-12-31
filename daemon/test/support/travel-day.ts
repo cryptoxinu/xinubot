@@ -122,6 +122,16 @@ export const cars = (source: string): Move[] => [
   searches(source, OF_CARS),
   reads(source, 'Cars', { total: 'Total', class: 'Class' }),
 ];
+/** Gives a code of the vault to the field of that name at a place that is open. */
+export const typesCode =
+  (source: string, field: string, item: () => string): Move =>
+  (heard) => {
+    const { snapshotId, outline } = pageOf(heard, source);
+    const tab = /"tab":"([^"]+)"/.exec(outline)?.[1] ?? assert.fail(outline);
+    return calls('vault', {
+      ...{ op: 'use', item: item(), page: { tab, snapshotId, ref: refOf(outline, field) } },
+    });
+  };
 export const compares = (): Turn => lookup('compare');
 
 export interface TravelDay extends TeachDay {
@@ -179,7 +189,13 @@ export async function signsInAt(d: TeachDay): Promise<void> {
 /** The whole daemon with a real Chrome, the five invented sites, and a bot that was taught the trip search. */
 export async function travelDay(
   t: TestContext,
-  o: { decides?: Decides; sites?: (all: Record<TravelHost, TravelSite>) => void; isTaught?: boolean } = {},
+  o: {
+    decides?: Decides;
+    sites?: (all: Record<TravelHost, TravelSite>) => void;
+    isTaught?: boolean;
+    vaultUse?: true;
+    before?: (d: TeachDay) => Promise<void>;
+  } = {},
 ): Promise<TravelDay> {
   const web = await startFixtureWeb(t);
   const sites = travelSites();
@@ -190,6 +206,7 @@ export async function travelDay(
   const swap = travelParts(web);
   const d = await teachDay(t, {
     ...{ web, browser: testChrome(web), swap, writes: () => TRIP, clockOff: fromJanuary() },
+    ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
     chat: decidesBy(
       (words) => (words.startsWith('When I give you') ? { as: 'task' } : (o.decides?.(words) ?? null)),
       (seen) => {
@@ -207,6 +224,7 @@ export async function travelDay(
   });
   assert.equal(await d.host.need('browser'), 'ready');
   assert.equal(await d.host.need('task-lookup'), 'ready');
+  await o.before?.(d);
   if (o.isTaught !== false) {
     assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', d.lines.slice(-8).join(''));
     const task = d.task('trip-search');

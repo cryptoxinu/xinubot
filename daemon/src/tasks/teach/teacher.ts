@@ -2,6 +2,7 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { vaultTalk } from '../../vault/visibility.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { putQuestion } from '../../gateway/asked.ts';
@@ -343,6 +344,18 @@ export class Teacher {
   readonly #labels = (w: Pick<Where, 'space'>): Labels => ({ ...NONE, spaces: [w.space] });
 
   /** The short answer with its quiet lines, made by code from what is written (R-371, point 6). */
+  /** The owner has said a value that the vault keeps. Never one of a page, a mail or a file: those are no message of theirs. False: no run has the message yet. */
+  codeSaid(t: Tx, messageId: string, item: string): boolean {
+    const w = whereOf(t, messageId);
+    if (w === null) return false;
+    // What only one talk may show is named in no task, which every talk of the space can take up.
+    if (isInQuestion(t, messageId) || vaultTalk(t, item) !== '') return true;
+    const replies = this.#p.keep.codeSaid(t, w, item);
+    this.#say(t, w, replies);
+    this.#tell(t, w, replies);
+    return true;
+  }
+
   #say(t: Tx, w: Where, replies: readonly Reply[]): void {
     const blocks = replies.flatMap((r): MessageBlock[] => [
       ...(r.text === '' ? [] : [{ type: 'text' as const, text: r.text }]),

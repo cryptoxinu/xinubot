@@ -1,5 +1,6 @@
 import type { ProgressCard, ProgressStep } from '@xinu/proto';
-import { wantsCode } from '../compare/offer.ts';
+import { codeWords } from '../compare/compare.ts';
+import type { Offer } from '../compare/offer.ts';
 import { headOf } from '../inputs/resolve.ts';
 import type { TaskRun } from '../pick/runs.ts';
 import { type NotChecked, WHY_NOT } from '../plan-types.ts';
@@ -11,7 +12,7 @@ export type Doing =
 interface At {
   doing: ReadonlyMap<string, Doing>;
   /** How many rows were read there, of what, and whether nobody was signed in. */
-  rows: ReadonlyMap<string, { n: number; kind: string; isGuest: boolean }>;
+  rows: ReadonlyMap<string, { n: number; kind: string; isGuest: boolean; code?: Offer['code'] | undefined }>;
   /** Where the owner looks themselves. */
   links: ReadonlyMap<string, string>;
 }
@@ -53,7 +54,8 @@ export function runCard(task: TaskJson, row: TaskRun, { doing, rows, links }: At
     const now = doing.get(s.id);
     const read = rows.get(s.id);
     const why = row.reached?.sources.find((x) => x.id === s.id)?.why;
-    const code = wantsCode(task, s) ? ' without your code' : '';
+    const about = codeWords({ code: read?.code });
+    const code = about === null ? '' : read?.code === 'no' ? ` ${about}` : `, ${about}`;
     return {
       label: s.label,
       ...(now !== undefined

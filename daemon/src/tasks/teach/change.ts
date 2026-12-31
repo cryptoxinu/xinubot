@@ -5,6 +5,7 @@ import { XinuError } from '../../errors.ts';
 import { apartFromBounds, bansIn, besideCheck, besideNumbers, boundIn, unclearIn } from './checks.ts';
 import { isNamed, sitesSaid, wordsAt } from './evidence.ts';
 import { namesIn } from './draft.ts';
+import { accountIn, withAccounts } from '../accounts/named.ts';
 import { idFor } from './names.ts';
 import { type Places, ruleAt } from './proposal.ts';
 import type { Said } from './said.ts';
@@ -62,6 +63,10 @@ export const takesBack = (words: string): boolean => {
  * rule back, and which one is not clear from it.
  */
 export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places: Places): Changed | null {
+  const now = changed(task, said, at, places);
+  return now === null ? null : { ...now, task: withAccounts(now.task, places.accountsAt, task) };
+}
+function changed(task: TaskJson, said: readonly Said[], at: Span, places: Places): Changed | null {
   const words = wordsAt(said, at);
   const plain = spokenPlainly(words);
   if (takesBack(words)) {
@@ -72,8 +77,12 @@ export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places
   const bound = withAddress(task, said, at);
   if (bound !== null) return bound;
   const named = placesIn(task, words);
+  // "Use my Home account at Larkwing": Home is an account there and no other place.
+  const { accountsAt } = places;
+  const accounts =
+    accountsAt === undefined ? [] : task.sources.flatMap((s) => accountIn(words, s, accountsAt)?.label ?? []);
   const fresh = namesIn(said, at).filter(
-    (n) => !named.some((s) => letters(s.label).includes(letters(n.name))),
+    (n) => ![...named.map((s) => s.label), ...accounts].some((x) => letters(x).includes(letters(n.name))),
   );
   // "Never above 900 euros on Kestrel" leaves Kestrel where it is.
   const rest = apartFromBounds(words);
@@ -92,7 +101,7 @@ export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places
     // "Also check Skylark, at most 900 euros": the limit is not lost for the place.
     return boundIn(words).isBounded ? { ...now, task: ruled(now.task, said, at) } : now;
   }
-  return withRule(task, said, at);
+  return withRule(task, said, at, places);
 }
 /** "Larkwing is larkwing.example": the address of a place, in the owner's own words (R-498). */
 function withAddress(task: TaskJson, said: readonly Said[], at: Span): Changed | null {
@@ -176,11 +185,19 @@ function withSources(
 /** The words at a place as one more rule. */
 export const ruled = (task: TaskJson, said: readonly Said[], at: Span): TaskJson =>
   withRule(task, said, at).task;
-function withRule(task: TaskJson, said: readonly Said[], at: Span): Changed {
+function withRule(
+  task: TaskJson,
+  said: readonly Said[],
+  at: Span,
+  { accountsAt }: Pick<Places, 'accountsAt'> = {},
+): Changed {
   const words = wordsAt(said, at);
   const fields = [...(task.result.fields ?? [])];
   const id = idFor('r', new Set(task.rules.map((r) => r.id)));
-  const rule = ruleAt(said, at, { fields, sources: task.sources, id });
+  const rule = ruleAt(said, at, {
+    ...{ fields, sources: task.sources, id },
+    ...(accountsAt === undefined ? {} : { accountsAt }),
+  });
   // The same thing said anew takes the place of the old rule, and is no second one.
   const over = task.rules.filter((r) => isSameThing(r, rule) || isReadingOf(rule.check, r, task.sources));
   const ended = over.filter((r) => letters(r.words) !== letters(rule.words));
@@ -214,11 +231,15 @@ function isReadingOf(now: RuleCheck | undefined, old: TaskRule, sources: readonl
 /** Whether a rule that is there and a newer one are of the same thing, so that the newer one can take its place. */
 export function isSameThing(old: TaskRule, now: TaskRule): boolean {
   if (letters(old.words) === letters(now.words)) return true;
+  // One account at a site is the one, and a newer word for it says all that the older one did.
+  if (isAccountAt(old.check, now.check)) return true;
   // "At most 150 dollars per night" after "at most 200 dollars per night", which no check holds.
   const rest = besideNumbers(old);
   if (rest !== null && rest === besideNumbers(now)) return true;
   return isSameCheck(old.check, now.check) && !saysMore(old, now);
 }
+const isAccountAt = (x: RuleCheck | undefined, y: RuleCheck | undefined): boolean =>
+  x?.kind === 'account_at' && y?.kind === 'account_at' && x.origin === y.origin;
 function isSameCheck(x: RuleCheck | undefined, y: RuleCheck | undefined): boolean {
   if (x === undefined || y === undefined || x.kind !== y.kind) return false;
   if (x.kind === 'order') return true;

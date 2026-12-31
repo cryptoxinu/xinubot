@@ -1,4 +1,5 @@
 import type { JsonObject, VaultPlace } from '@xinu/proto';
+import type { Browser } from '../../browser/service.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
@@ -11,6 +12,7 @@ import type { Http } from '../../web/http.ts';
 import { standIn } from '../chip.ts';
 import { KINDS } from '../kinds.ts';
 import { type CommandArgs, commandPlace, commandSink, commandText } from '../sinks/command.ts';
+import { type PageArgs, type TypedCodes, fieldSink, planField } from '../sinks/page.ts';
 import { type RequestArgs, planRequest, requestSink, requestText } from '../sinks/request.ts';
 import { type Giver, type Sink, targetOf } from './give.ts';
 import { type ItemUse, type KeptItem, hiddenFrom, itemsFor, useOf } from './items.ts';
@@ -32,12 +34,15 @@ export interface VaultToolParts {
   commandsReady: () => Promise<unknown>;
   addresses: () => Pick<AddressRecord, 'facts'>;
   giver: () => Giver;
+  browser: () => Browser | null;
+  typed: TypedCodes;
 }
 interface UseArgs {
   item: string;
   field?: string;
   request?: RequestArgs;
   command?: CommandArgs;
+  page?: PageArgs;
 }
 /** A call that is looked through, before anything is judged and once more before it is done. */
 interface Planned {
@@ -56,9 +61,9 @@ interface Planned {
 export function vaultTool(p: VaultToolParts): Tool {
   function planned(r: Reader, args: UseArgs, runId: string): Planned {
     const run = readRun(r, runId);
-    const { item, request, command } = args;
-    if ((request === undefined) === (command === undefined))
-      throw new XinuError('invalid_argument', 'give either `request` or `command`');
+    const { item, request, command, page } = args;
+    if ([request, command, page].filter((x) => x !== undefined).length !== 1)
+      throw new XinuError('invalid_argument', 'give one of `request`, `command` and `page`');
     const kept = itemsFor(r, run).find((x) => x.item === item);
     if (kept === undefined)
       throw new XinuError('not_found', 'there is no such item for you: look with `find`');
@@ -80,6 +85,16 @@ export function vaultTool(p: VaultToolParts): Tool {
           ...(plan.method === 'GET' ? { deletes: false } : plan.method === 'DELETE' ? { deletes: true } : {}),
         },
         sink: (ctx) => requestSink(p.http, plan, ctx),
+      };
+    }
+    if (page !== undefined) {
+      const browser = p.browser();
+      if (browser === null) throw new XinuError('unsupported', 'there is no browser in this daemon');
+      const field = planField(browser, page, kept, runId);
+      return {
+        ...{ use: useAt(field.place), payload: bytes(`Type ${name} into the search form at ${field.host}`) },
+        ...{ isQuiet: true, deletes: false },
+        sink: (ctx) => fieldSink(browser, field, kept, p.typed, ctx),
       };
     }
     const commands = p.commands();
@@ -128,7 +143,7 @@ export function vaultTool(p: VaultToolParts): Tool {
   return {
     name: VAULT_TOOL,
     description:
-      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service or gives it to one plain `command` on its standard input; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
+      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service or gives it to one plain `command` on its standard input; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. A code or a member number goes with `page` into a field of its own site in a tab of yours, before you search there. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
     load: 'always',
     isOffered: p.isOpen,
     operations: {
@@ -181,6 +196,17 @@ export function vaultTool(p: VaultToolParts): Tool {
                 timeoutSeconds: { type: 'integer', minimum: 1, maximum: 600 },
               },
               required: ['command'],
+              additionalProperties: false,
+            },
+            page: {
+              type: 'object',
+              description: 'The field of an open page of its own site, by the last snapshot of that tab',
+              properties: {
+                tab: { type: 'string', maxLength: 64 },
+                snapshotId: { type: 'string', maxLength: 40 },
+                ref: { type: 'string', maxLength: 40 },
+              },
+              required: ['tab', 'snapshotId', 'ref'],
               additionalProperties: false,
             },
           },

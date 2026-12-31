@@ -80,7 +80,7 @@ import {
 import { type Last, type Receipt, lastOf } from './last.ts';
 import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
 import { type Places, type Proposal, madeOf, requireFits } from './proposal.ts';
-import { codesOf } from './codes.ts';
+import { codesOf, withCodes } from './codes.ts';
 import { doubtedCodes, learntLine, listed } from './receipt.ts';
 import {
   type RuleLine,
@@ -406,11 +406,12 @@ export class Keep {
     const now = this.#p.clock.now();
     const id = this.#newTask();
     const o = { id, places, at: now, taken: takenNames(view, w.bot), madeBy: 'owner' as const, whole: [at] };
-    const { task, notSure } = madeOf(proposal ?? draftOf(own, [at]), own, o);
+    const { task: read, notSure } = madeOf(proposal ?? draftOf(own, [at]), own, o);
+    const { task } = withCodes(t, w.space, read);
     const old =
       (known === undefined ? undefined : tasks.find((x) => x.id === known)) ?? this.sameAs(tasks, task);
     if (old != null) {
-      const more = joined(old, task);
+      const { task: more } = withCodes(t, w.space, joined(old, task));
       requireFits(more);
       if (same(old, more)) return iDoThat(old);
       const isMore = this.#isBeingTaught(t, w, old);
@@ -436,6 +437,19 @@ export class Keep {
       ...{ text: learntLine(task, codes), home: 'task' as const, task: task.id },
       receipt: receiptOf('learnt', info, task, open, uncheckedIn(null, task)),
     };
+  }
+
+  /**
+   * A code that the owner keeps by now goes to the places of their tasks that they use one at and that have none (rule
+   * 108). It is one change of theirs with its Undo, and nothing is said of a task that had it.
+   */
+  codeSaid(t: Tx, w: Where, item: string): Reply[] {
+    return this.around(t, w).tasks.flatMap((task): Reply[] => {
+      const { task: now, isNew } = withCodes(t, w.space, task, item);
+      if (!isNew) return [];
+      const info = this.#write(t, { ...w, tapped: true }, now, 'edit');
+      return [{ text: '', home: 'task', task: task.id, receipt: receiptOf('changed', info, now) }];
+    });
   }
 
   /** The owner goes on teaching it: its first receipt is all that was answered, so the next one says the whole of it. */

@@ -5,6 +5,7 @@ import type { DaemonModule } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { registerFacts } from '../../policy/registries.ts';
 import { outlineLinks } from '../../tools/browser/browser-tool.ts';
+import type {} from '../../vault/use/port.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { Comparisons } from '../compare/make.ts';
@@ -77,6 +78,12 @@ export function lookupModule({ ca, sites = SITES }: LookupOptions = {}): DaemonM
       const tool = lookupTool({
         ...{ clock, newId: idMaker(clock), store, blobs, desk: made, sites, comparisons: all },
         browser: () => h.optional('signInBrowser'),
+        codes: () => h.optional('vaultCodes'),
+        async scrub(runId, text) {
+          const { id, rootId } = h.store.readTx((r) => readRun(r, runId));
+          const clean = await h.port('vaultUse').scrub({ id, rootId }, [{ type: 'text', text }]);
+          return clean.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
+        },
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(LOOKUP_TOOL, 'open', ['address']);

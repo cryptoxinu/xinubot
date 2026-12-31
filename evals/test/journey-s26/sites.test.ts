@@ -72,7 +72,7 @@ test(
       '268 EUR',
       '180 EUR',
       'without your code',
-      'Codes come with the next step.',
+      'no code of yours counted there.',
     ])
       assert.ok(table.includes(part), `${part} in ${table}`);
 

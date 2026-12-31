@@ -37,6 +37,7 @@ import { taskOf, tasksOf } from './teach/files.ts';
 import { callParts } from './teach/call-parts.ts';
 import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
+import { accountsFor } from '../browser/new-site.ts';
 import { isInQuestion } from './teach/said.ts';
 import { type Doubted, TAUGHT, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
@@ -109,6 +110,7 @@ export function tasksModule(): DaemonModule {
           // The order of R-498: a kept item of that name, and then what the lists of L89d know.
           siteOf: (name) =>
             siteOfItem(r, space, name) ?? h.optional('taskPlaces')?.(r, bot, space).siteOf(name) ?? null,
+          accountsAt: (origin) => accountsFor(r, { space, bot, origin }),
         }),
       });
       const teacher = new Teacher({
@@ -438,11 +440,26 @@ export function tasksModule(): DaemonModule {
       const isOver = (state: string | undefined): boolean =>
         state !== undefined && !['queued', 'running', 'needs_owner'].includes(state);
 
+      /** Codes that the owner has said, until a run has the message: a bot at work takes it up when it is done. */
+      let codes: { messageId: string; item: string }[] = [];
+      function giveCodes(): void {
+        if (codes.length === 0) return;
+        const now = codes;
+        codes = [];
+        const left = h.store.tx((t) =>
+          now.filter(({ messageId, item }) => isThere(t, messageId) && !teacher.codeSaid(t, messageId, item)),
+        );
+        codes.push(...left);
+      }
+      const isThere = (r: Reader, messageId: string): boolean =>
+        r.prepare('SELECT 1 FROM messages WHERE id = ?').get([messageId]) !== undefined;
       function saw(events: readonly EventRow[]): void {
         for (const e of events) {
           const p = e.payload as {
             card?: { id: string; kind: string; state: string };
             state?: string;
+            chip?: { item: string };
+            messageId?: string;
             message?: {
               id: string;
               role: string;
@@ -451,7 +468,9 @@ export function tasksModule(): DaemonModule {
               blocks?: MessageBlock[];
             };
           };
-          if (e.type === 'card.updated' && p.card?.kind === 'question' && p.card.state !== 'open') {
+          if (e.type === 'vault.saved' && p.chip !== undefined && p.messageId !== undefined) {
+            codes.push({ messageId: p.messageId, item: p.chip.item });
+          } else if (e.type === 'card.updated' && p.card?.kind === 'question' && p.card.state !== 'open') {
             teacher.answered(p.card.id);
             endAnswered(p.card.id);
           } else if (e.type === 'run.state' && isOver(p.state) && e.threadId !== undefined) {
@@ -466,6 +485,7 @@ export function tasksModule(): DaemonModule {
           )
             stoppedBy(p.message.id, p.message.runId);
         }
+        giveCodes();
       }
       /** "Not this" while the task runs has stopped it (`engine/stop-words.ts`); the words are kept with the task. */
       function stoppedBy(id: string, runId: string): void {

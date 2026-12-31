@@ -147,7 +147,7 @@ export class Browser implements BrowserService {
   /** The site of the control page for which the owner has signed, by its tab. */
   readonly #ordered = new WeakMap<OpenTab, string>();
   #rules: ((runId: string, origin: string) => SiteRule | null) | null = null;
-  #planned: ((runId: string, origin: string, text: string) => boolean) | null = null;
+  readonly #planned: ((runId: string, origin: string, text: string) => boolean)[] = [];
   #isReady = false;
   #begun: Promise<void> | null = null;
   #isRecovered = false;
@@ -421,7 +421,8 @@ export class Browser implements BrowserService {
 
   /** Code fixed this text for this site before any page was read (R-378). */
   isPlanned(o: OpenTab, origin: string, text: string): boolean {
-    return o.runId !== null && this.#planned?.(o.runId, origin, text) === true;
+    const { runId } = o;
+    return runId !== null && this.#planned.some((knows) => knows(runId, origin, text));
   }
 
   // Tabs.
@@ -1263,8 +1264,7 @@ export class Browser implements BrowserService {
     this.#rules = fn;
   }
   registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void {
-    if (this.#planned !== null) throw new XinuError('conflict', 'somebody knows the planned texts already');
-    this.#planned = fn;
+    this.#planned.push(fn);
   }
   async locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]> {
     return this.#in(this.#of(l), (page) => Promise.resolve(page.locate(by)));
