@@ -142,7 +142,7 @@ export interface PolicyTest {
       device?: string;
       words?: string;
       proof?: string;
-      heard?: TextBlock['heard'];
+      heard?: NonNullable<TextBlock['heard']>;
     } & Record<string, SqlValue>,
   ): Promise<AtWork>;
   /** The same for work that a time began: nobody watches it, and the owner has said nothing in it. */
