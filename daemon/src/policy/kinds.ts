@@ -92,6 +92,13 @@ const asksStill = (a: Case['a']): { asks?: 'not_kept' } =>
   (!changesFiles(a) && a.trashes === undefined) || a.keepsEarlier === true ? {} : { asks: 'not_kept' };
 
 /**
+ * It goes to a Trash out of which nobody can promise it back, as that of a mail server that need not say where the mail
+ * went. Only a yes to that one move answers it: no mode and no permission does. What goes there of files is judged as files.
+ */
+export const mayNotComeBack = ({ a, external }: Case): boolean =>
+  external && a.trashes !== undefined && !changesFiles(a) && a.keepsEarlier !== true;
+
+/**
  * A file that something starts, or takes orders from, without the owner. Only a yes to that one change lets it stand
  * there: no mode, no full access and no permission for the folder does (R-580).
  */

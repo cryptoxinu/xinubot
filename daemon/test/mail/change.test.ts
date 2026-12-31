@@ -515,6 +515,46 @@ test('imap.trash: full access does not cover it, for nobody knows before the mov
   assert.deepEqual([notices(x, MAIL_TRASHED), notices(x, 'outcome_unknown').length], [[], 1]);
 });
 
+test('imap.trash: a bot that runs everything asks before each move, and no word given before answers it', async (t) => {
+  const { x, imap, box, id } = await cloud(t);
+  const all = ['Lunch', 'Dinner'].map((subject) => box.put({ subject, at: x.clock.now() }));
+  const looks = await x.atWork();
+  const refs: JsonObject[] = [];
+  for (const subject of ['Lunch', 'Dinner'])
+    refs.push(mailsOf(await x.tool(looks, 'search', { query: { subject } }))[0]?.['ref'] as JsonObject);
+  await looks.end();
+  const actionOf = (c: Called): string =>
+    String(x.read((r) => r.prepare('SELECT id FROM actions WHERE step_id = ?').get([c.stepId]))?.['id']);
+  x.grant({ tool: 'mail', operation: 'trash', subject: { kind: 'account', account: id }, scope: 'standing' });
+
+  // The owner is there and has begun it, full access is off, and nothing from outside was read.
+  for (const [i, m] of all.entries()) {
+    const w = await x.atWork({ thread: x.thread(), mode: 'run_everything' });
+    const c = await x.tool(w, 'trash', { ref: refs[i] ?? {} });
+    assert.equal(c.wait?.needs, 'approval', m.subject);
+    assert.deepEqual(rulesOf(x, actionOf(c)), ['full_access.asks.not_kept']);
+    assert.deepEqual(x.card(actionOf(c)).body.choices, ['once', 'never', 'deny']);
+    const moves = imap.writes().filter((said) => said.startsWith('UID MOVE'));
+    assert.deepEqual([m.folder, moves.length], ['inbox', i]);
+    x.decide(actionOf(c), 'once');
+    assert.equal(factsOf(await x.goOn(w, c, 'decision'))['trashed'], true);
+    await w.end();
+    assert.equal(m.folder, 'bin');
+  }
+  assert.equal(asked(x), 2, 'one yes is for one mail');
+});
+
+test('mail.trash: a bot that runs everything asks nothing where Undo is sure to find the mail', async (t) => {
+  const x = await mailStart(t);
+  const id = await x.link('google', sam);
+  await allow(x, 'google', id);
+  const m = x.box(sam).put();
+  const w = await x.atWork({ thread: x.thread(), mode: 'run_everything' });
+  assert.equal(factsOf(await x.tool(w, 'trash', { ref: refOf(id, m) }))['trashed'], true);
+  await w.end();
+  assert.deepEqual([m.folder, asked(x), notices(x, MAIL_TRASHED).length], ['bin', 0, 1]);
+});
+
 test('imap.archive: a server that cannot move, or does not say where the mail is', async (t) => {
   const c = await cloud(t);
   const { x, imap, box } = c;

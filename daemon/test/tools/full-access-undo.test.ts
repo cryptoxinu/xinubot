@@ -13,6 +13,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { OwnCopy } from '../../src/tools/files/own-copy.ts';
 import { words } from '../support/core-tools.ts';
 import { type Full, alone, full, isAsked, rules, text, textIn } from '../support/full-files.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -54,23 +55,40 @@ test('access.undo_beside: nothing of the owner that lies beside the old place is
   assert.equal(text(x.path(`.photos.${folder}.back/deep/own.txt`)), 'of the owner, too');
 });
 
-test('access.undo_beside: what a kill left goes by the name in the row, and by nothing else', async (t) => {
+test('access.undo_beside: what a kill left goes by what stands in the row, and nothing else does', async (t) => {
   const x = await full(t);
-  const note = (id: number, path: string): void =>
+  const note = (id: number, temporary: string): void =>
     x.p.tx((tx) => {
-      tx.prepare('UPDATE kept_files SET temporary = ? WHERE id = ?').run([path, id]);
+      tx.prepare('UPDATE kept_files SET temporary = ? WHERE id = ?').run([temporary, id]);
     });
+  const folder = x.path('.a.txt.0.back');
+  let last = '';
+  const begun = (): OwnCopy => OwnCopy.make({ folder, notes: (said) => void (last = said) });
   x.put('papers/a.txt', 'a');
-  const half = x.put('papers/.a.txt.0.back', 'half of it');
-  note(await trashed(x, 'a.txt'), half);
+  let id = await trashed(x, 'a.txt');
+  writeFileSync(begun().path, 'half of it');
+  note(id, last);
   await x.undo();
   assert.deepEqual([names(x), text(x.path('a.txt'))], [['a.txt'], 'a']);
 
+  // A folder of the owner that has this name by now is another one, whatever is in it.
+  id = await trashed(x, 'a.txt');
+  begun();
+  renameSync(folder, `${x.trash} ours`);
+  x.put('papers/.a.txt.0.back/copy', 'of the owner');
+  note(id, last);
+  await x.undo();
+  assert.deepEqual([names(x), text(x.path('a.txt'))], [['.a.txt.0.back', 'a.txt'], 'a']);
+  assert.equal(text(x.path('.a.txt.0.back/copy')), 'of the owner');
+  rmSync(folder, { recursive: true });
+
   // It had both names when the kill came.
-  const id = await trashed(x, 'a.txt');
+  id = await trashed(x, 'a.txt');
   x.put('papers/a.txt', 'a');
-  linkSync(x.path('a.txt'), half);
-  note(id, half);
+  const both = begun();
+  linkSync(x.path('a.txt'), both.path);
+  both.noteCopy();
+  note(id, last);
   await x.undo();
   assert.deepEqual([names(x), text(x.path('a.txt'))], [['a.txt'], 'a']);
   assert.deepEqual([x.rows().at(-1)?.['state'], x.rows().at(-1)?.['temporary']], ['undone', null]);

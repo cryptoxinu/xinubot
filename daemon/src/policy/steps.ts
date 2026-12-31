@@ -20,6 +20,7 @@ import {
   goesUnopened,
   isUnaskedPicture,
   leavesOwner,
+  mayNotComeBack,
   movesRows,
   runsBrought,
   startsByItself,
@@ -303,6 +304,7 @@ export function startOf(
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
   if (goesUnopened(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.place')] };
+  if (mayNotComeBack(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.not_kept')] };
   if (isUnaskedPicture(c)) return { answer: 'ask', rules: [fired(5, 'picture.unasked')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);

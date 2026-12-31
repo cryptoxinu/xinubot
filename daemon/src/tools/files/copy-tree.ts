@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { type Stats, chmodSync, constants, lstatSync, lutimesSync, readdirSync } from 'node:fs';
+import { type Stats, chmodSync, constants, lstatSync, lutimesSync, readdirSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { unlock } from '../../engine/workspace.ts';
@@ -64,9 +64,14 @@ function leavesOut(all: readonly Entry[], from: string): boolean {
  * A copy of a file or folder with all that belongs to it: tags, the mark of a download, times, rights, flags, and links as
  * links. `cp` of Node leaves most of that behind. On the same disk of a Mac the copy shares its bytes with the first one,
  * so it takes no time and no room until one of them goes. Both paths are absolute, so none can be an option. When it
- * fails or is stopped, nothing of it is left.
+ * fails or is stopped, nothing of it is left. What stands at `to` before is not touched. `isOurs`: as for `removeTree`.
  */
-export async function copyTree(from: string, to: string, stop?: AbortSignal): Promise<void> {
+export async function copyTree(
+  from: string,
+  to: string,
+  stop?: AbortSignal,
+  isOurs?: () => boolean,
+): Promise<void> {
   if (lstatSync(to, { throwIfNoEntry: false }) !== undefined)
     throw new XinuError('conflict', `there is something at ${to} already`);
   const all = entriesOf(from);
@@ -94,14 +99,18 @@ export async function copyTree(from: string, to: string, stop?: AbortSignal): Pr
     addWhatIsLeft(all, from, to);
     if (isMac && all[0]?.is.isDirectory() === true) await addFlags(from, to);
   } catch (e) {
-    await removeTree(to);
-    const known = diskError(e);
-    if (known instanceof XinuError) throw known;
-    throw new XinuError(
-      'tool_failed',
-      'it could not be copied with all that belongs to it; it is where it was',
-    );
+    await removeTree(to, isOurs);
+    throw notCopied(e);
   }
+}
+/** Why there is no copy, in words for whoever asked for one. */
+export function notCopied(e: unknown): XinuError {
+  const known = diskError(e);
+  if (known instanceof XinuError) return known;
+  return new XinuError(
+    'tool_failed',
+    'it could not be copied with all that belongs to it; it is where it was',
+  );
 }
 
 /**
@@ -146,11 +155,16 @@ export async function dropRules(copy: string): Promise<void> {
   await run(['/bin/chmod', '-RPN', copy]);
 }
 
-/** Takes such a copy away, though its flags or rights say that nobody may. */
-export async function removeTree(copy: string): Promise<void> {
-  const what = lstatSync(copy, { throwIfNoEntry: false });
-  if (what === undefined) return;
+/**
+ * Takes such a copy away, though its flags or rights say that nobody may. `isOurs`: asked first, and once more after those
+ * are gone, for that takes a while, and something else can have come to stand there.
+ */
+export async function removeTree(copy: string, isOurs: () => boolean = () => true): Promise<void> {
+  if (lstatSync(copy, { throwIfNoEntry: false }) === undefined || !isOurs()) return;
   await dropRules(copy);
-  if (what.isDirectory()) unlock(copy);
+  const what = lstatSync(copy, { throwIfNoEntry: false });
+  if (what === undefined || !isOurs()) return;
+  if (!what.isDirectory()) return rmSync(copy, { force: true });
+  unlock(copy);
   await rm(copy, { recursive: true, force: true });
 }

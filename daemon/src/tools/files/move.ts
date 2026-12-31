@@ -8,13 +8,14 @@ import {
   renameSync,
   unlinkSync,
 } from 'node:fs';
-import { lstat, rename, unlink } from 'node:fs/promises';
+import { lstat, rename } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded, isSensitive } from '../paths/sensitive.ts';
-import { copyTree, dropRules, removeTree, requireNoStop } from './copy-tree.ts';
+import { copyTree, dropRules, requireNoStop } from './copy-tree.ts';
+import { type Beside, type Numbered, OwnCopy, besideOf, isNameOf, isOne, lookAt } from './own-copy.ts';
 import { nameBeside, syncFolder } from './safe-write.ts';
 import { digestOf } from './tree.ts';
 
@@ -99,17 +100,6 @@ function nameFile(from: string, to: string): boolean {
   return false;
 }
 
-/** A file by its number and that of its disk. */
-type Numbered = Pick<BigIntStats, 'ino' | 'dev'>;
-const lookAt = (path: string): BigIntStats | undefined =>
-  lstatSync(path, { bigint: true, throwIfNoEntry: false });
-const isOne = (a: Numbered, b: Numbered): boolean => a.ino === b.ino && a.dev === b.dev;
-/** Whether it is a name of this file. */
-function isNameOf(path: string, file: Numbered): boolean {
-  const there = lookAt(path);
-  return there !== undefined && isOne(there, file);
-}
-
 /** Two files are there, and only the owner can say which one counts. `left` is where the one from the old place is. */
 const unsure = (left: string, to: string, moved: Numbered): XinuError =>
   new XinuError(
@@ -172,14 +162,14 @@ export function finishMove(from: string, to: string): boolean {
 /**
  * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
  * ends the copy to another disk; what is done in one step is done. `mayName` throws where it may not have the new name any
- * more: it is asked last of all, with nothing in between. `beside`: from `copyBeside`, for that copy.
+ * more: it is asked last of all, with nothing in between. `beside`: for that copy.
  */
 export async function moveTo(
   from: string,
   to: string,
   stop?: AbortSignal,
   mayName: () => void = () => undefined,
-  beside?: string,
+  beside?: Beside,
 ): Promise<void> {
   try {
     const what = await lstat(from);
@@ -226,24 +216,6 @@ async function stillHolds(path: string, read: BigIntStats, digest: string): Prom
   return then === undefined || isUntouched(then, now) ? now : null;
 }
 
-/**
- * The name of a copy beside its place until it is whole. No `.new`, for that can hold a save of the owner (`settle`).
- * Whoever wants it gone after a kill keeps this very name before there is anything of it (`dropCopy`).
- */
-export const copyBeside = (to: string): string =>
-  join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.copy`);
-
-/**
- * Takes away what a kill has left of the copy that was to have this very name. The first file is where it was. Only one
- * file is ever copied so, and a folder there is none of ours. A second name of what was moved goes as a name alone.
- */
-export async function dropCopy(copy: string): Promise<void> {
-  const what = lstatSync(copy, { throwIfNoEntry: false });
-  if (what?.isFile() !== true) return;
-  if (what.nlink === 1) await dropRules(copy);
-  await unlink(copy);
-}
-
 /** The first file cannot go, so the copy does, under each name that it has. What the owner has put there since stays. */
 async function takeBack(names: readonly string[], copy: Numbered): Promise<void> {
   for (const name of names) {
@@ -262,51 +234,62 @@ export async function acrossVolumes(
   to: string,
   stop?: AbortSignal,
   mayName: () => void = () => undefined,
-  temporary: string = copyBeside(to),
+  beside: Beside = { folder: besideOf(to, 'copy') },
 ): Promise<void> {
   if ((await lstat(from)).isDirectory())
     throw new XinuError(
       'invalid_argument',
       'a folder is not moved to another disk; move its files one by one',
     );
+  const copy = OwnCopy.make(beside);
   let hasBoth: boolean;
   let read: BigIntStats;
   let digest: string;
   let moved: BigIntStats;
   try {
-    await copyTree(from, temporary, stop);
-    const file = await openReal(temporary, constants.O_RDONLY);
+    await copyTree(from, copy.path, stop, () => copy.isStill());
+    copy.noteCopy();
+    const file = await openReal(copy.path, constants.O_RDONLY);
     try {
       await file.sync();
     } finally {
       await file.close();
     }
     read = await lstat(from, { bigint: true });
-    digest = await digestOf(temporary);
+    digest = await digestOf(copy.path);
     if (digest !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
     FAULT: await faultAt('move_before_name');
     // To read both can take long.
     requireNoStop(stop);
     mayName();
-    hasBoth = nameFile(temporary, to);
+    if (!copy.isStill())
+      throw new XinuError(
+        'conflict',
+        'something else came to stand in the place of the copy; nothing was moved',
+      );
+    hasBoth = nameFile(copy.path, to);
     moved = lstatSync(to, { bigint: true });
   } catch (e) {
-    await removeTree(temporary);
+    await copy.drop();
     throw e instanceof XinuError ? e : diskError(e);
   }
   const stays = async (): Promise<XinuError> => {
-    await takeBack([temporary, to], moved);
+    await takeBack([copy.path, to], moved);
+    await copy.drop();
     return new XinuError(
       'tool_failed',
       `${from} may not be deleted, so it was not moved. It is where it was`,
     );
   };
   // From here on it is another name of the file that was moved. A rule against deleting came along with the copy.
-  if (hasBoth)
-    await unlink(temporary).catch(async () => {
-      throw await stays();
-    });
+  try {
+    if (hasBoth && isNameOf(copy.path, moved)) unlinkSync(copy.path);
+  } catch {
+    throw await stays();
+  }
+  // Its folder is empty now. Where that stays, it does no harm, and whoever has the note of it tries again.
+  await copy.drop().catch(() => undefined);
   await syncFolder(dirname(to));
   FAULT: await faultAt('move_after_name');
   const last = await stillHolds(from, read, digest);

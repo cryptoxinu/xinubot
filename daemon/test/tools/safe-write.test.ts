@@ -21,7 +21,9 @@ import { watchFaults } from '../../src/engine/fault.ts';
 import { XinuError } from '../../src/errors.ts';
 import { applyEdits, diffOf } from '../../src/tools/files/edit.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import { copyTree, removeTree } from '../../src/tools/files/copy-tree.ts';
 import { acrossVolumes, countInside, moveTo } from '../../src/tools/files/move.ts';
+import { OwnCopy } from '../../src/tools/files/own-copy.ts';
 import {
   type OwnWrite,
   present,
@@ -433,6 +435,80 @@ test('move.asks_last: whether it may have its new name is asked once more when t
   });
   await assert.rejects(moved, codeIs('policy_blocked'));
   assert.deepEqual(readdirSync(root), ['a.txt']);
+});
+
+test('move.copy_beside: what stands where the copy was to go is not touched, and nothing is moved', async (t) => {
+  const puts: Record<string, (at: string) => string> = {
+    'a file': (at) => {
+      writeFileSync(at, 'theirs');
+      return at;
+    },
+    'a folder': (at) => {
+      mkdirSync(join(at, 'deep'), { recursive: true });
+      writeFileSync(join(at, 'deep/own.txt'), 'theirs');
+      return join(at, 'deep/own.txt');
+    },
+  };
+  for (const [name, put] of Object.entries(puts))
+    await t.test(name, async (t) => {
+      const root = ownerRoot(t);
+      const [from, folder] = [join(root, 'a.txt'), join(root, '.b.txt.copy')];
+      writeFileSync(from, 'one');
+      const theirs = put(folder);
+      const said: string[] = [];
+      const beside = { folder, notes: (note: string) => void said.push(note) };
+      await assert.rejects(
+        acrossVolumes(from, join(root, 'b.txt'), undefined, undefined, beside),
+        codeIs('conflict'),
+      );
+      // The way of a copy to Undo and back.
+      await assert.rejects(copyTree(from, folder), codeIs('conflict'));
+      assert.throws(() => OwnCopy.make(beside), codeIs('conflict'));
+      assert.deepEqual([readdirSync(root).sort(), said], [['.b.txt.copy', 'a.txt'], []]);
+      assert.deepEqual([readFileSync(theirs, 'utf8'), readFileSync(from, 'utf8')], ['theirs', 'one']);
+    });
+  await t.test('and a free place is used, and empty again afterwards', async (t) => {
+    const root = ownerRoot(t);
+    writeFileSync(join(root, 'a.txt'), 'one');
+    const beside = { folder: join(root, '.b.txt.copy') };
+    await acrossVolumes(join(root, 'a.txt'), join(root, 'b.txt'), undefined, undefined, beside);
+    assert.deepEqual([readdirSync(root), readFileSync(join(root, 'b.txt'), 'utf8')], [['b.txt'], 'one']);
+  });
+});
+
+test('move.copy_replaced: another file in the place of the copy is neither moved nor removed', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  const [from, folder] = [join(root, 'a.txt'), join(root, '.b.txt.copy')];
+  writeFileSync(from, 'one');
+  watchFaults((point) => {
+    if (point !== 'move_before_name') return;
+    // Both are there at once, so that they have two numbers.
+    writeFileSync(join(root, 'new'), 'theirs');
+    renameSync(join(root, 'new'), join(folder, 'copy'));
+  });
+  const moved = acrossVolumes(from, join(root, 'b.txt'), undefined, undefined, { folder });
+  await assert.rejects(moved, codeIs('conflict'));
+  assert.deepEqual(readdirSync(root).sort(), ['.b.txt.copy', 'a.txt']);
+  assert.equal(readFileSync(join(folder, 'copy'), 'utf8'), 'theirs');
+  assert.equal(readFileSync(from, 'utf8'), 'one');
+});
+
+test('copy.goes_if_ours: what came while its rules were taken off is asked about once more', async (t) => {
+  const root = ownerRoot(t);
+  const [file, folder] = [join(root, 'a'), join(root, 'b')];
+  writeFileSync(file, 'theirs');
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'own.txt'), 'theirs');
+  for (const path of [file, folder]) {
+    // Ours at the first look, and somebody else's by the second one.
+    let looks = 0;
+    await removeTree(path, () => (looks += 1) === 1);
+    assert.equal(looks, 2);
+  }
+  assert.deepEqual([readdirSync(root).sort(), readdirSync(folder)], [['a', 'b'], ['own.txt']]);
+  for (const path of [file, folder]) await removeTree(path, () => true);
+  assert.deepEqual(readdirSync(root), []);
 });
 
 test('trash.missing_program', async (t) => {
