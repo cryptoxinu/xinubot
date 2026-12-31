@@ -433,7 +433,7 @@ test('press.check: a check for people that comes back at the last moment is the 
   const [row] = d.rows('SELECT state, step, press_id FROM errands WHERE id = ?', id);
   assert.deepEqual({ ...row }, { state: 'handed_over', step: 'puzzle', press_id: null }, story(d));
   assert.match(outcomeIn(d, id), /only you can do.*“Send application”/);
-  assert.deepEqual([d.forms.sent, releases(d)], [[], ['fill done', 'final gone']]);
+  assert.deepEqual([d.forms.sent, releases(d)], [[], ['fill done']]);
 });
 
 test('limit.now: a file is not given to a page that takes less at the last moment than the owner has read', async (t) => {

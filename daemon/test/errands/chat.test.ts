@@ -47,6 +47,7 @@ const story = (d: WholeDaemon): string =>
     ...d.script.seen.slice(-1).map((s) => JSON.stringify(s.blocks.slice(-2)).slice(0, 2000)),
     ...d.lines.slice(-8),
   ].join('\n');
+/** What went out, by the ledger. An act that is proved undone was no release, so its row is taken away again. */
 const releases = (d: WholeDaemon): string[] =>
   d
     .rows('SELECT kind, state FROM errand_releases ORDER BY n')
@@ -140,7 +141,7 @@ async function chatDay(t: TestContext, turns: readonly Do[], before?: PlayedPage
 test('chat.opens: the button that opens a chat is pressed once the owner has signed for it, and not before', async (t) => {
   const d = await chatDay(t, [...BEGINS, write(HELLO), close, ends]);
   assert.equal(await d.ask(d.talk, ORDER), 'needs_owner', story(d));
-  assert.deepEqual(d.forms.sent, [], 'the chat was opened before anybody had signed');
+  assert.equal(d.forms.sent.length, 0, 'the chat was opened before anybody had signed');
   const { record } = formCard(d, d.talk).body;
   assert.deepEqual(
     record?.carries?.buttons?.map((b) => b.label),
@@ -253,10 +254,11 @@ test('chat.other: another chat in the same window is not written in before the o
     40_000,
   ).catch(() => assert.fail(`${d.heard().join(' | ')}\n${story(d)}`));
   assert.deepEqual(d.heard(), [HELLO], 'the signature for one chat was used for another one');
+  assert.deepEqual(releases(d), ['step done', 'step done'], story(d));
   await d.signs('more');
   await d.over();
   assert.deepEqual(d.heard(), [HELLO, MORE], story(d));
-  assert.deepEqual(releases(d), ['step done', 'step done', 'step gone', 'step done'], story(d));
+  assert.deepEqual(releases(d), ['step done', 'step done', 'step done'], story(d));
 });
 
 test('chat.other: a chat that is replaced while the pointer is on its button gets no message', async (t) => {
@@ -267,7 +269,8 @@ test('chat.other: a chat that is replaced while the pointer is on its button get
   await d.ask(d.talk, ORDER);
   await d.signs('sheet');
   await d.over();
-  assert.deepEqual([d.heard(), releases(d)], [[], ['step done', 'step gone']], story(d));
+  assert.equal(d.desk.visit, 'two', 'the pointer was never on the button');
+  assert.deepEqual([d.heard(), releases(d)], [[], ['step done']], story(d));
 });
 
 test('chat.asked_late: a question that comes while a message is on its way stops it, and who writes is for the owner', async (t) => {
@@ -280,10 +283,11 @@ test('chat.asked_late: a question that comes while a message is on its way stops
   await d.signs('sheet');
   const card = await d.asked(/Are you a bot\?/);
   assert.deepEqual(d.heard(), [], 'a message went out over the question');
+  assert.deepEqual(releases(d), ['step done']);
   await d.phone.answer(card, { text: OWN });
   await d.over();
   assert.deepEqual(d.heard(), [OWN], story(d));
-  assert.deepEqual(releases(d), ['step done', 'step gone', 'step done']);
+  assert.deepEqual(releases(d), ['step done', 'step done']);
 });
 
 test('chat.heard: what the desk has written is read before the next message goes out', async (t) => {
@@ -299,8 +303,9 @@ test('chat.heard: what the desk has written is read before the next message goes
   await d.ask(d.talk, ORDER);
   await d.signs('sheet');
   await d.over();
+  // The script words the second message twice: the first of the two was held.
   assert.deepEqual(d.heard(), [HELLO, MORE], story(d));
-  assert.deepEqual(releases(d), ['step done', 'step done', 'step gone', 'step done'], story(d));
+  assert.deepEqual(releases(d), ['step done', 'step done', 'step done'], story(d));
 });
 
 test('chat.line: a chat that opens a line which nobody can hold back is the owner’s from there on', async (t) => {
