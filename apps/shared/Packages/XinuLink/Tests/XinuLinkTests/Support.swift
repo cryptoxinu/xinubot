@@ -23,11 +23,14 @@ struct FastClock: Clock {
   var factor = 20
   /// These limits last as long as in the app.
   var whole: Set<Duration> = []
+  /// These begin to pass only when the test says so. Until then they stand still, however slow the machine is.
+  var held: [Duration: Once<Bool>] = [:]
   /// It stands still, so that a deadline says exactly which limit was asked for.
   var now: ContinuousClock.Instant { Self.start }
   var minimumResolution: Duration { .nanoseconds(1) }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
     let limit = Self.start.duration(to: deadline)
+    if let begins = held[limit] { _ = await begins.wait() }
     try await Task.sleep(for: whole.contains(limit) ? limit : limit / factor)
   }
 }
@@ -78,6 +81,10 @@ final class Server: Sendable {
   let holdsParts = Mutex(false)
   let unsigned = Mutex(false)
   let greetingLimited = Mutex(false)
+  /// So many greetings were refused for that.
+  let refused = Mutex(0)
+  /// So many greetings may still go in, and the others stand at the door. Nil: all of them.
+  let greetings = Mutex<Int?>(nil)
   let greeting = FakeDaemon()
   private let daemon: (any Transport)?
   private let listener: SocketListener
@@ -142,8 +149,12 @@ final class Server: Sendable {
       try await caller.write(body)
       try await caller.finish()
     }
+    while target[1] == "/v1/hello", !letsGreetingIn() {
+      try await Task.sleep(for: .milliseconds(5))
+    }
     if target[1] == "/v1/hello", greetingLimited.withLock({ $0 }) {
       while got.count < length { try await more() }
+      refused.withLock { $0 += 1 }
       let refusal =
         #"{"code":"timeout","message":"too many at once","retryable":true,"details":{"perSecond":20}}"#
       return try await answer("429 Too Many Requests", Data(refusal.utf8))
@@ -198,6 +209,15 @@ final class Server: Sendable {
     case let path where path.hasPrefix("/bytes/"):
       try await answer("200 OK", Self.bytes(Int(path.dropFirst(7))!), "X-Mark: a: b\r\n")
     default: try await answer("404 Not Found", Data())
+    }
+  }
+
+  private func letsGreetingIn() -> Bool {
+    greetings.withLock { left in
+      guard let count = left else { return true }
+      guard count > 0 else { return false }
+      left = count - 1
+      return true
     }
   }
 

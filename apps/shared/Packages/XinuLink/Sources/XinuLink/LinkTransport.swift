@@ -280,6 +280,8 @@ final class LinkLine: Sendable {
   static let gone: Duration = .seconds(1)
   /// Two seconds to notice, one to doubt, two left for the replacement to answer.
   static let look: Duration = .seconds(2)
+  /// Before a daemon that has too many greetings at once is greeted again. It counts them by the second.
+  static let busy: Duration = .milliseconds(700)
   /// A better one is looked for every five minutes.
   static let looksForBetter = 150
   /// Two full packets. The question whether a way lives is so large, and so is its answer, since a sick relay can pass
@@ -344,6 +346,8 @@ final class LinkLine: Sendable {
     var isMoving = false
     var way: Way?
     var isDoubted = false
+    /// So many requests on it had no answer in all their time.
+    var silences = 0
     var dialling: Dial?
     /// Another one has taken their place, and requests on them have not ended yet.
     var leaving: [Way] = []
@@ -448,7 +452,9 @@ final class LinkLine: Sendable {
   /// A request on it had no answer in all its time. Whatever it says to the question whether it lives: where another
   /// relay is allowed and the daemon answers over that, it takes over.
   func mistrust(_ way: Way) {
-    // Before the caller hears of the silence: it may ask again at once, and that must not go over a dead line.
+    // Before the caller hears of the silence: it may ask again at once, and that must not go over a dead line. A question
+    // that is under way may have been answered before the line died, so its answer does not count any more.
+    now.withLock { if $0.way === way { $0.silences += 1 } }
     doubt(way)
     let others: [LinkRelay] = now.withLock { now in
       guard now.way === way, !now.isMoving, !now.isClosed, !way.connection.isDirect else {
@@ -543,7 +549,7 @@ final class LinkLine: Sendable {
       Task {
         let result: Result<Way, any Error>
         do { result = .success(try await self.next()) } catch { result = .failure(error) }
-        self.now.withLock { $0.dialling = nil }
+        self.now.withLock { if $0.dialling === dial { $0.dialling = nil } }
         dial.set(result)
       }
     }
@@ -552,16 +558,22 @@ final class LinkLine: Sendable {
   }
 
   private func next() async throws -> Way {
-    let old = now.withLock { $0.way }
-    let way: Way
-    if let old {
-      way = try await judge(old)
-      if way === old {
-        now.withLock { $0.isDoubted = false }
-        return old
+    var way: Way
+    while true {
+      let (old, silences, hadOne) = now.withLock { ($0.way, $0.silences, $0.hadOne) }
+      guard let old else {
+        way = try await dial(isLoss: hadOne)
+        break
       }
-    } else {
-      way = try await dial(isLoss: now.withLock { $0.hadOne })
+      way = try await judge(old)
+      if way !== old { break }
+      // Together, so that whoever hears of a silence from here on asks anew and does not join this question.
+      let holds = now.withLock { now in
+        guard now.way === old, now.silences == silences else { return false }
+        (now.isDoubted, now.dialling) = (false, nil)
+        return true
+      }
+      if holds { return old }
     }
     // The present one may have ended, or given way to a better one, while this one was dialled.
     let former = now.withLock { $0.way }
@@ -612,25 +624,35 @@ final class LinkLine: Sendable {
 
   /// Only a fresh greeting signed by the daemon proves a candidate. The paired app supplies its pinned key.
   private func lives(_ way: Way) async -> Bool {
-    let (connection, clock) = (way.connection, clock)
-    let answer = try? await limited(Self.silence, clock) { [self] in
-      let stream = try await connection.open()
-      defer { stream.abort(.done) }
-      let http = HttpStream(stream: stream, pulse: Pulse())
-      do {
-        try await checkLinkGreeting(pinned: pinned) { request in
-          var padded = request
-          padded.headers.merge(Self.fill) { _, value in value }
-          return try await way.exchange(padded, over: http)
+    let clock = clock
+    let answer: Bool? = try? await limited(Self.silence, clock) { [self] in
+      while true {
+        do {
+          try await greet(way)
+          return true
+        } catch DaemonError.unsigned(let refusal) {
+          // A busy daemon still answers. Its refusal proves life only on the line it already signed for.
+          let key = way.signedBy.withLock { $0 }
+          if let key, now.withLock({ $0.way === way && $0.pinned == key }) { return true }
+          // Any other line is greeted again while it has time.
+          guard refusal.code == .timeout else { return false }
+          try await clock.sleep(for: Self.busy)
         }
-      } catch DaemonError.unsigned {
-        // A busy daemon still answers. Its refusal proves life only on the line it already signed for.
-        guard let key = way.signedBy.withLock({ $0 }) else { return false }
-        return now.withLock { $0.way === way && $0.pinned == key }
       }
-      return true
     }
     return answer == true
+  }
+
+  /// One greeting, with a number of its own.
+  private func greet(_ way: Way) async throws {
+    let stream = try await way.connection.open()
+    defer { stream.abort(.done) }
+    let http = HttpStream(stream: stream, pulse: Pulse())
+    try await checkLinkGreeting(pinned: pinned) { request in
+      var padded = request
+      padded.headers.merge(Self.fill) { _, value in value }
+      return try await way.exchange(padded, over: http)
+    }
   }
 
   /// By the plan. After a loss all relays at once, and the first over which the daemon has answered; a relay that takes
