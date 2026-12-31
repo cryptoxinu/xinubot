@@ -25,18 +25,39 @@ public struct Sentence: Layout {
     var width: CGFloat { places.last.map { $0.x + $0.size.width } ?? 0 }
   }
 
+  private struct IsSpace: LayoutValueKey { static let defaultValue = false }
+
+  /// The words can wrap around a control. VoiceOver reads the phrase once.
+  @MainActor public static func words(_ text: String) -> some View {
+    ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) { index, word in
+      if index > 0 {
+        Text(verbatim: " ").hidden().layoutValue(key: IsSpace.self, value: true)
+      }
+      Text(verbatim: String(word)).accessibilityLabel(Text(verbatim: text))
+        .accessibilityHidden(index > 0)
+    }
+  }
+
   private func lines(_ width: CGFloat, _ subviews: Subviews) -> [Line] {
     var lines = [Line(height: line)]
     var x: CGFloat = 0
+    var before: CGFloat = 0
     for index in subviews.indices {
+      // Measure the space in the same font as its words. It disappears at a line break.
+      if subviews[index][IsSpace.self] {
+        before = subviews[index].sizeThatFits(.unspecified).width
+        continue
+      }
       let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+      x += before
       if x > 0, x + size.width > width {
         lines.append(Line(height: line))
         x = 0
       }
       lines[lines.count - 1].places.append((index, x, size))
       lines[lines.count - 1].height = max(lines[lines.count - 1].height, size.height)
-      x += size.width + gap
+      x += size.width
+      before = gap
     }
     return lines
   }

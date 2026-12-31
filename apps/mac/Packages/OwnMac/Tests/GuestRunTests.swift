@@ -624,7 +624,13 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
       guard !isLast() else { break }
       lab.clock.advance(GuestRun.reportEvery)
       seconds += 1
-      try? await Task.sleep(for: .milliseconds(20))
+      // Words that are five seconds old count no more, so the clock must not run away from whoever reads them.
+      try #require(seconds < 5, "the last word was not read in time")
+      let read = ContinuousClock.now + .seconds(2)
+      while !isLast(), ContinuousClock.now < read {
+        try? await Task.sleep(for: .milliseconds(5))
+        if lab.clock.waits(GuestRun.reportEvery), read - ContinuousClock.now < .seconds(1) { break }
+      }
     }
     #expect(lab.reports.count <= before + 1 + seconds, "the last word counts, and few in between")
     // From here on the clock stands still, so that it is the number of its lines that ends it, and no silence.

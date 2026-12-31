@@ -46,6 +46,9 @@ test('old_text.carried: the words stay, what is too long goes into a note, and n
   );
   assert.ok(!/\u200B|key-123/.test(JSON.stringify(odd.recipe)));
   assert.equal(odd.notes.length, 2);
+  const marked = carried({ title: 'Harbour Guide', text: HARBOUR + '\uFE00\uFE0F ☀️' }, plain);
+  assert.equal(marked.recipe.profile.soul, HARBOUR + ' ☀️');
+  assert.equal(marked.notes.length, 1);
 });
 
 const bring = (x: DesignerLab, w: AtWork) =>

@@ -213,6 +213,9 @@ struct MemoryPage: View {
     case .openEarlier(let talk): reading = talk
     case .purgeEarlier(let imports):
       await stage.perform(MessageAct.purge(imports.joined(separator: "\n")), card: nil)
+    case .openImport(let one):
+      stage.surface = ImportSurface.list(one.id, space: model.asked.space)
+    case .takeBack(let one): await stage.perform(MessageAct.purge(one.id), card: nil)
     }
   }
 }

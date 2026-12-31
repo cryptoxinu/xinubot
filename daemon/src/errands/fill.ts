@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserAct, Sent } from '../browser/types.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import { insideQuotes } from '../policy/outside-name.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isEmptyValue } from './canonical.ts';
@@ -139,7 +139,7 @@ export async function fillPage(
           tabs.gave(e, f.id, file);
           if (why !== undefined) problems.set(f.id, why);
           if (file.is === 'refused') {
-            refused = `the site refused the file for “${insideQuotes(f.label.slice(0, 100))}”`;
+            refused = `the site refused the file for “${outsideName(f.label, 100)}”`;
             break;
           }
           stopped = otherPlace(e, record, look) ?? undefined;

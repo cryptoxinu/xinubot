@@ -20,7 +20,8 @@ test('house.ports.only: one file opens the sockets of the house, one speaks HTTP
   assert.ok(files.length > 25);
   assert.deepEqual(
     files.filter((f) => WAYS_OUT.test(read(f))),
-    ['local/dialer.ts', 'near/send.ts'],
+    // `near/received.ts` opens none: it takes the connected socket that Xinu Host hands over.
+    ['local/dialer.ts', 'near/received.ts', 'near/send.ts'],
   );
   assert.deepEqual(
     files.filter((f) => STARTS.test(read(f))),
