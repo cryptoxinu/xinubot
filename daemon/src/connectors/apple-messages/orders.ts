@@ -32,6 +32,7 @@ export function offer(t: Tx, o: TextWorkOrder, renewal = false): boolean {
   const ownId = o.ownId ?? null;
   if (
     (o.scope === 'routine') !== (ownId !== null) ||
+    ownId?.trim() === '' ||
     !TEXT_WORK.open ||
     !requiresProof(t) ||
     isPaused(t) ||

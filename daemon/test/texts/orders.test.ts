@@ -313,6 +313,19 @@ async function expiring(t: TestContext, days: number, total?: number) {
   return { x, order, now };
 }
 
+test('texts.work: a routine names its own id and a single order has none', async (t) => {
+  const { x, order } = await expiring(t, 3);
+  const { ownId, ...without } = order;
+  assert.equal(ownId, 'first');
+  const offered = (orderId: string, more: Partial<TextWorkOrder>): boolean =>
+    x.p.tx((tx) => offer(tx, { ...without, orderId, ...more }));
+  assert.equal(offered('none', {}), false);
+  for (const blank of ['', ' ', '\n\t']) assert.equal(offered('blank', { ownId: blank }), false);
+  assert.equal(offered('one-off', { scope: 'once', ownId: 'second' }), false);
+  assert.equal(offered('routine', { ownId: 'second' }), true);
+  assert.equal(offered('once', { scope: 'once' }), true);
+});
+
 test('texts.work: unused sends cannot carry a three-day order into day four', async (t) => {
   const { x, now } = await expiring(t, 3);
   x.p.tx((tx) => {

@@ -244,6 +244,83 @@ private func card(
   let vault = SoftwareVault()
   let keys = KeyRef(for: "one")
 
+  @Test func aTextOrderSignsOnlyTheNamedWork() async throws {
+    _ = vault.makeDeviceKey(keys)
+    let gate = try gate()
+    let order = TextWorkOrder(
+      orderId: "one", workId: "run_1", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("Send the time"), scope: .once, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", exactSha256: sha256Hex("Ten"),
+      perRun: 1, perDay: 1, issuedAt: start.millis, expiresAt: start.millis + 60_000,
+      epoch: 4, deviceId: "dev_1", exactText: "Ten")
+    let signed = try await gate.signText(order)
+    let key = try #require(try vault.signers(keys).approval).publicKey
+    let canonical = try canonicalJson(order)
+    #expect(signed.body == canonical)
+    #expect(verifySignature(signed.body, signed.signature, key))
+    var changed = order
+    changed.participants = ["two@example.org"]
+    let other = try canonicalJson(changed)
+    #expect(!verifySignature(other, signed.signature, key))
+    changed = order
+    changed.exactText = nil
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed.exactText = "Eleven"
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed.exactSha256 = nil
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = order
+    changed.deviceId = "dev_2"
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = order
+    changed.epoch += 1
+    await #expect(throws: GateError.otherEpoch) { try await gate.signText(changed) }
+    changed = order
+    changed.perDay = 2
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = order
+    changed.ownId = "own_1"
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = order
+    changed.expiresAt = start.millis
+    await #expect(throws: GateError.expired) { try await gate.signText(changed) }
+    changed = order
+    changed.scope = .routine
+    changed.destinations = [
+      TextWorkDestination(
+        account: "home", binding: 1, chat: "chat_1", participants: order.participants, group: false),
+      TextWorkDestination(
+        account: "home", binding: 1, chat: "chat_2", participants: ["two@example.org"], group: false
+      ),
+    ]
+    changed.perRun = 2
+    changed.perDay = 4
+    changed.total = 40
+    changed.timeZone = "Europe/Paris"
+    changed.schedule = "Every day at 8 am and 6 pm"
+    changed.expiresAt = start.millis + 180 * 86_400_000
+    for missing in [nil, "", " "] {
+      changed.ownId = missing
+      await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    }
+    changed.ownId = "own_1"
+    let routine = try await gate.signText(changed)
+    #expect(verifySignature(routine.body, routine.signature, key))
+    let all = try JSONDecoder().decode(TextWorkOrder.self, from: Data(routine.body.utf8))
+    #expect(all == changed && all.ownId == "own_1")
+    changed.ownId = "own_2"
+    let madeAgain = try canonicalJson(changed)
+    #expect(!verifySignature(madeAgain, routine.signature, key))
+    changed = all
+    changed.participants = ["other@example.org"]
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = all
+    changed.expiresAt += 1
+    await #expect(throws: GateError.expired) { try await gate.signText(changed) }
+    #expect(vault.state.withLock { $0.prompts.count } == 2)
+  }
+
   private func gate(at date: Date = start, epoch: Int = 4) throws -> ApprovalGate {
     ApprovalGate(
       signer: try vault.makeApprovalKey(keys), deviceId: "dev_1", epoch: epoch, now: { date })

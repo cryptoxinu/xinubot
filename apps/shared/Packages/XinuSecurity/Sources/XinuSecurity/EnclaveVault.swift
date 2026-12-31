@@ -349,6 +349,7 @@ private enum Owner {
 extension SignedBody {
   public func canonicalText() throws -> String {
     switch self {
+    case .textWork(let body): try canonicalJson(body)
     case .approval(let body): try canonicalJson(body)
     case .series(let body): try canonicalJson(body)
     case .grant(let body): try canonicalJson(body)

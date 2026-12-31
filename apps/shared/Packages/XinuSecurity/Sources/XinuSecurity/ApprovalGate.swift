@@ -181,6 +181,40 @@ public struct ApprovalGate: Sendable {
     return try await sign(grants.map { .grant(filled($0)) }, reason: reason)
   }
 
+  /// Xinu Host takes this one order, never the key that opens the app.
+  public func signText(_ order: TextWorkOrder) async throws -> SignedTextWork {
+    guard order.epoch == epoch else { throw GateError.otherEpoch }
+    let time = now().millis
+    guard order.issuedAt >= 0, order.issuedAt <= time, order.expiresAt > time else {
+      throw GateError.expired
+    }
+    let day = 86_400_000
+    let duration = order.expiresAt - order.issuedAt
+    guard let terms = TextWorkTerms(order) else { throw GateError.notOffered }
+    switch order.scope {
+    case .once:
+      guard duration <= day else { throw GateError.expired }
+      guard order.revision == 1, order.perRun == terms.destinations.count,
+        order.perDay == order.perRun, (order.total ?? order.perRun) == order.perRun,
+        order.workDigest == sha256Hex(order.purpose)
+      else { throw GateError.notOffered }
+    case .routine:
+      guard duration <= 180 * day else { throw GateError.expired }
+    case .unknown: throw GateError.notOffered
+    }
+    guard order.v == 1, order.kind == "text_work", order.deviceId == deviceId,
+      order.revision > 0, order.epoch > 0,
+      [order.orderId, order.workId, order.messageId, order.bot, order.space].allSatisfy({
+        !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      }),
+      order.workDigest.utf8.count == 64,
+      order.workDigest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+    else { throw GateError.notOffered }
+    let signed = try await sign([.textWork(order)], reason: "Allow texts for this order")[0]
+    guard order.expiresAt > now().millis else { throw GateError.expired }
+    return SignedTextWork(body: signed.body, keyId: signed.keyId, signature: signed.signature)
+  }
+
   public func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
     try await sign([body], reason: reason)[0]
   }
