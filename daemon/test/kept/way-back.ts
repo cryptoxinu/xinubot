@@ -157,6 +157,7 @@ export async function leaves(
   mkdirSync(folder);
   openKeep(packed, folder);
   const { shelf, asked, options } = await hostOf(t, version, {});
+  shelf.enable(join(folder, 'data'));
   const { entry } = shelf.put(TO);
   const { w, leave } = await openFolder(t, folder, { version, off: 5 * MINUTE, ...options });
   const { d } = w;

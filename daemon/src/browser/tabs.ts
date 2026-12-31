@@ -5,7 +5,7 @@ import type { ResourceLeases } from '../engine/types.ts';
 import { sourceRef } from '../connections/registry.ts';
 import type { Clock } from '../ports.ts';
 import { NONE } from '../tools/labels.ts';
-import { type Keeps, Line, type Want } from './line.ts';
+import { type Keeps, Line, TABS_A_RUN, type Want } from './line.ts';
 import type { Tab } from './page/tab.ts';
 import type { HoldReason, PinReason, TabAs, TabLease } from './types.ts';
 
@@ -128,6 +128,12 @@ export class Tabs {
   }
   ofRun(runId: string | null): OpenTab[] {
     return this.all.filter((o) => o.runId === runId);
+  }
+  /** A page being closed still takes a place in the line, but the run need do nothing to free it. */
+  isFullOf(runId: string): boolean {
+    const held = this.line.held;
+    const mine = held.filter((h) => h.runId === runId && this.#all.has(h.id));
+    return held.every((h) => h.runId === runId) && mine.length >= Math.min(this.#p.most(), TABS_A_RUN);
   }
 
   /** Waits in the line and answers when the tab may open. */
@@ -376,6 +382,11 @@ export class Tabs {
       throw new XinuError('lease_limit', 'two tabs wait for the owner already', { reason: 'pin_limit' });
     this.#p.leases().pin(id, until);
     o.pin = { why, until };
+  }
+  /** What the owner did there is not lost while the run waits elsewhere: the tab stays as long as it would have waited. */
+  keep(id: string): void {
+    const o = this.#all.get(id);
+    if (o?.pin != null) o.pin = { ...o.pin, why: 'solved' };
   }
   unpin(id: string): void {
     const o = this.#all.get(id);

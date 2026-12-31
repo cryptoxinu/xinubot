@@ -10,7 +10,7 @@ enum ActionWords {
   static func title(_ content: ActionContent) -> String {
     switch (content.tool, content.operation) {
     case ("draft_message", "send"): return send(content.target)
-    case ("x", "delete_own"): return "Take back a post on X"
+    case ("x", "delete_own"): return "Delete a post on X"
     case ("files_write", "write"): return "Write a file"
     case ("files_write", "edit"): return "Change a file"
     case ("files_write", "move"): return "Move a file"
@@ -155,7 +155,7 @@ enum ActionWords {
       }
       if content.target["to"] != nil { return "Send mail" }
       return content.target["participants"] != nil ? "Send text" : "Send message"
-    case ("x", "delete_own"): return "Take back"
+    case ("x", "delete_own"): return "Delete post"
     case ("files_write", "write"): return "Write file"
     case ("files_write", "edit"): return "Change file"
     case ("files_write", "move"): return "Move file"

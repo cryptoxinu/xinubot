@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import type { MessageBlock } from '@xinu/proto';
-import { actOnAnswer } from '../../src/gateway/asked.ts';
+import { actOnAnswer, putQuestion } from '../../src/gateway/asked.ts';
 import { type Store, type Tx, cardRecord } from '../../src/store/index.ts';
 import { closeQuestions } from '../../src/tools/cards/ask-owner.ts';
-import { DEVICE } from './temp-store.ts';
+import { DEVICE, NO_LABELS } from './temp-store.ts';
 
 /** The questions that code has asked, as a lab without a gateway sees and answers them. */
 export function questionsOf(store: () => Pick<Store, 'tx' | 'readTx'>) {
@@ -47,3 +47,15 @@ export function questionsOf(store: () => Pick<Store, 'tx' | 'readTx'>) {
     },
   };
 }
+
+/** A question left by a build that stopped using the plan after half an hour (former R-584). */
+export const oldBreakCard = (tx: Tx, run: { id: string; threadId: string }): string =>
+  putQuestion(tx, {
+    kind: 'after_break',
+    asks: run.id,
+    runId: run.id,
+    threadId: run.threadId,
+    labels: NO_LABELS,
+    prompt: 'Shall I go on?',
+    options: ['Go on', 'Stop'],
+  });

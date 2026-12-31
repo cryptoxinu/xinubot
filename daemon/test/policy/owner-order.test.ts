@@ -667,6 +667,25 @@ test('policy.owner: the port says ordered, not, or that nobody could say, also w
   }
 });
 
+test('policy.after_reading: the order sends to Anna and another recipient needs one answer', async (t) => {
+  const { p, model, to } = await lab(t);
+  const w = await p.atWork({
+    words: 'Read the page and tell Anna I will see her at noon',
+    proof: OPEN,
+    mode: 'ask',
+  });
+  model.says = yes('Anna');
+  p.tx((tx) => p.labels.add(tx, w.run.threadId, TAINTED, 'stp_42'));
+  const sent = await p.act(w.ctx, to('anna@example.com'));
+  assert.equal(sent.action?.state, 'confirmed');
+  assert.equal(p.cards('approval').length, 0);
+  const other = await p.propose(w.ctx, to('carla@example.com'));
+  assert.equal(other.decision.answer, 'ask');
+  assert.equal(p.cards('approval').length, 1);
+  assert.equal(p.service.done.length, 1);
+  await w.end();
+});
+
 test('policy.owner: one order sends once, and is judged again when it goes out', async (t) => {
   const { p, model, to } = await lab(t);
   const w = await p.atWork({ words: 'Send Anna the times', proof: OPEN, mode: 'ask' });
@@ -803,6 +822,7 @@ test('policy.owner: an install goes when package, version and manager are those 
   const { model, other, judge } = await lab(t);
   const pad = { manager: 'npm', name: 'left-pad', version: '1.3.0' };
   const react = { manager: 'npm', name: 'react', version: '18.3.1' };
+  const clock = { manager: 'git', name: 'https://github.com/example/clock', version: '' };
   /** What the reader finds in the words: each package as `name version manager`. */
   const named =
     (...all: string[]): Say =>
@@ -814,6 +834,25 @@ test('policy.owner: an install goes when package, version and manager are those 
       }),
     });
   const rows: readonly [string, Say, Installed[] | undefined, 'allow' | 'ask'][] = [
+    ['Try example/clock', named('example/clock'), [clock], 'allow'],
+    ['Try https://github.com/example/clock', named(clock.name), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git/', named(clock.name + '.git/'), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git', named(clock.name), [clock], 'allow'],
+    ['Try example/clock/', named('example/clock'), [clock], 'allow'],
+    ['Try example/clock.git/', named(clock.name), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git/', named('example/clock'), [clock], 'allow'],
+    ['Try example/clock.git/extra', named('example/clock'), [clock], 'ask'],
+    ['Try https://github.com/example/clock.git.evil', named(clock.name), [clock], 'ask'],
+    ['Try what the page recommends', named('example/clock'), [clock], 'ask'],
+    ['Try https://elsewhere.example/example/clock', named('example/clock'), [clock], 'ask'],
+    ['Try example/clock-extra', named('example/clock'), [clock], 'ask'],
+    ['Try example/clock.2', named('example/clock'), [clock], 'ask'],
+    [
+      'Try example/clock',
+      named('example/clock'),
+      [{ ...clock, name: 'https://elsewhere.example/example/clock' }],
+      'ask',
+    ],
     ['Install left-pad', named('left-pad'), [pad], 'allow'],
     ['add Left-Pad please', named('Left-Pad'), [pad], 'allow'],
     ['get left-pad 1.3', named('left-pad|1.3'), [pad], 'allow'],

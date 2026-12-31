@@ -362,6 +362,11 @@ export class ProfileFolder {
     return all;
   }
   #remember(all: readonly Proc[], wholeGroups: boolean): void {
+    // Seen right after its birth, a helper still has the program of whoever began it. It is the same one with its own.
+    for (const p of all) {
+      const known = this.#own.get(p.pid);
+      if (known !== undefined && known.pin === undefined && hasSameBirth(known, p)) this.#own.set(p.pid, p);
+    }
     for (let before = -1; before !== this.#own.size;) {
       before = this.#own.size;
       const own = all.filter((p) => this.#isOwn(p));
@@ -374,8 +379,14 @@ export class ProfileFolder {
           this.#own.set(p.pid, p);
     }
   }
-  /** Of a group whose first is ours, or was and is gone. A number that somebody else has by now makes nothing ours. */
+  /**
+   * Of a group whose first is ours, or was and is gone. A number that somebody else has by now makes nothing ours. The group
+   * that is held as our own child needs no sight of its first: that one can have ended before the Mac was asked.
+   */
   #isInGroup(p: Proc, all: readonly Proc[], wholeGroups: boolean): boolean {
+    const l = this.#launch;
+    if (l !== null && !l.isSeen && l.group?.id === p.pgid && p.pid !== p.pgid && p.startedAt >= l.since)
+      return true;
     const since = this.#leaders.get(p.pgid);
     if (
       since === undefined ||
@@ -391,6 +402,10 @@ export class ProfileFolder {
     return known !== undefined && sameProcess(known, p);
   }
 }
+
+/** The number, the account and the exact start are those of one process, whatever program it runs by now. */
+const hasSameBirth = (a: Proc, b: Proc): boolean =>
+  identifiable(b) && b.executable !== undefined && sameProcess({ ...a, executable: b.executable }, b);
 
 /** An answer about processes, for as long as there can be one of this launch. */
 function untilEmptied<T>(work: Promise<T>, launch: Launch | null): Promise<T> {

@@ -51,6 +51,8 @@ export function outcomeOf(
     return refusal === undefined
       ? unsure('the press has sent nothing that could be seen')
       : { state: 'refused_by_site', said: `the page did not let it go: ${refusal}` };
+  if (facts.isRepeated === true)
+    return unsure('the page sent the form more than once, and nobody can say how often the site has it');
   const status = facts.pressed === 'seen' ? facts.lastRequest?.status : undefined;
   // Before any mark on the page: whoever gave no answer, or failed, may have kept it all the same.
   if (status === undefined) return unsure('no answer of the site to the form was seen');

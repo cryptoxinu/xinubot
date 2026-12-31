@@ -27,8 +27,8 @@ import { HOLDS_SECRET } from './page/guard.ts';
 import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
-import { Profiles } from './profiles.ts';
 import { allowedAt } from './press-gate.ts';
+import { Profiles } from './profiles.ts';
 import { NO_CHROME, Running } from './running.ts';
 import { type Seen, type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
 import { type OpenTab, type PageView, Tabs, isByHand, labelsOfTab } from './tabs.ts';
@@ -109,6 +109,7 @@ export interface Order {
   files?: readonly { name: string; data: Uint8Array }[];
   to?: readonly string[];
   sends?: true;
+  makesAccount?: true;
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
   check(now: Judged, page: PageView): void | Promise<void>;
 }
@@ -215,6 +216,7 @@ export class Browser implements BrowserService {
       ...{ clock, store },
       pin: (id, until, why) => this.tabs.pin(id, until, why),
       unpin: (id) => this.tabs.unpin(id),
+      keep: (id) => this.tabs.keep(id),
       isOver: (o, kind, asked) => (kind === 'challenge' ? this.#isPassed(o) : this.#isSignedIn(o, asked)),
       claim: (t, seen) => this.sites.claim(t, seen) !== null,
     });
@@ -281,14 +283,14 @@ export class Browser implements BrowserService {
       policy.stageFor(t, [item], asks, { ...NONE, spaces: [space] });
     });
   }
-  chooseSite(space: string, origin: string, { runId }: { runId: string }): SiteChoice {
+  chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice {
     const url = URL.parse(origin);
     if (url?.protocol !== 'https:' || url.origin !== origin)
       throw new XinuError('invalid_argument', 'a site is given as https://name, without a path');
     const why = this.sites.why(url, null);
     if (why !== null) throw new XinuError('policy_blocked', why);
     const add = (t: Tx, namedTo: string[]): string => this.sites.add(t, { space, origin, namedTo });
-    return this.#p.store().tx((t) => chooseSite(t, { space, origin, runId }, add));
+    return this.#p.store().tx((t) => chooseSite(t, { space, origin, ...by }, add));
   }
   async #mayWork(): Promise<void> {
     if (this.#read(isPaused)) throw new XinuError('paused', 'Xinu Bot is paused');
@@ -397,7 +399,7 @@ export class Browser implements BrowserService {
     if (as !== 'public') await this.#profiles.ready();
     const { signal = NEVER } = o;
     // Whoever has every tab itself would wait for itself.
-    const wait = o.wait !== false && !(runId !== null && this.tabs.line.isFullOf(runId));
+    const wait = o.wait !== false && !(runId !== null && this.tabs.isFullOf(runId));
     // It can have been paused or removed meanwhile, and a tab that is listed is closed by that.
     const site = mine();
     const chrome = site === null ? space : this.sites.profileOf(site);
@@ -410,7 +412,10 @@ export class Browser implements BrowserService {
   /** Does something in a tab, after what has to hold for it. An account is looked at again after an hour (rule 40). */
   #in<T>(o: OpenTab, act: (page: PageView) => Promise<T>, more: InTab = {}): Promise<T> {
     // A look at a check for which only the owner can do something is no work of a run (rule 3).
-    if (more.asOwner !== true) this.#stayAwake(o);
+    if (more.asOwner !== true) {
+      this.#stayAwake(o);
+      if (o.pin?.why === 'solved') this.tabs.unpin(o.id);
+    }
     this.usedAt = this.#p.clock.now();
     const done = this.tabs.use(
       o,
@@ -580,6 +585,7 @@ export class Browser implements BrowserService {
         const done = await page.act(id, act, paths, check, {
           ...(order.to === undefined ? {} : { to: order.to }),
           ...(order.sends === undefined ? {} : { sends: order.sends }),
+          ...(order.makesAccount === undefined ? {} : { makesAccount: order.makesAccount }),
         });
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
@@ -1169,14 +1175,16 @@ export class Browser implements BrowserService {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
   press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
-    const { files, to, sends, signal } = o;
+    const { files, to, sends, makesAccount, signal } = o;
     let isLookedAt = false;
     const order: Order = {
       ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
       ...(sends === undefined ? {} : { sends }),
+      ...(makesAccount === undefined ? {} : { makesAccount }),
       async check(now, page) {
         isLookedAt = true;
-        if (now.class === 'order' || now.class === 'password_change') notOwnersAlone(now);
+        if (now.class === 'order' || (now.class === 'password_change' && makesAccount !== true))
+          notOwnersAlone(now);
         await o.check({ class: now.class, form: () => page.formNow(id) });
       },
     };

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { SiteEntry } from '../../../src/tasks/sites/list.ts';
-import { GAP_MS, PER_DAY, type Turn, endTurn, noteRefusal, takeTurn } from '../../../src/tasks/sites/pace.ts';
+import {
+  GAP_MS,
+  PER_DAY,
+  type Turn,
+  endTurn,
+  expirePace,
+  noteRefusal,
+  takeTurn,
+} from '../../../src/tasks/sites/pace.ts';
 import { finished } from '../../support/finished-run.ts';
 import { tempStore } from '../../support/temp-store.ts';
 
@@ -26,7 +34,8 @@ function lab(t: TestContext) {
       store.tx((tx) => {
         endTurn(tx, RONDO, { runId, now });
       }),
-    refused: (now: number): boolean => store.tx((tx) => noteRefusal(tx, RONDO, now)),
+    refused: (runId: string, now: number): boolean =>
+      store.tx((tx) => noteRefusal(tx, RONDO, { runId, now })),
   };
 }
 
@@ -49,6 +58,25 @@ test('pace: a run that ended without a word holds nobody up', (t) => {
   assert.equal(take(b, NOON + GAP_MS), null);
 });
 
+test('pace: the looks of all runs make one count, and each run has a row of its own', (t) => {
+  const { take, end, run, store } = lab(t);
+  const runs = [run('primary'), run('atlas')];
+  for (let i = 0; i < PER_DAY; i++) {
+    const id = runs[i % 2] ?? '';
+    assert.equal(take(id, NOON + i * GAP_MS), null, String(i));
+    end(id, NOON + i * GAP_MS);
+  }
+  assert.equal(take(runs[0] ?? '', NOON + PER_DAY * GAP_MS), 'day');
+  const rows = store.readTx((r) => r.prepare('SELECT * FROM site_pace').all());
+  assert.equal(rows.length, runs.length, 'each run must have its own pace row');
+  assert.deepEqual(
+    rows
+      .map(({ run_id, count, in_work }) => ({ run_id, count, in_work }))
+      .toSorted((x, y) => runs.indexOf(String(x['run_id'])) - runs.indexOf(String(y['run_id']))),
+    runs.map((run_id) => ({ run_id, count: PER_DAY / 2, in_work: 0 })),
+  );
+});
+
 test('pace: a day has its count, the next one a new one, and an entry only makes it slower', (t) => {
   const { take, run } = lab(t);
   const a = run('primary');
@@ -67,12 +95,35 @@ test('pace: a day has its count, the next one a new one, and an entry only makes
 });
 
 test('refusal-stops: three refusals within a week are said once, and then counted anew', (t) => {
-  const { take, run, refused } = lab(t);
-  take(run('primary'), NOON);
+  const { take, end, run, refused } = lab(t);
+  // Whichever run it was: the site has sent the same person away.
+  const [a, b] = [run('primary'), run('atlas')];
+  take(a, NOON);
+  assert.equal(refused(a, NOON), false);
+  end(a, NOON);
+  take(b, NOON + DAY);
   assert.deepEqual(
-    [0, 1, 2, 3, 4].map((d) => refused(NOON + d * DAY)),
-    [false, false, true, false, false],
+    [1, 2, 3, 4].map((d) => refused(b, NOON + d * DAY)),
+    [false, true, false, false],
   );
   // The two of before are longer ago than a week by then.
-  assert.equal(refused(NOON + 13 * DAY), false);
+  assert.equal(refused(b, NOON + 13 * DAY), false);
+});
+
+test('pace-expires: which site was looked at is forgotten after a week, and no sooner', (t) => {
+  const { take, run, store } = lab(t);
+  const a = run('primary');
+  take(a, NOON);
+  take(a, NOON + 3 * DAY, null, 'https://kestrel.example');
+  const left = (now: number): string[] =>
+    store.tx((tx) => {
+      expirePace(tx, now);
+      return tx
+        .prepare('SELECT origin FROM site_pace')
+        .all()
+        .map((x) => String(x['origin']));
+    });
+  assert.equal(left(NOON + 7 * DAY).length, 2);
+  assert.deepEqual(left(NOON + 7 * DAY + 1), ['https://kestrel.example']);
+  assert.deepEqual(left(NOON + 11 * DAY), []);
 });

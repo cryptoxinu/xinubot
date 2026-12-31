@@ -96,7 +96,7 @@ export async function search(p: MailToolParts, a: SearchArgs, ctx: ToolContext):
   );
   const [first] = unread;
   // With one that answers, the bot goes on and says which one it could not read.
-  if (first !== undefined && unread.length === accounts.length) return notGiven(p, first, ctx);
+  if (first !== undefined && unread.length === accounts.length) return notGiven(p, first);
   const mails = found
     .flat()
     .sort((x, y) => y.date - x.date)
@@ -279,7 +279,7 @@ function ended(p: MailToolParts, u: Unread, ctx: ToolContext): ToolResult {
   // An id that is not there says nothing of the account.
   const isAnswer = u.error instanceof XinuError && ['not_found', 'disk_low'].includes(u.error.code);
   if (!isAnswer) p.refused().refuse(ctx.runId, u.account.id, 'a mail', whyOf(p, u.account, u.error));
-  return notGiven(p, u, ctx);
+  return notGiven(p, u);
 }
 /** The sign-in that the run waited for has come, or not. */
 export const afterSignIn = (by: string): ToolResult => ({

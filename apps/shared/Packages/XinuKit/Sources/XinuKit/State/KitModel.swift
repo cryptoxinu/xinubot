@@ -47,7 +47,7 @@ public final class KitModel {
     let sound = view.sound
     sent = sound
     self.view = sound
-    self.state = Rules.fitting(sound, state)
+    self.state = Self.localState(sound, state)
     isOfEngine = ofEngine
     unnamed = Rules.unnamed(sound)
     work()
@@ -57,7 +57,7 @@ public final class KitModel {
   public func take(_ view: KitView) {
     sent = view.sound
     unnamed = Rules.unnamed(sent)
-    state = Rules.fitting(sent, state)
+    state = Self.localState(sent, state)
     reading = [:]
     work()
   }

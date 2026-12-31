@@ -24,7 +24,7 @@ const over =
     return { state: 'out_of_budget', limit };
   };
 
-test('budget.stops: the first stop is told, the second holds it, and a limit of the owner counts for neither', async (t) => {
+test('budget.stops: a stop is told once and holds nothing, and a limit of the owner counts for none', async (t) => {
   const lab = await start(t);
   const made = await lab.make(watch('shop'));
   lab.b.worker.next.push(over('day'));
@@ -38,14 +38,12 @@ test('budget.stops: the first stop is told, the second holds it, and a limit of 
   assert.match(lab.notices('automation_budget').join(), /stopped at its budget of 0\.05 dollars a run/);
   lab.b.worker.next.push(over('run'));
   await lab.pass(HOUR);
-  assert.deepEqual(
-    lab.stored().holds.map((h) => h.cause),
-    ['budget'],
-  );
+  assert.deepEqual([lab.stored().holds, lab.stored().budgetHits], [[], 2]);
+  assert.equal(lab.notices('automation_budget').length, 1);
   assert.equal(lab.stored().failures, 0, 'money and failures are counted apart');
   const { length } = lab.runs();
   await lab.pass(3 * HOUR, HOUR);
-  assert.equal(lab.runs().length, length);
+  assert.equal(lab.runs().length, length + 3, 'it goes on at its times');
 
   await lab.sign(made);
   assert.deepEqual([lab.stored().holds, lab.stored().budgetHits], [[], 0]);

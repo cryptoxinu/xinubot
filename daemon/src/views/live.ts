@@ -1,3 +1,4 @@
+import { extras } from './bundle.ts';
 import type { Block, Json, JsonObject, Labels, Source, View } from '@xinu/proto';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Host } from '../host.ts';
@@ -180,7 +181,7 @@ export class LiveViews {
     // What the bot gave itself is as old as it was.
     const typed = composed === undefined && was.blocks.some(isTyped) ? (was.asOf ?? now) : now;
     const asOf = Math.min(whole.asOf ?? now, typed, made?.asOf ?? now);
-    return { labels, whole: { ...whole, asOf, ...byCode } };
+    return { labels, whole: { ...whole, asOf, ...byCode, ...extras(was) } };
   }
 
   #put(t: Tx, before: StoredView, { whole: read, labels }: Read, seen: number | undefined): void {

@@ -2,7 +2,17 @@ import type { TaskJson, TaskSource } from '../schema/types.ts';
 import type { ResultRow } from '../ends/rows.ts';
 import type { PageLine, PageRow } from '../lookup/page.ts';
 import { siteKey } from '../../policy/named-sites.ts';
-import { type Money, moneyIn, pointsIn, shownMoney, shownPoints } from './money.ts';
+import { measureOf } from '../ends/measure.ts';
+import {
+  type Money,
+  type PointsUnit,
+  besidePoints,
+  moneyIn,
+  pointsIn,
+  shownMoney,
+  shownPoints,
+  unitIn,
+} from './money.ts';
 
 export type Taxes = 'in' | 'before' | 'unknown';
 /** One row of a comparison, as code read it (R-380). */
@@ -78,6 +88,17 @@ const linkIn = (lines: readonly PageLine[], page: string, origin: string): strin
   return own[0];
 };
 
+/** What the page says of the money beside the points, as it stands there. Null: nothing comes to them. */
+function cashText({ [POINTS]: points = '', [CASH]: cash }: Offer['fields']): string | null {
+  const said = cash ?? besidePoints(points);
+  return said === null || !/[\p{L}\d]/u.test(said) || measureOf(said)?.value === 0 ? null : said;
+}
+/** What the points of a row are called on its page. */
+export const unitOf = (o: Pick<Offer, 'fields'>): PointsUnit => unitIn(o.fields[POINTS] ?? '');
+/** Money comes to its points, and code cannot say how much: such a row is shown and ranked nowhere. */
+export const hasOpenCash = (o: Pick<Offer, 'points' | 'cash' | 'fields'>): boolean =>
+  o.points !== undefined && o.cash === undefined && cashText(o.fields) !== null;
+
 export function offerOf(
   row: PageRow,
   rest: readonly PageLine[],
@@ -96,17 +117,18 @@ export function offerOf(
   },
 ): Offer {
   const { source, seenAt, freshMs, page, capture, wantsCode: isWanted, ...known } = at;
-  const { [TOTAL]: whole, [POINTS]: points, [CASH]: cash } = row.cells;
+  const { [TOTAL]: whole, [POINTS]: points } = row.cells;
   const n = points === undefined ? null : pointsIn(points);
   const total = whole === undefined ? null : moneyIn(whole);
   // "42,000 points + 96 EUR" can stand in one place, and the money is what is left of it.
-  const beside = cash ?? (points === undefined ? undefined : /\+\s*(.+)$/u.exec(points)?.[1]);
-  const money = beside === undefined ? null : moneyIn(beside);
+  const beside = cashText(row.cells);
+  const money = beside === null || BEFORE_TAX.test(beside) ? null : moneyIn(beside);
+  // With points the sum in money is no price of the whole, also where nobody can read how many they are.
+  const isInPoints = n !== null || /\d/.test(points ?? '');
   const link = linkIn(row.lines, page, source.origin);
   return {
     ...{ ...known, source: source.id, seenAt, freshUntil: seenAt + freshMs, fields: row.cells },
-    // With points the sum in money is no price of the whole.
-    ...(total === null || n !== null ? {} : { total: { ...total, taxes: taxesOf(row.lines, rest) } }),
+    ...(total === null || isInPoints ? {} : { total: { ...total, taxes: taxesOf(row.lines, rest) } }),
     ...(n === null ? {} : { points: n }),
     ...(n === null || money === null ? {} : { cash: money }),
     // Codes come with L89e. Until then none is typed, so none was taken.
@@ -119,8 +141,11 @@ export function offerOf(
 /** What a row costs, in words of code with the figures of the page. */
 export function priceOf(o: Offer): string {
   if (o.points !== undefined)
-    return [shownPoints(o.points), ...(o.cash === undefined ? [] : [shownMoney(o.cash)])].join(' + ');
-  if (o.total === undefined) return o.fields[TOTAL] ?? o.fields[POINTS] ?? 'not given';
+    return [
+      shownPoints(o.points, unitOf(o)),
+      ...(o.cash !== undefined ? [shownMoney(o.cash)] : hasOpenCash(o) ? [cashText(o.fields) ?? ''] : []),
+    ].join(' + ');
+  if (o.total === undefined) return o.fields[POINTS] ?? o.fields[TOTAL] ?? 'not given';
   const { taxes } = o.total;
   return `${shownMoney(o.total)}${taxes === 'before' ? ' before taxes' : ''}`;
 }

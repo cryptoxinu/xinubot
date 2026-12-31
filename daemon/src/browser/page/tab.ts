@@ -46,8 +46,11 @@ import {
   type Sending,
   answerTo,
   answersOf,
+  contentOf,
   flat,
+  isRepeated,
   tells,
+  withoutHeld,
 } from './requests.ts';
 import {
   type RawAsk,
@@ -121,6 +124,8 @@ export interface Holding {
   /** Only checkout can recognize a bank's form after the authorized press. */
   bankCheck?: (body: string) => boolean;
   signal?: AbortSignal;
+  /** A new password may be typed. */
+  makesAccount?: true;
 }
 interface Known {
   line: Line;
@@ -221,6 +226,9 @@ export class Tab {
   #strayed: Strayed | null = null;
   /** Something of the last press has left the page that can have been the form. */
   #isOut = false;
+  /** What of the form has left the page at the last press, and what was held back because it had left already. */
+  readonly #gone = new Set<string>();
+  #held: Pick<Going, 'url' | 'method'>[] = [];
   /** The page wanted to send its form while a field was filled in, and was not let. */
   #sentItself = false;
   /** Whom the form may reach. */
@@ -318,19 +326,22 @@ export class Tab {
    * the form is in it, or when it is the one that Chrome makes of that form. Whatever else the page asks for beside it
    * proves nothing, and one that fails beside it leaves it open.
    */
-  get #answerToForm(): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted'> {
+  get #answerToForm(): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted' | 'isRepeated'> {
     const strayed = this.#strayed && { strayed: this.#strayed.host, wanted: this.#strayed.origins };
     // A question that is still open can be the first half of it.
-    const isOpen = this.#sent.some((s) => !s.isOver);
+    const sent = withoutHeld(this.#sent, this.#held);
+    const isOpen = sent.some((s) => !s.isOver);
     if (!this.#isOut && !isOpen)
       return strayed === null ? { pressed: 'nothing' } : { pressed: 'held', ...strayed };
     // Whatever the site says beside it: a part of it was to go to somebody else.
     if (strayed !== null) return { pressed: 'unsure', ...strayed };
-    const answer = this.#form === null ? null : answerTo(this.#form, this.#sent);
-    return answer === null ? { pressed: 'unsure' } : { pressed: 'seen', lastRequest: answer };
+    const answer = this.#form === null ? null : answerTo(this.#form, sent);
+    if (answer !== null) return { pressed: 'seen', lastRequest: answer };
+    const isTwice = this.#form !== null && isRepeated(this.#form, sent);
+    return { pressed: 'unsure', ...(isTwice ? { isRepeated: true as const } : {}) };
   }
   get #answers(): Sent {
-    return answersOf(this.#sent, this.#form);
+    return answersOf(withoutHeld(this.#sent, this.#held), this.#form);
   }
   get snapshotId(): string | null {
     return this.#look?.id ?? null;
@@ -397,7 +408,8 @@ export class Tab {
   /** What the last press has done counts no more. */
   #begins(): void {
     [this.#sent, this.#form, this.#strayed] = [[], null, null];
-    [this.#isOut, this.#sentItself] = [false, false];
+    [this.#isOut, this.#sentItself, this.#held] = [false, false, []];
+    this.#gone.clear();
   }
   /** Nobody fills in a form here any more, so nothing that leaves the page is held back. */
   async letGo(): Promise<void> {
@@ -706,7 +718,7 @@ export class Tab {
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
-    { to, sends, signal, bankCheck }: Holding = {},
+    { to, sends, signal, bankCheck, makesAccount }: Holding = {},
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -726,7 +738,7 @@ export class Tab {
     // Zero would be no limit at all for the library.
     const left = (): number => Math.max(1, end - this.#p.clock.elapsed());
     try {
-      await this.#reach(a, target, look, left);
+      await this.#reach(a, target, look, left, makesAccount === true);
       if (to !== undefined) {
         this.#to = to;
         await this.#guard.hold((r) =>
@@ -843,6 +855,7 @@ export class Tab {
         this.#sentItself = true;
         return false;
       }
+      if (!onlyAsks && !isFilling && (r.isDocument || holds) && this.#isAgain(r)) return false;
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
     }
@@ -867,6 +880,20 @@ export class Tab {
     const isForm = holds || isUnread || (r.isDocument && !onlyAsks);
     if (!isForm && (onlyAsks || isOfSite)) return true;
     if (isForm) this.#stray(url);
+    return false;
+  }
+  /**
+   * The page sends its form once more with the same in it, as one does that has two listeners for its button: the owner has
+   * signed for one press, so this one stays here. A site that leads the form on asks for it again itself.
+   */
+  #isAgain(r: Going): boolean {
+    if (r.isLedOn) return false;
+    const content = contentOf(r);
+    if (this.#gone.has(content)) {
+      this.#held = [...this.#held, { url: r.url, method: r.method }];
+      return true;
+    }
+    this.#gone.add(content);
     return false;
   }
   #stray(url: URL): void {
@@ -958,7 +985,13 @@ export class Tab {
    * Until the element can take what comes to it. Nothing is pressed or typed here, so what ends here was not given to
    * the page. The library's own trial press is not used: its events can be heard by a page that listens early enough.
    */
-  async #reach(a: BrowserAct, target: Locator | null, look: Look, left: () => number): Promise<void> {
+  async #reach(
+    a: BrowserAct,
+    target: Locator | null,
+    look: Look,
+    left: () => number,
+    makesAccount: boolean,
+  ): Promise<void> {
     if (a.kind === 'key' && target === null) {
       // Nobody can say where the next field is, and it could be the one of the check.
       if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
@@ -978,7 +1011,7 @@ export class Tab {
     if (a.kind === 'select' && raw?.tag !== 'select')
       throw new XinuError('invalid_argument', 'this is no list of the page: click it, then click a choice');
     if (a.kind === 'type') {
-      if (raw?.isSecret === true)
+      if (raw?.isSecret === true && !(makesAccount && raw.inputType === 'password'))
         throw new XinuError(
           'policy_blocked',
           'this field is for a secret, which the owner types: use sign_in for a login, and else ask them for it',
@@ -1023,7 +1056,11 @@ export class Tab {
       case 'select':
         return void (await target.selectOption(a.values, { timeout: left() }));
       case 'type':
-        return this.#type(a.text, a.replace === true, target, raw, left);
+        await this.#type(a.text, a.replace === true, target, raw, left);
+        // Nobody can read it later, so it is looked at here whether the page took it as it is.
+        if (raw?.isSecret === true && (await target.inputValue({ timeout: left() })) !== a.text)
+          throw new XinuError('tool_failed', 'the page does not take this password as it is');
+        return;
       case 'upload': {
         if (raw?.inputType === 'file') return target.setInputFiles([...files], { timeout: left() });
         const [chooser] = await Promise.all([
@@ -1539,6 +1576,7 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
   return {
     ...{ ref, key: `${frameOrigin}/${f.key}`, frameOrigin, label: f.label, tag: f.tag },
     ...{ required: f.required, visible: f.visible, value },
+    ...(raw.isSecret && raw.isFilled ? { isFilled: true as const } : {}),
     ...(f.help === '' ? {} : { help: f.help }),
     ...(f.inputType === '' ? {} : { inputType: f.inputType }),
     ...(f.token === '' ? {} : { token: f.token }),

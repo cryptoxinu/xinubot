@@ -226,14 +226,6 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           (why === 'cooling' || why === 'quota') && planOf(ref)?.planLimited(signInOf(ref)) != null;
         return resolved.skipped.find(isHeld)?.ref ?? null;
       };
-      /** The model of a plan that a run would be given now, and whether none that is no plan could answer in its place. */
-      const passedPlan = (run: Run): { ref: ModelRef; isAlone: boolean } | null => {
-        const ref = laneModel(run);
-        if (ref === null || !canRun(ref)) return null;
-        const resolved = resolvedFor(run);
-        const open = resolved?.outcome === 'ok' ? openOf(resolved) : [];
-        return { ref, isAlone: open.every((r) => planOf(r) !== null) };
-      };
       h.provide(
         'planner',
         new Planner({
@@ -281,7 +273,6 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             const lane = ref === undefined ? null : planOf(ref);
             return ref === undefined || lane === null ? null : { ref, make: () => lane.make(ref) };
           },
-          passedPlan,
           waitsForPlan: (run) => planLeaves.waitForPlan(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),

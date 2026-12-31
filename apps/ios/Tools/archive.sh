@@ -38,6 +38,8 @@ prefix="$(value XINU_PREFIX)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+internal=''
+if [ "$method" = app-store-connect ]; then internal='<key>testFlightInternalTestingOnly</key><true/>'; fi
 outside=''
 if [ -n "$more" ]; then
   outside="<key>$prefix.phone.share</key><string>$(value XINU_SHARE_PROFILE)</string>"
@@ -50,6 +52,7 @@ cat >"$work/export.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
   <key>method</key><string>$method</string>
+  $internal
   <key>destination</key><string>export</string>
   <key>signingStyle</key><string>manual</string>
   <key>teamID</key><string>$team</string>

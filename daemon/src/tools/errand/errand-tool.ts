@@ -10,6 +10,8 @@ import { TOOL, keyOf } from '../../errands/parts.ts';
 import { shownErrand, shownMap, shownPlan } from '../../errands/words-of.ts';
 import { isProvedUndone, isSentByItself } from '../../errands/fill.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
+import type { OwnerOrder } from '../../policy/types.ts';
+import { domainOf } from '../../connectors/shared/handles.ts';
 import { result } from '../browser/browser-tool.ts';
 import { NONE } from '../labels.ts';
 import { NeverBegun } from '../limits.ts';
@@ -25,6 +27,7 @@ export interface ErrandToolParts {
   parts: ErrandParts;
   errands: Errands;
   addresses(): AddressRecord;
+  ownerOrder(): OwnerOrder;
 }
 interface IdArgs {
   errandId: string;
@@ -90,16 +93,38 @@ export function errandTool(o: ErrandToolParts): Tool {
           : 'nothing is typed yet: first name the one button of each page in `undecided`, with `plan` and `buttons`, or with `ask` and `control` where its class is unknown',
     });
   };
+  // A mail gives this exact link to the form tool alone. It still needs the owner's order before navigation.
+  const formSource = async (threadId: string, url: string) => {
+    const record = o.addresses();
+    const facts = await record.facts(threadId, url);
+    const mail = await record.formMail(threadId, url);
+    const address =
+      mail === undefined
+        ? facts
+        : { ...facts, unchanged: true, siteGiven: true, composedLength: 0, learnedFrom: mail.from };
+    return { address, mail };
+  };
   const open = async (args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const a = args as { address: string; purpose: string; for?: string };
-    const { learnedFrom } = await o.addresses().facts(ctx.threadId, a.address);
-    const e = errands.begin(a, ctx, learnedFrom);
+    const { address, mail } = await formSource(ctx.threadId, a.address);
+    const sender = mail?.sender;
+    const origin = URL.parse(a.address)?.origin ?? '';
+    const order = await o.ownerOrder().of({
+      ...{ runId: ctx.runId, stepId: ctx.stepId, tool: TOOL, operation: 'open', effect: 'read' },
+      ...{ subject: null, risks: [], machine: 'host', account: null },
+      target: { url: a.address, origin, ...(sender === undefined ? {} : { sender: domainOf(sender) }) },
+      address,
+      payload: new TextEncoder().encode(
+        `Open the form ${a.address}${sender === undefined ? '' : ` from ${sender}`}`,
+      ),
+    });
+    const from = mail === undefined ? address.learnedFrom : (sender ?? 'a mail');
+    const e = errands.begin(a, ctx, {
+      ...(from === undefined ? {} : { from }),
+      ...(mail !== undefined || order.answer !== 'nobody could say' ? { order } : {}),
+    });
     if (e.state === 'proposed')
-      return waits(
-        ctx,
-        e,
-        'the owner did not name this address: they decide on the card whether it is opened',
-      );
+      return waits(ctx, e, 'the owner did not ask for this: they decide on the card whether it is opened');
     if (e.state !== 'planning') return status(e, ctx);
     return readForm(e.id, ctx);
   };
@@ -279,7 +304,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       return {
         ...{ ...plain, target: { url: address, origin } },
         payload: new TextEncoder().encode(`Open the form ${address}`),
-        address: await o.addresses().facts(ctx.threadId, address),
+        address: (await formSource(ctx.threadId, address)).address,
       };
     },
 

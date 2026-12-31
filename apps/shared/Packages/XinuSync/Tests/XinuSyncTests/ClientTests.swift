@@ -282,6 +282,34 @@ private func newClient(
     #expect(device.client.isLocked)
   }
 
+  @Test func lockedBackgroundPurgeIsStillKnownAtUnlock() async throws {
+    let daemon = FakeDaemon()
+    let mirror = FolderVault(folder: Opened.folder(), key: Data(repeating: 7, count: 32))
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: mirror,
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true))
+    let first = try await device.open()
+    let before = try await first.store.link().purgeGeneration
+    await device.client.take(.locked)
+    try await eventually("closed") { (try? await first.store.link()) == nil }
+    await daemon.append(
+      .purgeApplied(PurgeApplied(n: 1, tombstoneId: "tmb_1", refs: ["rec_1"], seqs: [])), in: nil)
+    let during = try await device.client.borrow { background, _ in
+      #expect(background !== first)
+      try await eventually("background purge") { background.news.library.purges > 0 }
+      return try await background.store.link().purgeGeneration
+    }
+    #expect(device.client.isLocked)
+    #expect(during == before + 1)
+    await device.client.take(.unlocked)
+    await device.client.take(.input)
+    let second = try opened(device.client)
+    #expect(second !== first)
+    #expect(try await second.store.link().purgeGeneration == during)
+    #expect(second.news.library.purges == 0)
+    await device.client.take(.locked)
+  }
+
   /// What the owner sent without a way to the daemon arrives once, also where the store is in memory only.
   @Test(arguments: [true, false]) func theLockLosesNothingThatWasSent(isOnDisk: Bool) async throws {
     let folder = Opened.folder()

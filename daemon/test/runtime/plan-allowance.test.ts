@@ -351,6 +351,16 @@ test('allowance.atomic: no used turn can commit ahead of its answer and usage', 
   assert.ok(broken.mock.callCount() >= 2);
   assert.equal(sent(d), 1);
   assert.equal(run.state, 'failed');
+  assert.equal(
+    d.rows('SELECT state_reason FROM runs WHERE id = ?', run.id)[0]?.['state_reason'],
+    'answer_not_saved',
+  );
+  assert.deepEqual(
+    d
+      .rows('SELECT s.status FROM steps s JOIN plan_turns p ON p.step_id = s.id WHERE p.run_id = ?', run.id)
+      .map((r) => r['status']),
+    ['failed'],
+  );
   assert.deepEqual(
     d.rows('SELECT state FROM plan_turns').map((r) => r['state']),
     ['used'],
@@ -522,6 +532,14 @@ test('allowance.today: signed, tool-free and limited to a fifth, with no effect 
   // A fifth of six is still one turn.
   await allow(d, account, 6);
   assert.equal(await ask(), 'From the plan.');
+  const [notice] = d.rows(
+    "SELECT origin, is_origin_said, state, ended_at FROM runs WHERE thread_id = ? AND source = 'automation'",
+    threadId,
+  );
+  assert.equal(notice?.['origin'], 'owner');
+  assert.equal(notice?.['is_origin_said'], 1);
+  assert.equal(notice?.['state'], 'succeeded');
+  assert.equal(typeof notice?.['ended_at'], 'number');
   assert.deepEqual(d.probe.sessions[0]?.opts.mcpServers['xinu']?.tools, []);
   assert.deepEqual(d.probe.sessions[0]?.opts.tools, []);
   assert.equal(await ask(), null);

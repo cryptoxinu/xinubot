@@ -141,7 +141,7 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'The owner signs in to a site by hand: `account` of its connection, or `site` as https://name. Gives a `tab`, or `accounts` to ask about.',
+      'The owner signs in by hand: `account`, or `site` as https://name (`another`: one more). Gives a `tab`.',
     load: 'always',
     operations: {
       sign_in: {
@@ -150,6 +150,7 @@ export function signInTool(p: SignInParts): Tool {
           properties: {
             account: { type: 'string', maxLength: 64 },
             site: { type: 'string', maxLength: 300 },
+            another: { type: 'boolean' },
           },
           ...{ additionalProperties: false },
         },
@@ -185,8 +186,9 @@ export function signInTool(p: SignInParts): Tool {
           { notYet: 'sites' },
         );
       const { space, runId } = ctx;
-      const { account: given, site } = asked(args);
-      const chosen = given === null ? browser.chooseSite(space, site, { runId }) : { account: given };
+      const { account: given, site, another } = asked(args);
+      const chosen =
+        given === null ? browser.chooseSite(space, site, { runId, another }) : { account: given };
       if (chosen === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
       if ('which' in chosen) return severalAt(chosen.which);
       return signIn(browser.siteFor(chosen.account, { runId, space, signingIn: true }), ctx);
@@ -229,11 +231,11 @@ const severalAt = (accounts: readonly NamedAccount[]): ToolResult => ({
   ...{ labels: NONE, isError: true, applied: false },
 });
 /** One of the two. Of an address only its site counts. */
-function asked(args: unknown): { account: string | null; site: string } {
-  const { account, site } = args as { account?: string; site?: string };
+function asked(args: unknown): { account: string | null; site: string; another: boolean } {
+  const { account, site, another = false } = args as { account?: string; site?: string; another?: boolean };
   if ((account === undefined) === (site === undefined))
     throw new XinuError('invalid_argument', 'give either account or site');
-  return { account: account ?? null, site: URL.parse(site ?? '')?.origin ?? '' };
+  return { account: account ?? null, site: URL.parse(site ?? '')?.origin ?? '', another };
 }
 const UNNAMED =
   'the owner has not named this site and keeps no login for it: ask them for its address, or whether you should sign in there';

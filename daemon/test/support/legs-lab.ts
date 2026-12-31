@@ -9,6 +9,7 @@ import {
   type RunOutcome,
   type RunPlan,
 } from '../../src/engine/types.ts';
+import type { Host } from '../../src/host.ts';
 import { Planner } from '../../src/runtime/planner.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { type EngineTest, engineStart, phone, until } from './engine-start.ts';
@@ -86,9 +87,14 @@ export function legIn(
   writeIn(ctx, digest, line);
   return legsOfRun(ctx).next(() => undefined);
 }
-export async function legsLab(t: TestContext, more: Partial<RunPlan> = {}): Promise<LegsTest> {
+export async function legsLab(
+  t: TestContext,
+  more: Partial<RunPlan> = {},
+  wire?: (h: Host) => void,
+): Promise<LegsTest> {
   const y = (await engineStart(t, {
     wire(h) {
+      wire?.(h);
       const planner = new Planner({ store: () => h.store });
       h.provide('planner', {
         plan: (run) => ({ ...planner.plan(run), ...more }),

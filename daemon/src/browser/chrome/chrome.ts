@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { pause } from '../../clock.ts';
@@ -147,6 +147,8 @@ export class Chrome {
     let c: Chrome | null = null;
     try {
       const { chromium } = await library();
+      // The sign-ins of the last time come back, and none of its pages: nobody has asked for those.
+      await rm(join(o.profile, 'Default', 'Sessions'), { recursive: true, force: true });
       // After the last wait before it: one that was told to end begins nothing any more.
       o.signal.throwIfAborted();
       const executablePath = join(o.app, 'Contents', 'MacOS', 'Google Chrome');

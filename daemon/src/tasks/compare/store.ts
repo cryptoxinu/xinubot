@@ -24,7 +24,7 @@ const read = (x: Record<string, unknown>): Offer => {
 export const offersOf = (r: Reader, runId: string): Offer[] =>
   r.prepare('SELECT * FROM task_offers WHERE run_id = ? ORDER BY rowid').all([runId]).map(read);
 
-type Files = Pick<BlobStore, 'addRef' | 'dropRef'>;
+type Files = Pick<BlobStore, 'addRef' | 'dropNow'>;
 export function putOffers(t: Tx, files: Files, all: readonly Offer[], now: number): void {
   const [first] = all;
   const thread = first === undefined ? null : threadOfRun(t, first.runId);
@@ -50,19 +50,29 @@ export function putOffers(t: Tx, files: Files, all: readonly Offer[], now: numbe
     ]);
   }
 }
+/** With the last row that a page proves, the page goes too, and not only with the next sweep. */
 const gone = (t: Tx, files: Files, rows: readonly Record<string, unknown>[]): void => {
-  for (const { capture } of rows) if (typeof capture === 'string') files.dropRef(t, capture);
+  for (const { capture } of rows) if (typeof capture === 'string') files.dropNow(t, capture);
 };
-/** What is read anew takes the place of what was read there before. */
-export function dropOffers(t: Tx, files: Files, at: { runId: string; source: string; kind?: string }): void {
+/**
+ * What is read anew takes the place of what was read there before. `but`: the new rows. They are there first, since the
+ * same page can prove them, and it goes with its last row.
+ */
+export function dropOffers(
+  t: Tx,
+  files: Files,
+  at: { runId: string; source: string; kind?: string; but?: readonly Offer[] },
+): void {
+  const but = JSON.stringify((at.but ?? []).map((o) => o.id));
   gone(
     t,
     files,
     t
       .prepare(
-        'DELETE FROM task_offers WHERE run_id = ?1 AND source = ?2 AND (?3 IS NULL OR kind = ?3) RETURNING capture',
+        `DELETE FROM task_offers WHERE run_id = ?1 AND source = ?2 AND (?3 IS NULL OR kind = ?3)
+           AND id NOT IN (SELECT value FROM json_each(?4)) RETURNING capture`,
       )
-      .all([at.runId, at.source, at.kind ?? null]),
+      .all([at.runId, at.source, at.kind ?? null, but]),
   );
 }
 const KEPT_MS = 30 * 86_400_000;

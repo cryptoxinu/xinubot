@@ -795,6 +795,15 @@ private let makers: [String: [String]] = {
     }
   }
 
+  @Test func aMacThatFellAsleepCanBeWaitedForOrStopped() throws {
+    var model = try card(Samples.files(isEmpty: true))
+    model.looked = [LookedPlace(label: "Desk", mac: "desk", state: .timedOut, found: 0)]
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["look_when_on"])
+    model.looked[0].waiting = true
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["none"])
+    #expect(FilesModule.silent(model).first?.contains("reconnects") == true)
+  }
+
   @Test func theDraftAndWhomItGoesToStandWithTheFiles() throws {
     var model = try card(Samples.files())
     #expect(FilesModule.goal(model) == nil && FilesModule.people(model).isEmpty)

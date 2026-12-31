@@ -263,6 +263,21 @@
         "save": { "effect": "by_zone" }
       }
     },
+    "own_mac": {
+      "load": "deferred",
+      "lane": "L60c",
+      "labels": ["per_result", "untrusted"],
+      "operations": {
+        "open": { "effect": "by_call" },
+        "run": { "effect": "by_call" },
+        "look": { "effect": "read" },
+        "stop": { "effect": "internal_write" },
+        "give": { "effect": "by_call" },
+        "take": { "effect": "internal_write" },
+        "skill": { "effect": "by_call" },
+        "agent": { "effect": "by_call" }
+      }
+    },
     "document": {
       "load": "deferred",
       "lane": "L51a",

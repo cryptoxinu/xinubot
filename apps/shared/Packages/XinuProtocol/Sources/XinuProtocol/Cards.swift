@@ -1677,7 +1677,7 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
-/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.
+/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did.
 public struct SecretFormCard: Codable, Sendable, Equatable {
   public var itemKind: VaultKind
   public var fields: [VaultFieldShown]
@@ -1685,14 +1685,18 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
   public var bot: String?
   public var outside: Bool?
   public var saved: VaultChip?
+  public var once: String?
+  public var given: Bool?
 
-  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil) {
+  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil, once: String? = nil, given: Bool? = nil) {
     self.itemKind = itemKind
     self.fields = fields
     self.why = why
     self.bot = bot
     self.outside = outside
     self.saved = saved
+    self.once = once
+    self.given = given
   }
 }
 
@@ -2887,6 +2891,28 @@ public struct ErrandFromTerms: Codable, Sendable, Equatable {
   }
 }
 
+/// The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is.
+public struct ErrandFromNewPassword: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+
+  public init(field: String) {
+    self.kind = "new_password"
+    self.field = field
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "new_password", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+  }
+}
+
 /// value: of the option, not its text. bot: a bot chose it.
 public struct ErrandFromOption: Codable, Sendable, Equatable {
   public let kind: String
@@ -2988,6 +3014,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
   case owner(ErrandFromOwner)
   case draft(ErrandFromDraft)
   case terms(ErrandFromTerms)
+  case newPassword(ErrandFromNewPassword)
   case option(ErrandFromOption)
   case `default`(ErrandFromDefault)
   case blank(ErrandFromBlank)
@@ -3003,6 +3030,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case "owner": self = .owner(try ErrandFromOwner(from: decoder))
     case "draft": self = .draft(try ErrandFromDraft(from: decoder))
     case "terms": self = .terms(try ErrandFromTerms(from: decoder))
+    case "new_password": self = .newPassword(try ErrandFromNewPassword(from: decoder))
     case "option": self = .option(try ErrandFromOption(from: decoder))
     case "default": self = .`default`(try ErrandFromDefault(from: decoder))
     case "blank": self = .blank(try ErrandFromBlank(from: decoder))
@@ -3019,6 +3047,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case .owner(let value): try value.encode(to: encoder)
     case .draft(let value): try value.encode(to: encoder)
     case .terms(let value): try value.encode(to: encoder)
+    case .newPassword(let value): try value.encode(to: encoder)
     case .option(let value): try value.encode(to: encoder)
     case .`default`(let value): try value.encode(to: encoder)
     case .blank(let value): try value.encode(to: encoder)
@@ -3164,7 +3193,7 @@ public enum ErrandState: OpenEnum {
   }
 }
 
-/// Written before any page was read. message or card: where the owner named the address.
+/// Written before any page was read. message or card: where the owner ordered it.
 public struct ErrandInstruction: Codable, Sendable, Equatable {
   public var errandId: ErrandId
   public var site: String
@@ -4338,14 +4367,20 @@ public struct FileCandidate: Codable, Sendable, Equatable {
 
 public struct LookedPlace: Codable, Sendable, Equatable {
   public var label: String
+  public var mac: DeviceId?
+  public var seenAt: Millis?
+  public var waiting: Bool?
   public var state: State
   public var found: Int
   public var namesOnly: Bool?
   public var cut: Bool?
   public var limits: [LookedLimit]?
 
-  public init(label: String, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil, limits: [LookedLimit]? = nil) {
+  public init(label: String, mac: DeviceId? = nil, seenAt: Millis? = nil, waiting: Bool? = nil, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil, limits: [LookedLimit]? = nil) {
     self.label = label
+    self.mac = mac
+    self.seenAt = seenAt
+    self.waiting = waiting
     self.state = state
     self.found = found
     self.namesOnly = namesOnly
@@ -4356,6 +4391,7 @@ public struct LookedPlace: Codable, Sendable, Equatable {
   public enum State: OpenEnum {
     case searched
     case offline
+    case notAllowedYet
     case noPermission
     case needsSignIn
     case notCovered
@@ -4363,12 +4399,13 @@ public struct LookedPlace: Codable, Sendable, Equatable {
     case otherSpace
     case unknown(String)
 
-    public static let known: [Self] = [.searched, .offline, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
+    public static let known: [Self] = [.searched, .offline, .notAllowedYet, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
 
     public init(rawValue: String) {
       switch rawValue {
       case "searched": self = .searched
       case "offline": self = .offline
+      case "not_allowed_yet": self = .notAllowedYet
       case "no_permission": self = .noPermission
       case "needs_sign_in": self = .needsSignIn
       case "not_covered": self = .notCovered
@@ -4382,6 +4419,7 @@ public struct LookedPlace: Codable, Sendable, Equatable {
       switch self {
       case .searched: "searched"
       case .offline: "offline"
+      case .notAllowedYet: "not_allowed_yet"
       case .noPermission: "no_permission"
       case .needsSignIn: "needs_sign_in"
       case .notCovered: "not_covered"

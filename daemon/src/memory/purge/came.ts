@@ -58,6 +58,8 @@ export const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
+  // What a bot had run in its own Mac.
+  ...{ desk_projects: NAMES, desk_jobs: NAMES },
   ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
   // A document goes as a whole, with the version that says where it came from.
   ...{ doc_versions: NAMES, documents: `x.id IN (SELECT x.doc_id FROM doc_versions x WHERE ${NAMES})` },
@@ -87,6 +89,9 @@ export const CAME: Readonly<Record<string, string>> = {
   // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
   task_runs: `x.run_id IN ${READ}`,
   task_offers: `(${of('account')} OR x.run_id IN ${READ})`,
+  // When the site of the account was looked at. Its address is written there without a "www.".
+  site_pace: `x.origin IN (SELECT replace(origin_url, '://www.', '://') FROM accounts
+    WHERE kind = 'site' AND id IN (SELECT value FROM json_each(?1)))`,
   // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
   memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
     WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,

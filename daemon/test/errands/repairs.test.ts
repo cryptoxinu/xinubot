@@ -371,6 +371,34 @@ for (const [what, site] of [
     assert.equal(d.forms.sent.length, 1);
   });
 
+for (const [what, page] of [
+  ['takes its thanks back', 'not_received'],
+  ['says two things', 'unclear'],
+  ['is read by nobody', 'nonsense'],
+] as const)
+  test(`outcome.taken_back: a page that ${what} is no receipt, also not in a late look`, async (t) => {
+    const site = after('Thank you for your application. We did not receive your certificate.');
+    const d = await dayOf(t, site, SENDS);
+    d.script.script.page = page;
+    const id = await goesTo(d, ['unconfirmed', 'accepted'], { 'Full name': 'Robin Lark' });
+    assert.equal(formState(d, id), 'unconfirmed', outcomeIn(d, id));
+    // The model was given the page, marked as what somebody else says.
+    const asked = JSON.stringify(d.server.calls());
+    assert.match(asked, /<page_after>[^<]*We did not receive your certificate/);
+    await isOver(d);
+    assert.equal(formState(d, id), 'unconfirmed', 'a late look took it for sent');
+    assert.equal(d.forms.sent.length, 1);
+  });
+
+test('outcome.taken_back: a model makes no receipt where the page has none', async (t) => {
+  const d = await dayOf(t, after('One moment, please.'), SENDS);
+  d.script.script.page = 'received';
+  const id = await goesTo(d, ['unconfirmed', 'accepted'], { 'Full name': 'Robin Lark' });
+  await isOver(d);
+  assert.equal(formState(d, id), 'unconfirmed');
+  assert.doesNotMatch(JSON.stringify(d.server.calls()), /<page_after>/, 'nobody was asked');
+});
+
 test('fill.read_back: a form is not sent with a number that the page has rounded', async (t) => {
   // As a script does that counts with it: the last digit is another one.
   const shows = (typed: string): string => (typed === '' ? '' : String(Number(typed)));

@@ -33,6 +33,7 @@ const JUDGED: Readonly<Record<string, string>> = {
   'column devices.last_owner_act_at': 'when the one owner last did something there',
   'column approval_keys.owner': KEYS,
   'column runs.lease_owner': 'the process that works on it',
+  'column site_pace.person': 'the constant owner, so all bots and spaces share one limit at each site',
   'column contacts_sent.owner_send_at': 'when the one owner wrote there',
   'column contacts_sent.owner_confirmed_at': 'when the one owner said yes to it',
   'column wiki_sources.by_owner': YES_OR_NO,

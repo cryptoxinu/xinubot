@@ -9,7 +9,7 @@ import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
 import { saidIn } from '../teach/said.ts';
 import { priceFor, pairedPrices, namedBudgets, ownPart } from './said.ts';
-import { type Read, movedBy, readIn, shiftIn, pricesIn } from './values.ts';
+import { type Read, movedBy, readIn, pricesIn, shiftIn } from './values.ts';
 
 export type From = 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer';
 export interface InputValue {

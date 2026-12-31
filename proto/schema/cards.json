@@ -852,7 +852,7 @@
       }
     },
     "SecretFormCard": {
-      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.",
+      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did.",
       "type": "object",
       "additionalProperties": false,
       "required": ["itemKind", "fields", "why"],
@@ -866,7 +866,9 @@
         "why": { "type": "string" },
         "bot": { "type": "string" },
         "outside": { "type": "boolean" },
-        "saved": { "$ref": "entities.json#/$defs/VaultChip" }
+        "saved": { "$ref": "entities.json#/$defs/VaultChip" },
+        "once": { "type": "string", "maxLength": 40 },
+        "given": { "type": "boolean" }
       }
     },
     "NoticeOther": {
@@ -1460,6 +1462,16 @@
         "field": { "type": "string", "maxLength": 40 }
       }
     },
+    "ErrandFromNewPassword": {
+      "description": "The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field"],
+      "properties": {
+        "kind": { "const": "new_password" },
+        "field": { "type": "string", "maxLength": 40 }
+      }
+    },
     "ErrandFromOption": {
       "description": "value: of the option, not its text. bot: a bot chose it.",
       "type": "object",
@@ -1508,6 +1520,7 @@
         { "$ref": "#/$defs/ErrandFromOwner" },
         { "$ref": "#/$defs/ErrandFromDraft" },
         { "$ref": "#/$defs/ErrandFromTerms" },
+        { "$ref": "#/$defs/ErrandFromNewPassword" },
         { "$ref": "#/$defs/ErrandFromOption" },
         { "$ref": "#/$defs/ErrandFromDefault" },
         { "$ref": "#/$defs/ErrandFromBlank" },
@@ -1556,7 +1569,7 @@
       ]
     },
     "ErrandInstruction": {
-      "description": "Written before any page was read. message or card: where the owner named the address.",
+      "description": "Written before any page was read. message or card: where the owner ordered it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["errandId", "site", "address", "purpose", "device", "at"],
@@ -2180,12 +2193,16 @@
       "required": ["label", "state", "found"],
       "properties": {
         "label": { "type": "string", "maxLength": 300 },
+        "mac": { "$ref": "common.json#/$defs/DeviceId" },
+        "seenAt": { "$ref": "common.json#/$defs/Millis" },
+        "waiting": { "type": "boolean" },
         "state": {
           "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
           "type": "string",
           "enum": [
             "searched",
             "offline",
+            "not_allowed_yet",
             "no_permission",
             "needs_sign_in",
             "not_covered",

@@ -2178,7 +2178,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
         );
         this.#planTurn = null;
       }
-      throw e;
+      // The vendor has already seen this prompt. A local commit failure is not a retryable outage.
+      this.#deps.log.error(`${this.#log}.save_answer`, e, { run, step: stepId });
+      throw new XinuError('tool_failed', 'The answer could not be saved.', { reason: 'answer_not_saved' });
     }
     // One that waits has not answered, and who goes on is a new child, which has to see them itself. What may be a
     // refusal says nothing of them until it was judged.

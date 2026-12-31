@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { SiteChoice } from '../../src/browser/new-site.ts';
+import { setAutomationGate } from '../../src/engine/registry.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
@@ -25,7 +26,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
   });
   before(async () => {
-    x = await browserLab(ends);
+    // This lab has no automations, so nothing says what their runs may do. Only the browser's own rule is asked here.
+    x = await browserLab(ends, { wire: () => setAutomationGate(() => null) });
     x.web.set(`${HOST}/me`, () => ({
       headers: { 'content-type': 'text/html', 'set-cookie': 'member=1; Path=/; Secure' },
       body: who === null ? '<form><input type=password></form>' : `<p id=who>${who}</p>`,

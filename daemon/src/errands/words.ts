@@ -18,17 +18,17 @@ const FINAL = list(`
 `);
 /** What somebody sends to a site, as the site calls it. */
 const SENT_THING = list(`
-  application, request, enquiry, inquiry, registration, submission, message, booking, reservation, form, details, information, response, answers, rsvp, entry
-  bewerbung, anfrage, anmeldung, registrierung, nachricht, buchung, reservierung, formular, angaben, einsendung, mitteilung, antrag, antwort
-  candidature, demande, inscription, message, reservation, formulaire, reponse
-  solicitud, inscripcion, mensaje, reserva, formulario, registro, respuesta, candidatura
+  application, request, enquiry, inquiry, registration, submission, message, booking, reservation, form, details, information, response, answers, rsvp, entry, account
+  bewerbung, anfrage, anmeldung, registrierung, nachricht, buchung, reservierung, formular, angaben, einsendung, mitteilung, antrag, antwort, konto, benutzerkonto
+  candidature, demande, inscription, message, reservation, formulaire, reponse, compte
+  solicitud, inscripcion, mensaje, reserva, formulario, registro, respuesta, candidatura, cuenta
 `);
 /** What has become of it. `Complete` is no such word: a form that is complete was not sent by that. */
 const HAS_IT = list(`
-  received, submitted, sent, confirmed, registered, recorded
-  erhalten, eingegangen, gesendet, abgeschickt, ubermittelt, eingereicht, bestatigt, registriert
-  recu, recue, envoye, envoyee, confirme, confirmee, enregistre, enregistree, transmis, transmise
-  recibido, recibida, enviado, enviada, confirmado, confirmada, registrado, registrada
+  received, submitted, sent, confirmed, registered, recorded, created
+  erhalten, eingegangen, gesendet, abgeschickt, ubermittelt, eingereicht, bestatigt, registriert, erstellt, angelegt
+  recu, recue, envoye, envoyee, confirme, confirmee, enregistre, enregistree, transmis, transmise, cree, creee
+  recibido, recibida, enviado, enviada, confirmado, confirmada, registrado, registrada, creado, creada
 `);
 /** Whose it is, before the thing. */
 const WHOSE = list(`

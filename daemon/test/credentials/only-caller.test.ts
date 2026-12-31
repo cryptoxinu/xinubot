@@ -9,7 +9,7 @@ const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
   .map((name) => ({ name, text: readFileSync(join(SRC, name), 'utf8') }));
 const naming = (word: string): string[] => files.filter((f) => f.text.includes(word)).map((f) => f.name);
 
-void test('import.only_caller: one file takes a login out of the helper, and one module has the dark tab', () => {
+void test('import.only_caller: only the expected modules handle a login or use the dark tab', () => {
   assert.ok(files.length > 100);
   assert.deepEqual(naming('cred.release_for_fill'), ['credentials/sign-ins.ts']);
   assert.deepEqual(naming("'cred.").toSorted(), ['credentials/sign-ins.ts']);

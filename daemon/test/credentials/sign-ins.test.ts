@@ -922,6 +922,7 @@ function withCard(t: TestContext) {
   let looks: () => Seen | boolean | Promise<Seen | boolean> = () => as(3);
   const cards = new Challenges({
     ...{ clock: x.clock, store: () => x.store, pin: () => undefined, unpin: () => undefined },
+    keep: () => undefined,
     isOver: () => Promise.resolve(looks()),
     claim: (r, { binding }) =>
       Number(

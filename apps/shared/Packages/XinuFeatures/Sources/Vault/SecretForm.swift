@@ -20,7 +20,8 @@ public enum SecretFormModule: CardModule {
       CardAction(
         id: "decline", title: "Not now", effect: .answer(CardAnswerBody(action: "decline"))),
       CardAction(
-        id: "fill", title: "Fill in", style: .main, effect: .open(surface: Stage.cardSurface, [:])),
+        id: "fill", title: model.once == nil ? "Fill in" : "Sign in", style: .main,
+        effect: .open(surface: Stage.cardSurface, [:])),
     ]
   }
 
@@ -33,7 +34,9 @@ public enum SecretFormModule: CardModule {
   public static func detail(_ model: SecretFormCard, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.l) {
       SecretFormHead(form: model, bot: context.bot.name)
-      if context.isOpen, model.saved == nil {
+      if context.isOpen, let company = model.once {
+        SignInOnce(company: company, cardId: context.card.id) { context.stage.open(nil) }
+      } else if context.isOpen, model.saved == nil {
         SecretFormFields(form: model, cardId: context.card.id) { context.stage.open(nil) }
       }
     }
@@ -48,7 +51,7 @@ private struct SecretFormHead: View {
 
   var body: some View {
     TileRow(
-      "lock", title: Text(verbatim: form.saved?.title ?? VaultWords.kind(form.itemKind)),
+      "lock", title: Text(verbatim: title),
       line: Text(verbatim: line).exactly())
     if form.outside == true, form.saved == nil {
       NoteLine(
@@ -60,11 +63,76 @@ private struct SecretFormHead: View {
     }
   }
 
+  private var title: String {
+    if let company = form.once { return "Sign in at \(company)" }
+    return form.saved?.title ?? VaultWords.kind(form.itemKind)
+  }
+
   /// The words of the bot always stand as its words, so that no reason can pass for one of ours (VK-12).
   private var line: String {
+    // Code of ours has written these, and no bot.
+    if form.once != nil { return form.given == true ? VaultWords.onceGiven : form.why }
     guard let saved = form.saved else { return VaultWords.asks(bot, form.why) }
     return ["It is in your vault.", VaultWords.leftOut(desk?.leftOut[saved.item], saved.kind)]
       .compactMap(\.self).joined(separator: " ")
+  }
+}
+
+/// The program of a company waits in the bot's own Mac for the code that its page shows. The code goes there and nowhere else.
+private struct SignInOnce: View {
+  let company: String
+  let cardId: CardId
+  let done: () -> Void
+  @State private var code = ""
+  @State private var isBusy = false
+  @State private var problem: String?
+  @Environment(VaultDesk.self) private var desk: VaultDesk?
+  @Environment(\.isTryOut) private var isTryOut
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    if isTryOut {
+      Text(verbatim: VaultWords.notInTryOut).font(Letters.second).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("form.try_out")
+    } else {
+      Text(verbatim: VaultWords.onceSteps(company)).font(Letters.second)
+        .foregroundStyle(Tint.text2)
+      Pill("Open the page", size: .large, id: "form.page", action: open)
+        .disabled(isBusy || desk == nil)
+      OnceField(text: $code, "Paste the code here") { await hand() }
+      if let problem {
+        Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
+          .accessibilityIdentifier("form.problem")
+      }
+      Pill("Hand it over", size: .large, id: "form.hand") { Task { await hand() } }
+        .disabled(isBusy || desk == nil || code.isEmpty)
+        .onChange(of: desk?.leaves) { code = "" }
+        .onDisappear { code = "" }
+    }
+  }
+
+  private func open() {
+    guard let desk else { return }
+    Task {
+      await run {
+        guard let page = try await desk.page(for: cardId) else { throw VaultProblem.needsLink }
+        openURL(page)
+      }
+    }
+  }
+  private func hand() async {
+    guard let desk, !code.isEmpty else { return }
+    await run {
+      try await desk.hand(code, to: cardId)
+      code = ""
+      done()
+    }
+  }
+  private func run(_ work: () async throws -> Void) async {
+    guard !isBusy else { return }
+    (isBusy, problem) = (true, nil)
+    defer { isBusy = false }
+    do { try await work() } catch { problem = Words.problem(error) }
   }
 }
 

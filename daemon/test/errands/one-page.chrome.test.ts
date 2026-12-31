@@ -83,20 +83,6 @@ test('walk.box_empty: without the tick the last press waits for a yes of its own
   assert.equal(sentTo(d, '/apply/sent').length, 1);
 });
 
-test(
-  'instruction.proposed: a form that the owner did not name is not opened before they say so',
-  skip,
-  async (t) => {
-    const d = await errandDay(t, (bot) => [bot.open(`${SITE}/apply`), bot.ask(), says('Your turn.')]);
-    assert.equal(await d.ask(await d.thread(), 'Find me a job'), 'needs_owner', why(d));
-    assert.equal(d.card().step, 'proposed');
-    assert.equal(d.web.hits('/apply'), 0);
-    await d.answers({ kind: 'start' });
-    await d.comes('the sheet', () => d.card().step === 'sheet');
-    assert.ok(d.web.hits('/apply') >= 1);
-  },
-);
-
 for (const [name, state, count] of [
   ['quiet', 'unconfirmed', 1],
   ['login', 'unconfirmed', 1],

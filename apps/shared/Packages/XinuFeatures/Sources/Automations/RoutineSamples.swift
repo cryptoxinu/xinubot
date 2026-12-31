@@ -69,6 +69,16 @@
       return view
     }
 
+    /// One that writes to somebody each time: to one of them without a question.
+    static func report(now: Date = .now) -> AutomationView {
+      var report = routineView("report", name: "Friday report", now: now)
+      report.acts = [
+        AutomationAct(words: "Write to dana@firm.example from Work", asks: false),
+        AutomationAct(words: "Write to kim@other.example from Work", asks: true),
+      ]
+      return report
+    }
+
     static func routines(now: Date = .now) -> AutomationsAnswer {
       var fresh = routineView("letters", name: "Letters that wait", now: now)
       (fresh.approvedVersion, fresh.enabled, fresh.next, fresh.last) = (nil, false, [], nil)

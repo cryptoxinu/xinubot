@@ -31,6 +31,19 @@ import XinuProtocol
     #expect(try await store.thread(thread).messages.isEmpty)
   }
 
+  @Test func purgeGenerationAdvancesOnceWithItsCursor() async throws {
+    let purge = XinuProtocol.PurgeApplied(n: 1, tombstoneId: "tmb_1", refs: [], seqs: [])
+    let line = event(1, .purgeApplied(purge), in: nil)
+    let before = try await store.link().purgeGeneration
+    await #expect(throws: StoreError.hole(expected: 2, got: 3)) {
+      try await store.apply([line, said(3)])
+    }
+    #expect(try await store.link().purgeGeneration == before)
+    try await store.apply([line])
+    try await store.apply([line])
+    #expect(try await store.link().purgeGeneration == before + 1)
+  }
+
   @Test func anUnknownEventIsKeptAndSkipped() async throws {
     try await store.apply([event(1, .unknown("later.thing", .object(["a": .integer(1)]))), said(2)])
     #expect(try await store.link().lastSeq == 2)

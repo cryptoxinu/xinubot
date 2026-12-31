@@ -14,6 +14,7 @@ public final class ThisInstallation: Sendable {
   private struct Now {
     var held: HeavyLock.Held?
     var said: InstallationReport?
+    var proofAt: Int?
     /// What the file says, but for the time.
     var written: InstallationStatus?
     /// The level and the acts as the daemon was last told of them.
@@ -131,7 +132,12 @@ public final class ThisInstallation: Sendable {
 
   // MARK: What the operator reads
 
-  func report(_ said: InstallationReport) { now.withLock { $0.said = said } }
+  func report(_ said: InstallationReport, at: Int? = nil) {
+    now.withLock {
+      $0.said = said
+      $0.proofAt = said.ready == nil ? nil : at
+    }
+  }
 
   /// What only Xinu Host knows of it.
   public struct Here: Sendable {
@@ -158,7 +164,11 @@ public final class ThisInstallation: Sendable {
   /// Written at each change and every five minutes (R-247). It says nothing of the person.
   public func write(_ here: Here, at: Int) throws {
     guard let record else { return }
-    let status = now.withLock { status(here, $0.said, at: at) }
+    let status = now.withLock { held in
+      var next = status(here, held.said, at: at)
+      if next.ready != nil { next.proofAt = held.proofAt }
+      return next
+    }
     let isDue = now.withLock { now in
       guard var last = now.written, at - last.at < StatusWriter.everyMs, at >= last.at else {
         return true
@@ -187,6 +197,7 @@ public final class ThisInstallation: Sendable {
     // The daemon alone could name any build. The signature was checked here, and only for this one.
     if let agreed = here.agreed, said?.ready == agreed.digest {
       status.ready = .init(version: agreed.version, digest: agreed.digest)
+      status.proofCommit = agreed.commit
     }
     if let retire = said?.retire,
       let choice = InstallationStatus.Retire.Choice(rawValue: retire.choice.rawValue)

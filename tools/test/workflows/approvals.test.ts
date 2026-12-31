@@ -47,13 +47,15 @@ test('approvals: a Mac is offered nothing before the checks have passed and the 
   const read = (file: string): Flow =>
     parse(readFileSync(join(ROOT, `.github/workflows/${file}.yml`), 'utf8')) as Flow;
   const [sign, offer] = [read('release-mac'), read('release-offer')];
-  // Nothing else makes a draft public, and it stands in a room of its own. What signs cannot do it at all.
+  // Both workflows keep drafts private. Only the approval job can authorize a copy.
   const publishing = [sign, offer].map(({ jobs }) =>
     Object.entries(jobs)
       .filter(([, job]) => /draft=false/.test(JSON.stringify(job)))
       .map(([id, job]) => [id, job.environment, job.needs]),
   );
-  assert.deepEqual(publishing, [[], [['offer', 'offer', 'release_check']]]);
+  assert.deepEqual(publishing, [[], []]);
+  assert.equal(offer.jobs['offer']?.needs, 'release_check');
+  assert.equal(offer.jobs['offer']?.steps.at(-1)?.with?.['name'], 'approved');
   for (const [{ jobs }, rooms] of [
     [sign, []],
     [offer, ['offer']],
@@ -66,7 +68,7 @@ test('approvals: a Mac is offered nothing before the checks have passed and the 
   const command =
     'scripts/release-check.sh "$RUNNER_TEMP/out" "$RUNNER_TEMP/evidence" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY"';
   for (const [{ jobs }, needs, last] of [
-    [sign, 'publish', `${command} --before-trials`],
+    [sign, 'host_app', `${command} --before-trials`],
     [offer, 'signed', command],
   ] as const) {
     const checked = jobs['release_check'];
@@ -78,11 +80,8 @@ test('approvals: a Mac is offered nothing before the checks have passed and the 
     const text = steps.map((s) => JSON.stringify(s));
     for (const maker of ['evidence-mac.ts', 'evidence-asked.ts'])
       assert.equal(text.filter((s) => s.includes(maker)).length, 1, maker);
-    const taken = steps.filter((s) => s.uses?.startsWith('actions/download-artifact@'));
-    assert.deepEqual(
-      taken.map((s) => s.with?.['name']),
-      ['host'],
-    );
+    assert.ok(steps.some((s) => s.run === 'bash scripts/read-draft.sh "$SIGNED_BY"'));
+    assert.ok(!steps.some((s) => s.uses?.includes('upload-artifact')));
   }
 });
 

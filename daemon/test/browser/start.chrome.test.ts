@@ -73,6 +73,40 @@ test(
 );
 
 test(
+  'chrome.keeps_sign_in: a sign-in without a date of its end is there after a rest, and no page of the last time',
+  { skip },
+  async (t) => {
+    const x = await chromeLab(t);
+    x.web.set('/in', {
+      headers: { 'content-type': 'text/html', 'set-cookie': 'member=alex; Path=/; Secure' },
+      body: page('In', 'Welcome'),
+    });
+    x.web.set('/', (_n, q) => ({ body: page('Shop', String(q.headers['cookie'] ?? 'nobody')) }));
+    const c = await x.start();
+    await (await c.profile.newPage()).goto(x.web.url('shop.example.com', '/in'));
+    await c.close();
+    const asked = x.web.asked.length;
+
+    const again = await x.start();
+    const tab = await again.profile.newPage();
+    await tab.goto(x.web.url('shop.example.com', '/'));
+    assert.match(await tab.innerText('body'), /member=alex/);
+    assert.deepEqual(
+      [
+        again.profile.pages().map((p) => new URL(p.url()).pathname),
+        x.web.asked.slice(asked).some((q) => q.path === '/in'),
+      ],
+      [['blank', '/'], false],
+    );
+    // A page without an account sees nothing of it, now as before.
+    const empty = await (await again.publicFor('run_1')).newPage();
+    await empty.goto(x.web.url('shop.example.com', '/'));
+    assert.match(await empty.innerText('body'), /nobody/);
+    await again.close();
+  },
+);
+
+test(
   'a Mac that does not say which processes there are is asked again, and none is left',
   { skip },
   async (t) => {

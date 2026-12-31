@@ -2,8 +2,9 @@ import { closeSync, fstatSync, ftruncateSync, openSync, readSync, renameSync, wr
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 
-/** `machine`: the bot's own Mac. */
-export type EgressClient = 'chrome' | 'child' | 'runtime' | 'container' | 'machine' | 'fetch';
+/** `machine`: the bot's own Mac. `machine_shell`: one job in the account for work there. */
+export type EgressClient =
+  'chrome' | 'child' | 'runtime' | 'container' | 'machine' | 'machine_shell' | 'fetch';
 
 /** Who asks for a connection. It holds no path and no query. */
 export interface Asker {

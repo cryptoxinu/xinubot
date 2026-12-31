@@ -110,6 +110,12 @@ export interface IntakeOptions extends Pick<BelongsOptions, 'itemOfTask' | 'name
   recognise?: typeof recognise;
 }
 
+interface TypedMore {
+  file?: SealedFile;
+  isAttached?: boolean;
+  isNew?: boolean;
+}
+
 /** "And a 6 at the end": a piece of what the message before gave is kept with it, in a field of its own. */
 function goingOn(groups: Gathered[], last: Earlier | undefined): Gathered[] {
   const [one, ...more] = groups;
@@ -272,23 +278,22 @@ export class Intake {
     return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };
   }
 
-  /** One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. */
+  /**
+   * One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. `isNew`: it is an item
+   * of its own, whatever the vault holds already.
+   */
   async takeTyped(
     input: Omit<TakeInput, 'blocks'>,
     typed: Typed,
-    /** Its file. `isAttached`: the file itself is what the owner gave, so it alone is put back, and it is always a new item. */
-    kept?: { file: SealedFile; isAttached: boolean },
+    /** `isAttached`: the file itself is what the owner gave, so it alone is put back, and it is always a new item. */
+    { file: kept, isAttached = false, isNew = isAttached }: TypedMore = {},
   ): Promise<Taken> {
-    const all = [
-      ...typed.fields,
-      ...(kept === undefined ? [] : [{ name: FILE_FIELD, value: kept.file.field }]),
-    ];
+    const all = [...typed.fields, ...(kept === undefined ? [] : [{ name: FILE_FIELD, value: kept.field }])];
     const texts = all.map((f) => f.value);
     const fields = all.map((f, block) => ({
       ...{ name: f.name, secret: isSecretField(typed.kind, f.name) },
       ...{ block, start: 0, end: f.value.length },
     }));
-    const isAttached = kept?.isAttached === true;
     const places = fields
       .filter((f) => !isAttached || f.name === FILE_FIELD)
       .map(({ block, start, end }) => ({ block, start, end }));
@@ -296,9 +301,9 @@ export class Intake {
     // The site is read as it would be in a message, from words that hold no value.
     const words = [...texts.map(() => ''), typed.site ?? ''];
     const blocks = words.map((text): MessageBlock => ({ type: 'text', text, inputKind: 'typed' }));
-    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group], { isFile: isAttached });
+    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group], { isFile: isNew });
     const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
-    const file = kept === undefined ? {} : { file: kept.file };
+    const file = kept === undefined ? {} : { file: kept };
     return {
       threadId: input.thread,
       ...{ blocks: [], items: sealed.map((s) => ({ ...s, ...file, at })) },

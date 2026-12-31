@@ -9,6 +9,7 @@ import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
+import { deskWorkRows } from '../../desk/work-purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { findRows } from '../../finders/purge.ts';
@@ -160,6 +161,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     blobs: ['capture'],
     goes: `SELECT id AS ref FROM task_offers WHERE run_id IN ${READ_BY}`,
     remove: 'DELETE FROM task_offers WHERE id = :key',
+  },
+  // Which sites a run looked at, and when.
+  {
+    ...{ name: 'site_pace.origin', table: 'site_pace', kind: 'log', ids: 'spc:', key: 'x.rowid' },
+    ...{ at: 'x.last_at', shows: 'x.origin', title: "'A site that was looked at'" },
+    goes: `SELECT 'spc:' || rowid AS ref FROM site_pace WHERE run_id IN ${RUNS}`,
+    remove: 'DELETE FROM site_pace WHERE rowid = :key',
   },
   // What was asked for and is not built. No word of the owner is in it, and it goes with what was said there.
   {
@@ -473,6 +481,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...deskWorkRows,
   ...composeRows,
   ...systemRows,
   ...foundRows,

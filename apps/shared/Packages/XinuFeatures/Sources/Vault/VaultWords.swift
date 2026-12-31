@@ -41,6 +41,11 @@ enum VaultWords {
   static let notInTryOut =
     "A try-out has no vault. This can be filled in only in your real Xinu Bot."
 
+  static func onceSteps(_ company: String) -> String {
+    "Sign in on the page that opens. It then shows a code. Paste it here: it goes only to the program of \(company) in your bot’s own Mac. It is not kept, and no bot sees it."
+  }
+  static let onceGiven = "You have signed in. The sign-in stays in your bot’s own Mac."
+
   // MARK: An item
 
   static func kind(_ kind: VaultKind) -> String {

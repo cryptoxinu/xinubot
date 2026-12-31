@@ -21,7 +21,7 @@ export interface Look {
   view?: string;
   /** What was typed at each place whose rows were read. */
   used: Record<string, Used[]>;
-  /** The places that sent the browser away: nothing opens them again in this run. */
+  /** The places that sent the browser away: nothing opens them again until the owner says to go on. */
   over: string[];
   /** The rates of the bank with which its rows were held against each other. */
   rates?: KeptRates;
@@ -220,13 +220,13 @@ export function writeEnd(
 export function writeNote(
   t: Tx,
   row: Pick<TaskRun, 'id' | 'runId'>,
-  more: Pick<Change, 'card' | 'say' | 'told' | 'look' | 'waits'>,
+  more: Pick<Change, 'card' | 'say' | 'told' | 'waits' | 'look'>,
 ): void {
   writePlan(t, row, more);
 }
 /**
  * The owner wants the rest done. `isAll`: what was closed with a reason is tried once more, and they may be asked again.
- * What was done, or may have been, stays as it is.
+ * What was done, or may have been, stays as it is. That a site sent the browser away counts for that try alone.
  */
 export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
   if (!isAll || row.reached === undefined) return;
@@ -238,6 +238,7 @@ export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
     refused: undefined,
     steps: steps.filter((s) => s.state !== 'closed'),
     sources: sources.filter((s) => s.why === undefined),
+    ...(row.look === undefined ? {} : { look: { ...row.look, over: [] } }),
   });
 }
 /**
