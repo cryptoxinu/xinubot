@@ -37,7 +37,8 @@ export class LeftAlone {
     context.on('request', this.#asks);
     page.on('framenavigated', this.#goesOn);
     page.on('frameattached', this.#attached);
-    page.on('websocket', this.#socket);
+    // Also while the page loads: over an open socket the site can take somebody else in later, without another request.
+    page.on('websocket', this.#changes);
     page.once('close', this.#changes);
   }
 
@@ -75,7 +76,7 @@ export class LeftAlone {
     context.off('request', this.#asks);
     this.#page.off('framenavigated', this.#goesOn);
     this.#page.off('frameattached', this.#attached);
-    this.#page.off('websocket', this.#socket);
+    this.#page.off('websocket', this.#changes);
     this.#page.off('close', this.#changes);
   };
   readonly #asks = (q: Request): void => {
@@ -89,9 +90,6 @@ export class LeftAlone {
     this.#hands.push(this.#soon(f.evaluateHandle(noteHands)));
   };
   readonly #attached = (): void => {
-    if (!this.#isOpening) this.#changes();
-  };
-  readonly #socket = (): void => {
     if (!this.#isOpening) this.#changes();
   };
   /** Null when it does not say in time, or no more. */

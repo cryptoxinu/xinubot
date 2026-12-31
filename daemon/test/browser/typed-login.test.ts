@@ -114,6 +114,9 @@ class Shown {
   opensWindow(): void {
     this.#context.emit('page', {});
   }
+  opensSocket(): void {
+    this.page.emit('websocket', {});
+  }
   touch(name: string, isTrusted = true): void {
     for (const does of this.#doc.heard.get(name) ?? []) does({ isTrusted });
   }
@@ -213,6 +216,7 @@ test('typed.switched: where somebody else can be signed in by now, without anoth
     ['the page writes another address', (s) => s.goesOn()],
     ['another page is loaded', (s) => s.goes(`${SHOP}/`)],
     ['a window opens', (s) => s.opensWindow()],
+    ['a socket opens', (s) => s.opensSocket()],
     ['another page of this profile asks', (s) => s.asksElsewhere()],
   ];
   for (const [what, happens] of changes) {
@@ -221,11 +225,12 @@ test('typed.switched: where somebody else can be signed in by now, without anoth
   }
 });
 
-test('typed.while_it_loads: a hand, a second document or another page is noticed before the page is ready, too', async (t) => {
+test('typed.while_it_loads: a hand, a second document, another page or a socket is noticed before the page is ready, too', async (t) => {
   const early: [string, (s: Shown) => void][] = [
     ['a hand', (s) => void (s.whileOpening = () => s.touch('click'))],
     ['a document in between', (s) => void (s.whileOpening = () => s.goes(`${SHOP}/home`))],
     ['another page is open already', (s) => void s.others.push(`${SHOP}/account`)],
+    ['a socket that stays open', (s) => void (s.whileOpening = () => s.opensSocket())],
   ];
   for (const [what, before] of early) {
     const { kept, tried } = await afterDone(t, undefined, { before });
