@@ -191,9 +191,14 @@ test('plan.held_here: a talk that was set to a plan at its limit says when that 
   const id = await d.thread();
   const choice = fixed({ ...second, profile });
   await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
-  assert.equal(await d.ask(id, 'Hello'), 'failed');
+  const run = (await d.phone.send(id, 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(run), 'needs_owner');
   assert.match(lastWords(d), /the plan limit is reached; resets/);
   assert.equal(d.probe.sessions.length, 0, 'the plan was not asked');
+  await d.waited(3_660_000);
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.match(lastWords(d), /From the plan/);
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
 });
 
 /** A tool whose one act waits for the owner. */
@@ -275,7 +280,7 @@ test('audit N9: a reached plan limit opens a breaker', async (t) => {
     ]);
   const d = await planDaemon(t, [limited]);
   const state = await d.ask(await d.thread(), 'Go.');
-  assert.equal(state, 'failed', `a reached limit ends the turn; got ${state}`);
+  assert.equal(state, 'needs_owner', `a reached limit waits for the plan; got ${state}`);
   const held = d.rows('SELECT provider, until FROM breakers');
   assert.ok(held.length > 0, 'the limit is reported to a breaker so the next message is held back');
   assert.ok(Number(held[0]?.['until']) > Date.now(), 'the breaker holds until the reset time');

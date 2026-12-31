@@ -83,7 +83,8 @@ export function judge(
   if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
   // The owner sees each purchase that they order (R-711). Only a routine pays by the order that made it.
   const paysFor = c.a.pays !== undefined && asking.some(isOfPurchase);
-  if (!asking.every((x) => isAnswered(c, x) || (paysFor && isOfPurchase(x)))) return alone;
+  const { earlier } = judged.decision;
+  if (!asking.every((x) => isAnswered(c, x, earlier) || (paysFor && isOfPurchase(x)))) return alone;
   if (paysFor) return byRoutine(c, alone, asking);
   const { own } = c.a;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
@@ -94,7 +95,8 @@ export function judge(
 const isOfPurchase = ({ ruleId }: Fired): boolean => ruleId === PURCHASE.ruleId;
 
 function byRoutine(c: Case, judged: Judged, asking: readonly Asking[]): Judged {
-  const standing = isSignedAgain(c) ? null : standingOrderOf(c, asking);
+  const isRepeat = asking.some((x) => x.ruleId === 'dup.recent');
+  const standing = isRepeat || isSignedAgain(c) ? null : standingOrderOf(c, asking);
   return standing === null ? judged : asOrdered(c, judged, standing, 'order.routine');
 }
 

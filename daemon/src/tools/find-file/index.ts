@@ -1,4 +1,4 @@
-import type { FilesDraft, JsonObject, Labels, LookedPlace } from '@xinu/proto';
+import type { FilesCard, FilesDraft, JsonObject, Labels, LookedPlace } from '@xinu/proto';
 import type { SpaceContext } from '../../bots/space-context.ts';
 import { plain } from '../../connections/identity.ts';
 import { ownerZone } from '../../engine/zone.ts';
@@ -17,6 +17,7 @@ import {
   requestOf,
 } from '../../find/card.ts';
 import type { FindAnswer, Finder } from '../../find/finder.ts';
+import type { MacWaits } from '../../find/mac-waits.ts';
 import { type Handed, type Hands, NotHad } from '../../find/hand.ts';
 import { type Goal, type Picks, type Search, asJson, isSameGoal } from '../../find/picks.ts';
 import { askedOf } from '../../find/query.ts';
@@ -47,6 +48,7 @@ const NAME_TOLD = 120;
 const PLACE_TOLD = 160;
 
 export interface FindToolParts {
+  macs?: MacWaits;
   store: () => Store;
   finder: () => Pick<Finder, 'find'>;
   contextOf: (runId: string) => SpaceContext;
@@ -152,8 +154,20 @@ export function findFileTool(p: FindToolParts): Tool {
       ...{ space, threadId, runId, request: requestOf(found.asked), goal, candidates, searches: turn },
       ...{ words: [...new Set([...found.asked.words, ...sayingOf(found.asked.about)])], labels },
     };
+    let waits = isAwaited(goal, candidates);
     const body = (t: Tx): MadeBody => {
-      const row = before === null ? p.picks().add(t, next) : p.picks().again(t, before.id, next);
+      const saved =
+        p.macs?.prepare(
+          t,
+          { runId, threadId, bot, space, askedBy },
+          a.query,
+          found.looked,
+          candidates,
+          looked,
+        ) ?? candidates;
+      waits = isAwaited(goal, saved);
+      const details = { ...next, candidates: saved };
+      const row = before === null ? p.picks().add(t, details) : p.picks().again(t, before.id, details);
       const card = cardOf(row, { looked, draft, isClear: found.isClear && candidates === fresh });
       return {
         ...{ body: asJson(card), fallback: inWords(card, zone) },
@@ -168,7 +182,7 @@ export function findFileTool(p: FindToolParts): Tool {
       // A name is a text of whoever gave it.
       origin: labels.untrusted ? 'untrusted' : 'system',
       labels,
-      ...(isAwaited(goal, candidates) ? { wait: forAnswer(cardId) } : {}),
+      ...(waits ? { wait: forAnswer(cardId) } : {}),
     };
   }
 
@@ -222,12 +236,22 @@ export function findFileTool(p: FindToolParts): Tool {
 
   /** The tap, or that there was none. The card of a wait that is over takes no answer any more. */
   function resume(ctx: ToolContext, { by, wait }: WaitEnd): ToolResult {
-    const s = p.store().tx((t) => {
+    const { s, missed } = p.store().tx((t) => {
       const cardId = waitedFor(wait) ?? '';
-      const row = t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId]);
+      const row = t.prepare('SELECT state, body, resolved_by FROM cards WHERE id = ?').get([cardId]);
       if (row?.['state'] === 'open')
         t.updateCard(cardId, { state: by === 'expired' ? 'expired' : 'superseded' });
-      return p.picks().ofCard(t, cardId);
+      const s = p.picks().ofCard(t, cardId);
+      const missed =
+        row?.['state'] === 'resolved' &&
+        row['resolved_by'] === null &&
+        s?.runId === ctx.runId &&
+        !s.picked &&
+        !s.isNo &&
+        !s.candidates.shown.length
+          ? (JSON.parse(String(row['body'])) as FilesCard)
+          : null;
+      return { s, missed };
     });
     const labels = s?.labels ?? ownLabels(ctx);
     const picked = s?.picked ?? null;
@@ -238,6 +262,19 @@ export function findFileTool(p: FindToolParts): Tool {
     }
     if (s?.isNo === true)
       return { ...plainly({ status: 'none_of_these', next: NEXT_NONE }), labels: ownLabels(ctx) };
+    if (missed)
+      return {
+        ...plainly({
+          status: 'not_found',
+          found: false,
+          request: missed.request,
+          looked: missed.looked.map(lineOf),
+          reason: missed.problem ?? 'No file matched.',
+          next: 'Tell the owner which file was not found and where you looked. Ask for another name or place. Nothing was attached.',
+        }),
+        origin: 'untrusted',
+        labels: { ...labels, untrusted: true },
+      };
     const status = by === 'expired' ? 'expired' : 'cancelled';
     const note = by === 'owner_message' ? { note: 'No file was chosen. What the owner wrote follows.' } : {};
     return { ...plainly({ status, ...note }), labels: ownLabels(ctx) };
@@ -319,7 +356,11 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
   if (f.groups.length === 0)
     return {
       ...{ found: false, ...wheres },
-      next: 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
+      next: places.some((p) => p.waiting)
+        ? 'Say where you looked and that the search will continue when the Mac is online.'
+        : places.some((p) => p.mac && (p.state === 'offline' || p.state === 'timed_out'))
+          ? 'Say where you looked and which Mac is offline. Five searches are already waiting here.'
+          : 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
     };
   const factsOf = (r: Ranked): JsonObject => ({
     ...{ name: plain(r.hit.name, NAME_TOLD), date: dayIn(changedAt(r.hit), zone), size: r.hit.size },
@@ -355,7 +396,8 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
       : {}),
   };
 }
-const lineOf = ({ label, state, found, namesOnly, cut, limits }: LookedPlace): JsonObject => ({
+const lineOf = ({ label, state, found, namesOnly, cut, limits, seenAt }: LookedPlace): JsonObject => ({
+  ...(state === 'offline' && seenAt !== undefined ? { lastSeen: seenAt } : {}),
   ...{ place: plain(label, PLACE_TOLD), state },
   ...(state === 'searched' ? { found } : {}),
   ...(namesOnly === undefined ? {} : { byNameOnly: true }),

@@ -16,6 +16,7 @@ import { type Case, type SendKeys, caseOf, findAccount, handleOf, sendTargetOf }
 import { closedWay } from './closed-way.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
+import { previousPosts } from './duplicates.ts';
 import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, isAtLinkLimit, judge, shownText } from './judge.ts';
@@ -347,12 +348,17 @@ export class StoredPolicy implements Policy, OwnerOrder {
         q.pays,
         q.figures,
         q.isAlone,
+        q.afterPosts,
       ]),
     ].join('\n');
     const had = this.#orders.get(thisOne);
     if (had !== undefined) return had;
-    const own = await read(q);
-    if (own === null) return null;
+    const answerRead = await read(q);
+    if (answerRead === null) return null;
+    const own =
+      typeof answerRead === 'string' || q.afterPosts === undefined
+        ? answerRead
+        : { ...answerRead, afterPosts: q.afterPosts };
     if (this.#orders.size >= MOST_ORDERS) this.#orders.clear();
     this.#orders.set(thisOne, own);
     if (q.isAlone === true || typeof own === 'string' || own.isSet !== true) return own;
@@ -383,16 +389,22 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const { decision, log } = judge(c, { dataRoot, grant: undefined });
     const asking = log.filter((l) => l.answer === 'ask');
     if (decision.answer === 'block' && !isAtLinkLimit(decision)) return 'not';
-    if (!asking.every((x) => isAnswered(c, x))) return 'not';
+    if (!asking.every((x) => isAnswered(c, x, decision.earlier))) return 'not';
     if (when === 'where it asks') {
       if (decision.answer === 'allow' && !isByMandate(c, decision)) return 'not';
       if (judge(c, { dataRoot, grant: undefined, asIfInSession: true }).decision.answer !== 'allow')
         return 'not';
     }
-    return this.#questionFor(t, c, said, asking);
+    return this.#questionFor(t, c, said, asking, previousPosts(c, decision.earlier));
   }
   /** Null: the act is longer than a reader is shown, so nobody could say. */
-  #questionFor(t: Tx, c: Case, said: readonly Said[], asking: readonly Asking[]): OwnerAsked | null {
+  #questionFor(
+    t: Tx,
+    c: Case,
+    said: readonly Said[],
+    asking: readonly Asking[],
+    afterPosts: string[] = [],
+  ): OwnerAsked | null {
     const { a: p } = c;
     const text = shownText(p.payload);
     if (text === null) return null;
@@ -426,7 +438,8 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(installs === undefined ? {} : { installs }),
       ...(place === null ? {} : { place }),
       ...(reached === undefined ? {} : { reached }),
-      ...(isReadAlone(c, asking) ? { isAlone: true as const } : {}),
+      ...(afterPosts.length === 0 ? {} : { afterPosts }),
+      ...(afterPosts.length > 0 || isReadAlone(c, asking) ? { isAlone: true as const } : {}),
       ...(startsByItself(c) ? { startsByItself: true as const } : {}),
       ...(leavesOwner(c) ? { handsOut: true as const } : {}),
       ...(mcpServer(p.tool) === null ? {} : { isOnServer: true as const }),

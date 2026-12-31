@@ -17,7 +17,7 @@ const MOST_BYTES = 8 * 1024 * 1024;
 /** X gives no fewer on a page, and bills what it gives. */
 const LEAST = { mine: 5, replies: 5, conversation: 10 } as const;
 const FIELDS = [
-  ...['created_at', 'author_id', 'conversation_id', 'referenced_tweets', 'entities'],
+  ...['created_at', 'author_id', 'conversation_id', 'referenced_tweets', 'entities', 'attachments'],
   ...['edit_controls', 'edit_history_tweet_ids', 'note_tweet'],
 ].join(',');
 
@@ -33,6 +33,8 @@ export interface XPost {
   answers?: string;
   quotes?: string;
   repost?: boolean;
+  attached?: true;
+  urls?: { short: string; expanded: string }[];
   /** Whom X itself lists as named in it. */
   named: { id: string; handle: string }[];
   /** Every version of it, the oldest first. */
@@ -183,7 +185,7 @@ export class XApi {
     });
     const [post] = this.#posts(got);
     // X says 200 with an error in it for a post that is gone or hidden.
-    if (post === undefined) throw new XinuError('not_found', 'there is no such post on X');
+    if (post === undefined) throw new XinuError('not_found', 'this post is not available on X');
     return post;
   }
 
@@ -372,9 +374,17 @@ function postOf(o: JsonObject, people: ReadonlyMap<string, string>): XPost | nul
     history.every((v): v is string => typeof v === 'string' && /^[0-9]{1,20}$/.test(v))
       ? history
       : [id];
+  const note = objectIn(o, 'note_tweet');
+  const entities = objectIn(note, 'entities') ?? objectIn(o, 'entities');
+  const urls = listIn(entities, 'urls').map((u) => ({
+    short: textIn(u, 'url'),
+    expanded: textIn(u, 'expanded_url'),
+  }));
   return {
+    ...(o['attachments'] === undefined ? {} : { attached: true as const }),
+    ...(urls.length === 0 ? {} : { urls }),
     ...{ id, authorId, at: Number.isNaN(at) ? null : at },
-    text: textIn(objectIn(o, 'note_tweet'), 'text') || textIn(o, 'text'),
+    text: textIn(note, 'text') || textIn(o, 'text'),
     conversationId: textIn(o, 'conversation_id') || id,
     ...(author === undefined ? {} : { author }),
     ...(answers === undefined ? {} : { answers }),

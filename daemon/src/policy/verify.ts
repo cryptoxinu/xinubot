@@ -7,10 +7,10 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { sendIdOf } from './approvals.ts';
+import { copiesOfAction, sendIdOf } from './approvals.ts';
 import { isEnoughSaid, mustBeTyped } from './typed-answer.ts';
 import { type Case, caseOf, findAccount, sameJson } from './case.ts';
-import { type Copy, earlierCopies } from './duplicates.ts';
+import type { Copy } from './duplicates.ts';
 import { tellGrant } from './grants.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
@@ -78,8 +78,7 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
   if (isOver(t, a, now)) throw new XinuError('superseded', 'the mandate of this work is not in force');
   const payload = readPayload(o.blobs, a.payloadBlob);
 
-  const send = sendIdOf(a);
-  const copies = send === null ? [] : earlierCopies(t, send, now);
+  const copies = copiesOfAction(t, a, now);
   const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
   // What was read before the first judgement says nothing of now.
   const effect = a.facts.effect ?? 'external_effect';

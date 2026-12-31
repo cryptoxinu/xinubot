@@ -17,6 +17,7 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
+import { earlierCopies } from '../policy/duplicates.ts';
 import { recipientsOf, sameJson } from '../policy/case.ts';
 import { isStanding } from '../policy/standing-order.ts';
 import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
@@ -37,7 +38,7 @@ import { grantMaySend } from '../voices/grant-may-send.ts';
 import { NOBODY, type Theirs, areFiguresOrdered, keptByOwner } from '../voices/owner-acts.ts';
 import { type SentOrNot, type ToSend, type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import type { Draft } from '../voices/types.ts';
-import { placeOf } from '../voices/who-waits.ts';
+import { placeOf, publicPost } from '../voices/who-waits.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { SEND, factsOf } from './facts.ts';
@@ -64,6 +65,9 @@ export interface SendIfParts {
   effect: EffectSpec;
   undoTime: Pick<UndoTime, 'over'>;
 }
+
+// X takes one answer. There is no second message to release and no reason to keep paying to read the post.
+const waitsForReply = (d: Draft): boolean => d.channel !== 'x' || d.context.asksWho === undefined;
 
 /** So long a message waits for the owner's word on who writes. What it says can be of its day. */
 const WAITS_MS = 24 * 60 * 60_000;
@@ -303,6 +307,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (d?.state !== 'open' || d.actionId !== null || d.context.takenOver === true || isOwners(d)) return;
       const { toGo } = d.context;
       if (toGo?.held !== true) return;
+      // Includes drafts held by an earlier version.
+      if (!waitsForReply(d)) return tell(draftId, d.rev, undefined, false);
       if (clock.now() - toGo.since > WAITS_MS)
         return giveUp(d, { notSent: heldBack('It has waited for your answer for a day.') });
       // Keep a place for the whole pass. If the receipt arrives after we skip the second draft,
@@ -375,16 +381,21 @@ export function sendIfAllowedBy(o: SendIfParts): {
     } catch (e) {
       log.error('outbound.answer', e, { draft: draftId });
       const code = e instanceof HasMoved ? 'approval_mismatch' : e instanceof XinuError ? e.code : 'failed';
-      keep(draftId, { notSent: answerHeld(code) });
+      keep(draftId, code);
     }
   }
   /** It waits for one tap of the owner, who thinks that it has gone. So they hear of it. */
-  function keep(draftId: string, card: ForCard): void {
+  function keep(draftId: string, reason: ForCard | string): void {
     try {
       o.store().tx((t) => {
         const d = o.drafts().read(t, draftId);
         const { ownAnswer } = d.context;
         if (d.state !== 'open' || d.actionId !== null || ownAnswer === undefined) return;
+        const missingPost = reason === 'not_found' && d.channel === 'x';
+        const card =
+          typeof reason === 'string'
+            ? { notSent: answerHeld(missingPost ? 'The post is no longer available on X.' : reason) }
+            : reason;
         const context = { ...d.context, ownAnswer: { ...ownAnswer, tried: true as const }, ...card };
         o.drafts().save(t, { ...d, context });
         tellNotSent(t, d, card.notSent ?? answerHeld('unsupported'));
@@ -422,6 +433,11 @@ export function sendIfAllowedBy(o: SendIfParts): {
       ...([clock, () => builder.build(account, recipients, subject, thread)] as const),
       () => new XinuError('timeout', 'the service did not answer in time'),
     );
+    if (before.channel === 'x') {
+      const post = o.store().readTx((r) => publicPost(r, before));
+      if (post === undefined || post.key !== own.post || !sameJson(target, before.target))
+        return { card: { notSent: answerHeld('approval_mismatch') } };
+    }
     const noted = change(seen.noted, (t, d) => {
       if (!sameJson(target, d.target))
         o.drafts().save(t, { ...d, target: target as unknown as Draft['target'], rev: d.rev + 1 });
@@ -474,7 +490,9 @@ export function sendIfAllowedBy(o: SendIfParts): {
         const context = {
           ...without(d.context, 'toGo', ...(card === undefined ? [] : (['canSend', 'copies'] as const))),
           ...card,
-          ...(isHeld && toGo !== undefined ? { toGo: { ...toGo, held: true as const } } : {}),
+          ...(isHeld && waitsForReply(d) && toGo !== undefined
+            ? { toGo: { ...toGo, held: true as const } }
+            : {}),
           ...(closed ? { toGo: { since: clock.now(), closed: rev } } : {}),
         };
         if (!isDeepStrictEqual(context, d.context)) o.drafts().save(t, { ...d, context });
@@ -643,7 +661,40 @@ export function sendIfAllowedBy(o: SendIfParts): {
     // Each part is a message of its own, and what lets one go says nothing of the next.
     if (partsOf(account.kind, target, text).length > 1)
       return { refused: { came: not('needs_approval', 'series'), card: { notSent: heldBack('series') } } };
-    const who = { runId: by.runId, stepId: by.stepId };
+    const who = { runId: by.runId, stepId: by.stepId, typedAnswer: d.context.ownAnswer !== undefined };
+    const keys = keysFor(o.store(), target, new TextDecoder().decode(payload));
+    const { textDigest } = keys;
+    const written = { account: account.id, target, intentId: d.intentId, textDigest, writtenAt: d.editedAt };
+    // Even where the reading itself has held the draft, the owner sees what they would be signing over.
+    const withCopies = (held: Came): Came => {
+      if (target.channel !== 'x' || target.replyTo !== undefined || target.edits !== undefined) return held;
+      const copies = o.store().readTx((r) =>
+        earlierCopies(
+          r,
+          {
+            ...keys,
+            intentId: d.intentId,
+            writtenAt: d.editedAt,
+            bare: null,
+            actionId: null,
+            send: target,
+          },
+          clock.now(),
+        ).map((copy) => copy.id),
+      );
+      return copies.length === 0 ? held : { ...held, card: { ...held.card, copies } };
+    };
+    try {
+      await service(async () => ways?.lookFirst?.(written, who));
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.details?.['stands'] === undefined) throw e;
+      return {
+        refused: withCopies({
+          came: not(e.code, e.message + ' Ask for another post to send it again.'),
+          card: { notSent: heldBack(e.message) },
+        }),
+      };
+    }
     const canSend: CanSend =
       ways === null
         ? 'unsupported'
@@ -671,7 +722,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
     asNoted(noted);
     // What the owner has typed themself waits for no word of theirs. Only the rules judge it.
     const kept = isTheirs ? null : o.store().readTx((r) => keptFor(r, d, by.runId, order));
-    if (kept !== null && kept.why !== 'answers_elsewhere') return { refused: heldAs(kept, d.context) };
+    if (kept !== null && kept.why !== 'answers_elsewhere')
+      return { refused: withCopies(heldAs(kept, d.context)) };
     // Nothing keeps it any more, and the rules hear so.
     p.draftHolds = d.context.untouched;
     const decision = await o.policy().evaluate(p);

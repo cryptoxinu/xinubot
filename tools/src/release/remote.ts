@@ -1,17 +1,18 @@
+import { PrivateFeed } from './private.ts';
 import { parse } from 'yaml';
 import { type Gh, endedName } from '../owner-setup/github.ts';
 import type { Pull, Run } from './facts.ts';
 
 export const OFFER = 'release-offer.yml';
-const withdrawnName = (version: string): string => `Xinu Host ${version} (withdrawn)`;
 
 /** What lies there for the owner. A draft is offered to nobody. */
 export interface Seen {
   version: string;
+  /** True until privately delivered. Every GitHub release remains a draft. */
   isDraft: boolean;
   /** Whether the owner has let go of it. Its draft stays, under a name of its own, and is never offered. */
   isEnded?: boolean;
-  /** Still public for Macs that installed it, but never offered again. */
+  /** Still kept for Macs that installed it, but never offered again. */
   isWithdrawn?: boolean;
 }
 
@@ -38,6 +39,7 @@ export interface Remote {
   releases(): Seen[];
   /** What an installed Xinu Host is offered. */
   offered(): string | undefined;
+  deliver(version: string, commit: string, run: number): void;
   pull(branch: string): Pull | undefined;
   /** The secrets that this environment holds, by name, or nothing when it is not there. */
   secrets(environment: string): string[] | undefined;
@@ -50,7 +52,7 @@ export interface Remote {
   /** Puts what a run has left under this name into the folder. */
   take(run: number, name: string, folder: string): void;
   /** Marks the current release before offering the one before it. Safe to retry after either step. */
-  withdraw(version: string, previous: string): void;
+  withdraw(version: string, previous: string | undefined): void;
   /** Marks the draft of this tag as one that is never offered. It deletes nothing, and refuses what is public. */
   end(tag: string): void;
 }
@@ -85,6 +87,7 @@ const FAILED = ['failure', 'timed_out', 'cancelled', 'startup_failure', 'action_
 
 export class GitHubRemote implements Remote {
   readonly #gh: Gh;
+  readonly #feed: PrivateFeed;
   readonly #at: string;
   readonly #repository: string;
   readonly owner: string;
@@ -92,6 +95,7 @@ export class GitHubRemote implements Remote {
   constructor(gh: Gh, repository: string) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error(`"${repository}" is no repository`);
     this.#gh = gh;
+    this.#feed = new PrivateFeed(gh, repository);
     this.#repository = repository;
     this.owner = repository.split('/')[0] ?? '';
     this.#at = `repos/${repository}`;
@@ -163,22 +167,30 @@ export class GitHubRemote implements Remote {
     }
   }
   releases(): Seen[] {
-    return this.#shown().flatMap((r) => {
+    const index = this.#feed.read();
+    const versions: Seen[] = Object.keys(index.lists).map((version) => ({
+      version,
+      isDraft: false,
+      isEnded: false,
+      ...(index.withdrawn.includes(version) ? { isWithdrawn: true } : {}),
+    }));
+    for (const r of this.#shown()) {
       const version = versionOf(r.tag_name);
-      if (version === undefined) return [];
-      return [
-        {
-          version,
-          isDraft: r.draft,
-          isEnded: r.draft && r.name === endedName(version),
-          ...(!r.draft && r.name === withdrawnName(version) ? { isWithdrawn: true } : {}),
-        },
-      ];
-    });
+      if (version === undefined) continue;
+      if (!r.draft) throw new Error('A Mac release is public. Stop distribution and check its visibility.');
+      if (!Object.hasOwn(index.lists, version))
+        versions.push({ version, isDraft: true, isEnded: r.name === endedName(version) });
+    }
+    return versions;
   }
   offered(): string | undefined {
-    const latest = this.#find<{ tag_name: string }>('releases/latest');
-    return latest === undefined ? undefined : versionOf(latest.tag_name);
+    return this.#feed.read().current;
+  }
+  deliver(version: string, commit: string, run: number): void {
+    const drafts = this.#shown().filter((r) => r.tag_name === `mac-v${version}`);
+    if (drafts.length !== 1 || !drafts[0]?.draft || drafts[0].name !== `Xinu Host ${version}`)
+      throw new Error('The approved draft is no longer the only draft of this tag');
+    this.#feed.deliver(version, commit, run);
   }
 
   pull(branch: string): Pull | undefined {
@@ -250,21 +262,12 @@ export class GitHubRemote implements Remote {
       );
     this.#gh(['run', 'download', String(run), '--repo', this.#repository, '--name', name, '--dir', folder]);
   }
-  withdraw(version: string, previous: string): void {
-    const current = this.#get<ReleaseSeen>(`releases/tags/mac-v${version}`);
-    const before = this.#get<ReleaseSeen>(`releases/tags/mac-v${previous}`);
-    if (
-      current.draft ||
-      before.draft ||
-      before.name === withdrawnName(previous) ||
-      this.offered() !== version
-    )
-      throw new Error('The releases have changed. Look again: pnpm release state');
-    // A fresh checkout and the offer workflow both see the name, even if the second request fails.
-    this.#send('PATCH', `releases/${current.id}`, { name: withdrawnName(version) });
-    this.#send('PATCH', `releases/${before.id}`, { make_latest: 'true' });
+  withdraw(version: string, previous: string | undefined): void {
+    this.#feed.withdraw(version, previous);
   }
   end(tag: string): void {
+    if (Object.hasOwn(this.#feed.read().lists, versionOf(tag) ?? ''))
+      throw new Error('This draft has been delivered already');
     // Two drafts can have the same tag, when the job that lays it was started again.
     const its = this.#shown().filter((r) => r.tag_name === tag);
     if (its.length === 0) throw new Error(`${tag} has no draft any more`);

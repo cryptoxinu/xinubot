@@ -244,6 +244,7 @@ export function signInTool(p: SignInParts): Tool {
       sign_out: {
         schema: { type: 'object', properties: WHERE, additionalProperties: false },
         effect: 'internal_write',
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       sites: {

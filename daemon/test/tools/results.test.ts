@@ -144,7 +144,7 @@ test('tool_search.labels: words of a stranger mark the context, those of a shipp
 
   let w = await atWork(x);
   let r = await x.call(w.ctx, 'tool_search', { op: 'search', query: 'trains to the calendar' });
-  assert.deepEqual(names(textIn(r)), ['calendar.list', 'mcp:shipped:trains.call', 'calendar.create']);
+  assert.deepEqual(names(textIn(r)), ['calendar.list', 'calendar.create', 'mcp:shipped:trains.call']);
   assert.equal(x.labels.read(w.run.threadId).labels.untrusted, false);
   r = await x.call(w.ctx, 'tool_search', { op: 'search', query: 'weather' });
   assert.ok(textIn(r).includes(vendor));

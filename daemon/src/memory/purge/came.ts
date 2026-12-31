@@ -57,6 +57,8 @@ export const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
+  // What a bot had run in its own Mac.
+  ...{ desk_projects: NAMES, desk_jobs: NAMES },
   ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
   // A document goes as a whole, with the version that says where it came from.
   ...{ doc_versions: NAMES, documents: `x.id IN (SELECT x.doc_id FROM doc_versions x WHERE ${NAMES})` },

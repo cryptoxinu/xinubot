@@ -215,7 +215,12 @@
         }
       }
       guard let (value, changed) = result else { return nil }
-      if let changed { Task { await say(changed) } }
+      if let changed {
+        Task {
+          await daemon.turn { _ = $0.plugIns.add(body, as: changed) }
+          await say(changed)
+        }
+      }
       let answer = try JSONEncoder().encode(value)
       if let op { turn { $0.answered[op] = answer } }
       return answer
@@ -430,13 +435,23 @@
     private static func addServer(
       _ state: inout State, _ body: JSONObject, _ text: (String) -> String?
     ) throws -> (any Encodable, AccountId?) {
+      if case .object(let given)? = body["definition"], case .object(let named)? = given["plugIn"],
+        case .string(let name)? = named["server"]
+      {
+        return add(&state, name, DemoRule.server("mcp:\(name)", address: "the bot's own Mac"), text)
+      }
       guard case .object(let given)? = body["definition"],
         case .object(let servers)? = given["mcpServers"], let name = servers.keys.first,
         case .object(let server)? = servers[name], case .string(let address)? = server["url"],
         address.hasPrefix("https://")
       else { throw Refusal(.invalidArgument, "a server is reached over https") }
+      return add(&state, name, DemoRule.server("mcp:\(name)", address: address), text)
+    }
+    private static func add(
+      _ state: inout State, _ name: String, _ rule: DemoRule, _ text: (String) -> String?
+    ) -> (any Encodable, AccountId?) {
       let thing = "mcp:\(name)"
-      let asked = ask(&state, [DemoRule.server(thing, address: address)])
+      let asked = ask(&state, [rule])
       state.toolsAfter[thing] = DemoRule.tools(thing)
       let made = connector(
         "acc_\(state.next())", text("label") ?? name, thing, space: text("space") ?? "personal",

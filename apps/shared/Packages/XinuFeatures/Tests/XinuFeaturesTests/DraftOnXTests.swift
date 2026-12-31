@@ -605,7 +605,8 @@ import XinuSync
     var long = posts[0]
     long.length = 281
     #expect(XWords.isTooLong(long) && !XWords.isTooLong(posts[0]))
-    #expect(XWords.length(long) == "281 of 280")
+    #expect(XWords.length(long) == "281 characters")
+    #expect(XWords.length(posts[0]).hasSuffix(" of 280"))
     #expect(XWords.leads(XLink(text: "t.example/a", host: "shop.example")).contains("shop.example"))
   }
 

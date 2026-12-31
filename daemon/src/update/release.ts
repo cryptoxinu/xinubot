@@ -6,6 +6,7 @@ import { isVersion } from './versions.ts';
 /** Why an update was refused, or did not stay. The words for the owner stand beside each. */
 export const WHY = {
   not_reached: 'The place where releases lie could not be reached.',
+  withdrawn: 'This build is no longer available. Your current version is still running.',
   no_release: 'What lies there is no release of Xinu Bot.',
   wrong_digest: 'The download is not the build that you signed for.',
   no_provenance:

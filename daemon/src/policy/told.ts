@@ -13,14 +13,14 @@ const DAY =
 /** Numbers, days and months. */
 const COUNTS: ReadonlySet<string> = new Set(FILLER);
 
-/** What the owner wrote or said themself in the talk of this task and in the one that began it. */
-export function ownText(c: Case): string {
-  const threads = new Set([c.run.threadId, readRun(c.t, c.run.rootId).threadId]);
+/** What the owner wrote or said themself in the talk that began this task and in its own, the newest last. */
+export function ownTexts(c: Case): string[] {
+  const threads = new Set([readRun(c.t, c.run.rootId).threadId, c.run.threadId]);
   return [...threads]
     .flatMap((talk) => theirMessages(c.t, { talk }, { most: MOST_MESSAGES }))
-    .map((m) => m.text)
-    .join('\n');
+    .map((m) => m.text);
 }
+export const ownText = (c: Case): string => ownTexts(c).join('\n');
 
 /**
  * Whether a text for a search comes from the owner or tells nothing of them (R-540): a day or a number, words that the

@@ -852,7 +852,7 @@
       }
     },
     "SecretFormCard": {
-      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.",
+      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did.",
       "type": "object",
       "additionalProperties": false,
       "required": ["itemKind", "fields", "why"],
@@ -866,7 +866,9 @@
         "why": { "type": "string" },
         "bot": { "type": "string" },
         "outside": { "type": "boolean" },
-        "saved": { "$ref": "entities.json#/$defs/VaultChip" }
+        "saved": { "$ref": "entities.json#/$defs/VaultChip" },
+        "once": { "type": "string", "maxLength": 40 },
+        "given": { "type": "boolean" }
       }
     },
     "NoticeOther": {
@@ -2188,12 +2190,16 @@
       "required": ["label", "state", "found"],
       "properties": {
         "label": { "type": "string", "maxLength": 300 },
+        "mac": { "$ref": "common.json#/$defs/DeviceId" },
+        "seenAt": { "$ref": "common.json#/$defs/Millis" },
+        "waiting": { "type": "boolean" },
         "state": {
           "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
           "type": "string",
           "enum": [
             "searched",
             "offline",
+            "not_allowed_yet",
             "no_permission",
             "needs_sign_in",
             "not_covered",

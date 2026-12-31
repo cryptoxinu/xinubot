@@ -10,6 +10,8 @@ public struct Link: Sendable, Equatable {
   public var epoch = 0
   /// Only replacing the mirror clears the action history while keeping open cards.
   public let snapshotGeneration: Int
+  /// Invalidates copies outside the mirror, even when another workspace consumed the purge.
+  public let purgeGeneration: Int
   /// A removal or a snapshot can invalidate a view answer without advancing the ledger.
   let viewGeneration: Int
   public var nextExpectedAt: Millis?
@@ -26,6 +28,7 @@ public struct Link: Sendable, Equatable {
     ledgerN = row["ledger_n"]
     epoch = row["epoch"]
     snapshotGeneration = row["snapshot_generation"]
+    purgeGeneration = row["purge_generation"]
     viewGeneration = row["view_generation"]
     nextExpectedAt = row["next_expected_at"]
     lastContact = row["last_contact"]

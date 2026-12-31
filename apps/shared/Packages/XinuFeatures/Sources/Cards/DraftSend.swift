@@ -79,6 +79,9 @@ enum DraftSend: CardPart {
     case .duplicateUnresolved where body.details?["hold"] != nil:
       return
         "One like this may be on X already. Look there, and say on its card whether it is there."
+    case .duplicateUnresolved where body.details?["stands"] != nil:
+      return
+        "The first post of this order is on X already, so this one was not sent. Tap Send again to post this one as well."
     case .priceUnknown:
       return "It is not known what this costs, so nothing was sent."
     case .policyBlocked where body.details?["why"] == .string("secret"):

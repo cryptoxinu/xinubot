@@ -42,6 +42,8 @@ export async function factsOf(
     ...given,
     repliedTo,
     destination: given?.destination ?? null,
+    // On X one order can be for several posts, and only this tells a second one from the same one in other words.
+    ...(kind === 'x' ? { writtenAt: d.editedAt } : {}),
     sendSignIn: account.signIn,
     draftHolds: untouched && grantMaySend(d) === null,
     // From the draft in the store. The voice of any other, or a text that says what a sample says, stays private.

@@ -125,8 +125,12 @@ export function questionEnded(
       .get([cardOf(wait) ?? '']);
     if (row === undefined) return null;
     const open = row['state'] === 'open';
-    // Nobody waits for an answer any more, so the card takes none.
-    if (open) t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+    // A message to one helper need not have answered another.
+    if (
+      open &&
+      t.prepare(`SELECT 1 AS n FROM runs WHERE ${WAITS_FOR} ?`).get([String(row['id'])]) === undefined
+    )
+      t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
     return {
       ...{ id: String(row['id']), state: open ? 'open' : String(row['state']) },
       body: JSON.parse(String(row['body'])) as QuestionCard,
@@ -147,13 +151,15 @@ export function questionEnded(
   };
 }
 
+const WAITS_FOR = "state = 'needs_owner' AND needs = 'question' AND wait_ref =";
+
 /**
  * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code has asked by
  * itself stands for as long as its own rule says (`gateway/asked.ts`), and so do the buttons at the end of a task from before
  * that rule.
  */
-export function closeQuestions(t: Tx, stopping?: string): void {
-  const which = stopping === undefined ? 'r.ended_at IS NOT NULL' : 'c.run_id = ?';
+export function closeQuestions(t: Tx, stopping?: string, waitRef?: string): void {
+  const which = stopping === undefined ? 'r.ended_at IS NOT NULL' : '(c.run_id = ? OR c.id = ?)';
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
@@ -162,12 +168,13 @@ export function closeQuestions(t: Tx, stopping?: string): void {
              SELECT 1 FROM file_jobs j WHERE j.id = c.body ->> '$.jobId' AND j.ended_at IS NULL)
            OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
          AND c.state = 'open' AND ${which}
+         AND NOT EXISTS (SELECT 1 FROM runs WHERE ${WAITS_FOR} c.id)
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
          AND NOT EXISTS (SELECT 1 FROM taught a WHERE a.card_id = c.id AND a.state = 'asked')
          AND NOT EXISTS (
            SELECT 1 FROM cursors q WHERE q.stream = 'card:' || c.id AND q.account_id GLOB 'question:*')`,
     )
-    .all(stopping === undefined ? [] : [stopping]);
+    .all(stopping === undefined ? [] : [stopping, waitRef ?? '']);
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
   endQuestions(t);
 }

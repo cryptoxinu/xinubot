@@ -9,7 +9,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { Http } from '../web/http.ts';
 import { type Known, agesOf, known, upkeepOf } from './ages.ts';
-import { type Releases, releasesOver } from './fetch.ts';
+import { type Releases, readerIn, releasesOver } from './fetch.ts';
 import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, checkProvenance } from './provenance.ts';
 import { readyRescue, wasInRescue, writeDoor } from './rescue.ts';
@@ -87,6 +87,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
               ...(o.ca === undefined ? {} : { ca: o.ca }),
             }),
             host.clock,
+            () => readerIn(o.dir.root),
           )),
       });
       h.provide('updates', updates);

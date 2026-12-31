@@ -37,7 +37,7 @@ import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { endOldHolds } from './goes-on.ts';
-import { recoverAsks } from './questions.ts';
+import { recoverAsks, replacedWork } from './questions.ts';
 import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
@@ -361,6 +361,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
         takesBack: (t, run) => takesBack(p, t, run),
+        replaced: (r, run) => replacedWork(p, r, run),
       });
     },
     async work(_, attempt) {
