@@ -69,7 +69,7 @@ export interface OpenTab {
   covered: string | null;
   /** The origin for which a code of the owner was typed here: until the tab closes nothing of it leaves for another one. */
   codeAt: string | null;
-  /** While code goes a learned way: the one origin that it may go to, and it opens no window. */
+  /** While code goes a learned way: the one origin that anything of it may reach, and it opens no window. */
   within: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;

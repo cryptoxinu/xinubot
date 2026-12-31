@@ -677,6 +677,26 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.equal(x.web.hits('www.example.org/leak'), 0);
   });
 
+  test('learned.within: a script of the page reaches no other site while code fills it in, and the next page does again', async () => {
+    const [own, other] = [`https://${HOST}`, 'https://www.example.org'];
+    const sends = `fetch('${other}/way', { mode: 'no-cors' }).catch(() => 0)`;
+    x.web.set('www.example.org/way', { body: 'taken' });
+    const t = await tab(
+      '/way',
+      `<label>Where to <input oninput="${sends}; navigator.sendBeacon('${other}/way', 'x')"></label>`,
+    );
+    await t.keepWithin(own);
+    const s = await t.snapshot();
+    const ref = refOf(t, 'textbox', 'Where to');
+    await act(t, s.snapshotId, { kind: 'type', ref, text: 'Lisbon', replace: true });
+    await t.page.evaluate(sends);
+    assert.equal(x.web.hits('www.example.org/way'), 0);
+    await t.letOut();
+    await t.open(at('/way'));
+    await t.page.evaluate(sends);
+    assert.equal(x.web.hits('www.example.org/way'), 1);
+  });
+
   test('learned.live_fields: a field is read as it is at this moment, and not as it was at the last look', async () => {
     const t = await tab(
       '/hover',

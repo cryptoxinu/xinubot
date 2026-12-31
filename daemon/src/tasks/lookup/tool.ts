@@ -195,7 +195,8 @@ export function lookupTool(p: LookupParts): Tool {
   const codesAt = (runId: string, { origin, items = [] }: SiteSource): { item: string; title: string }[] =>
     items.length === 0 ? [] : p.store().readTx((r) => p.codes()?.at(r, runId, origin, items) ?? []);
   const hasNewCode = (rows: readonly Offer[], runId: string, s: SiteSource): boolean =>
-    rows.some((o) => o.code === 'no') && codesAt(runId, s).length > 0;
+    // Where they are signed in none is typed, so none can be new there.
+    rows.some((o) => o.code === 'no' && o.account === null) && codesAt(runId, s).length > 0;
   /** Rows of the same task from the talk right before. */
   function keepFresh(ctx: ToolContext, { row, task }: TaskAt): void {
     const now = clock.now();
@@ -389,7 +390,8 @@ export function lookupTool(p: LookupParts): Tool {
     if (s.challenge?.kind === 'wall' && !s.challenge.solved) return asksOwner(w, tab, ctx, 'challenge');
     desk.now(w, { is: 'looking' });
     w.seen = linesSeen(linesOf(s.outline));
-    const codes = p.codes()?.isIn(w.runId, tab.id) === true ? [] : codesAt(w.runId, w.source);
+    const kept = p.codes()?.isIn(w.runId, tab.id) === true ? [] : codesAt(w.runId, w.source);
+    const codes = tab.as === 'public' ? kept : [];
     const { snapshotId, url, title, nextOffset } = s;
     return result(
       browser().labelsOf(tab),
@@ -404,6 +406,12 @@ export function lookupTool(p: LookupParts): Tool {
               useCodes:
                 'Before you search, give the one for this place to `vault.use` with `page` for its field',
             }),
+        ...(kept.length > codes.length
+          ? {
+              noCodes:
+                'The owner is signed in here, so no code is typed: search without it. The rows say so.',
+            }
+          : {}),
       },
       s.outline,
     );

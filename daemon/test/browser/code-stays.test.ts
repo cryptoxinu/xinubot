@@ -93,7 +93,7 @@ test('code-stays: from a page with a code nothing reaches another origin, whatev
   assert.deepEqual((x.sent.at(-1)?.params['patterns'] as object[])[0], { urlPattern: '*' });
   stopped();
   await assert.rejects(x.guard.keepTo(OTHER), codeIs('policy_blocked'));
-  assert.equal(x.guard.only, SITE);
+  assert.equal(x.guard.bound, SITE);
 });
 
 test('code-stays: each later document of the page is told so before its scripts run, as a line that stays open is no request', async () => {
@@ -230,6 +230,11 @@ function played(state: Played, log: string[]): PageView {
       state.keptTo = origin;
       return Promise.resolve();
     },
+    keepWithin: (origin: string) => {
+      log.push(`kept within ${origin}`);
+      return state.keeps ? Promise.resolve() : Promise.reject(new Error('it goes on'));
+    },
+    letOut: () => notes('let out', undefined),
     act: async (_: string, act: BrowserAct, __: string[], again: () => Promise<void>) => {
       await again();
       return notes(act.kind, { outcome: 'done' });
@@ -548,10 +553,20 @@ test('learned.within: while code goes a learned way the tab opens no other origi
       await assert.rejects(d.browser.visit(d.o, url), codeIs('policy_blocked'), url);
     await d.browser.visit(d.o, `${SITE}/again`);
   });
-  assert.deepEqual(d.log.splice(0), [`opens ${SITE}/again`]);
+  const shut = `kept within ${SITE}`;
+  assert.deepEqual(d.log.splice(0), [shut, shut, `opens ${SITE}/again`, 'let out']);
   await assert.rejects(d.browser.within(d.o, SITE, () => Promise.reject(new Error('the way is gone'))));
   await d.browser.visit(d.o, `${OTHER}/`);
-  assert.deepEqual(d.log, [`opens ${OTHER}/`], 'it stays shut after a way that failed');
+  assert.deepEqual(
+    d.log.splice(0),
+    [shut, 'let out', `opens ${OTHER}/`],
+    'it stays shut after a way that failed',
+  );
+  // A page that something of another site can still hear is filled in by nobody.
+  d.state.keeps = false;
+  const goes = (): Promise<void> => Promise.resolve(void d.log.push('goes'));
+  await assert.rejects(d.browser.within(d.o, SITE, goes));
+  assert.deepEqual(d.log, [shut, 'let out']);
   await d.w.end();
 });
 
@@ -560,4 +575,59 @@ test('learned.within: a redirect of the site itself is asked about like any othe
   const led = { ...doc(), redirectedRequestId: 'r0' };
   assert.equal(x.goes(`${SITE}/found`, led), 'continueRequest');
   assert.notEqual(x.goes(`${OTHER}/found`, led), 'continueRequest');
+});
+
+test('learned.within: nothing that a script sends in the meantime reaches another origin, and afterwards it does again', async () => {
+  const x = await guarded();
+  const kinds = ['Fetch', 'XHR', 'Image', 'Ping', 'Script', 'Stylesheet', 'Font', 'Other'];
+  const stopped = (): void => {
+    for (const resourceType of kinds)
+      assert.equal(x.goes(`${OTHER}/a?to=Lisbon`, { resourceType }), 'failRequest', resourceType);
+    assert.equal(x.goes(`${OTHER}/on`, { redirectedRequestId: 'r0' }), 'failRequest');
+    assert.equal(x.goes(`${OTHER}/results`, doc()), 'stays 204');
+    assert.equal(x.goes(`${OTHER}/frame`, doc('inner')), 'stays 204');
+    assert.equal(x.goes(`${SITE}/search?to=Lisbon`), 'continueRequest');
+  };
+  assert.equal(x.goes(`${OTHER}/a`), 'continueRequest');
+  await x.guard.keepWithin(SITE);
+  assert.deepEqual(
+    (x.sent.at(-1)?.params['patterns'] as object[])[0],
+    { urlPattern: '*' },
+    'not all is looked at',
+  );
+  stopped();
+  const { params } = x.pauses(`${SITE}/found`, { ...doc(), responseStatusCode: 200, responseHeaders: [] });
+  assert.deepEqual(params['responseHeaders'], [{ name: 'Content-Security-Policy', value: policyFor(SITE) }]);
+  await x.guard.letOut();
+  assert.deepEqual(x.sent.at(-1)?.params['patterns'], [{ urlPattern: '*', resourceType: 'Document' }]);
+  assert.equal(x.goes(`${OTHER}/a`), 'continueRequest');
+
+  // Where a code was typed the end of a way opens nothing.
+  await x.guard.keepTo(SITE);
+  await x.guard.keepWithin(SITE);
+  await x.guard.letOut();
+  stopped();
+  await assert.rejects(x.guard.keepWithin(OTHER), codeIs('policy_blocked'));
+});
+
+test('learned.within: parts of another site leave the page before it is filled in, as do workers and open lines', async () => {
+  const x = await parted(OTHER);
+  await x.tab.keepWithin(SITE);
+  assert.deepEqual(x.did, ['guarded', `told ${SITE}`, `told ${OTHER}`, `removed ${OTHER}`, 'worker ended']);
+  assert.deepEqual([x.tab.refuseWindow(), x.tab.keptTo], [true, null], 'it is kept there for a while only');
+  await x.tab.letOut();
+  assert.equal(x.tab.refuseWindow(), false);
+  const talks = await parted();
+  talks.line('wss://other.example/live');
+  await assert.rejects(talks.tab.keepWithin(SITE), codeIs('policy_blocked'));
+});
+
+test('code-signed-in: no code is typed where somebody is signed in, for what the site keeps of it outlasts the run', () => {
+  const at = { page: { url: `${SITE}/tents`, frameUrls: [], keptTo: null }, above: [], codeAt: null };
+  const tab = (more: object): OpenTab =>
+    ({ ...at, id: 'tab_1', group: 'tab_1', runId: 'run_1', ...more }) as unknown as OpenTab;
+  const own = tab({ as: { account: 'acc_1' }, chrome: 'work/acc_1' });
+  assert.throws(() => new CodeSites(() => [own]).requireAlone(own, SITE), codeIs('policy_blocked'));
+  const guest = tab({ as: 'public', chrome: SPACE });
+  assert.doesNotThrow(() => new CodeSites(() => [guest]).requireAlone(guest, SITE));
 });

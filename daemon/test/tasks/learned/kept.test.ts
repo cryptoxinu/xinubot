@@ -275,11 +275,12 @@ test('learned.void: steps that led nowhere are good for no later run until they 
   assert.deepEqual([d.usable(second), d.usable(third)], [null, null], 'the old proof still counts');
   d.learns(second, 'Where to');
   assert.deepEqual([d.usable(second), d.usable(third)], ['Where to', 'Where to']);
-  // Nothing was there to be found on that day, and the page was as before.
+  // That a model found nothing there either proves nothing of the steps.
   d.misses(third);
-  assert.equal(d.usable(first), null);
   d.misses(third, false);
-  assert.equal(d.usable(first), 'Where to');
+  assert.deepEqual([d.usable(third), d.usable(first)], [null, null], 'the old proof is good again');
+  d.learns(first, 'Where to');
+  assert.deepEqual([d.usable(third), d.usable(first)], ['Where to', 'Where to']);
   // No proof outlives the notes that could speak against it.
   assert.deepEqual([d.usable(first, 79), d.usable(first, 81)], ['Where to', null]);
 });

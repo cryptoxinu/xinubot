@@ -47,7 +47,7 @@ export interface SiteSteps {
   mayLearn(r: Reader, at: AtSite): boolean;
   /** Whether the steps led nowhere again, after as many new ones as code learns within a week. */
   needsLook(r: Reader, at: AtSite): boolean;
-  /** Whether the steps led nowhere in this run. */
+  /** Whether the steps led nowhere in this run. `false` takes that back for the run, and never makes their proof good again. */
   missed(t: Tx, at: AtSite, isMissed: boolean): void;
   /** Code has proved them on the live page: they are in force from now on, and the ones before stay as a version. */
   keep(t: Tx, at: AtSite, way: Way): void;
@@ -154,7 +154,8 @@ export class StepBook implements SiteSteps {
     const { row, source } = at;
     const steps = this.proved(t, at);
     this.#note(t, row, 'missed', source.id, isMissed);
-    if (steps !== null) this.#note(t, row, 'voided', proofOf(source.id, steps), isMissed);
+    // Only a new proof ends that: what a model finds there afterwards, or does not find, proves nothing of the steps.
+    if (isMissed && steps !== null) this.#note(t, row, 'voided', proofOf(source.id, steps), true);
   }
 
   keep(t: Tx, at: AtSite, { origin, steps }: Way): void {

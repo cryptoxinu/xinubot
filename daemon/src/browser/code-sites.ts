@@ -3,6 +3,9 @@ import { registrable } from '../trackers/domains.ts';
 import { BESIDE_CODE, STAYS_THERE, isElsewhere } from './page/guard.ts';
 import type { OpenTab } from './tabs.ts';
 
+const SIGNED_IN =
+  'the owner is signed in here, and the site would keep what is typed with that login, so no code is typed: search without it and say so';
+
 /** The tabs of one room share cookies and storage: those of a run on public sites, or those of an account. */
 const roomOf = ({ as, runId, chrome }: Pick<OpenTab, 'as' | 'runId' | 'chrome'>): string =>
   as === 'public' ? `run ${runId ?? ''}` : `account ${chrome}`;
@@ -21,7 +24,8 @@ const isKept = ({ page, above, codeAt }: OpenTab): boolean =>
 /**
  * Where codes of the owner were typed. A page of the same site in another tab can read what the page with the code stores or
  * says there, and one that opened it, or was opened by it, can be led away by it: so either is kept to its site as well, or
- * no code is typed.
+ * no code is typed. Nor is one where somebody is signed in: what the site stores of it there would outlast the run, and with
+ * it the marks here and whoever takes the code out of what is read. Without an account all of that goes with the run.
  */
 export class CodeSites {
   readonly #tabs: () => readonly OpenTab[];
@@ -34,6 +38,7 @@ export class CodeSites {
 
   /** Throws while another tab could take what stands in this one to somewhere else. */
   requireAlone(o: OpenTab, origin: string): void {
+    if (o.as !== 'public') throw new XinuError('policy_blocked', SIGNED_IN);
     const [room, site] = [roomOf(o), siteOf(origin)];
     const isAtSite = (x: OpenTab): boolean =>
       (x.page === null ? [] : [x.page, ...x.above]).some((v) =>

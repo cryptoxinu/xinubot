@@ -143,7 +143,7 @@ export class ByCode {
       missedAt !== undefined && this.#p.store().readTx((r) => spentIn(r, w.runId)) - missedAt > REPAIR_MICRO
     );
   }
-  /** Nothing was there to be found, so the page has not changed: its steps are as good as they were. */
+  /** A model has found nothing there either, so the place wants no look for this run. Its steps want a new proof all the same. */
   wasEmpty(w: Work): void {
     if (w.missedAt === undefined) return;
     this.#p.store().tx((t) => {

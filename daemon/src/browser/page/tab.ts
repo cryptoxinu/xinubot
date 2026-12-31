@@ -262,7 +262,7 @@ export class Tab {
       this.#lines.set(line, line.url());
       line.on('close', () => this.#lines.delete(line));
       // A page that is kept to one origin and still gets a line to another one is given up.
-      if (this.#guard.only !== null && this.#hasLineOut(this.#guard.only))
+      if (this.#guard.bound !== null && this.#hasLineOut(this.#guard.bound))
         void page.close().catch(() => undefined);
       line.on('framesent', ({ payload }) => {
         this.#isOut = true;
@@ -433,17 +433,30 @@ export class Tab {
    * as long as it is there. Throws when that is not so for a part of it, and then nothing may be typed.
    */
   async keepTo(origin: string): Promise<void> {
+    await this.#shutTo(origin, () => this.#guard.keepTo(origin));
+    this.#keptTo = origin;
+  }
+  /**
+   * The same while code goes a learned way: whatever a script of the page sends meanwhile, and however, reaches this origin
+   * or nobody. The document that stands there keeps its own word for that; the next one after `letOut` is as always.
+   */
+  keepWithin(origin: string): Promise<void> {
+    return this.#shutTo(origin, () => this.#guard.keepWithin(origin));
+  }
+  letOut(): Promise<void> {
+    return this.#guard.letOut();
+  }
+  async #shutTo(origin: string, begin: () => Promise<void>): Promise<void> {
     try {
-      await this.#guard.keepTo(origin);
+      await begin();
       if (this.#hasLineOut(origin)) throw new XinuError('policy_blocked', NOT_KEPT);
       const late = (): Error => new XinuError('policy_blocked', NOT_KEPT);
       await withDeadline(this.#p.clock, ACT_MS, this.#shutIn(origin), late);
-      this.#keptTo = origin;
     } catch (e) {
       throw e instanceof XinuError ? e : new XinuError('policy_blocked', NOT_KEPT);
     }
   }
-  /** The one origin that every part of it is kept to. Null: it is not, or not all of it could be. */
+  /** The one origin that every part of it is kept to for good. Null: it is not, or not all of it could be. */
   get keptTo(): string | null {
     return this.#keptTo;
   }
@@ -479,7 +492,7 @@ export class Tab {
   }
   /** It wanted to open another window, which nobody can watch. */
   refuseWindow(): boolean {
-    if (!this.#guard.isHeld && this.#guard.only === null) return false;
+    if (!this.#guard.isHeld && this.#guard.bound === null) return false;
     this.#strayed ??= { host: siteOf(this.url), origins: [] };
     return true;
   }

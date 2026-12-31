@@ -27,7 +27,7 @@ export interface Look {
   /** The places where the learned steps led nowhere in this run, and those for which it has learned new ones (R-381). */
   missed?: string[];
   mended?: string[];
-  /** The proofs whose steps led nowhere in this run: they are good for no later one either. */
+  /** The proofs whose steps led nowhere in this run. They are good for no later one either, whatever was found there then. */
   voided?: string[];
   /** What the run brought, for the next ones to be held against (rule 90). */
   shape?: Shape;

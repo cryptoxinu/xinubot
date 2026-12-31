@@ -162,3 +162,22 @@ test('code-own-site: a page that changed its field right before the letters gets
   codes.over('run_1');
   assert.equal(codes.isIts('run_1', RONDO, CODE), false);
 });
+
+test('code-signed-in: where the owner is signed in no code is offered, and the rows say that they are without one', async (t) => {
+  const d = lookupLab(t, {
+    sources: [SOURCE],
+    steps: [['rondo', 'Cars at Rondo with my company code, I sign in there myself']],
+  });
+  const account = `acc_${'1'.padStart(26, '0')}`;
+  d.keepsCode(ITEM, RONDO);
+  d.isSignedIn(account);
+  d.chooses(() => ({ account }));
+  d.members.set('rondo.example', () => pageOf('Total 180 EUR'));
+  const run = d.run();
+  const opened = JSON.stringify(await d.does(run, 'open', { source: 'Rondo', signIn: true }));
+  assert.equal(d.visits.at(-1), 'member rondo.example');
+  assert.ok(!opened.includes(ITEM) && !opened.includes('vault.use'), opened);
+  assert.match(opened, /no code is typed/);
+  await d.does(run, 'read', READS);
+  assert.match(d.said(run), /without your code/);
+});

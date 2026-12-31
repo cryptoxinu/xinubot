@@ -68,7 +68,7 @@ interface Answered {
  * Stands before every document that a tab would load, whoever asks for it: an address that was typed, a link, a script or
  * a redirect (rules 24 to 26). Nothing else is stopped here, so the cache of Chrome works as it does for a person. Only
  * while a form is filled in and sent it also stands before everything else that leaves the page, and for good once a code
- * of the owner was typed there (`keepTo`).
+ * of the owner was typed there (`keepTo`), or until code has gone a learned way (`keepWithin`).
  */
 export class Guard {
   readonly #page: Page;
@@ -82,6 +82,8 @@ export class Guard {
   #mayGo: ((r: Going) => boolean) | null = null;
   /** The one origin that anything of this page may still reach. */
   #only: string | null = null;
+  /** The same for a while, until `letOut`. */
+  #within: string | null = null;
 
   private constructor(page: Page, rules: GuardRules) {
     [this.#page, this.#rules] = [page, rules];
@@ -110,7 +112,7 @@ export class Guard {
       const isTop = isDocument && frameId === top;
       const isRefused = isTop && this.#judge(url) !== null;
       // Whatever it carries, and in whatever spelling: another origin is not asked at all.
-      const isAway = this.#only !== null && isElsewhere(url, this.#only);
+      const isAway = this.bound !== null && isElsewhere(url, this.bound);
       const mayGo =
         isRefused ||
         (!isAway &&
@@ -148,7 +150,7 @@ export class Guard {
   async #watch(): Promise<void> {
     const [all, documents] = [{ urlPattern: '*' }, { urlPattern: '*', resourceType: 'Document' as const }];
     const patterns =
-      this.#only !== null
+      this.bound !== null
         ? [all, { ...documents, requestStage: 'Response' as const }]
         : [this.#mayGo === null ? documents : all];
     await this.#cdp?.send('Fetch.enable', { handleAuthRequests: true, patterns });
@@ -158,7 +160,7 @@ export class Guard {
    * stays open is no request that could be stopped here.
    */
   #answered(cdp: CDPSession, { requestId, responseStatusCode, responseHeaders = [] }: Answered): void {
-    const only = this.#only;
+    const only = this.bound;
     const status = responseStatusCode ?? 0;
     const isLedOn = status >= 300 && status <= 399;
     const go =
@@ -185,8 +187,21 @@ export class Guard {
     this.#only = origin;
     await this.#watch();
   }
-  get only(): string | null {
-    return this.#only;
+  /** The same until `letOut`, for a page that code fills in by itself. */
+  async keepWithin(origin: string): Promise<void> {
+    if (this.#only !== null && this.#only !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    this.#within = origin;
+    await this.#watch();
+  }
+  /** Where a code was typed the page stays kept to its origin all the same. */
+  async letOut(): Promise<void> {
+    if (this.#within === null) return;
+    this.#within = null;
+    await this.#watch();
+  }
+  /** The one origin that anything of this page may reach now. Null: it is not kept to one. */
+  get bound(): string | null {
+    return this.#only ?? this.#within;
   }
   /** From now on `mayGo` is asked of everything that leaves, also of a redirect, until `letGo`. */
   async hold(mayGo: (r: Going) => boolean): Promise<void> {

@@ -506,8 +506,7 @@ export class Browser implements BrowserService {
   }
   async #identify(o: OpenTab, site: Site, page: PageView): Promise<void> {
     try {
-      // Who is signed in can be told at another address of the site.
-      await this.within(o, null, () => this.sites.identify(site, page));
+      await this.#asks(o, site, page);
     } catch (e) {
       // Of somebody else's session nothing is left to be read.
       if (!(e instanceof XinuError && e.code === 'challenge')) {
@@ -515,6 +514,21 @@ export class Browser implements BrowserService {
         o.address = '';
       }
       throw e;
+    }
+  }
+  /** Who is signed in can be told at another address of the site. What code has filled in is gone before that is opened. */
+  async #asks(o: OpenTab, site: Site, page: PageView): Promise<void> {
+    const { within } = o;
+    const isAsked = site.identity !== null && !this.sites.isKnown(site);
+    if (within === null || !isAsked) return this.sites.identify(site, page);
+    await page.page.goto('about:blank');
+    await page.letOut();
+    o.within = null;
+    try {
+      await this.sites.identify(site, page);
+    } finally {
+      // `#go` shuts the page again before it opens anything.
+      o.within = within;
     }
   }
   /** Opens an address in the page, with whatever has to be known before (rules 24, 25 and 40). */
@@ -533,6 +547,7 @@ export class Browser implements BrowserService {
     const site = this.siteOf(o);
     const isSigningIn = isAtDoor(o);
     if (site !== null && !isSigningIn) await this.#identify(o, site, page);
+    if (o.within !== null) await page.keepWithin(o.within);
     if (this.#read((r) => ownRule(r, to.origin)).ads) this.#withAds.add(o.id);
     else this.#withAds.delete(o.id);
     try {
@@ -556,16 +571,18 @@ export class Browser implements BrowserService {
   }
 
   /**
-   * Until `work` is over the page of this tab goes to `origin` alone, whoever leads it: a control, a script or the site by a
-   * redirect. What it asks for beside that is not looked at. Null: anywhere that is open to it.
+   * Until `work` is over this tab reaches `origin` alone: its page goes nowhere else, whoever leads it, and nothing that a
+   * script of it sends does. `work` does not begin where that cannot be had.
    */
-  async within<T>(o: OpenTab, origin: string | null, work: () => Promise<T>): Promise<T> {
-    const before = o.within;
+  async within<T>(o: OpenTab, origin: string, work: () => Promise<T>): Promise<T> {
     o.within = origin;
     try {
+      await this.#in(o, (page) => page.keepWithin(origin));
       return await work();
     } finally {
-      o.within = before;
+      o.within = null;
+      // A page that is gone has nothing to let out, and one that does not hear it stays as it is.
+      await o.page?.letOut().catch(() => undefined);
     }
   }
   /** Opens an address in this tab and reads it. */

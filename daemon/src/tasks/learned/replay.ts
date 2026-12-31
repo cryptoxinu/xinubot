@@ -80,7 +80,7 @@ const originOf = (url: string): string => URL.parse(url)?.origin ?? '';
  * and nothing else, types values of the plan alone, and looks after each step whether that came about. What the page says
  * is compared with names and never followed. The steps are good for the one origin at which they were proved: the page, the
  * control that is used, where it leads and the rows that are read are all of it, and "www." before its name is another one.
- * Until the way is gone the browser lets the page go nowhere else, also when the site itself leads on.
+ * Until the way is gone nothing of the page reaches another origin, neither the page itself nor what a script of it sends.
  */
 export const replay = (way: Pick<LearnedSteps, 'origin' | 'steps'>, p: ReplayParts): Promise<Replayed> =>
   p.browser.within(p.tab, way.origin, () => goes(way, p));
