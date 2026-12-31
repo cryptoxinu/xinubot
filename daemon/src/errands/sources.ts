@@ -5,6 +5,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { AnswerQuestion, Answers, KnownAnswer } from '../trackers/answers.ts';
 import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
+import { sizeInWords } from './file-limit.ts';
 import { LONGEST_SHOWN, MOST_FILE_BYTES } from './map.ts';
 import type { KeptField, PlanLine } from './types.ts';
 
@@ -14,6 +15,8 @@ export interface SourceParts {
   answers: Answers;
   /** The key of the digests, asked for only where one is made. */
   key: () => string;
+  /** `field digest`: files that the owner wants there although the site may not take them. */
+  insists?: readonly string[];
 }
 /** What a source comes to at this moment. `why`: it does not go into this field, in words for the owner. */
 export type Value =
@@ -25,7 +28,8 @@ export type Value =
       /** It goes there only when the owner has seen it on a sheet that they signed (rule 9). */
       held: boolean;
     }
-  | { why: string };
+  /** `isLimit`: only the site's own word on the size of a file stands against it, and the owner can still want it there. */
+  | { why: string; isLimit?: true };
 
 /** What the sheet, the rows and every release say of a new password. What it is stands in the vault alone. */
 export const NEW_PASSWORD = 'A new password, kept in your vault';
@@ -113,11 +117,22 @@ export function fileIn(
     ? null
     : { bytes: Number(row['size']), mediaType: String(row['media_type']) };
 }
+/** How a plan notes that the owner wants this very file in this very field. */
+export const insisted = (field: string, sha256: string): string => `${field} ${sha256}`;
 function fileFor(p: SourceParts, f: KeptField, { name, sha256 }: { name: string; sha256: string }): Value {
   const file = fileIn(p.r, p.space, sha256);
   if (file === null) return { why: 'this file is not here any more' };
   if (f.kind !== 'file') return { why: 'the page wants no file here' };
   if (file.bytes > MOST_FILE_BYTES) return { why: 'this file is over 50 MB' };
+  if (
+    f.maxBytes !== undefined &&
+    file.bytes > f.maxBytes &&
+    p.insists?.includes(insisted(f.id, sha256)) !== true
+  )
+    return {
+      why: `this file is ${sizeInWords(file.bytes)} and the page takes at most ${sizeInWords(f.maxBytes)}: give a smaller one, or the same once more to send it all the same`,
+      isLimit: true,
+    };
   if (!takesFile(f.accept ?? [], name, file.mediaType))
     return { why: `the page takes ${(f.accept ?? []).join(', ').slice(0, 200)}` };
   return {

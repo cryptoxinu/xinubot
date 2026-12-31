@@ -6,6 +6,7 @@ import type { ErrandParts } from './parts.ts';
 import { sheetOf } from './sheet.ts';
 import { earlierOf } from './earlier.ts';
 import { change, releasesOf, shownRelease } from './store.ts';
+import { CHAT_PAGE } from './talk.ts';
 import type { Errand } from './types.ts';
 
 const MOST_SHOWN = 100;
@@ -56,7 +57,14 @@ function releasesOn(r: Reader, e: Errand): ErrandCard['releases'] {
 export function bodyOf(p: ErrandParts, r: Reader, e: Errand): ErrandCard {
   const isSheet = SHEETS.has(e.step) && e.by !== null;
   const { gaps, editors } = isSheet
-    ? sheetOf({ r, space: e.space, answers: p.answers(), key: () => p.key.now() }, e, e.rev)
+    ? sheetOf(
+        {
+          ...{ r, space: e.space, answers: p.answers(), key: () => p.key.now() },
+          ...(e.plan.insists === undefined ? {} : { insists: e.plan.insists }),
+        },
+        e,
+        e.rev,
+      )
     : { gaps: [], editors: [] };
   const offer = isSheet ? offerOf(p, r, e.pendingId) : undefined;
   const press = pressOf(r, e);
@@ -78,7 +86,10 @@ export function bodyOf(p: ErrandParts, r: Reader, e: Errand): ErrandCard {
     earlier: earlierOf(r, e, p.clock.now()),
   };
 }
-const inWords = (e: Errand): string => `${WORDS[e.step]}: ${e.purpose} (${e.origin})`;
+const inWords = (e: Errand): string => {
+  const isTalk = e.step === 'working' && e.plan.at === CHAT_PAGE;
+  return `${isTalk ? 'Writing in the chat' : WORDS[e.step]}: ${e.purpose} (${e.origin})`;
+};
 
 /** Makes the one card of an errand, or brings it in line with the rows. A card is never drawn from anything else. */
 export function drawCard(p: ErrandParts, t: Tx, e: Errand, by: string | null = null): Errand {

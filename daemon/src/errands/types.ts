@@ -47,6 +47,8 @@ export interface Field {
   maxChars?: number;
   pattern?: string;
   accept?: string[];
+  /** So large may a file be, where the site says it. */
+  maxBytes?: number;
   consent?: 'terms' | 'opt_in';
   /** It takes the password of a new account, which is made here and which only the vault shows. */
   isNew?: true;
@@ -154,6 +156,29 @@ export interface Classed {
   fields: string[];
   is: 'step' | 'final';
 }
+export interface ChatLine {
+  by: 'me' | 'desk';
+  text: string;
+  at: number;
+}
+/** What is kept of a talk with a support desk (R-547). */
+export interface Chat {
+  /** How often each line stood in the window, by its digest. */
+  seen: Record<string, number>;
+  /** What was written from here and was not seen there yet, line by line. */
+  mine: string[];
+  log: ChatLine[];
+  /** What the desk has written and the bot has not heard yet. */
+  unread: string[];
+  /** The open question to the owner. `who`: the desk asks who is writing. `say`: they are to see `text` before it goes. */
+  asks?: { card: string; is: 'who' | 'say'; text?: string } | undefined;
+  /** To be sent as it stands: the owner has typed it on that card, or has allowed a message of the bot. */
+  ready?: { text: string; by: 'owner' | 'bot' } | undefined;
+  /** What the owner told the bot on such a card. */
+  word?: string | undefined;
+  /** Since when its cost is counted: a talk of days is signed for more than once. */
+  since?: number;
+}
 /** What the owner is still to decide of the errand, and what was read for it. Kept in one column. */
 export interface Plan {
   pages: KeptPage[];
@@ -167,8 +192,16 @@ export interface Plan {
   /** Of controls that code could not place: what the owner said, for this page alone. */
   classed: Classed[];
   unclear?: { ref: string; label: string; why: string; page: number; fields: string[]; button: Button };
+  /** Files that the owner gave once more after they had read that the site may not take them: `field digest`. */
+  insists?: string[];
   /** Files that a page nobody has seen yet may ask for. */
   files: ErrandFile[];
+  /** The account of the owner in which its pages are opened, and how often it had to be signed in to for this form. */
+  as?: { account: string; asked: number };
+  /** It is a talk with a support desk, and `pages` holds what comes before its window, the window and what may be told. */
+  chat?: Chat;
+  /** The run of the comparison whose row it began with. */
+  fromRun?: string;
   /** The record that the owner signed last, by which a new one says what has changed. */
   signed?: ErrandRecord;
   /** Pages that came after it and ask for nothing that is not signed for (rule 14). They are on no sheet yet. */

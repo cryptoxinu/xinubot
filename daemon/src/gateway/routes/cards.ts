@@ -16,7 +16,7 @@ import { type RouteInput, mount } from '../../routes.ts';
 import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { isBlind, spaceOf } from '../accept.ts';
-import { WHO_WRITES, actOnAnswer, askedAs } from '../asked.ts';
+import { actOnAnswer, askedAs, isWhoWrites } from '../asked.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
@@ -216,7 +216,7 @@ export function mountCards(p: Parts): void {
       }
       p.devices.ownerActed(t, c.deviceId);
       const proof =
-        card.kind === 'question' && askedAs(t, card.id) === WHO_WRITES && body.session !== undefined
+        card.kind === 'question' && isWhoWrites(askedAs(t, card.id)) && body.session !== undefined
           ? h().optional('ownerSessions')?.proofOf(t, {
               deviceId: c.deviceId,
               op: body.clientOpId,

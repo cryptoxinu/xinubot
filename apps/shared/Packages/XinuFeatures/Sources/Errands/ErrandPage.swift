@@ -17,7 +17,7 @@ struct ErrandPage: View {
     let bot = bots.first { $0.slug == errand.offer.sheet.bot }
     let name = bot?.name ?? errand.offer.sheet.bot
     SheetQuestion(
-      question: errand.sends ? "Fill in this form and send it?" : "Fill in this form?",
+      question: ErrandWords.asks(errand),
       place: ErrandWords.site(record.instruction.site))
     if let words = ErrandWords.obligation(record.obligation) { SheetWarning(marked: words) }
     if record.puzzle {

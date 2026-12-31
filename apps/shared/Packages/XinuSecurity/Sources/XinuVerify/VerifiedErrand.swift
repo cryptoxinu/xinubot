@@ -15,6 +15,9 @@ public struct VerifiedErrand: Sendable, Equatable {
 
   /// The last press of the form is signed too. Without it the owner is asked once more before the form is sent.
   public var sends: Bool { offer.fresh.contains { $0.grant.errand?.submits == 1 } }
+
+  /// It is a talk with a support desk, in which the bot words the messages while it goes on.
+  public var writes: Bool { offer.fresh.contains { $0.grant.operation == "say" } }
 }
 
 public func verify(errand card: CardRecord) throws(VerifyError) -> VerifiedErrand {
@@ -42,6 +45,8 @@ private func allows(_ grant: GrantBody, _ digest: Sha256, _ record: ErrandRecord
   return switch grant.operation {
   case "fill", "operate": errand.submits == 0
   case "step": errand.submits == 0 && record.releases.steps > 0
+  // Its messages are worded while the chat goes on, so the sheet has to say that it is one.
+  case "say": errand.submits == 0 && record.instruction.purpose.hasPrefix("Support chat: ")
   case "submit": errand.submits == 1 && record.releases.submit && record.obligation == .none
   default: false
   }

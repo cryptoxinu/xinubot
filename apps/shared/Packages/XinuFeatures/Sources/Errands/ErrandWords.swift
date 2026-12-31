@@ -37,12 +37,18 @@ enum ErrandWords {
     }
   }
 
+  static func asks(_ errand: VerifiedErrand) -> String {
+    if errand.writes { return "Write in this support chat as you?" }
+    return errand.sends ? "Fill in this form and send it?" : "Fill in this form?"
+  }
   static func act(_ errand: VerifiedErrand) -> String {
-    errand.sends ? "Fill in and send" : "Fill in"
+    if errand.writes { return "Let it write there" }
+    return errand.sends ? "Fill in and send" : "Fill in"
   }
   /// What the system shows while it looks at the face.
   static func prompt(_ errand: VerifiedErrand) -> String {
-    errand.sends ? "Fill in this form and send it" : "Fill in this form"
+    if errand.writes { return "Write in this support chat as you" }
+    return errand.sends ? "Fill in this form and send it" : "Fill in this form"
   }
 
   // MARK: Where a line comes from
@@ -107,6 +113,10 @@ enum ErrandWords {
   }
 
   static func sending(_ errand: VerifiedErrand) -> String {
+    if errand.writes {
+      return
+        "Your bot words the messages while the chat goes on, and they go out in your name. It asks you before it says something you have not told it, or agrees to something you did not ask for. Only you answer who is writing."
+    }
     if errand.sends { return "The form is sent when it is filled in, once." }
     if errand.record.obligation == .payment { return "It is yours to send." }
     if errand.record.releases.submit {

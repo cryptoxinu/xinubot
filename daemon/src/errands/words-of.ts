@@ -6,6 +6,7 @@ import { fieldsOf, sheetOf } from './sheet.ts';
 import { questionOf } from './sources.ts';
 import { earlierOf } from './earlier.ts';
 import { releasesOf, shownRelease } from './store.ts';
+import { TALK_READ } from './talk.ts';
 import type { Errand, PageMap } from './types.ts';
 import { type FieldNow, undecided } from './verify.ts';
 
@@ -28,6 +29,7 @@ export function shownMap(map: PageMap, now: readonly FieldNow[] = []): JsonObjec
       ...(f.help === undefined ? {} : { help: f.help }),
       ...(f.options === undefined ? {} : { options: f.options.slice(0, 60) }),
       ...(f.maxChars === undefined ? {} : { maxChars: f.maxChars }),
+      ...(f.maxBytes === undefined ? {} : { maxBytes: f.maxBytes }),
       ...(f.consent === undefined ? {} : { consent: f.consent }),
       ...(f.refused === undefined ? {} : { closed: f.refused }),
       ...(states.has(f.id) ? { now: states.get(f.id) ?? '' } : {}),
@@ -64,6 +66,10 @@ export function shownPlan(p: ErrandParts, r: Reader, e: Errand): JsonObject {
   };
 }
 
+/** What was said in a chat, the last of it. */
+export const shownTalk = (e: Errand): JsonObject[] =>
+  (e.plan.chat?.log ?? []).slice(-TALK_READ).map(({ by, text }) => ({ by, text }));
+
 export function shownErrand(p: ErrandParts, r: Reader, e: Errand): JsonObject {
   return {
     ...{ errandId: e.id, state: e.state, step: e.step, site: e.origin, purpose: e.purpose },
@@ -71,6 +77,7 @@ export function shownErrand(p: ErrandParts, r: Reader, e: Errand): JsonObject {
     ...(e.outcome === undefined ? {} : { said: e.outcome.said }),
     ...(e.reference === undefined ? {} : { reference: e.reference }),
     ...(e.resolved === undefined ? {} : { ownerSays: e.resolved }),
+    ...(e.plan.chat === undefined ? {} : { talk: shownTalk(e) }),
     earlier: earlierOf(r, e, p.clock.now()).map((x) => ({ ...x })),
   };
 }

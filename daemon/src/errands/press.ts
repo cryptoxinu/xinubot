@@ -1,14 +1,15 @@
 import { pressGateFor } from '../browser/press-gate.ts';
 import type { ActResult } from '../browser/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
-import { NONE } from '../tools/labels.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isProvedUndone } from './fill.ts';
 import { end, requireFirst, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf, saidOn, wentOn } from './outcome.ts';
-import { withNew, withPage } from './pages.ts';
+import { lookForChat, withNew, withPage, withTalk } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
+import { chatOf } from './chat-cards.ts';
+import { begun } from './talk.ts';
 import { givenBy } from './password.ts';
 import { change, endRelease, readErrand, releasesOf } from './store.ts';
 import type { Tx } from '../store/index.ts';
@@ -74,7 +75,7 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
  * go on the next sheet by name, with all that the page has changed at the press, such as where its button sends it now:
  * one signature is enough for both. A form that is sent through another window is the owner's.
  */
-function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
+export function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
   if (look?.facts.pressed !== 'held') return;
   const { wanted = [] } = look.facts;
   const why =
@@ -99,7 +100,7 @@ function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
   throw new Quoted(new XinuError('approval_mismatch', `${why}${names}`, { applied: false, because: why }));
 }
 /** A picture for the owner. The errand does not hang on it. */
-async function printOf(p: ErrandParts, tabs: ErrandTabs, e: Errand): Promise<string | undefined> {
+export async function printOf(p: ErrandParts, tabs: ErrandTabs, e: Errand): Promise<string | undefined> {
   try {
     return (await p.browser().capture(tabs.lease(e))).sha256;
   } catch (error) {
@@ -132,7 +133,7 @@ export async function unlessTakenBack(
     .reads(
       {
         ...{ of: { runId, bot, space, threadId }, ...(ctx === undefined ? {} : { stepId: ctx.stepId }) },
-        labels: { ...NONE, spaces: [space], untrusted: true },
+        labels: e.labels,
         text: saidOn(look.facts, e.record?.receives ?? []).join('\n'),
       },
       ctx?.signal ?? new AbortController().signal,
@@ -155,8 +156,8 @@ export async function unlessTakenBack(
 
 export interface Stepped {
   look: Look | null;
-  /** `stays`: nothing has left the page. `refused`: the site did not take it. `sent`: what was to lead on has sent the form. */
-  is: 'known' | 'covered' | 'new' | 'stays' | 'refused' | 'sent' | 'unclear';
+  /** `talk`: the window of the chat stands open. `stays`: nothing has left the page. `refused`: the site did not take it. `sent`: what was to lead on has sent the form. */
+  is: 'known' | 'covered' | 'new' | 'stays' | 'refused' | 'sent' | 'unclear' | 'talk';
   said?: Said;
 }
 /** Sends the form on to its next page. */
@@ -168,6 +169,22 @@ export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Pro
   let look = await lookAfter(tabs, e);
   if (look === null) return { look, is: 'unclear' };
   requireLetOut(p, e, look);
+  if (e.plan.chat !== undefined) {
+    // Its window comes up some time after the form before it was sent.
+    if (look.talk === undefined && look.map.fields.length === 0)
+      look = await lookForChat(p, tabs, e, { page: e.plan.at, signal: o.ctx.signal });
+    const { talk } = look;
+    if (talk !== undefined) {
+      const is = p.store().tx((t) => {
+        const now = readErrand(t, e.id);
+        const found = withTalk(now, talk.receives);
+        const chat = begun(chatOf(now), talk, p.clock.now(), (s) => t.clean(s, now.threadId));
+        change(t, e.id, p.clock.now(), { plan: { ...found.plan, chat } });
+        return found.is;
+      });
+      return { look, is };
+    }
+  }
   const about = { sent: before.map.fields.map((f) => f.id), receives: e.record?.receives ?? [] };
   const went = wentOn(look, { ...about, page: before.map.page });
   if (went.is === 'nothing') return { look, is: 'stays' };

@@ -12,6 +12,7 @@ import { XinuError } from '../errors.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Trackers } from '../trackers/module.ts';
 import type { FormsKey } from './key.ts';
+import type { ReadChat } from './chat-reader.ts';
 import type { ReadPage } from './page-reader.ts';
 
 /** What the parts of the errands share. Everything but the clock is there once the daemon is wired. */
@@ -30,6 +31,8 @@ export interface ErrandParts {
   logins: () => Pick<NewLogins, 'keep'> | null;
   /** Reads the page after the last press as a person would. It can only take away what code took for a receipt. */
   reads: ReadPage;
+  /** Reads a message before it goes into a chat. It can only bring it before the owner. */
+  chats: ReadChat;
   /** The key of their digests. */
   key: FormsKey;
   signals: () => Pick<EngineSignals, 'reviewEnded'>;

@@ -7,7 +7,7 @@ import { NOTIFY } from '../../finders/worth.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
-import { WHO_WRITES, askedAs } from '../asked.ts';
+import { WHO_WRITES, askedAs, isWhoWrites } from '../asked.ts';
 import type { Visibility } from '../private.ts';
 import { HOLDS_UP } from './gate.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
@@ -252,7 +252,7 @@ const asksWhileClosed = (r: Reader, actionId: string): boolean =>
   );
 /** A question that the notice itself can answer: who writes (R-547, point 6). Any other of code is as one of a bot. */
 const askedKind = (r: Reader, card: CardRecord): string | undefined =>
-  card.kind === 'question' && askedAs(r, card.id) === WHO_WRITES ? WHO_WRITES : undefined;
+  card.kind === 'question' && isWhoWrites(askedAs(r, card.id)) ? WHO_WRITES : undefined;
 /** What the owner has typed on that notice stands on a card of its own on its way out, and they know of it. */
 const isTheirAnswer = (r: Reader, card: CardRecord): boolean =>
   card.kind === 'draft' &&

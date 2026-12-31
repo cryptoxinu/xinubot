@@ -9,7 +9,7 @@ import { end, isLapsed, layOut, set, sourcesIn, wake } from './flow.ts';
 import { withButton } from './pages.ts';
 import type { ErrandParts } from './parts.ts';
 import { fieldsOf } from './sheet.ts';
-import { fileIn, ownLine, valueOf } from './sources.ts';
+import { fileIn, insisted, ownLine, valueOf } from './sources.ts';
 import { nameOfFile } from './files.ts';
 import { change, readErrand } from './store.ts';
 import { wordOf } from './tab.ts';
@@ -59,16 +59,24 @@ function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
   const parts = sourcesIn(p, t, e);
   const fields = new Map(fieldsOf(e.plan).map((x) => [x.field.id, x.field]));
   const lines = new Map(e.plan.lines.map((l) => [l.field, l]));
+  const insists = new Set(e.plan.insists);
   for (const v of a.values) {
     const f = fields.get(v.field) ?? wrong('there is no such field on this sheet');
     const line = lineOf(p.key.now(), t, e, f, v);
     const got = valueOf(parts, f, line);
-    if ('why' in got) wrong(`${f.label}: ${got.why}`);
+    if ('why' in got) {
+      if (got.isLimit !== true || line.source.kind !== 'file') return wrong(`${f.label}: ${got.why}`);
+      // They have read it on the sheet and give the very same file again: it is their word against that of the page.
+      const { sha256 } = line.source;
+      const was = lines.get(f.id)?.source;
+      if (was?.kind === 'file' && was.sha256 === sha256) insists.add(insisted(f.id, sha256));
+    }
     lines.set(f.id, line);
   }
   const { again, limit } = e.plan;
   const plan = {
     ...{ ...e.plan, lines: [...lines.values()] },
+    ...(insists.size === 0 ? {} : { insists: [...insists] }),
     ...(a.submit === undefined ? {} : { submit: a.submit }),
     ...(a.again === undefined || again === undefined ? {} : { again: { ...again, ticked: a.again } }),
     // Both can only become less than what a sheet starts with (rule 13).

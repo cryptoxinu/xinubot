@@ -32,6 +32,12 @@ offer that binds the owner (a refund in place of a repair, a new contract) is sh
 order covered it. Asked whether a person or a program is writing, rule 6 of R-547 holds. Test: `support.as_owner`: a fake desk
 with a notice against programs, a check of who is speaking, a missing order date, an offer, and the outright question.
 
+How it is built (CHANGES 1952): `open` with `chat` finds the window or the form before it, `plan` names the `facts` that may
+be told there, and one sheet is signed for the whole talk (its purpose begins with "Support chat: "). Then `say` writes one
+message and `listen` waits for the desk or for the owner. The window has to be on the page of the site or in the form that
+leads to it: a form before the window that stands in a frame of another company is still the owner's, and the same chat is
+not opened again after a restart of the daemon.
+
 ## What is there already
 
 Read on `build/next` and on the branch of L17, which is in work. A builder checks each line before relying on it.
@@ -247,6 +253,10 @@ While `browser` is off, `open` answers `tool_failed`.
 | 33 | **Budgets.** An errand runs inside its run's 50 steps: a page is one `fill` and one `step`, and code loops inside them. At most 20 pages and the sheet's limit. At a limit it is `interrupted` and says where; no budget starts again. |
 | 34 | **At the end** one `text` card: sent or not, where, when, the reference, what was left empty, what is still the owner's to do, the link to the copy. Purge removes the three tables and the proof. |
 
+**As built (CHANGES 1950).** Rule 28 is not there yet: when everything else is filled in, the errand ends `handed_over` at the
+step `puzzle`, and the owner does the check and presses the button themselves. Nothing of the bot presses after it. The size that
+a page allows for a file is read from the field, its form or the words beside it, and stands on the sheet of rule 14.
+
 ### From a comparison (L46b, R-502)
 
 | # | Rule |
@@ -254,6 +264,9 @@ While `browser` is off, `open` answers `tool_failed`.
 | 35 | **"Book this" on a row is the instruction.** The row of a comparison (L89d) carries the button only while this module is on and the row's link is of its source's own origin. The owner's tap, or his sentence that names the row ("book the Rondo car"), is the card answer of rule 1: code calls `open` with `from`, the address is the row's link unchanged, and `purpose` is the row's title as code wrote it. A model that calls `open` with a `from` nobody tapped or named gets the card `proposed`. |
 | 36 | **What the errand takes from the run.** The inputs of the task's run whose `from` is `message` or `answer` are offered as lines of the source `owner`, with the owner's words and their digest; an input from memory, the calendar or a default is a gap with a draft. A code of the task is a line of the source `vault`. Every line stands on the sheet he signs: nothing of the run is typed that he did not see there. |
 | 37 | **Where it ends.** A page that asks for payment is L83's checkout; while L83 is not merged the errand ends `handed_over` with the page open in the view, and the card says in one line what is left for him. A task, learned steps and a routine never call `errand`: code refuses the tool in a run whose plan row is a task's lookup, and only the owner's tap or sentence starts one. |
+
+**As built (CHANGES 1951).** The owner's sentence starts it, and the button on a row is still to come with the views. A code of
+the task is no line yet.
 
 ## What the owner is asked
 

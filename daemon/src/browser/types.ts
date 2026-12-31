@@ -99,6 +99,8 @@ export interface FormField {
   maxLength?: number;
   pattern?: string;
   accept?: string[];
+  /** Of a file field: how large a file may be, as the page declares it. */
+  maxSize?: string;
   /** What the page had set. Empty for a secret. */
   value: string;
   /** Of a secret, which is told to nobody: something stands in it. */

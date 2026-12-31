@@ -582,6 +582,8 @@ export interface RawField {
   maxLength: number;
   pattern: string;
   accept: string;
+  /** How large a file may be, as the page declares it for its own script. */
+  maxSize: string;
   /** Its name or its place in the form, by which it is found again on the next visit. */
   key: string;
   /** Of a round button: the group that it is one of, what that is called, and what the button stands for. */
@@ -730,6 +732,15 @@ export function readField(el: Dom, keeps?: boolean): RawField {
     maxLength: el.maxLength ?? -1,
     pattern: el.pattern ?? '',
     accept: el.accept ?? '',
+    maxSize:
+      el.type === 'file'
+        ? cut(
+            ['data-max-size', 'data-max-file-size', 'data-maxsize', 'data-max-filesize', 'data-maxfilesize']
+              .map((name) => el.getAttribute(name) ?? '')
+              .find((x) => x !== ''),
+            40,
+          )
+        : '',
     key: `${nameOf(el)}/${place}`,
     group:
       type !== 'radio'

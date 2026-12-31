@@ -16,6 +16,7 @@ import { isEmptyValue } from './canonical.ts';
 import { proposedLine } from './meaning.ts';
 import { type SourceParts, type Value, digestOfValue, questionOf, shownOf, valueOf } from './sources.ts';
 import { buttonOn, keptOn } from './verify.ts';
+import { CHAT_PAGE } from './talk.ts';
 import type { Errand, KeptField, KeptPage, Plan, PlanLine } from './types.ts';
 import { MOST_FIELDS, MOST_NAMES, MOST_PAGES, MOST_RECIPIENTS, MOST_TARGETS } from './types.ts';
 import { isNoChoice } from './words.ts';
@@ -87,7 +88,9 @@ function gapOf(p: SourceParts, o: { page: number; f: KeptField; line?: PlanLine;
 }
 
 /** The pages after this one: how many the sheet lets the form be sent on for. */
-function stepsOf({ pages, isWhole }: Plan): number {
+function stepsOf({ pages, isWhole, chat }: Plan): number {
+  // Before a chat each page is sent on once, and the last one leads into its window.
+  if (chat !== undefined) return new Set(pages.map((x) => x.page).filter((n) => n !== CHAT_PAGE)).size;
   const known = Math.max(
     pages.filter((x) => x.isPart !== true).length,
     ...pages.map((x) => x.pagesKnown ?? 0),
@@ -171,7 +174,10 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
     ...(again === undefined ? {} : { again }),
     limit: plan.limit,
   };
-  const isOpen = gaps.some((g) => g.draft === undefined && g.required);
+  // A file that cannot go there is never left out in silence, also where the page would do without one.
+  const isOpen = gaps.some(
+    (g) => g.draft === undefined && (g.required || (g.why !== undefined && g.source?.kind === 'file')),
+  );
   return { record, gaps, editors, values, isReady: !isOpen && again?.ticked !== false };
 }
 const numbersOf = (pages: readonly KeptPage[]): number[] =>

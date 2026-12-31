@@ -3,6 +3,7 @@ import { XinuError } from '../errors.ts';
 import { parseOutline } from '../browser/page/outline.ts';
 import { labelKey } from './controls.ts';
 import { mapOf } from './map.ts';
+import { type Talk, quietMap, talkOf } from './talk.ts';
 import type { ErrandParts } from './parts.ts';
 import { saidOn } from './outcome.ts';
 import { findErrand, readErrand } from './store.ts';
@@ -12,6 +13,8 @@ import type { Errand, PageMap } from './types.ts';
 export interface Look {
   facts: FormFacts;
   map: PageMap;
+  /** Of a chat: its window, once it stands open. */
+  talk?: Talk;
 }
 
 /**
@@ -165,7 +168,10 @@ export class ErrandTabs {
   async open(e: Errand, signal: AbortSignal): Promise<TabLease> {
     const browser = this.#p.browser();
     await this.close(e);
-    const lease = await browser.lease(e.runId, 'public', { space: e.space, wait: true, signal });
+    const { as } = e.plan;
+    const lease = await browser.lease(e.runId, as === undefined ? 'public' : { account: as.account }, {
+      ...{ space: e.space, wait: true, signal },
+    });
     try {
       browser.pin(lease.id, e.plan.limit.until, 'errand');
       await browser.open(lease, e.address);
@@ -182,7 +188,10 @@ export class ErrandTabs {
     // A part that was busy may tell what it is the second time.
     if (facts.unread > 0) facts = await this.#p.browser().form(lease);
     facts = this.#without(e.id, facts);
-    const look = { facts, map: this.#mapOf(e, facts, page) };
+    const talk =
+      this.#p.store().readTx((r) => readErrand(r, e.id)).plan.chat === undefined ? null : talkOf(facts);
+    const map = this.#mapOf(e, facts, page);
+    const look: Look = talk === null ? { facts, map } : { facts, map: quietMap(map, talk), talk };
     const { before = [], files = new Map<string, FilesOf>() } = this.#open.get(e.id) ?? {};
     this.#open.set(e.id, { lease, look, choices: new Set(), before, files });
     return look;
@@ -195,7 +204,10 @@ export class ErrandTabs {
     const { plan } = this.#p.store().readTx((r) => readErrand(r, e.id));
     const chosen = [...plan.pages, ...plan.more].flatMap((k) => k.button?.id ?? []);
     const { classed } = plan;
-    return mapOf(facts, { key: this.#p.key.now(), formDigest: e.formDigest, page, classed, chosen });
+    return mapOf(facts, {
+      ...{ key: this.#p.key.now(), formDigest: e.formDigest, page, classed, chosen },
+      isChat: plan.chat !== undefined,
+    });
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);

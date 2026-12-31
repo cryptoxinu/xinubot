@@ -4,6 +4,7 @@ import { pushInput } from '../engine/run-states.ts';
 import { type TransitionHook, byOwner } from '../engine/registry.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { takeBack } from '../gateway/asked.ts';
 import { sameJson } from '../policy/case.ts';
 import type { Tx } from '../store/index.ts';
 import { drawCard } from './card.ts';
@@ -24,15 +25,19 @@ import {
   releasesOf,
   stepsGone,
 } from './store.ts';
+import { CHAT_PAGE } from './talk.ts';
 import { endOffer, endTerms, hasTerm, isSigned, stageTerms } from './term.ts';
 import type { Errand, ErrandPatch, Release } from './types.ts';
 import { OVER } from './types.ts';
 import type { TakesOut } from './withdraw.ts';
 
 const FOLLOW_UP_MS = 14 * 24 * 60 * 60_000;
+/** So many messages one signature is good for. A talk that is longer has gone another way than the owner thought. */
+const MOST_MESSAGES = 60;
 
 export const sourcesIn = (p: ErrandParts, r: Reader, e: Errand): SourceParts => ({
   ...{ r, space: e.space, answers: p.answers(), key: () => p.key.now() },
+  ...(e.plan.insists === undefined ? {} : { insists: e.plan.insists }),
 });
 export function set(
   p: ErrandParts,
@@ -114,9 +119,11 @@ export function onSigned(p: ErrandParts, t: Tx): void {
       continue;
     }
     const { mandateId, deviceId } = signed;
+    const { chat } = e.plan;
+    const talk = chat === undefined ? {} : { chat: { ...chat, since: p.clock.now() } };
     if (deviceId !== null) learn(p, t, e, deviceId);
     set(p, t, e, 'running', 'working', {
-      ...{ mandateId, signedRev: e.rev, pendingId: undefined, plan: { ...e.plan, signed: record } },
+      ...{ mandateId, signedRev: e.rev, pendingId: undefined, plan: { ...e.plan, ...talk, signed: record } },
     });
     wake(p, t, e);
   }
@@ -175,6 +182,8 @@ export function end(
 ): Errand {
   endTerms(p, t, e.plan.signed, 'the errand is over');
   endOffer(p, t, e);
+  const asks = e.plan.chat?.asks;
+  if (asks !== undefined) takeBack(t, asks.card);
   const next = set(p, t, e, o.state, o.step, { ...o.more, pendingId: undefined });
   // The owner goes on in this page, or the bot does once it has a new signature.
   if (o.state === 'handed_over') freed(p, e);
@@ -241,12 +250,12 @@ export function requireFirst(p: ErrandParts, r: Reader, e: Errand): void {
 function spentOf(r: Reader, e: Errand): number {
   const row = r
     .prepare('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage WHERE run_id = ? AND created_at >= ?')
-    .get([e.runId, e.createdAt]);
+    .get([e.runId, e.plan.chat?.since ?? e.createdAt]);
   return Number(row?.['n']);
 }
 
 const KINDS: Readonly<Record<string, Release['kind']>> = {
-  ...{ fill: 'fill', operate: 'fill', step: 'step', submit: 'final' },
+  ...{ fill: 'fill', operate: 'fill', step: 'step', submit: 'final', say: 'step' },
 };
 /** Our own facts put it there. A row without it names no errand. */
 export const idOf = (a: Action): string => {
@@ -278,7 +287,19 @@ export const onRelease =
           throw new XinuError('approval_mismatch', 'the owner has not said that this form is sent');
       }
       const page = Number(a.target['page'] ?? 1);
-      if (kind === 'step' && stepsGone(all, { rev: e.rev, page }) >= (e.record?.releases.steps ?? 0))
+      const said = all.filter((x) => x.page === CHAT_PAGE);
+      if (a.operation === 'say') {
+        if (page !== CHAT_PAGE || e.plan.at !== CHAT_PAGE)
+          throw new XinuError('approval_mismatch', 'the chat is not open yet');
+        if (said.filter((x) => x.rev === e.rev).length >= MOST_MESSAGES)
+          throw new XinuError('approval_mismatch', 'so many messages are not signed for: use `ask` again');
+      } else if (
+        kind === 'step' &&
+        stepsGone(
+          all.filter((x) => !said.includes(x)),
+          { rev: e.rev, page },
+        ) >= (e.record?.releases.steps ?? 0)
+      )
         throw new XinuError('approval_mismatch', 'the owner has not signed for one more page');
       const fields = (a.target['fields'] ?? {}) as Record<string, string>;
       planRelease(t, e.id, { rev: e.rev, kind, page, fields, actionId: a.id, at: now });

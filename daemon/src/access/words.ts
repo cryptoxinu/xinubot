@@ -257,6 +257,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.ask': FORMS,
   'errands.status': FORMS,
   'errands.close': FORMS,
+  'errands.listen': 'Read what a support desk answers in a chat that you signed for',
   'calls.propose': CALLS,
   'calls.status': CALLS,
   ...Object.fromEntries(
@@ -338,6 +339,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,
   'errand.submit': SENDS_FORM,
+  'errand.say': 'Writing to a support desk in a chat on a website. You sign one sheet for each chat',
   outside_text: `Sending a message, or anything else with an effect outside, that you did not order, after a bot has read a web page, a mail or a file from outside. Only these go on: ${LOOKING_UP}, plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text`,
   earlier_copy: 'Sending again when an earlier copy may have gone',
   failed_check: 'Sending a draft that failed its check twice',

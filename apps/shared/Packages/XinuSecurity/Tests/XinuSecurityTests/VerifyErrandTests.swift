@@ -75,6 +75,22 @@ private func card(
     #expect(try verify(errand: card(steps, operations: ["fill", "step"])).offer.fresh.count == 2)
   }
 
+  @Test func aPermissionToWriteIsForAChatAlone() throws {
+    let chat = record {
+      $0.instruction.purpose = "Support chat: my money back"
+      $0.releases.submit = false
+    }
+    let errand = try verify(errand: card(chat, operations: ["fill", "operate", "say"]))
+    #expect(!errand.sends && errand.writes && errand.offer.fresh.count == 3)
+    let form = record { $0.releases.submit = false }
+    #expect(throws: VerifyError.sheetMismatch) {
+      try verify(errand: card(form, operations: ["fill", "say"]))
+    }
+    #expect(throws: VerifyError.sheetMismatch) {
+      try verify(errand: card(chat, operations: ["say"]) { $0.terms[0].grant.errand?.submits = 1 })
+    }
+  }
+
   @Test func refusesLinesThatAreNotTheSignedOnes() throws {
     let changes: [(inout ErrandRecord) -> Void] = [
       { $0.lines[0].shown = "Another firm" }, { $0.lines[0].label = "Owner" }, { $0.lines = [] },

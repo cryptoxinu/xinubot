@@ -1557,6 +1557,7 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
     ...(f.maxLength < 0 ? {} : { maxLength: f.maxLength }),
     ...(f.pattern === '' ? {} : { pattern: f.pattern }),
     ...(f.accept === '' ? {} : { accept: f.accept.split(',').map((a) => a.trim()) }),
+    ...(f.maxSize === '' ? {} : { maxSize: f.maxSize }),
     ...(f.group === '' ? {} : { group: `${frameOrigin}/${f.group}`, legend: f.legend }),
     ...(f.choice === '' ? {} : { choice: f.choice }),
     ...(f.isCut ? { isCut: true as const } : {}),

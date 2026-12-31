@@ -1,12 +1,14 @@
 import { canonicalJson } from '@xinu/proto/signing';
+import { pause } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { isOnSheet, isSeenAlong, keptAlong, nameIn } from './along.ts';
 import { isEmptyValue } from './canonical.ts';
 import { goesBy, keptOf } from './map.ts';
 import { knownLine } from './meaning.ts';
 import type { ErrandParts } from './parts.ts';
-import { type SourceParts, valueOf } from './sources.ts';
-import type { ErrandTabs, Look } from './tab.ts';
+import { type SourceParts, fileIn, valueOf } from './sources.ts';
+import { type ErrandTabs, type Look, click } from './tab.ts';
+import { CHAT_PAGE, opensChat, talkPage } from './talk.ts';
 import type { Button, Errand, ErrandRecord, KeptField, KeptPage, PageMap, Plan, PlanLine } from './types.ts';
 import { MOST_PAGES } from './types.ts';
 import { RANK, buttonOn, keptOn } from './verify.ts';
@@ -45,6 +47,70 @@ export async function readPages(
   return { look, pages: all.map(keptOf), isWhole, maps: all };
 }
 
+/** The window of a chat comes up by itself, some time after the page or the press that opens it. */
+const CHAT_COMES_MS = 10_000;
+const CHAT_LOOK_MS = 500;
+/** The page once the window of its chat is there, or a form that comes before it, or the time for either is over. */
+export async function lookForChat(
+  p: ErrandParts,
+  tabs: ErrandTabs,
+  e: Errand,
+  { page, signal }: { page: number; signal: AbortSignal },
+): Promise<Look> {
+  const until = p.clock.elapsed() + CHAT_COMES_MS;
+  for (;;) {
+    const look = await tabs.look(e, page);
+    const isThere = look.talk !== undefined || look.map.fields.length > 0 || opensChat(look.facts) !== null;
+    if (isThere || signal.aborted || p.clock.elapsed() >= until) return look;
+    await pause(p.clock, CHAT_LOOK_MS, signal);
+  }
+}
+/** The window of the chat, and the form before it when there is one. Opening it says nothing to anybody. */
+export async function readChat(
+  p: ErrandParts,
+  tabs: ErrandTabs,
+  e: Errand,
+  signal: AbortSignal,
+): ReturnType<typeof readPages> {
+  let look = await lookForChat(p, tabs, e, { page: 1, signal });
+  const opens = look.talk === undefined ? opensChat(look.facts) : null;
+  if (opens !== null) {
+    await p.browser().act(tabs.lease(e), look.map.snapshotId, click(opens));
+    look = await lookForChat(p, tabs, e, { page: 1, signal });
+  }
+  const { map, talk } = look;
+  if (talk !== undefined)
+    return { look, pages: [talkPage(map, talk.receives, { isPart: false })], isWhole: true, maps: [] };
+  if (map.fields.length === 0 && map.controls.length === 0)
+    throw new XinuError(
+      'not_found',
+      'no chat could be found on this page: open the page of the site that has it',
+    );
+  return {
+    ...{ look, isWhole: true, maps: [map] },
+    pages: [
+      keptOf(map),
+      talkPage(
+        map,
+        map.own.filter((o) => o !== 'null'),
+        { isPart: true },
+      ),
+    ],
+  };
+}
+/**
+ * The window of the chat has come up. `covered`: everybody whom it reaches stands on the sheet, so the bot may write there.
+ * Else they go on the next one.
+ */
+export function withTalk(e: Errand, receives: readonly string[]): { plan: Plan; is: 'talk' | 'new' } {
+  const { plan } = e;
+  const isOnSheet = receives.every((o) => e.record?.receives.includes(o) === true);
+  if (isOnSheet) return { plan: { ...plan, at: CHAT_PAGE }, is: 'talk' };
+  const add = (k: KeptPage): KeptPage =>
+    k.page === CHAT_PAGE ? { ...k, receives: [...new Set([...k.receives, ...receives])].sort() } : k;
+  return { plan: { ...plan, at: CHAT_PAGE, pages: plan.pages.map(add) }, is: 'new' };
+}
+
 /** A page is known by its fields, for its number is only the word of the site. */
 export const isSamePage = (
   a: { fields: readonly { id: string }[] },
@@ -76,7 +142,8 @@ export function withButton(plan: Plan, page: number, b: Button, o: { isPressed: 
 export function coveredLines(p: SourceParts, e: Errand, page: KeptPage): PlanLine[] | null {
   const { record } = e;
   if (record === undefined || page.receives.some((o) => !record.receives.includes(o))) return null;
-  if (page.puzzle !== 'none' || page.wants !== undefined) return null;
+  // A puzzle beside the fields is the owner's last step there, and asks for no line.
+  if (page.puzzle === 'wall' || page.wants !== undefined) return null;
   // Of money it says nothing but what stands on the sheet, and it binds the owner to no more.
   if (page.obligation === 'payment' || RANK[page.obligation] > RANK[record.obligation]) return null;
   if (
@@ -137,6 +204,20 @@ export function withPage(
     throw new XinuError('unsupported', `a form of more than ${MOST_PAGES} pages is the owner's`);
   return taken(p, e, { page, at, isWhole: plan.isWhole || ends(map) });
 }
+/**
+ * The one file that was named for a later page, where this page asks for a file and says that it takes none so large (K36):
+ * it stands on the next sheet with that reason beside it, whatever the bot plans.
+ */
+function tooLarge(p: SourceParts, plan: Plan, page: KeptPage): PlanLine[] {
+  const [file, ...others] = plan.files;
+  const [f, ...more] = page.fields.filter((x) => x.kind === 'file');
+  if (file === undefined || f === undefined || others.length + more.length > 0) return [];
+  if (plan.lines.some((l) => l.field === f.id)) return [];
+  const { bytes = 0 } = fileIn(p.r, p.space, file.sha256) ?? {};
+  const line: PlanLine = { field: f.id, source: { kind: 'file', ...file, bytes } };
+  const v = valueOf(p, f, line);
+  return 'why' in v && v.isLimit === true ? [line] : [];
+}
 function taken(
   p: SourceParts,
   e: Errand,
@@ -144,7 +225,10 @@ function taken(
 ): { plan: Plan; is: 'covered' | 'new' } {
   const { plan } = e;
   const lines = coveredLines(p, e, page);
-  if (lines === null) return { plan: { ...plan, at, isWhole, pages: [...plan.pages, page] }, is: 'new' };
+  if (lines === null) {
+    const next = { ...plan, at, isWhole, pages: [...plan.pages, page] };
+    return { plan: { ...next, lines: [...plan.lines, ...tooLarge(p, plan, page)] }, is: 'new' };
+  }
   // It stays off the sheet, and what is known of the end of the form does too: the record was signed without it.
   return {
     plan: { ...plan, at, more: [...plan.more, page], lines: [...plan.lines, ...lines] },
@@ -155,7 +239,7 @@ function taken(
 const asks = (f: KeptField): string =>
   canonicalJson([
     ...[f.label, f.required, f.consent ?? '', f.link ?? '', f.mark ?? '', f.refused ?? ''],
-    ...[f.maxChars ?? 0, f.pattern ?? '', f.accept ?? []],
+    ...[f.maxChars ?? 0, f.pattern ?? '', f.accept ?? [], f.maxBytes ?? 0],
     (f.options ?? []).map((o) => [o.value, o.text]),
   ]);
 /**
