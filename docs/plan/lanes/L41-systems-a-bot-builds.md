@@ -136,7 +136,7 @@ interface System {                                       // system.json; unknown
 interface Use { name: string; origin: string;            // exact https origin
   operation: { method: 'GET'; pathPrefix: string }       // a read
     | { method: 'POST'; path: string; kind: 'query' };   // one exact path, a body of at most 16 KB (rule 46)
-  credential?: { secret: string; place: { header: string; prefix?: string } | { query: string } } }
+  credential?: { label: string; place: { header: string; prefix?: string } | { query: string } } }
 interface Step { name: string; run: string[][];          // 1 to 6 commands, argument lists, run in order
   trigger: Trigger | { kind: 'form'; page: string; form: string } | { kind: 'manual' };   // Trigger of L19
   expects?: { maxAgeHours?: number; minRows?: number; minMarks?: number; minBytes?: number };   // rule 45

@@ -15,9 +15,10 @@ import {
   planChange,
   targetOfChange,
 } from './change.ts';
+import { ofGuarded } from './guarded.ts';
 import { presentAt } from './safe-write.ts';
 import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
-import { type FileParts, bytes, isFree, isUnopened, provably, textAt } from './parts.ts';
+import { type FileParts, bytes, isFree, isUnopened, pathsOf, provably, readable, textAt } from './parts.ts';
 import { lossIn } from './loss.ts';
 import { textOf } from './read.ts';
 import {
@@ -121,7 +122,6 @@ export function filesWriteTool(p: FileParts): Tool {
   };
 
   async function stated(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts> {
-    const common = { risks: [], account: null, machine: 'host' };
     // A folder that the owner opened is the owner's own, unless its reader finds that others have it.
     const own = effect(args, ctx) === 'external_effect' ? { reach: 'own' as const } : {};
     if (op === 'move') {
@@ -129,10 +129,11 @@ export function filesWriteTool(p: FileParts): Tool {
       if ('pairs' in move) {
         const batch = await planPairs(p, move, ctx);
         return {
-          ...common,
+          ...COMMON,
           ...own,
           ...aimed(batch.target),
           payload: bytes(batch.says),
+          paths: batch.judged,
           deletes: batch.deletes,
           keepsEarlier: true,
           ...(batch.plain ? { plain: true } : { trashes: move.pairs.length }),
@@ -142,7 +143,8 @@ export function filesWriteTool(p: FileParts): Tool {
       const m = await planMove(p, move, ctx);
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
       return {
-        ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) },
+        ...{ ...COMMON, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) },
+        paths: pathsOf([m.from, m.to]),
         ...([m.from, m.to].some(isUnopened) ? EACH_TIME : { keepsEarlier: true }),
         // Out of a folder of the owner, a large one counts as one to the Trash does (R-535).
         ...(m.from.inWorkspace === undefined && !m.isCopy ? { trashes: m.files } : {}),
@@ -155,8 +157,8 @@ export function filesWriteTool(p: FileParts): Tool {
       const t = await planTrash(p, args as TrashArgs, ctx);
       const isOutside = t.all.some((at) => at.inWorkspace === undefined);
       return {
-        ...{ ...common, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
-        ...(t.isKept ? { keepsEarlier: true } : {}),
+        ...{ ...COMMON, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
+        ...{ paths: pathsOf(t.all), ...(t.isKept ? { keepsEarlier: true } : {}) },
         ...(t.all.some(isUnopened) ? EACH_TIME : {}),
         deletes: isOutside,
         ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
@@ -165,10 +167,29 @@ export function filesWriteTool(p: FileParts): Tool {
         ),
       };
     }
-    const c = await planChange(p, args as WriteArgs | EditArgs, ctx);
+    const change = args as WriteArgs | EditArgs;
+    const at = readable(p, change.path, ctx.runId);
+    if (at.zone !== 'guarded') return changed(change, own, ctx);
+    return ofGuarded(
+      at,
+      {
+        ...{ path: change.path, text: saidOf(change), sheet: saidOf(change), isWritten: true },
+        facts: { ...COMMON, ...own, ...EACH_TIME, subject: null },
+      },
+      () => changed(change, own, ctx),
+    );
+  }
+
+  async function changed(
+    args: WriteArgs | EditArgs,
+    own: Pick<ActionFacts, 'reach'>,
+    ctx: ToolContext,
+  ): Promise<ActionFacts> {
+    const c = await planChange(p, args, ctx);
     const deletes = lossOf(c);
     return {
-      ...{ ...common, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
+      ...{ ...COMMON, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
+      paths: pathsOf([c.at]),
       ...(c.isKept ? { keepsEarlier: true } : {}),
       ...(deletes === undefined ? {} : { deletes }),
       ...(c.isPlain ? { plain: true } : {}),
@@ -225,6 +246,16 @@ export function filesWriteTool(p: FileParts): Tool {
   };
 }
 
+const COMMON: Pick<ActionFacts, 'risks' | 'account' | 'machine'> = {
+  risks: [],
+  account: null,
+  machine: 'host',
+};
+/** What a call would change, in its own words: nothing here has seen the file. */
+const saidOf = (args: WriteArgs | EditArgs): string =>
+  'edits' in args
+    ? args.edits.map((x) => `Take out:\n${x.find}\nPut in its place:\n${x.replace}`).join('\n\n')
+    : `Write this as the whole file:\n${args.content}`;
 /** The owner has opened no folder around it, so only their word for this one act lets it stand there. */
 const EACH_TIME = { asksEachTime: true as const };
 

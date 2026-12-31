@@ -43,7 +43,7 @@ import { mountTrackers } from './routes.ts';
 import { askedBy, givenOn, saidOn, wordsOf } from './said.ts';
 import { readSchema } from './schema.ts';
 import { type SheetWriter, sheetWriter } from './sheet.ts';
-import { type By, RecordStore, requireSight } from './store.ts';
+import { type By, RecordStore, requireRight, requireSight } from './store.ts';
 import { shippedTemplates } from './templates.ts';
 import { ROW_KEY, runBehindRow, trackerSource } from './trigger.ts';
 import { onWhichTrip } from './trip-rows.ts';
@@ -54,6 +54,11 @@ import { Undo, type UndoneChange, type UndoneHearer, whatStayed } from './undo.t
 export interface Trackers {
   /** The only way to write a row. It throws `policy_blocked` for whoever may not. */
   writeRecord(t: Tx, w: WriteRequest): WriteResult;
+  /**
+   * For work that has no run: throws as a write of this bot would. Then `writeRecord` can go without one. Gives the fields
+   * that tell one row from another.
+   */
+  requireWriter(r: Reader, q: { space: string; collection: string; bot: string }): readonly string[];
   /** Takes back all that one change wrote. Only a hand on a device of the owner does. */
   undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
   /** The same for the notice that offers it, which goes by the name of the change. It then says what stayed. */
@@ -181,6 +186,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
 
   h.provide('trackers', {
     writeRecord: (t, w) => store.write(t, w),
+    requireWriter(r, { space, collection, bot }) {
+      const c = requireSight(r, findCollection(r, space, collection), collection, bot);
+      requireRight(r, c, bot);
+      return c.schema.key;
+    },
     undoChange: (t, changeId, deviceId) => undo.change(t, changeId, deviceId),
     undoCard,
     newChange: () => store.newChange(),

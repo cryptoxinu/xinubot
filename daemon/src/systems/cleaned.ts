@@ -2,14 +2,17 @@ import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Draft, digestOf, readDraft } from './manifest.ts';
+import { reachOf } from './reach.ts';
 
 const parsed = (x: Row, column: string): Json => JSON.parse(String(x[column])) as Json;
-/** What the rest of the database and the addresses that the owner signed know it by. */
-const frame = ({ system }: Draft): string =>
-  JSON.stringify([
+/** What the rest of the database and the sheet that the owner signed know it by. */
+const frame = (draft: Draft): string => {
+  const { system } = draft;
+  return JSON.stringify([
     ...[system.slug, system.inputs, system.steps.map((s) => [s.name, s.trigger])],
-    (system.pages ?? []).map((p) => p.name),
+    ...[(system.pages ?? []).map((p) => p.name), reachOf(draft)],
   ]);
+};
 
 /** Null: without the words it would be no system any more, or another one. */
 function without(x: Row, clean: (v: Json) => Json): Draft | null {

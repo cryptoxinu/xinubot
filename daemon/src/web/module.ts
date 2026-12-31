@@ -67,6 +67,8 @@ declare module '../host.ts' {
     reviewedSources: ReviewedSources;
     /** The one way for a package from its source to a job (CHANGES 423). */
     packageFetcher: PackageFetcher;
+    /** One request to a site that stands on the signed sheet of a system, each with its key put in here (L41a). */
+    systemHttp: Pick<Http, 'ask'>;
     /** What a tool of another module asks before it opens an address, and what opens it. */
     webOpening: OpeningParts;
     /** What was read of the web lately, for a part that asks those places by itself. */
@@ -166,6 +168,7 @@ export function webModule(o: WebOptions): DaemonModule {
       h.provide('egressProxy', way);
       h.provide('guardedDialer', guarded);
       h.provide('packageFetcher', new PackageFetcher({ http, clock }));
+      h.provide('systemHttp', http);
       h.provide('circuitBreaker', breaker);
       h.provide('refusedSearches', searches);
       h.provide('citations', citations);

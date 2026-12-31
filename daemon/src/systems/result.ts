@@ -2,6 +2,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import type { JSONSchema } from '../models/types.ts';
 import { argsFault } from '../tools/schema.ts';
 import { StepFailed } from './failed.ts';
+import { MOST_MADE, type MadeFile } from './files.ts';
 import type { Step, System } from './manifest.ts';
 
 /** What a step is given, as `in/input.json`. Its result is a function of this and of nothing else. */
@@ -23,8 +24,23 @@ export interface StepInput {
   book?: JsonObject;
   /** Of a step that a form started: what the owner typed. It is data, and never an instruction to anybody. */
   form?: FormInput;
+  /** Of a system that reads trackers: the file with the rows of each, by its short name. */
+  trackers?: Record<string, string>;
+  /** Of one that reads folders: where each lies, by its id. */
+  folders?: Record<string, string>;
+  /** Of one with feeds: what routines handed over, the oldest first. */
+  feeds?: Record<string, GivenFile[]>;
+  /** Of a step that a message or a file started. */
+  event?: { kind: 'message' | 'file'; files: GivenFile[]; gone?: string[]; left?: string[] };
   /** Only its page is wanted again, as after a change of the version. Nothing else of the result is kept. */
   redraw?: true;
+}
+/** A file that somebody else made. No command may name it as a program. */
+export interface GivenFile {
+  path: string;
+  /** As whoever made it called it. */
+  name: string;
+  at?: number;
 }
 export interface FormInput {
   /** The id of the action that was tapped. */
@@ -61,6 +77,8 @@ export interface Reason {
   value: string | number;
 }
 export interface KeptRow {
+  /** One of `writes`: the row stands there too. */
+  tracker?: string;
   key: string;
   values: JsonObject;
 }
@@ -79,6 +97,10 @@ export interface StepResult {
   /** The pages that it wrote. It may leave this out: what lies in `out/pages/` counts. */
   pages?: string[];
   state?: Json;
+  /** Names in `out/`, each a file for the owner. */
+  files?: string[];
+  /** The step has found something that needs a judgement: one run of its bot, as `judge` says. */
+  wake?: { context: string };
 }
 export const RESULT_BYTES = 64 * 1024;
 
@@ -103,7 +125,7 @@ const SHAPE: JSONSchema = only(
       { title: text(200), columns: list(text(100), 12), rows: list(list(VALUE, 12), 200) },
       'title',
     ),
-    rows: list(only({ key: text(200), values: { type: 'object' } }), 500),
+    rows: list(only({ tracker: text(64), key: text(200), values: { type: 'object' } }, 'tracker'), 500),
     orders: list(
       only({
         ...{ id: text(64), instrument: text(20), side: { type: 'string', enum: ['buy', 'sell'] } },
@@ -126,13 +148,11 @@ const SHAPE: JSONSchema = only(
     ),
     because: list(only({ field: text(100), value: VALUE }), 6),
     ...{ asOf: text(40), pages: list(text(20), 8) },
-    state: {},
+    ...{ state: {}, files: list(text(90), MOST_MADE), wake: only({ context: text(8000) }) },
   },
   ...['text', 'table', 'rows', 'orders', 'fills', 'marks', 'actions', 'because', 'asOf', 'pages', 'state'],
+  ...['files', 'wake'],
 );
-/** Of the brief, and of no build yet. A step that gives one is told so, and nothing of it is kept. */
-const LATER = ['files', 'wake'] as const;
-
 /** Words that say what will be. A book on paper shows what was (rule 30), and its past was tried by nobody (entry 1277). */
 const FORECAST =
   /\b(?:expected returns?|forecasts?|forecasted|predict(?:s|ed|ion|ions)?|projected|price targets?|guaranteed?|sure thing|can(?:not|'t|’t) lose|back-?test(?:s|ed|ing)?|(?:will|should|is going to|are going to|is set to|are set to) (?:rise|fall|gain|climb|drop|grow|double|beat|outperform|go up|go down|return|yield))\b/i;
@@ -144,7 +164,7 @@ const bad = (what: string, reason = 'bad_result'): never => {
 /** Reads `out/result.json`. All of it holds, or none of it is kept (rule 14). */
 export function readResult(
   raw: string,
-  { system, step, now }: { system: System; step: Step; now: number },
+  { system, step, now, files = [] }: { system: System; step: Step; now: number; files?: readonly MadeFile[] },
 ): StepResult {
   let v: unknown;
   try {
@@ -153,27 +173,41 @@ export function readResult(
     return bad('out/result.json is no JSON');
   }
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return bad('out/result.json is no object');
-  for (const field of LATER)
-    if (field in v) return bad(`"${field}" of a result is not built yet`, 'not_built');
   const fault = argsFault(SHAPE, v);
   if (fault !== null) return bad(`the result has another form: ${fault}`);
   const r = v as StepResult;
   if (JSON.stringify(r.state ?? null).length > RESULT_BYTES / 2) return bad('its state is larger than 32 KB');
-  if (r.result === 'report' && r.text === undefined && r.table === undefined)
-    return bad('a report has a text or a table');
+  if (r.result === 'report' && r.text === undefined && r.table === undefined && (r.files ?? []).length === 0)
+    return bad('a report has a text, a table or a file');
+  checkHandoff(r, step);
   const wide = r.table?.rows.find((row) => row.length !== r.table?.columns.length);
   if (wide !== undefined) return bad('each row of a table has a value for each column');
   for (const x of r.rows ?? [])
     if (Object.values(x.values).some((y) => typeof y === 'object' && y !== null))
       return bad(`the row ${x.key} has a value that is no text and no number`);
-  if (new Set(r.rows?.map((x) => x.key)).size < (r.rows?.length ?? 0))
+  const strange = r.rows?.find(
+    (x) => x.tracker !== undefined && system.writes?.trackers?.includes(x.tracker) !== true,
+  );
+  if (strange !== undefined)
+    return bad(`"writes" does not name the tracker ${strange.tracker ?? ''}`, 'not_on_list');
+  if (new Set(r.rows?.map((x) => `${x.tracker ?? ''}/${x.key}`)).size < (r.rows?.length ?? 0))
     return bad('two rows have the same key');
   if (step.tells !== undefined && r.result === 'report' && (r.because ?? []).length === 0)
     return bad('a step that is silent otherwise says in "because" what it found', 'no_reason');
   checkBook(r, system, now);
-  checkExpected(r, step, now);
+  checkExpected(r, step, now, files);
   if (system.book !== undefined) checkWords(r);
   return r;
+}
+/** What goes on to the owner as a file, and what goes on to the bot. */
+function checkHandoff(r: StepResult, step: Step): void {
+  if (r.files !== undefined && r.result === 'nothing')
+    bad('files are for the owner, so the result is "report"');
+  if (r.wake === undefined) return;
+  if (step.judge === undefined) bad('only a step with "judge" may wake its bot', 'no_judge');
+  // Else the owner would hear of one thing twice, and the first time without the judgement.
+  if (r.result !== 'nothing')
+    bad('a step that wakes its bot leaves the report to it: its result is "nothing"');
 }
 function checkBook(r: StepResult, { book }: System, now: number): void {
   const all = [...(r.marks ?? []), ...(r.actions ?? []), ...(r.fills ?? [])];
@@ -196,8 +230,8 @@ function checkBook(r: StepResult, { book }: System, now: number): void {
       bad('a split says how many shares it "gives" "for" how many, and a dividend has an amount');
 }
 /** Rule 45: an old or empty answer is a failure and never "nothing to tell". */
-function checkExpected(r: StepResult, { expects = {} }: Step, now: number): void {
-  const { maxAgeHours, minRows, minMarks } = expects;
+function checkExpected(r: StepResult, { expects = {} }: Step, now: number, files: readonly MadeFile[]): void {
+  const { maxAgeHours, minRows, minMarks, minBytes } = expects;
   if (maxAgeHours !== undefined) {
     const at = r.asOf === undefined ? Number.NaN : Date.parse(r.asOf);
     if (Number.isNaN(at)) bad('it does not say in "asOf" of when its data are', 'stale_result');
@@ -208,6 +242,8 @@ function checkExpected(r: StepResult, { expects = {} }: Step, now: number): void
   if ((r.rows?.length ?? 0) < (minRows ?? 0)) bad(`it has fewer than ${minRows ?? 0} rows`, 'empty_result');
   if ((r.marks?.length ?? 0) < (minMarks ?? 0))
     bad(`it has fewer than ${minMarks ?? 0} prices`, 'empty_result');
+  if (files.reduce((sum, f) => sum + f.bytes.length, 0) < (minBytes ?? 0))
+    bad(`its files have fewer than ${minBytes ?? 0} bytes`, 'empty_result');
 }
 function checkWords(r: StepResult): void {
   const said = [

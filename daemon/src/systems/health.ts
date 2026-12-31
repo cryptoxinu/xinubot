@@ -126,7 +126,9 @@ export function viewOf(
     .map(({ plan, digest }) => bookView(plan, ledgerOf(r, s, plan), digest));
   return {
     ...{ bot: s.bot, slug: s.slug, name: system.name, purpose: system.purpose, space: s.space },
-    ...{ version: s.version, digest: s.digest, state: s.state, health, since: s.since, why: s.authority.by },
+    ...{ version: s.version, digest: s.digest, state: s.state, health, since: s.since },
+    // Under full access nobody had to sign for it either.
+    why: s.authority.by === 'signed' ? 'signed' : 'free',
     ...(words === undefined ? {} : { healthWords: words }),
     ...{ inputs: system.inputs, steps: steps.map((x) => x.view) },
     ...(system.book === undefined

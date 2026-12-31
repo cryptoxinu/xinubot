@@ -129,6 +129,8 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
           }),
         ),
       ),
+    // Where they have a login there is a way in. Any other login would be a new one, which a look-up does not begin.
+    doorTo: () => ({ door: choice() === null ? 'new' : 'there', place: null }),
     chooseSite: () => choice(),
     siteFor: (account: string) => ({ account }),
     doorOver: () => Promise.resolve(),

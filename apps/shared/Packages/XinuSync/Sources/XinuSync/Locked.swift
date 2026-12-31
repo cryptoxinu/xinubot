@@ -370,7 +370,8 @@ extension OwnerBody {
   var needsNewLook: Bool {
     switch self {
     case .unlock, .lock, .pin, .device, .vaultSetup, .vaultChoice, .vaultDevice, .vaultRekey,
-      .vaultShow, .export, .purge, .rollback, .hostedNotice, .retire, .codeSource, .houseNetwork:
+      .vaultShow, .export, .purge, .rollback, .restore, .hostedNotice, .retire, .codeSource,
+      .houseNetwork:
       true
     case .policy, .limit, .proposal, .automation, .resume, .folder, .resolve, .release, .mandate,
       .houseRemove, .houseNoHeat, .houseAct, .houseChoice, .houseCamera, .houseCameraSound,

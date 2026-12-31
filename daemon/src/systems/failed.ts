@@ -14,6 +14,14 @@ export class StepFailed extends Quoted {
     this.log = log;
   }
 }
+/** The key of one line of use is not there, or its site does not take it. The owner gets a form for it. */
+export class KeyWanted extends StepFailed {
+  readonly use: string;
+  constructor(use: string, what: string, reason: 'no_key' | 'bad_key') {
+    super(what, reason);
+    this.use = use;
+  }
+}
 /** A page of the system has another address now, at a site that nobody has given or signed. */
 export class MovedAway extends StepFailed {
   readonly from: string;

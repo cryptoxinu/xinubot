@@ -399,6 +399,21 @@ test('move.stopped: a copy to another disk that is stopped while it is read back
   assert.deepEqual(readdirSync(root), ['a.txt']);
 });
 
+test('move.asks_last: whether it may have its new name is asked once more when the copy to another disk is whole', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  writeFileSync(join(root, 'a.txt'), 'one');
+  let isOpen = true;
+  watchFaults((point) => {
+    if (point === 'move_before_name') isOpen = false;
+  });
+  const moved = acrossVolumes(join(root, 'a.txt'), join(root, 'b.txt'), undefined, () => {
+    if (!isOpen) throw new XinuError('policy_blocked', 'the way there is another one');
+  });
+  await assert.rejects(moved, codeIs('policy_blocked'));
+  assert.deepEqual(readdirSync(root), ['a.txt']);
+});
+
 test('trash.missing_program', async (t) => {
   const root = ownerRoot(t);
   writeFileSync(join(root, 'a'), 'x');

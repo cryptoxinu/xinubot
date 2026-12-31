@@ -44,7 +44,7 @@ test('system.propose, tells.tested: a draft that does not show what it says is n
       /with web_fetch first/,
     ],
     [{ ...s, manifest: { ...s.manifest, space: 'work' } }, /only work in the space personal/],
-    [{ ...s, manifest: { ...s.manifest, uses: ['a key'] } }, /not built yet/],
+    [{ ...s, manifest: { ...s.manifest, runtime: { language: 'python' } } }, /not built yet/],
     [withFile(s, 'src/pull.mjs', "import { request } from 'node:https';"), /cannot use node:https/],
   ];
   // A run rests after five calls in a row that failed, so there are three of them, and each reads the page.

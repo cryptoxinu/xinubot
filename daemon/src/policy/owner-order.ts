@@ -594,7 +594,10 @@ const OF_WORK = `run_id IN (SELECT id FROM runs WHERE root_id = ?1 OR root_id IN
 const SAID_AT = `ifnull((SELECT max(e.seq) FROM events e JOIN messages m ON m.thread_id = e.thread_id
   WHERE m.id = ?2 AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id), 0)`;
 /** What they have refused of this kind of act since they said this: the newest first. */
-export function refusedSince(c: Case, message: string): { id: string; target: JsonObject; people: string }[] {
+export function refusedSince(
+  c: Case,
+  message: string,
+): { id: string; target: JsonObject; people: string; asCalled?: JsonObject }[] {
   return c.t
     .prepare(
       `SELECT p.id, a.target, a.facts FROM approvals p JOIN actions a ON a.id = p.action_id
@@ -604,7 +607,11 @@ export function refusedSince(c: Case, message: string): { id: string; target: Js
     .all([c.run.rootId, message, c.a.tool, c.a.operation])
     .map((x) => {
       const target = JSON.parse(String(x['target'])) as JsonObject;
-      const { recipients = [], standing } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
+      const {
+        recipients = [],
+        standing,
+        asCalled,
+      } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
       const audience = audienceNow(c.where, target);
       const people = peopleOf({
         recipients: recipientsOf(sendTargetOf(target), recipients),
@@ -613,7 +620,10 @@ export function refusedSince(c: Case, message: string): { id: string; target: Js
           ...(standing === undefined ? {} : { standing }),
         },
       });
-      return { id: String(x['id']), target, people: people.sort().join('\n') };
+      return {
+        ...{ id: String(x['id']), target, people: people.sort().join('\n') },
+        ...(asCalled === undefined ? {} : { asCalled }),
+      };
     });
 }
 /** They have refused this very act, and have said nothing since that orders it. Any other is an act of its own. */

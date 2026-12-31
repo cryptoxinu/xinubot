@@ -51,6 +51,10 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
         ] as const)
           openedFor(tx, thread, { channel: 'mail', account, threadId: 't', messageId: 'm' }, 0);
       });
+      // Found for a run that nobody asks for after the restore.
+      insert(d.store, 'cursors', [
+        { account_id: 'aut:primary/morning', stream: 'wake:occ_due', position: '{}', created_at: 0 },
+      ]);
       insert(d.store, 'push_tokens', [
         {
           ...{ device_id: d.phone.id, kind: 'alert', token: 'a-token', environment: 'sandbox', topic: 'x' },
