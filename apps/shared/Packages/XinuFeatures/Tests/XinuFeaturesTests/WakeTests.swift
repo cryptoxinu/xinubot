@@ -287,4 +287,20 @@ private final class Study {
     #expect(TalkCommand.shared.wish?.words == "good morning")
     #expect(await !around.talk(with: WakeCall(bot: "nobody")))
   }
+
+  @Test func aCallWaitsForAnAppThatIsStillOpening() async throws {
+    let session = TestSession()
+    let demo = try await Demo(
+      .scene("mac.work"), session: session, biometry: .touchID, pace: .milliseconds(1))
+    let client = demo.client
+    let opening = Task { await client.opens(within: .seconds(60)) }
+    await client.start()
+    guard case .open(let workspace) = client.phase else { throw CancellationError() }
+    #expect(await opening.value === workspace)
+    session.send(.locked)
+    try await eventually("locked") {
+      if case .open = WindowSession(client) { false } else { true }
+    }
+    #expect(await client.opens(within: .milliseconds(20)) == nil, "nobody waits for ever")
+  }
 }

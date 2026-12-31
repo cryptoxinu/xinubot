@@ -78,13 +78,10 @@ public final class MacAround {
   /// The owner called a bot by its name. Opens its talk, where a live talk begins with what they said. False: the app
   /// stayed locked, or there is no talk and none could be made.
   public func talk(with call: WakeCall) async -> Bool {
-    _ = await unlock()
-    // The window comes to the front at this moment, and the list is read anew after a lock.
-    for _ in 0..<Self.looks where open?.roster.isLoaded != true {
-      guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return false }
-      turn(to: WindowSession(client))
-    }
-    guard let roster = open?.roster, let entry = roster.entry(call.bot),
+    if await !unlock(), let workspace = await client.opens() { turn(to: .open(workspace)) }
+    // After a lock the list is read anew.
+    guard let open, await open.read(), open === self.open,
+      case let roster = open.roster, let entry = roster.entry(call.bot),
       let talk = try? await roster.talk(with: entry)
     else { return false }
     desk.go(.thread(talk))
@@ -97,7 +94,6 @@ public final class MacAround {
     }
     return true
   }
-  private static let looks = 50
 
   /// Another app handed something over before the app was open.
   public var hasArrivals: Bool { !arrivals.isEmpty }
@@ -144,6 +140,16 @@ public final class OpenAround {
         for await items in self.workspace.store.observeOutbox() { await self.take(items) }
       }
     }
+  }
+
+  /// The list as the store has it now. False: the app closed meanwhile.
+  func read() async -> Bool {
+    if roster.isLoaded { return true }
+    for await content in workspace.store.observeRoster() {
+      roster.take(content)
+      return true
+    }
+    return false
   }
 
   private func take(_ items: [OutboxItem]) {

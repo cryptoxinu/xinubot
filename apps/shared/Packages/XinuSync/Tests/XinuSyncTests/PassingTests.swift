@@ -130,10 +130,11 @@ import XinuStore
   @Test func wordsForAnotherMacNeverLeave() async throws {
     let phone = try await pocketed()
     let mutation = Client.message("For the old one", in: thread)
-    let kept = try JSONSerialization.data(withJSONObject: [
+    let shelved: [String: Any] = [
       "daemonPub": "another", "at": 1,
-      "mutation": JSONSerialization.jsonObject(with: JSONEncoder().encode(mutation)),
-    ])
+      "mutation": try JSONSerialization.jsonObject(with: JSONEncoder().encode(mutation)),
+    ]
+    let kept = try JSONSerialization.data(withJSONObject: shelved)
     shelf.state.withLock { $0.kept[id.uuidString.lowercased()] = kept }
     lock(false)
     let later = try await phone.open()

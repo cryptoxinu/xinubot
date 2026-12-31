@@ -29,7 +29,7 @@ private struct Cover: View {
   var body: some View {
     if model.phase == .notWorn {
       ScrollView {
-        VStack(spacing: 8) {
+        VStack(spacing: WristSize.parts) {
           Image(systemName: "lock.fill")
           Text("Put your Watch on and unlock it").font(.headline)
           Text("It needs a passcode, so that only you see your bots.")
@@ -51,7 +51,7 @@ private struct BotList: View {
     NavigationStack {
       List(model.book?.bots ?? []) { bot in
         NavigationLink(value: bot.slug) {
-          VStack(alignment: .leading, spacing: 2) {
+          VStack(alignment: .leading, spacing: WristSize.lines) {
             Text(bot.name).font(.headline).lineLimit(1)
             if let last = line(of: bot) {
               Text(last).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
@@ -91,10 +91,10 @@ private struct TalkPage: View {
   var body: some View {
     ScrollViewReader { page in
       ScrollView {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: WristSize.parts) {
           ForEach(lines) { Line(text: $0.text, isOwners: $0.isOwners) }
           ForEach(model.waiting(for: slug)) { words in
-            Line(text: words.saying.words, isOwners: true).opacity(0.6)
+            Line(text: words.saying.words, isOwners: true).opacity(WristSize.waiting)
             if words.place == .back { Back(model: model, words: words) }
           }
           if let status = model.status(of: slug) {
@@ -141,10 +141,12 @@ private struct Line: View {
 
   var body: some View {
     Text(text).font(.body)
-      .padding(.horizontal, isOwners ? 8 : 0).padding(.vertical, isOwners ? 5 : 0)
+      .padding(.horizontal, isOwners ? WristSize.beside : 0)
+      .padding(.vertical, isOwners ? WristSize.above : 0)
       .background(
-        isOwners ? AnyShapeStyle(TintShapeStyle().opacity(0.3)) : AnyShapeStyle(Color.clear),
-        in: .rect(cornerRadius: 10)
+        isOwners
+          ? AnyShapeStyle(TintShapeStyle().opacity(WristSize.ground)) : AnyShapeStyle(Color.clear),
+        in: .rect(cornerRadius: WristSize.corner)
       )
       .frame(maxWidth: .infinity, alignment: isOwners ? .trailing : .leading)
       .accessibilityLabel(isOwners ? "You: \(text)" : text)

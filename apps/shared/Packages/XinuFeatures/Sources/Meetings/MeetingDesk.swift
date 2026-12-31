@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import XinuPlatform
 import XinuProtocol
 import XinuSpeech
 import XinuSync
@@ -314,7 +313,8 @@ public final class MeetingDesk {
       } catch {
         if (error as? DaemonError)?.isGone == true, let remote = meeting.remote {
           // The owner has deleted it.
-          return await drop(id, remote)
+          await drop(id, remote)
+          return
         }
         fails += 1
       }
@@ -419,15 +419,15 @@ extension MeetingDesk: OwnerMeetings {
     do {
       try await begin(in: thread, title: asked.title ?? "", sound: asked.sound)
     } catch {
-      return said(
-        nil,
+      let reason: MeetingSaid.Reason =
         switch error {
         case .waiting: .waiting
         case .refused: .refused
         case .busy: .busy
         case .unsupported: .unsupported
         case .noRoom, .failed: .failed
-        })
+        }
+      return said(nil, reason)
     }
     let id = now?.meeting.id
     let end = ContinuousClock.now + Self.forTheBots

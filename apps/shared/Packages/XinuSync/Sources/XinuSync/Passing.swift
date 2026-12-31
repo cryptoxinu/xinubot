@@ -42,7 +42,7 @@ extension Client {
     var body = mutation.body
     body["clientOpId"] = .string(name)
     do {
-      _ = try await direct { [body] daemon in
+      _ = try await pastTheStore { [body] daemon in
         try await daemon.send(
           method, path, daemon.bytes(body, for: method, path), mutation: true)
       }
@@ -82,8 +82,9 @@ extension Client {
     }
   }
 
-  /// Asks the Mac something over a way of its own, which ends with the answer. The Mac proves itself first.
-  private func direct<Answer: Sendable>(
+  /// Asks the Mac something over a way of its own, which ends with the answer. The Mac proves itself first. Unlike `direct`
+  /// it waits for its turn at the store, and ends by itself: the system gives a notice or a Watch little time.
+  private func pastTheStore<Answer: Sendable>(
     _ work: @escaping @Sendable (Daemon) async throws -> Answer
   ) async throws -> Answer {
     var answer: Answer?
@@ -145,7 +146,7 @@ extension Client {
         return try await workspace.read(path)
       }
     } else {
-      data = try await direct { try await $0.send("GET", path) }
+      data = try await pastTheStore { try await $0.send("GET", path) }
     }
     return Glance(try JSONDecoder().decode(RawPage.self, from: data).read(), of: thread)
   }

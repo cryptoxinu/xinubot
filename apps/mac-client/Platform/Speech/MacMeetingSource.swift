@@ -63,7 +63,7 @@ actor MacMeetingSource: MeetingSource {
     let engine = AVAudioEngine()
     if isInBackground, let own = SoundDevices.instead() {
       // Without that it is the usual microphone.
-      try? engine.inputNode.auAudioUnit.setDeviceID(own)
+      try? engine.inputNode.withAUAudioUnit { try $0.setDeviceID(own) }
     }
     let format = engine.inputNode.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem.noMicrophone }
@@ -216,7 +216,9 @@ final class MacSoundTap: Sendable {
 
   private let tap: AudioObjectID
   private let device: AudioObjectID
-  nonisolated(unsafe) private let reading: AudioDeviceIOProcID?
+  /// Only a name that the system gave out.
+  private struct Reading: @unchecked Sendable { let id: AudioDeviceIOProcID? }
+  private let reading: Reading
 
   init(_ take: @escaping @Sendable (Piece) -> Void) throws {
     // The voice of a bot is no part of the meeting.
@@ -266,10 +268,10 @@ final class MacSoundTap: Sendable {
       Self.end(tap, device, reading)
       throw error
     }
-    (self.tap, self.device, self.reading) = (tap, device, reading)
+    (self.tap, self.device, self.reading) = (tap, device, Reading(id: reading))
   }
 
-  deinit { Self.end(tap, device, reading) }
+  deinit { Self.end(tap, device, reading.id) }
 
   private static func end(
     _ tap: AudioObjectID, _ device: AudioObjectID, _ reading: AudioDeviceIOProcID?

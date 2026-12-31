@@ -1,6 +1,10 @@
 import Foundation
+import XinuPlatform
 import XinuProtocol
 import XinuStore
+
+/// For the pages, which know no platform.
+public typealias OwnerMeetings = XinuPlatform.OwnerMeetings
 
 /// The meetings as the Mac with the bots has them (W8). No table of this device holds one.
 extension Workspace {

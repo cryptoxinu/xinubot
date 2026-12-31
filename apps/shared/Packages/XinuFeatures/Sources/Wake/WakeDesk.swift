@@ -157,7 +157,8 @@ public final class WakeDesk {
       await before?.value
       await self?.listen(for: wanted, session)
     }
-    (ear, last) = ((wanted, work), work)
+    ear = (names: wanted, work: work)
+    last = work
   }
 
   private func hush(_ next: State) {
@@ -191,7 +192,7 @@ public final class WakeDesk {
       guard session == self.session else { return }
       guard state == .stuck(.failed) else {
         // Only the owner can change that, and then it is tried anew.
-        ear = nil
+        self.ear = nil
         return
       }
       try? await clock.sleep(for: Self.pauses[Self.pauses.count - 1])
@@ -204,7 +205,7 @@ public final class WakeDesk {
       let began = clock.stamp()
       do {
         let call = try await ear.next(of: names, in: locale) { [weak self] bot in
-          Task { @MainActor in self?.heard(bot, session) }
+          Task { @MainActor [weak self] in self?.heard(bot, session) }
         }
         guard session == self.session else { return }
         self.ear = nil

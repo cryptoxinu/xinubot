@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import XinuFeatures
 import XinuSecurity
 import XinuSpeech
@@ -92,23 +91,15 @@ extension MacVault {
     guard persistent else { return MeetingSpool(folder: nil, seal: OpenSeal()) }
     return MeetingSpool(
       folder: folder.appending(path: "Meetings", directoryHint: .isDirectory),
-      seal: MeetingSeal(try key()))
+      seal: ClosedSound(seal: MeetingSeal(try key())))
   }
 }
 
-struct MeetingSeal: SoundSeal {
-  private let key: SymmetricKey
+private struct ClosedSound: SoundSeal {
+  let seal: MeetingSeal
 
-  init(_ store: Data) {
-    key = HKDF<SHA256>.deriveKey(
-      inputKeyMaterial: SymmetricKey(data: store), info: Data("xinu-bot meetings".utf8),
-      outputByteCount: 32)
-  }
-
-  func seal(_ data: Data) throws -> Data { try ChaChaPoly.seal(data, using: key).combined }
-  func open(_ data: Data) throws -> Data {
-    try ChaChaPoly.open(ChaChaPoly.SealedBox(combined: data), using: key)
-  }
+  func seal(_ data: Data) throws -> Data { try seal.seal(data) }
+  func open(_ data: Data) throws -> Data { try seal.open(data) }
 }
 
 /// For what stays in memory only.

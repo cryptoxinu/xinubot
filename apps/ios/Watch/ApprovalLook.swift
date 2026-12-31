@@ -19,7 +19,7 @@ struct ApprovalNotice: View {
   let words: String
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: WristSize.notice) {
       Text(title).font(.headline)
       Text(words).font(.body)
       Label("Answer this on your iPhone", systemImage: "iphone").font(.footnote)

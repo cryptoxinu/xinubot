@@ -55,8 +55,8 @@ final class MenuBar: NSObject {
     button.imagePosition = .imageLeading
     button.title = Self.number(count)
     button.setAccessibilityLabel(
-      [Self.label(count), ear.map(Self.words)].compactMap(\.self).joined(separator: ", "))
-    button.toolTip = ear.map(Self.words)
+      [Self.label(count), ear.map { Self.words($0) }].compactMap(\.self).joined(separator: ", "))
+    button.toolTip = ear.map { Self.words($0) }
     button.target = self
     button.action = #selector(clicked)
   }

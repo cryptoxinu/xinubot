@@ -1,5 +1,5 @@
+import Foundation
 import XinuCards
-import XinuPlatform
 import XinuProtocol
 import XinuStore
 import XinuSync
