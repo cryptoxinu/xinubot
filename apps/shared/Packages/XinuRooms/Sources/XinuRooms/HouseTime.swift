@@ -31,6 +31,21 @@ public struct HouseTime: Sendable {
     }
   }
 
+  /// After "since": "14:02", "yesterday at 18:04", "Tuesday at 18:04", "3 Dec".
+  func since(_ time: Millis) -> String {
+    let date = Date(timeIntervalSince1970: Double(time) / 1000)
+    let day = words(time)
+    let days = calendar.dateComponents(
+      [.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)
+    ).day
+    guard (1...6).contains(days ?? 0) else { return day }
+    let hour = Date.FormatStyle(
+      locale: calendar.locale ?? .autoupdatingCurrent, calendar: calendar,
+      timeZone: calendar.timeZone
+    ).hour().minute()
+    return "\(day) at \(date.formatted(hour))"
+  }
+
   /// Inside a sentence: "at 14:02", "yesterday", "on Monday".
   func at(_ time: Millis) -> String {
     let words = words(time)

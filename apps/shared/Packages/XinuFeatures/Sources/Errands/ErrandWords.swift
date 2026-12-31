@@ -107,8 +107,13 @@ enum ErrandWords {
   }
 
   static func sending(_ errand: VerifiedErrand) -> String {
-    if errand.sends { return "The form is sent when it is filled in, once." }
-    if errand.record.obligation == .payment { return "It is yours to send." }
+    if errand.sends {
+      return
+        "The form is sent once. If the button places an order, pays or signs, you’ll be asked first."
+    }
+    if errand.record.obligation == .payment {
+      return "You’ll see the button and the price the page shows before you decide whether to send."
+    }
     if errand.record.releases.submit {
       return
         "You are asked once more before it is sent, for the page does not say what sending costs."
@@ -145,7 +150,7 @@ enum ErrandWords {
   static func obligation(_ obligation: ErrandObligation) -> String? {
     switch obligation {
     case .none: nil
-    case .payment: "This form asks for money. Your bot does not send it."
+    case .payment: "This form asks for money. Sending it needs your approval."
     case .unknown: "Nobody can say whether sending this form costs you something."
     }
   }

@@ -76,6 +76,15 @@ export const between = (f: string): string => `(${f}.value = '(none)' AND ${f}.v
   AND ${f}.predicate GLOB 'said/*'
   AND EXISTS (SELECT 1 FROM facts made WHERE made.id = ${f}.superseded_by AND made.predicate <> ${f}.predicate))`;
 
+/** In the log: `target` is what the owner said of a thing of which `after`, a row that is not their own word, says more. */
+export const SAID_SHORT = 'said_short';
+/**
+ * For a condition: a row that only keeps the owner's own word behind one that says more. Nothing was replaced by that, so
+ * it is told to nobody as something that is over.
+ */
+export const isShort = (f: string): string =>
+  `EXISTS (SELECT 1 FROM memory_audit short WHERE short.op = '${SAID_SHORT}' AND short.target = ${f}.id)`;
+
 /**
  * Purges to resume, oldest first. A backup may still hold what they remove.
  * Both vault operations finish in the transaction that writes their tombstone.
@@ -139,7 +148,7 @@ export function matchOf(
          WHERE b.superseded_by IN (SELECT value FROM json_each($refs)) AND ${between('b')})`,
     )
     .all({ refs: JSON.stringify(refs) });
-  const facts = [...named, ...twinsOf(r, named), ...endsOf(r, named)];
+  const facts = [...named, ...twinsOf(r, named), ...endsOf(r, named, refs), ...shortOf(r, named, refs)];
   const messages = facts.flatMap((f) => (typeof f['source_msg'] === 'string' ? [f['source_msg']] : []));
   const rounds = r
     .prepare(
@@ -198,8 +207,24 @@ export function twinsOf(r: Reader, facts: readonly Row[]): Row[] {
 }
 const keyOf = (f: Row): string => shownKey(String(f['predicate'])).toLowerCase();
 
+/**
+ * What the owner said of the same things in fewer words, which goes when they want the thing itself gone. With an import or
+ * an account only that goes which came from there, and not their own word.
+ */
+export function shortOf(r: Reader, facts: readonly Row[], refs: readonly string[]): Row[] {
+  if (refs.some((ref) => /^(?:imp_|from:)/.test(ref))) return [];
+  const ids = JSON.stringify(facts.map((f) => String(f['id'])));
+  return r
+    .prepare(
+      `SELECT * FROM facts f WHERE f.superseded_by IN (SELECT value FROM json_each($ids)) AND ${isShort('f')}
+         AND f.id NOT IN (SELECT value FROM json_each($ids))`,
+    )
+    .all({ ids });
+}
+
 /** The sentences in which the owner said that one of these is no longer so, where they name it: they say it as well. */
-export function endsOf(r: Reader, facts: readonly Row[]): Row[] {
+export function endsOf(r: Reader, facts: readonly Row[], refs: readonly string[]): Row[] {
+  const takingBack = refs.some((ref) => ref.startsWith('imp_'));
   const found = facts.flatMap((f) => {
     const [key, value] = [String(f['predicate']), String(f['value'])];
     if (value === '(none)' || isEnd(f)) return [];
@@ -213,6 +238,8 @@ export function endsOf(r: Reader, facts: readonly Row[]): Row[] {
       )
       .all([JSON.stringify(lineOf(r, String(f['id'])))])
       .filter((x) => {
+        // A disputed sentence belongs to its speaker even when it repeats the amount from the import.
+        if (takingBack && x['origin'] === 'owner' && String(x['source_msg']).startsWith('msg_')) return false;
         const words = plain(String(x['value']));
         // The medicine's name alone does not repeat its old dose.
         if (doses.length > 0 && String(x['predicate']).endsWith(SAID_DOSE))

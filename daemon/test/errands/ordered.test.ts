@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { orderedBy } from '../../src/errands/instruction.ts';
 import { browserLab } from '../support/browser-lab.ts';
 import { formCard, turnsFor } from '../support/form-owner.ts';
+import { joins } from '../support/joins.ts';
 import { FORMS, playedForms } from '../support/played-forms.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -36,8 +37,16 @@ test('instruction.nobody: a run that began by itself is ordered by nobody, whate
   assert.ok(by(own.run.id)?.message !== undefined);
   await own.end();
   const thread = x.p.thread();
-  x.p.say(thread, `Fill in ${FORMS}/one for me`);
-  const itself = await x.p.atWork({ thread, source: 'automation' });
-  assert.equal(by(itself.run.id), null);
-  await itself.end();
+  await (await x.p.atWork({ thread, words: `Fill in ${FORMS}/one for me` })).end();
+  for (const itself of ['automation', 'system'] as const) {
+    const w = await x.p.atWork({ thread, itself });
+    assert.equal(by(w.run.id), null);
+    // What they write while it is at work is an order, and what they are shown is the sheet.
+    joins(x.p, w.run, 'Apply there for me as well', null);
+    const [said] = x.p.read((r) =>
+      r.prepare("SELECT id FROM messages WHERE run_id = ? AND role = 'owner'").all([w.run.id]),
+    );
+    assert.equal(by(w.run.id)?.message, said?.['id']);
+    await w.end();
+  }
 });

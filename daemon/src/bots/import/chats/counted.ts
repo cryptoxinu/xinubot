@@ -13,22 +13,39 @@ export interface SeenChat {
   digest: string;
   /** What the file calls it. */
   name: string;
+  /** How it begins, of one that is known by where it stands (`begins.ts`). */
+  begins?: readonly string[];
 }
 export interface SeenFile {
   chats: readonly SeenChat[];
-  /** So many more of them, the oldest ones, had no room. */
+  /** Total left out. Older counts recorded only those that had no room. */
   beyond: number;
+  /** Of those left out, how many could not be matched safely to earlier deletions. */
+  omitted?: number;
+  unchecked?: true;
 }
 /** Each file in which conversations may stand by its path, also one without any. */
 export type Counted = ReadonlyMap<string, SeenFile>;
 export const NOTHING_SEEN: SeenFile = { chats: [], beyond: 0 };
 
-type Written = Record<string, { chats: [string, number, string, string][]; beyond: number }>;
+type Line = [key: string, count: number, digest: string, name: string, begins?: readonly string[]];
+type Written = Record<string, Omit<SeenFile, 'chats'> & { chats: Line[] }>;
 export const asCounted = (counted: Counted): JsonObject => ({
   counted: Object.fromEntries(
-    [...counted].map(([path, { chats, beyond }]) => [
+    [...counted].map(([path, { chats, beyond, omitted, unchecked }]) => [
       path,
-      { chats: chats.map((c) => [c.key, c.count, c.digest, c.name]), beyond },
+      {
+        chats: chats.map((c) => [
+          c.key,
+          c.count,
+          c.digest,
+          c.name,
+          ...(c.begins === undefined ? [] : [[...c.begins]]),
+        ]),
+        beyond,
+        ...(omitted ? { omitted } : {}),
+        ...(unchecked ? { unchecked } : {}),
+      },
     ]),
   ),
 });
@@ -36,18 +53,25 @@ export const asCounted = (counted: Counted): JsonObject => ({
 export function countedIn({ counted }: JsonObject): Counted | null {
   if (counted === undefined) return null;
   return new Map(
-    Object.entries(counted as Written).map(([path, { chats, beyond }]) => [
+    Object.entries(counted as Written).map(([path, { chats, beyond, omitted, unchecked }]) => [
       path,
-      { chats: chats.map(([key, count, digest, name]) => ({ key, count, digest, name })), beyond },
+      {
+        chats: chats.map(([key, count, digest, name, begins]) => ({
+          ...{ key, count, digest, name },
+          ...(begins === undefined ? {} : { begins }),
+        })),
+        beyond,
+        ...(omitted ? { omitted } : {}),
+        ...(unchecked ? { unchecked } : {}),
+      },
     ]),
   );
 }
-export const keysIn = (counted: Counted): string[] =>
-  [...counted.values()].flatMap((f) => f.chats.map((c) => c.key));
+export const chatsOf = (counted: Counted): SeenChat[] => [...counted.values()].flatMap((f) => f.chats);
 
 /** So many conversations of one file are named beside each other. */
 const MOST_NAMES = 20;
-type WithName = Pick<SeenChat, 'key' | 'name'>;
+type WithName = Pick<SeenChat, 'key' | 'name' | 'begins'>;
 /** Those of them that `named` names. */
 export const shownOf = <C extends WithName>(all: readonly C[]): C[] =>
   all.filter((c) => c.name !== '').slice(0, MOST_NAMES);
@@ -86,7 +110,7 @@ export function matched<C extends OldChat & WithName>(
   now: readonly C[],
   o: {
     digestOf: (said: readonly OldMessage[]) => string;
-    lacks: (key: string, count: number) => boolean;
+    lacks: (c: Pick<SeenChat, 'key' | 'count' | 'begins'>) => boolean;
     isOther: (c: C) => boolean;
   },
 ): Matched<C> {
@@ -101,13 +125,13 @@ export function matched<C extends OldChat & WithName>(
       continue;
     }
     if (was === undefined) {
-      if (o.lacks(c.key, c.said.length)) later.push(c);
+      if (o.lacks({ key: c.key, count: c.said.length })) later.push(c);
       else keep.push(c);
       continue;
     }
     const said = c.said.slice(0, was.count);
     const isSame = said.length === was.count && o.digestOf(said) === was.digest;
-    if (!isSame && o.lacks(was.key, was.count)) {
+    if (!isSame && o.lacks(was)) {
       other.push(c);
       continue;
     }
@@ -115,8 +139,8 @@ export function matched<C extends OldChat & WithName>(
     keep.push({ ...c, said });
   }
   // The oldest ones, which had no room when they were counted either.
-  const fresh = later.slice(0, Math.max(0, later.length - seen.beyond));
-  const missing = [...left.values()].filter((c) => o.lacks(c.key, c.count));
+  const fresh = later.slice(0, Math.max(0, later.length - (seen.beyond - (seen.omitted ?? 0))));
+  const missing = [...left.values()].filter((c) => o.lacks(c));
   const total = seen.chats.length;
   const note = (some: readonly WithName[], words: string): string[] =>
     some.length === 0 ? [] : [`${words}${named(some)}`];

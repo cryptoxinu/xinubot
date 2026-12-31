@@ -219,6 +219,8 @@ export interface Excerpt {
   newestIncomingId: string | null;
   /** What the card of the draft shows of it, for the part that the channel gives it (`registerCardPart`). */
   shown?: JsonObject;
+  /** Incoming mail bodies, including ones already answered. Only the owner's words can refer to an address in one. */
+  incoming?: Unanswered[];
   /** What the others have written since the owner last did, the newest last. */
   unanswered: Unanswered[];
   /** How the newest message of somebody else is answered: there, and to exactly those who are in it. Absent: there is none. */

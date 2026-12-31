@@ -442,6 +442,19 @@ public struct TextBlock: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681).
+public struct PicturePoint: Codable, Sendable, Equatable {
+  public var x: Double
+  public var y: Double
+  public var computer: ComputerId?
+
+  public init(x: Double, y: Double, computer: ComputerId? = nil) {
+    self.x = x
+    self.y = y
+    self.computer = computer
+  }
+}
+
 public struct AttachmentBlock: Codable, Sendable, Equatable {
   public let type: String
   public var blob: Sha256
@@ -449,20 +462,22 @@ public struct AttachmentBlock: Codable, Sendable, Equatable {
   public var mediaType: String
   public var size: Int
   public var inputKind: String?
+  public var point: PicturePoint?
   public var lost: Bool?
 
-  public init(blob: Sha256, name: String, mediaType: String, size: Int, inputKind: String? = nil, lost: Bool? = nil) {
+  public init(blob: Sha256, name: String, mediaType: String, size: Int, inputKind: String? = nil, point: PicturePoint? = nil, lost: Bool? = nil) {
     self.type = "attachment"
     self.blob = blob
     self.name = name
     self.mediaType = mediaType
     self.size = size
     self.inputKind = inputKind
+    self.point = point
     self.lost = lost
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, blob, name, mediaType, size, inputKind, lost
+    case type, blob, name, mediaType, size, inputKind, point, lost
   }
 
   public init(from decoder: any Decoder) throws {
@@ -475,6 +490,7 @@ public struct AttachmentBlock: Codable, Sendable, Equatable {
     self.size = try values.decode(Int.self, forKey: .size)
     self.inputKind = try values.decodeIfPresent(String.self, forKey: .inputKind)
     try decoder.require(self.inputKind == nil || (self.inputKind! == "attached"), "inputKind")
+    self.point = try values.decodeIfPresent(PicturePoint.self, forKey: .point)
     self.lost = try values.decodeIfPresent(Bool.self, forKey: .lost)
   }
 }
@@ -2805,16 +2821,18 @@ public struct HousePart: Codable, Sendable, Equatable {
   }
 }
 
-/// Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.
+/// Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on.
 public struct HouseLookable: Codable, Sendable, Equatable {
   public var rev: Int
   public var picture: Bool
   public var sound: Bool
+  public var silent: Bool?
 
-  public init(rev: Int, picture: Bool, sound: Bool) {
+  public init(rev: Int, picture: Bool, sound: Bool, silent: Bool? = nil) {
     self.rev = rev
     self.picture = picture
     self.sound = sound
+    self.silent = silent
   }
 }
 
@@ -3023,7 +3041,7 @@ public struct HouseDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.
+/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -3038,8 +3056,11 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var often: [PartId]?
   public var counts: HouseCounts
   public var held: HouseHeld?
+  public var homeMark: String?
+  public var discoveryOff: Bool?
+  public var network: HouseNetwork?
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil, homeMark: String? = nil, discoveryOff: Bool? = nil, network: HouseNetwork? = nil) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -3053,6 +3074,9 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.often = often
     self.counts = counts
     self.held = held
+    self.homeMark = homeMark
+    self.discoveryOff = discoveryOff
+    self.network = network
   }
 
   public enum Place: OpenEnum {
@@ -3074,6 +3098,74 @@ public struct HouseView: Codable, Sendable, Equatable {
       switch self {
       case .here: "here"
       case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks.
+public struct HouseNetwork: Codable, Sendable, Equatable {
+  public var mark: String
+  public var link: Link
+  public var since: Millis
+  public var asks: Asks
+  public var passing: Bool?
+
+  public init(mark: String, link: Link, since: Millis, asks: Asks, passing: Bool? = nil) {
+    self.mark = mark
+    self.link = link
+    self.since = since
+    self.asks = asks
+    self.passing = passing
+  }
+
+  public enum Link: OpenEnum {
+    case wifi
+    case ethernet
+    case unknown(String)
+
+    public static let known: [Self] = [.wifi, .ethernet]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "wifi": self = .wifi
+      case "ethernet": self = .ethernet
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .wifi: "wifi"
+      case .ethernet: "ethernet"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Asks: OpenEnum {
+    case first
+    case changed
+    case no
+    case unknown(String)
+
+    public static let known: [Self] = [.first, .changed, .no]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "first": self = .first
+      case "changed": self = .changed
+      case "no": self = .no
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .first: "first"
+      case .changed: "changed"
+      case .no: "no"
       case .unknown(let value): value
       }
     }

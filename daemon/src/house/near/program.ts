@@ -4,7 +4,7 @@ import type { Clock } from '../../ports.ts';
 import { linesOf } from '../lines.ts';
 import { WaysOut } from '../local/ways-out.ts';
 import { type Faces, whyNot } from './judge.ts';
-import { send } from './send.ts';
+import { send, type Sending } from './send.ts';
 import { type FromNear, type Send, objectOf, toNear } from './wire.ts';
 
 export interface NearOptions {
@@ -12,6 +12,7 @@ export interface NearOptions {
   stream: Duplex;
   /** From Xinu Host, which says the routers here and is asked for nothing. */
   host: Duplex;
+  open: Sending['open'];
   port: number;
   faces: () => Faces;
   /** Whether a connection whose own end is at this address has left through this interface. */
@@ -21,7 +22,7 @@ export interface NearOptions {
 }
 
 /** What `xinu-near` does: it sends what `xinud` asks to one port of one device, one request after the other. */
-export function nearProgram({ stream, host, port, faces, isFrom, clock, log }: NearOptions): void {
+export function nearProgram({ stream, host, open, port, faces, isFrom, clock, log }: NearOptions): void {
   const ways = new WaysOut();
   const say = (m: FromNear): void => {
     if (stream.writable) stream.write(`${JSON.stringify(m)}\n`);
@@ -53,6 +54,6 @@ export function nearProgram({ stream, host, port, faces, isFrom, clock, log }: N
       log.error('near.bad_line', e);
       return;
     }
-    last = last.then(async () => say(await send(q, { port, whyNot: judge, isFrom, clock })));
+    last = last.then(async () => say(await send(q, { open, port, whyNot: judge, isFrom, clock })));
   });
 }

@@ -385,6 +385,7 @@ test('policy.routine: what the owner writes to a routine at work orders that act
 
     joins(p, w.run, 'and a ticket for it', 'closed:siri');
     model.says = 'not';
+    assert.match(await asks(ticket), /^ask .*while_closed/);
     // One that was not read before, for what was read of an act stays.
     assert.match(await asks(mcp(p.server, { do: 'create', about: 'it' })), /^ask .*while_closed/);
     assert.deepEqual(model.last?.whileClosed, ['and a ticket for it']);

@@ -10,6 +10,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Approvals } from './approvals.ts';
 import { judge } from './judge.ts';
 import { readPayload } from './payload.ts';
+import { onSheet } from './steps.ts';
 import { traceOf } from './trace.ts';
 import type { Decision, Trace } from './types.ts';
 import { type VerifyParts, judgedAgain } from './verify.ts';
@@ -135,7 +136,7 @@ export class CardAnswers {
       facts: { ...a.facts, repliedTo: believed ? (a.facts.repliedTo ?? []) : [] },
     };
     const c = judgedAgain(t, known, readPayload(blobs, a.payloadBlob), this.#o, clock.now());
-    const judged = judge(c, { dataRoot, grant: undefined });
+    const judged = judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) });
     return { decision: judged.decision, trace: traceOf(this.#o, c, judged) };
   }
 }

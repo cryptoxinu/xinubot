@@ -72,6 +72,13 @@ test('executor.outcome: what is proved not to have been done is told in the word
     assert.equal(state, 'failed');
     assert.deepEqual([result?.isError, textIn(result ?? words(''))], [true, 'the page has changed since']);
     await w.end();
+    // The same proof on an error that was thrown.
+    const threw = await approved(t, effect, () => {
+      throw new XinuError('needs_sign_in', 'no page was opened', { applied: false });
+    });
+    assert.equal(threw.state, 'failed');
+    assert.equal(textIn(threw.result ?? words('')), 'needs_sign_in: no page was opened');
+    await threw.w.end();
   }
   // A read changes nothing, so a failure is all there is to it.
   const { state, result, w } = await approved(t, 'read', () => wrong('no such page'));

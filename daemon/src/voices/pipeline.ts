@@ -39,7 +39,7 @@ import {
   threadSource,
 } from './ports.ts';
 import { isOwners, lastEvent, mayBeReplaced } from './owner-acts.ts';
-import { ownerWords } from './relations.ts';
+import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
 import { readAgain } from './thread-flags.ts';
@@ -107,6 +107,9 @@ export interface PipelineParts extends ComposeParts {
   contextOf: (runId: string) => SpaceContext;
   labels: (threadId: string) => Labels;
   choice: () => ModelChoice | null;
+  pointsToAddress: (by: Asker) => Promise<boolean>;
+  /** Where the messages that were read in this chat want their answers, when that is not who wrote them. */
+  answersSeen: (threadId: string) => Promise<ReadonlySet<string>>;
 }
 
 /** Makes a draft of what a bot wants said (rules 1 to 12). Nothing here can send it. */
@@ -143,7 +146,10 @@ export class Pipeline {
     const home = store().readTx((r) => answeringOf(r, by.runId));
     // The people and the text must come from the very same reading, even if another mail arrives meanwhile.
     const answering = home === null ? null : (await this.#readThere(home, by.runId, true, by)).excerpt;
-    const a = answering === null ? await this.#whereItBelongs(given, by) : this.#anAnswer(given, answering);
+    const { a, reply } =
+      answering === null
+        ? await this.#whereItBelongs(given, by)
+        : { a: this.#anAnswer(given, answering), reply: undefined };
     const account = await this.#account(a, by);
     const builder = targetBuilder(account.kind);
     if (builder === null) throw new NoWay('channel');
@@ -171,7 +177,13 @@ export class Pipeline {
         ...placing.find(r, at, to, by.runId, chosen),
       };
     });
-    const answersTo = thread === undefined ? [] : ((await builder.answersTo?.(thread)) ?? []);
+    // R-601, R-709: show the other address on the draft. Only the owner's Send can use it, even in a new mail.
+    const elsewhere = reply ?? (thread === undefined ? [] : ((await builder.answersTo?.(thread)) ?? []));
+    const seen = await this.#p.answersSeen(by.threadId);
+    const answersTo = [...elsewhere];
+    for (const { handle, entity } of place.recipients)
+      if (entity === undefined && isAmong(seen, handle) && !isAmong(answersTo, handle))
+        answersTo.push(handle);
     // A Slack name or user id can mean a channel or a DM. Resolve it once, before reading prior messages.
     const post =
       builder.channel === 'slack'
@@ -259,20 +271,72 @@ export class Pipeline {
   /**
    * In a chat that was opened to answer one conversation, a draft to somebody in it is an answer there, also when the bot
    * names no thread. One to anybody else, or to another place, is a draft as any other, and there each waits for the owner
-   * (rule 38).
+   * (rule 38). An address that only a mail there gives stands on the draft where the owner has pointed to it.
    */
-  async #whereItBelongs(a: DraftArgs, by: Asker): Promise<DraftArgs> {
+  async #whereItBelongs(a: DraftArgs, by: Asker): Promise<{ a: DraftArgs; reply?: string[] }> {
     const home = this.#p.store().readTx((r) => repliesTo(r, by.threadId));
-    if (home === null || a.thread !== undefined || a.channel !== home.channel) return a;
-    const account = await this.#account({ ...a, account: a.account ?? home.account }, by);
-    if (account.id !== home.account) return a;
-    const inside = (await threadSource(account.kind)?.excerpt(home, THREAD_TOKENS))?.people ?? [];
-    const at = { space: by.space, bot: by.bot, channel: a.channel, account, tapped: by.tapped ?? [] };
-    const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
-    const { recipients } = this.#p
-      .store()
-      .readTx((r) => this.#p.placing.find(r, { ...at, thread: inside }, to, by.runId, null));
-    return recipients.some((p) => isAmong(inside, p.handle)) ? { ...a, thread: home } : a;
+    if (home === null) return { a };
+    const { thread } = a;
+    const isPlain = thread === undefined && a.account === undefined && a.channel === home.channel;
+    const account = await this.#account(isPlain ? { ...a, account: home.account } : a, by);
+    const source = threadSource(account.kind);
+    const isNear = a.channel === home.channel && account.id === home.account && source !== null;
+    const there = isNear ? await source.excerpt(home, THREAD_TOKENS) : null;
+    const isSame =
+      there !== null &&
+      (thread === undefined ||
+        isDeepStrictEqual({ ...thread }, { ...home }) ||
+        (await source?.excerpt(thread, THREAD_TOKENS))?.conversation === there.conversation);
+    const inside = isSame ? (there.people ?? []) : [];
+    // The reply address of this conversation may be put on its card. It is not a participant.
+    const reply = isSame ? [...((await targetBuilder(account.kind)?.answersTo?.(thread ?? home)) ?? [])] : [];
+    const { recipients, others } = this.#p.store().readTx((r) => {
+      const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
+      const at = { space: by.space, bot: by.bot, channel: a.channel, account, tapped: by.tapped ?? [] };
+      const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
+      const { recipients } = this.#p.placing.find(r, { ...at, thread: inside }, to, by.runId, null);
+      // Whoever stands on the card by now was in the conversation, or the owner has named or put them there. That says
+      // nothing of them in another place.
+      const stays =
+        old?.accountId === account.id &&
+        (thread === undefined || isDeepStrictEqual({ ...thread }, { ...old.context.thread }));
+      const before = stays ? old.context.recipients.map((p) => p.handle) : [];
+      if (isSame && stays)
+        for (const handle of old.context.answersTo ?? [])
+          if (isAmong(before, handle) && !isAmong(reply, handle)) reply.push(handle);
+      const known = [...inside, ...reply, ...before, ...at.tapped];
+      const said = ownerWords(r, by.runId);
+      const people = peopleOf(r, by.space);
+      const isNamed = (p: Recipient): boolean =>
+        namesHandle(said, p.handle) ||
+        toldToWrite(
+          said,
+          people.filter((x) => x.id === p.entity),
+          p.handle,
+        ).length > 0;
+      return { recipients, others: recipients.filter((p) => !isAmong(known, p.handle) && !isNamed(p)) };
+    });
+    // A body address is never a participant. Only a single proposed reply in this conversation can
+    // use it, and only on the draft the owner reviews. A direction from the mail itself changes nothing.
+    const [other] = others;
+    if (isSame && a.channel === 'mail' && recipients.length === 1 && other?.kind === 'to') {
+      const incoming = there.incoming ?? there.unanswered;
+      const named = incoming.find((m) => m.id === home['messageId']) ?? incoming.at(-1);
+      const sender = named?.from?.[0];
+      if (
+        sender !== undefined &&
+        isAmong(inside, sender) &&
+        incoming.some((m) => namesHandle(m.text, other.handle))
+      ) {
+        const pointed = await this.#p.pointsToAddress(by);
+        const answer = { ...a, thread: thread ?? home };
+        if (pointed) return { a: answer, reply: [...reply, other.handle] };
+        return { a: { ...answer, recipients: [{ handle: sender }] }, reply };
+      }
+    }
+    const isAnswer = isSame && recipients.some((p) => isAmong(inside, p.handle) || isAmong(reply, p.handle));
+    if (!isAnswer) return { a };
+    return { a: thread === undefined ? { ...a, thread: home } : a, reply };
   }
 
   /**

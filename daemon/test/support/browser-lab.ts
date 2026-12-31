@@ -9,6 +9,7 @@ import type { SiteConnections, SiteIdentity } from '../../src/browser/sites.ts';
 import { SITE, SITES, SiteAccounts, siteIdentityKey } from '../../src/connections/sites.ts';
 import type { Host } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { refOf } from '../../src/tools/outcome.ts';
 import type { Called, Resumed } from '../../src/tools/types.ts';
@@ -123,15 +124,19 @@ export async function browserLab(
     ads,
     headless,
     wire,
+    readOwner,
     ...o
   }: Partial<BrowserOptions> & {
     ads?: readonly string[];
     headless?: boolean;
     wire?: () => void;
+    /** Plays the model that reads what the owner has ordered. */
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<BrowserLab> {
   const made: { connections?: WatchedSites } = {};
   const x = (await webLab(given as TestContext, {
+    ...(readOwner === undefined ? {} : { readOwner }),
     wire: (h) => {
       made.connections = watchedSites(h);
       h.provide('siteConnections', made.connections);

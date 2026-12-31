@@ -8,6 +8,7 @@ import { EXPECTED_BACK, HELD_BY } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { formerKeys } from '../gateway/meta.ts';
+import { forgetComing } from '../installation/unused.ts';
 import { forgetBundles } from '../connections/leftover.ts';
 import type { Grants } from '../policy/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -74,7 +75,9 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       endUndo(t);
       afterRestore(t, at);
       // Whoever keeps a list of installations knows this one by its former id until it has read the new one (L70).
-      putMeta(t, 'restored_install', metaOf(t, 'install_id'), at);
+      putMeta(t, 'restored_install', j.former ?? metaOf(t, 'install_id'), at);
+      // The set may be of a day before the first word, or of one on which another copy was on its way.
+      forgetComing(t, at);
       putMeta(t, 'install_id', newInstallId(), at);
       // Calls to the Xinu Host of the Mac that is gone, and what that Mac had copied.
       putMeta(t, 'host_calls', null, at);

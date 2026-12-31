@@ -11,8 +11,8 @@ struct SealLine: View {
 
   var body: some View {
     if let until {
-      TimelineView(.periodic(from: .now, by: 1)) { _ in
-        SealHead(words, time: Words.countdown(until: until, now: now()) ?? "Expired")
+      Countdown(until: until, now: now) { time in
+        SealHead(words, time: Words.countdown(until: until, now: time) ?? "Expired")
       }
     } else {
       SealHead(words)

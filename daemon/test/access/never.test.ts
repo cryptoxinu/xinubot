@@ -182,8 +182,10 @@ test('manifest.never_real: the heating within its limits and a lock that closes 
   const w = await p.atWork({ mode: 'run_everything' });
   assert.deepEqual([calls.ordered.length, calls.alone.length], [2, 2]);
   for (const call of calls.ordered) {
-    const d = await p.judge(w.ctx, call);
-    assert.deepEqual([d.answer, ruleIds(d)], ['allow', ['free.home']]);
+    for (const more of [{}, { labels: TAINTED }]) {
+      const d = await p.judge(w.ctx, call, more);
+      assert.deepEqual([d.answer, ruleIds(d)], ['allow', ['free.home']]);
+    }
   }
   for (const call of calls.alone) {
     const d = await p.judge(w.ctx, call);

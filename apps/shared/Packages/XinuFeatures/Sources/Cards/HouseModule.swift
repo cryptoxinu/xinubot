@@ -48,8 +48,12 @@ public enum HouseModule: CardModule {
       case .sign:
         guard let (stay, open) = sign(model.body, ask) else { return [] }
         return [
-          CardAction(id: "no", title: "\(stay)", style: .main, effect: now("no")),
-          CardAction(id: "open", title: "\(open.words)", effect: .openAtHome(open.what)),
+          CardAction(
+            id: "no", title: "\(stay)", style: ask.ordered == true ? .plain : .main,
+            effect: now("no")),
+          CardAction(
+            id: "open", title: "\(open.words)", style: ask.ordered == true ? .main : .plain,
+            effect: .openAtHome(open.what)),
         ]
       default: return []
       }
@@ -69,7 +73,7 @@ public enum HouseModule: CardModule {
     HouseView(card: model.body, place: "\(model.card.id) whole", context: context)
   }
 
-  /// The main answer leaves it as it is, and the quiet one is signed (R-478). Nil: this version cannot say what it is.
+  /// Only the owner’s own order makes the signed action primary. Older cards leave it quiet.
   static func sign(
     _ card: HouseCard, _ ask: HouseAsk
   ) -> (stay: String, open: (words: String, what: HouseOpening))? {
@@ -78,9 +82,9 @@ public enum HouseModule: CardModule {
     else { return nil }
     let (stay, does) = HouseSigned.words(part.kind, setting)
     return (
-      stay,
+      ask.ordered == true ? "Not now" : stay,
       (
-        "\(does) once",
+        ask.ordered == true ? does : "\(does) once",
         HouseOpening(
           part: part.id, name: part.name, setting: setting, reason: "\(does) \(part.name)")
       )

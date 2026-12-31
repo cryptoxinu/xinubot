@@ -1,7 +1,7 @@
 import { basename, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
-import { type FileParts, knownOf } from '../files/parts.ts';
+import { type FileParts, isFree, knownOf } from '../files/parts.ts';
 import { textOf } from '../files/read.ts';
 import type { Folder } from '../paths/folders.ts';
 import type { Resolved } from '../paths/guard.ts';
@@ -168,6 +168,7 @@ async function startedFile(
   } catch {
     return null;
   }
+  if (!isFree(at)) return null;
   // A command has no access to a folder that only the file tools can read.
   if (at.zone !== 'workspace' && (at.hostChoice || !mounts.some((f) => f.id === at.folderId))) return null;
   const file = await readWhole(at.real).catch(() => null);

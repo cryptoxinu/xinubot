@@ -10,7 +10,7 @@ import { rest } from '../support/engine-start.ts';
 import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
 import { mandateLab } from '../support/mandate-lab.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED, accountId } from '../support/policy-start.ts';
-import { ruleIds, table } from '../support/policy-table.ts';
+import { type Table, ruleIds, table } from '../support/policy-table.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { account } from '../support/web-lab.ts';
 
@@ -55,31 +55,37 @@ async function labWith(t: TestContext, more: () => void, ...blocks: (string | Me
   await rest();
   return x;
 }
+/** The owner says yes on the one card for looking things up on this site in this task. */
+async function goOn({ p, w }: Pick<Table, 'p' | 'w'>, origin: string): Promise<void> {
+  const { action } = await p.propose(w.ctx, { ...press(origin), labels: BOTH });
+  p.decide(action?.id ?? assert.fail('no action'), 'task');
+}
 const fact = (
   p: PolicyTest,
   predicate: string,
   value: string,
-  o: { scope?: string; sensitivity?: string; knownTo?: string[]; origin?: string } = {},
+  o: { scope?: string; sensitivity?: string } = {},
 ): void => {
-  const { scope = 'owner', sensitivity = 'normal', knownTo, origin = 'owner' } = o;
+  const { scope = 'owner', sensitivity = 'normal' } = o;
   p.tx((t) =>
     t
       .prepare(
         `INSERT INTO facts (id, kind, scope, space, subject, predicate, value, valid_from, origin, labels, sensitivity,
-           known_to, known_by, unsure, confidence, search_terms, created_at)
-         VALUES (?, 'fact', ?, ?, 'owner', ?, ?, 1, ?, '{}', ?, ?, 'rule', 0, 1, '', 1)`,
+           known_by, unsure, confidence, search_terms, created_at)
+         VALUES (?, 'fact', ?, ?, 'owner', ?, ?, 1, 'owner', '{}', ?, 'rule', 0, 1, '', 1)`,
       )
-      .run([
-        ...[p.newId('fct'), scope, scope === 'owner' ? null : 'work', predicate, value, origin, sensitivity],
-        knownTo === undefined ? null : JSON.stringify(knownTo),
-      ]),
+      .run([p.newId('fct'), scope, scope === 'owner' ? null : 'work', predicate, value, sensitivity]),
   );
 };
 
-test('errand.named: the message that names a site is the yes for looking things up there, and for nothing else', async (t) => {
-  const { p, judge } = await lab(t, 'Find flights from Zurich to Rome on 3 March for 2 on flywell.com');
-  for (const labels of [NO_LABELS, TAINTED, PRIVATE, BOTH]) {
-    assert.equal(said(await judge(press(FLY), labels)), 'allow errand.named');
+test('errand.yes: a site that their words name is one card where nobody reads them, and the yes is for looking things up', async (t) => {
+  const x = await lab(t, 'Find flights from Zurich to Rome on 3 March for 2 on flywell.com');
+  const { p, judge } = x;
+  const all = [NO_LABELS, TAINTED, PRIVATE, BOTH];
+  for (const labels of all) assert.equal(said(await judge(press(FLY), labels)), 'ask errand.site');
+  await goOn(x, FLY);
+  for (const labels of all) {
+    assert.match(said(await judge(press(FLY), labels)), /^allow .*grant\./);
     for (const text of [
       'Zurich',
       'zurich',
@@ -88,7 +94,7 @@ test('errand.named: the message that names a site is the yes for looking things 
       '2027-03-03',
       '3 March 2027',
       '2',
-      'cheap flights Zurich Rome',
+      'flights Zurich Rome',
       '',
     ])
       assert.equal(
@@ -97,7 +103,7 @@ test('errand.named: the message that names a site is the yes for looking things 
         `${text}: ${JSON.stringify(labels)}`,
       );
   }
-  assert.equal(said(await judge(press(FLY), BOTH, { mode: 'run_everything' })), 'allow errand.named');
+  assert.match(said(await judge(press(FLY), BOTH, { mode: 'run_everything' })), /^allow/);
   assert.equal(said(await judge(press(FLY), BOTH, { mode: 'read_only' })), 'block mode.read_only');
   // Another class of act is judged as before, and so is what the owner did not say.
   assert.match(said(await judge(press(FLY, { is: 'write' }), BOTH)), /^ask .*mode\.ask/);
@@ -129,7 +135,7 @@ test('errand.card: a site that nobody named has one card for the task, and the y
   const id = action?.id ?? assert.fail('no action');
   const { body } = p.card(id) as { body: ApprovalCard };
   assert.match(body.summary, /^Let \S.* search on www\.wheelhire\.com\?/);
-  assert.match(body.rule, /You did not name this site.*\(errand\.site\)/);
+  assert.match(body.rule, /asks once.*\(errand\.site\)/);
   assert.deepEqual([body.covers, body.grant?.subject], [[], { kind: 'site', origin: CARS }]);
   p.decide(id, 'task');
   for (const call of [press(CARS), typing(CARS, 'Rome'), press(CARS, { control: 'Next' })])
@@ -147,7 +153,6 @@ test('errand.always: a standing yes serves an automation, and the word in a talk
   const gate = (): void => setAutomationGate(() => null);
   const { p, w, judge } = await labWith(t, gate, 'Watch the fares on flywell.com every morning');
   const automatic = { source: 'automation', attended: 0 };
-  assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
   const d = await judge(press(FLY), BOTH, automatic);
   assert.deepEqual([said(d), d.choices], ['ask errand.site', ['task', 'always', 'never', 'deny']]);
   p.tx((t) =>
@@ -175,16 +180,13 @@ test('errand.no: a no holds for the task, a "never" for good, and the model hear
   assert.match(said(await p.judge(later.ctx, press(CARS), { labels: BOTH })), /^ask errand\.site/);
 });
 
-test('errand.last_word: what the owner said last of a site counts, and a command line says nothing', async (t) => {
-  const { p, w, judge } = await lab(
-    t,
-    'Compare cars, look at flywell.com too',
-    "Actually don't use flywell.com",
-  );
-  assert.equal(said(await judge(press(FLY), BOTH)), 'ask errand.site');
-  p.say(w.run.threadId, 'Fine, check Flywell after all');
-  await rest();
-  assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
+test('errand.line: code hears neither a yes nor a no in what they wrote of a site, and a command line says nothing', async (t) => {
+  const { p, w, judge } = await lab(t, 'Compare cars, look at flywell.com too');
+  for (const words of ["Actually don't use flywell.com", 'Fine, check Flywell after all']) {
+    p.say(w.run.threadId, words);
+    await rest();
+    assert.equal(said(await judge(press(FLY), BOTH)), 'ask errand.site', words);
+  }
   p.say(w.run.threadId, 'And wheelhire.com', p.device('line', { kind: 'cli' }));
   await rest();
   assert.match(said(await judge(press(CARS), BOTH)), /^ask cli_cap/);
@@ -195,8 +197,8 @@ test('errand.last_word: what the owner said last of a site counts, and a command
 
 test('errand.in_question: a device that the owner has not called theirs names no site, and no yes counts beside it', async (t) => {
   const { p, w, judge } = await lab(t, 'Compare cars, look at flywell.com too');
-  assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
-  assert.match(said(await judge(typing(FLY, 'cars'), BOTH)), /^allow/);
+  assert.equal(said(await judge(press(FLY), BOTH)), 'ask errand.site');
+  assert.equal(said(await judge(typing(FLY, 'cars'), BOTH)), 'ask errand.site');
   const other = p.device('other', { kind: 'phone' });
   p.tx((x) =>
     x.prepare('UPDATE devices SET let_in_by = ? WHERE id = ?').run([p.phone.deviceId, other.deviceId]),
@@ -215,7 +217,7 @@ test('errand.device_gone: what a removed device began rests on no word of the ta
   p.say(thread, 'Find flights to Rome on flywell.com');
   const lost = p.device('lost', { kind: 'phone' });
   const w = await p.atWork({ thread, device: lost.deviceId });
-  assert.equal(said(await p.judge(w.ctx, press(FLY), { labels: BOTH })), 'allow errand.named');
+  assert.equal(said(await p.judge(w.ctx, press(FLY), { labels: BOTH })), 'ask errand.site');
   p.tx((x) =>
     x
       .prepare("UPDATE devices SET state = 'revoked', revoked_at = ? WHERE id = ?")
@@ -225,7 +227,7 @@ test('errand.device_gone: what a removed device began rests on no word of the ta
   assert.match(said(await p.judge(w.ctx, typing(FLY, 'Rome'), { labels: BOTH })), /^ask .*tight\.disclosure/);
   await w.end();
   const next = await p.atWork({ thread });
-  assert.equal(said(await p.judge(next.ctx, press(FLY), { labels: BOTH })), 'allow errand.named');
+  assert.equal(said(await p.judge(next.ctx, press(FLY), { labels: BOTH })), 'ask errand.site');
   await next.end();
 });
 
@@ -260,12 +262,19 @@ test('errand.always_card: "Always" on the card puts the site on the everyday she
   await later.end();
 });
 
-test('errand.tap: what a tap on a view began has no yes from the talk, and neither has a doubt', async (t) => {
+test('errand.tap: that they connected a site is no yes for what a tap on a view began, nor where they speak of it', async (t) => {
   const { p } = await lab(t);
+  for (const [name, origin] of [
+    ['fly', FLY],
+    ['cars', CARS],
+  ] as const) {
+    account(p, accountId(name), 'site');
+    p.tx((x) => x.prepare('UPDATE accounts SET origin_url = ? WHERE id = ?').run([origin, accountId(name)]));
+  }
   const thread = p.thread();
-  p.say(thread, 'Find flights to Rome on flywell.com, and everywhere except on wheelhire.com');
+  p.say(thread, 'Find flights to Rome, everywhere except on wheelhire.com');
   const asked = await p.atWork({ thread });
-  assert.equal(said(await p.judge(asked.ctx, press(FLY), { labels: BOTH })), 'allow errand.named');
+  assert.equal(said(await p.judge(asked.ctx, press(FLY), { labels: BOTH })), 'allow errand.account');
   assert.equal(said(await p.judge(asked.ctx, press(CARS), { labels: BOTH })), 'ask errand.site');
   await asked.end();
   p.tx((x) =>
@@ -282,21 +291,16 @@ test('errand.tap: what a tap on a view began has no yes from the talk, and neith
   await tapped.end();
 });
 
-test('errand.told: remembered facts that this space may use go into a search, and no others', async (t) => {
-  const { p, judge } = await lab(t, 'Compare rental prices with my company code on wheelhire.com');
+test('errand.told: a yes for a search takes no remembered fact along, and what they wrote here goes in', async (t) => {
+  const x = await lab(t, 'Compare rental prices with my company code on wheelhire.com');
+  const { p, judge } = x;
+  await goOn(x, CARS);
   fact(p, 'uses/rental code', 'XK77-204 at the car rental');
-  fact(p, 'uses/other', 'QQ11-300', { scope: 'space:work', knownTo: ['another-bot'] });
   fact(p, 'condition', 'Morbus Example', { scope: 'space:work', sensitivity: 'sensitive' });
   fact(p, 'place/home', 'Example Street 5');
-  fact(p, 'said', 'Blue Harbour');
-  fact(p, 'uses/claimed', 'ZZ99-111', { origin: 'untrusted' });
-  assert.match(said(await judge(typing(CARS, 'XK77-204'), BOTH)), /^allow/);
-  for (const text of ['QQ11-300', 'Morbus Example', 'Example Street 5', 'Blue Harbour', 'ZZ99-111', 'XK77'])
-    assert.match(
-      said(await judge(typing(CARS, text), BOTH)),
-      text === 'XK77' ? /^allow/ : /^ask .*tight\.disclosure/,
-      text,
-    );
+  assert.match(said(await judge(typing(CARS, 'company prices'), BOTH)), /^allow/);
+  for (const text of ['XK77-204', 'XK77', 'Morbus Example', 'Example Street 5', 'heart disease'])
+    assert.match(said(await judge(typing(CARS, text), BOTH)), /^ask .*tight\.disclosure/, text);
   // What stood in a public result of this task, as the tool found it.
   assert.match(said(await judge(typing(CARS, 'Fiumicino Terminal'), BOTH)), /^ask/);
   assert.match(said(await judge(typing(CARS, 'Fiumicino Terminal', { fromResults: true }), BOTH)), /^allow/);
@@ -306,13 +310,15 @@ test('errand.told: remembered facts that this space may use go into a search, an
 });
 
 test('errand.much: told texts have a limit for each site and task, and after it a text is judged as before', async (t) => {
-  const { p, judge } = await lab(t, `Search flywell.com for ${'zurich '.repeat(20)}`);
+  const x = await lab(t, `Search flywell.com for ${'zurich '.repeat(20)}`);
+  const { p, judge } = x;
+  await goOn(x, FLY);
   const text = 'zurich zurich zurich zurich zurich';
   let n = 0;
   while ((await judge(typing(FLY, text), BOTH)).answer === 'allow') n += 1;
   assert.equal(n, Math.floor(512 / text.length));
-  assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named', 'a press tells nothing new');
-  assert.equal(p.cards('approval').length, 0);
+  assert.match(said(await judge(press(FLY), BOTH)), /^allow .*grant\./, 'a press tells nothing new');
+  assert.equal(p.cards('approval').filter((c) => c.state === 'open').length, 0);
 });
 
 test('errand.account: in a site where the owner is signed in the yes is that they connected it, in what they began', async (t) => {
@@ -330,7 +336,7 @@ test('errand.account: in a site where the owner is signed in the yes is that the
   );
 });
 
-test('errand.full_access: it turns on no press on a site, and "Ask first" takes no word of the owner back', async (t) => {
+test('errand.full_access: it turns on no press on a site, and "Ask first" takes no yes of the owner back', async (t) => {
   const withAccess = async (t: TestContext) => {
     const x = await table(t, {
       wire(h) {
@@ -340,6 +346,7 @@ test('errand.full_access: it turns on no press on a site, and "Ask first" takes 
     });
     x.p.say(x.w.run.threadId, 'Find flights from Zurich to Rome on flywell.com');
     await rest();
+    await goOn(x, FLY);
     return x;
   };
   await t.test('with everything on that can be turned on', async (t) => {
@@ -347,17 +354,17 @@ test('errand.full_access: it turns on no press on a site, and "Ask first" takes 
     turnOn(p, RECIPIENT_KINDS, PRESENT);
     assert.equal(said(await judge(press(FLY, { is: 'write' }))), 'ask mode.ask');
     assert.match(said(await judge(typing(FLY, 'Alex Example'), BOTH)), /^ask .*tight\.disclosure/);
-    assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
+    assert.match(said(await judge(press(FLY), BOTH)), /^allow/);
     assert.equal(said(await judge(press(CARS), BOTH)), 'ask errand.site');
     // A tab is text from outside, so the mode answers no press either, and looking something up goes on.
     const byMode = { mode: 'run_everything' };
     assert.match(said(await judge(press(FLY, { is: 'write' }), TAINTED, byMode)), /^ask .*tight\.untrusted/);
-    assert.equal(said(await judge(press(FLY), TAINTED, byMode)), 'allow errand.named');
+    assert.match(said(await judge(press(FLY), TAINTED, byMode)), /^allow/);
   });
   await t.test('with "Ask first"', async (t) => {
     const { p, judge } = await withAccess(t);
     p.item('thing_setting', 'full_access', 'ask_first');
-    assert.equal(said(await judge(press(FLY), BOTH, { mode: 'run_everything' })), 'allow errand.named');
+    assert.match(said(await judge(press(FLY), BOTH, { mode: 'run_everything' })), /^allow/);
     assert.match(said(await judge(press(CARS), NO_LABELS, { mode: 'run_everything' })), /^ask errand\.site/);
     assert.match(
       said(await judge(press(FLY, { is: 'write' }), NO_LABELS, { mode: 'run_everything' })),

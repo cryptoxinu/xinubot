@@ -11,8 +11,8 @@ import { buildable, publishedTags } from '../../../tools/src/released/versions.t
 import { asTest } from './as-test.ts';
 import { makeInstallation, openInstallation } from './installation.ts';
 import { openKilled, startsAsRelease } from './killed.ts';
-import { saidWhileMade } from './more.ts';
-import { type Said, whatIsSaid } from './said.ts';
+import { saidWhileMade, saidWithPlan } from './more.ts';
+import { whatIsSaid } from './said.ts';
 import { openRestored } from './restored.ts';
 import { type Fault, triesParts, triesTables } from './tries.ts';
 import { leaves, returns, uses } from './way-back.ts';
@@ -110,7 +110,7 @@ async function speak(version: string, folder: string): Promise<void> {
   mkdirSync(folder, { recursive: true });
   await asTest(async (t) => {
     // What is read is asked of the old installation, and what is done is done on one of today.
-    const said: Said[] = [];
+    const said = await saidWithPlan(t);
     await makeInstallation(t, '0.0.1', async (made) => void said.push(...(await saidWhileMade(made))));
     const { w } = await openInstallation(t, packedOf(version));
     said.push(...(await whatIsSaid(w)));

@@ -23,6 +23,8 @@ export async function askOnce(
   o: {
     system: string;
     body: string;
+    /** A cropped, untrusted image of the control being classified. */
+    picture?: string;
     output: JsonObject;
     /** A field too many in the answer is no fault (`ModelRequest`). */
     mayHaveMore?: true;
@@ -64,7 +66,17 @@ export async function askOnce(
         ...{ threadId: of.threadId, chain, policy, tools: [], maxOutputTokens: o.maxOutputTokens },
         ...{ cacheTtl: 'long', attempts: gate, ...(o.effort === undefined ? {} : { effort: o.effort }) },
         system: [{ text: o.system, cacheMark: true }],
-        messages: [{ role: 'user', content: [{ type: 'text', text: body }] }],
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: body },
+              ...(o.picture === undefined
+                ? []
+                : [{ type: 'image' as const, blob: o.picture, mediaType: 'image/jpeg' }]),
+            ],
+          },
+        ],
         output: o.output,
         ...(o.mayHaveMore === undefined ? {} : { mayHaveMore: o.mayHaveMore }),
       },

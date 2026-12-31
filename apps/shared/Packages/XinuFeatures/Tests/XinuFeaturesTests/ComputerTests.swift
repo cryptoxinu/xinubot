@@ -5,10 +5,10 @@ import Testing
 import XinuCards
 import XinuCardsTesting
 import XinuCompat
-import XinuDemo
 import XinuProtocol
 import XinuSync
 
+@testable import XinuDemo
 @testable import XinuFeatures
 
 /// The view of a bot's computer against the invented daemon, with real sockets, signatures and proofs.
@@ -65,6 +65,35 @@ import XinuSync
     try await eventually("the Mac hears that nobody looks") {
       await heard(demo).last == .background(ComputerBackground())
     }
+  }
+
+  /// What the owner points at waits in the field of the talk with its place, and nothing is sent by the tap (R-681).
+  @Test func aPlaceOnTheScreenGoesIntoTheTalk() async throws {
+    let (_, model) = try await opened()
+    try await eventually("a picture") { model.picture != nil }
+    let shown = try #require(model.picture)
+    #expect(!shown.data.isEmpty)
+    var port = Viewport()
+    port.show(CGSize(width: 1000, height: 500), in: CGSize(width: 500, height: 500))
+    #expect(
+      PointSheet.place(of: CGPoint(x: 125, y: 250), in: port) == CGPoint(x: 0.25, y: 0.5))
+    #expect(PointSheet.place(of: CGPoint(x: 125, y: 20), in: port) == nil)
+
+    let workspace = try #require(model.host as? Workspace)
+    let composer = ComposerState.of(DemoScenes.boats, in: workspace)
+    try await composer.point(at: CGPoint(x: 0.25, y: 0.5), in: shown.data, of: id)
+    let file = try #require(composer.attachments.first)
+    #expect(file.point == PicturePoint(x: 0.25, y: 0.5, computer: id))
+    #expect(file.mediaType == "image/jpeg" && ShownFile(file).point == file.point)
+    #expect(await workspace.ownFile(file.blob) == shown.data)
+    // Another tap on the same picture moves the mark and keeps which screen it is.
+    let request = try #require(await composer.pointRequest(for: file, at: 0))
+    #expect(request.picture.place == CGPoint(x: 0.25, y: 0.5))
+    request.done(CGPoint(x: 0.5, y: 0.75))
+    #expect(composer.attachments.first?.point == PicturePoint(x: 0.5, y: 0.75, computer: id))
+    // A late answer from the old sheet cannot overwrite a newer mark.
+    request.done(.zero)
+    #expect(composer.attachments.first?.point == PicturePoint(x: 0.5, y: 0.75, computer: id))
   }
 
   @Test func aSleepingOneStartsOnlyWhenAsked() async throws {

@@ -183,6 +183,7 @@ test('house.lifecycle: signed removal clears both retained keys with no devices 
       const dir = join(root, 'house');
       const host = new FakeHost(
         'home',
+        systemClock,
         ({ stream }) =>
           new HouseProgram({
             stream,

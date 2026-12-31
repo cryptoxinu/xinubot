@@ -11,6 +11,8 @@ import XinuSync
 @MainActor @Suite struct MeasureTests {
   /// Each wait stands here with its reason, so that a new one is noticed.
   private static let known = [
+    // Once, until the next offer to undo is over. The page stands in the window.
+    "LogPage.swift": 1,
     // Once, when an answer was read to its end.
     "QuickAskView.swift": 1,
     // Once, after the last letter of what is looked for.

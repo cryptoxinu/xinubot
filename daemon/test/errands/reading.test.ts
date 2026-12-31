@@ -162,13 +162,17 @@ test('booking.free: a booking is free only when the page says so and everything 
   const about = { step: null, known: {} };
   assert.equal(classOf(button('Reserve'), { ...about, obligation: 'none' }).class, 'final');
   assert.equal(classOf(button('Reserve'), { ...about, obligation: 'unknown' }).class, 'order');
-  // No word of anybody makes an order a button that a bot presses.
+  // Calling an order a normal submit never takes the question about the press away.
   const known = { reserve: 'final', 'buy now': 'final' } as const;
-  assert.equal(classOf(button('Reserve'), { step: null, known, obligation: 'payment' }).class, 'order');
+  assert.equal(classOf(button('Reserve'), { step: null, known, obligation: 'payment' }).orders, 'purchase');
   assert.equal(
-    classOf(button('Buy now', { class: 'order' }), { step: null, known, obligation: 'none' }).class,
-    'order',
+    classOf(button('Buy now', { class: 'order' }), { step: null, known, obligation: 'none' }).orders,
+    'purchase',
   );
+  const paid = { step: { at: 1, of: 2 }, known, obligation: 'payment' } as const;
+  assert.equal(classOf(button('Next'), paid).class, 'step');
+  assert.equal(classOf(button('Next', { class: 'order' }), paid).orders, 'purchase');
+  assert.equal(classOf(button('Sign', { class: 'sign' }), paid).orders, 'sign');
 });
 
 test('controls.class: "Continue" is a step only where the page says that more follows', () => {
@@ -237,6 +241,7 @@ test('controls.account: a page for a new account is told from one that signs in 
   const own = { class: 'password_change' } as const;
   assert.equal(read('Submit', [mail ?? {}, fresh, fresh], own).controls[0]?.class, 'final');
   assert.equal(read('Submit', [old, fresh], own).controls[0]?.class, 'order');
+  assert.equal(read('Submit', [old, fresh], own).controls[0]?.orders, undefined);
 });
 
 test('account.password: it fits what the page says of it, and no two are the same', () => {
@@ -474,12 +479,20 @@ test('sheet.button: a sheet has the one button that is pressed, with what it add
     { ...founder, sends: adds('guest') },
   ])
     assert.notEqual(map([other]).button?.id, own);
-  // Nobody can place this one, so the owner is asked. An order is theirs alone, and there is nothing to choose.
+  // Nobody can place this one, so the owner is asked, also beside a button that orders.
   assert.deepEqual(
     [map([button('Hooray')]).button, map([button('Hooray')]).buttons.map((b) => b.class)],
     [undefined, ['unknown']],
   );
-  assert.deepEqual(map([button('Buy now', { class: 'order' }), button('Hooray')]).buttons, []);
+  const buy = button('Buy now', { class: 'order', ref: 'e4' });
+  assert.equal(map([buy]).button?.class, 'order');
+  const open = map([buy, button('Hooray')]);
+  assert.equal(open.button, undefined);
+  assert.deepEqual(
+    open.buttons.map((b) => b.class),
+    ['order', 'unknown'],
+  );
+  assert.equal(map([founder, buy]).button?.id, own);
 });
 
 test('sheet.along: what a page sends along stands on the sheet with its value, and another value is noticed', () => {
@@ -543,7 +556,15 @@ test('stops.quoted: a reason that names what the page chose is told as text of t
   const e = { origin: SITE } as unknown as Errand;
   assert.throws(
     () => {
-      requireAsSigned(e, { record, map, lines: [], given: () => undefined, ref: 'e1', is: 'final' });
+      requireAsSigned(e, {
+        record,
+        map,
+        lines: [],
+        given: () => undefined,
+        ref: 'e1',
+        is: 'final',
+        ordered: {},
+      });
     },
     (error: unknown) => error instanceof Quoted && error.message.includes(name),
   );

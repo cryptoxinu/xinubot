@@ -89,6 +89,14 @@ test('care.fields: the whole schedule, a second dose and a second medicine', asy
     const s = captureLab(t);
     await tell(s, 'I take ramipril 5 mg in the morning', dose('5 mg', { schedule: 'in the morning' }));
     await tell(s, words, dose('10 mg', { schedule, how }));
+    if (how === 'beside') {
+      const { items } = await s.find('What is my ramipril dose?');
+      assert.deepEqual(items.map((i) => i.value).sort(), ['10 mg ' + schedule, '5 mg in the morning'], words);
+      assert.ok(
+        items.every((i) => i.unsettled === undefined),
+        words,
+      );
+    }
     await tell(s, 'I also take metformin, 500 mg', drug('metformin', '500 mg'));
     assert.deepEqual(
       rows(s).map((f) => f.value),
@@ -348,6 +356,34 @@ test('care.import: saying the same dose in person gives it its own source', asyn
 
 const active = (s: CaptureLab) => s.cards().filter((c) => c.state === 'open');
 const values = (s: CaptureLab) => rows(s).map((f) => f.value);
+
+for (const words of ['I take ramipril.', 'I take ramipril 10 mg.'])
+  test(
+    'care.import: an unconfirmed reading of a name cannot confirm the imported dose in ' + words,
+    async (t) => {
+      const s = captureLab(t);
+      const row = s.keep({
+        subject: 'owner',
+        predicate: 'medication/ramipril',
+        value: '5 mg daily',
+        source: 'prp_example',
+      });
+      // The other reader either did not answer or also missed the amount.
+      s.judge = () => (words.includes('10 mg') ? [drug('Ramipril')] : null);
+      await tell(s, words, dose(''));
+      assert.deepEqual(values(s), ['5 mg daily']);
+      assert.equal(active(s).length, 1);
+      assert.deepEqual(
+        s.store.readTx((r) => s.ledger.saidShort(r, row.id)),
+        [],
+      );
+      const disputed = s.store.readTx((r) => unanswered(r, [row.id]));
+      assert.deepEqual(
+        disputed.map((q) => q.cardId),
+        [active(s)[0]?.id],
+      );
+    },
+  );
 
 test('audit.amount: a point cannot go missing, including in a stored dose', async (t) => {
   const s = captureLab(t);

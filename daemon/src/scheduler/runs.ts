@@ -63,15 +63,19 @@ export function queueRun(
   });
   writeOrigin(t, id, causeOf(a.trigger));
   t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
-  const say = (text: string, origin: 'system' | 'untrusted'): void =>
+  const say = (texts: readonly string[], origin: 'system' | 'untrusted'): void =>
     t.putMessage({
       ...{ threadId, runId: id, role: 'system', source: 'automation', origin },
-      blocks: [{ type: 'text', text }],
+      blocks: texts.map((text) => ({ type: 'text' as const, text })),
     });
   const may = isPlain ? [] : actsView(t, s, a).filter((x) => !x.asks);
-  const right = may.length === 0 ? '' : `\n\n${ORDERED}\n${may.map((x) => `- ${x.words}`).join('\n')}`;
-  say(`${isPlain ? PLAIN : ALONE}\n\n“${a.name}”: ${w.task}${right}`, 'system');
-  if (w.context !== undefined) say(`${FOUND}\n${w.context}`, 'untrusted');
+  const right = may.length === 0 ? [] : [`${ORDERED}\n${may.map((x) => `- ${x.words}`).join('\n')}`];
+  // Only the exact prompt of this firing gets a block of its own, always the second: `approvedTask` reads it there. A
+  // fallback written by the scheduler is no order.
+  const heading = `${isPlain ? PLAIN : ALONE}\n\n“${a.name}”:`;
+  if (s.authority?.by === 'signed' && w.task === a.prompt) say([heading, w.task, ...right], 'system');
+  else say([[`${heading} ${w.task}`, ...right].join('\n\n')], 'system');
+  if (w.context !== undefined) say([`${FOUND}\n${w.context}`], 'untrusted');
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
   move(p, t, o.id, 'running', { runId: id });

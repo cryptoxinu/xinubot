@@ -40,6 +40,8 @@ export interface TelegramDesk {
   next: Turn[];
   /** What memory finds in what the owner says next, with the option `background`. */
   kept: JsonObject[];
+  /** What a model says of whether the owner ordered an act. Without it none answers. */
+  order: { says: 'yes' | 'no' | null };
   phone: ReturnType<typeof app>;
 }
 /** The daemon as it ships, with a stand-in for the Bot API on its internet. */
@@ -51,14 +53,22 @@ export async function telegramDesk(
   const web = given?.web ?? (await startFixtureWeb(t));
   const api = given?.api ?? new FakeBotApi(web);
   const [next, kept]: [Turn[], JsonObject[]] = [[], []];
+  const order: TelegramDesk['order'] = { says: null };
   const answers = (seen: Seen): Turn =>
     seen.model === BACKGROUND
-      ? says(JSON.stringify({ items: namedIn(textOf(seen), kept.splice(0)) }))
+      ? (orderIn(textOf(seen), order.says) ??
+        says(JSON.stringify({ items: namedIn(textOf(seen), kept.splice(0)) })))
       : (next.shift() ?? says('Done.'));
   const d = await wholeDaemon(t, answers, { ...o, web, rules: mayConnect });
   for (const name of ['connections', 'telegram', 'outbound', 'scheduler', 'triggers'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
-  return { d, web, api, next, kept, phone: app(d.phone) };
+  return { d, web, api, next, kept, order, phone: app(d.phone) };
+}
+/** The answer to the question whether the newest words of the owner order an act, for Lee. Null: that is not what is asked. */
+function orderIn(asked: string, ordered: 'yes' | 'no' | null): Turn | null {
+  const message = /id: (\S+) \(new\)/.exec(asked)?.[1];
+  if (ordered === null || message === undefined || !asked.includes('<act>')) return null;
+  return says(JSON.stringify({ ordered, time: 'now', is_set: false, message, receivers: [LEE.first_name] }));
 }
 
 export const quiet = (x: Pick<TelegramDesk, 'api'>, bot: FakeBot): Promise<void> =>

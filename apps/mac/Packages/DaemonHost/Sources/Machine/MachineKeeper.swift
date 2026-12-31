@@ -43,6 +43,8 @@ public actor MachineKeeper: NamespaceHandling {
     var keepLogin: @Sendable (_ space: String, _ password: String?) throws -> Void
     /// What the host says of others at work here. Nil: there is nobody else (R-246).
     var host: @Sendable () -> HostNotice?
+    /// Gets why a guest failed, and nothing else that `xinu-vm` writes.
+    var log: @Sendable (Data) -> Void
     /// Another launcher, in tests only.
     var launcher: (@Sendable (MachineSandbox) -> any DaemonLaunching)?
 
@@ -51,7 +53,8 @@ public actor MachineKeeper: NamespaceHandling {
       table: any ProcessTable, clock: any HostClock,
       kit: @escaping @Sendable (_ vm: URL) async -> URL?,
       keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void,
-      host: @escaping @Sendable () -> HostNotice? = { nil }
+      host: @escaping @Sendable () -> HostNotice? = { nil },
+      log: @escaping @Sendable (Data) -> Void
     ) {
       self.program = program
       self.data = data
@@ -62,6 +65,7 @@ public actor MachineKeeper: NamespaceHandling {
       self.kit = kit
       self.keepLogin = keepLogin
       self.host = host
+      self.log = log
       place = { DataRoot.machines(of: data) }
     }
 
@@ -140,13 +144,13 @@ public actor MachineKeeper: NamespaceHandling {
 
   public init(_ parts: Parts) { self.parts = parts }
 
-  private func launcher(in box: MachineSandbox) -> any DaemonLaunching {
+  /// For one start: each program has its own measure of what it may write.
+  func launcher(in box: MachineSandbox) -> any DaemonLaunching {
     if let launcher = parts.launcher { return launcher(box) }
     let (program, data) = (parts.program, parts.data)
+    let log = MachineLog(parts.log)
     return Launcher(
-      plan: { _ in box.plan(program: program, data: data) },
-      // It writes nothing by itself. What the framework says may name a file of the owner.
-      log: { _ in })
+      plan: { _ in box.plan(program: program, data: data) }, log: { log.take($0) })
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {

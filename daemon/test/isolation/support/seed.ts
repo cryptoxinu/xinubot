@@ -54,6 +54,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   made_pictures: { op: 'make', shape: 'wide', state: 'made' },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
+  // One that is over: an end that Xinu Host has not confirmed is sent to it at the start.
+  text_orders: { state: 'ended' },
   // One that is over: a find that is open is told as soon as somebody looks.
   finds: { state: 'ended', kind: 'bill', over_at: 8e15 },
   // One that is over, and nothing of it is looked up at the start.

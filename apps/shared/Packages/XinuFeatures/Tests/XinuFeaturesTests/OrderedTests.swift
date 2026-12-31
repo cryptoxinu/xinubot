@@ -129,6 +129,10 @@ import XinuVerify
       }
     }
     await demo.daemon.append(done(by: asked.id), in: id)
+    // A page keeps its beginning while more is said below it, so this one is opened when all of it is here.
+    try await eventually("all of it is on this device") {
+      (try? await model.workspace.store.messagesBack(to: asked.id, in: id)) == 121
+    }
     let follow = Task { await model.follow() }
     defer { follow.cancel() }
     try await eventually("the order is shown") { says(model) }

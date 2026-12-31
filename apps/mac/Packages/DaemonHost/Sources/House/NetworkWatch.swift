@@ -130,16 +130,17 @@ public actor NetworkWatch {
 
   /// What the daemon hears: the mark, none, or that nobody can say yet which network this is.
   public nonisolated func seen() -> NetworkSeen {
+    if network is NoNetwork { return NetworkSeen(discoveryOff: true) }
     guard let facts = network.facts() else { return NetworkSeen() }
     guard let key = try? key() else { return NetworkSeen(unknown: true) }
     return NetworkSeen(
       mark: NetworkMark(
-        mark: Self.mark(of: facts, key: key), link: facts.link, since: facts.since.millis))
+        mark: Self.mark(of: facts, key: key), link: facts.link, since: facts.since.millis,
+        passing: facts.proof.isPassing ? true : nil))
   }
 
   static func mark(of facts: NetworkFacts, key: Data) -> String {
-    let text = facts.proof.words(subnet: facts.subnet, prefixes: facts.prefixes)
-      .joined(separator: "\n")
+    let text = facts.proof.words(subnet: facts.subnet).joined(separator: "\n")
     let code = HMAC<SHA256>.authenticationCode(
       for: Data(text.utf8), using: SymmetricKey(data: key))
     return base64url(Data(code))

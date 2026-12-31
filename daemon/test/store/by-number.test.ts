@@ -51,9 +51,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/desk/way-out.ts': {
     'created_at >': 'whether a warning has already been shown within the last day',
   },
-  'daemon/src/engine/after-break.ts': {
-    'max(m.created_at)': 'how long a break was',
-  },
   'daemon/src/engine/archive.ts': {
     'ended_at <=': 'how old a run is',
     'ORDER BY ended_at': 'the oldest goes first',

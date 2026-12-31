@@ -1487,6 +1487,7 @@ public final class Workspace {
     case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])
     case .houseCamera(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
     case .houseCameraSound(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
+    case .houseNetwork: ("POST /house/network", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
@@ -1532,6 +1533,8 @@ public final class Workspace {
     case .restart: ("POST /host/restart/prepare", [:])
     case .hostedNotice: ("POST /installation/notice", [:])
     case .retire: ("POST /installation/retire", [:])
+    case .restore(let copy):
+      (copy.step == .place ? "POST /restore/staging/place" : "POST /restore/staging", [:])
     }
   }
 

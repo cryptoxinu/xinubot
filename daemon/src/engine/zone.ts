@@ -32,6 +32,10 @@ export function localWhen(at: number, zone: string): string {
 export const clockTime = (at: number, zone: string): string =>
   local(at, zone).toPlainTime().toString({ smallestUnit: 'minute' });
 
+/** "Monday". */
+export const dayName = (at: number, zone: string): string =>
+  new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: zone }).format(at);
+
 export interface Period {
   /** `2027-01-15` or `2027-01`. */
   name: string;

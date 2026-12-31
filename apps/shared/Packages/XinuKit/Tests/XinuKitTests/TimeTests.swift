@@ -123,16 +123,20 @@ import XinuProtocol
   /// or a stack that asks its children twice at every level, takes four times as long and more.
   @Test(arguments: Rows.allCases) func twiceTheRowsTakeTwiceAsLong(kind: Rows) {
     let (few, many) = (Self.page(kind, rows: 40), Self.page(kind, rows: 80))
-    // The first drawing also loads fonts and pictures.
+    // Warm both layouts. SwiftUI does not expose the number of measurements it makes inside
+    // a stack. Compare adjacent drawings, alternating which goes first, on this thread only.
     _ = size(of: few, width: 640)
-    var (least, most, rounds) = (Double.infinity, Double.infinity, 0)
-    // The least time of several is the one that nothing disturbed. A noisy machine gets more rounds, not more time.
-    repeat {
-      least = min(least, Self.time { _ = size(of: few, width: 640) })
-      most = min(most, Self.time { _ = size(of: many, width: 640) })
-      rounds += 1
-    } while rounds < 3 || (rounds < 12 && most > least * 2.5)
-    #expect(most <= least * 2.5, "\(kind.rawValue): \(least) ms, then \(most) ms")
+    _ = size(of: many, width: 640)
+    func draw(_ page: some View) -> Double { Self.time { _ = size(of: page, width: 640) } }
+    let ratios = (0..<7).map { round in
+      if round.isMultiple(of: 2) {
+        let small = draw(few)
+        return draw(many) / small
+      }
+      let large = draw(many)
+      return large / draw(few)
+    }.sorted()
+    #expect(ratios[ratios.count / 2] <= 2.5, "\(kind.rawValue): \(ratios)")
   }
 
   private static func page(_ kind: Rows, rows: Int, isPicture: Bool = true) -> some View {

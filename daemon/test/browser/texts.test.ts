@@ -6,7 +6,7 @@ import { ELSEWHERE, refusalIn, refusalText } from '../../src/browser/page/refusa
 
 const SRC = join(import.meta.dirname, '../../src');
 /** The lists of words that a page or the owner may use. They are read and never said. */
-const LISTS = /(?:said-of-sites|-words|errand-names)\.ts$/;
+const LISTS = /-words\.ts$/;
 /** A model that reads one of these turns the order down, where the reason is a technical one or a missing thing (R-547). */
 const INVITES =
   /not allowed|not permitted|prohibited|terms of|terms and|\bour polic|\bthe polic|against the rules|not open to a bot|robots|as an ai\b/i;

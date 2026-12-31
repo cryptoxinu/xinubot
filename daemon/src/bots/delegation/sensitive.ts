@@ -5,9 +5,8 @@ import { Stems } from '../../memory/retrieve/stems.ts';
 import { HIDDEN, plain } from '../../memory/tombstones.ts';
 import { NeverBegun } from '../../tools/limits.ts';
 import type { ActionFacts, ToolContext } from '../../tools/types.ts';
-import { type Kept, type Says, gradesOf, withoutOwn } from './comparison.ts';
-import { allowedBy } from './ordered.ts';
-import { sentencesOf } from './sent-on.ts';
+import { type Kept, type Says, gradesOf } from './comparison.ts';
+import { sentencesOf } from './sentences.ts';
 import { type KeptFact, shownTo } from './sources.ts';
 
 /** A bot in a space: who asks or who is told. */
@@ -38,8 +37,10 @@ export interface Said<T> {
   about: string[];
   /** Sentences that may as well mean something else: they are told, and the owner reads it and can take it back. */
   doubts: string[];
-  /** What it surely tells and nobody is asked about, as the owner has ordered it or has said yes before. */
+  /** What it tells and nobody is asked about, as the owner has ordered it or has said yes before. */
   passed: Passed[];
+  /** What the policy holds against the owner's words. Null: no order answers it, and a card asks. */
+  forOrder: ActionFacts['tells'] | null;
   /** The owner has just read the whole of it on a card. */
   isSeen: boolean;
 }
@@ -48,7 +49,7 @@ export interface Passed {
   fact: string;
   said: string[];
 }
-type Whole = Pick<Said<object>, 'tells' | 'about' | 'doubts' | 'passed'>;
+type Whole = Pick<Said<object>, 'tells' | 'about' | 'doubts' | 'passed' | 'forOrder'>;
 /** What a text says of a fact. `isSure`: it says that very thing, whether or not this run was shown it. */
 interface Told {
   fact: Hidden;
@@ -76,18 +77,18 @@ export class Telling {
   readonly #blob: (sha256: string) => Buffer | null;
   readonly #canUndo: (r: Reader, from: Teller, to: Who) => boolean;
   readonly #namesOf: (r: Reader, bot: string) => string[];
-  readonly #keptSince: (r: Reader, threadId: string, to: Who) => number;
+  readonly #spokenOf: (r: Reader, threadId: string, to: Who) => number;
 
   constructor(o: {
     blob: (sha256: string) => Buffer | null;
     canUndo: (r: Reader, from: Teller, to: Who) => boolean;
     namesOf: (r: Reader, bot: string) => string[];
-    keptSince: (r: Reader, threadId: string, to: Who) => number;
+    spokenOf: (r: Reader, threadId: string, to: Who) => number;
   }) {
     this.#blob = o.blob;
     this.#canUndo = o.canUndo;
     this.#namesOf = o.namesOf;
-    this.#keptSince = o.keptSince;
+    this.#spokenOf = o.spokenOf;
   }
 
   /**
@@ -104,32 +105,44 @@ export class Telling {
     const asked = told.filter((x) => !goes || x.says === 'sure' || x.fact.isStrict);
     if (asked.length > 0) {
       const about = asked.filter((x) => !x.fact.isStrict).map((x) => x.fact.id);
-      return { tells: true, about: about.toSorted(), doubts: [], passed };
+      const telling = this.#sentences(r, o, asked);
+      const isTheirs = asked.some((x) => x.fact.isStrict);
+      const forOrder = isTheirs ? null : this.forOrder(r, o, telling.join(' '));
+      return { tells: true, about: about.toSorted(), doubts: [], passed, forOrder };
     }
-    if (told.length === 0) return { tells: false, about: [], doubts: [], passed };
+    const goesOver = { tells: false, about: [], passed, forOrder: null };
+    if (told.length === 0) return { ...goesOver, doubts: [] };
     const doubts = sentencesOf(o.parts).flatMap((s) =>
       this.#told(r, o, kept, s).told.length === 0 ? [] : [s.trim()],
     );
-    return { tells: false, about: [], doubts: doubts.length === 0 ? [o.parts.trim()] : doubts, passed };
+    return { ...goesOver, doubts: doubts.length === 0 ? [o.parts.trim()] : doubts };
+  }
+  /** The sentences that tell these facts, or the whole where only all of it does. */
+  #sentences(r: Reader, o: Pick<Saying<string>, 'from' | 'parts'>, told: readonly Told[]): string[] {
+    const facts = told.map((x) => x.fact);
+    const said = sentencesOf(o.parts).filter((s) => this.#says(r, o.from, facts, s).length > 0);
+    return (said.length === 0 ? [o.parts] : said).map((s) => s.trim());
   }
   #passed(r: Reader, o: Pick<Saying<string>, 'from' | 'parts'>, allowed: readonly Told[]): Passed[] {
-    return allowed
-      .filter((x) => x.isSure)
-      .map(({ fact }) => {
-        const said = sentencesOf(o.parts).filter((s) => this.#says(r, o.from, [fact], s).length > 0);
-        return { fact: fact.id, said: (said.length === 0 ? [o.parts] : said).map((s) => s.trim()) };
-      });
+    return allowed.map((x) => ({ fact: x.fact.id, said: this.#sentences(r, o, [x]) }));
+  }
+  /**
+   * What this act tells that bot, for the policy to hold against what the owner has said (R-708). Null when they have
+   * spoken of the bot, or have taken something back from it, since they gave this work: then a card asks.
+   */
+  forOrder(r: Reader, { from, to }: Pick<Saying<string>, 'from' | 'to'>, what: string): Whole['forOrder'] {
+    const given = r
+      .prepare(
+        `SELECT max(e.seq) AS seq FROM messages m
+         JOIN events e ON e.thread_id = m.thread_id AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id
+         WHERE m.role = 'owner' AND m.run_id IN (?1, (SELECT root_id FROM runs WHERE id = ?1))`,
+      )
+      .get([from.id]);
+    const isNewest = Number(given?.['seq'] ?? -1) >= this.#spokenOf(r, from.threadId, to);
+    return isNewest ? { bot: this.#namesOf(r, to.bot).at(-1) ?? to.bot, what } : null;
   }
   /** Whether the one knows anything that the other has not been told. */
   knowsMore = (r: Reader, from: Who, to: Who): boolean => keptFrom(r, from, to).length > 0;
-
-  /** The owner has asked for just this to be passed on as it is. For a fact whose bots they have named that is no yes. */
-  asWished(r: Reader, o: Omit<Saying<string>, 'textOf'>): Whole {
-    const kept = keptFrom(r, o.from, o.to);
-    const said = this.#says(r, o.from, kept, o.parts);
-    if (said.some((x) => x.fact.isStrict)) return this.#whole(r, o, kept);
-    return { tells: false, about: [], doubts: [], passed: this.#passed(r, o, said) };
-  }
 
   /** What the text says of these facts, and beside it what of that the owner has allowed with an order or a yes. */
   #told(
@@ -140,23 +153,31 @@ export class Telling {
   ): { told: Told[]; allowed: Told[] } {
     const said = this.#says(r, from, kept, text);
     if (said.length === 0) return { told: [], allowed: [] };
-    const yes = allowedBy(r, from.threadId, to, {
-      ...{ names: this.#namesOf(r, to.bot), since: this.#keptSince(r, from.threadId, to) },
-    });
-    const told = said.flatMap((x) => {
-      if (x.fact.isStrict) return [x];
-      if (yes.facts.has(x.fact.id)) return [];
-      const orders = yes.orders.filter(
-        (order) => rank(gradesOf(this.#stems, order, [x.fact])[0]?.shown ?? null) >= rank(x.says),
-      );
-      if (orders.length === 0) return [x];
-      return this.#says(r, from, [x.fact], withoutOwn(this.#stems, text, orders), text);
-    });
-    return { told, allowed: said.filter((x) => !told.some((y) => y.fact === x.fact)) };
+    const yes = this.#allowed(r, from.threadId, to);
+    const passes = ({ fact }: Told): boolean => !fact.isStrict && yes.has(fact.id);
+    return { told: said.filter((x) => !passes(x)), allowed: said.filter((x) => passes(x) && x.isSure) };
   }
-  #says(r: Reader, from: Teller, kept: readonly Hidden[], text: string, about = text): Told[] {
+  /**
+   * The facts that this bot may be told since the owner last spoke of it (R-543): a card has told of them and they allowed
+   * it, or it has heard them from this very chat already by their order.
+   */
+  #allowed(r: Reader, threadId: string, to: Who): ReadonlySet<string> {
+    const facts = r
+      .prepare(
+        `SELECT DISTINCT f.value AS id FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id,
+           json_each(a.target, '$.facts') f
+         WHERE a.tool IN ('consult_bot', 'spawn_task', 'task') AND a.target ->> 'tells' = 1
+           AND a.target ->> 'bot' = ?1 AND coalesce(a.target ->> 'space', a.space) = ?2
+           AND p.decision <> 'deny' AND p.seq >= ?3
+           AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.is_owners = 0)
+         UNION SELECT fact_id FROM told_facts WHERE bot = ?1 AND space = ?2 AND seq >= ?3 AND thread_id = ?4`,
+      )
+      .all([to.bot, to.space, this.#spokenOf(r, threadId, to), threadId]);
+    return new Set(facts.map((f) => String(f['id'])));
+  }
+  #says(r: Reader, from: Teller, kept: readonly Hidden[], text: string): Told[] {
     let isShown: ((fact: KeptFact) => boolean) | null = null;
-    return gradesOf(this.#stems, text, kept, about).flatMap(({ anywhere, shown }, n) => {
+    return gradesOf(this.#stems, text, kept).flatMap(({ anywhere, shown }, n) => {
       const fact = kept[n];
       if (fact === undefined || rank(shown) === 0) return [];
       isShown ??= shownTo(r, from, this.#blob);
@@ -199,11 +220,17 @@ export class Telling {
   }
 
   /** What the owner is asked about before it is told: the whole text. Their yes holds for these facts and that bot. */
-  asks(to: Who, text: string, about: readonly string[], more: JsonObject = {}): ActionFacts {
+  asks(
+    to: Who,
+    text: string,
+    { about, forOrder }: Pick<Whole, 'about' | 'forOrder'>,
+    more: JsonObject = {},
+  ): ActionFacts {
     return {
       ...{ subject: null, risks: [], account: null, machine: 'host' },
       target: { bot: to.bot, ...more, tells: true, facts: [...about] },
       payload: new TextEncoder().encode(JSON.stringify({ text })),
+      ...(forOrder == null ? {} : { tells: forOrder }),
     };
   }
 
@@ -213,10 +240,8 @@ export class Telling {
    */
   toSay<T extends object>(r: Reader, ctx: Pick<ToolContext, 'approved' | 'stepId'>, o: Saying<T>): Said<T> {
     if (ctx.approved?.target['tells'] === true) {
-      this.requireStands(r, ctx.stepId, o);
-      // Their yes is there, so all that it tells has passed by it.
-      const { passed } = this.whole(r, { ...o, parts: o.textOf(o.parts) });
-      return { parts: o.parts, leftOut: [], tells: true, about: [], doubts: [], passed, isSeen: true };
+      const passes = this.allowed(r, ctx.stepId, { ...o, parts: o.textOf(o.parts) });
+      return { parts: o.parts, leftOut: [], tells: true, about: [], forOrder: null, ...passes };
     }
     const said = this.said(r, o);
     if (!said.tells) return said;
@@ -227,25 +252,37 @@ export class Telling {
     );
   }
 
-  /** The yes on the card of this step is newer than the last word of the owner that something stays here. */
-  requireStands(r: Reader, stepId: string, { from, to }: Pick<Saying<object>, 'from' | 'to'>): void {
+  /**
+   * What passes with the yes of this step: a card that the owner has seen, or their order. Throws when they have spoken of
+   * that bot since, or have taken something back from it: nobody has read yet what they said.
+   */
+  allowed(
+    r: Reader,
+    stepId: string,
+    o: Omit<Saying<string>, 'textOf'>,
+  ): Pick<Said<object>, 'doubts' | 'passed' | 'isSeen'> {
+    const { from, to } = o;
     const yes = r
       .prepare(
-        `SELECT max(p.seq) AS seq FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id
-         WHERE a.step_id = ?`,
+        `SELECT max(p.seq) AS seen, max(e.seq) AS allowed FROM actions a
+           LEFT JOIN approvals p ON a.authorised_by = 'approval:' || p.id
+           LEFT JOIN events e ON e.thread_id = ?2 AND e.type = 'action.state'
+             AND e.payload ->> '$.actionId' = a.id AND e.payload ->> '$.state' = 'approved'
+         WHERE a.step_id = ?1`,
       )
-      .get([stepId]);
-    if (Number(yes?.['seq'] ?? -1) >= this.#keptSince(r, from.threadId, to)) return;
-    // With its reason, as "it was not done" alone would make the bot try it again.
-    throw new NeverBegun(
-      new XinuError(
-        'policy_blocked',
-        `the owner has said since that this stays from ${to.bot} (reason sensitive)`,
-        {
-          reason: 'sensitive',
-        },
-      ),
-    );
+      .get([stepId, from.threadId]);
+    const seq = Number(yes?.['seen'] ?? yes?.['allowed'] ?? -1);
+    if (seq < this.#spokenOf(r, from.threadId, to))
+      // With its reason, as "it was not done" alone would make the bot try it again.
+      throw new NeverBegun(
+        new XinuError(
+          'policy_blocked',
+          `the owner has said since something about ${to.bot}, or that this stays here; read that first (reason sensitive)`,
+          { reason: 'sensitive' },
+        ),
+      );
+    const passed = this.#passed(r, o, this.#says(r, from, keptFrom(r, from, to), o.parts));
+    return { doubts: [], passed, isSeen: yes?.['seen'] != null };
   }
 
   close(): void {

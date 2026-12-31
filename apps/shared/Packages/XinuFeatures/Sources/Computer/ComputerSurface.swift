@@ -10,8 +10,14 @@ enum ComputerSurface: Surface {
   static let opensAsPage = true
   static var place: SurfacePlace { .beside(width: Size.panel, least: Size.Mac.computer) }
 
-  static func route(_ computer: ComputerId, at: LeaseId? = nil) -> SurfaceRoute {
-    SurfaceRoute(surface: id, parameters: parameters(computer, at: at))
+  /// `thread`: the talk beside it, into which the owner can bring what they point at.
+  static func route(
+    _ computer: ComputerId, at: LeaseId? = nil, thread: ThreadId? = nil
+  ) -> SurfaceRoute {
+    var all = parameters(computer, at: at)
+    // The name that the panel of the Mac gives it by itself.
+    all["thread"] = thread
+    return SurfaceRoute(surface: id, parameters: all)
   }
 
   static func parameters(_ computer: ComputerId, at: LeaseId? = nil) -> [String: String] {
@@ -25,7 +31,7 @@ enum ComputerSurface: Surface {
       if let workspace = context.stage.host as? Workspace, let computer = parameters["id"] {
         ComputerView(
           ComputerModel(computer, at: parameters["at"], host: workspace), workspace: workspace,
-          stage: context.stage)
+          stage: context.stage, thread: parameters["thread"])
       }
     }
   }

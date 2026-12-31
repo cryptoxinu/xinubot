@@ -73,6 +73,8 @@ export async function fetchSet(o: {
   /** Reads only these of the blobs and keeps none; without it all of them come. */
   sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
   free?: () => Promise<number>;
+  /** The sealed files are on this volume already (R-725). */
+  isHere?: true;
   isTest?: true;
   /** The version that restores. A test has none: it reads what this Mac has made itself. */
   version?: string;
@@ -109,7 +111,7 @@ export async function fetchSet(o: {
     ...m.files.filter((f) => !here.has(placeOf(f))),
     ...(sample === undefined ? blobs.filter((b) => !here.has(join(parts.blobs, b.plain))) : []),
   ];
-  await room(files, toFetch, [...m.files, ...blobs], o.free);
+  await room(files, toFetch, [...m.files, ...blobs], o.isHere === true ? 1 : 2, o.free);
 
   for (const f of m.files) {
     const to = placeOf(f);
@@ -139,7 +141,7 @@ export async function fetchSet(o: {
   const fetched: Fetched = {
     ...{ setAt: m.at, ledgerN: m.ledgerN, purges: m.purges, claimEpoch: claim?.epoch ?? 0 },
     keys: [...new Set([...(copy?.keys ?? []), m.identityPub])],
-    ledgerCopy: copy === null ? 'missing' : 'ok',
+    ledgerCopy: copy?.complete === true ? 'ok' : 'missing',
     wanted: {
       ...{ epoch, headSeq, schemaVersion, homeCommit, auditHead },
       ...{ blobs: m.blobs.map((b) => b.plain), lost: (m.lost ?? []).map((l) => l.plain) },
@@ -256,11 +258,13 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
     },
     f.ledgerCopy === 'ok'
       ? { name: 'ledger', ok: true }
-      : { name: 'ledger', ok: false, detail: 'there is no copy of the ledger' },
+      : { name: 'ledger', ok: false, detail: 'there is no complete copy of the ledger' },
   ];
   const { setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy } = f;
   return {
     ...{ v: 1, setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy, checks, database, lost },
+    ledgerDigest: await worker.do('digest', { path: parts.ledger }),
+    ...(purges === null ? {} : { homeDigest: await worker.do('digestLaid', { program: parts.home }) }),
     ...{ lostBefore: before, letGo: facts.letGo.filter((name) => before.includes(name)) },
     ...{ epoch: wanted.epoch, auditHead: wanted.auditHead, homeCommit: wanted.homeCommit },
     ...{ blobs: wanted.blobs.filter((name) => !gone.has(name)), opened, kept: f.kept },
@@ -268,27 +272,30 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
 }
 
 /**
- * The ledger as it lies there; null when there is none, none that can be opened, or one that ends before what the claim
- * or any set there has known (rule 23): a folder that went back in time holds a ledger that is right in itself
- * and lacks the end. Nor does one count that the claim says may lack a line. When the newest set does not say what it has known, nobody can tell, and it counts as lacking too.
+ * Replay the lines we can open even if the devices must supply more (rule 23).
+ * Only a complete copy discharges that second obligation.
  */
 async function ledgerOf(
   place: SealedPlace,
   claim: Claim | null,
   isTest: boolean,
-): Promise<{ keys: string[]; text: string } | null> {
-  // A test asks whether the set is as it was written, and not what the devices know.
-  if (claim?.lacks === true && !isTest) return null;
+): Promise<{ keys: string[]; text: string; complete: boolean } | null> {
   try {
     const text = await place.getText('ledger.age');
     if (text === null) return null;
     const { keys, lines } = readCopy(text);
     const head = lines.at(-1)?.n ?? 0;
     const has = new Set(lines.flatMap((l) => (l.kind === 'purge' ? [l.tombstoneId] : [])));
-    const sets = await manifestsAt(place);
-    if (sets === null || (claim?.ledger ?? 0) > head) return null;
-    for (const m of sets) if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
-    return { keys, text: text.slice(text.indexOf('\n') + 1) };
+    const sets = await manifestsAt(place).catch((e: unknown) => {
+      if (!isTest && reasonOf(e) === 'destination_unreadable') return null;
+      throw e;
+    });
+    const complete =
+      (isTest || claim?.lacks !== true) &&
+      (claim?.ledger ?? 0) <= head &&
+      sets !== null &&
+      sets.every((m) => m.ledgerN <= head && m.purges.every((id) => has.has(id)));
+    return { keys, text: text.slice(text.indexOf('\n') + 1), complete };
   } catch (e) {
     // One that the disk refuses would hold up every restore. Without the ledger more is asked of the devices, and nothing
     // that was removed comes back.
@@ -343,13 +350,14 @@ async function hereAlready(
 }
 
 /**
- * Whether there is room for these parts, which are still to be fetched. `all` of the set: each is on this disk twice for a
- * moment, sealed and opened, and the largest must fit so.
+ * Whether there is room for these parts, which are still to be fetched. `all` of the set: each is on this disk for a moment
+ * so many `times`, sealed and opened, and the largest must fit so. One that was brought here lies here sealed already.
  */
 async function room(
   files: RestoreFiles,
   parts: readonly { size: number }[],
   all: readonly { size: number }[],
+  times: 1 | 2,
   free = async () => {
     const { bavail, bsize } = await statfs(files.root);
     return bavail * bsize;
@@ -357,7 +365,7 @@ async function room(
 ): Promise<void> {
   const sum = parts.reduce((so, p) => so + p.size, 0);
   const largest = all.reduce((most, p) => Math.max(most, p.size), 0);
-  if ((await free()) - sum - 2 * largest < DISK_FLOOR)
+  if ((await free()) - sum - times * largest < DISK_FLOOR)
     throw new XinuError('disk_low', 'there is no room for this backup');
 }
 

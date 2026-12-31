@@ -122,6 +122,7 @@ export async function coreTools(
     /** How a file is marked, and which mark it bears: as on this computer, unless the test says so. */
     marks?: { markOutside?: MarkOutside; markOf?: MarkOf };
     more?: (root: string) => DaemonModule[];
+    /** Plays the model that reads what the owner has ordered. */
     readOwner?: ReadOwner;
   } = {},
 ): Promise<CoreTools> {

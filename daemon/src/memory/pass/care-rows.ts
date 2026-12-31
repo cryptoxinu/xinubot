@@ -1,7 +1,7 @@
 import type { Tx } from '../../store/index.ts';
 import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF, isTheirWord } from '../ledger.ts';
 import { SAID_DOSE, amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
-import { careAsked, standing, overIn } from '../retrieve/unsettled.ts';
+import { careAsked, standing, overIn, unanswered } from '../retrieve/unsettled.ts';
 
 import { backOn, recordPause } from '../pauses.ts';
 import { isTombstoned } from '../tombstones.ts';
@@ -59,6 +59,7 @@ interface Proposal extends Act {
 /** `ask`: the words can mean each of these. `words`: they change nothing, and the owner's sentence says it. */
 type Plan =
   | { do: 'act'; act: Proposal }
+  | { do: 'short'; ref: string }
   | { do: 'pause'; refs: string[]; until: string }
   | { do: 'ask'; acts: Proposal[]; refs?: string[] }
   | { do: 'words' | 'nothing' };
@@ -137,6 +138,17 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
       continue;
     }
     const theirs = planOf(scene(d), other);
+    // A name alone confirms neither an imported dose nor either side of a question about it.
+    if (mine.do === 'short' && theirs.do === 'short' && mine.ref === theirs.ref) {
+      const { ref } = mine;
+      const pending = unanswered(t, [ref]).some((q) => q.news?.predicate.endsWith(SAID_DOSE));
+      if (!pending && !ledger.saidShort(t, ref).some((f) => isOneName(f.value, care.name))) {
+        const predicate = predicateKey(care.kind, care.name);
+        ledger.sayShort(t, ref, factOf(t, ledger, g, { ...d.base, predicate, value: care.name }, m));
+      }
+      results.push({ messageId: m.id, id: ref, status: 'known' });
+      continue;
+    }
     if (
       mine.do === 'pause' &&
       theirs.do === 'pause' &&
@@ -205,6 +217,7 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
     ...new Set(
       said.flatMap(({ plan }) => [
         ...actsOf(plan).flatMap((a) => a.over),
+        ...(plan.do === 'short' ? [plan.ref] : []),
         ...(plan.do === 'ask' || plan.do === 'pause' ? (plan.refs ?? []) : []),
       ]),
     ),
@@ -397,7 +410,12 @@ function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
   // A complete replacement stands on the owner's words alone. An incomplete one must not inherit imported details.
   const imported = own.filter((f) => !isTheirWord(f));
   if (c.kind === 'medication' && imported.length > 0) {
-    if (isBare) return { do: 'nothing' };
+    if (isBare) {
+      const [row] = imported;
+      if (amountsIn(s.d.words.value).length > 0) return { do: 'ask', acts: [], refs: own.map((f) => f.id) };
+      if (row === undefined || own.length !== 1 || !isNamed(c, s.m.words)) return { do: 'nothing' };
+      return { do: 'short', ref: row.id };
+    }
     if (c.how === 'all' && c.amount && c.schedule && own.length === 1 && near.length === 0)
       return { do: 'act', act: writes(s, c, imported[0]) };
     if (

@@ -59,6 +59,27 @@ extension Workspace {
       "POST /house/act/signed", body, times: TapTimes(tapped: tapped, fields: ["tTap": .zero]))
   }
 
+  /// The owner says that the network the server stands in is their home (R-464). The face is asked at the tap, and the server
+  /// refuses it when it stands in another one by then.
+  public func isHome(_ network: HouseNetwork, reason: String) async throws {
+    guard link.isLive else { throw HouseError.notSent }
+    let signed = try await sign(
+      .houseNetwork(
+        OwnerHouseNetwork(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", mark: network.mark, at: network.since,
+          passing: network.passing)), reason: reason)
+    let _: JSONValue = try await ask("POST /house/network", ["authority": try json(signed)])
+  }
+  /// They are not asked about it again.
+  public func isNoHome(_ network: HouseNetwork) async throws {
+    let _: JSONValue = try await ask("POST /house/network/no", ["mark": .string(network.mark)])
+  }
+
+  public func forgetHome(_ mark: String) async throws {
+    let _: JSONValue = try await ask(
+      "POST /house/network/no", ["mark": .string(mark), "forget": .bool(true)])
+  }
+
   /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
   public func atHome(_ mutation: Mutation) async throws {
     _ = try await askData(

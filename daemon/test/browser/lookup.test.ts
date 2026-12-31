@@ -3,8 +3,6 @@ import { test } from 'node:test';
 import { type ControlFacts, type FormOfControl, classify } from '../../src/browser/classify.ts';
 import { actsByPath, commitsIn, kindOf } from '../../src/browser/lookup-words.ts';
 import type { PageFacts } from '../../src/browser/lookup.ts';
-import { wordInBlocks } from '../../src/browser/said-of-sites.ts';
-import { mainOf, withAddress } from '../../src/policy/errand-names.ts';
 import { actOf, asks, control, form, page, search } from './controls.ts';
 
 const classOf = (name: string, o: Partial<ControlFacts> = {}, act = 'click'): string =>
@@ -195,87 +193,4 @@ test('lookup.words: what binds is found in a text, and what acts in an address',
     assert.ok(actsByPath(p), p);
   for (const p of ['/', '/search', '/flights/results', '/booking/search', '/flightSearch.action'])
     assert.ok(!actsByPath(p), p);
-});
-
-const word = (text: string, origin: string) =>
-  wordInBlocks([{ type: 'text', text, inputKind: 'typed' }], origin, withAddress);
-
-test('lookup.named: a site is named by its address or by its name as a place to look, and never by an everyday word', () => {
-  const google = 'https://www.google.com';
-  const wrong: string[] = [];
-  const says = (text: string, origin: string, is: ReturnType<typeof word>): void => {
-    const said = word(text, origin);
-    if (said !== is) wrong.push(`${text} (${origin}): ${said}`);
-  };
-  for (const [text, origin] of [
-    ['Look at Google Flights as well', google],
-    ['Check award fares on kayak.com', 'https://www.kayak.com'],
-    ['Check Kayak, Expedia and Google Flights', google],
-    ['check kayak, expedia and google flights', 'https://www.expedia.com'],
-    ['Search on Rocket Miles for a room', 'https://www.rocketmiles.com'],
-    ['Log in to United and look for seats', 'https://book.united.com'],
-    ['Vergleiche Preise bei Sixt', 'https://www.sixt.de'],
-    ['Cherche sur Opodo', 'https://www.opodo.fr'],
-    ['Busca en Iberia', 'https://www.iberia.com'],
-    ['go through kayak.com', 'https://flights.kayak.com'],
-    ['Go to Kayak, then Expedia', 'https://www.kayak.com'],
-    ['Have a look at Kayak.', 'https://www.kayak.com'],
-    ['Check Kayak! It is cheap.', 'https://www.kayak.com'],
-    ['Find a hotel in Lisbon on lisbon.com', 'https://lisbon.com'],
-  ] as const)
-    says(text, origin, 'names');
-  for (const [text, origin] of [
-    ['Compare hotels near the beach', 'https://hotels.com'],
-    ['Look at rental cars', 'https://www.rentalcars.com'],
-    ['Fly on Monday', 'https://monday.com'],
-    ['Kayak trips are fun', 'https://www.kayak.com'],
-    ['Look at Google Flights', 'https://sites.google.com'],
-    ['Look at Google Flights', 'https://google.evil.net'],
-    ['Look at Google Flights', 'https://google.cm'],
-    ['Look at Google Flights', 'https://www.google.com:8443'],
-    ['Check Kayak', 'https://kayak.example-prices.com'],
-    ['Check blogspot.com', 'https://evil.blogspot.com'],
-    // A town, whether code knows it or not, and what stands beside it in the same list (U-4).
-    ['Find a hotel in Lisbon', 'https://lisbon.com'],
-    ['Compare hotels in Rome, Lisbon and Zermatt', 'https://www.zermatt.com'],
-    ['Find flights from Aldertown with a stop in Birchport', 'https://www.aldertown.com'],
-    ['Find flights from Aldertown with a stop in Birchport', 'https://www.birchport.com'],
-    ['Compare hotels, Aldertown, three nights', 'https://www.aldertown.com'],
-    ['We go to Aldertown on Friday', 'https://www.aldertown.com'],
-    ['Check Kayak for Aldertown, Birchport', 'https://www.birchport.com'],
-    ['Hotels on Mallorca, please', 'https://www.mallorca.com'],
-    ['Zimmer in Aldertown', 'https://www.aldertown.com'],
-    ['Busca un hotel en Aldertown', 'https://www.aldertown.com'],
-    ['Trouve un vol pour Aldertown avec Birchport', 'https://www.birchport.com'],
-    ["Don't skip Aldertown", 'https://www.aldertown.com'],
-  ] as const)
-    says(text, origin, null);
-  // To leave it out is said with a name as well as with an address (U-5).
-  for (const text of [
-    "Compare prices, but don't use Kayak",
-    'Nutze Kayak nicht',
-    'Skip Kayak',
-    'Skip Kayak.',
-    'Skip Kayak, please',
-    'Compare flights and skip Kayak',
-    'Stay away from Kayak',
-    'Leave Kayak alone',
-    'Log out of Kayak',
-    'Ignoriere Kayak',
-    'Lass Kayak weg',
-    'Évite Kayak',
-    'Olvida Kayak',
-  ])
-    says(text, 'https://www.kayak.com', 'forbids');
-  for (const text of [
-    'Search everywhere except Kayak',
-    'Compare flights without Kayak',
-    'Alles ausser Kayak',
-  ])
-    says(text, 'https://www.kayak.com', 'doubts');
-  assert.deepEqual(wrong, []);
-  // A doubt is no yes, and it ends no login either.
-  assert.equal(word('Search everywhere except on kayak.com', 'https://www.kayak.com'), 'doubts');
-  assert.deepEqual(mainOf('https://www.booking.co.uk'), { label: 'booking', host: 'booking.co.uk' });
-  assert.equal(mainOf('http://www.kayak.com'), null);
 });

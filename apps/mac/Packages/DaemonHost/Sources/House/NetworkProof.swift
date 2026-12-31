@@ -22,15 +22,18 @@ public enum NetworkProof: Sendable, Equatable {
     }
   }
 
-  /// What the mark is made of. The words of the first kind are those of R-464 and stay, or each home would be a strange one.
-  func words(subnet: String?, prefixes: [String]) -> [String] {
+  /// It is good for the present connection alone, so the owner is asked again after it (R-628, point 9).
+  var isPassing: Bool {
+    if case .connection = self { true } else { false }
+  }
+
+  /// What the mark is made of. No word changes from here on, or each home would be a strange one.
+  func words(subnet: String?) -> [String] {
     let subnet = subnet ?? ""
     switch self {
-    case .hardware(let router):
-      // Of the prefixes only those that the home gave itself (fc00::/7). One that comes from the provider can be another one
-      // tomorrow, and the home would be a strange network then.
-      let own = prefixes.map { $0.lowercased() }.filter { $0.hasPrefix("fc") || $0.hasPrefix("fd") }
-      return ["network 1", router.lowercased(), subnet] + own.sorted()
+    // No prefix of IPv6 is in it: the one of a provider is another one tomorrow, and those that a home gives itself come and
+    // go with a speaker that is a border router of Thread. Each time the owner would be asked about their own home.
+    case .hardware(let router): return ["network 1", router.lowercased(), subnet]
     case .address(let router): return ["network 2", router, subnet]
     case .ownNetworks(let own, let router): return ["network 3", router, subnet] + own.sorted()
     case .connection(let id): return ["network 4", id]

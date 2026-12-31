@@ -207,6 +207,14 @@ import XinuSync
     #expect(house.look("Front door").line == "Not sent: no way to the server.")
   }
 
+  /// "Never" is about what comes of itself. The owner's own order still goes, with one signature (R-709).
+  @Test func neverLeavesTheOwnersOrder() async throws {
+    let (door, _) = try front(try await open())
+    let never = HouseWords.means(.never, door)
+    #expect(never.hasPrefix("No bot and no routine can unlock it by itself."))
+    #expect(never.hasSuffix("When you ask for it, you sign that one time."))
+  }
+
   /// Less than before is a tap, and more is signed.
   @Test func moreIsSignedAndLessIsATap() async throws {
     let house = try await open()

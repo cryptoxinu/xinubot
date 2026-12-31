@@ -17,6 +17,7 @@ export function openEyes(h: Pick<Host, 'port'>, more: Partial<Pictures> = {}): P
     described: () => undefined,
     isDescribed: () => false,
     pageTexts: () => ({}),
+    glimpse: () => Promise.resolve({ none: 'nobody looks here' }),
     async open(blob) {
       return { bytes: await readBlob(h.port('blobs'), blob), mediaType: 'image/png' };
     },

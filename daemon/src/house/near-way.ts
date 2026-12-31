@@ -126,7 +126,9 @@ export class ByNear implements NearWay {
     let a = await this.#send(one, spot);
     // It may have another address since. Only a question is asked a second time: an act may have arrived, whatever its
     // method is.
-    if ('failed' in a && a.failed === 'no_answer' && one.what === 'question') {
+    // A picture that did not come is followed by the next one.
+    const isAgain = one.what === 'question' && one.q.isPicture !== true;
+    if ('failed' in a && a.failed === 'no_answer' && isAgain) {
       spot = await this.#find(one);
       a = await this.#send(one, spot);
     }
@@ -135,7 +137,11 @@ export class ByNear implements NearWay {
       throw this.#fault(one, a.failed);
     }
     const { status, seal } = a;
-    return { status, body: jsonOf(a.body), ...(seal === undefined ? {} : { seal }) };
+    const said =
+      one.q.isPicture === true
+        ? { body: null, bytes: Buffer.from(a.body, 'base64') }
+        : { body: jsonOf(a.body) };
+    return { status, ...said, ...(seal === undefined ? {} : { seal }) };
   }
   /** Not looked for again while what was heard is still fresh. For a connector of a bot each request looks for itself. */
   #justHeard({ thing, q, home }: One): Spot | null {
@@ -161,7 +167,7 @@ export class ByNear implements NearWay {
     this.#needWanted(one);
     if (w.found !== 'here')
       throw w.found === 'none' ? silent() : this.#refused(thing, words.isTwice(nameOf(one)));
-    // The profile of `xinu-near` lets out IPv4 alone: with IPv6 two spellings of this Mac's own address get through it.
+    // Xinu Host connects to numeric IPv4 devices only.
     if (w.address.includes(':')) throw this.#refused(thing, words.needsIPv4(nameOf(one)));
     const place = placeOf(w.address);
     // Whoever has its address and its name gets its key. So with a key a new address waits for a yes.
@@ -210,7 +216,11 @@ export class ByNear implements NearWay {
         return 'go';
       });
     };
-    const aim: Aim = { port, home, until, last, signal: q.signal };
+    const fresh = (): Last => {
+      if (clock.elapsed() - at > FRESH_MS) return 'again';
+      return hasKey(one) && this.#o.read((r) => needsYes(r, of, place)) ? 'again' : 'go';
+    };
+    const aim: Aim = { port, home, until, last, fresh, signal: q.signal };
     if (q.checks !== undefined) {
       if (hasKey(one) || q.soap === undefined || q.checks.some((c) => c.question.soap === undefined))
         throw new ConnectionError('not_supported');

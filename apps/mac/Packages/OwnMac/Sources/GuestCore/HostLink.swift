@@ -18,12 +18,24 @@ public enum HostLink {
 
   /// Gives every connection of the host to `take`, which owns it from then on. It returns only when that is not possible.
   public static func listen(on port: UInt32, _ take: (Int32) -> Void) {
+    if let door = open(port) { serve(door, take) }
+  }
+
+  /// Nil: another program has this port.
+  public static func open(_ port: UInt32) -> Int32? {
     let door = socket(AF_VSOCK, SOCK_STREAM, 0)
-    guard door >= 0 else { return }
-    defer { close(door) }
+    guard door >= 0 else { return nil }
     Wire.quiet(door)
     guard Wire.with(address(.max, port), { bind(door, $0, $1) }) == 0, Darwin.listen(door, 4) == 0
-    else { return }
+    else {
+      close(door)
+      return nil
+    }
+    return door
+  }
+
+  public static func serve(_ door: Int32, _ take: (Int32) -> Void) {
+    defer { close(door) }
     while true {
       var (from, size) = (sockaddr_vm(), socklen_t(MemoryLayout<sockaddr_vm>.size))
       let end = withUnsafeMutablePointer(to: &from) {

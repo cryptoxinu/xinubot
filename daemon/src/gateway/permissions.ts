@@ -234,6 +234,12 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /exports/{id}/saved': 'write',
   'DELETE /exports/{id}': 'write',
   'GET /restore': 'read',
+  // The copy that the person of a hosted installation brings back. Two signatures: that it may come, and that it counts.
+  'GET /restore/staging': 'read',
+  'POST /restore/staging': 'key',
+  'PUT /restore/staging/{name}': 'write',
+  'POST /restore/staging/place': 'key',
+  'POST /restore/staging/close': 'write',
   'POST /restore/seen': 'write',
   'GET /update': 'read',
   'POST /update/start': 'key',
@@ -330,6 +336,9 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /house/act/signed': 'key',
   'POST /house/parts/{id}/choice': 'key',
   'POST /house/parts/{id}/camera': 'key',
+  // A yes gives the home to the house, and a no gives nothing.
+  'POST /house/network': 'key',
+  'POST /house/network/no': 'write',
   'POST /house/presence': 'write',
   'PATCH /house/rules/{bot}/{slug}': 'write',
   'POST /house/rules/{bot}/{slug}/try': 'write',

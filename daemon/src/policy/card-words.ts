@@ -9,14 +9,17 @@ import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
+import { ON_ORDER } from './hard-blocks.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
 import { PROTECTION } from '../protection/open.ts';
 import { likeKnown } from '../protection/who-writes.ts';
 import { OUTSIDE } from '../tools/labels.ts';
+import { amountText } from '../trackers/values.ts';
 import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import type { LabelStore, StoredFacts } from './types.ts';
+import { PURCHASE } from './routine-pays.ts';
+import type { LabelStore, Payment, StoredFacts } from './types.ts';
 import { elsewhere, placeWords } from '../vault/use/elsewhere.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 
@@ -33,7 +36,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
   'send.replies_per_day': 'By your rules no more messages go out today without being shown to you.',
-  'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
+  'picture.unasked': 'Words from outside may have asked for this picture, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
   while_closed: 'This was asked while your app was closed.',
@@ -57,7 +60,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_cap:
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
-  'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
+  'errand.site': 'This asks once before anything is looked up on this site.',
   'tight.untrusted': 'This run has read something from outside, and it is not certain that you ordered this.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
@@ -119,9 +122,12 @@ const OF_ITSELF = new Set([
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
   // That others can read the place is never left out, whatever else asks.
   const shared = rules.flatMap((r) => (r.ruleId.startsWith('store.') ? [r.ruleId] : []));
+  // What only an order of the owner has brought here is said before all else (R-711).
+  const ordered = rules.filter((r) => r.step === 1).map((r) => r.ruleId);
   const floor = new Set([...copies, ...rules.filter((r) => r.step === 4).map((r) => r.ruleId)]);
   if (floor.size > 0)
     return [
+      ...ordered,
       ...[...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.'))),
       ...shared,
     ];
@@ -130,7 +136,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
-  return first === undefined ? [] : [...new Set([first.ruleId, ...shared])];
+  return [...new Set([...ordered, ...(first === undefined ? [] : [first.ruleId, ...shared])])];
 }
 
 interface Receiver {
@@ -231,6 +237,12 @@ export function whyHeld(r: Reader, { answer, rules }: Pick<Action['decision'], '
   return [...new Set(said)].join(' ');
 }
 
+function payingWords({ names, minor, currency, by }: Payment): string {
+  const to = names[0] === undefined ? '' : ` to ${quoted(names[0])}`;
+  const how = by === undefined ? '. Nobody has said with what it is paid' : ` with ${quoted(by)}`;
+  return `This pays ${amountText(BigInt(minor), currency)}${to}${how}.`;
+}
+
 /** What the card says of an action in words of code. What others chose is quoted, and looked at for odd characters. */
 export function wordsFor(
   r: Reader,
@@ -259,7 +271,9 @@ export function wordsFor(
       return `This is different since you were first asked. ${(a.facts.changed ?? []).join(' ')}`.trim();
     if (ruleId === 'store.shared') return `Others can read ${name}, so this asks.`;
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
-    return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
+    const { pays } = a.facts;
+    if (ruleId === PURCHASE.ruleId && pays !== undefined) return payingWords(pays);
+    return OTHER_RULES[ruleId] ?? ON_ORDER[ruleId.replace(/^hard\./, '')] ?? floorSentence(ruleId);
   };
   // The owner's own words say which rule it is. One rule can ask for the act and for the place.
   const ofWork = o.asked.filter((id) => id.startsWith(WORK)).map((id) => ofRule(r, id));

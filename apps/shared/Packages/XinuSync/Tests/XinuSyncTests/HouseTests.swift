@@ -103,6 +103,36 @@ private struct Story: Decodable {
     #expect(await daemon.house?.acts.count == 1)
   }
 
+  /// The yes is signed for the network that was read of, and the server refuses it in another one.
+  @Test func theHomeNetworkIsSignedForAndANoIsNot() async throws {
+    let workspace = try await open()
+    let network = HouseNetwork(mark: "one", link: .wifi, since: 5, asks: .first)
+    await daemon.turn {
+      $0.house!.view.place = .unknown("unknown")
+      $0.house!.view.network = network
+    }
+    try await workspace.isNoHome(network)
+    #expect(try await workspace.readHouse().network?.asks == .no)
+    var other = network
+    other.mark = "two"
+    await #expect(throws: HouseError.refused(.conflict)) {
+      try await workspace.isHome(other, reason: "Say that the server is at your home")
+    }
+    try await workspace.isHome(network, reason: "Say that the server is at your home")
+    let house = try await workspace.readHouse()
+    #expect(house.place == .here && house.network == nil && house.homeMark == network.mark)
+    await #expect(throws: HouseError.refused(.conflict)) {
+      try await workspace.forgetHome("two")
+    }
+    try await workspace.forgetHome(network.mark)
+    #expect(try await workspace.readHouse().network?.asks == .no)
+    #expect(
+      await daemon.house?.changes.map(\.route) == [
+        "POST /house/network/no", "POST /house/network", "POST /house/network",
+        "POST /house/network/no", "POST /house/network/no",
+      ])
+  }
+
   /// A scene goes the way of a tap: once, with its end. What is changed of it is asked for by its own route.
   @Test func aSceneIsSavedSetNamedAndRemoved() async throws {
     let workspace = try await open()

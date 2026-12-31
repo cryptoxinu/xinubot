@@ -6,7 +6,6 @@ import { TITLE } from '../voices/prompt.ts';
 import { OVER } from '../voices/relations.ts';
 import { type Case, findAccount, handleOf } from './case.ts';
 import { isKnown } from './correspondents.ts';
-import { folded } from './ordered-words.ts';
 import { namesRule } from './registries.ts';
 
 // Whom the owner means by a name, or by what somebody is to them (R-708). Only people whom they know themself are found: a
@@ -27,7 +26,10 @@ interface Known extends Meant {
 }
 
 const plain = (text: string): string =>
-  folded(text)
+  text
+    .normalize('NFC')
+    .replaceAll(/[‘’‚]/g, "'")
+    .toLowerCase()
     .replaceAll(/['’]s(?!\p{L})/gu, '')
     .replaceAll(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();

@@ -35,7 +35,7 @@ public enum Order: Codable, Equatable, Sendable {
   /// Whether this needs a window, and with it a program that is an app.
   public var needsWindow: Bool {
     switch self {
-    case .make, .desk(_, _, .show), .desk(_, _, .touch): true
+    case .make, .desk(_, _, .show), .desk(_, _, .touch), .desk(_, _, .bot): true
     default: false
     }
   }

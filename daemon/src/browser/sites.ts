@@ -1,9 +1,11 @@
 import type { Json } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
+import { type HomeDevice, isAtDevice, isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
+import { siteKey } from '../policy/named-sites.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
-import { type Doubt, doubtOf, isBegunByOwner } from '../policy/steps.ts';
+import { type Doubt, doubtOf, hasOwnersWord, isBegunByOwner } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
@@ -234,14 +236,29 @@ export class Sites {
     return there !== undefined;
   }
 
-  /** Why no bot may be at this address; null when it may. */
-  why(url: URL, site: Site | null): string | null {
+  /**
+   * Why no bot may be at this address; null when it may. `ordered`: the site whose control page the owner has let this tab
+   * open with a sheet (R-711). `home`: the one device at home that this tab is for (R-732). What they closed to bots
+   * themselves stays closed: that they change in Settings.
+   */
+  why(
+    url: URL,
+    site: Site | null,
+    { ordered, home }: { ordered?: string | undefined; home?: HomeDevice | undefined } = {},
+  ): string | null {
     if (url.protocol === 'about:' && url.href === 'about:blank') return null;
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'it is no address of the web';
     if (url.username !== '' || url.password !== '') return 'it holds a name or a password';
-    if (isPrivateHost(url.hostname)) return 'it is inside a private network';
-    if (isControlSite(url) || this.#isOwnControl(url.hostname))
-      return 'accounts and settings that control Xinu Bot or this Mac are the owner’s alone';
+    if (home !== undefined)
+      return isAtDevice(url, home)
+        ? null
+        : 'this tab is for one device at home and one port of it: open anything else in a new tab';
+    if (isPrivateHost(url.hostname))
+      return 'it is inside a private network: use `open` without `tab`, and the owner sees a card first';
+    if (this.#isOwnControl(url.hostname))
+      return 'the owner has closed this site to bots: they can open it again in Settings';
+    if (isControlSite(url) && url.origin !== ordered)
+      return 'it controls an account that Xinu Bot or this Mac depends on: open it only when the owner asks for it, and they see a card first';
     if (site !== null && !site.origins.has(url.origin))
       return 'it is another site than the one the owner is signed in to; open it without the account';
     return null;
@@ -423,7 +440,8 @@ export function namedTo(r: Reader, account: string): string[] {
 /**
  * By the owner's signature, read anew each time. While there is no such list, the bot to which they named the site may
  * use it, in what their own message began: they signed in there for that (R-498, R-531). `ask`: it is that bot, in an
- * automation, for which only a signed list is enough.
+ * automation or in other work that began by itself and that they wrote in. For that only a signed list is enough, or that they
+ * had this very work sign in there.
  */
 function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | Doubt {
   const run = readRun(r, runId);
@@ -432,9 +450,21 @@ function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask'
   if (list !== null) return list.includes(bot) ? 'yes' : 'no';
   if (!namedTo(r, account).includes(bot)) return 'no';
   const root = readRun(r, rootId);
-  if (root.automation !== undefined) return 'ask';
-  if (!isBegunByOwner(r, root)) return 'no';
+  const isTheirs = isBegunByOwner(r, root) || isLetInHere(r, account, run);
+  if (!isTheirs) return root.automation !== undefined || hasOwnersWord(r, run) ? 'ask' : 'no';
   return doubtOf(r, run) ?? 'yes';
+}
+/** This work signs in there as at a new site, which only an order or a yes of the owner allows (`floor.new_site`). */
+function isLetInHere(r: Reader, account: string, { rootId, bot }: Run): boolean {
+  const at = r.prepare('SELECT origin_url FROM accounts WHERE id = ?').get([account]);
+  return r
+    .prepare(
+      `SELECT a.target ->> '$.site' AS site FROM actions a JOIN runs r ON r.id = a.run_id
+       WHERE r.root_id = ? AND a.bot = ? AND a.tool = 'sign_in' AND a.operation = 'sign_in'
+         AND a.target ->> '$.isNew' = 1 AND a.state IN ('approved', 'dispatched', 'confirmed')`,
+    )
+    .all([rootId, bot])
+    .some((a) => siteKey(String(a['site'])) === siteKey(text(at?.['origin_url'])));
 }
 
 function siteOf(row: Record<string, unknown>): Site {

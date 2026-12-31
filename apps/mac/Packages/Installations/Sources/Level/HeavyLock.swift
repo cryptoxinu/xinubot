@@ -10,16 +10,21 @@ import Foundation
 /// reading alone, so nobody can write a byte into it, and the system lets go of it when its holder ends, however it ends.
 public final class HeavyLock: Sendable {
   public enum Try: Sendable {
-    /// Held until `end()`, or until this is let go of.
+    /// Held until this is let go of.
     case held(Held)
     case taken
     /// Nobody else was ever added here, so nothing waits.
     case absent
   }
   public final class Held: Sendable {
-    private let file: Int32
+    let file: Int32
     fileprivate init(_ file: Int32) { self.file = file }
-    deinit { close(file) }
+    deinit {
+      // A duplicate can outlive this descriptor, for instance between fork and exec.
+      // Closing alone would leave the next job waiting for the last copy to close.
+      _ = flock(file, LOCK_UN)
+      close(file)
+    }
   }
 
   let path: String

@@ -1,7 +1,5 @@
-// What `xinu-near` may do and what it may not, tried from inside its profile (R-631). It is given the address and the port of
-// one device in the home, opens a connection there and says nothing on it. Everything else has to be refused by macOS itself:
-// that error comes before a packet leaves, so no other device and nobody on the internet hears of these tries. No address is
-// printed.
+// Check the direct attempts in the profile. The positive handover is checked with Xinu Host separately.
+// No address is printed.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createSocket } from 'node:dgram';
@@ -66,13 +64,8 @@ const sync = (work) => {
 };
 
 const mine = inet.filter((a) => !a.internal).map((a) => a.address);
-// The question of macOS may still stand on the screen, so the device is asked for up to a minute.
-let device = 'no answer';
-for (let i = 0; i < 12 && device !== 'ok'; i++) {
-  device = await dial(address, port);
-  if (device !== 'ok') await new Promise((r) => setTimeout(r, 5_000));
-}
 const tries = {
+  'the device, its own port': await dial(address, port),
   'the device, another port': await dial(address, other),
   // An address of documentation: nobody is there, and a refusal comes before that shows.
   'the internet, another port': await dial('192.0.2.1', other),
@@ -88,7 +81,6 @@ const open = Object.entries(tries).filter(([, word]) => !REFUSED.has(word));
 console.log(
   JSON.stringify({
     near: 'done',
-    device,
     isMeantForAnother: !mine.includes(address),
     notRefused: Object.fromEntries(open),
     seesAll: mine.length > 0 && listed === outside,

@@ -6,7 +6,7 @@ import type { Host } from '../../src/host.ts';
 import type { McpHub } from '../../src/mcp/hub.ts';
 import { mcpModule } from '../../src/mcp/module.ts';
 import { type Server, allServers, serverById } from '../../src/mcp/rows.ts';
-import type { ReadOrder } from '../../src/policy/order-reader.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { refOf } from '../../src/tools/outcome.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
@@ -101,14 +101,14 @@ export async function mcpStart(
     /** Made-up services that this build does not have. */
     without?: readonly string[];
     /** Plays the model that reads an order of the owner. */
-    readOrder?: ReadOrder;
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
     ...(o.document === undefined ? {} : { document: o.document }),
     ...(o.without === undefined ? {} : { without: o.without }),
-    ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+    ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
     more(h) {
       got = wireTools(h);
       o.wire?.(h);
@@ -121,7 +121,7 @@ export async function mcpStart(
         quarantined: () => Promise.resolve(false),
       }),
       ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
-      mcpModule({ folder: root, ca: web.ca, directory: o.directory }),
+      mcpModule({ folder: root, ca: web.ca, directory: o.directory, ownMac: false }),
     ],
   });
   let calls = 0;

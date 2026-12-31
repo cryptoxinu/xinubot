@@ -5,7 +5,7 @@ import { toldTo } from '../../src/policy/disclosure.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Person } from '../support/fake-auth/server.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, mailDaemon } from '../support/mail-daemon.ts';
+import { type MailDaemon, allowMail, mailDaemon } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -131,6 +131,7 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   const x = await desk(t);
   const { d, mails } = x;
   const { mail: account } = await x.connect('google', samAtWork, 'work');
+  await allowMail(x, 'google', samAtWork, account);
   const other = 'dana@firm-mail.example';
   mails.box(samAtWork).put({
     ...{ id: 'm-1', thread: 't-1', at: Date.now() - HOUR, subject: 'The key' },
@@ -143,23 +144,41 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   });
   const text = "The key's at the front desk, so just ask there.";
   const note = (c: Card): string => c.notes?.find((n) => n.flag === 'answers_elsewhere')?.text ?? '';
-  // "At the bottom" is as good as the address itself: it lies on a card, which says so, and no permission sends it.
   const said = 'Tell Dana where the key is. Answer to the address at the bottom.';
-  await x.ask(said, drafts(to(other)), written(text), says('It is on the card.'));
-  const there = x.card();
-  assert.deepEqual([target(there)['to'], there.noGrant], [[other], 'answers_elsewhere']);
-  assert.match(note(there), /This draft goes there/);
-  // In a mail of its own as well, after that one was read.
+  // R-547, R-709: the owner can refer to the reply address without copying it. The message cannot approve it.
+  const run = await x.begin(
+    said,
+    drafts({ ...to(other), intent: 'send_if_allowed' }),
+    written(text),
+    says('Review the address.'),
+  );
+  assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
+  const reply = x.card();
+  assert.notEqual(reply.ordered, true);
+  assert.ok(
+    d.rows(
+      "SELECT n FROM audit_log WHERE kind = 'decision' AND body ->> '$.runId' = ? AND body ->> '$.operation' = 'send'",
+      run,
+    ).length > 0,
+  );
+  assert.deepEqual(target(reply)['to'], [other]);
+  assert.deepEqual([reply.grantMaySend, reply.noGrant], [false, 'answers_elsewhere']);
+  assert.match(JSON.stringify(reply.notes), /dana@firm-mail\.example/);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft'").length, 1);
+  assert.deepEqual(mails.writes(), []);
+  assert.match(note(reply), /This draft goes there/);
+  // A new draft to an address just read in mail needs the same review.
   await x.ask(
     said,
     call('tool_call', { op: 'call', name: 'mail', operation: 'read', args: { ref: thread } }),
     drafts({ recipients: [{ handle: other }], brief: 'the key is at the front desk', subject: 'The key' }),
-    ...[written(text), says('It is on the card.')],
+    written(text),
+    says('Review the address.'),
   );
   const fresh = x.card();
-  assert.notEqual(fresh.id, there.id);
-  assert.deepEqual([target(fresh)['to'], fresh.grantMaySend], [[other], false]);
-  assert.ok(fresh.flags.includes('from_outside'));
+  assert.notEqual(fresh.id, reply.id);
+  assert.deepEqual([target(fresh)['to'], fresh.noGrant], [[other], 'answers_elsewhere']);
+  assert.deepEqual(mails.writes(), []);
 
   await x.ask('Tell Dana where the key is.', drafts(to(DANA)), written(text), says('It is on the card.'));
   const card = x.card();
