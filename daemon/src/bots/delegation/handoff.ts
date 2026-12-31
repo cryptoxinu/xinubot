@@ -196,13 +196,6 @@ const wholeOf = (x: Pick<Parcel, 'title' | 'text' | 'notes' | 'forwarded' | 'rul
     ...(x.notes.length === 0 ? [] : [notesOf(x.notes)]),
     ...(x.rules === null ? [] : [x.rules]),
   ].join('\n\n');
-type Judged = Pick<Parcel, 'tells' | 'about' | 'doubts' | 'passed'>;
-const both = (a: Judged, b: Judged): Judged => ({
-  tells: a.tells || b.tells,
-  about: [...new Set([...a.about, ...b.about])].toSorted(),
-  doubts: [...a.doubts, ...b.doubts],
-  passed: [...a.passed, ...b.passed],
-});
 const payloadOf = (x: Parcel): Uint8Array => new TextEncoder().encode(JSON.stringify({ text: wholeOf(x) }));
 
 /** The owner has allowed these words for that bot and that space, and nothing that has come since. */

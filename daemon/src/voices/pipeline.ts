@@ -252,9 +252,9 @@ export class Pipeline {
   }
 
   /**
-   * A chat that was opened to answer one conversation drafts there, to those who are in it, whatever the bot has read since
-   * (rule 38). Anybody else, another conversation, account or channel, is for the owner to name in their own words, and then
-   * it is a draft as any other. No text from outside turns an answer into a message to somebody else.
+   * In a chat that was opened to answer one conversation, a draft to somebody in it is an answer there, also when the bot
+   * names no thread. One to anybody else, or to another place, is a draft as any other, and there each waits for the owner
+   * (rule 38). An address that only a mail there gives stands on the draft where the owner has pointed to it.
    */
   async #whereItBelongs(a: DraftArgs, by: Asker): Promise<{ a: DraftArgs; reply?: string[] }> {
     const home = this.#p.store().readTx((r) => repliesTo(r, by.threadId));
@@ -317,12 +317,6 @@ export class Pipeline {
         return { a: { ...answer, recipients: [{ handle: sender }] }, reply };
       }
     }
-    if (others.length > 0)
-      throw new XinuError(
-        'invalid_argument',
-        'this chat was opened to answer one conversation, and only the owner can name somebody else or another place, in their own words. Draft to those whom `conversation` shows, or ask the owner',
-        { field: 'recipients' },
-      );
     const isAnswer = isSame && recipients.some((p) => isAmong(inside, p.handle) || isAmong(reply, p.handle));
     if (!isAnswer) return { a };
     return { a: thread === undefined ? { ...a, thread: home } : a, reply };
