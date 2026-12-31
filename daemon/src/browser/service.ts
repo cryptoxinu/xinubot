@@ -717,19 +717,23 @@ export class Browser implements BrowserService {
     // Whoever was signed in there is so no more, whatever becomes of this one.
     this.sites.begins(site.account);
     [o.hold, o.address, o.title] = ['owner_sign_in', site.signInUrl, ''];
-    const isAsLeft = await this.#in(
+    const attempt = o.typed;
+    o.typed = null;
+    const typed = await this.#in(
       o,
       async (page) => {
+        const alone = attempt === null ? null : await page.watched();
         await page.open(site.signInUrl);
-        // Nobody has typed here yet but code, and that only for a run. A page that does not say it counts as one that asks.
-        if (o.runId === null || (await page.asksToSignIn().catch(() => 'form')) !== null) return undefined;
-        const { moves } = page;
-        return () => o.page === page && page.moves === moves;
+        alone?.opened();
+        // A page that does not say whether it asks for a login counts as one that does.
+        if (attempt === null || alone === null || (await page.asksToSignIn().catch(() => 'form')) !== null)
+          return null;
+        return { attempt, isUntouched: async () => o.page === page && (await alone.holds()) };
       },
       { opens: true, holder: true, asOwner: true, signal },
     );
     await this.#toFront(o);
-    const { cardId, until, end } = this.challenges.signIn(o, site, { isAsLeft });
+    const { cardId, until, end } = this.challenges.signIn(o, site, typed);
     // No run takes the page over at the end.
     if (o.runId === null) void end.promise.then(() => this.#leaveDoor(o));
     return { cardId, until };
@@ -877,6 +881,8 @@ export class Browser implements BrowserService {
     if (o.hold !== null && o.hold !== 'owner_sign_in')
       throw new XinuError('lease_limit', 'somebody holds this tab', { reason: o.hold });
     const before = o.hold;
+    // Another login goes into it now.
+    o.typed = null;
     o.hold = 'fill';
     this.#changed();
     try {

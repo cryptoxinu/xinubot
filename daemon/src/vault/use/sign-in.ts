@@ -66,8 +66,6 @@ interface Use {
   root: string;
   account: string;
   binding: number;
-  /** Where it is typed. */
-  tab: string;
   address: string;
   content: ActionContent;
   authority: Wish['authority'];
@@ -124,6 +122,8 @@ export class VaultSignIn implements SignInTier {
         },
         over: (d) => {
           this.#over(use, d);
+          // The owner is asked in this tab whether it is them, and what they say is about this use alone.
+          if (!d.result.ok && d.result.reason === 'to_confirm') tab.typed = use.id;
         },
       });
       for (let n = 0; 'code' in done; n++) {
@@ -176,7 +176,6 @@ export class VaultSignIn implements SignInTier {
         root: run.rootId,
         account: a.accountId,
         binding,
-        tab: a.leaseId,
       },
       address: way?.loginUrl ?? loginUrl ?? place.loginUrl ?? a.signInUrl,
       ...{ content, authority: authority ?? undefined, signal: a.signal, gaveUp: false },
@@ -285,7 +284,7 @@ export class VaultSignIn implements SignInTier {
       }
       if (result.ok) return;
       const { reason } = result;
-      if (way !== null) noteWay(t, u.account, 'tried', { ...way, binding: u.binding, tab: u.tab });
+      if (way !== null) noteWay(t, u.account, 'tried', { ...way, binding: u.binding, attempt: u.id });
       if (reason === 'rejected') noteRefused(t, u.account, { item, version });
       if (reason === 'flow_changed') forgetWay(t, u.account);
       this.#endIn(t, u, u.gaveUp ? 'needs_code' : reason);

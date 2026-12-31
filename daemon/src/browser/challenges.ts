@@ -25,6 +25,11 @@ export interface CardEnd {
   /** Who was seen to be signed in. Nothing of it is noted yet. */
   seen: Seen | null;
 }
+/** A login that code of the vault has typed on this page, and whether the word of the owner can still only be about it. */
+export interface TypedLogin {
+  attempt: string;
+  isUntouched(): Promise<boolean>;
+}
 interface Waiting {
   kind: Kind;
   tab: OpenTab;
@@ -36,11 +41,8 @@ interface Waiting {
   again: boolean;
   /** The owner said with "Done" that it is the person who was signed in there before. */
   same: boolean;
-  /**
-   * Code had typed a login there, and the page asked for none any more when the owner got it. As long as it stands as it did
-   * their word is about that login; where it asked or has gone on, they may have typed another.
-   */
-  isAsLeft: (() => boolean) | null;
+  /** Null: code has typed nothing here, or the page still asked for a login when the owner got it. */
+  typed: TypedLogin | null;
   /** Of a question that is no check of the site: when it is over. */
   isOver: (() => Promise<boolean>) | null;
   timer: { cancel(): void } | null;
@@ -116,12 +118,12 @@ export class Challenges {
   signIn(
     tab: OpenTab,
     { account, label, origin, asksSame }: Pick<Site, 'account' | 'label' | 'origin' | 'asksSame'>,
-    { isAsLeft }: { isAsLeft?: (() => boolean) | undefined } = {},
+    typed: TypedLogin | null = null,
   ): Waiting {
     // A page that was opened in Connections gives way to the run that needs the same account.
     for (const w of this.#open.values())
       if (w.tab !== tab && w.tab.runId === null && isAt(w, account)) this.lost(w.tab.id, 'superseded');
-    return this.#raise(tab, 'sign_in', { isAsLeft }, (t, until) => {
+    return this.#raise(tab, 'sign_in', { typed }, (t, until) => {
       // At most one card for a connection (R-157). One that another run left is written again for this one.
       const old = t
         .prepare(
@@ -138,7 +140,7 @@ export class Challenges {
   #raise(
     tab: OpenTab,
     kind: Kind,
-    o: AskMore & { isAsLeft?: (() => boolean) | undefined },
+    o: AskMore & { typed?: TypedLogin | null },
     make: (t: Tx, until: number) => string,
   ): Waiting {
     const there = this.#open.get(tab.id);
@@ -165,7 +167,7 @@ export class Challenges {
     }
     const mine: Waiting = {
       ...{ kind, tab, cardId, until, busy: null, again: false, same: false, timer: null },
-      isAsLeft: o.isAsLeft ?? null,
+      typed: o.typed ?? null,
       isOver: o.isOver ?? null,
       end: Promise.withResolvers<ChallengeEnd>(),
     };
@@ -219,17 +221,18 @@ export class Challenges {
       return false;
     }
     w.busy = { asked };
-    // Before the look, which may open another page itself.
-    const isOfCode = asked === 'owner' && w.isAsLeft?.() === true;
     try {
       const over = await (w.isOver?.() ?? this.#p.isOver(w.tab, w.kind, asked));
+      // Asked after the look and right before it is written: somebody else can have signed in while it was looked.
+      const typed = asked === 'owner' && typeof over !== 'boolean' ? w.typed : null;
+      const isOfIt = (await typed?.isUntouched()) === true;
       if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
       const seen =
         typeof over === 'boolean'
           ? over
             ? null
             : false
-          : { ...over, ...(isOfCode ? { tab } : {}), same: w.same };
+          : { ...over, ...(typed !== null && isOfIt ? { attempt: typed.attempt } : {}), same: w.same };
       if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))
         return this.#ends.get(w.cardId) === 'solved';
     } catch {

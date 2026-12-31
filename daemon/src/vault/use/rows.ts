@@ -182,12 +182,14 @@ export interface KnownWay {
   flow: FlowStep[];
 }
 /**
- * One that code typed where the site shows no name. It is used for nothing until the owner has said on the card of this tab
- * that it is them: then `SiteAccounts.signedIn` makes it the known one. Any other sign-in at the account takes it away.
+ * One that code typed where the site shows no name. It is used for nothing until the owner has said of this very use that it
+ * is them, on a page that nobody has touched since: then `SiteAccounts.signedIn` makes it the known one. Any other sign-in at
+ * the account takes it away.
  */
 interface Tried extends KnownWay {
   binding: number;
-  tab: string;
+  /** The use that typed it. */
+  attempt: string;
 }
 const record = (v: unknown): JsonObject => JSON.parse(typeof v === 'string' ? v : '{}') as JsonObject;
 

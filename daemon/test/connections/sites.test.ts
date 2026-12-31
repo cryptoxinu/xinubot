@@ -82,7 +82,7 @@ function lab(t: TestContext) {
     account: string,
     w: ReturnType<typeof who> | null,
     from = Number(row(account).binding),
-    o: { same?: boolean; tab?: string } = {},
+    o: { same?: boolean; attempt?: string } = {},
   ) => s.store.tx((x) => sites.signedIn(x, account, w, from, o));
   const begins = (account: string): void =>
     s.store.tx((x) => {
@@ -285,14 +285,14 @@ test('sites.known_login: the login that is noted for an account goes when it may
   assert.equal(isNoted(), true, 'the site says who it is');
 });
 
-test('sites.tried_login: a login that waits for the owner’s word is known by their word on its own page alone', (t) => {
+test('sites.tried_login: a login that waits for the owner’s word is known by their word about that very use alone', (t) => {
   const way = (item: string) => ({ item, version: 1, loginUrl: null, flow: ['a page'] });
-  /** The login of before, and one that code has typed in `tab_1` since. */
+  /** The login of before, and one that the use `act_1` of the vault has typed since. */
   const lies = (isFirst: boolean) => {
     const x = lab(t);
     x.put(FIRST);
     if (!isFirst) x.signIn(FIRST, null);
-    const tried = { ...way('itm_new'), binding: Number(x.row(FIRST).binding), tab: 'tab_1' };
+    const tried = { ...way('itm_new'), binding: Number(x.row(FIRST).binding), attempt: 'act_1' };
     // Each is set as `noteWay` does it. A `json_patch` would take a `loginUrl` of null out of it.
     const note = (key: 'kept' | 'tried', of: JsonObject): void =>
       x.s.store.tx(
@@ -303,19 +303,23 @@ test('sites.tried_login: a login that waits for the owner’s word is known by t
       );
     if (!isFirst) note('kept', way('itm_old'));
     note('tried', tried);
-    return (o: { same?: boolean; tab?: string }): unknown[] => {
+    return (o: { same?: boolean; attempt?: string }): unknown[] => {
       assert.notEqual(x.signIn(FIRST, null, undefined, o), null);
       const { kept, tried: left } = x.row(FIRST).config;
       return [kept, left];
     };
   };
-  assert.deepEqual(lies(true)({ tab: 'tab_1' }), [way('itm_new'), undefined], 'the first one there');
-  assert.deepEqual(lies(true)({ tab: 'tab_2' }), [undefined, undefined], 'signed in on another page');
+  assert.deepEqual(lies(true)({ attempt: 'act_1' }), [way('itm_new'), undefined], 'the first one there');
+  assert.deepEqual(lies(true)({ attempt: 'act_2' }), [undefined, undefined], 'said of another use');
   assert.deepEqual(lies(true)({}), [undefined, undefined], 'nobody said it of this login');
-  assert.deepEqual(lies(false)({ same: true, tab: 'tab_1' }), [way('itm_new'), undefined], 'the same person');
+  assert.deepEqual(
+    lies(false)({ same: true, attempt: 'act_1' }),
+    [way('itm_new'), undefined],
+    'the same person',
+  );
   assert.deepEqual(lies(false)({ same: true }), [way('itm_old'), undefined], 'the same, by another login');
-  assert.deepEqual(lies(false)({ tab: 'tab_1' }), [undefined, undefined], 'somebody else');
-  assert.deepEqual(lies(false)({}), [undefined, undefined], 'somebody else, on another page');
+  assert.deepEqual(lies(false)({ attempt: 'act_1' }), [undefined, undefined], 'somebody else');
+  assert.deepEqual(lies(false)({}), [undefined, undefined], 'somebody else, and nobody said of what');
 });
 
 test('sites.alone: when an account of a site goes, not one word of the others changes', (t) => {

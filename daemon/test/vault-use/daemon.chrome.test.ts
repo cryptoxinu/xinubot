@@ -43,7 +43,7 @@ test(
     await d.phone.change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     d.script.check();
-    // The page stood as code had left it, so their word is about this very login.
+    // Nobody has touched the page, so their word is about this very login.
     const [account] = d.rows("SELECT config FROM accounts WHERE kind = 'site'");
     assert.equal(wayOf(account?.['config'])?.item, item);
 
@@ -66,5 +66,52 @@ test(
     assert.deepEqual([...finds(PASSWORD, seen), ...finds(PASSWORD, filesIn(d.root)), ...rows], []);
     await d.stop();
     assert.deepEqual(finds(PASSWORD, filesIn(d.root)), [], 'when all has ended');
+  },
+);
+
+test(
+  'daemon.vault_switched: who takes another account in the page itself does not confirm the login of the vault with "Done"',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let who = '';
+    const switches = "fetch('/switch', { method: 'POST' }).then(() => (document.title = 'Sam'))";
+    web.set('/', () => ({
+      body:
+        who === ''
+          ? LOGIN
+          : `<title>${who}</title><h1>Your orders</h1><button id=other onclick="${switches}">Not you?</button>`,
+    }));
+    web.set('/session', () => {
+      who = 'Robin';
+      return { body: '<h1>Hello</h1>' };
+    });
+    web.set('/switch', () => {
+      who = 'Sam';
+      return { body: '' };
+    });
+    const lab = await useLab(t, [signsIn(), says('Done.')], { web });
+    const { d } = lab;
+    await lab.keep();
+    assert.equal(await d.ask(await d.thread(), 'Sign in to the shop please.'), 'needs_owner');
+    await lab.allow();
+    await cardComes(d, 'sign_in', () => JSON.stringify([who, lab.heard().slice(-400)]));
+    const config = (): { kept?: unknown; tried?: unknown } => {
+      const [row] = d.rows("SELECT config FROM accounts WHERE kind = 'site'");
+      return JSON.parse(String(row?.['config'])) as { kept?: unknown; tried?: unknown };
+    };
+    assert.notEqual(config().tried, undefined, 'it waits for the word of the owner');
+
+    const [tab] = d.host.port('signInBrowser').tabs.all;
+    const page = tab?.page?.page ?? assert.fail('no page');
+    const at = page.url();
+    await page.click('#other');
+    await page.waitForFunction("document.title === 'Sam'");
+    assert.deepEqual([who, page.url()], ['Sam', at], 'the same page, and somebody else');
+    const run = String(d.rows('SELECT id FROM runs ORDER BY rowid')[0]?.['id']);
+    const card = String(cards(d, 'sign_in')[0]?.['id']);
+    await d.phone.change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual([config().kept, config().tried], [undefined, undefined]);
   },
 );

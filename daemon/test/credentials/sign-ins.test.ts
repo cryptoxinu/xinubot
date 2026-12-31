@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, HelperMethod, HelperParams, JsonObject, OwnerSigned } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
-import { type CardEnd, Challenges } from '../../src/browser/challenges.ts';
+import { type CardEnd, Challenges, type TypedLogin } from '../../src/browser/challenges.ts';
 import type { Seen, Site } from '../../src/browser/sites.ts';
 import { NO_PAGE, type OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
@@ -906,7 +906,7 @@ void test('stage.code_twice: while a code is on its way no other stage takes its
 });
 
 /** The same with the real card of a run, and what the run is told by it: now, and by a process that saw nothing of it. */
-function withCard(t: TestContext, o: { isAsLeft?: () => boolean } = {}) {
+function withCard(t: TestContext, typed: TypedLogin | null = null) {
   const x = bench(t);
   const run = 'run_01JZ0000000000000000000001';
   x.store.tx((r) => {
@@ -943,7 +943,7 @@ function withCard(t: TestContext, o: { isAsLeft?: () => boolean } = {}) {
     return decided;
   });
   x.cards = cards;
-  x.cardId = cards.signIn(x.tab, x.site, o).cardId;
+  x.cardId = cards.signIn(x.tab, x.site, typed).cardId;
   return {
     ...{ x, cards, claims, sees: (fn: typeof looks) => void (looks = fn) },
     /** From here on nothing that is decided with a card can be written. */
@@ -977,24 +977,39 @@ void test('end.pending_look: Give up wins over a late observation of the account
   assert.deepEqual([a.heard(), a.x.stands()], ['denied', 'needs_sign_in 3']);
 });
 
-void test('end.whose_word: the owner confirms the login that code typed there, while the page stands as code left it', async (t) => {
-  const said = async (
-    asked: 'owner' | 'run',
-    o: { isAsLeft?: () => boolean },
-  ): Promise<(string | undefined)[]> => {
-    const a = withCard(t, o);
+void test('end.whose_word: the owner confirms the login that code typed there, while nobody else can have signed in', async (t) => {
+  const said = async (asked: 'owner' | 'run', isUntouched: (() => boolean) | null): Promise<unknown[]> => {
+    const order: string[] = [];
+    const a = withCard(
+      t,
+      isUntouched === null
+        ? null
+        : {
+            attempt: 'act_1',
+            isUntouched: () => {
+              order.push('asked');
+              return Promise.resolve(isUntouched());
+            },
+          },
+    );
+    a.sees(() => {
+      order.push('looked');
+      return as(3);
+    });
     assert.equal(await a.cards.look(a.x.tab.id, { asked }), true);
-    return a.claims.map((c) => c.tab);
+    return [...order, ...a.claims.map((c) => c.attempt)];
   };
-  assert.deepEqual(await said('owner', { isAsLeft: () => true }), ['lse_01JZ0000000000000000000001']);
-  assert.deepEqual(await said('owner', { isAsLeft: () => false }), [undefined], 'the page has gone on');
-  assert.deepEqual(await said('owner', {}), [undefined], 'the page still asked for a login');
-  assert.deepEqual(await said('run', { isAsLeft: () => true }), [undefined], 'nobody has said anything');
+  assert.deepEqual(await said('owner', () => true), ['looked', 'asked', 'act_1']);
+  assert.deepEqual(await said('owner', () => false), ['looked', 'asked', undefined], 'nobody can tell');
+  assert.deepEqual(await said('owner', null), ['looked', undefined], 'the page still asked for a login');
+  assert.deepEqual(await said('run', () => true), ['looked', undefined], 'nobody has said anything');
 });
 
 void test('end.sheet_after: a login of the sheet takes the place of the one that waited for the owner’s word', async (t) => {
   const x = bench(t);
-  x.change(`UPDATE accounts SET config = '{"tried":{"item":"itm_1","version":1,"binding":3,"tab":"tab_1"}}'`);
+  x.change(
+    `UPDATE accounts SET config = '{"tried":{"item":"itm_1","version":1,"binding":3,"attempt":"act_1"}}'`,
+  );
   x.page = () => no('unconfirmed');
   await x.whole();
   assert.equal(x.typed.length, 1);

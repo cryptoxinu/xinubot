@@ -85,7 +85,7 @@ export class SiteAccounts implements SiteConnections {
     account: string,
     who: SiteIdentity | null,
     from: number,
-    { same = false, tab }: { same?: boolean; tab?: string | undefined } = {},
+    { same = false, attempt }: { same?: boolean; attempt?: string | undefined } = {},
   ): number | null {
     const a = siteRow(t, account);
     if (a === null || a.paused || a.binding !== from) return null;
@@ -111,7 +111,7 @@ export class SiteAccounts implements SiteConnections {
       t.prepare("UPDATE accounts SET config = json_remove(config, '$.kept', '$.tried') WHERE id = ?").run([
         a.id,
       ]);
-    } else takeTried(t, a.id, { tab: tab ?? null, binding: from });
+    } else takeTried(t, a.id, { attempt: attempt ?? null, binding: from });
     this.#p.holds()?.release(t, a.id);
     this.#p.audit()?.append(t, { kind: 'sign_in', body: { account: a.id, service: SITE } });
     // Runs that waited for this account are looked at.
@@ -136,17 +136,21 @@ export class SiteAccounts implements SiteConnections {
 }
 
 /**
- * The login of the vault that waited for the owner's word (`vault/use/rows.ts`): known from now on when they said it of the tab
- * where it was typed, and gone when they signed in anywhere else.
+ * The login of the vault that waited for the owner's word (`vault/use/rows.ts`): known from now on when they said it of the
+ * very use that typed it, and gone when they signed in otherwise or nobody can tell.
  */
-function takeTried(t: Tx, account: string, { tab, binding }: { tab: string | null; binding: number }): void {
+function takeTried(
+  t: Tx,
+  account: string,
+  { attempt, binding }: { attempt: string | null; binding: number },
+): void {
   t.prepare(
     `UPDATE accounts SET config = json_remove(
-       iif(json_extract(config, '$.tried.tab') = ?1 AND json_extract(config, '$.tried.binding') = ?2,
-         json_set(config, '$.kept', json(json_remove(json_extract(config, '$.tried'), '$.tab', '$.binding'))),
+       iif(json_extract(config, '$.tried.attempt') = ?1 AND json_extract(config, '$.tried.binding') = ?2,
+         json_set(config, '$.kept', json(json_remove(json_extract(config, '$.tried'), '$.attempt', '$.binding'))),
          config),
        '$.tried') WHERE id = ?3`,
-  ).run([tab, binding, account]);
+  ).run([attempt, binding, account]);
 }
 
 /** Asked where a row is made and where the first one signs in: after a restore none is let in before the backup is proven. */

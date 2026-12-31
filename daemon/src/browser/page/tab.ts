@@ -38,6 +38,7 @@ import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
 import { type Going, Guard, type GuardRules } from './guard.ts';
+import { LeftAlone } from './left-alone.ts';
 import { type PlaceOf, alongOf, besideFields, chosenOf } from './forms.ts';
 import {
   Finder,
@@ -316,10 +317,6 @@ export class Tab {
   get url(): string {
     return this.page.url();
   }
-  /** Rises each time that the page itself goes on. */
-  get moves(): number {
-    return this.#documents;
-  }
   /** The addresses of what it shows in frames. */
   get frameUrls(): string[] {
     const own = this.page.mainFrame();
@@ -411,6 +408,10 @@ export class Tab {
       await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: OPEN_MS });
     }
     await this.#settle();
+  }
+  /** Empties the page and hears from then on of all that can sign somebody else in. Null: nobody could say it. */
+  watched(): Promise<LeftAlone | null> {
+    return LeftAlone.begin(this.page, this.#p);
   }
   /** What the last press has done counts no more. */
   #begins(): void {

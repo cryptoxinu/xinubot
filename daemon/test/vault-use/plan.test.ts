@@ -97,28 +97,35 @@ test('always.another_person: a login that nobody has confirmed is not used by it
   const account = String(row?.['id']);
   const now = () => {
     const [its] = x.d.rows('SELECT binding, config FROM accounts WHERE id = ?', account);
-    const { tried } = JSON.parse(String(its?.['config'])) as { tried?: KnownWay & { tab: string } };
+    const { tried } = JSON.parse(String(its?.['config'])) as { tried?: KnownWay & { attempt: string } };
     return { binding: Number(its?.['binding']), tried };
   };
   const isAlways = (): boolean | undefined =>
     store.readTx((r) => loginFor(r, { runId: run, account, site: SHOP }, NOTHING_CLOSED))?.isAlways;
-  const signsInAt = (tab: string | undefined, same: boolean): void => {
-    const seen = { account, binding: now().binding, who: null, same, ...(tab === undefined ? {} : { tab }) };
+  const signsInBy = (attempt: string | undefined, same: boolean): void => {
+    const of = attempt === undefined ? {} : { attempt };
+    const seen = { account, binding: now().binding, who: null, same, ...of };
     store.tx((tx) => assert.notEqual(sites.claim(tx, seen), null));
   };
   const tried = now().tried ?? assert.fail('nothing was noted');
   assert.equal(tried.item, item);
+  const [tab] = host.port('signInBrowser').tabs.all;
+  assert.deepEqual(
+    [tab?.typed, x.uses()[0]?.['id']],
+    [tried.attempt, tried.attempt],
+    'the tab knows whose word it waits for',
+  );
   assert.equal(isAlways(), false, 'nobody has said yet that it is them');
-  signsInAt(undefined, false);
+  signsInBy(undefined, false);
   assert.equal(isAlways(), false, 'the owner signed in elsewhere, perhaps as somebody else');
   assert.equal(now().tried, undefined);
 
-  // The same login once more, and now they say it on its own page.
+  // The same login once more, and now they say it of this very use.
   const { binding } = now();
   store.tx((tx) => {
     noteWay(tx, account, 'tried', { ...tried, binding });
   });
-  signsInAt(tried.tab, true);
+  signsInBy(tried.attempt, true);
   assert.equal(isAlways(), true, 'confirmed there');
 });
 
