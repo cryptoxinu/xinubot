@@ -17,6 +17,8 @@ enum AtRestore {
     // Its key is in force from then on, and when the restore is given up it comes back to be used once more.
     case .incoming: self = .ends
     case .push, .provider, .site: self = .stays
+    // On the same Mac it still fits the digests of the backup. On another one the daemon makes them anew.
+    case .errands: self = .stays
     // They open `house/`, which stays on this Mac beside them (`Aside.stays`). A backup holds neither: on another Mac each
     // device has to be added again.
     case .house: self = .stays

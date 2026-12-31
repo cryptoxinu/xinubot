@@ -47,6 +47,20 @@ export function laysForms(web: FixtureWeb): void {
   at('/apply', html('Apply at Larkwing', JOB));
   at('/apply/sent', THANKS);
 
+  // The site says that it has the account only where both passwords are the same one.
+  at(
+    '/join',
+    html(
+      'Join the museum',
+      `<form method=post action="/join/sent" onsubmit="return form2.value === form1.value">
+        <label>Email <input name=mail type=email autocomplete=email required></label>
+        <label>Password <input id=form1 name=word type=password autocomplete=new-password minlength=8 maxlength=16 required></label>
+        <label>Repeat password <input id=form2 name=again type=password autocomplete=new-password required></label>
+        <button>Create account</button></form>`,
+    ),
+  );
+  at('/join/sent', html('Welcome', '<p>Your account has been created.</p>'));
+
   // The answer to the press says nothing, asks to sign in, or refuses.
   for (const [name, after] of [
     ['quiet', html('Welcome', '<p>Our newest offers</p>')],

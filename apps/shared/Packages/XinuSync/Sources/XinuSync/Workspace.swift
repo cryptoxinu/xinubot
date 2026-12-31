@@ -223,7 +223,7 @@ public final class Workspace {
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      notes: platform.notes, clock: clock,
+      notes: platform.notes, files: isTryOut ? nil : platform.files, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
     nearMe = NearMe(
@@ -328,9 +328,16 @@ public final class Workspace {
         }
       },
       Task { [weak self] in
+        // What an earlier start of the app had set is known here too.
+        var isUnsent: Bool?
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
           guard let self else { return }
+          let waits = items.contains { $0.isOnItsWay }
+          if waits != isUnsent {
+            isUnsent = waits
+            orderNotices { [ownNotices, now] in await ownNotices.unsent(waits, now: now()) }
+          }
           // A message waits until its files are there, and those go by themselves.
           hasOneOnItsWay = items.contains {
             $0.state == .sending || ($0.state == .queued && !$0.files.isEmpty)
@@ -1485,6 +1492,7 @@ public final class Workspace {
     case .linkRelay: ("PUT /link/relay", [:])
     case .healthKinds: ("PUT /health-days/kinds", [:])
     case .ownerPlace: (placeRoute, [:])
+    case .planLeave: ("PUT /models/leaves", [:])
     case .export(let export):
       (
         "POST /exports",

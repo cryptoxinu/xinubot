@@ -33,6 +33,9 @@ export interface Told {
   /** The owner says who shall know it, and `span` are the words by which they mean it. */
   who?: 'only_you' | 'everyone';
   span?: string;
+  /** Literal subject or timing in the scripted reading, where the fact alone leaves it out. */
+  whose?: string;
+  schedule?: string;
 }
 export interface Placed extends Told {
   id: string;
@@ -250,7 +253,7 @@ function found(k: Told, request: string): ReturnType<typeof item> {
       (predicate === slug(k.predicate) ||
         (known !== undefined && predicate.split('/')[0] === known.slug && !known.many)),
   );
-  return item({
+  const entry = item({
     ...{
       kind: k.kind ?? 'fact',
       by: k.by ?? 'owner',
@@ -262,6 +265,12 @@ function found(k: Told, request: string): ReturnType<typeof item> {
     ...{ sensitive: k.sensitive ?? false, updates: row?.[1] ?? null, span: k.span ?? k.value },
     ...{ who: k.who ?? null },
   });
+  const care = entry['care'];
+  if (care !== null && typeof care === 'object' && !Array.isArray(care)) {
+    if (k.whose !== undefined) care['whose'] = k.whose;
+    if (k.schedule !== undefined) care['schedule'] = k.schedule;
+  }
+  return entry;
 }
 
 type Tx = Parameters<Parameters<CaptureLab['store']['tx']>[0]>[0];

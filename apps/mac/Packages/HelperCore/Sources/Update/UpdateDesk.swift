@@ -162,7 +162,9 @@ public final class UpdateDesk: Sendable {
     guard let new = ReleaseVersion(body.version),
       ReleaseVersion(parts.version).map({ $0 < new }) ?? false
     else { throw PlaceFault.notNewer }
-    try parts.state.change { $0.agreed = .init(version: body.version, digest: body.digest) }
+    try parts.state.change {
+      $0.agreed = .init(version: body.version, digest: body.digest, commit: body.commit)
+    }
   }
 
   /// One that comes after this build, and that this macOS can start.

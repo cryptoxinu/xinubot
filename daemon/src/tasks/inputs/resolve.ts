@@ -8,7 +8,8 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
 import { saidIn } from '../teach/said.ts';
-import { type Read, readIn } from './values.ts';
+import { priceFor, pairedPrices, namedBudgets, ownPart } from './said.ts';
+import { type Read, movedBy, readIn, pricesIn, shiftIn } from './values.ts';
 
 export type From = 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer';
 export interface InputValue {
@@ -104,6 +105,7 @@ export function resolveInputs(
   task: Pick<TaskJson, 'title' | 'inputs'>,
   w: { bot: string; space: string; threadId: string; runId: string; at: number },
   known: readonly InputValue[] = [],
+  refused: readonly string[] = [],
 ): Resolved {
   const { now, before, today } = wordsOf(r, w.threadId, w.runId);
   /** A day that is over is no answer to "when", wherever it was found. */
@@ -119,16 +121,59 @@ export function resolveInputs(
     `(?<![\\p{L}\\p{N}])${RegExp.escape(task.title)}(?![\\p{L}\\p{N}])[\\s,:;-]*`,
     'giu',
   );
+  const budgets = task.inputs.filter((i) => i.type === 'money');
   const find = (i: TaskInput, from: readonly Words[]): Read => {
     for (const { words, day } of from) {
-      const read = readIn(i, words.replace(title, ' ').trim(), day);
+      let text = words.replace(title, ' ').trim();
+      if (i.type === 'money') {
+        text = ownPart(text);
+        if (budgets.length > 1) {
+          const pair = pairedPrices(
+            text,
+            budgets,
+            (field, part) => namedBudgets(part, budgets).includes(field),
+            (part) => pricesIn(part, day, false),
+          )?.get(i.name);
+          if (pair !== undefined) text = pair;
+          else if (
+            !priceFor(
+              text,
+              budgets,
+              i.name,
+              budgets.map((b) => b.name),
+            )
+          ) {
+            if (pricesIn(text, day, false).size && namedBudgets(text, budgets).length !== 1)
+              return { value: null, isDoubtful: true };
+            continue;
+          }
+        }
+      }
+      const read = readIn(i, text, day);
       // What was said before a message that leaves it open may be what that message has changed.
       if (read.isDoubtful || (read.value !== null && !isOver(i, read.value))) return read;
     }
     return { value: null, isDoubtful: false };
   };
+  /** The days of an earlier message, moved by every message since. Null: this message moves nothing. */
+  const moved = (i: TaskInput): string | null => {
+    const shifts = now.map((x) => shiftIn(x.words)).filter((n) => n !== null);
+    if ((i.type !== 'days' && i.type !== 'date') || shifts.length === 0) return null;
+    let days = shifts.reduce((sum, n) => sum + n, 0);
+    for (const { words, day } of before) {
+      const { value, isDoubtful } = readIn(i, words.replace(title, ' ').trim(), day);
+      if (isDoubtful) return null;
+      if (value !== null) return movedBy(value, days);
+      days += shiftIn(words) ?? 0;
+    }
+    return null;
+  };
   for (const i of task.inputs) {
-    const given = known.find((k) => k.name === i.name && k.from === 'answer');
+    if (refused.includes(i.name)) {
+      missing.push(i.name);
+      continue;
+    }
+    const given = known.findLast((k) => k.name === i.name && k.from === 'answer');
     const said = find(i, now);
     // "900 euros or 1,200 euros": they did speak of it, so neither the thread nor what the task assumes answers for them.
     if (given === undefined && said.isDoubtful) {
@@ -144,6 +189,8 @@ export function resolveInputs(
     const sources: [From, Pick<InputValue, 'value' | 'isOpen'> | null][] = [
       ['answer', plainly(given?.value)],
       ['message', plainly(said.value)],
+      // "And a day earlier?" moves the days that were said before it.
+      ['message', plainly(moved(i))],
       ['thread', repeatsOpen ? null : plainly(earlier)],
       ['memory', memory],
       ['default', plainly(i.assume?.value)],
@@ -166,13 +213,25 @@ export const labelsOfInputs = (inputs: readonly InputValue[], space: string): La
 
 /** The one question of a run, with everything that is missing in it, and what is not settled of the rest. */
 export function questionFor(
-  task: TaskJson,
+  task: Pick<TaskJson, 'inputs' | 'title'>,
   missing: readonly string[],
   known: readonly InputValue[] = [],
+  maybe: readonly Pick<InputValue, 'name' | 'value'>[] = [],
+  refused: readonly string[] = [],
 ): string {
-  const words = task.inputs.filter((i) => missing.includes(i.name)).map(inputWords);
-  const open = known.filter((i) => i.isOpen === true).map((i) => `${i.name} (is it ${shownValue(i.value)}?)`);
-  return `For ${task.title} I need ${listed([...words, ...open])}.`;
+  const asked = missing.filter((n) => !refused.includes(n));
+  const open = known.filter((i) => i.isOpen === true && !refused.includes(i.name));
+  const only = maybe.find((i) => asked.includes(i.name));
+  if (only !== undefined && asked.length === 1 && open.length === 0)
+    return `Is ${only.value} your ${only.name}?`;
+  const words = task.inputs
+    .filter((i) => asked.includes(i.name))
+    .map((i) => {
+      const value = maybe.find((x) => x.name === i.name)?.value;
+      return value === undefined ? inputWords(i) : `${i.name} (is it ${value}?)`;
+    });
+  const more = open.map((i) => `${i.name} (is it ${shownValue(i.value)}?)`);
+  return `For ${task.title} I need ${listed([...words, ...more])}.`;
 }
 /** What a card says of a value that the owner has not settled. The other one is not named: this bot may not know it. */
 export const doubtOf = (i: InputValue): string =>

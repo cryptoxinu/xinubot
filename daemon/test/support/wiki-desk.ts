@@ -116,9 +116,15 @@ export interface WikiLab extends MailDaemon {
 }
 export async function wikiLab(
   t: TestContext,
-  o: { writes?: (ask: PageAsk) => Turn; spaces?: string[]; reads?: boolean } = {},
+  o: {
+    writes?: (ask: PageAsk) => Turn;
+    spaces?: string[];
+    reads?: boolean;
+    /** What is on its Mac, such as invented texts. */
+    on?: Pick<NonNullable<Parameters<typeof mailDaemon>[2]>, 'fixtures' | 'switches'>;
+  } = {},
 ): Promise<WikiLab> {
-  const { writes = copies, spaces, reads = false } = o;
+  const { writes = copies, spaces, reads = false, on = {} } = o;
   const next: Turn[] = [];
   const asks: PageAsk[] = [];
   const x = await mailDaemon(
@@ -132,7 +138,7 @@ export async function wikiLab(
       // The reader of memory, which finds nothing here.
       return seen.schema === null ? (next.shift() ?? says('Fine.')) : says('{"items":[]}');
     },
-    { ...(spaces === undefined ? {} : { spaces }), ...(reads ? { background: true } : {}) },
+    { ...on, ...(spaces === undefined ? {} : { spaces }), ...(reads ? { background: true } : {}) },
   );
   const { d } = x;
   assert.equal(await d.host.need('wiki'), 'ready', d.lines.slice(-8).join(''));

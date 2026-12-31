@@ -14,7 +14,14 @@ import { worthOf, weigh } from './worth.ts';
 const PART: Readonly<Record<NoticedKind, OpenPart>> = {
   ...{ promise: 'people', waits_for_you: 'people', no_answer: 'people', birthday: 'people' },
   ...{ bill: 'due', renewal: 'due', expiry: 'due', delivery: 'due' },
-  ...{ conflict: 'now', meeting: 'now' },
+  ...{
+    conflict: 'now',
+    meeting: 'now',
+    change: 'now',
+    repeat: 'prepared',
+    prepare: 'prepared',
+    travel: 'now',
+  },
 };
 /** So many of one kind of part and space: more than that nobody reads on one screen. The rest stands in the list of them. */
 const MOST = 7;
@@ -37,7 +44,7 @@ const threadIsSeen = (r: Reader, f: Find, seen: Visibility): boolean => {
   return row === undefined || seen.thread(String(row['thread_id']));
 };
 function rowOf(r: Reader, f: Find, able: Able): TodayRow {
-  const choices = choicesOf(f, able).choices;
+  const { choices, extra } = choicesOf(f, able);
   const url = f.from.find((x) => x.url !== undefined)?.url;
   const thread =
     f.cardId === null ? undefined : r.prepare('SELECT thread_id FROM cards WHERE id = ?').get([f.cardId]);
@@ -50,11 +57,12 @@ function rowOf(r: Reader, f: Find, able: Able): TodayRow {
       id: f.id,
       kind: f.kind,
       title: f.title,
-      why: f.state === 'yes' && prepared !== '' ? prepared : f.why,
+      why: f.state === 'yes' && prepared !== '' ? prepared : f.fields.lines?.join(' · ') || f.why,
     },
     ...(f.clock === null ? {} : { at: f.clock }),
     ...(f.clock !== null && isOfDay(f) ? { wholeDay: true } : {}),
     ...{ actions: choices.map((c): TodayAction => c.act), says: choices.map((c) => c.label), more },
+    ...(f.kind === 'change' && extra.length ? { repairs: extra } : {}),
     on: {
       findId: f.id,
       ...(url === undefined ? {} : { url }),
@@ -68,7 +76,12 @@ function rowOf(r: Reader, f: Find, able: Able): TodayRow {
 }
 /** What code saw to be done stays for the rest of the day, with the way back. */
 const closedRow = (f: Find): TodayRow => ({
-  ...{ id: f.id, kind: f.kind, title: `Closed: ${f.title}`, why: f.fields.closedBy ?? f.why },
+  ...{
+    id: f.id,
+    kind: f.kind,
+    title: f.kind === 'no_answer' ? (f.fields.closedBy ?? f.title) : `Closed: ${f.title}`,
+    why: f.kind === 'no_answer' ? f.title : (f.fields.closedBy ?? f.why),
+  },
   ...{ actions: ['undo'], says: ['Undo'], more: [], on: { findId: f.id } },
 });
 
@@ -89,9 +102,9 @@ export function registerFindParts(able: (space: string) => Able): void {
       );
       const closed = findsWhere(
         r,
-        `space = ? AND state = 'closed' AND over_at >= ? AND told_at IS NOT NULL
+        `space = ? AND state = 'closed' AND ((over_at >= ? AND told_at IS NOT NULL) OR (kind = 'no_answer' AND over_at > ?))
            AND json_extract(fields, '$.closedBy') IS NOT NULL ORDER BY over_at DESC`,
-        [space, day.from],
+        [space, day.from, now - DAY],
       ).filter((f) => placeOf(f, day.to) === part && threadIsSeen(r, f, seen));
       const most = open
         .toSorted((a, b) => worthOf(b, weigh(r, b, now).stage) - worthOf(a, weigh(r, a, now).stage))

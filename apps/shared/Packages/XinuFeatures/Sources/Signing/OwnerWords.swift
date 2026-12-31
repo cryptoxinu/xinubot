@@ -7,7 +7,7 @@ import XinuSync
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  /// `account`: whose things a deletion is about, or the site whose codes are read, where the app knows it.
+  /// `account`: the account, plan or site the owner saw on the previous page.
   static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
   {
     switch body {
@@ -54,6 +54,7 @@ enum OwnerWords {
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .healthKinds: "Read these numbers from Apple Health"
     case .ownerPlace: "Let this phone say roughly where you are"
+    case .planLeave(let leave): PlanLeaveWords.title(leave.work, account ?? "your plan")
     case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
@@ -112,6 +113,7 @@ enum OwnerWords {
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .healthKinds: "Read them"
     case .ownerPlace: "Allow"
+    case .planLeave(let leave): PlanLeaveWords.allow(leave.turnsPerDay)
     case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -245,6 +247,15 @@ enum OwnerWords {
           ("Who sees it", "You, and a model that runs on your own Mac. No model in a cloud"),
         ]
       case .ownerPlace: NearMeWords.signed
+      case .planLeave(let leave):
+        [
+          ("What may use it", PlanLeaveWords.scope(leave.work)),
+          ("Each day", PlanLeaveWords.amount(leave.turnsPerDay)),
+          (
+            "After that", "Another model that you allow goes on, or the work waits for the next day"
+          ),
+          ("Until", "You stop it on the page Models"),
+        ]
       case .export(let export):
         [
           (
@@ -341,6 +352,8 @@ enum OwnerWords {
       switch body {
       case .limit(let limit): [("The task", limit.runId)]
       case .linkRelay(let relay): [("The address", relay.url)]
+      case .planLeave(let leave):
+        [("The sign-in", leave.account), ("The routine", leave.work.routine?.slug)]
       case .folder(let folder): [("The whole path", folder.path)]
       case .resolve(let resolve): [("The act", resolve.actionId)]
       case .release(let release): [("Commit", release.commit), ("Digest", release.digest)]

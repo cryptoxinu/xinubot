@@ -165,7 +165,11 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
        AND NOT ${UNSENT}
        AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
        SELECT j.value ->> 'blob' FROM messages m, json_each(m.blocks) j WHERE m.id IN ${REFS}
-       UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
+       UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind IN ('file', 'file_handoff')
+       UNION SELECT body ->> '$.returned.blob' FROM cards WHERE id IN ${REFS} AND kind = 'file_handoff'
+       UNION SELECT body ->> 'digest' FROM cards WHERE id IN ${REFS} AND kind = 'document'
+       UNION SELECT ifnull(p.value ->> 'picture', p.value) FROM cards c, json_each(c.body, '$.pages') p
+         WHERE c.id IN ${REFS} AND c.kind IN ('redact_review', 'document')))`,
     [ids, JSON.stringify(ofRows)],
   );
   const talks = conversations(r, refs);
@@ -758,6 +762,7 @@ export const FOLDERS: readonly FolderPlace[] = [
   { name: 'work/file-jobs/' },
   // Files between a bot's own Mac and this one, and the names of those that runs have laid down there.
   { name: 'run/mac-files/' },
+  { name: 'run/mac-work/' },
   { name: 'logs/', emptied: true },
   // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
   { name: 'update/', always: /[/\\]listener[/\\]/ },

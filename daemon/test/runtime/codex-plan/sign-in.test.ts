@@ -489,7 +489,7 @@ test('codex.sign_out: a start that is under way ends too, once, and makes no fol
   const slow = held();
   x.codex.o.before = (m) => (m === 'start' ? slow.until : undefined);
   const late = x.codex.starts.length;
-  const talk = assert.rejects(x.signs.start(start()), { code: 'provider_quota' });
+  const talk = assert.rejects(x.signs.start(start()), { code: 'provider_auth' });
   const out = x.plans.signOut(ACCOUNT);
   delete x.codex.o.before;
   slow.go();
@@ -503,7 +503,7 @@ test('codex.sign_out: a start that is under way ends too, once, and makes no fol
   await decided(x);
   x.codex.o.before = (m) => (m === 'account/logout' ? stuck.until : undefined);
   const again = x.plans.signOut(ACCOUNT);
-  await assert.rejects(x.signs.start(start()), { code: 'provider_quota' });
+  await assert.rejects(x.signs.start(start()), { code: 'provider_auth' });
   stuck.go();
   await again;
 });
@@ -585,7 +585,7 @@ test('codex.sign_out: when OpenAI did not hear of it nothing uses the login, and
     await assert.rejects(x.plans.signOut(ACCOUNT), { code: 'provider_error' });
     assert.equal(count(x, 'account/logout'), n);
     assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out', isLeaving: true });
-    await assert.rejects(x.signs.start(start()), { code: 'provider_quota' });
+    await assert.rejects(x.signs.start(start()), { code: 'provider_auth' });
     // The login is what it takes to end the login, and the program had taken its own away.
     assert.deepEqual(readdirSync(join(x.logins, ACCOUNT)), ['auth.leaving']);
   }

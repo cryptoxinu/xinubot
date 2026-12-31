@@ -753,7 +753,7 @@ at the Mac. The run engine enforces it inside the dispatch transaction. **Stop**
 supervisor of Xinu Host, so it works when the daemon is hung: it unloads the daemon and the helper, kills the browser
 and all children, and prevents a restart. **Isolate**: switch the connection off in Xinu Host's menu; this cuts access only,
 so stop comes first. Separately, after 72 hours without a sign of the owner, unattended runs lose the right to any
-external effect. A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
+external effect, unless the owner ordered the work or signed the routine (R-707). A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
 sync or a delivered push does not.
 
 **Freedom inside a balance** (R-153 to R-164) is built on top of this by lane L42, after the lanes of Phase 1. Until
@@ -908,14 +908,14 @@ a card hands the file over and the bot goes on from what the owner saved:
 | Read and fill a form | L45 | |
 | Change text in place; remove hidden information from a file kept as it is | No row | "Open in Acrobat" |
 | Anything through Acrobat's or Office's own interface | One switched-off row for each, with its reason: the vendor's terms do not clearly allow another program to drive the app | The owner's own hand |
-| Sign, certify, accept | Never | Only the owner signs |
+| Name, date, initials or a picture of the signature in a field | By the owner's order (R-710) | |
+| Sign with a key, certify, accept | Never unasked; signing with a key is not built | Only the owner signs |
 
 **Documents** (R-193). Lane L45 owns file formats. On top of it a bot writes a tree of typed blocks, and code builds a
 PDF from the tree, the space's house style and a template. Values that come from a source are fields that code reads
 and then finds again at their own places in the built file. Fixed blocks of a template are copied by code. After each
-build code draws the pages, runs nine checks, and a model looks at up to six page pictures, for three rounds at most
-over all builds. A field is changed as a field, and a version in which anything else changed is discarded. Every
-build is a version. A file the bot makes loads nothing from outside. Only the owner signs.
+build code draws the pages and runs nine checks. A field is changed as a field, and a version in which anything else changed is discarded. Every
+build is a version. A file the bot makes loads nothing from outside. Nobody signs without the owner's order (R-710).
 
 **The view of a bot's computer** (R-197 to R-199). A computer is whatever fills one small interface; in this round it
 is the browser. The screen "Computer" in both apps shows the live picture with the site's address, the task, the step
@@ -1050,11 +1050,11 @@ made is a stored file with its card (L48 rules 30 to 37).
 - **A busy host.** A job runs at background priority, waits a few minutes for a loaded host, and catches up once
   after downtime (R-168).
 - **Cost hygiene:** each automation has a budget, offered at four times the worst first request of its model; one whose
-  results go unread, or that keeps hitting its budget, pauses itself and says so, and the two are counted apart; quiet
-  hours and a daily notification cap apply.
-- **Holds.** Each cause that stops an automation (the owner, an account, a budget, a restore, unread results, failures)
-  is a hold of its own. A hold ends only when its own cause does, and none starts work that another still stops. Unread
-  results stop holding when the owner opens the automation's thread or card, with no signature.
+  results go unread, or that hits its budget, says so and goes on at its next time (R-707); quiet hours and a daily
+  notification cap apply.
+- **Holds.** Each cause that stops an automation (the owner, an account, a restore)
+  is a hold of its own. A hold ends only when its own cause does, and none starts work that another still stops.
+  Unread results, failures and a budget hold nothing (R-707).
 - **System jobs** (backup, the session digest, clean-up) register with the run engine, so they run before the scheduler
   exists. The scheduler later adopts the same list.
 

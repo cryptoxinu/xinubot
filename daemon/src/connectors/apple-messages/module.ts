@@ -34,6 +34,8 @@ declare module '../../host.ts' {
   interface PortMap {
     /** The sign-in codes in the owner's texts, for the module that fills them in (L18b). No tool has it. */
     textCodes: CodeReader;
+    /** What reads the texts, for the wiki (L38c). */
+    texts: { connector: TextConnector };
   }
 }
 
@@ -52,7 +54,7 @@ export function appleMessagesModule(): DaemonModule {
     name: 'apple-messages',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'helper'],
-    wants: ['connections', 'refusedSearches', 'people', 'handoffs'],
+    wants: ['connections', 'refusedSearches', 'people', 'handoffs', 'ownerSessions'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -62,6 +64,7 @@ export function appleMessagesModule(): DaemonModule {
       const work = new AccountWork({ clock, store, connections: () => h.port('connections') });
       const texts = new TextConnector({ store, helper, work });
       registerConnection(textDescriptor(texts));
+      h.provide('texts', { connector: texts });
 
       const tool = textsTool({
         ...{ store, texts, mask, people: () => h.optional('people') },
@@ -75,7 +78,10 @@ export function appleMessagesModule(): DaemonModule {
 
       registerSender(APPLE_MESSAGES, new TextSender({ store, helper, texts }));
       registerNames(APPLE_MESSAGES, (_, account) => texts.groupNames(account));
-      registerSendFacts(APPLE_MESSAGES, textFacts({ store, texts }));
+      registerSendFacts(
+        APPLE_MESSAGES,
+        textFacts({ store, texts }, (r) => h.optional('ownerSessions')?.isOn(r) ?? false),
+      );
       registerSubjectRule('draft_message', 'send', APPLE_MESSAGES, textSubjects);
       registerTextSignature();
       const voices = { clock, store, texts, mask };

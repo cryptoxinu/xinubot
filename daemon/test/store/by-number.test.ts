@@ -77,6 +77,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/finders/look-back.ts': {
     'f.createdAt > since': 'what was noticed since the last morning card, which gives the time of it',
   },
+  'daemon/src/finders/repeats.ts': {
+    'm.created_at >=':
+      'within one hundred days for a calendar pattern; the number picks the last 500 messages',
+  },
   'daemon/src/gateway/newcomers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
@@ -132,6 +136,11 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/policy/same-yes.ts': {
     'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',
   },
+  'daemon/src/reminders/signals.ts': {
+    's.createdAt <= event.startUtc': 'the calendar event must start on or after the reminder was set',
+    's.createdAt <= momentOf(at)': 'the departure or arrival must be on or after the reminder was set',
+    'x.date > s.createdAt': 'only mail dated after the reminder was set can answer it',
+  },
   'daemon/src/restore/transaction.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
@@ -173,6 +182,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/scheduler/attention.ts': {
     'max(created_at)': 'the hours that a summary was about; what it leaves out is in the inbox all the same',
   },
+  'daemon/src/scheduler/away.ts': {
+    'runs.ended_at >': 'what came to its end while the owner was away, which is a span of time',
+    'runs.ended_at <': 'as above',
+  },
   'daemon/src/scheduler/brief.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
@@ -207,6 +220,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/tools/files/kept.ts': {
     'x.createdAt > end': 'of a file',
     'ORDER BY id': 'all of them are taken, and the order only lists them',
+  },
+  'daemon/src/tools/late-yes.ts': {
+    'p.endsAt > a.createdAt':
+      'whether what it is about had ended when it was asked for, against the time of an event',
   },
   'daemon/src/tools/session-search/index.ts': {
     'm.created_at >=': 'dates that somebody names',

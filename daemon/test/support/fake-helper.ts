@@ -67,7 +67,8 @@ const isBundle = (name: string): boolean => /^(connector|mcp)$/.test(kindOf(name
 
 /** The forms of contracts, section 8. */
 function isSecret(name: string): boolean {
-  if (['daemon.identity', 'push.apns', 'backup.key', 'backup.incoming'].includes(name)) return true;
+  if (['daemon.identity', 'push.apns', 'backup.key', 'backup.incoming', 'errands.key'].includes(name))
+    return true;
   const [kind = '', id = '', field, ...more] = name.split('.');
   if (more.length > 0 || !ACCOUNT.test(id)) return false;
   if (kind === 'site') return field !== undefined && ACCOUNT.test(field);
@@ -424,7 +425,7 @@ export class FakeHelper {
         this.secrets.set(name, str(p['value']));
         return { stored: true };
       case 'system.secret_delete':
-        if (!isSecret(name) || ['daemon.identity', 'backup.key', 'push.apns'].includes(name))
+        if (!isSecret(name) || ['daemon.identity', 'backup.key', 'push.apns', 'errands.key'].includes(name))
           throw new Refusal('policy_blocked', 'not a name to delete');
         this.secrets.delete(name);
         return { deleted: true };

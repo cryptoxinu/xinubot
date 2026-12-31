@@ -18,10 +18,12 @@ import { type Errand, errandOf } from './errand.ts';
 import {
   type AccessAnswer,
   accessOf,
+  goesUnopened,
   isMet,
   isUnaskedPicture,
   leavesOwner,
   movesRows,
+  runsBrought,
   startsByItself,
 } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
@@ -72,7 +74,7 @@ export function judge(
   const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
   if (answer === 'block' || (answer === 'allow' && !isLimited)) return alone;
-  if (!asking.every((x) => isAnswered(c, x))) return alone;
+  if (!asking.every((x) => isAnswered(c, x, judged.decision.earlier))) return alone;
   const { own } = c.a;
   // A vault offer needs the owner's card, including the whole address. No automatic signature on it.
   if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
@@ -80,7 +82,7 @@ export function judge(
   const isAgain = isSignedAgain(c);
   if (own !== undefined && answerOf(c).answer === 'ordered')
     return isAgain ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
-  if (isAgain) return alone;
+  if (isAgain || asking.some((x) => x.ruleId === 'dup.recent')) return alone;
   const standing = isLimited ? null : standingOrderOf(c, asking);
   return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
 }
@@ -202,12 +204,14 @@ function judgeAlone(
     disclosure: !told && (tight.disclosure === 'ask' || (isHeldBack && !isAsTold)),
     conditions,
   };
-  // What runs by itself, reaches others through a file, takes rows out online, is a picture that nobody ordered, or cannot
-  // be undone with full access, is asked for each time: no word given before answers it.
+  // What runs by itself, runs what others wrote, reaches others through a file, takes rows out online, is a picture that
+  // nobody ordered, or cannot be undone with full access, is asked for each time: no word given before answers it.
   const isEachTime =
     startsByItself(c) ||
     leavesOwner(c) ||
     movesRows(c) ||
+    goesUnopened(c) ||
+    runsBrought(c) ||
     isUnaskedPicture(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
   const uncovered =

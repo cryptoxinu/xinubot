@@ -37,6 +37,14 @@ struct XinuMacApp: App {
     .windowResizability(.contentMinSize)
     .defaultSize(Size.Mac.window)
     .commands { MacCommands(desk: desk, own: presence.own) }
+    Window("Today", id: "today-connections") {
+      if DayServices.enabled, let workspace = presence.around.open?.workspace, !workspace.isTryOut {
+        TodayChoices(day: MacDay(device: workspace.deviceId)).id(workspace.deviceId)
+      } else {
+        Text("Open Xinu Bot to choose your lists.").padding()
+      }
+    }.windowResizability(.contentSize).defaultLaunchBehavior(.suppressed).restorationBehavior(
+      .disabled)
     Window(KeySheet.title, id: KeySheet.window) {
       KeySheet(
         desk: desk, options: presence.around.options, isOpen: presence.around.open != nil)
@@ -78,6 +86,8 @@ private struct MacRoot: View {
     AppView(client: client, scanner: CodeScanner { _ in EmptyView() }, desk: desk)
       .environment(\.openKeptWindow, { [presence] in presence.kept.open($0) })
       .environment(\.macOptions, presence.around.options)
+      .environment(\.macFileChoices, MacFiles.controls(delegate.files))
+      .environment(\.workJournal, { [delegate] in AnyView(JournalCard(journal: delegate.journal)) })
       .environment(\.saidHere, { [presence] in presence.said($0) })
       .environment(\.talkGear, .mac)
       .environment(\.takesFile, { [presence] in presence.take(files: [$0]) })

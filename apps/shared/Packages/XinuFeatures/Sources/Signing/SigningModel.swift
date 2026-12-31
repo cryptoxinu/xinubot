@@ -446,6 +446,7 @@ final class SigningModel {
       if let change, NewBotText.begins(change) { break }
       show(.owner(body, change: change))
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
+    case .planLeave(let leave, _): show(.owner(.planLeave(leave), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
@@ -566,6 +567,7 @@ final class SigningModel {
       let card = change(of: body)
       await showOwner(body, change: card?.diff, blob: card?.diffBlob)
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
+    case .planLeave(let leave, _): show(.owner(.planLeave(leave), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .errand(let errand): show(.errand(errand))
@@ -772,9 +774,12 @@ final class SigningModel {
     return !wasLive
   }
 
-  /// Whose things a deletion is about, or the site whose codes are read, as the owner saw it on the page before.
+  /// The account, plan or site the owner saw on the previous page.
   var account: String? {
-    if case .purge(_, let name) = item.request { name } else { codes?.site }
+    switch item.request {
+    case .purge(_, let name), .planLeave(_, let name): name
+    default: codes?.site
+    }
   }
   /// The names of what is signed by its ids, as the card has them that offered exactly this.
   var codes: NoticeCodes? {

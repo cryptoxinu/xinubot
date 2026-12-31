@@ -71,7 +71,7 @@ export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALI
   theirs (id) AS (
     SELECT run_id FROM said WHERE id NOT IN (SELECT id FROM stops WHERE id IS NOT NULL)
     UNION SELECT c.run_id FROM cards c
-    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'secret_form', 'draft')
+    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'secret_form', 'redact_review', 'file_handoff', 'draft')
       AND c.resolved_by IN (SELECT value FROM json_each(?1))
     UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
   SELECT id FROM theirs ORDER BY id`;

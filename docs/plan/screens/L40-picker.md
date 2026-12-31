@@ -104,7 +104,8 @@ those in use.
   both words are asked again.
 - *Another address:* the host stands on the sign-in and on this page as "Address", and what is said of training is said of
   that host. The name is only what the owner calls it, also when it is the name of a company.
-- *What a plan is for:* one line, "Answers when you write. Timers and routines use another way." What is left of it are the
+- *What a plan is for:* one line, "The plan answers when you write. Whether routines may use it too, you say on the page
+  Models." (R-718). What is left of it are the
   numbers of its own program: "62 % left, full again at 18:00". The line of an OpenAI plan adds "shared with ChatGPT".
 - *A key that is not taken:* the Mac tries each key at the company first. One that is refused is not kept, the field is empty
   again and the sheet says so. When the company does not answer, the one before stays and the new one stays in the field, as

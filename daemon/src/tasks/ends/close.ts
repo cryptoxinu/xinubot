@@ -23,6 +23,8 @@ import {
   nothingDone,
   wordsAtEnd,
 } from './closing.ts';
+import { openLines, pickText } from '../compare/compare.ts';
+import { comparisonIn, resultOf } from '../compare/stored.ts';
 import { offerToGoOn } from './offer.ts';
 import type { Result } from './rows.ts';
 import { mendedText, resultIn } from './tables.ts';
@@ -112,14 +114,21 @@ const shownIn = (answers: readonly string[], task: TaskJson): Result | null => {
   }
   return null;
 };
-const atEnd = (r: Reader, { row, task }: AtWork, answers: readonly string[]): AtEnd => ({
-  codes:
-    task.result.form === 'comparison' || task.rules.some((x) => x.check?.kind === 'codes_all')
-      ? codesOf(r, readRun(r, row.runId).space, task).has
-      : NO_CODES.has,
-  ...{ reached: row.reached ?? { steps: [], sources: [] }, missing: row.missing },
-  ...{ rules: row.rules ?? [], result: shownIn(answers, task) },
-});
+/** What code read and put into the comparison counts before any table of an answer. */
+function atEnd(r: Reader, { row, task }: AtWork, answers: readonly string[]): AtEnd {
+  const comparison = comparisonIn(r, row, task);
+  return {
+    codes:
+      task.result.form === 'comparison' || task.rules.some((x) => x.check?.kind === 'codes_all')
+        ? codesOf(r, readRun(r, row.runId).space, task).has
+        : NO_CODES.has,
+    ...{ reached: row.reached ?? { steps: [], sources: [] }, missing: row.missing },
+    ...{
+      rules: row.rules ?? [],
+      result: comparison === null ? shownIn(answers, task) : resultOf(comparison),
+    },
+  };
+}
 
 /** At the end of a leg: what was checked goes into the row, so the next one and the end know it (rule 31). */
 export function closeLegOf(t: Tx, view: View, runId: string): void {
@@ -283,6 +292,19 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
     offerToGoOn(t, run, over, { row: open.row, canLeaveOut: all.some((x) => x.canLeaveOut) });
 }
 
-/** An answer as the owner's rules for the tasks of its run want it: rows left out and put in order, with a line on it. */
+/**
+ * An answer as the owner's rules for the tasks of its run want it: rows left out and put in order, with a line on it. Once
+ * the comparison is shown, code says above the answer which row is the pick of each group and links its page (rules 74 and
+ * 105). What the bot wrote stays as it wrote it: nobody can tell from its words which row it means.
+ */
 export const mendedFor = (r: Reader, view: View, runId: string, text: string): string =>
-  tasksIn(r, view, runId).reduce((now, { task }) => mendedText(now, task), text);
+  tasksIn(r, view, runId).reduce((now, { row, task }) => {
+    const mended = mendedText(now, task);
+    const comparison = row.look?.view === undefined ? null : comparisonIn(r, row, task);
+    if (comparison === null) return mended;
+    // It is said once, and again only when the rows have changed since.
+    const told = [mended, ...answersOf(r, runId)];
+    const isNew = (line: string): boolean => line !== '' && !told.some((x) => x.includes(line));
+    const parts = [...[pickText(comparison)].filter(isNew), mended, ...openLines(comparison).filter(isNew)];
+    return parts.filter((x) => x !== '').join('\n\n');
+  }, text);

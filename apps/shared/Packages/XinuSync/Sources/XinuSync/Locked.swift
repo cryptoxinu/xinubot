@@ -374,7 +374,8 @@ extension OwnerBody {
       true
     case .policy, .limit, .proposal, .automation, .resume, .folder, .resolve, .release, .mandate,
       .houseRemove, .houseNoHeat, .houseAct, .houseChoice, .houseCamera, .houseCameraSound,
-      .linkRelay, .healthKinds, .ownerPlace, .siteFill, .takeover, .restart, .call:
+      .linkRelay, .healthKinds, .ownerPlace, .siteFill, .takeover, .restart, .call,
+      .planLeave:
       false
     }
   }

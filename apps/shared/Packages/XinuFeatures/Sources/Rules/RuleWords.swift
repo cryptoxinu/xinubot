@@ -254,6 +254,10 @@ enum RuleWords {
       ["floor.install", "floor.package"],
       "Something new from outside gets in with this, so you look at each first."
     ),
+    (
+      ["full_access.asks.place"],
+      "You have opened no folder there for writing, so your word opens this one place."
+    ),
     (["floor.credential_release"], "A stored sign-in is used only when you say so, each time."),
     (
       ["floor.cross", "floor.sensitive", "other_space", "store."],

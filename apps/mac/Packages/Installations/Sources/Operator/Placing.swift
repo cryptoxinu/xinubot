@@ -28,7 +28,24 @@ extension Command {
     try? files.removeItem(atPath: fresh)
     try files.createDirectory(
       atPath: fresh, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
-    try system.copy(build: build, to: "\(fresh)/\(Self.appName)")
+    // Mount only a private copy of the approved image. The downloaded file could change
+    // between hashing it, opening the volume and copying the bundle.
+    if build.hasSuffix(".dmg") {
+      let staging = "\(fresh)/.input"
+      try files.createDirectory(
+        atPath: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      defer { try? files.removeItem(atPath: staging) }
+      let image = "\(staging)/host.dmg"
+      try files.copyItem(atPath: build, toPath: image)
+      guard try files.attributesOfItem(atPath: image)[.type] as? FileAttributeType == .typeRegular,
+        try system.check(build: image) == made
+      else {
+        throw ActFault("The image changed before it could be installed.")
+      }
+      try system.copy(build: image, to: "\(fresh)/\(Self.appName)")
+    } else {
+      try system.copy(build: build, to: "\(fresh)/\(Self.appName)")
+    }
     // The copy and not what it was made from: that could have been changed in between.
     guard try system.check(build: "\(fresh)/\(Self.appName)").version == version,
       try system.check(build: build) == made
@@ -57,7 +74,9 @@ extension Command {
     let status = status(bound.record)
     // Without an owner there is nobody whose word it would need, and nothing that could be lost.
     let isEmpty =
-      bound.record.installId == nil || (status?.fresh == true && status?.carriedAt == nil)
+      (bound.record.installId == nil && status?.installId == nil)
+      || (status?.isFresh(system.now()) == true && status?.fresh == true
+        && status?.carriedAt == nil)
     if !isEmpty || status?.ready != nil {
       guard let ready = status?.ready, ready == made else {
         throw ActFault(
@@ -68,15 +87,48 @@ extension Command {
     let from = placed(generation)
     guard from != made.version else { throw ActFault("it has version \(made.version) already") }
     let runs = try system.isSignedIn(bound.record.uid) && bound.record.off == nil
+    let asked = system.now()
     try logged(.place, generation) {
       var journal = Journal(
         op: UUID().uuidString.lowercased(), from: from, to: made.version, step: .ready,
         ranBefore: runs, at: system.now())
-      try journal.write(paths, generation)
       try bring(build, made, generation)
+      // The pending act reaches this installation alone. Its daemon checks a live proof before
+      // reporting ready again. A stopped account uses the verifier in its installed app.
+      if !isEmpty || status?.ready != nil {
+        try confirmed(bound, made, from: from, since: runs ? asked : nil)
+      }
+      try journal.write(paths, generation)
       try turn(bound, &journal, to: made.version, step: .placed)
       talk.say(try settle(bound, &journal))
     }
+  }
+
+  private func confirmed(
+    _ bound: Bound, _ made: InstallationStatus.Ready, from: String?, since: Int?
+  )
+    throws
+  {
+    let record = bound.record
+    let started = system.now()
+    repeat {
+      guard let latest = status(record), latest.ready == made,
+        let checked = latest.proofAt, checked <= system.now(),
+        record.installId == nil || record.installId == latest.installId
+      else { break }
+      guard let since else {
+        guard let from, let commit = latest.proofCommit else { break }
+        let app = "\(paths.releases(record.generation))/\(from)/\(Self.appName)"
+        try system.confirmPlacement(
+          app: app, account: bound.account, build: made, commit: commit, checked: checked)
+        return
+      }
+      if checked >= since, system.now() - checked < 120_000 { return }
+      talk.wait(1000)
+    } while system.now() - started < 120_000
+    throw ActFault(
+      "Placement is waiting for confirmation. Check private updates and try again. The earlier version is still in place."
+    )
   }
 
   /// Back to the version before, which nothing does by itself. One that was broken off is finished by the next, and never turned

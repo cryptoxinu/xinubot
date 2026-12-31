@@ -32,6 +32,9 @@ public enum Words {
     case .errand: "Form"
     case .call: "Call"
     case .screenHelp: "Help at the computer"
+    case .redactReview: "Places to black out"
+    case .fileHandoff: "A file for you"
+    case .document: "Document"
     case .find: "Noticed for you"
     case .secretForm: "For the vault"
     case .unknown:

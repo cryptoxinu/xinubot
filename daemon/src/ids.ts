@@ -5,16 +5,35 @@ import type { Clock } from './ports.ts';
 export const ID_PREFIXES = [
   ...(['thr', 'msg', 'run', 'stp', 'act', 'apr', 'crd', 'drf', 'dev', 'occ', 'fct', 'chk', 'ent'] as const),
   ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
-  ...(['trn', 'dfl', 'dce', 'fjb', 'itm', 'vw', 'wsh', 'mnd', 'ern', 'fpk', 'pic', 'och', 'exp'] as const),
-  'fnd',
+  ...([
+    'trn',
+    'dfl',
+    'dce',
+    'fjb',
+    'doc',
+    'itm',
+    'vw',
+    'wsh',
+    'mnd',
+    'ern',
+    'fpk',
+    'pic',
+    'och',
+    'exp',
+    'ofr',
+    'fnd',
+  ] as const),
   ...(['mpc'] as const),
+  // Work in the bot's own Mac.
+  ...(['dpr', 'djb'] as const),
   // The house.
   ...(['rm', 'hl', 'prt', 'grp'] as const),
 ] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 export type NewId = (p: IdPrefix) => string;
 
-const DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** Of our ids: no letter that looks like a digit. */
+export const DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const RANDOM_BITS = 80n;
 
 function encode(value: bigint, length: number): string {

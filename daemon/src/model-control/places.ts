@@ -11,7 +11,7 @@ import type { ModelRef } from '../models/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import { threadUpdated } from '../runtime/session.ts';
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import { HEADROOM_PCT } from './balanced.ts';
 import { sameModel } from './labels.ts';
 import { AUTOMATIC, type Place, type Role, type Selection } from './types.ts';
@@ -79,6 +79,7 @@ const chosenIn = (value: Json, role: Role): InEntry[] => {
 };
 
 export interface PlacesParts {
+  wake?: () => void;
   clock: Clock;
   home: () => HomeRepo | null;
   roster: () => Roster | null;
@@ -165,6 +166,7 @@ export class Places {
            DO UPDATE SET choice = excluded.choice, updated_at = excluded.updated_at`,
         ).run([scope, id, role, JSON.stringify(choice), now, now]);
     }
+    if (this.#o.wake !== undefined) openOf(t).afterCommit.push(this.#o.wake);
     // One for a message that was never sent, or whose run is long over.
     t.prepare("DELETE FROM model_choices WHERE scope_kind = 'message' AND updated_at < ?").run([
       now - MESSAGE_WAITS_MS,

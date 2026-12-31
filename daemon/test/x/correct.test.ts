@@ -149,7 +149,7 @@ test('x.delete_own: any post of the owner is deleted after one yes, an old one a
 
   const theirs = x.x.add({ by: x.other, text: 'Not yours.', names: [x.me.id] });
   assert.match((await takesBack(x, theirs.id)).heard, /Somebody else wrote this post/);
-  assert.match((await takesBack(x, '4242')).heard, /no such post on X/);
+  assert.match((await takesBack(x, '4242')).heard, /post is not available on X/);
   assert.deepEqual([deletes(), postings(x.x)], [2, 1]);
 });
 

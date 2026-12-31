@@ -36,6 +36,9 @@ export const OURS = [
   '--webrtc-ip-handling-policy=disable_non_proxied_udp',
   '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
   '--disable-session-crashed-bubble',
+  // Many a sign-in is meant to last until the browser closes. The owner's does not close; this one rests and changes its
+  // account all day. So Chrome keeps those in its own folder. The pages it would bring back too are taken away at each start.
+  '--restore-last-session',
   '--force-device-scale-factor=1',
   '--window-size=1280,900',
   `--disable-features=${FEATURES_OFF.join(',')}`,

@@ -390,6 +390,19 @@ good(
   owner('health_kinds', { revision: 4, kinds: ['pulse'], from: '2027-01-19' }),
 );
 good('owner, where the phone is, for one question', 'OwnerBody', owner('owner_place'));
+good(
+  'owner, a plan for all work in the background',
+  'OwnerBody',
+  owner('plan_leave', { account: id('acc'), work: { kind: 'all' }, turnsPerDay: 20 }),
+);
+good(
+  'owner, a plan for one routine',
+  'OwnerBody',
+  owner('plan_leave', {
+    ...{ account: id('acc'), turnsPerDay: 5 },
+    work: { kind: 'automation', bot: 'xinu', slug: 'morning' },
+  }),
+);
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',

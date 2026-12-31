@@ -145,6 +145,9 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// The plans that are signed in, with what may use them unasked.
+    public var leaves = ModelLeavesAnswer(plans: [], routines: [], suggested: 20, newDayAt: 0)
+
     /// The day as it puts it together, and what it held back. Nil: it is too old to have one.
     public var today: Today?
     public var heldBack: [HeldBackRow] = []
@@ -1018,6 +1021,8 @@
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "owner-place", _), (_, "place", _):
         return try answerOwnerPlace(method, words, fields, body, device)
+      case (_, "models", 2...) where words[1] == "leaves":
+        return try answerLeaves(method, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
@@ -1205,6 +1210,10 @@
         taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
       case ("GET", "vault", _): return try json(vault(words, asked, device))
+      case ("GET", "secrets", 3) where words[1] == "once":
+        guard let card = cards.first(where: { $0.id == words[2] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        return try json(SecretOnceAnswer(page: "https://sign-in.example/page"))
       case ("GET", _, _):
         guard
           let page = try page(
@@ -1572,6 +1581,16 @@
         }
         if let words = request.words, let chip { say(words, chip, device, request.clientOpId) }
         return try json(answer)
+      case ("secrets", _) where words[1] == "once" && words.count == 3:
+        guard let card = cards.first(where: { $0.id == words[2] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        update(card.id) {
+          if case .secretForm(var form) = $0.body {
+            form.given = true
+            $0.body = .secretForm(form)
+          }
+        }
+        resolve(card.id, by: device)
       case ("devices", "drop-approval"):
         let request = try read(DropApprovalRequest.self, body)
         guard words[1] == device, policy.keyId(of: device) == request.keyId else {

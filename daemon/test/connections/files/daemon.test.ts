@@ -53,11 +53,13 @@ const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
 async function connect(
   d: WholeDaemon,
-  service: 'google' | 'microsoft',
+  service: 'google' | 'microsoft' | 'google_picked',
   auth: ReturnType<typeof startAuth>,
+  pick?: (url: string) => void,
 ): Promise<{ root: string; files: string }> {
   const { accounts } = await d.phone.change('POST', '/accounts', {
-    ...{ service, space: 'personal', parts: [`${service}_files`] },
+    ...{ service, space: 'personal' },
+    ...(service === 'google_picked' ? {} : { parts: [`${service}_files`] }),
   });
   const { id: root = '' } = (accounts as unknown as ConnectionView[])[0] ?? {};
   const view = async (): Promise<ConnectionView> => {
@@ -65,23 +67,47 @@ async function connect(
     return said.accounts.find((a) => a.id === root) ?? assert.fail('it is not in the list');
   };
   const values = {
-    client_id: service === 'google' ? GOOGLE_CLIENT : MICROSOFT_CLIENT,
+    client_id: service === 'microsoft' ? MICROSOFT_CLIENT : GOOGLE_CLIENT,
     client_secret: SECRET,
   };
   for (let i = 0; i < 20 && (await view()).next === 'guide'; i += 1) {
     for (const [entry, value] of Object.entries(values))
-      if (entry === 'client_id' || service === 'google')
+      if (entry === 'client_id' || service !== 'microsoft')
         await d.phone.change('POST', `/secrets/connector.${root}`, { entry, value }).catch(() => undefined);
     await d.phone.change('POST', `/accounts/${root}/reauth`, { mode: 'check' });
   }
   const { url } = (await d.phone.change('POST', `/accounts/${root}/oauth/start`, {
     redirect: { kind: 'loopback', port: 49391 },
   })) as unknown as { url: string };
+  pick?.(url);
   const back = auth.consent(url, { as: sam });
   const done = await d.phone.change('POST', `/accounts/${root}/oauth/finish`, back);
   assert.equal(done['status'], 'connected', JSON.stringify(done));
-  return { root, files: (await view()).parts?.[0]?.id ?? assert.fail('it has no files') };
+  return {
+    root,
+    files:
+      service === 'google_picked' ? root : ((await view()).parts?.[0]?.id ?? assert.fail('it has no files')),
+  };
 }
+
+test('daemon.google_picked: the signed-in picker grants only the selected file', async (t) => {
+  const web = await startFixtureWeb(t);
+  const google = startAuth(web, systemClock, PROFILES.google);
+  google.clients.set(GOOGLE_CLIENT, SECRET);
+  const drive = new FakeGoogleDrive(web, google, sam);
+  for (const id of ['one', 'two'])
+    drive.add({ id, name: `Draft ${id}.txt`, type: 'text/plain', body: Buffer.from(id) });
+  const d = await wholeDaemon(t, [], { web, googlePicked: true });
+  const { files } = await connect(d, 'google_picked', google, (url) => drive.pick(url, ['two']));
+  const cloud = d.host.port('cloudFiles');
+  const account = { id: files, space: 'personal' };
+  assert.deepEqual(
+    (await cloud.search(account, { words: ['draft'] }, 5)).hits.map((h) => h.fileId),
+    ['two'],
+  );
+  assert.equal(cloud.mayWrite(account), false);
+  await assert.rejects(cloud.meta(account, 'one'));
+});
 
 test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves nothing, a pause stops all, and a quiet day asks for nothing', async (t) => {
   const web = await startFixtureWeb(t);
@@ -128,6 +154,10 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
     services: { id: string; parts?: { id: string }[] }[];
   };
   const parts = services.flatMap((s) => (s.parts ?? []).map((p) => p.id));
+  assert.equal(
+    services.some((s) => s.id === 'google_picked'),
+    false,
+  );
   // Mail, the calendar and the contacts are parts of the same suites, and each module brings them.
   const both = (suite: string): string[] =>
     ['calendar', 'contacts', 'files', 'mail'].map((part) => `${suite}_${part}`);

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { LONGEST_MS } from '../../src/engine/freeze.ts';
 import { until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { type LoopTest, calls, loopLab, says } from '../support/loop-lab.ts';
 import type { Seen } from '../support/scripted-provider/script.ts';
 import { type FakeTool, fakeTool, words } from '../support/tool-start.ts';
 
-const HOUR = 60 * 60_000;
 const OPS = ['read', 'keep', 'send'] as const;
 const reasonOf = (x: LoopTest, run: string): unknown =>
   x.events('run.state').findLast((e) => e['runId'] === run)?.['reason'];
@@ -53,7 +53,7 @@ const refuse = ({ x }: Waiting): void => {
 const ENDINGS: [string, (w: Waiting) => unknown, boolean, RegExp][] = [
   ['approved', ({ x }) => x.approve(newest(x)), true, /did it/],
   ['refused', refuse, false, /refused|said no|not allowed/i],
-  ['expired', ({ x }) => x.clock.advance(HOUR + 1), false, /expired|time/i],
+  ['expired', ({ x }) => x.clock.jump(LONGEST_MS + 1), false, /expired|time/i],
   [
     'approved after a restart',
     async ({ x }) => {

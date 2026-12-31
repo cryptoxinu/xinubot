@@ -104,7 +104,19 @@ final class HostModel {
     }
   }
 
+  private func warnBeforeExpiry() {
+    let defaults = UserDefaults.standard
+    let expiry = defaults.double(forKey: "privateUpdatesExpire")
+    let today = Calendar.current.startOfDay(for: .now).timeIntervalSince1970
+    guard expiry > 0, defaults.double(forKey: "privateUpdatesWarned") < today,
+      let warning = UpdateReader.warning(until: Date(timeIntervalSince1970: expiry))
+    else { return }
+    defaults.set(today, forKey: "privateUpdatesWarned")
+    tell(warning)
+  }
+
   private func show(_ view: HostView, _ login: SMAppService.Status) {
+    if view.state == .serving { warnBeforeExpiry() }
     state = view.state
     // Only a fresh answer counts; the last one says nothing about now.
     isPaused = view.state == .serving && view.status?.paused == true

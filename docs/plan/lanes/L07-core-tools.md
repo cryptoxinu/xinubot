@@ -62,7 +62,7 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 | `files_write.move` | `from`, `to` | `from`, `to` | by zone, both ends |
 | `files_write.trash` | `paths[]` (1 to 100) | `trashed[]`, `failed[]` | by zone |
 | `shell.run` | `command` (1 to 8000), `environment?` (`workspace` by default, `container`), `cwd?`, `folders?` (folder ids to mount, at most 4), `timeoutSeconds?` (1 to 600, from when the sandbox is up), `reason?` (at most 200) | `status` (`exited`, `timed_out`, `killed`, `cancelled`), `exitCode?`, `output`, `omittedBytes`, `outputPath?`, `durationMs` | by command class |
-| `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true), `missing?` (at most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused`; R-178) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
+| `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true), `missing?` (at most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused`; R-178), `another?` (it is not one of the questions that `not_asked` named) | `cardId`, `status` (`answered`, `expired`, `cancelled`, `not_asked`), `option?`, `text?`, `open?` (what earlier runs of the routine still ask) | internal_write |
 | `send_card.text` | `markdown` (1 to 20,000) | `cardId` | internal_write |
 | `send_card.file` | `path`, `name?` | `cardId`, `blob`; a handler from `registerFilePreview(suffix, fn)` may check the file and fill the card's `preview` (used by L27) | internal_write |
 | `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`, and for the run card of R-378 `waiting` and `skipped`; 1 to 20), `note?` (at most 80 characters) and `action?` (one of the engine's own: `sign_in`, `open_computer`, `open_link`) for a step, `cardId?` to update | `cardId` | internal_write. Where the kit of `08-rulings.md`, section 27, replaces this card, the same four things hold there and that change is taken in place of this one (R-388) |
@@ -125,8 +125,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
    |---|---|---|---|
    | `sensitive` | On the list of rule 3 | `policy_blocked` | `policy_blocked` |
    | `workspace` | This run's `files/` or `tmp/` | allowed | internal write |
-   | `folder_read`, `folder_write` | Inside a confirmed folder of the run's space; the deepest folder decides | allowed | only in `folder_write`: external effect, an ordinary ask that a grant for the folder covers |
-   | `outside` | Anything else | an ordinary ask with no subject, so only once or deny | `policy_blocked`, with a hint that the owner can add the folder |
+   | `folder_read`, `folder_write` | Inside a confirmed folder of the run's space; the deepest folder decides | allowed | in `folder_write`: external effect, an ordinary ask that a grant for the folder covers. In `folder_read` as in `outside` |
+   | `outside` | Anything else | an ordinary ask with no subject, so only once or deny | the same, each time anew (`full_access.asks.place`): the owner's yes opens this one place, and no version before is kept |
 
    A folder of the other space is refused, not asked about.
 3. The sensitive list is one file used by the tools, L06's hard blocks and the sandbox: SSH, GPG and cloud-credential
@@ -196,9 +196,11 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
     values; then the install is asked about like any other command and a grant may cover it. A new package, a changed
     version or source, and an install without a fixed version always ask by name, and no grant covers them. The daemon
     fetches what was approved (CHANGES 1122); a job has no network.
-18. **Untrusted code.** A command that starts a file of origin `untrusted`, hands it to an interpreter or uses it as the
-    build file of its folder answers `unsupported` before any prompt, and names the file. The profile also denies
-    executing such files. Text the bot wrote itself runs in the workspace.
+18. **Code from outside.** A command that starts a file of origin `untrusted`, hands it to an interpreter or uses it as
+    the build file of its folder is no refusal: it asks each time, in every mode, and the card shows the whole script below
+    the command (`full_access.asks.brought`; one that is no text is named as such). The yes holds for these very bytes. It
+    runs in the same sandbox, without the net. The profile denies executing every other such file, so code that somebody
+    sent never runs by itself. Text the bot wrote itself runs in the workspace.
 | # | Rule |
 |---|---|
 | 19 | Every job runs in the sandbox, whatever its class. The profile denies by default. It allows reading system libraries and tools, the workspace and the mounted folders, but nothing that is closed to the run inside one: the data folder, a folder of another space, a folder without a signature that counts (`Folders.layers`, which the path guard follows too); writing `files/` and `tmp/`; starting programs from system folders and the workspace. It denies all network, the helper channel, Keychain services, Apple events, signals to other processes, every question about a process outside the job (its arguments and environment, its number, path, folder and files; R-534), the sockets and connections and the devices they use, the sensitive list, and `open`, `launchctl`, `osascript` and `security`. |
@@ -237,7 +239,7 @@ differ.
 
 | # | Rule |
 |---|---|
-| S1 | **Files that load nothing from outside (R-270, SEC-296).** A file written in an `untrusted` context is stored without outward references: remote pictures, styles, scripts, fonts, frames and templates are removed from HTML, SVG and office formats by code, and the result says how many were removed. A `file` card shows such a file as text or as a picture, never in a view that loads. |
+| S1 | **Files that load nothing from outside (R-270, SEC-296).** A file written in an `untrusted` context is stored without outward references: remote pictures, styles, scripts, fonts, frames and templates are removed from HTML, SVG and office formats by code, and the result says how many were removed. Scripts that stand in a page which the bot wrote for the owner stay and run, and its policy lets them reach nobody; those in a page of a stranger go. A file of a stranger that is moved to a place of the owner is quieted the same way in the workspace, before anybody is asked, and never held back for it. Links to follow stay. What nobody can look into, as with a password, goes as it is, and the answer says so. A `file` card shows such a file as text or as a picture, never in a view that loads. |
 | S2 | **Nothing private in arguments (SEC-303).** A shell job gets its input through standard input or a file in the workspace. No message text, memory or secret is put into an argument or an environment value, since every account on a Mac can read those. The temporary path of a job is `tmp/` on the data volume. |
 
 ## Files
@@ -264,7 +266,7 @@ command corpus `daemon/test/fixtures/commands.yaml`, new cases in `security/corp
 | `limits`, `clean-env`, `output-redaction` | integration | Each limit stops the job; a canary in the daemon's environment is not visible to it; planted secrets in output are stored nowhere (ST-30) |
 | `question-restart`, `card-origin`, `digest-source`, `digest-gaps`, `not-read`, `workspace-sweep` | integration | Rules 26 to 30: a gap registered inside the range is on the card though the script says "complete"; a voice note is listed as not read; with the fake clock old runs go and waiting runs stay |
 | `module-off` | integration | The canary hangs: the shell answers `tool_failed`, the daemon serves and a question is answered; a late answer of the first try changes nothing |
-| `file.no_outward_refs`, `shell.args_clean` | integration | ST-184: an HTML, an SVG and an office file made from a tainted context hold no outward reference when stored and shown. A canary given to a job is in no argument and no environment value while it runs, and nothing lands in a system temporary folder |
+| `file.no_outward_refs`, `files.goes_out_quiet`, `shell.args_clean` | integration | ST-184: an HTML, an SVG and an office file made from a tainted context hold no outward reference when stored and shown. One of a stranger goes where the owner says, and loads nothing there. A canary given to a job is in no argument and no environment value while it runs, and nothing lands in a system temporary folder |
 
 ## Gate
 | Command | Passes when |
@@ -286,7 +288,7 @@ command corpus `daemon/test/fixtures/commands.yaml`, new cases in `security/corp
 | SEC-042, SEC-078 | Rule 3: one list for the tools, the policy engine and the sandbox |
 | SEC-077, SEC-081 | Rules 18 to 20; no unsandboxed operation exists |
 | SEC-079, SEC-080, SEC-082 | Rules 2, 10 to 17 |
-| SEC-083 | Rule 18: such code is refused until L31 |
+| SEC-083 | Rule 18: such code runs only once the owner has seen it, and in the sandbox |
 | SEC-085, SEC-107; SEC-100, SEC-113 | Rules 25 and 30; rule 9 |
 
 ## Audit notes

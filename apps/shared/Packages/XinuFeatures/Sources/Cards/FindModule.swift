@@ -19,17 +19,20 @@ public enum FindModule: CardModule {
       body.title.allSatisfy(\.isWhitespace) ? Words.kind(FindModule.kind.rawValue) : body.title
     }
 
-    func answer(_ state: FindStateRequest.State, _ act: NoticedAct? = nil) -> ActionEffect {
-      .queue(FindModule.said(state, act, of: body.findId, thread: thread, card: card))
+    func answer(_ state: FindStateRequest.State, _ act: NoticedAct? = nil, line: Int? = nil)
+      -> ActionEffect
+    {
+      .queue(FindModule.said(state, act, line: line, of: body.findId, thread: thread, card: card))
     }
   }
 
   /// The same from a card and from a row of the day.
   static func said(
-    _ state: FindStateRequest.State, _ act: NoticedAct? = nil, of find: NoticedId,
+    _ state: FindStateRequest.State, _ act: NoticedAct? = nil, line: Int? = nil, of find: NoticedId,
     thread: ThreadId?, card: CardId?
   ) -> Mutation {
     var fields: JSONObject = ["state": .string(state.rawValue)]
+    fields["line"] = line.map { .integer(Int64($0)) }
     fields["act"] = act.map { .string($0.rawValue) }
     return Mutation(
       kind: .answer, route: "POST /finds/\(find)/state", body: fields, threadId: thread,
@@ -49,14 +52,17 @@ public enum FindModule: CardModule {
     }
     var seen: Set<String> = []
     // An act that this version does not know has no button: nobody could say what it does.
+    func key(_ choice: NoticedChoice) -> String {
+      choice.act.rawValue + (choice.line.map { ".\($0)" } ?? "")
+    }
     let choices = (model.body.choices + (model.body.extra ?? [])).filter {
       NoticedAct.known.contains($0.act) && !$0.label.isEmpty
-        && seen.insert($0.act.rawValue).inserted
+        && seen.insert(key($0)).inserted
     }
     return choices.enumerated().map { place, choice in
       CardAction(
-        id: choice.act.rawValue, title: "\(choice.label)", style: place == 0 ? .main : .plain,
-        effect: model.answer(.yes, choice.act), ends: choice.act == .done)
+        id: key(choice), title: "\(choice.label)", style: place == 0 ? .main : .plain,
+        effect: model.answer(.yes, choice.act, line: choice.line), ends: choice.act == .done)
     }
       + (more.contains(.later)
         ? [CardAction(id: "later", title: "Later", effect: model.answer(.later))] : [])
@@ -87,6 +93,10 @@ public enum FindModule: CardModule {
     case .expiry: "calendar.badge.exclamationmark"
     case .conflict: "calendar"
     case .meeting: "person.2"
+    case .change: "calendar.badge.clock"
+    case .repeat: "repeat"
+    case .prepare: "list.clipboard"
+    case .travel: "car"
     case .unknown: "eye"
     }
   }
@@ -165,7 +175,9 @@ private struct FindView: View {
   /// A draft has a talk of its own, and the way there. Nothing of it is sent before the owner sends it.
   @ViewBuilder private func prepared(_ made: NoticedPrepared) -> some View {
     if made.kind == .draft, let thread = made.threadId {
-      WordButton("Open the draft", .ink, id: "find.draft") {
+      WordButton(
+        card.kind == .change ? "\(made.text)" : "Open the draft", .ink, id: "find.draft.\(thread)"
+      ) {
         stage.open(nil)
         stage.talk = thread
       }

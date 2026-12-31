@@ -93,6 +93,13 @@ struct TodayPage: View {
 
   private func more(_ row: TodayRow) -> [DayAct] {
     var acts: [DayAct] = []
+    for choice in row.repairs ?? [] {
+      guard let line = choice.line, NoticedAct.known.contains(choice.act) else { continue }
+      acts.append(
+        DayAct(id: "\(row.id).repair.\(line)", words: choice.label) {
+          Task { await model.repair(choice, on: row, stage) }
+        })
+    }
     if row.more.contains(.notRight), row.on?.findId != nil {
       acts.append(
         DayAct(id: "\(row.id).not_right", words: "Not right") {

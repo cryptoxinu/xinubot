@@ -31,6 +31,7 @@ const VIEW = ulid('vw', 1);
 const ITEM = ulid('itm', 1);
 const HOUSE_PART = ulid('prt', 1);
 const ERRAND = ulid('ern', 1);
+const DOCUMENT = ulid('doc', 1);
 const HOUSE_DEVICE = ulid('dev', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
@@ -72,6 +73,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   wishes: { kind: 'not_built', count: 1 },
   taught: { home: 'task', state: 'done', from_at: 0, to_at: 9 },
   task_runs: { rev: 1, end: null },
+  task_offers: { points: 1, capture: null },
   occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok' },
   collections: { space: 'work', slug: 'planted' },
@@ -132,6 +134,12 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   },
   doc_edits: { kind: 'new', state: 'settled' },
   file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
+  desk_jobs: { kind: 'command', state: 'over', can_retry: 0, stop_requested: null },
+  documents: {
+    ...{ id: DOCUMENT, kind: 'contract', state: 'draft', template: 'lease', template_digest: 'as-it-was' },
+    form_sha: 'e'.repeat(64),
+  },
+  doc_versions: { doc_id: DOCUMENT, n: 1, made_by: 'owner', format: 'pdf', finished: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -187,12 +195,15 @@ const PREFIX: Readonly<Record<string, string>> = {
     picture_refs: 'pic',
     made_pictures: 'mpc',
     task_runs: 'trn',
+    task_offers: 'ofr',
     sessions: 'ses',
     house_rooms: 'rm',
     house_links: 'hl',
     house_groups: 'grp',
     doc_edits: 'dce',
     file_jobs: 'fjb',
+    desk_projects: 'dpr',
+    desk_jobs: 'djb',
     find_picks: 'fpk',
     finds: 'fnd',
     wishes: 'wsh',
@@ -208,6 +219,8 @@ const OF_DEVICES = ['house_rooms', 'house_parts', 'house_state', 'house_log', 'h
 /** Every table with such a column, or with labels, which can name one, and what hangs on it. */
 export const tablesOfAccounts = (x: MemoryTest): string[] => [
   ...OF_DEVICES,
+  // Its versions say where it came from.
+  'documents',
   ...x.store.readTx((r) =>
     r
       .prepare(
@@ -330,6 +343,7 @@ export function plant(x: MemoryTest): string {
     'update/listener',
     'work/file-jobs/fjb_1',
     'run/mac-files',
+    'run/mac-work',
   ]) {
     const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

@@ -105,6 +105,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // which device it was, as what is done there goes on after the answer.
   'POST /models/automatic': 'kept',
   'POST /models/allow': 'refused',
+  'PUT /models/leaves': 'refused',
+  'POST /models/leaves/less': 'refused',
   'POST /models/doors/{id}': 'refused',
   'POST /models/sign-ins/{id}': 'refused',
   'DELETE /models/sign-ins/{id}': 'refused',
@@ -134,6 +136,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/rekey': 'refused',
   'POST /vault/show': 'refused',
   'POST /secrets/vault': 'refused',
+  'POST /secrets/once/{id}': 'refused',
   // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
   'POST /trackers/{space}/{slug}/records': 'refused',
   'POST /records/{id}/undo': 'refused',
@@ -157,7 +160,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
+  'POST /today/device': 'refused',
   'POST /notes/answers': 'own',
+  'POST /files/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
@@ -278,10 +283,12 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
 };
 
-/** What a device is told only when it is the owner's (R-564). Every other route that only reads waits for nothing. */
+/**
+ * What a device is told only when it is the owner's (R-564), as the page where they sign in to a plan of theirs (R-729).
+ * Every other route that only reads waits for nothing.
+ */
 const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>([
-  'GET /restore',
-  'GET /restore/staging',
+  ...(['GET /restore', 'GET /restore/staging', 'GET /secrets/once/{id}'] as const),
   ...(['GET /exports', 'GET /exports/preview', 'GET /exports/{id}', 'GET /exports/{id}/file'] as const),
   // All of the owner's data, sealed as it is.
   ...(['GET /backup/relay', 'GET /backup/relay/{name}'] as const),

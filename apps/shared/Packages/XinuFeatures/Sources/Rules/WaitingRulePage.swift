@@ -129,6 +129,16 @@ struct FolderPage: View {
   let stage: Stage
   @State private var path = ""
   @State private var mayWrite = false
+  @State private var choices: [FolderInfo] = []
+  private var selected: FolderInfo? {
+    let name = path.trimmingCharacters(in: .whitespaces)
+    let found = choices.filter {
+      $0.path == name
+        || ($0.path as NSString).lastPathComponent.localizedCaseInsensitiveCompare(name)
+          == .orderedSame
+    }
+    return found.count == 1 ? found.first : nil
+  }
   @State private var space: Slug = "personal"
   @State private var isBusy = false
   @State private var staged: String?
@@ -143,11 +153,22 @@ struct FolderPage: View {
         )
         .frame(maxWidth: .infinity)
         VStack(alignment: .leading, spacing: Space.s) {
-          TextField("/Users/me/Documents/Taxes", text: $path).plainEntry().font(Letters.message)
+          ForEach(choices, id: \.folderId) { choice in
+            Button {
+              path = choice.path
+              if choice.access != .write { mayWrite = false }
+            } label: {
+              Label(
+                choice.path, systemImage: selected == choice ? "checkmark.circle.fill" : "folder"
+              )
+              .font(Letters.message).fixedSize(horizontal: false, vertical: true)
+            }
+          }
+          TextField("Folder name or full path", text: $path).plainEntry().font(Letters.message)
             .entryLook().accessibilityLabel("The folder on your Mac")
             .accessibilityIdentifier("folder.path")
           Text(
-            "Its whole path. On your Mac, hold Option and choose Copy as Pathname in the Finder."
+            "Choose a folder in Xinu Host under Permissions. Then tap it here or say its name."
           )
           .font(Letters.small).foregroundStyle(Tint.text2)
         }
@@ -155,7 +176,7 @@ struct FolderPage: View {
           Text("My bots may")
           InlinePill(mayWrite ? "read and change" : "only read", id: "folder.access") {
             Button("only read") { mayWrite = false }
-            Button("read and change") { mayWrite = true }
+            Button("read and change") { mayWrite = true }.disabled(selected?.access == .read)
           }
           Text("it, for")
           InlinePill(Words.space(space), id: "folder.space") {
@@ -176,10 +197,19 @@ struct FolderPage: View {
         }
       }
       .disabled(
-        isBusy || !path.trimmingCharacters(in: .whitespaces).hasPrefix("/")
+        isBusy || (selected == nil && !path.trimmingCharacters(in: .whitespaces).hasPrefix("/"))
+          || (mayWrite && selected?.access == .read)
           || !workspace.link.isLive)
     }
     .rereads(workspace, stage) {
+      if staged == nil {
+        do {
+          choices = try await workspace.load("/folders", as: FolderFilesPage.self).choices ?? []
+        } catch {
+          choices = []
+          stage.problem = Words.problem(error)
+        }
+      }
       // It was signed, or put away: either way it waits no longer.
       guard let staged, let rules: WaitingChanges = try? await workspace.load("/policy") else {
         return
@@ -193,14 +223,15 @@ struct FolderPage: View {
   }
 
   private func share() async {
-    let path = path.trimmingCharacters(in: .whitespaces)
+    let path = selected?.path ?? path.trimmingCharacters(in: .whitespaces)
     let name = path.split(separator: "/").last.map(String.init) ?? path
     do {
-      let ask = try await OwnerAsk.folder(
-        [
-          "kind": .string("folder"), "path": .string(path), "label": .string(name),
-          "access": .string(mayWrite ? "write" : "read"), "space": .string(space),
-        ], workspace)
+      var item: JSONObject = [
+        "kind": .string("folder"), "path": .string(path), "label": .string(name),
+        "access": .string(mayWrite ? "write" : "read"), "space": .string(space),
+      ]
+      if let selected { item["hostChoice"] = .string(selected.folderId) }
+      let ask = try await OwnerAsk.folder(item, workspace)
       staged = ask.change
       await stage.perform(.sign(.owner(ask.body)), card: nil)
     } catch { stage.problem = Words.problem(error) }

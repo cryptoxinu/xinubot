@@ -31,6 +31,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
   learn_findings: PASSING,
+  apple_lists: 'only after a Mac shares selected lists',
   finds: 'only once something was noticed in a mailbox or a calendar, which no kept installation has',
   find_history: 'what became of what was noticed',
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',
@@ -43,6 +44,10 @@ export const EMPTY: Readonly<Record<string, string>> = {
   plan_turns: 'only once a run draws on a signed plan leave, which no kept installation does',
   plan_waits:
     'only once a run the owner did not start waits for a plan sign-in that his own work holds, which needs a leave',
+  task_offers: 'only once a run has looked up the places of a taught task, which needs a Chrome',
+  site_pace: 'only once a run has looked at such a place, and for a week',
+  desk_projects: 'only once a bot has worked in its own Mac, which is switched off',
+  desk_jobs: 'only once a bot has worked in its own Mac, which is switched off',
   vault_keys: 'only once a device of the owner has set up the vault, which is switched off',
   way_presses: 'only once the owner has pressed Undo or taken over, and it is one more line about that act',
   way_past: 'only once the owner has asked for the look at their past mail',

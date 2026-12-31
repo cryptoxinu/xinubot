@@ -8,7 +8,10 @@ import { dayOf } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
+import type { Reminders } from '../scheduler/reminders.ts';
 import type { Store } from '../store/index.ts';
+import { changed } from './changes.ts';
+import { documents } from './ahead.ts';
 import type { Finds } from './book.ts';
 import {
   type Placed,
@@ -40,6 +43,7 @@ export interface CalendarLookParts {
   store: () => Store;
   log: () => Logger;
   finds: Finds;
+  reminders?: () => Reminders | null;
   calendar: () => CalendarConnector | null;
   mail: () => MailConnector | null;
   /** The owner can turn all of this off while a look is on. */
@@ -63,10 +67,13 @@ export class CalendarLook {
     const all: Placed[] = [];
     const accounts = SPACES.flatMap((space) => calendar.accounts(space).map((a) => ({ a, space })));
     let isWhole = accounts.length > 0;
+    const complete = new Set<string>();
     for (const { a, space } of accounts)
       try {
         const look = await calendar.list(a, { start: now, end: now + AHEAD }, { whose: 'mine' });
-        isWhole &&= look.isWhole && look.failed.length === 0 && look.partly.length === 0;
+        const whole = look.isWhole && look.failed.length === 0 && look.partly.length === 0;
+        if (whole) complete.add(a.id);
+        isWhole &&= whole;
         all.push(...look.events.map((e) => ({ e, space, isStrange: this.#isStrange(space, a, e) })));
       } catch (e) {
         isWhole = false;
@@ -81,6 +88,15 @@ export class CalendarLook {
     ];
     store().tx((t) => {
       if (!this.#p.isOn()) return;
+      for (const { a, space } of accounts)
+        if (complete.has(a.id))
+          changed(t, finds, a.id, space, rest, {
+            now,
+            zone,
+            complete: isWhole,
+            busy: all,
+            reminders: this.#p.reminders?.() ?? null,
+          });
       for (const c of found) {
         const [there] = findsWhere(t, `space = ? AND subject = ? AND ${IS_OPEN}`, [c.space, subjectOf(c)]);
         if (there === undefined) finds.offer(t, c);
@@ -143,20 +159,51 @@ export class CalendarLook {
     ];
     const sources: string[] = [];
     const mail = o.mail;
+    const files: string[] = [];
+    const threads = new Map<string, { date: number; subject: string }>();
     if (mail !== null)
       for (const { address, name } of others.slice(0, MOST_PEOPLE))
         for (const a of o.accounts)
           try {
-            const h = await mail.at(a, (b, c) => b.newestFrom(c, address, o.now - 180 * DAY));
-            if (h === null) continue;
-            const { subject } = mail.summary(a, h);
-            lines.push(
-              `Last mail from ${shownAs({ handle: address, name: name ?? null })}, ${dayWords(dayOf(h.date, o.zone).name, today)}: ${subject}`,
-            );
-            sources.push(sourceRef(a.id, h.threadId));
+            const heads = await mail.at(a, async (b, c) => [
+              ...(await b.search(c, { from: address, after: dayOf(o.now - 180 * DAY, o.zone).name }, 3)),
+              ...(await b.sentTo(c, address, o.now - 180 * DAY, 3)),
+            ]);
+            for (const h of heads) {
+              if (h.away || h.draft || h.authenticated === 'fail') continue;
+              const handle = address.toLowerCase();
+              if (
+                h.sent
+                  ? ![...h.to, ...h.cc].some((p) => p.handle.value.toLowerCase() === handle)
+                  : h.from?.handle.value.toLowerCase() !== handle
+              )
+                continue;
+              const { subject } = mail.summary(a, h);
+              const ref = sourceRef(a.id, h.threadId);
+              if ((threads.get(ref)?.date ?? 0) < h.date)
+                threads.set(ref, {
+                  date: h.date,
+                  subject:
+                    shownAs({ handle: address, name: name ?? null }) +
+                    ', ' +
+                    dayWords(dayOf(h.date, o.zone).name, today) +
+                    ': ' +
+                    subject,
+                });
+              sources.push(ref);
+              if (h.hasAttachment && h.date >= o.now - 30 * DAY && files.length < 3) {
+                const meta = await mail.at(a, (b, c) => b.filed(c, h.id));
+                files.push(...meta.attachments.slice(0, 3).map((x) => 'File: ' + x.name));
+              }
+            }
           } catch (error) {
             this.#failed(error, a);
           }
+    for (const [index, thread] of [...threads.values()]
+      .sort((a, b) => b.date - a.date)
+      .slice(0, 3)
+      .entries())
+      lines.push((index === 0 ? 'Last contact: ' : 'Earlier: ') + thread.subject);
     const handles = new Set(others.map((x) => x.address.toLowerCase()));
     const open = this.#p
       .store()
@@ -168,6 +215,8 @@ export class CalendarLook {
         lines.push(`Open: ${f.title}`);
         sources.push(...f.labels.privateSources);
       }
+    if (e.holdsFiles) lines.push('Attachments in the calendar invitation');
+    lines.push(...files.slice(0, 3), ...this.#p.store().readTx((r) => documents(r, space, e.title)));
     return { lines, sources };
   }
 
@@ -191,7 +240,13 @@ export class CalendarLook {
       const met =
         handle === undefined
           ? undefined
-          : all.find((x) => othersIn(x.e).some((p) => p.address.toLowerCase() === handle));
+          : all.find(
+              (x) =>
+                x.space === f.space &&
+                !x.isStrange &&
+                x.e.status !== 'cancelled' &&
+                othersIn(x.e).some((p) => p.address.toLowerCase() === handle),
+            );
       if (met === undefined) continue;
       for (const { hold } of f.prepared)
         if (hold?.state === 'held') this.#p.finds.setHold(t, f.id, hold.key, { state: 'leaving' });
@@ -227,7 +282,9 @@ export class CalendarLook {
     const [a] = calendar.accounts(f.space).filter((x) => x.state === 'ok' && !x.paused);
     const end = f.clock === null || f.clock <= now + DAY ? now + 3 * DAY : Math.min(f.clock, now + AHEAD);
     if (a === undefined) return set({ state: 'gone' }, 'No calendar could be written to');
-    const range = { start: now + HOUR, end };
+    const choice = p.hold?.slot ?? f.fields.proposal;
+    if (choice && choice.start <= now) return set({ state: 'gone' }, 'The proposed time has passed');
+    const range = choice ?? { start: now + HOUR, end };
     const busy = [];
     for (const space of SPACES)
       for (const x of calendar.accounts(space)) {
@@ -237,13 +294,19 @@ export class CalendarLook {
           throw new XinuError('provider_error', 'a calendar did not answer');
         busy.push(...got.busy);
       }
-    const free = freeIn(range, busy, { dayStart: '09:00', dayEnd: '18:00', zone, minMinutes: 120 }).find(
-      (x) => {
-        const { dayOfWeek } = Temporal.PlainDate.from(dayOf(x.start, zone).name);
-        return dayOfWeek < 6;
-      },
-    );
-    if (free === undefined) return set({ state: 'gone' }, 'I found no two free hours before then');
+    const free = choice
+      ? busy.some((x) => x.start < choice.end && x.end > choice.start)
+        ? undefined
+        : choice
+      : freeIn(range, busy, { dayStart: '09:00', dayEnd: '18:00', zone, minMinutes: 120 }).find((x) => {
+          const { dayOfWeek } = Temporal.PlainDate.from(dayOf(x.start, zone).name);
+          return dayOfWeek < 6;
+        });
+    if (free === undefined)
+      return set(
+        { state: 'gone' },
+        choice ? 'That time is no longer free' : 'I found no two free hours before then',
+      );
     const { place, isOwn } = await calendar.at(a, async (b, c) => {
       const cal = await calendar.placeIn(a, b, c);
       const { audience } = await b.audience(c, cal);
@@ -251,12 +314,15 @@ export class CalendarLook {
     });
     // Whoever else can see that calendar reads no word of what it is for.
     const title = isOwn ? `Held: ${f.title}`.slice(0, 200) : 'Held time';
-    const [start, until] = [timedAt(free.start, zone), timedAt(free.start + HOLD_MS, zone)];
+    const [start, until] = [timedAt(free.start, zone), timedAt(choice?.end ?? free.start + HOLD_MS, zone)];
     const draft = { title, start, end: until, attendees: [] };
     const { event } = await calendar.create(a, place.id, draft, key);
     const day = dayWords(dayOf(free.start, zone).name, dayOf(now, zone).name);
     const kept = { state: 'held' as const, accountId: a.id, id: event.id };
-    set(kept, `Two hours are kept free on ${day} at ${localIn(free.start, zone).slice(11, 16)}`);
+    set(
+      kept,
+      `${choice ? 'The time is' : 'Two hours are'} kept free on ${day} at ${localIn(free.start, zone).slice(11, 16)}`,
+    );
   }
   /** Only as it was put in: what the owner has changed is theirs. */
   async #takeOut(calendar: CalendarConnector, f: Find, p: Prepared): Promise<void> {
@@ -268,10 +334,13 @@ export class CalendarLook {
     if (a === undefined) return isGone();
     try {
       const { event, calendar: cal, whole } = await calendar.get(a, id);
+      const choice = p.hold?.slot ?? f.fields.proposal;
       const isOurs =
         event.title.startsWith('Held') &&
         event.attendees.length === 0 &&
-        event.endUtc - event.startUtc === HOLD_MS;
+        (choice
+          ? event.startUtc === choice.start && event.endUtc === choice.end
+          : event.endUtc - event.startUtc === HOLD_MS);
       if (isOurs) await calendar.remove(a, cal.id, { id: whole.id, version: whole.version });
     } catch (e) {
       if (!(e instanceof XinuError && e.code === 'not_found')) throw e;

@@ -20,6 +20,9 @@ jobs:
   # The whole history is there, since a release that got lost is seen nowhere else. What is known to be unsafe changes from
   # day to day, so the check of the commit when it came into `main` does not count here.
   whole:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -43,6 +46,9 @@ jobs:
   # An owner goes back to the build that they came from. The first act and the last are done by that build itself, from its
   # own tag, and the one between them by this one. The release that is being made has no tag yet.
   back:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -72,6 +78,9 @@ jobs:
   # A phone is updated on another day than the Mac. The app of two releases ago reads what this daemon says, and the app of
   # this commit reads what the daemon of the release before says.
   apps:
+    permissions:
+      contents: read
+      actions: read
     runs-on: xcode-27
     timeout-minutes: 40
     env:
