@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { PinnedCopies } from '../../src/mcp/pinned-copy.ts';
+import { textAt } from '../../src/tools/files/parts.ts';
 import { until } from '../support/model-lab.ts';
 import { zipOf } from '../support/old-assistant.ts';
 import {
@@ -95,7 +96,7 @@ test('parts.need_container: a program of a plug-in cannot be turned on, and says
     const items = [{ kind: 'thing_setting', key, value }];
     const said = await refusal(d.phone.change('POST', '/policy/pending', { items }));
     assert.deepEqual([said['code'], said['details']], ['unsupported', notBuilt], key);
-    assert.match(String(said['message']), /only once the bot has a Mac of its own|before the bot has a Mac/);
+    assert.match(textAt(said, 'message'), /only once the bot has a Mac of its own|before the bot has a Mac/);
   }
   const [one] = await shown(d);
   assert.deepEqual(

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { WORK } from '../../src/desk/work-open.ts';
+import { textAt } from '../../src/tools/files/parts.ts';
 import { plays, says } from '../kept/talk.ts';
 import { sign } from '../support/choice.ts';
 import { onOneDisk } from '../support/open-folder.ts';
@@ -47,7 +48,7 @@ test('shell.guest_parts: the program of a skill of somebody else runs in the bot
     const asked = { items: [{ kind: 'thing_setting', key, value: 'allow' }] };
     const no = await refusal(d.phone.change('POST', '/policy/pending', asked));
     assert.deepEqual([no['code'], no['details']], ['unsupported', { kind: 'not_allowed' }], key);
-    assert.match(String(no['message']), /once you turn its skill on/);
+    assert.match(textAt(no, 'message'), /once you turn its skill on/);
   }
 
   // What was "not built" before: the owner signs the skill with its program, by its digest.
