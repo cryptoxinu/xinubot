@@ -117,8 +117,9 @@ export function fileIn(
     ? null
     : { bytes: Number(row['size']), mediaType: String(row['media_type']) };
 }
-/** How a plan notes that the owner wants this very file in this very field. */
-export const insisted = (field: string, sha256: string): string => `${field} ${sha256}`;
+/** How a plan notes that the owner wants this very file in this very field, over the limit that they have read there. */
+export const insisted = (field: string, sha256: string, maxBytes: number): string =>
+  `${field} ${sha256} ${maxBytes}`;
 function fileFor(p: SourceParts, f: KeptField, { name, sha256 }: { name: string; sha256: string }): Value {
   const file = fileIn(p.r, p.space, sha256);
   if (file === null) return { why: 'this file is not here any more' };
@@ -127,7 +128,7 @@ function fileFor(p: SourceParts, f: KeptField, { name, sha256 }: { name: string;
   if (
     f.maxBytes !== undefined &&
     file.bytes > f.maxBytes &&
-    p.insists?.includes(insisted(f.id, sha256)) !== true
+    p.insists?.includes(insisted(f.id, sha256, f.maxBytes)) !== true
   )
     return {
       why: `this file is ${sizeInWords(file.bytes)} and the page takes at most ${sizeInWords(f.maxBytes)}: give a smaller one, or the same once more to send it all the same`,

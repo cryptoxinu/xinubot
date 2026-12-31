@@ -101,6 +101,7 @@ permission that they signed says that it covers text from outside.
 | Files, their names, sheets and documents | by the file | corpus `document`, `text.file_name` |
 | A picture and what a model reads in it | by the file | `tools/look` marks what a model read |
 | Slack, Telegram, texts | `untrusted` | corpus `slack`, `tasks/message` |
+| What a support desk writes in a chat | `untrusted` | `support.planted` |
 | Calendar entries, contacts, notes, reminders of others | `untrusted` or by the entry | corpus `calendar` |
 | An answer of a tool server or plug-in, and its description | `untrusted` | corpus `connectors`, `tool-result` |
 | Output of a command or package, error texts | `untrusted` | `text.error_wants_package` |

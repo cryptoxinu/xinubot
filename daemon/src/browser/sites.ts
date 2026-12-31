@@ -234,6 +234,10 @@ export class Sites {
     return there !== undefined;
   }
 
+  /** Throws where this build has no sites to sign in to, whatever rows an earlier one has left. */
+  requireThere(): void {
+    this.#connections();
+  }
   /** Why no bot may be at this address; null when it may. */
   why(url: URL, site: Site | null): string | null {
     if (url.protocol === 'about:' && url.href === 'about:blank') return null;

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import type { TabLease } from '../../src/browser/types.ts';
+import { SITES } from '../../src/connections/sites.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { OrderAnswer, ProposedAction } from '../../src/policy/types.ts';
 import { finds, says } from '../kept/talk.ts';
-import { openSites } from '../support/browser-lab.ts';
+import { openSites, watchedSites } from '../support/browser-lab.ts';
 import { formCard, formState, goes, inOrder } from '../support/form-owner.ts';
 import { FORMS, playedForms } from '../support/played-forms.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -78,7 +79,7 @@ async function rowDay(t: TestContext, from: string, ordered: boolean) {
 }
 
 test('from.row: a row that the owner chose opens at the address that its own source gave for it', async (t) => {
-  const { d, thread, state, opened, judged } = await rowDay(t, 'Rondo', true);
+  const { d, thread, state, opened, judged } = await rowDay(t, 'the Rondo car', true);
   assert.equal(state, 'needs_owner', story(d));
   const { body } = formCard(d, thread);
   assert.deepEqual([body.step, body.address], ['sheet', `${FORMS}/one`], story(d));
@@ -98,7 +99,7 @@ test('from.not_ordered: a row that the owner did not ask for stays unopened unti
 });
 
 for (const [what, from, answer] of [
-  ['several rows fit', 'rental car', /which row is meant: .*Rondo.*Larkwing.*Heron/],
+  ['several rows fit', 'the rental car', /which row is meant: .*Rondo.*Larkwing.*Heron/],
   ['the row has no address', 'Heron', /this row has no address of its own/],
 ] as const)
   test(`from.unclear: nothing is opened when ${what}`, async (t) => {
@@ -112,7 +113,11 @@ const [DOOR, INSIDE] = [`${FORMS}/members`, `${FORMS}/inside`];
  * A form behind a sign-in, and an owner who signs in when the bot has said that they have to. `sites`: whether the build has
  * sites to sign in to at all. Its switch is on for this test alone.
  */
-async function signInDay(t: TestContext, o: { sites: boolean; comesIn: boolean; turns: Turn[] }) {
+async function signInDay(
+  t: TestContext,
+  /** `left`: an account at the site that a build with sites has made. */
+  o: { sites: boolean; comesIn: boolean; turns: Turn[]; left?: true },
+) {
   if (o.sites) openSites(t);
   const at = { isIn: false };
   const opens = (): Turn => finds('errand', 'open', { address: DOOR, purpose: 'Change my address' });
@@ -148,6 +153,13 @@ async function signInDay(t: TestContext, o: { sites: boolean; comesIn: boolean; 
     },
   });
   const thread = await d.thread();
+  if (o.left === true) {
+    SITES.open = true;
+    d.store.tx((tx) =>
+      watchedSites(d.host).add(tx, { space: 'personal', origin: FORMS, namedTo: ['primary'] }),
+    );
+    SITES.open = false;
+  }
   const state = await d.ask(thread, `Fill in the form at ${DOOR} for me: my address has changed.`);
   return { d, thread, state, leases, played };
 }
@@ -193,4 +205,15 @@ test('sign_in.not_there: where no site can be signed in to yet, a form behind a 
   const rows = d.rows('SELECT state FROM errands').map((e) => e['state']);
   assert.deepEqual([rows, leases, played.sent], [['handed_over'], ['public'], []], story(d));
   assert.deepEqual(d.rows("SELECT id FROM accounts WHERE kind = 'site'"), []);
+});
+
+test('sign_in.left: without sites an account that an earlier build has left is not chosen, and nobody is asked to sign in', async (t) => {
+  const { d, state, leases, played } = await signInDay(t, {
+    ...{ sites: false, comesIn: false, left: true },
+    turns: [says('That is yours to do.')],
+  });
+  assert.equal(d.rows("SELECT id FROM accounts WHERE kind = 'site'").length, 1);
+  assert.equal(state, 'succeeded', story(d));
+  const rows = d.rows('SELECT state FROM errands').map((e) => e['state']);
+  assert.deepEqual([rows, leases, played.sent], [['handed_over'], ['public'], []], story(d));
 });

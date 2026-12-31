@@ -120,7 +120,8 @@ export function onSigned(p: ErrandParts, t: Tx): void {
     }
     const { mandateId, deviceId } = signed;
     const { chat } = e.plan;
-    const talk = chat === undefined ? {} : { chat: { ...chat, since: p.clock.now() } };
+    // Whatever stands in its window now is what they have signed for.
+    const talk = chat === undefined ? {} : { chat: { ...chat, since: p.clock.now(), isOther: undefined } };
     if (deviceId !== null) learn(p, t, e, deviceId);
     set(p, t, e, 'running', 'working', {
       ...{ mandateId, signedRev: e.rev, pendingId: undefined, plan: { ...e.plan, ...talk, signed: record } },
@@ -291,6 +292,11 @@ export const onRelease =
       if (a.operation === 'say') {
         if (page !== CHAT_PAGE || e.plan.at !== CHAT_PAGE)
           throw new XinuError('approval_mismatch', 'the chat is not open yet');
+        if (e.plan.chat?.isOther === true)
+          throw new XinuError(
+            'approval_mismatch',
+            'this is another chat than the one that was signed for: use `ask`',
+          );
         if (said.filter((x) => x.rev === e.rev).length >= MOST_MESSAGES)
           throw new XinuError('approval_mismatch', 'so many messages are not signed for: use `ask` again');
       } else if (

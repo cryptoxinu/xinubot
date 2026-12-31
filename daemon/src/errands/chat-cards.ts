@@ -17,6 +17,7 @@ const SAY = 'errand_say';
 export const SEND_IT = 'Send it';
 export const NOT_THIS = 'Do not send it';
 const MOST_QUOTED = 600;
+const MOST_GIVEN = 30;
 
 const hostOf = (e: Errand): string => URL.parse(e.origin)?.host ?? e.origin;
 const quoted = (s: string): string =>
@@ -31,7 +32,7 @@ export const withChat = (p: ErrandParts, t: Tx, e: Errand, set: Partial<Chat>): 
   change(t, e.id, p.clock.now(), { plan: { ...e.plan, chat: { ...chatOf(e), ...set } } });
 
 /** Of one chat one question is open at a time, and that of the desk goes before one of ours. */
-function takesOther(t: Tx, e: Errand): void {
+export function takesOther(t: Tx, e: Errand): void {
   const open = chatOf(e).asks;
   if (open !== undefined) takeBack(t, open.card);
 }
@@ -49,7 +50,8 @@ export function askWho(p: ErrandParts, t: Tx, e: Errand, question: string): Erra
   takesOther(t, e);
   const body = whoWritesCard(question, { to: outsideName(hostOf(e), 100) });
   const card = putQuestion(t, { kind: WHO_WRITES_CHAT, ...about(e, body) });
-  return withChat(p, t, e, { asks: { is: 'who', card } });
+  // What was to be said next was no answer to this, whoever has allowed it.
+  return withChat(p, t, e, { asks: { is: 'who', card }, ready: undefined });
 }
 /** Shows the owner a message before it goes out, with what the desk said last. */
 export function askWhether(p: ErrandParts, t: Tx, e: Errand, o: { text: string; why: string }): Errand {
@@ -107,8 +109,12 @@ export function onChatAnswers(p: ErrandParts): void {
     SAY,
     answeredBy(p, (t, e, answer, was) => {
       const text = answer === SEND_IT ? was?.text : undefined;
-      const word = answer === NOT_THIS ? 'Do not send that message.' : answer.trim();
-      wake(p, t, withChat(p, t, e, text === undefined ? { word } : { ready: { text, by: 'bot' } }));
+      if (text !== undefined) return void wake(p, t, withChat(p, t, e, { ready: { text, by: 'bot' } }));
+      const isNo = answer === NOT_THIS;
+      const word = isNo ? 'Do not send that message.' : answer.trim();
+      // Their own words can be said there from here on. What was asked stays the bot's, also when they said yes to it.
+      const given = [...(chatOf(e).given ?? []), ...(isNo ? [] : [word])].slice(-MOST_GIVEN);
+      wake(p, t, withChat(p, t, e, { word, given }));
     }),
   );
 }

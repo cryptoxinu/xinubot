@@ -12,8 +12,10 @@ import type { ErrandTabs, FileGiven, Look } from './tab.ts';
 import { MADE_HERE, click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
 import { signedLines } from './typed.ts';
-import type { Errand, ErrandRecord, Field } from './types.ts';
+import type { Errand, ErrandRecord, Field, PageMap, Plan } from './types.ts';
+import { sizeInWords } from './file-limit.ts';
 import { isOpenStatus } from './outcome.ts';
+import { insisted } from './sources.ts';
 import { type FieldNow, requireSamePlace, stateOf } from './verify.ts';
 
 /** A choice can bring further fields, so the page is read again after each round. */
@@ -88,6 +90,8 @@ export async function fillPage(
   const { e, lines, ctx } = o;
   const problems = new Map<string, string>();
   const done = new Set<string>();
+  /** Fields that the page was too quick for. Each is tried once more by a new look at it. */
+  const again = new Set<string>();
   let touched = false;
   let stopped: string | undefined;
   let sendsItself = false;
@@ -96,7 +100,7 @@ export async function fillPage(
   let look = await tabs.look(e);
   const { record } = e;
   if (record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
-  for (let round = 0; round < ROUNDS; round++) {
+  for (let round = 0; round < ROUNDS + again.size; round++) {
     stopped = otherPlace(e, record, look) ?? undefined;
     if (stopped !== undefined) break;
     const open = look.map.fields.filter((f) => {
@@ -159,8 +163,14 @@ export async function fillPage(
         if (error.details?.['applied'] !== false) touched = true;
         // Whether a file has reached the site is for the ledger, and nobody knows it now.
         if (f.kind === 'file' && error.details?.['applied'] !== false) throw error;
+        const isStale = error.code === 'stale_reference';
+        if (isStale && error.details?.['applied'] === false && !again.has(f.id)) {
+          again.add(f.id);
+          done.delete(f.id);
+          break;
+        }
         problems.set(f.id, error.message);
-        if (error.code === 'stale_reference') break;
+        if (isStale) break;
       }
     }
     look = await tabs.look(e);
@@ -240,10 +250,26 @@ interface Put {
   l: LineRow;
   started: () => void;
 }
+/**
+ * The page can take less now than it did when the owner signed. A file over that is not given to it, unless the owner has
+ * read this very limit and wants it there all the same.
+ */
+function requireFits(
+  map: PageMap,
+  o: { f: Field; l: LineRow; file: { data: Uint8Array }; plan: Plan },
+): void {
+  const { maxBytes } = map.fields.find((x) => x.id === o.f.id) ?? {};
+  if (maxBytes === undefined || o.file.data.length <= maxBytes) return;
+  if (o.plan.insists?.includes(insisted(o.f.id, o.l.value, maxBytes)) === true) return;
+  throw new XinuError(
+    'approval_mismatch',
+    `the page takes at most ${sizeInWords(maxBytes)} for this file now, so the owner sees that first`,
+  );
+}
 async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<Sent | undefined> {
   const { e, ctx, look, act, f, l } = o;
   const isFile = act.kind === 'upload';
-  const files = isFile ? [await bytesOf(ctx, l)] : undefined;
+  const file = isFile ? await bytesOf(ctx, l) : undefined;
   // Attaching a file is a release of its own: many a page sends it at once (rule 18).
   const n = isFile
     ? p.store().tx((t) =>
@@ -260,15 +286,15 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<Sent | und
   let sent: Sent | undefined;
   try {
     ({ sent } = await p.browser().press(tabs.lease(e), look.map.snapshotId, act, {
-      ...(files === undefined ? {} : { files }),
-      check() {
+      ...(file === undefined ? {} : { files: [file] }),
+      async check(now) {
         requireGoing(ctx);
+        const signed = () => p.store().readTx((r) => signedLines(p, r, e.id, ctx.approved?.target ?? {}));
+        if (file !== undefined) requireFits(await tabs.again(e, now), { f, l, file, plan: signed().e.plan });
         // The owner can have stopped the sheet since the field before this one.
-        const { lines } = p.store().readTx((r) => signedLines(p, r, e.id, ctx.approved?.target ?? {}));
-        if (lines.find((x) => x.field === f.id)?.value !== l.value)
+        if (signed().lines.find((x) => x.field === f.id)?.value !== l.value)
           throw new XinuError('approval_mismatch', 'this line is not what the owner has signed any more');
         o.started();
-        return Promise.resolve();
       },
       to: e.record?.receives ?? [],
       ...(f.isNew === true ? { makesAccount: true } : {}),

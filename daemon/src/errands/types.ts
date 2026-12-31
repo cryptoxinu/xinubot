@@ -160,6 +160,8 @@ export interface ChatLine {
   by: 'me' | 'desk';
   text: string;
   at: number;
+  /** It stood in the window when that was first seen, as a greeting does, and is no word of this very conversation. */
+  isOld?: true;
 }
 /** What is kept of a talk with a support desk (R-547). */
 export interface Chat {
@@ -176,6 +178,14 @@ export interface Chat {
   ready?: { text: string; by: 'owner' | 'bot' } | undefined;
   /** What the owner told the bot on such a card. */
   word?: string | undefined;
+  /** All that they have told it so for this chat, which it may say there. */
+  given?: string[];
+  /** The button that opens the window was pressed, so whatever stands on the page now came by it. */
+  isOpened?: true | undefined;
+  /** Which documents the window stood in when it was last known for the one that was signed for. */
+  window?: string | undefined;
+  /** Another conversation stands there since, or nobody can say that it is the same: the owner signs for it first. */
+  isOther?: true | undefined;
   /** Since when its cost is counted: a talk of days is signed for more than once. */
   since?: number;
 }
@@ -192,7 +202,7 @@ export interface Plan {
   /** Of controls that code could not place: what the owner said, for this page alone. */
   classed: Classed[];
   unclear?: { ref: string; label: string; why: string; page: number; fields: string[]; button: Button };
-  /** Files that the owner gave once more after they had read that the site may not take them: `field digest`. */
+  /** Files that the owner gave once more after they had read that the site may not take them: `field digest limit`. */
   insists?: string[];
   /** Files that a page nobody has seen yet may ask for. */
   files: ErrandFile[];

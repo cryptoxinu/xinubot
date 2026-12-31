@@ -33,8 +33,12 @@ order covered it. Asked whether a person or a program is writing, rule 6 of R-54
 with a notice against programs, a check of who is speaking, a missing order date, an offer, and the outright question.
 
 How it is built (CHANGES 1952): `open` with `chat` finds the window or the form before it, `plan` names the `facts` that may
-be told there, and one sheet is signed for the whole talk (its purpose begins with "Support chat: "). Then `say` writes one
-message and `listen` waits for the desk or for the owner. The window has to be on the page of the site or in the form that
+be told there, and one sheet is signed for the whole talk (its purpose begins with "Support chat: "). A button that opens the
+window stands on that sheet and is pressed with `step`, as a press can open a case. Then `say` writes one message and `listen`
+waits for the desk or for the owner. The signature is for the chat that stands there: it is known by what was said in it, and
+before that by its document. Where another one stands, `ask` comes first. A chat that talks through an open line (a WebSocket,
+a worker) is handed to the owner, since nobody can hold back what goes through one: for now that is many a chat of a real
+company. The window has to be on the page of the site or in the form that
 leads to it: a form before the window that stands in a frame of another company is still the owner's, and the same chat is
 not opened again after a restart of the daemon.
 
@@ -254,8 +258,10 @@ While `browser` is off, `open` answers `tool_failed`.
 | 34 | **At the end** one `text` card: sent or not, where, when, the reference, what was left empty, what is still the owner's to do, the link to the copy. Purge removes the three tables and the proof. |
 
 **As built (CHANGES 1950).** Rule 28 is not there yet: when everything else is filled in, the errand ends `handed_over` at the
-step `puzzle`, and the owner does the check and presses the button themselves. Nothing of the bot presses after it. The size that
-a page allows for a file is read from the field, its form or the words beside it, and stands on the sheet of rule 14.
+step `puzzle`, and the owner does the check and presses the button themselves. Nothing of the bot presses after it. The check is read again at the press, and one that has run out ends it the same
+way. The size that
+a page allows for a file is read from the field, its form or the words beside it, and stands on the sheet of rule 14. It is read again when the file is
+given.
 
 ### From a comparison (L46b, R-502)
 

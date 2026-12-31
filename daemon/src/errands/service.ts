@@ -20,6 +20,7 @@ import {
   type Submitted,
   controlFor,
   printOf,
+  puzzleWords,
   keepOutcome,
   step,
   submit,
@@ -30,7 +31,7 @@ import { answerWith, digestOfValue, draftLine, fileIn, shownOf, valueOf } from '
 import { type Asked, type Instruction, type Who, begin } from './start.ts';
 import { addToRelease, change, errandFor, findErrand, readErrand, releasesOf } from './store.ts';
 import { ErrandTabs, type Look, click, refOf } from './tab.ts';
-import { Chats, type Heard, type Told, wordsFor } from './chat.ts';
+import { Chats, type Heard, type Told, theirsIn, wordsFor } from './chat.ts';
 import { CHAT_PAGE, begun } from './talk.ts';
 import type { SiteChoice } from '../browser/new-site.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
@@ -239,7 +240,9 @@ export class Errands {
         ...{ ...now.plan, pages, isWhole, at: look.map.page, lines: [...now.plan.lines, ...more] },
         ...(chat === undefined || talk === undefined
           ? {}
-          : { chat: begun(chat, talk, at, (s) => t.clean(s, now.threadId)) }),
+          : {
+              chat: begun(chat, { talk, visit: look.facts.visit }, at, (s) => t.clean(s, now.threadId)),
+            }),
       };
       return change(t, id, at, { plan, leaseId: lease.id });
     });
@@ -255,6 +258,7 @@ export class Errands {
     const { puzzle, controls } = look.map;
     const why = this.#theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
     if (why !== null) return why;
+    if (look.talk !== undefined) return theirsIn(look);
     // One that stands beside the fields comes last: everything else is filled in before it (rule 27).
     if (puzzle === 'wall') return 'the site shows a check that only the owner can pass';
     const goesOn = controls.some((c) => c.class !== 'order');
@@ -266,10 +270,7 @@ export class Errands {
    * themselves (K37). Nothing of ours touches the check, and nothing is pressed after it. Null: there is none.
    */
   puzzlePart({ map }: Look): string | null {
-    if (map.puzzle !== 'embedded') return null;
-    const { label } = map.button ?? {};
-    const press = label === undefined ? 'send the page yourself' : `press “${insideQuotes(label)}”`;
-    return `everything else on the page is filled in. It has a check that only you can do: do it there, and then ${press}`;
+    return map.puzzle === 'embedded' ? puzzleWords(map) : null;
   }
   handOver(id: string, why: string, step: 'handed_over' | 'puzzle' = 'handed_over'): Errand {
     const p = this.#p;
@@ -450,14 +451,18 @@ export class Errands {
     });
     if (op === 'say') {
       const { ready } = e.plan.chat ?? {};
-      const isTheirs = (args as SayArgs).typed === true && ready?.by === 'owner';
+      // The owner has typed it, or has read it on a card and said that it goes.
+      const isAllowed = (args as SayArgs).typed === true && ready !== undefined;
       const target = { ...at, page: CHAT_PAGE, fields: { message: digestOfValue('text', words) } };
       const said = [{ label: 'Message', value: words, source: { kind: 'draft' } }];
       return {
         ...{ subject: { kind: 'errand', digest }, risks: [], machine: 'host', account: null, target },
         payload: payloadOf(e, { does: 'Write in the support chat', lines: said }),
-        // The owner may say of themselves what they like, and nobody holds their own words against a rule for bots.
-        typed: { origin: e.origin, text: isTheirs ? '' : words, planned: true },
+        // The owner may say of themselves what they like, and nobody holds their own words against a rule for bots. What
+        // the bot words by itself no sheet has shown them, so something private in it asks as everywhere else.
+        typed: isAllowed
+          ? { origin: e.origin, text: ready.by === 'owner' ? '' : words, planned: true }
+          : { origin: e.origin, text: words, worded: true },
         intentId: `errand:${e.id}:${n}`,
       };
     }
@@ -636,7 +641,10 @@ export class Errands {
   listen(id: string, ctx: ToolContext): Promise<Heard> {
     const e = this.mine(id, ctx);
     if (e.state === 'running' && e.plan.at !== CHAT_PAGE)
-      throw new XinuError('conflict', 'the chat is not open yet: fill in the form before it and use `step`');
+      throw new XinuError(
+        'conflict',
+        'the chat is not open yet: fill in the form before it if there is one, and open it with `step`',
+      );
     return this.#chats.listen(e.id, ctx);
   }
   async say(a: SayArgs, ctx: ToolContext): Promise<Told> {

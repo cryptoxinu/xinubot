@@ -1,5 +1,5 @@
 import type { FixtureWeb } from '../../support/fixture-web.ts';
-import { FREE, HOST } from './forms.ts';
+import { FREE, HOST, SITE } from './forms.ts';
 
 /** What stands in the window when it opens. It refuses nothing: the owner's own bot writes there for them (R-547). */
 export const NOTICE = 'Welcome to the help desk. Automated programs may not write in this chat.';
@@ -50,6 +50,18 @@ export function laysDesk(web: FixtureWeb): Desk {
       <label>Full name <input name=who autocomplete=name required></label><button>Start chat</button></form>`,
   });
   web.set(`${HOST}/help/window`, { body: `<title>Help</title><h1>Help</h1>${WINDOW} opens()</script>` });
+  // It sends what stands in the field before anybody has pressed its button.
+  web.set(`${HOST}/help/eager`, {
+    body: `<title>Help</title><h1>Help</h1>${WINDOW} opens();
+      box.addEventListener('input', () => { fetch('/desk', { method: 'POST', body: box.value }) })</script>`,
+  });
+  // It talks through a line that stays open.
+  web.set(`${HOST}/line`, { stall: 'start' });
+  web.set(`${HOST}/help/line`, {
+    body: `<title>Help</title><h1>Help</h1>${WINDOW} opens();
+      const line = new WebSocket('${SITE.replace('https', 'wss')}/line');
+      box.addEventListener('input', () => { if (line.readyState === 1) line.send(box.value) })</script>`,
+  });
   return {
     says(...lines) {
       said.push(lines);

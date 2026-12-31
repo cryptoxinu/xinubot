@@ -173,6 +173,10 @@ export interface FormFacts {
   challenge?: ChallengeSeen;
   /** A page to sign in at, or one that leads there. */
   signIn?: 'form' | 'link';
+  /** Which documents its questions stand in: the same address opened once more is another one. Missing: nobody could say. */
+  visit?: string;
+  /** Whoever a page can talk to through a line that stays open, which nobody can hold back. */
+  lines?: string[];
   /**
    * After a press: `nothing` has left the page, it was `held` back whole since it was to go to somebody who is not on the
    * sheet, the answer to the form was `seen`, or nobody can say what came of it.
@@ -239,6 +243,11 @@ export interface Press {
    * as it was given, and the button beside it may be pressed.
    */
   makesAccount?: true;
+  /**
+   * It writes in a chat, or sends what was written there: not a word leaves before the very press that `sends` it. Where the
+   * browser cannot hold it, nothing is written, and the error says `sendsItself`.
+   */
+  talks?: true;
   /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.

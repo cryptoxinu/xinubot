@@ -90,6 +90,11 @@ export interface TypedText {
   text: string;
   /** Code fixed this very text for this site before a page was read, so it is the owner's order (R-378, point 3). */
   planned?: true;
+  /**
+   * The owner has signed that a bot words texts for this very site (R-547). How much it writes counts against no limit then.
+   * The words are its own all the same, so something private in them asks as ever.
+   */
+  worded?: true;
   /** It stood in a public result that this task has read, as the tool found in what is stored of it. */
   fromResults?: true;
 }

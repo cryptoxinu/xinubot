@@ -110,6 +110,9 @@ export interface Order {
   to?: readonly string[];
   sends?: true;
   makesAccount?: true;
+  talks?: true;
+  /** Whoever asks looks at the page after it, so the page is not read anew here, which would void the look that they have. */
+  looksItself?: true;
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
   check(now: Judged, page: PageView): void | Promise<void>;
 }
@@ -287,6 +290,8 @@ export class Browser implements BrowserService {
     const url = URL.parse(origin);
     if (url?.protocol !== 'https:' || url.origin !== origin)
       throw new XinuError('invalid_argument', 'a site is given as https://name, without a path');
+    // A row can be left from a build that had sites. Without them nobody can sign in to it, so none is chosen or made.
+    this.sites.requireThere();
     const why = this.sites.why(url, null);
     if (why !== null) throw new XinuError('policy_blocked', why);
     const add = (t: Tx, namedTo: string[]): string => this.sites.add(t, { space, origin, namedTo });
@@ -586,10 +591,12 @@ export class Browser implements BrowserService {
           ...(order.to === undefined ? {} : { to: order.to }),
           ...(order.sends === undefined ? {} : { sends: order.sends }),
           ...(order.makesAccount === undefined ? {} : { makesAccount: order.makesAccount }),
+          ...(order.talks === undefined ? {} : { talks: order.talks }),
         });
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
-        const seen = done.outcome === 'navigated' || page.mayAsk ? { seen: await this.#seen(o, page) } : {};
+        const isNews = done.outcome === 'navigated' || (page.mayAsk && order.looksItself !== true);
+        const seen = isNews ? { seen: await this.#seen(o, page) } : {};
         o.title = await page.title();
         return { ...done, url: page.url, title: o.title, ...seen, ...this.tabs.windows(o) };
       },
@@ -1175,12 +1182,14 @@ export class Browser implements BrowserService {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
   press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
-    const { files, to, sends, makesAccount, signal } = o;
+    const { files, to, sends, makesAccount, talks, signal } = o;
     let isLookedAt = false;
     const order: Order = {
       ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
       ...(sends === undefined ? {} : { sends }),
       ...(makesAccount === undefined ? {} : { makesAccount }),
+      ...(talks === undefined ? {} : { talks }),
+      looksItself: true,
       async check(now, page) {
         isLookedAt = true;
         if (now.class === 'order' || (now.class === 'password_change' && makesAccount !== true))

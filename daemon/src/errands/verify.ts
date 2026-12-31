@@ -111,7 +111,6 @@ export function requireAsSigned(
 ): void {
   const { map, record } = o;
   requireSamePlace(e, record, map);
-  if (map.puzzle !== 'none') stop('the page has a check that only the owner can do');
   const hidden = untold(map);
   if (hidden !== null) stopNaming(hidden);
   const control = map.controls.find((c) => c.ref === o.ref);
@@ -149,4 +148,12 @@ export function requireAsSigned(
   const gone = o.lines.find((l) => l.page === map.page && !map.fields.some((f) => f.id === l.field));
   if (gone !== undefined && gone.value !== '')
     stopNaming(`the field ${quoted(gone.label)} is not on the page any more`);
+  // Last, for whoever is given the page then finds all the rest of it as it was signed.
+  if (map.puzzle !== 'none')
+    throw new XinuError('approval_mismatch', 'the page has a check that only the owner can do', {
+      puzzle: map.puzzle,
+    });
 }
+/** Nothing but a check for a person, which stands there now, has kept the page from going out: it is the owner's. */
+export const isPuzzleLeft = (e: unknown): boolean =>
+  e instanceof XinuError && e.details?.['puzzle'] !== undefined;

@@ -7,7 +7,7 @@ import { goesBy, keptOf } from './map.ts';
 import { knownLine } from './meaning.ts';
 import type { ErrandParts } from './parts.ts';
 import { type SourceParts, fileIn, valueOf } from './sources.ts';
-import { type ErrandTabs, type Look, click } from './tab.ts';
+import type { ErrandTabs, Look } from './tab.ts';
 import { CHAT_PAGE, opensChat, talkPage } from './talk.ts';
 import type { Button, Errand, ErrandRecord, KeptField, KeptPage, PageMap, Plan, PlanLine } from './types.ts';
 import { MOST_PAGES } from './types.ts';
@@ -50,34 +50,33 @@ export async function readPages(
 /** The window of a chat comes up by itself, some time after the page or the press that opens it. */
 const CHAT_COMES_MS = 10_000;
 const CHAT_LOOK_MS = 500;
-/** The page once the window of its chat is there, or a form that comes before it, or the time for either is over. */
+/**
+ * The page once the window of its chat is there, or a form that comes before it, or the button that opens it, or the time
+ * for all of them is over. `isOpened`: that button was pressed, so it is waited for no more.
+ */
 export async function lookForChat(
   p: ErrandParts,
   tabs: ErrandTabs,
   e: Errand,
-  { page, signal }: { page: number; signal: AbortSignal },
+  { page, isOpened, signal }: { page: number; isOpened: boolean; signal: AbortSignal },
 ): Promise<Look> {
   const until = p.clock.elapsed() + CHAT_COMES_MS;
   for (;;) {
     const look = await tabs.look(e, page);
-    const isThere = look.talk !== undefined || look.map.fields.length > 0 || opensChat(look.facts) !== null;
+    const isThere =
+      look.talk !== undefined || look.map.fields.length > 0 || (!isOpened && opensChat(look.facts) !== null);
     if (isThere || signal.aborted || p.clock.elapsed() >= until) return look;
     await pause(p.clock, CHAT_LOOK_MS, signal);
   }
 }
-/** The window of the chat, and the form before it when there is one. Opening it says nothing to anybody. */
+/** The window of the chat, or what comes before it: a form, or the button that opens it. Neither is touched here. */
 export async function readChat(
   p: ErrandParts,
   tabs: ErrandTabs,
   e: Errand,
   signal: AbortSignal,
 ): ReturnType<typeof readPages> {
-  let look = await lookForChat(p, tabs, e, { page: 1, signal });
-  const opens = look.talk === undefined ? opensChat(look.facts) : null;
-  if (opens !== null) {
-    await p.browser().act(tabs.lease(e), look.map.snapshotId, click(opens));
-    look = await lookForChat(p, tabs, e, { page: 1, signal });
-  }
+  const look = await lookForChat(p, tabs, e, { page: 1, isOpened: false, signal });
   const { map, talk } = look;
   if (talk !== undefined)
     return { look, pages: [talkPage(map, talk.receives, { isPart: false })], isWhole: true, maps: [] };

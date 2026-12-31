@@ -6,6 +6,7 @@ import { limitOf, sizeDeclared, sizeInWords, sizeSaid } from '../../src/errands/
 import { type SourceParts, insisted, valueOf } from '../../src/errands/sources.ts';
 import {
   isPassing,
+  isSameTalk,
   newLines,
   oneLine,
   opensChat,
@@ -74,9 +75,11 @@ test('limit.insists: a file over the limit is not taken, until the owner gives t
   const no = valueOf(parts, f, line);
   assert.ok('why' in no && no.isLimit === true);
   assert.match(no.why, /11 MB.*at most 10 MB/);
-  const other = { ...parts, insists: [insisted(field, 'b'.repeat(64))] };
+  const other = { ...parts, insists: [insisted(field, 'b'.repeat(64), 10 * MB)] };
   assert.ok('why' in valueOf(other, f, line), 'it was another file that they wanted there');
-  assert.ok(!('why' in valueOf({ ...parts, insists: [insisted(field, sha256)] }, f, line)));
+  const wanted = { ...parts, insists: [insisted(field, sha256, 10 * MB)] };
+  assert.ok(!('why' in valueOf(wanted, f, line)));
+  assert.ok('why' in valueOf(wanted, { ...f, maxBytes: 5 * MB }, line), 'they have read another limit');
   assert.ok(!('why' in valueOf(parts, { ...f, maxBytes: 12 * MB }, line)));
 });
 
@@ -124,6 +127,31 @@ test('talk.lines: what is new was said by the desk, but for our own words, each 
   assert.deepEqual(newLines(now, after, []).said, []);
   // The desk says our short word as well.
   assert.deepEqual(newLines(['Yes', 'Yes'], {}, ['Yes']), { said: ['Yes'], left: [] });
+});
+
+test('talk.same: a chat is known by what was said in it, and before that by its window', () => {
+  const [HELLO, ONE] = ['Hello, my lamp came broken.', 'Which lamp is it?'];
+  const said = (by: 'me' | 'desk', text: string) => ({ by, text, at: 1 });
+  const old = { ...said('desk', 'Welcome to the help desk.'), isOld: true as const };
+  const of = (
+    log: Parameters<typeof isSameTalk>[0]['log'],
+    lines: string[],
+    visit?: string,
+    mine: string[] = [],
+  ) => isSameTalk({ log, mine, window: 'one' }, lines, visit);
+  // Nobody has said anything yet, and a greeting stands in every window.
+  assert.equal(of([old], [old.text], 'one'), 'same');
+  assert.equal(of([old], [old.text], 'two'), 'other');
+  assert.equal(of([old], [old.text]), 'other', 'nobody can say which window it is');
+  // Something was said: its own page can be loaded anew, and another case in the same window is another chat.
+  const log = [old, said('me', HELLO), said('desk', ONE)];
+  assert.equal(of(log, [old.text, `You: ${HELLO}`, ONE], 'two'), 'same');
+  assert.equal(of(log, [old.text], 'one'), 'other');
+  assert.equal(of(log, [old.text, ONE], 'one'), 'other', 'every desk asks that');
+  assert.equal(of([old, said('desk', ONE)], [ONE], 'two'), 'same');
+  // It went out, and the window has never shown it.
+  assert.equal(of([old, said('me', HELLO)], [old.text], 'one', [HELLO]), 'unknown');
+  assert.equal(of([old, said('me', HELLO)], [HELLO], 'two', [HELLO]), 'same');
 });
 
 test('talk.passing: a time and "is typing" are no answer', () => {

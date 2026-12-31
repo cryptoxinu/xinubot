@@ -1,7 +1,7 @@
 import { sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
 import { plainWords } from '../browser/write-words.ts';
-import { without } from './map.ts';
+import { plainButton, without } from './map.ts';
 import { saidOn } from './outcome.ts';
 import type { Chat, KeptPage, PageMap } from './types.ts';
 import { isFinalWord } from './words.ts';
@@ -71,6 +71,23 @@ export function opensChat(facts: FormFacts): string | null {
   return all.length === 1 ? (all[0]?.ref ?? null) : null;
 }
 
+/**
+ * A page of which only the button counts that opens its chat. What that button does nobody knows before it is pressed: many
+ * a desk opens a case by it. So it stands on the sheet, and is pressed once that is signed.
+ */
+export function openerMap(m: PageMap, facts: FormFacts): PageMap | null {
+  const ref = opensChat(facts);
+  const opens = m.controls.find((c) => c.ref === ref);
+  if (opens?.class !== 'step') return null;
+  const button = plainButton(opens);
+  return {
+    ...without(m, 'doubt', 'wants', 'pagesKnown'),
+    ...{ fields: [], along: [], loose: [], errors: [], steps: [], to: [], unread: 0, skippedHidden: 0 },
+    ...{ controls: [opens], buttons: [button], button, receives: m.own.filter((o) => o !== 'null') },
+    ...{ money: NO_MONEY, obligation: 'none', puzzle: m.puzzle === 'wall' ? 'wall' : 'none' },
+  };
+}
+
 const NO_MONEY = { said: [], count: 0, digest: sha256Hex(''), isDue: false };
 /**
  * A chat on a sheet: whom it reaches, and the facts that may be told there. What the page around it says and offers
@@ -90,11 +107,16 @@ export const quietMap = (m: PageMap, talk: Talk): PageMap => ({
   ...{ money: NO_MONEY, fields: [], controls: [], errors: [], steps: [], obligation: 'none', puzzle: 'none' },
 });
 /** The window stands open for the first time. What is there already was said to everybody who comes. */
-export function begun(chat: Chat, talk: Talk, now: number, clean: (s: string) => string): Chat {
+export function begun(
+  chat: Chat,
+  { talk, visit }: { talk: Talk; visit: string | undefined },
+  now: number,
+  clean: (s: string) => string,
+): Chat {
   const lines = talk.lines.slice(-TALK_READ).map((l) => clean(l.slice(0, MOST_LINE)));
   return {
-    ...{ ...chat, seen: seenIn(talk.lines, chat.seen) },
-    log: lines.map((text) => ({ by: 'desk' as const, text, at: now })),
+    ...{ ...chat, seen: seenIn(talk.lines, chat.seen), window: visit },
+    log: lines.map((text) => ({ by: 'desk' as const, text, at: now, isOld: true as const })),
   };
 }
 
@@ -135,6 +157,37 @@ export function newLines(
     else left = left.filter((_, i) => i !== echo);
   }
   return { said, left };
+}
+
+/** So many of the last words of either side are looked for in the window. */
+const MOST_KNOWN = 10;
+/**
+ * Whether the conversation that the owner has signed for stands in the window still (rule 18). A site can end it and begin
+ * another one in the same place. It is known by what was said in it: by a message from here that the window has shown, and
+ * else by a word of the desk. Before anybody has said anything it is known by its documents. `unknown`: a message went out
+ * that the window has never shown, and nothing else was said.
+ */
+export function isSameTalk(
+  chat: Pick<Chat, 'log' | 'mine' | 'window'>,
+  lines: readonly string[],
+  visit: string | undefined,
+): 'same' | 'other' | 'unknown' {
+  const stands = (known: readonly string[]): 'same' | 'other' =>
+    known.some((k) => lines.some((l) => isEchoOf(l, k))) ? 'same' : 'other';
+  const said = (by: 'me' | 'desk'): string[] =>
+    chat.log
+      .filter((l) => l.by === by && l.isOld !== true)
+      .slice(-MOST_KNOWN)
+      .flatMap((l) => l.text.split('\n'))
+      .map(oneLine)
+      .filter((l) => l !== '' && !isPassing(l));
+  const own = said('me');
+  if (stands(own) === 'same') return 'same';
+  if (own.some((l) => !chat.mine.includes(l))) return 'other';
+  const theirs = said('desk');
+  if (theirs.length > 0) return stands(theirs);
+  if (visit === undefined || chat.window !== visit) return 'other';
+  return own.length === 0 ? 'same' : 'unknown';
 }
 
 /** On one line, as a chat takes it: a second one would be the Enter key, which sends. */

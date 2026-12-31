@@ -3,7 +3,7 @@ import { XinuError } from '../errors.ts';
 import { parseOutline } from '../browser/page/outline.ts';
 import { labelKey } from './controls.ts';
 import { mapOf } from './map.ts';
-import { type Talk, quietMap, talkOf } from './talk.ts';
+import { type Talk, openerMap, quietMap, talkOf } from './talk.ts';
 import type { ErrandParts } from './parts.ts';
 import { saidOn } from './outcome.ts';
 import { findErrand, readErrand } from './store.ts';
@@ -203,11 +203,13 @@ export class ErrandTabs {
   #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
     const { plan } = this.#p.store().readTx((r) => readErrand(r, e.id));
     const chosen = [...plan.pages, ...plan.more].flatMap((k) => k.button?.id ?? []);
-    const { classed } = plan;
-    return mapOf(facts, {
+    const { classed, chat } = plan;
+    const map = mapOf(facts, {
       ...{ key: this.#p.key.now(), formDigest: e.formDigest, page, classed, chosen },
-      isChat: plan.chat !== undefined,
+      isChat: chat !== undefined,
     });
+    const isClosed = chat !== undefined && chat.isOpened !== true && talkOf(facts) === null;
+    return (isClosed ? openerMap(map, facts) : null) ?? map;
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);

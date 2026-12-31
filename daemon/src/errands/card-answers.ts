@@ -69,7 +69,7 @@ function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
       // They have read it on the sheet and give the very same file again: it is their word against that of the page.
       const { sha256 } = line.source;
       const was = lines.get(f.id)?.source;
-      if (was?.kind === 'file' && was.sha256 === sha256) insists.add(insisted(f.id, sha256));
+      if (was?.kind === 'file' && was.sha256 === sha256) insists.add(insisted(f.id, sha256, f.maxBytes ?? 0));
     }
     lines.set(f.id, line);
   }

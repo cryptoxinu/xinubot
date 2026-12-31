@@ -570,6 +570,35 @@ export function stopSending(): { tried: () => number; end: () => void } {
   };
 }
 
+/**
+ * While somebody writes in a chat no document of it opens a line that stays open: nobody could hold back what goes through
+ * it. What this gives back tells how often that was tried, and gives the page its lines back.
+ */
+export function stopLines(): { tried: () => number; end: () => void } {
+  let count = 0;
+  const all = globalThis as unknown as Record<string, unknown>;
+  const names = ['WebSocket', 'WebTransport', 'RTCPeerConnection', 'webkitRTCPeerConnection'];
+  const was = names.filter((n) => typeof all[n] === 'function').map((n) => [n, all[n]] as const);
+  const none = function (): never {
+    count += 1;
+    throw new Error('no line can be opened now');
+  };
+  for (const [n] of was) all[n] = none;
+  return {
+    tried: () => count,
+    end: () => {
+      for (const [n, own] of was) all[n] = own;
+    },
+  };
+}
+
+/** Whether a person could see this frame. */
+export function isSeenByAnyone(el: unknown): boolean {
+  const own = el as Dom;
+  const { width, height } = own.getBoundingClientRect();
+  return own.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && width > 0 && height > 0;
+}
+
 export interface RawField {
   label: string;
   help: string;

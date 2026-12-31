@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Chrome } from '../../src/browser/chrome/chrome.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
-import type { FormFacts, FormField } from '../../src/browser/types.ts';
+import type { BrowserAct, FormFacts, FormField } from '../../src/browser/types.ts';
 import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import { type ChromeLab, Ends, chromeLab, noChrome } from '../support/chrome-lab.ts';
+import { until } from '../support/model-lab.ts';
 
 const SITE = 'https://www.example.com';
 const OTHER = 'https://shop.example.net';
@@ -401,6 +402,90 @@ describe('what a form asks', { skip: noChrome }, () => {
       await tab.page.waitForURL(`${SITE}/send*`);
       assert.equal(x.web.hits('/send'), before + 1, what);
     }
+  });
+
+  test('press.talks: what is written in a chat leaves by its button alone, and nothing is written where that cannot be held', async () => {
+    x.web.set('/desk', { body: 'ok' });
+    x.web.set('/line', { stall: 'start' });
+    const post = "fetch('/desk', { method: 'POST', body: this.value })";
+    const chat = (attrs: string, script = ''): string =>
+      `<textarea aria-label=Message ${attrs}></textarea><button type=button onclick="fetch('/desk', { method: 'POST',
+        body: document.querySelector('textarea').value })">Send</button><script>${script}</script>`;
+    const ways: [what: string, body: string, isHeld: boolean][] = [
+      ['its button', chat(''), true],
+      ['what is typed', chat(`oninput="${post}"`), false],
+      [
+        'an address with it in',
+        chat(`oninput="new Image().src = '/desk?' + encodeURIComponent(this.value)"`),
+        false,
+      ],
+      [
+        'the pointer on its way to the button',
+        chat(
+          '',
+          `document.querySelector('button').addEventListener('pointerenter', () => {
+            fetch('/desk', { method: 'POST', body: document.querySelector('textarea').value }) })`,
+        ),
+        false,
+      ],
+      [
+        'an open line',
+        chat('', `window.line = new WebSocket('${SITE.replace('https', 'wss')}/line')`),
+        false,
+      ],
+      ['a line at the first word', chat(`oninput="new WebSocket('wss://shop.example.net/line')"`), false],
+    ];
+    for (const [n, [what, body, isHeld]] of ways.entries()) {
+      x.web.set(`/talks/${n}`, { body });
+      const before = x.web.hits('/desk');
+      const tab = await opened(`/talks/${n}`);
+      const does = async (role: string, name: string, act: (ref: string) => BrowserAct, sends: boolean) => {
+        const s = await tab.snapshot();
+        const a = act(tab.locate({ role, name })[0]?.ref ?? assert.fail(`${what}: no ${name}`));
+        await tab.judgedNow(s.snapshotId, a);
+        await tab.act(s.snapshotId, a, [], undefined, {
+          to: [SITE],
+          talks: true,
+          ...(sends ? { sends } : {}),
+        });
+      };
+      const says = (async (): Promise<void> => {
+        const text = 'Robin Lark, order LK-20417';
+        await does('textbox', 'Message', (ref) => ({ kind: 'type', ref, text, replace: true }), false);
+        assert.equal(x.web.hits('/desk') - before, 0, `${what}: it left before the press`);
+        await does('button', 'Send', (ref) => ({ kind: 'click', ref }), true);
+      })();
+      if (isHeld) {
+        await says;
+        await until(`${what}: it has arrived`, () => x.web.hits('/desk') - before === 1);
+        continue;
+      }
+      await assert.rejects(
+        says,
+        (e: unknown) =>
+          e instanceof XinuError &&
+          (e.details?.['sendsItself'] === true || e.details?.['applied'] === 'unknown'),
+        what,
+      );
+      assert.equal(x.web.hits('/desk') - before, 0, what);
+    }
+  });
+
+  test('form.now: a check for people that has run out since the look is told as open', async () => {
+    const check = 'challenges.cloudflare.com';
+    x.web.net.names.set(check, ['45.20.0.1']);
+    x.web.set(`${check}/turnstile/x`, { body: '<label><input type=checkbox> I am a person</label>' });
+    x.web.set('/checked', {
+      body: named(`<iframe title=Check src="https://${check}/turnstile/x"></iframe>
+        <input type=hidden name=cf-turnstile-response value=passed>`),
+    });
+    const tab = await opened('/checked');
+    await tab.page.waitForLoadState('load');
+    const { snapshotId, challenge } = await tab.form();
+    assert.deepEqual([challenge?.kind, challenge?.solved], ['embedded', true]);
+    assert.equal((await tab.formNow(snapshotId)).challenge?.solved, true);
+    await tab.page.evaluate("document.querySelector('[name=cf-turnstile-response]').value = ''");
+    assert.equal((await tab.formNow(snapshotId)).challenge?.solved, false);
   });
 
   test('form.facts: a form in a frame inside the form is a part of it, and one beside it is another matter', async () => {

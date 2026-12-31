@@ -40,8 +40,8 @@ export function tightenersOf(
   const marked = labels.untrusted || labels.private;
   const address = addressOf(c, mayOpenMore);
   const types = typed !== undefined || neededFacts(c.where)?.has('typed') === true;
-  // What was planned is written down like the rest and counts against no limit.
-  const planned = typed?.planned === true;
+  // What was planned, or is worded under a signature for it, is written down like the rest and counts against no limit.
+  const planned = typed?.planned === true || typed?.worded === true;
   const text = marked && types && !planned ? typedInto(c, typed) : null;
   // With private content in the context the disclosure asks already.
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.

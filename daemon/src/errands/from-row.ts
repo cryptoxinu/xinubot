@@ -47,7 +47,10 @@ export function rowFor(r: Reader, threadId: string, from: string): RowFound {
   const all = runs.flatMap((id) => offersOf(r, id));
   const byId = all.find((o) => o.id === from);
   const newest = all.filter((o) => o.runId === runs[0]);
-  const said = plainLabel(from).split(' ');
+  // "The Rondo car" names no row better than "Rondo car" does.
+  const said = plainLabel(from)
+    .replace(/^(?:(?:the|a|an) )+/, '')
+    .split(' ');
   const fits = newest.filter((o) => {
     const words = new Set(plainLabel(`${titleOf(o)} ${o.source} ${o.kind}`).split(' '));
     return said.every((w) => words.has(w));
