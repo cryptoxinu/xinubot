@@ -15,6 +15,8 @@ import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
 import { endTurn, noteRefusal } from '../sites/pace.ts';
 import { taskOf } from '../teach/files.ts';
 import { stepIds } from '../teach/keep-parts.ts';
+import type { AtSite } from '../learned/book.ts';
+import type { Trace } from '../learned/build.ts';
 import { type Doing, runCard } from './card.ts';
 import { type Used, spelt } from './planned.ts';
 
@@ -31,6 +33,8 @@ export interface DeskParts {
   view(r: Reader): HomeView | null;
   labels(r: Reader, runId: string): Labels;
   sites: readonly SiteEntry[];
+  /** Whether the learned steps of a place want somebody to look at them. */
+  needsLook(r: Reader, at: AtSite): boolean;
   failed(what: string, e: unknown): void;
 }
 /** A place that a run looks at now. */
@@ -45,6 +49,12 @@ export interface Work {
   /** What its page said last, and what it said before the search. */
   seen: string[];
   before: string[];
+  /** What was done there, for code to learn the way. Null: a part of it is no step (rule 83). */
+  trace: Trace[] | null;
+  /** The learned steps were taken there, which happens once. */
+  isTaken?: true;
+  /** What the run had cost when they led nowhere. */
+  missedAt?: number;
   timer: { cancel(): void } | null;
 }
 export interface TaskAt {
@@ -103,7 +113,8 @@ export class Desk {
   }
 
   begin(runId: string, source: SiteSource, doing: Doing): Work {
-    const w: Work = { runId, source, doing, tab: null, used: [], seen: [], before: [], timer: null };
+    const nothing = { tab: null, used: [], seen: [], before: [], trace: [], timer: null };
+    const w: Work = { runId, source, doing, ...nothing };
     this.#work.set(runId, [...this.of(runId), w]);
     this.#arm(w);
     return w;
@@ -216,6 +227,11 @@ export class Desk {
             code: (['no', 'unknown', 'yes'] as const).find((c) => of.some((o) => o.code === c)),
           },
         ]),
+      ),
+      odd: new Set(
+        task.sources
+          .filter(isSite)
+          .flatMap((source) => (this.#p.needsLook(t, { row, task, source }) ? [source.id] : [])),
       ),
       links: new Map(
         task.sources.filter(isSite).flatMap((s) => {

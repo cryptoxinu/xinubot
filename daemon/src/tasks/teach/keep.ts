@@ -759,7 +759,7 @@ export class Keep {
     receipt: (Receipt & { version: string }) | null,
   ): Doing | null {
     if (task !== null && task.id !== receipt?.task) {
-      const version = changesOf(r, folderOf(w.bot, task.name), 1)[0]?.changeId;
+      const version = lastWordsOf(r, folderOf(w.bot, task.name))?.changeId;
       return version === undefined ? null : { wish: { do: 'undo', task: task.id, version } };
     }
     if (receipt === null) return null;

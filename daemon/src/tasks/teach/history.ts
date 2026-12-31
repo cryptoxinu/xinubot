@@ -3,7 +3,20 @@ import { type LoggedChange, changesOf } from '../../bots/home-log.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { TaskJson } from '../schema/types.ts';
+import { isLearned } from '../learned/types.ts';
 import { folderOf, taskAt } from './files.ts';
+
+/** Whether a change is of what the owner taught, and not only of the steps that code learned at a site (R-381). */
+export const isOfWords = ({ paths }: Pick<LoggedChange, 'paths'>, folder: string): boolean =>
+  paths.some((p) => p.startsWith(`${folder}/`) && !isLearned(p));
+/** The last change of what the owner taught in this folder. */
+export function lastWordsOf(r: Reader, folder: string): LoggedChange | null {
+  for (let most = 20; ; most *= 10) {
+    const all = changesOf(r, folder, most);
+    const found = all.find((c) => isOfWords(c, folder));
+    if (found !== undefined || all.length < most) return found ?? null;
+  }
+}
 
 const contentOf = (view: HomeView | null, folder: string): Map<string, string> =>
   new Map((view?.list(folder) ?? []).map((path) => [path, view?.read(path) ?? '']));
@@ -32,7 +45,8 @@ export interface TakenBack {
 /**
  * What takes one change of a task back. The last one leaves the folder byte for byte as it was before it. An older one
  * is taken out of what came later, and `conflict` when that touched the same lines. When the task was made by it, the
- * task goes. `of`: its id, for one that was made later can have the same folder.
+ * task goes. `of`: its id, for one that was made later can have the same folder. What code has learned at the sites is no
+ * change that anybody takes back by the way: it stays for as long as the task does.
  */
 export function takeBack(
   home: HomeRepo,
@@ -42,7 +56,7 @@ export function takeBack(
   version?: string,
 ): TakenBack {
   const folder = folderOf(bot, task);
-  const [newest] = changesOf(r, folder, 1);
+  const newest = lastWordsOf(r, folder);
   const id = version ?? newest?.changeId;
   if (id === undefined) throw new XinuError('not_found', 'there is no such task');
   const { change, before, after } = home.sides(r, id);
@@ -54,8 +68,9 @@ export function takeBack(
   requireOwnFolder(now, bot, task, of);
   const made = taskAt(before, bot, task) === null && taskAt(after, bot, task) !== null;
   const whole = made || change.changeId === newest?.changeId;
+  const isStaying = taskAt(now, bot, task) !== null && taskAt(before, bot, task) !== null;
   const files = whole
-    ? filesBack(now, before, folder)
+    ? filesBack(now, before, folder).filter((f) => !isStaying || !isLearned(f.path))
     : home.inverse(r, id).files.filter((f) => f.path.startsWith(`${folder}/`));
   if (files.length === 0) throw new XinuError('conflict', 'this change is taken back already');
   const text = files.find((f) => f.path === `${folder}/task.json`);

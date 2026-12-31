@@ -1,0 +1,166 @@
+import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
+import { changesOf } from '../../bots/home-log.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import type { Tx } from '../../store/index.ts';
+import type { SiteSource } from '../lookup/desk.ts';
+import { type TaskRun, taskRunAt, writeNote } from '../pick/runs.ts';
+import type { TaskJson } from '../schema/types.ts';
+import { wasRefused } from '../sites/pace.ts';
+import { folderOf } from '../teach/files.ts';
+import { type LearnedStep, type LearnedSteps, fileOf, readSteps } from './types.ts';
+
+/** Who makes the commits of this lane, as the history of `home/` names it. */
+export const JOB = 'steps';
+export const BY_CODE = `system:${JOB}`;
+const DAY_MS = 86_400_000;
+/** So often within a week new steps are learned for a site whose page has changed. After that it wants a look (rule 86). */
+const PER_WEEK = 2;
+/** So many versions back a file of steps is looked for among those that were proved here. */
+const VERSIONS = 20;
+
+export interface AtSite {
+  row: TaskRun;
+  task: TaskJson;
+  source: SiteSource;
+}
+/** What the lookup asks of the steps that were learned. */
+export interface SiteSteps {
+  /** Steps that code may take now. Null: a model looks there. */
+  usable(r: Reader, at: AtSite): LearnedSteps | null;
+  /** The steps that code has proved here, whether or not it may take them now. */
+  proved(r: Reader, at: AtSite): LearnedSteps | null;
+  /** Whether what a model finds there now may become steps. */
+  mayLearn(r: Reader, at: AtSite): boolean;
+  /** Whether the steps led nowhere again, after as many new ones as code learns within a week. */
+  needsLook(r: Reader, at: AtSite): boolean;
+  /** Whether the steps led nowhere in this run. */
+  missed(t: Tx, at: AtSite, isMissed: boolean): void;
+  /** Code has proved them on the live page: they are in force from now on, and the ones before stay as a version. */
+  keep(t: Tx, at: AtSite, steps: LearnedStep[]): void;
+}
+export const NO_STEPS: SiteSteps = {
+  usable: () => null,
+  proved: () => null,
+  mayLearn: () => false,
+  needsLook: () => false,
+  missed: () => undefined,
+  keep: () => undefined,
+};
+
+export const stepsFile = (bot: string, task: string, origin: string): string =>
+  `${folderOf(bot, task)}/${fileOf(new URL(origin).host)}`;
+/** The steps of a site as its file holds them. A file that somebody else wrote and that is none counts as not there. */
+export function stepsAt(view: HomeView | null, bot: string, task: string, origin: string): LearnedSteps | null {
+  const json = view?.read(stepsFile(bot, task, origin)) ?? null;
+  if (json === null) return null;
+  try {
+    const steps = readSteps(json);
+    return steps.host === new URL(origin).host ? steps : null;
+  } catch (e) {
+    if (e instanceof XinuError) return null;
+    throw e;
+  }
+}
+
+/** The steps of the sites of a task, as files in its folder: `sites/<host>.json` (R-381). */
+export class StepBook implements SiteSteps {
+  readonly #p: { clock: Clock; home: () => HomeRepo };
+
+  constructor(p: { clock: Clock; home: () => HomeRepo }) {
+    this.#p = p;
+  }
+
+  proved(r: Reader, at: AtSite): LearnedSteps | null {
+    const { row, task, source } = at;
+    const steps = stepsAt(this.#p.home().view(r), row.bot, task.name, source.origin);
+    return steps === null || steps.provedAt === '' || !this.#isProvedHere(r, at) ? null : steps;
+  }
+  usable(r: Reader, at: AtSite): LearnedSteps | null {
+    const { row, source } = at;
+    const steps = this.proved(r, at);
+    if (steps === null) return null;
+    // Once they have led nowhere in this run, a model does the rest of it.
+    if (row.look?.missed?.includes(source.id) === true) return null;
+    // Steps that go by themselves rest for a day after a site has sent the browser away (rule 61).
+    const since = this.#p.clock.now() - DAY_MS;
+    return wasRefused(r, source.origin, since) || this.#wasOver(r, at, since) ? null : steps;
+  }
+
+  mayLearn(r: Reader, at: AtSite): boolean {
+    return at.row.look?.mended?.includes(at.source.id) !== true && !this.#wasMendedOften(r, at);
+  }
+  needsLook(r: Reader, at: AtSite): boolean {
+    return at.row.look?.missed?.includes(at.source.id) === true && this.#wasMendedOften(r, at);
+  }
+  #wasMendedOften(r: Reader, { row, source }: AtSite): boolean {
+    const since = this.#p.clock.now() - 7 * DAY_MS;
+    return this.#runsWith(r, row, { list: 'mended', source: source.id, since }) >= PER_WEEK;
+  }
+  missed(t: Tx, { row, source }: AtSite, isMissed: boolean): void {
+    this.#note(t, row, 'missed', source.id, isMissed);
+  }
+
+  keep(t: Tx, at: AtSite, steps: LearnedStep[]): void {
+    const { row, task, source } = at;
+    const home = this.#p.home();
+    const path = stepsFile(row.bot, task.name, source.origin);
+    const view = home.view(t);
+    const wasProved = this.proved(t, at) !== null;
+    const was = stepsAt(view, row.bot, task.name, source.origin);
+    const now: LearnedSteps = {
+      ...{ v: 1, host: new URL(source.origin).host, version: (was?.version ?? 0) + 1 },
+      ...{ provedAt: new Date(this.#p.clock.now()).toISOString(), steps },
+    };
+    const json = `${JSON.stringify(now, null, 2)}\n`;
+    // It throws before anything is written, should code ever build what is no step.
+    readSteps(json);
+    home.commitIn(t, {
+      verb: (view?.read(path) ?? null) === null ? 'create' : 'edit',
+      ...{ actor: { kind: 'system', job: JOB }, origin: 'system', files: [{ path, text: json }] },
+    });
+    this.#note(t, row, 'missed', source.id, false);
+    // The first steps of a site mend nothing.
+    if (wasProved) this.#note(t, row, 'mended', source.id, true);
+  }
+
+  /**
+   * A file that came with a task from somewhere else, with a copy of a bot or by a hand is not proved, whatever it says of
+   * itself (rule 89). One that was brought back is, as code had proved it here before.
+   */
+  #isProvedHere(r: Reader, { row, task, source }: AtSite): boolean {
+    const home = this.#p.home();
+    const path = stepsFile(row.bot, task.name, source.origin);
+    const now = home.view(r)?.read(path) ?? null;
+    return changesOf(r, path, VERSIONS).some(
+      (c) =>
+        c.actor === BY_CODE &&
+        c.verb !== 'revert' &&
+        home.sides(r, c.changeId).after.read(path) === now,
+    );
+  }
+  #wasOver(r: Reader, { row, source }: AtSite, since: number): boolean {
+    return this.#runsWith(r, row, { list: 'over', source: source.id, since }) > 0;
+  }
+  /** In how many runs of this task a place stands in one of the lists that a run keeps. */
+  #runsWith(
+    r: Reader,
+    { bot, task }: Pick<TaskRun, 'bot' | 'task'>,
+    o: { list: 'over' | 'mended'; source: string; since: number },
+  ): number {
+    const n = r
+      .prepare(
+        `SELECT count(*) AS n FROM task_runs t WHERE t.bot = ? AND t.task = ? AND t.created_at > ?
+           AND EXISTS (SELECT 1 FROM json_each(t.plan, ?) WHERE value = ?)`,
+      )
+      .get([bot, task, o.since, `$.look.${o.list}`, o.source])?.['n'];
+    return Number(n ?? 0);
+  }
+  #note(t: Tx, row: TaskRun, list: 'missed' | 'mended', source: string, isIn: boolean): void {
+    // As it is now: whoever holds the row can have read it before the page was looked at.
+    const look = taskRunAt(t, row.id)?.look ?? { used: {}, over: [] };
+    const others = (look[list] ?? []).filter((x) => x !== source);
+    writeNote(t, row, { look: { ...look, [list]: isIn ? [...others, source] : others } });
+  }
+}

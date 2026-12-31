@@ -58,6 +58,7 @@ import { type MakeRuntime, runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
+import type { CodeWorks } from './code-work.ts';
 import type { TurnHandlers } from './turn-handlers.ts';
 import type { AgentRuntime, RuntimeEvent, WhoAnswered } from './types.ts';
 
@@ -69,6 +70,8 @@ export interface WorkerParts extends OpeningParts {
   contexts: Contexts;
   checkpoints: Checkpoints;
   handlers: TurnHandlers;
+  /** Work that was learned before and needs no model (R-381). */
+  codeWorks: Pick<CodeWorks, 'run'>;
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
   /** The code of what switched it off. */
@@ -134,6 +137,8 @@ export class Worker implements RunWorker {
         const waits = ctx.legs === undefined ? null : await this.#between(ctx, ctx.legs, screen);
         if (waits !== null) return waits;
         try {
+          const byCode = again ? null : await this.#p.codeWorks.run(ctx);
+          if (byCode !== null) return byCode;
           return await this.#execute(ctx, screen, again);
         } catch (e) {
           if (!(e instanceof LegEnded) || ctx.legs === undefined) throw e;

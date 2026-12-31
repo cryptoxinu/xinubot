@@ -184,7 +184,7 @@ const isThereAtWork = (r: Reader, rootId: string, threadId: string): boolean =>
     .get([rootId, threadId]) !== undefined;
 
 /** In a talk it is a message. A run that nobody reads along with shows what it has to say on a card, as its result. */
-function tell(t: Tx, to: Run, all: readonly string[]): void {
+export function tell(t: Tx, to: Run, all: readonly string[]): void {
   if (to.attended)
     t.putMessage({
       ...{ role: 'system', source: 'system', origin: 'system', threadId: to.threadId, runId: to.id },

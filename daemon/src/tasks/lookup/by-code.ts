@@ -1,0 +1,191 @@
+import type { Browser } from '../../browser/service.ts';
+import type { OpenTab } from '../../browser/tabs.ts';
+import type { Snapshot } from '../../browser/types.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import type { BlobStore, Store } from '../../store/index.ts';
+import { requireGoing } from '../../tools/limits.ts';
+import type { ToolContext } from '../../tools/types.ts';
+import { CASH, type Offer, POINTS, TOTAL } from '../compare/offer.ts';
+import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
+import type { AtSite, SiteSteps } from '../learned/book.ts';
+import { areSame, isSameWay, stepsOf } from '../learned/build.ts';
+import { Met, PageChanged, type ReadByCode, type Replayed, replay } from '../learned/replay.ts';
+import type { LearnedStep } from '../learned/types.ts';
+import type { Desk, Work } from './desk.ts';
+import type { PageLine } from './page.ts';
+
+/** So long code tries out whether it can go a way by itself, while the model waits for its answer. */
+export const PROOF_MS = 45_000;
+/** What a model may cost from when the learned steps have led nowhere until the place is read (rule 86). */
+const REPAIR_MICRO = 250_000;
+/** What an act says of a page that is not as it was. Any other error is of the site or of the run. */
+const CHANGED = new Set(['stale_reference', 'invalid_argument', 'tool_failed', 'not_found', 'policy_blocked']);
+
+export interface ByCodeParts {
+  clock: Clock;
+  store(): Store;
+  blobs(): BlobStore;
+  browser(): Browser;
+  desk: Desk;
+  steps: SiteSteps;
+  wait(ms: number, signal: AbortSignal): Promise<void>;
+  whole(tab: OpenTab, signal: AbortSignal): Promise<{ lines: PageLine[]; url: string }>;
+  /** The page as it is now, as the proof of its rows. */
+  capture(tab: OpenTab): Promise<string | undefined>;
+  offers(at: AtSite, tab: OpenTab, found: ReadByCode & { capture?: string }): Offer[];
+  failed(what: string, e: unknown): void;
+}
+export type Taken =
+  /** Code has read the place, and it is done. */
+  | { is: 'read'; offers: Offer[] }
+  /** The site lets nobody on, or asks for a person. */
+  | { is: 'met'; page: Snapshot }
+  /** The page is another one than when the steps were learned, and stands at its front again. */
+  | { is: 'changed'; page: Snapshot; note: string };
+
+const spentIn = (r: Reader, runId: string): number =>
+  Number(r.prepare('SELECT spent_micro FROM runs WHERE id = ?').get([runId])?.['spent_micro'] ?? 0);
+
+/** What code does at a place without a model: it goes the way that was learned, and proves a new one (R-381). */
+export class ByCode {
+  readonly #p: ByCodeParts;
+
+  constructor(p: ByCodeParts) {
+    this.#p = p;
+  }
+
+  /** Null: there is nothing that code may do there by itself. `isAtFront`: its page was opened just now. */
+  async take(
+    w: Work,
+    at: AtSite,
+    tab: OpenTab,
+    ctx: ToolContext,
+    isAtFront: boolean,
+  ): Promise<Taken | null> {
+    const { store, steps, browser } = this.#p;
+    const learned = store().readTx((r) => steps.usable(r, at));
+    if (learned === null || w.isTaken === true) return null;
+    w.isTaken = true;
+    const { signal } = ctx;
+    const front = `${at.source.origin}/`;
+    try {
+      if (!isAtFront) await browser().visit(tab, front, { signal });
+      const done = await this.#goes(at, tab, learned.steps, ctx, signal, (t) => this.#p.capture(t));
+      w.used = done.used;
+      return { is: 'read', offers: this.#keepRows(w, at, tab, done) };
+    } catch (e) {
+      if (e instanceof Met) return { is: 'met', page: e.page };
+      if (!(e instanceof XinuError) || !CHANGED.has(e.code) || signal.aborted) throw e;
+    }
+    w.used = [];
+    const isOften = store().tx((t) => {
+      steps.missed(t, at, true);
+      w.missedAt = spentIn(t, w.runId);
+      return steps.needsLook(t, this.#now(t, w));
+    });
+    const note = `The page is not as it was when its steps were learned, so look yourself this once: search and read it as always.${
+      isOften ? ` It has changed again and again: say once that ${at.source.label} needs a look.` : ''
+    }`;
+    return { is: 'changed', note, page: await browser().visit(tab, front, { signal }) };
+  }
+  /** Whether finding the new way costs more than what it may. */
+  isTooDear(w: Work): boolean {
+    const { missedAt } = w;
+    return (
+      missedAt !== undefined &&
+      this.#p.store().readTx((r) => spentIn(r, w.runId)) - missedAt > REPAIR_MICRO
+    );
+  }
+  /** Nothing was there to be found, so the page has not changed: its steps are as good as they were. */
+  wasEmpty(w: Work): void {
+    if (w.missedAt === undefined) return;
+    this.#p.store().tx((t) => {
+      this.#p.steps.missed(t, this.#now(t, w), false);
+    });
+  }
+
+  /**
+   * A model has read the place. Code alone goes the same way once more on the live page, and only what gives the same rows
+   * is learned (rule 87). Nothing of it changes what the run has found, whatever comes of it.
+   */
+  async prove(w: Work, tab: OpenTab, ctx: ToolContext): Promise<void> {
+    const { store, steps, browser, clock, desk, failed } = this.#p;
+    const way = w.trace === null ? null : stepsOf(w.trace);
+    if (way === null) return;
+    const { at, may, rows } = store().readTx((r) => {
+      const now = this.#now(r, w);
+      const known = steps.proved(r, now);
+      return {
+        at: now,
+        may: steps.mayLearn(r, now) && (known === null || !isSameWay(known.steps, way)),
+        rows: offersOf(r, now.row.runId).filter((o) => o.source === w.source.id),
+      };
+    });
+    if (!may) return;
+    const late = new AbortController();
+    const timer = clock.setTimer(PROOF_MS, () => {
+      late.abort(new XinuError('timeout', 'the steps took too long'));
+    });
+    const signal = AbortSignal.any([ctx.signal, late.signal]);
+    try {
+      const page = await browser().visit(tab, `${w.source.origin}/`, { signal });
+      if (page.refusal !== undefined) throw new Met(page);
+      const done = await this.#goes(at, tab, way, ctx, signal);
+      const again = done.read.flatMap((found) => this.#p.offers(at, tab, found));
+      if (!areSame(rows, again)) return;
+      requireGoing(ctx);
+      store().tx((t) => {
+        steps.keep(t, this.#now(t, w), way);
+      });
+    } catch (e) {
+      if (e instanceof Met && e.page.refusal !== undefined)
+        store().tx((t) => desk.note(t, w.runId, w.source, { used: w.used, isOver: true, isRefusal: true }));
+      // That code cannot go this way is no failure: a model looks there the next time too.
+      else if (!(e instanceof Met || e instanceof PageChanged || ctx.signal.aborted))
+        failed('tasks.steps_proof', e);
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  #now(r: Reader, w: Work): AtSite {
+    return { ...this.#p.desk.at(r, w.runId, w.source.id), source: w.source };
+  }
+  #goes(
+    { row, source }: AtSite,
+    tab: OpenTab,
+    steps: LearnedStep[],
+    ctx: ToolContext,
+    signal: AbortSignal,
+    capture?: (tab: OpenTab) => Promise<string | undefined>,
+  ): Promise<Replayed> {
+    const { browser, wait, whole } = this.#p;
+    return replay(
+      { steps },
+      {
+        ...{ browser: browser(), tab, source, inputs: row.inputs, signal },
+        going: () => {
+          requireGoing(ctx);
+        },
+        wait: (ms) => wait(ms, signal),
+        whole: () => whole(tab, signal),
+        needs: [TOTAL, POINTS, CASH],
+        ...(capture === undefined ? {} : { capture: () => capture(tab) }),
+      },
+    );
+  }
+  #keepRows(w: Work, at: AtSite, tab: OpenTab, { read }: Replayed): Offer[] {
+    const { store, blobs, clock, desk } = this.#p;
+    const byKind = read.map((found) => this.#p.offers(at, tab, found));
+    const all = byKind.flat();
+    store().tx((t) => {
+      putOffers(t, blobs(), all, clock.now());
+      dropOffers(t, blobs(), { runId: at.row.runId, source: w.source.id, but: all });
+      desk.note(t, w.runId, w.source, { used: w.used });
+    });
+    desk.end(w);
+    return all;
+  }
+}

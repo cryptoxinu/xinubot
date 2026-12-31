@@ -10,6 +10,7 @@ import { XinuError } from '../../src/errors.ts';
 import { Comparisons } from '../../src/tasks/compare/make.ts';
 import { pickText } from '../../src/tasks/compare/compare.ts';
 import { comparisonIn } from '../../src/tasks/compare/stored.ts';
+import { NO_STEPS } from '../../src/tasks/learned/book.ts';
 import { Desk } from '../../src/tasks/lookup/desk.ts';
 import { lookupTool } from '../../src/tasks/lookup/tool.ts';
 import { reopen, taskRunsOf, writeNote } from '../../src/tasks/pick/runs.ts';
@@ -158,7 +159,7 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
   };
   const parts = { clock, store: () => store, blobs: () => blobs, view: () => view };
   const desk = new Desk({
-    ...{ ...parts, sites: [], labels: () => NONE },
+    ...{ ...parts, sites: [], labels: () => NONE, needsLook: () => false },
     browser: () => played as unknown as Browser,
     failed: (what, e) => {
       throw new Error(what, { cause: e });
@@ -177,7 +178,10 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     isIn: (_, tab) => coded.has(tab),
   };
   const tool = lookupTool({
-    ...{ ...parts, newId, desk, sites: [], comparisons },
+    ...{ ...parts, newId, desk, sites: [], comparisons, steps: NO_STEPS },
+    failed: (what, e) => {
+      throw new Error(what, { cause: e });
+    },
     ...{ codes: () => codes, scrub: (_, text) => Promise.resolve(text.replaceAll(CODE, '[vault: code]')) },
     browser: () => played as unknown as Browser,
   });

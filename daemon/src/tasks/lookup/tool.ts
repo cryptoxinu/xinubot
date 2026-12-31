@@ -22,8 +22,13 @@ import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
 import type { TaskRun } from '../pick/runs.ts';
 import { type NotChecked, SAID_WHY, type SaidWhy } from '../plan-types.ts';
 import type { TaskJson } from '../schema/types.ts';
+import type { Control } from '../learned/build.ts';
 import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
 import { endTurn, takeTurn } from '../sites/pace.ts';
+import type { AtSite, SiteSteps } from '../learned/book.ts';
+import type { ReadByCode } from '../learned/replay.ts';
+import { ByCode, PROOF_MS, type Taken } from './by-code.ts';
+import { requireSearch } from './control.ts';
 import { AT_ONCE, type Desk, type SiteSource, type TaskAt, type Work } from './desk.ts';
 import { type SignAt, codeState, linesSeen } from '../accounts/applied.ts';
 import { accountIn } from '../accounts/named.ts';
@@ -57,6 +62,9 @@ export interface LookupParts {
   desk: Desk;
   sites: readonly SiteEntry[];
   comparisons: Comparisons;
+  /** The ways through the sites that code has learned. */
+  steps: SiteSteps;
+  failed(what: string, e: unknown): void;
   /** The codes of the owner. Null: there is no vault in this daemon. */
   codes(): VaultCodesPort | null;
   /** The same without any value that this work was given out of the vault. */
@@ -94,7 +102,7 @@ const CODES: Readonly<Record<NotChecked, ErrorCode>> = {
   ...{ page_changed: 'tool_failed', nothing_found: 'not_found', busy: 'host_busy', budget: 'provider_quota' },
   no_answer: 'unreachable',
 };
-type At = TaskAt & { source: SiteSource };
+type At = AtSite;
 
 const text = (maxLength: number): JsonObject => ({ type: 'string', maxLength });
 const object = (properties: JsonObject, required: string[]): JsonObject => ({
@@ -140,6 +148,8 @@ export function lookupTool(p: LookupParts): Tool {
     const work = desk.find(ctx.runId, x.source.id);
     if (work?.tab == null || work.waits !== undefined)
       throw new XinuError('not_found', `${x.source.label} is not open: use lookup.open first`);
+    if (byCode.isTooDear(work))
+      throw ended(work, 'page_changed', 'Its page has changed, and finding the new way costs too much.');
     return { ...x, work, tab: browser().tabs.get(work.tab.id, ctx.runId) };
   };
   const wait = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -398,6 +408,38 @@ export function lookupTool(p: LookupParts): Tool {
       s.outline,
     );
   }
+  /**
+   * A place stands open. Where code has learned the way it goes by itself, and a model has nothing to do there; where there
+   * is none, or the page has changed, the model sees the page and looks.
+   */
+  async function arrives(
+    w: Work,
+    x: At,
+    s: { page: Snapshot; tab: OpenTab; isAtFront: boolean; note?: string | undefined },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
+    const { page, tab, note } = s;
+    const isShut = page.refusal !== undefined || page.challenge !== undefined;
+    // Where a code of the owner is to be typed, it is typed as they see it: by `vault.use`.
+    if (isShut || codesAt(w.runId, w.source).length > 0) return shown(w, tab, page, ctx, note);
+    desk.now(w, { is: 'looking' });
+    let taken: Taken | null;
+    try {
+      taken = await byCode.take(w, x, tab, ctx, s.isAtFront);
+    } catch (e) {
+      throw sentAway(w, e);
+    }
+    if (taken === null) return shown(w, tab, page, ctx, note);
+    if (taken.is === 'met') return shown(w, tab, taken.page, ctx, note);
+    if (taken.is === 'changed')
+      return shown(w, tab, taken.page, ctx, [taken.note, note].filter((n) => n !== undefined).join(' '));
+    const [first] = taken.offers;
+    return result(browser().labelsOf(tab), {
+      ...{ source: w.source.label, rows: taken.offers.length, first: first?.fields ?? {}, closed: true },
+      note: 'Code has searched and read this place by the steps that it learned there before. Go on with the others.',
+      ...(note === undefined ? {} : { prices: note }),
+    });
+  }
   /** Puts it to the owner once and goes on with the others. Nobody else than the owner does anything there. */
   async function asksOwner(
     w: Work,
@@ -438,7 +480,7 @@ export function lookupTool(p: LookupParts): Tool {
         if (e instanceof XinuError && e.code === 'needs_sign_in') return null;
         throw e;
       });
-      if (page !== null) return shown(w, tab, page, ctx);
+      if (page !== null) return arrives(w, x, { page, tab, isAtFront: true }, ctx);
       // The site has ended the session meanwhile, so the owner signs in once more.
       await b.drop(tab);
       w.tab = null;
@@ -448,7 +490,7 @@ export function lookupTool(p: LookupParts): Tool {
     const tab = await takesTab(w, { account }, ctx, { signingIn: true });
     w.tab = tab;
     if (await b.isSignedIn(tab, b.siteFor(account, { runId, space, signingIn: true }), signal))
-      return shown(w, tab, await b.look(tab, { signal }), ctx);
+      return arrives(w, x, { page: await b.look(tab, { signal }), tab, isAtFront: false }, ctx);
     return asksOwner(w, tab, ctx, 'sign_in');
   }
 
@@ -491,7 +533,12 @@ export function lookupTool(p: LookupParts): Tool {
         asked === w
           ? undefined
           : `The owner is done at ${w.source.label}, so this is the page of that place. Search and read it, and then open ${label} again`;
-      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, note);
+      const page = await b.look(tab, { signal: ctx.signal });
+      const x = at(ctx, w.source.id);
+      // The answer is of the place that was asked for, and code goes no way at another one.
+      return asked === w
+        ? await arrives(w, x, { page, tab, isAtFront: false }, ctx)
+        : await shown(w, tab, page, ctx, note);
     } catch (e) {
       // Its page is gone. A new card for the same place stands in `waits`, and that one goes on.
       if (w.waits === undefined && desk.of(ctx.runId).includes(w)) desk.end(w, reasonOf(e));
@@ -643,7 +690,8 @@ export function lookupTool(p: LookupParts): Tool {
         );
       }
       // Reading its form was a look of its own, and only the last one can be acted on.
-      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, whose.note);
+      const now = await b.look(tab, { signal: ctx.signal });
+      return await arrives(w, x, { page: now, tab, isAtFront: true, note: whose.note }, ctx);
     } catch (e) {
       if (w.waits === undefined && desk.of(runId).includes(w)) {
         const isWall = e instanceof XinuError && e.code === 'challenge' && w.tab !== null;
@@ -681,17 +729,7 @@ export function lookupTool(p: LookupParts): Tool {
       const act = make(ref);
       const isRead = (now: Judged): void => {
         requireGoing(ctx);
-        if (siteKey(now.origin) !== siteKey(x.source.origin))
-          throw new XinuError(
-            'policy_blocked',
-            `this control is of ${now.origin} and not of ${x.source.label}`,
-          );
-        if (now.class !== 'read')
-          throw new XinuError(
-            'policy_blocked',
-            `"${control.name}" is no part of a planned search. If it only looks something up, press it with the tool browser in this tab`,
-            { class: now.class },
-          );
+        requireSearch(now, { ...x.source, name: control.name });
       };
       isRead(await b.judge(tab, id, act, signal));
       const done = await b.carry(tab, { id, act, check: isRead }, signal);
@@ -728,6 +766,15 @@ export function lookupTool(p: LookupParts): Tool {
       seen = undefined;
       w.before = w.seen;
       await does(args.fill.length, (ref) => ({ kind: 'click', ref }));
+      const of = (n: number): Control => ({ role: named[n]?.role ?? '', name: named[n]?.name ?? '' });
+      w.trace?.push({
+        ...{ did: 'search', press: of(args.fill.length) },
+        fill: args.fill.map(({ input, part, as }, n) => ({
+          ...{ at: of(n), isChoice: named[n]?.tag === 'select', input },
+          ...(part === undefined ? {} : { part }),
+          ...(as === undefined ? {} : { as }),
+        })),
+      });
       return await shown(w, tab, seen ?? (await b.look(tab, { signal })), ctx);
     } catch (e) {
       throw sentAway(w, e);
@@ -759,6 +806,28 @@ export function lookupTool(p: LookupParts): Tool {
     }
     throw new XinuError('unsupported', 'the page is longer than what is read: make the search narrower');
   }
+  const keeps = ({ id, runId }: OpenTab): Promise<string | undefined> => {
+    const b = browser();
+    return b.capture(b.tabs.view(b.tabs.get(id, String(runId)))).then(
+      (blob) => blob.sha256,
+      () => undefined,
+    );
+  };
+  /** What code has read of a page, as rows of this run. */
+  function offersFrom(x: At, tab: OpenTab, found: ReadByCode & { capture?: string }): Offer[] {
+    const { kind, rows, rest, url, capture } = found;
+    const seenAt = clock.now();
+    const isCoded = wantsCode(x.task, x.source);
+    return rows.slice(0, MOST_ROWS).map((row) => ({
+      ...offerOf(row, rest, {
+        ...{ id: p.newId('ofr'), runId: x.row.runId, source: x.source, seenAt, kind, page: url },
+        ...{ account: tab.as === 'public' ? null : tab.as.account, freshMs: freshFor(x.task, kind) },
+        ...(capture === undefined ? {} : { capture }),
+      }),
+      // None was typed, unless whoever has typed one says so.
+      ...(isCoded ? { code: 'no' as const } : {}),
+    }));
+  }
   async function read(args: ReadArgs, ctx: ToolContext): Promise<ToolResult> {
     const x = working(ctx, args.source);
     const { work: w, tab } = x;
@@ -786,20 +855,11 @@ export function lookupTool(p: LookupParts): Tool {
       );
     // The page as it is now proves the rows. One that cannot be printed leaves them without a picture, and is told.
     // Nobody can take a code out of a picture, so a page that can show one is not kept.
-    const capture = isTyped
-      ? undefined
-      : await b.capture(b.tabs.view(tab)).then(
-          (blob) => blob.sha256,
-          () => undefined,
-        );
-    const seenAt = clock.now();
-    const plain = rows.slice(0, MOST_ROWS).map((row) =>
-      offerOf(row, rest, {
-        ...{ id: p.newId('ofr'), runId: x.row.runId, source: x.source, seenAt, kind, page: url },
-        ...{ account: tab.as === 'public' ? null : tab.as.account, freshMs: freshFor(x.task, kind) },
-        ...(capture === undefined ? {} : { capture }),
-      }),
-    );
+    const capture = isTyped ? undefined : await keeps(tab);
+    const plain = offersFrom(x, tab, {
+      ...{ kind, rows, rest, url },
+      ...(capture === undefined ? {} : { capture }),
+    });
     const open = p
       .store()
       .readTx((r) => offersOf(r, x.row.runId))
@@ -810,12 +870,19 @@ export function lookupTool(p: LookupParts): Tool {
     const offers = code === undefined ? plain : plain.map((o): Offer => ({ ...o, code }));
     if (isTyped) desk.searchedWithCode(ctx.runId, x.source.id);
     p.store().tx((t) => {
-      putOffers(t, p.blobs(), offers, seenAt);
+      putOffers(t, p.blobs(), offers, clock.now());
       if (n === 1) dropOffers(t, p.blobs(), { runId: x.row.runId, source: x.source.id, kind, but: offers });
       desk.note(t, ctx.runId, x.source, { used: w.used });
     });
+    // Several pages of one kind, and a page that holds a code, are no way that code goes by itself.
+    if (more || n > 1 || isTyped) w.trace = null;
+    else w.trace?.push({ did: 'read', kind, row: args.row, cells: args.cells });
     if (more) desk.draw(ctx.runId);
-    else desk.end(w);
+    else {
+      await byCode.prove(w, tab, ctx);
+      // Its time can have run out meanwhile.
+      if (desk.of(ctx.runId).includes(w)) desk.end(w);
+    }
     const [first] = offers;
     return result(b.labelsOf(tab), {
       ...{ source: x.source.label, rows: offers.length, first: first?.fields ?? {} },
@@ -834,6 +901,13 @@ export function lookupTool(p: LookupParts): Tool {
     });
   }
 
+  const byCode = new ByCode({
+    ...{ clock, desk, wait, browser, whole, capture: keeps, offers: offersFrom },
+    ...{ store: () => p.store(), blobs: () => p.blobs(), steps: p.steps },
+    failed: (what, e) => {
+      p.failed(what, e);
+    },
+  });
   const byName: Record<string, (args: never, ctx: ToolContext) => Promise<ToolResult>> = {
     open,
     search,
@@ -841,6 +915,7 @@ export function lookupTool(p: LookupParts): Tool {
     close: ({ source: name, why }: { source: string; why: SaidWhy }, ctx) => {
       const x = at(ctx, name);
       const w = desk.find(ctx.runId, x.source.id);
+      if (w !== undefined && why === 'nothing_found') byCode.wasEmpty(w);
       if (w !== undefined) desk.end(w, why);
       else p.store().tx((t) => desk.note(t, ctx.runId, x.source, { why }));
       return Promise.resolve(result(NONE, { source: x.source.label, closed: true, why }));
@@ -934,7 +1009,7 @@ export function lookupTool(p: LookupParts): Tool {
           },
           ['source', 'kind', 'row', 'cells'],
         ),
-        ...{ ...reads, timeoutMs: ACT_MS },
+        ...{ ...reads, timeoutMs: ACT_MS + PROOF_MS },
       },
       close: { schema: object({ source, why: { enum: [...SAID_WHY] } }, ['source', 'why']), ...reads },
       compare: { schema: object({}, []), ...reads, maxChars: MOST_CHARS },
