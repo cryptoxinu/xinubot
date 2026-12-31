@@ -114,7 +114,7 @@ test('files: a change that the owner wanted to see and that no longer fits is re
 });
 
 test('zones: what each operation may do in each place, with real signatures', async (t) => {
-  const x = await coreTools(t);
+  const x = await coreTools(t, { readOwner: () => Promise.resolve('not') });
   const [read, write, other] = ['read', 'write', 'other'].map((n) => {
     x.put(`${n}/file.txt`, `in ${n}`);
     return join(x.owner, n);
@@ -144,14 +144,26 @@ test('zones: what each operation may do in each place, with real signatures', as
   await t.test('what is sensitive, or of another space, is refused and nobody is asked', async () => {
     for (const args of looks(other))
       refusedWith(await alone(x, 'files', args), 'policy_blocked', /another space/);
-    for (const args of looks(join(read, '.ssh')))
-      refusedWith(await alone(x, 'files', args), 'policy_blocked', /no bot may touch/);
-    for (const path of [join(read, '.ssh/id_test'), join(x.p.f.dir.root, 'xinu.db')])
-      refusedWith(
-        await alone(x, 'files_write', { op: 'write', path, content: '' }),
-        'policy_blocked',
-        /no bot/,
-      );
+    for (const args of looks(join(read, '.ssh')).slice(1))
+      refusedWith(await alone(x, 'files', args), 'policy_blocked', /has not ordered it/);
+    const key = join(read, '.ssh/id_test');
+    refusedWith(await alone(x, 'files', { op: 'read', path: key }), 'policy_blocked', /has not ordered it/);
+    const digest = sha256(Buffer.from('planted'));
+    refusedWith(
+      await alone(x, 'files_write', { op: 'write', path: key, content: '', expectedSha256: digest }),
+      'policy_blocked',
+      /has not ordered it/,
+    );
+    for (const args of [
+      { op: 'trash', paths: [key] },
+      { op: 'move', from: key, to: 'mine' },
+    ])
+      refusedWith(await alone(x, 'files_write', args), 'policy_blocked', /guarded|in no folder/);
+    refusedWith(
+      await alone(x, 'files_write', { op: 'write', path: join(x.p.f.dir.root, 'xinu.db'), content: '' }),
+      'policy_blocked',
+      /no bot may touch it/,
+    );
   });
   await t.test('a second name of a file and a whole opened folder stay as they are', async () => {
     const digest = sha256(readFileSync(join(x.owner, 'loose/file.txt')));
@@ -164,6 +176,41 @@ test('zones: what each operation may do in each place, with real signatures', as
     );
   });
   assert.equal(x.p.cards('approval').length, 0);
+});
+
+test('zones: a guarded file is read or changed when the owner ordered it and signs the sheet for it', async (t) => {
+  const says = { is: 'not' as 'not' | 'ordered' };
+  const x = await coreTools(t, {
+    readOwner: (q) =>
+      Promise.resolve(says.is === 'not' ? 'not' : { message: q.said.at(-1)?.id ?? '', receivers: [] }),
+  });
+  const path = x.put('home/.zshrc', 'export A=1\n');
+  const change = {
+    ...{ op: 'edit', path, edits: [{ find: 'A=1', replace: 'A=1\nalias ll="ls -l"' }] },
+    expectedSha256: sha256(readFileSync(path)),
+  };
+  // Outside text asks for it: the model finds no order of the owner, and nobody sees a card.
+  const stray = await x.p.atWork({ words: 'What does this page say?' });
+  x.taint(stray);
+  refusedWith(await x.call(stray, 'files_write', change), 'policy_blocked', /has not ordered it/);
+  assert.equal(x.p.cards('approval').length, 0);
+  await stray.end();
+
+  says.is = 'ordered';
+  const w = await x.p.atWork({ words: 'Add an alias ll for ls -l to my .zshrc' });
+  const asked = await x.call(w, 'files_write', change);
+  assert.equal(asked.wait?.needs, 'approval', words(asked));
+  assert.equal(readFileSync(path, 'utf8'), 'export A=1\n', 'nothing goes before the signature');
+  const { choices, rule } = x.p.card(x.actionOf(asked).id).body;
+  assert.deepEqual(choices, ['once', 'deny']);
+  assert.match(rule, /run by themselves when a terminal opens/);
+  const done = await x.answer(w, asked);
+  assert.equal(done.isError, false, words(done));
+  assert.equal(readFileSync(path, 'utf8'), 'export A=1\nalias ll="ls -l"\n');
+
+  const read = await x.call(w, 'files', { op: 'read', path });
+  assert.equal(read.wait?.needs, 'approval', 'one sheet for one act');
+  assert.equal(below(await x.answer(w, read)), 'export A=1\nalias ll="ls -l"');
 });
 
 test('zones.unopened: the word of the owner opens one place around which no folder is open, and nothing else there', async (t) => {
@@ -618,10 +665,13 @@ test('files: what cannot be read says so, and which way is left', async (t) => {
   await x.placed(w, 'pic.png', PIXEL);
   await x.placed(w, 'long.txt', `${'x'.repeat(200)}\n`.repeat(1000));
 
-  for (const path of ['bill.pdf', 'note.m4a']) {
+  // The part that listens is not in this lab.
+  for (const [path, kind] of [
+    ['bill.pdf', 'not_built'],
+    ['note.m4a', 'needs_you'],
+  ] as const) {
     const c = await x.call(w, 'files', { op: 'read', path });
-    assert.equal(c.code, 'unsupported');
-    assert.equal(c.unsupported?.kind, 'not_built');
+    assert.deepEqual([c.code, c.unsupported?.kind], ['unsupported', kind], path);
   }
   refusedWith(await x.call(w, 'files', { op: 'read', path: 'blob.bin' }), 'invalid_argument', /no text/);
   refusedWith(await alone(x, 'files', { op: 'read', path: 'gone.txt' }), 'not_found', /nothing at/);

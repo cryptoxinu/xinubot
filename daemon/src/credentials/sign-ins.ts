@@ -11,6 +11,7 @@ import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
+import type { SheetLogins } from '../vault/keep.ts';
 import { type CodeSources, LOOK_MS } from './codes.ts';
 import type { Dark, Fill, Filled, FlowStep, Opened, Released } from './fill.ts';
 import { linkOf, writeLink } from './link.ts';
@@ -75,6 +76,8 @@ interface Attempt {
   isStaging: boolean;
   /** The signature that released the login. The code of the same sign-in goes with it. */
   signed: OwnerSigned | null;
+  /** The owner wants it kept for the next time, and has typed this name. The rest stays with the helper. */
+  keeps: { user: string | null } | null;
   forCode: Extract<Filled, { code: unknown }> | null;
   flow: FlowStep[];
   /** While code is at work in the page. */
@@ -110,6 +113,8 @@ export interface SignInsParts {
   claim(t: Tx, seen: Seen): Claimed | null;
   /** The site said in clear words that the login is wrong, and the account says so from this transaction on. */
   refused(t: Tx, account: string): void;
+  /** Where a login that worked can be kept. Null: nowhere, and the sheet does not offer it. */
+  vault(): SheetLogins | null;
 }
 
 /**
@@ -126,6 +131,8 @@ export class SignIns {
   readonly #open = new Map<string, Attempt>();
   /** Those that are about to begin, by the account. */
   readonly #beginning = new Map<string, Beginning>();
+  /** Those that worked and are on their way into the vault, by their name. */
+  readonly #keeping = new Map<string, Promise<void>>();
 
   constructor(p: SignInsParts) {
     this.#p = p;
@@ -178,7 +185,7 @@ export class SignIns {
         dark: isDark ? old.dark : (seen as Opened).dark,
         ...{ phase: 'waiting', endsAt, yields: false, stages: [stage.id], codes: 0, isStaging: false },
         ...{ typed: null, hasLooked: false },
-        ...{ signed: null, forCode: null, flow: [], work: null },
+        ...{ signed: null, keeps: null, forCode: null, flow: [], work: null },
         ...{ timer: { cancel: () => undefined }, dropped: Promise.resolve() },
       };
       const row = { id, account, card, device, document, binding: link.binding, endsAt, stage: stage.id };
@@ -244,7 +251,9 @@ export class SignIns {
   }
   #told(a: Attempt, { id, fields }: Stage, isNew: boolean): StageAnswer {
     const until = Math.min(a.endsAt, this.#p.clock.now() + STAGE_MS);
-    return { stageId: id, attempt: a.id, address: a.address, isNew, fields, until };
+    const canKeep = fields.includes('password') && this.#p.vault() !== null;
+    const stands = { stageId: id, attempt: a.id, address: a.address, isNew, fields, until };
+    return canKeep ? { ...stands, canKeep } : stands;
   }
 
   /**
@@ -340,6 +349,7 @@ export class SignIns {
     changeAttempt(t, a.id, { phase: 'released', endsAt, isToKeep: body.keep });
     openOf(t).afterCommit.push(() => {
       [a.phase, a.endsAt, a.signed] = ['released', endsAt, signed];
+      a.keeps = body.keep ? { user: null } : null;
       this.#arm(a);
     });
     return a.id;
@@ -348,7 +358,7 @@ export class SignIns {
   /** After that commit. Whoever asks a second time waits for the same work, and nothing is done twice. */
   async run(id: string): Promise<void> {
     const a = [...this.#open.values()].find((x) => x.id === id);
-    if (a === undefined) return;
+    if (a === undefined) return this.#keeping.get(id);
     if (a.phase === 'released' && a.work === null) {
       const { tab, site, address, document, dark } = a;
       void this.#work(a, () =>
@@ -418,6 +428,7 @@ export class SignIns {
       return { refused: code === 'host_locked' ? 'host_locked' : 'denied' };
     }
     const typed = fields.find(({ name }) => name === 'code')?.value;
+    if (a.keeps !== null) a.keeps.user ??= fields.find(({ name }) => name === 'username')?.value ?? null;
     if (typed !== undefined) a.typed = this.#p.codes()?.mark(typed) ?? null;
     return this.#given(a, fields);
   }
@@ -508,8 +519,7 @@ export class SignIns {
   answer(id: string): FillAnswer {
     const row = this.#p.store().readTx((r) => attemptOf(r, id));
     if (row?.outcome === 'ok')
-      // The vault takes logins in from L82a on. Until then the sheet hears that this one was not kept.
-      return { ok: true, words: SIGNED_IN, ...(row.isToKeep ? { kept: false } : {}) };
+      return { ok: true, words: SIGNED_IN, ...(row.isToKeep ? { kept: this.#isKept(row) } : {}) };
     const waits = { code: 'needs_code', confirm: 'to_confirm' } as const;
     const phase = row?.phase ?? 'over';
     let why: SignInFailure = row?.outcome ?? 'unconfirmed';
@@ -526,7 +536,7 @@ export class SignIns {
     if (row === null) return null;
     const a = this.#open.get(row.account);
     const isAtWork = a?.id === row.id && (a.work !== null || ['released', 'sent'].includes(a.phase));
-    return isAtWork ? null : this.answer(row.id);
+    return isAtWork || this.#keeping.has(row.id) ? null : this.answer(row.id);
   }
 
   /** The owner closed the sheet. Under each name that a stage of this sign-in had. */
@@ -561,6 +571,7 @@ export class SignIns {
   async endAll(): Promise<void> {
     for (const b of this.#beginning.values()) b.halt ??= 'cancelled';
     await Promise.all([...this.#open.values()].map((a) => this.#stop(a, 'cancelled')));
+    await Promise.all(this.#keeping.values());
   }
   #ofStage(stage: string, device: string): Attempt {
     const row = this.#p.store().readTx((r) => attemptOfStage(r, stage, device));
@@ -591,13 +602,14 @@ export class SignIns {
   ): Outcome | null {
     const now = this.#p.clock.now();
     if (attemptOf(t, a.id)?.outcome !== null) return null;
-    const isOk = wanted === 'ok' && now < a.endsAt && this.#isNoted(t, a, seen);
+    const binding = wanted === 'ok' && now < a.endsAt ? this.#noted(t, a, seen) : null;
+    const isOk = binding !== null;
     const outcome = endAttempt(t, a.id, wanted === 'ok' && !isOk ? 'unconfirmed' : wanted, now);
     if (isOk && !hasCard) this.#p.signedIn(t, a.tab);
     if (outcome === 'rejected' && bindingOf(t, a.account) === a.binding) this.#p.refused(t, a.account);
     openOf(t).afterCommit.push(() => {
       const { forCode, phase, work, typed } = a;
-      this.#leave(a);
+      this.#leave(a, outcome === 'ok' ? binding : null);
       if (outcome === 'ok' && typed !== null) this.#learn(a, typed);
       // Whoever is at work in the page sees it at its next step, and gives the tab back.
       if (work === null && ['waiting', 'released'].includes(phase)) this.#p.lighten(a.tab, a.dark);
@@ -616,25 +628,60 @@ export class SignIns {
         this.#p.log.error('credentials.codes', new Error(e instanceof XinuError ? e.code : 'failed'));
       });
   }
-  /** Who was seen is noted for the account that it began with, and with them how to sign in there. */
-  #isNoted(t: Tx, a: Attempt, seen: Seen | null): boolean {
-    if (seen?.account !== a.account || seen.binding !== a.binding) return false;
-    const claimed = this.#p.claim(t, seen);
-    return (
-      claimed !== null && writeLink(t, a.account, { loginUrl: a.address, flow: a.flow, binding: claimed.to })
-    );
+  /**
+   * Who was seen is noted for the account that it began with, and with them how to sign in there. Gives the binding that
+   * the account has by that. Null: nothing was noted.
+   */
+  #noted(t: Tx, a: Attempt, seen: Seen | null): number | null {
+    if (seen?.account !== a.account || seen.binding !== a.binding) return null;
+    const binding = this.#p.claim(t, seen)?.to;
+    if (binding === undefined) return null;
+    return writeLink(t, a.account, { loginUrl: a.address, flow: a.flow, binding }) ? binding : null;
+  }
+  #isKept({ id, account }: AttemptRow): boolean {
+    return this.#p.store().readTx((r) => this.#p.vault()?.isKept(r, { attempt: id, account }) ?? false);
+  }
+  /**
+   * The login that has just worked goes from the memory of the helper into the vault, sealed there (L52a, rule 12). Only
+   * after the sign-in is written down: when this fails the owner is signed in all the same, and hears that it was not kept.
+   */
+  async #keep(a: Attempt, user: string | null, binding: number): Promise<void> {
+    const [vault, [stageId]] = [this.#p.vault(), a.stages];
+    if (vault === null || stageId === undefined) return;
+    const from = { account: a.account, user };
+    try {
+      const known = this.#p.store().readTx((r) => vault.known(r, from));
+      if (known === null) return;
+      const item = vault.newItem();
+      const sealed = await this.#helper().call('cred.stage_keep', { stageId, op: a.id, item, ...known });
+      const made = { ...from, binding, attempt: a.id, device: a.device, known, sealed };
+      this.#p.store().tx((t) => {
+        vault.keep(t, made);
+      });
+    } catch (e) {
+      this.#p.log.error('credentials.keep', new Error(e instanceof XinuError ? e.code : 'failed'));
+    }
   }
   async #giveUp(waiting: NonNullable<Attempt['forCode']>): Promise<void> {
     await waiting.giveUp().catch((e: unknown) => {
       this.#p.log.error('credentials.give_up', e);
     });
   }
-  #leave(a: Attempt): void {
+  /** `binding`: of the account, when the sign-in worked. Only then its login may be kept. */
+  #leave(a: Attempt, binding: number | null = null): void {
+    const { id, keeps } = a;
     a.phase = 'over';
     a.timer.cancel();
     if (this.#open.get(a.account) === a) this.#open.delete(a.account);
-    [a.stage, a.signed, a.forCode] = [null, null, null];
-    a.dropped = this.#drop(a.stages);
+    [a.stage, a.signed, a.forCode, a.keeps] = [null, null, null, null];
+    if (keeps === null || binding === null) {
+      a.dropped = this.#drop(a.stages);
+      return;
+    }
+    // The helper holds the login until it is written.
+    const kept = this.#keep(a, keeps.user, binding).finally(() => this.#keeping.delete(id));
+    this.#keeping.set(id, kept);
+    a.dropped = kept.then(() => this.#drop(a.stages));
   }
   /** Each of them ends by itself as well. */
   async #drop(stages: readonly string[]): Promise<void> {

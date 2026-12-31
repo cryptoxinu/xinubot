@@ -273,8 +273,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     },
     notYet: {
       channel: {
-        ...{ kind: 'not_built', lane: 'L22' },
-        what: 'I cannot write there for you yet: this version drafts mail and Slack messages, and no text.',
+        // Each channel of the schema has its builder in this version, so one without has its part off.
+        kind: 'needs_you',
+        what: 'I cannot write there for you now: the part of Xinu Bot for this channel is off. The health page shows it.',
         nearest: 'I can give you the text here to copy.',
       },
       account: {
@@ -283,9 +284,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         nearest: 'Connect one in Settings, and I write the draft.',
       },
       thread: {
-        ...{ kind: 'not_built', lane: 'L22' },
-        what: 'I cannot read that conversation in this version, so I cannot answer in it.',
-        nearest: 'I can write a new message.',
+        kind: 'needs_you',
+        what: 'I cannot read that conversation now, so I cannot answer in it: the part of Xinu Bot for it is off. The health page shows it.',
+        nearest: 'Paste what they wrote, and I give you the text here to copy.',
       },
     },
     run: async (op, args, ctx) => (op === 'conversation' ? conversation(ctx) : draft(checkedArgs(args), ctx)),

@@ -13,6 +13,7 @@ import { type Lab, NEXT, SECOND, act, asClaudePlan, lab, send, signIn } from '..
 import { signed } from '../../support/engine-start.ts';
 import { type FakeCodexOptions, type Play, limitsAt } from '../../support/fake-codex.ts';
 import { textOf } from '../../support/loop-lab.ts';
+import { goesOnAfter, saidIn, waitsForModel } from '../../support/model-away.ts';
 import { member, sha512, tgz } from '../../support/npm-tarball.ts';
 import { type Step, answers } from '../../support/plan-daemon.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
@@ -172,11 +173,6 @@ const ASKS: FakeCodexOptions = {
 const HOUR = 60 * 60_000;
 const laneOf = (d: Lab, run: string): unknown =>
   d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'];
-const saidIn = (d: Lab, run: string): string =>
-  d
-    .rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run)
-    .map((r) => String(r['blocks']))
-    .join('\n');
 
 async function leavePostUnanswered(d: Lab): Promise<void> {
   const { run, state } = await send(d, 'Tell them.');
@@ -206,7 +202,7 @@ async function leavePostUnanswered(d: Lab): Promise<void> {
     [['expired', 'expired']],
   );
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
-  assert.match(saidIn(d, run), /From your plan\./);
+  assert.match(saidIn(d, run).join('\n'), /From your plan\./);
   assert.ok(d.codex.starts.length > starts);
   assert.equal(laneOf(d, run), 'runtime');
   assert.equal(d.post.ran.length, 0);
@@ -222,7 +218,7 @@ test('codex.whole: the plan goes on after a yes or an expired card, and only the
     await d.waited(HOUR - 10 * 60_000);
     assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-12).join(''));
     assert.equal(d.post.ran.length, 1);
-    assert.match(saidIn(d, run), /From your plan\./);
+    assert.match(saidIn(d, run).join('\n'), /From your plan\./);
     assert.equal(laneOf(d, run), 'runtime');
     assert.equal(d.script.seen.length, 0, 'no key was used');
   });
@@ -402,16 +398,23 @@ test('codex.whole: what a program had used when it went counts, once and for not
         x.used(100, 10, 40);
         x.die();
       },
+      (x) => x.say('It is noon.'),
     ],
   });
   await signIn(d);
-  const { run, state } = await send(d, 'Hello');
-  assert.equal(state, 'failed');
-  const used = d.rows('SELECT input, cached_read, output FROM usage WHERE run_id = ?', run);
-  assert.deepEqual(
-    used.map((u) => ({ ...u })),
-    [{ input: 60, cached_read: 40, output: 10 }],
-  );
+  const { run, said } = await send(d, 'Hello');
+  const used = () =>
+    d
+      .rows('SELECT input, cached_read, output FROM usage WHERE run_id = ? ORDER BY rowid', run)
+      .map((u) => ({ ...u }));
+  const first = { input: 60, cached_read: 40, output: 10 };
+  // The line is lost, and the order is not: it waits, and its answer takes the place of the half one (R-707).
+  await waitsForModel(d, run);
+  assert.equal(said, '');
+  assert.deepEqual(used(), [first]);
+  await goesOnAfter(d, run, 2 * 60_000);
+  assert.deepEqual(saidIn(d, run), ['It is noon.']);
+  assert.equal(used().filter((u) => u['input'] === first.input).length, 1);
 });
 
 test('codex.whole: a program whose files are gone can be installed again without a new start of the daemon', async (t) => {
@@ -472,6 +475,7 @@ test('codex.whole: a call that was never offered ends the turn, and nothing runs
   const d = await lab(t, { plays: [async (x) => void (await x.call('exec_command', { cmd: 'ls' }))] });
   await signIn(d);
   const { state } = await send(d, 'Hello');
+  // It has broken its lockdown, so it is no model that is away: nothing waits for it, and nothing asks it again.
   assert.equal(state, 'failed');
   assert.deepEqual(d.desk.ran, []);
   assert.ok(d.codex.starts.every((s) => s.isOver));

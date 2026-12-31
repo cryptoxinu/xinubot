@@ -23,15 +23,18 @@ struct MachineSandbox: Sendable, Equatable {
   /// The disk with its helper.
   var kit: String?
 
-  /// The framework reaches its own process under this name, and nothing else is asked for by a guest that runs.
-  private static let framework = "com.apple.Virtualization.VirtualMachine"
+  /// The view connects to the framework's keyboard service even with system shortcuts off. If that connection
+  /// fails, the framework ends the process as soon as the first picture is requested (CHANGES 1821).
+  private static let framework = [
+    "com.apple.Virtualization.VirtualMachine", "com.apple.Virtualization.EventTap",
+  ]
   private static let notices = ["com.apple.system.logger", "com.apple.system.notification_center"]
   /// For the one window that nobody sees (L60, rule 26), and open for as long as a guest runs: a sandbox is set when the
   /// program starts, and nothing that is ours can open more of it later, when somebody looks, or close it again. This is no
   /// small thing. Whoever breaks out of the guest can ask the window server which windows there are, and draw some of their
   /// own. That it gives them no picture of another program, no key that is pressed and no way to press one is up to the
   /// permissions of macOS, which `xinu-vm` never has, and not to this list. The clipboard is not open, and neither is whoever
-  /// gives those permissions. No guest has run with it yet: what `view_in_sandbox` shows to be missing is added then.
+  /// gives those permissions.
   static let window = [
     "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
     "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
@@ -39,6 +42,18 @@ struct MachineSandbox: Sendable, Equatable {
   ]
   /// Pictures in the memory that the window and the view share, and the graphics of the Mac.
   static let surfaces = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]
+  /// Without these three things Apple's framework starts no guest that has a screen (CHANGES 1821, seen on a host with macOS
+  /// 27.0). It makes folders for the graphics of the guest in the caches of the account, whose place `dirhelper` tells, and
+  /// hands them and a few rights to its own process. Without any one of these seven it started nothing. The names for sound,
+  /// a device at a USB port, the neural engine, a network and a folder of this Mac are not here.
+  static let caches = "com.apple.bsd.dirhelper"
+  static let cached = ["com.apple.paravirtualizedgraphics-", "com.apple.metal-"]
+  static let handedOn = [
+    "paravirtualized-graphics", "io-surface", "videotoolbox", "fp", "avp.rtc", "strong-identity",
+    "usb-hci",
+  ].map {
+    "com.apple.virtualization.extension.\($0)"
+  }
   /// Whoever may ask these gets at the Keychain.
   private static let keychain = [
     "com.apple.SecurityServer", "com.apple.secd", "com.apple.securityd.xpc",
@@ -107,15 +122,28 @@ struct MachineSandbox: Sendable, Equatable {
     if case .run(let way) = work {
       let way = SandboxText.real(way)
       rules += [
-        "(allow mach-lookup (xpc-service-name \(SandboxText.quoted(Self.framework)))"
-          + " \(each("global-name", Self.notices + Self.window)))",
+        "(allow mach-lookup \(each("xpc-service-name", Self.framework))"
+          + " \(each("global-name", Self.notices + Self.window + [Self.caches])))",
         "(allow iokit-open \(each("iokit-user-client-class", Self.surfaces)))",
         "(allow file-read-metadata \(each("path-ancestors", [way])) (literal \"/var\"))",
         "(allow network-outbound (literal \(SandboxText.quoted(way))))",
+        "(allow generic-issue-extension \(each("extension-class", Self.handedOn)))",
       ]
+      if let place = Self.cacheFolder {
+        rules.append("(allow file* \(each("prefix", Self.cached.map { "\(place)/\($0)" })))")
+      }
     }
     return rules
   }
+
+  /// The folder for caches of this account, as the framework finds it too.
+  static let cacheFolder: String? = {
+    var room = [CChar](repeating: 0, count: Int(PATH_MAX))
+    let length = confstr(_CS_DARWIN_USER_CACHE_DIR, &room, room.count)
+    guard length > 1, length <= room.count else { return nil }
+    return SandboxText.real(
+      String(decoding: room.prefix(length - 1).map { UInt8(bitPattern: $0) }, as: UTF8.self))
+  }()
 
   /// Of the account, as the system knows it: a variable of the environment could name another one.
   private static let home: String = {

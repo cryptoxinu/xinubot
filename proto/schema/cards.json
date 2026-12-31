@@ -687,7 +687,7 @@
       }
     },
     "ProposedRule": {
-      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.",
+      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: what the owner has to know first, as that they did not name this themselves, and a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.",
       "type": "object",
       "additionalProperties": false,
       "required": ["bot", "slug", "name", "spans", "tested", "changes", "overlaps", "isTapEnough"],
@@ -925,7 +925,7 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
@@ -941,7 +941,10 @@
             "host_restart",
             "lost_device",
             "vault_turn_on",
+            "vault_photo",
+            "vault_sent",
             "vault_unseen",
+            "vault_item",
             "closed_requests",
             "attempts",
             "routines",
@@ -1148,7 +1151,7 @@
       }
     },
     "HouseAsk": {
-      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. steps, when it is more than one thing: what is done, in this order, instead of set.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "parts", "set"],
@@ -1157,6 +1160,7 @@
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
         "words": { "type": "string", "maxLength": 40 },
+        "ordered": { "type": "boolean" },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/HouseAskStep" }, "maxItems": 20 }
       }
     },

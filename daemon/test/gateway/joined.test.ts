@@ -44,6 +44,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'credentials',
       'credentials_codes',
       'vault_use',
+      'checkout',
       'errands',
       'calls',
       'call-stops',

@@ -1,3 +1,4 @@
+import type { Spending } from '../tasks/spending.ts';
 import { XinuError } from '../../../daemon/src/errors.ts';
 
 const dollars = (micro: number): string => (micro / 1_000_000).toFixed(4);
@@ -8,6 +9,9 @@ export class Ledger {
   readonly #warnMicro: number;
   readonly #warn: (text: string) => void;
   readonly #held = new Map<string, number>();
+  readonly #journal: Spending | undefined;
+  readonly #release = new Map<string, (bill: number) => void>();
+  #caseCeiling = Infinity;
   #n = 0;
   #warned = false;
   spentMicro = 0;
@@ -19,27 +23,49 @@ export class Ledger {
   /** A request was refused. From then on every other one is refused too. */
   full = false;
 
-  constructor(o: { capMicro: number; warnMicro: number; warn: (text: string) => void }) {
+  constructor(o: { journal?: Spending; capMicro: number; warnMicro: number; warn: (text: string) => void }) {
+    this.#journal = o.journal;
     this.capMicro = o.capMicro;
     this.#warnMicro = o.warnMicro;
     this.#warn = o.warn;
+  }
+
+  /** A round may start another job only after accounting even for an unanswered request. */
+  get exposureMicro(): number {
+    return this.spentMicro + this.assumedFreeMicro + [...this.#held.values()].reduce((a, b) => a + b, 0);
+  }
+
+  get pending(): number {
+    return this.#held.size;
   }
 
   get requests(): number {
     return this.holds.length;
   }
 
+  beginCase(limit: number): void {
+    if (!Number.isSafeInteger(limit) || limit <= 0) throw Error('Invalid case limit');
+    this.#caseCeiling = this.exposureMicro + limit;
+  }
   reserve(micro: number): string {
-    const held = [...this.#held.values()].reduce((a, b) => a + b, 0);
     if (!Number.isSafeInteger(micro) || micro < 0) throw new XinuError('price_unknown', 'no worst cost');
-    if (this.full || this.spentMicro + this.assumedFreeMicro + held + micro > this.capMicro) {
+    const cap = Math.min(this.capMicro, this.#caseCeiling);
+    if (this.full || this.exposureMicro + micro > cap) {
       this.full = true;
       throw new XinuError(
         'out_of_budget',
-        `the cap of ${dollars(this.capMicro)} dollars could be passed; nothing more is sent`,
+        `the cap of ${dollars(cap)} dollars could be passed; nothing more is sent`,
       );
     }
     const ticket = `held ${++this.#n}`;
+    if (this.#journal) {
+      try {
+        this.#release.set(ticket, this.#journal.reserve(micro));
+      } catch (e) {
+        this.full = true;
+        throw e;
+      }
+    }
     this.#held.set(ticket, micro);
     this.holds.push(micro);
     return ticket;
@@ -51,12 +77,30 @@ export class Ledger {
     return `${this.requests} requests, ${dollars(this.spentMicro)} dollars at most; ${free}`;
   }
 
-  settle(ticket: string, micro: number, assumedFreeMicro?: number): void {
-    if (!this.#held.delete(ticket)) throw new Error(`${ticket} was settled before`);
-    this.spentMicro += micro;
+  settle(ticket: string, micro: number, assumedFreeMicro?: number, estimated = false): void {
+    const hold = this.#held.get(ticket);
+    if (hold === undefined || [micro, assumedFreeMicro ?? 0].some((n) => !Number.isSafeInteger(n) || n < 0)) {
+      this.full = true;
+      throw Error(hold === undefined ? ticket + ' was settled before' : 'invalid settlement');
+    }
+    const actual = micro + (assumedFreeMicro ?? 0);
+    const charge = estimated && this.#journal ? Math.max(hold, actual) : actual;
+    try {
+      this.#release.get(ticket)?.(charge);
+    } catch (e) {
+      this.full = true;
+      throw e;
+    }
+    this.#release.delete(ticket);
+    this.#held.delete(ticket);
+    this.spentMicro += micro + charge - actual;
     if (assumedFreeMicro !== undefined) {
       this.assumedFree += 1;
       this.assumedFreeMicro += assumedFreeMicro;
+    }
+    if (micro + (assumedFreeMicro ?? 0) > hold) {
+      this.full = true;
+      throw Error('bill exceeds its hold');
     }
     if (this.#warned || this.spentMicro < this.#warnMicro) return;
     this.#warned = true;

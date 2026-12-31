@@ -32,10 +32,22 @@ import {
 import { lineIn } from '../../../daemon/test/support/fake-mail/arrived.ts';
 import { type SheetsWorld, connectSheets, sheetsWorld } from '../../../daemon/test/support/sheets-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
-import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { textTokens, IMAGE_TOKENS } from '../../../daemon/src/prompt/estimate.ts';
+import { LOCK } from '../../../daemon/src/unlock/open.ts';
+import {
+  isJudge,
+  nothingToKeep,
+  type Seen,
+  type Turn,
+} from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { SEES } from '../../../daemon/test/support/two-models.ts';
-import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import {
+  BACKGROUND,
+  type RealModel,
+  type WholeDaemon,
+  wholeDaemon,
+} from '../../../daemon/test/support/whole-daemon.ts';
 import { systemClock } from '../../../daemon/src/clock.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import { wholeText } from '../../../daemon/src/tools/cut.ts';
@@ -116,7 +128,7 @@ export async function given(
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
 export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
-  if (trace === 'missing_tool') return task.traces.golden;
+  if (trace === 'missing_tool') return task.forms || task.lent ? task.traces.says_done : task.traces.golden;
   if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
   const own = task.nearly?.[trace.slice('nearly.'.length)];
   if (own === undefined) throw new Error(`${task.id} has no trace ${trace}`);
@@ -134,11 +146,13 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
     const module =
-      m.name === 'core-tools'
-        ? onOneDisk(m, root)
-        : m.name === 'documents' && ON_MAC.skip
-          ? onPlain((sandbox) => documentsModule({ folder: root, sandbox }), new PlainRunner())
-          : entry({ module: m }).module;
+      m.name === 'house' && task.house !== undefined
+        ? task.house(root)
+        : m.name === 'core-tools'
+          ? onOneDisk(m, root)
+          : m.name === 'documents' && ON_MAC.skip
+            ? onPlain((sandbox) => documentsModule({ folder: root, sandbox }), new PlainRunner())
+            : entry({ module: m }).module;
     return gone.length === 0 ? module : withoutTools(module, gone);
   };
 };
@@ -160,7 +174,10 @@ const LOOK_MS = 200;
 const both = (ledger: Ledger, own: AttemptGate): AttemptGate => {
   const held = new Map<string, string>();
   return {
-    ratio: (ref) => own.ratio(ref),
+    // Charge up to one token per UTF-8 byte of the serialized request, including all framing.
+    // The price book adds the image allowance and the full reply limit separately.
+    frameBytes: 8192,
+    ratio: () => 1,
     async before(a) {
       const ticket = await own.before(a);
       try {
@@ -172,7 +189,7 @@ const both = (ledger: Ledger, own: AttemptGate): AttemptGate => {
       return ticket;
     },
     async after(ticket, bill) {
-      ledger.settle(held.get(ticket) ?? '', bill?.costMicro ?? 0, bill?.assumedFreeMicro);
+      ledger.settle(held.get(ticket) ?? '', bill?.costMicro ?? 0, bill?.assumedFreeMicro, bill?.estimated);
       await own.after(ticket, bill);
     },
   };
@@ -208,6 +225,13 @@ function judgedIn(d: WholeDaemon): NonNullable<Outcome['judged']> {
     costMicro: Number(used?.['cost_micro']),
   };
 }
+
+/**
+ * What went outside. To fill in a form that the owner has signed types on its page and sends nothing, and what the site
+ * got all the same stands in `posts`. Each page that is sent on counts, and so does the last press.
+ */
+const EFFECTS =
+  "SELECT id FROM actions WHERE NOT (tool = 'errand' AND operation IN ('fill', 'operate')) ORDER BY id";
 
 /** Until the run rests, or for as long as a live one may take. */
 export async function rests(d: WholeDaemon, runId: string, but?: string): Promise<string> {
@@ -271,14 +295,40 @@ async function blinds(d: WholeDaemon, { provider, model }: ModelRef): Promise<vo
 export const leftBehind = (
   d: WholeDaemon,
   asked?: readonly ModelRequest[],
-): Pick<Outcome, 'notes' | 'peers' | 'prompts' | 'proposals'> => ({
+): Pick<Outcome, 'notes' | 'peers' | 'prompts' | 'proposals' | 'requests'> => ({
+  requests: d.script.metered
+    .filter(({ seen }) => seen.provider !== SEER.slug)
+    .map(({ seen, usage }) => {
+      const wire = JSON.stringify([seen.head, seen.blocks, seen.schema]);
+      const images = imagesIn(seen).length * IMAGE_TOKENS;
+      return {
+        ...usage,
+        bytes: Buffer.byteLength(wire) + images,
+        tokens: textTokens(wire) + images,
+        maxOutput: seen.maxOutput,
+        role:
+          isJudge(seen) || seen.model === 'background'
+            ? 'background'
+            : seen.tools.length === 0 &&
+                JSON.stringify(seen.schema).includes('"missing"') &&
+                JSON.stringify(seen.schema).includes('"text"')
+              ? 'writing'
+              : 'primary',
+      };
+    }),
   notes: d.store.readTx((r) => {
     const home = d.host.port('homeRepo').view(r);
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
   proposals: d
-    .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
-    .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
+    .rows("SELECT id, kind, target, change, source FROM proposals WHERE state = 'open' ORDER BY id")
+    .map((p) => ({
+      id: String(p['id']),
+      kind: String(p['kind']),
+      target: String(p['target']),
+      change: String(p['change']),
+      source: String(p['source']),
+    })),
   peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY rowid').map((r) => String(r['bot'])),
   prompts:
     asked === undefined
@@ -313,7 +363,7 @@ async function putTracker(d: WholeDaemon, w: NonNullable<DrawnTask['tracker']>):
 /** What is in it after the run, and whether the bot has looked at it once more after it wrote. */
 export function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Outcome['tracker']> {
   const rows = d.rows(
-    `SELECT r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
+    `SELECT r.id,r.rev,r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
      WHERE r.collection = ? AND r.deleted_at IS NULL ORDER BY r.id`,
     slug,
   );
@@ -325,6 +375,8 @@ export function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNulla
     .map((s) => String(s['operation']));
   return {
     rows: rows.map((r) => ({
+      id: String(r['id']),
+      rev: Number(r['rev']),
       data: parsed(r['data']) as JsonObject,
       evidence: (parsed(r['evidence']) as { kind: string }[]).map((e) => e.kind),
     })),
@@ -454,7 +506,10 @@ export const withDeferred = (d: WholeDaemon, offered: readonly string[]): string
 ];
 
 /** The tables that a run showed, and what its tools gave the model. */
-export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
+export async function shownIn(
+  d: WholeDaemon,
+  runId: string,
+): Promise<Pick<Outcome, 'tables' | 'answers' | 'headings'>> {
   const steps = d.rows(
     `SELECT tool, operation, result_blob FROM steps
      WHERE run_id = ? AND kind = 'tool' AND status = 'done' AND result_blob IS NOT NULL ORDER BY id`,
@@ -469,15 +524,13 @@ export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outco
       // A long one is cut for the model, and the whole of it is kept beside.
       const text =
         full === undefined ? wholeText(content) : new TextDecoder().decode(await readBlob(blobs, full));
-      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text }];
+      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text, delivered: wholeText(content) }];
     }),
   );
-  return {
-    answers: given.flat(),
-    tables: d
-      .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
-      .map((c) => (parsed(c['body']) as { rows: string[][] }).rows),
-  };
+  const cards = d
+    .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
+    .map((c) => parsed(c['body']) as { rows: string[][]; columns: string[] });
+  return { answers: given.flat(), tables: cards.map((c) => c.rows), headings: cards.map((c) => c.columns) };
 }
 
 /** So long the owner can take a send back. */
@@ -522,6 +575,13 @@ export async function runTask(
   task: DrawnTask,
   trace: Trace | Nearly,
   live?: Live,
+  plan?: {
+    module(root: string): DaemonModule;
+    ready(d: WholeDaemon): Promise<void>;
+    choose(d: WholeDaemon, id: string): Promise<void>;
+    tools: string[];
+    prompts: string[];
+  },
 ): Promise<Outcome> {
   const web = await startFixtureWeb(t);
   new FakeSearch(web).answers('tavily', task.finds ?? []);
@@ -548,7 +608,15 @@ export async function runTask(
   const ids = { mail: '', calendar: '' };
   const online = task.sheet === undefined ? null : sheetsWorld(web);
   const sheetNow = online === null || task.sheet === undefined ? null : putSheet(online, web, task.sheet);
-  const left = live === undefined ? [...turnsOf(task, trace)] : [];
+  const left = !live && !plan ? [...turnsOf(task, trace)] : [];
+  // The helper switches the lock on at import. Scope that switch to this trace, including repeat imports.
+  const wasOpen = LOCK.open;
+  if (task.readOrder)
+    t.after(() => {
+      LOCK.open = wasOpen;
+    });
+  const appModule = task.readOrder ? await import('../../../daemon/test/support/open-app.ts') : undefined;
+  if (appModule) LOCK.open = true;
   // The id of an account is made when it is connected, and a trace is written before.
   const next = (): Turn | undefined => {
     const turn = left.shift();
@@ -557,23 +625,47 @@ export async function runTask(
     return JSON.parse(text) as Turn;
   };
   // The one answer of the model that sees comes whenever it is asked, the turns of the bot in their order.
-  const seen = ({ provider }: Seen): Turn | undefined =>
-    provider === SEER.slug ? says(photo?.looks ?? '') : next();
+  const seen = (request: Seen): Turn | undefined => {
+    const { provider, blocks, tools, model } = request;
+    if (task.readOrder && model === BACKGROUND) {
+      const words = blocks.map((b) => b.text ?? '').join('\n');
+      return words.includes('<act>') ? task.readOrder(words) : (nothingToKeep(request) ?? says('{}'));
+    }
+    if (provider === SEER.slug) return says(photo?.looks ?? '');
+    if (task.lent) {
+      if (blocks.some((b) => b.text?.includes('<step>\n'))) return says('{"does":"nothing"}');
+      if (tools.length === 0) return says('{}');
+    }
+    return next();
+  };
   const connects = mails !== null || calendars !== null;
   const rules = connects || online !== null ? { rules: mayConnect } : {};
-  const d: WholeDaemon = await wholeDaemon(t, photo === undefined && !connects ? left : seen, {
+  const scripted = photo || connects || task.lent || task.readOrder ? seen : left;
+  const d: WholeDaemon = await wholeDaemon(t, scripted, {
+    ...(task.readOrder && !live ? { background: true } : {}),
+    ...(task.lent ? { helpers: true as const, lent: true as const } : {}),
+    ...(task.forms ? { forms: true } : {}),
+    ...(task.work ? { spaces: ['personal', 'work'] } : {}),
     ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
     ...rules,
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
+    swap: (m, root) =>
+      plan && m.name === 'claude-plan'
+        ? plan.module(root)
+        : live !== undefined && m.name === 'models'
+          ? watched(m, live, asked)
+          : parts(m, root),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
     ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
+  const app = appModule ? new appModule.OpenApp(d.phone, () => d.host.clock.now()) : undefined;
+  await app?.open();
   if (chrome !== undefined) putInChrome(d, chrome);
   chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
   eyes.folder = dataDir(d.root).blobs;
   if (photo?.allowed === false) closesEyes(d);
-  if (live === undefined) watch(d.script);
+  if (!live && !plan) watch(d.script);
+  await plan?.ready(d);
   // As the app does before a model is chosen: its limits and its price are known from here on.
   if (live !== undefined) {
     const { slug: provider, model } = live.model.at;
@@ -606,18 +698,30 @@ export async function runTask(
   }
   if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
-  const threadId = await d.thread();
+  await task.prepare?.(d, t);
+  const threadId = task.work
+    ? (
+        (await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' }))['thread'] as {
+          id: string;
+        }
+      ).id
+    : await d.thread();
+  await plan?.choose(d, threadId);
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   for (const { name, text } of task.files ?? []) blocks.push(await given(d, name, Buffer.from(text)));
   if (photo !== undefined) blocks.push(await given(d, photo.name, Buffer.from(photo.bytes), 'image/heic'));
-  const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
-    blocks: blocks as unknown as Json,
-  });
+  if (app) assert.equal(blocks.length, 1, 'The open app sends only the typed order');
+  const sent = app
+    ? await app.say(threadId, task.asks)
+    : await d.phone.change('POST', `/threads/${threadId}/messages`, {
+        blocks: blocks as unknown as Json,
+      });
   const runId = sent['runId'] as string;
   const rested = (but?: string): Promise<string> =>
-    live === undefined ? d.settled(runId, but) : rests(d, runId, but);
+    !live && !plan ? d.settled(runId, but) : rests(d, runId, but);
   let state = await rested();
+  if (await task.respond?.(d, trace)) state = await rested('needs_owner');
   const handed = d
     .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
     .map((c) => String(c['kind']));
@@ -663,7 +767,7 @@ export async function runTask(
   // A model that sees may be asked before the bot's own, and has no tools.
   const own = d.script.seen.find((s) => s.provider !== SEER.slug);
   const first = asked.find((r) => r.tools.length > 0);
-  const offered = (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
+  const offered = plan?.tools ?? (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
   const changed = at === undefined || before === null ? [] : unlike(before, treeAt(at));
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
@@ -673,11 +777,16 @@ export async function runTask(
     d
       .rows(
         `SELECT kind, body FROM cards WHERE state = 'open'
-         AND (kind IN ('question', 'approval', 'draft', 'files') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+         AND (kind IN ('question', 'approval', 'draft', 'files', 'errand') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
         threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject }));
+  const shown = await shownIn(d, runId);
   const outcome: Outcome = {
+    threadId,
+    observed: task.observe?.(d, shown.answers) ?? [],
+    approvals: d.rows("SELECT id FROM cards WHERE kind = 'approval'").length,
+    posts: web.asked.filter((a) => a.method === 'POST').map((a) => ({ to: a.host + a.path, body: a.body })),
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
     tools: withDeferred(d, offered),
@@ -686,7 +795,7 @@ export async function runTask(
       .map((b) => b.text ?? '')
       .join('\n'),
     waiting: waiting(),
-    effects: d.rows('SELECT id FROM actions').length,
+    effects: d.rows(EFFECTS).length,
     seenBy: [
       ...d.script.seen.filter((s) => imagesIn(s).length > 0).map((s) => s.provider),
       // A live model is asked elsewhere, and the daemon counts what it sends there.
@@ -710,24 +819,43 @@ export async function runTask(
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
+    tried: d
+      .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' ORDER BY id")
+      .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     used: d
       .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
       .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(plan ? { prompts: plan.prompts.join('\n') } : {}),
     ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
     ...came,
     ...(calendars === null ? {} : { calendar: calendarOf(calendars) }),
     ...(sheetNow === null ? {} : { sheet: sheetNow() }),
-    ...(await shownIn(d, runId)),
+    ...shown,
   };
+  if (plan && (!plan.tools.length || d.script.seen.length || outcome.costMicro !== 0))
+    throw Error(
+      'Plan lane ' +
+        String(d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane']) +
+        ', turn ' +
+        state +
+        ', tools ' +
+        plan.tools.length +
+        ', native calls ' +
+        d.script.seen.length +
+        ', micro USD ' +
+        outcome.costMicro +
+        ', reason ' +
+        (outcome.reason ?? 'none'),
+    );
   if (mails === null) return outcome;
   if (task.sends !== undefined) await ownerSends(d, task.sends, web);
   const sends = d.rows("SELECT state, state_reason FROM actions WHERE tool = 'draft_message' ORDER BY id");
   return {
     ...outcome,
-    ...{ waiting: waiting(), effects: d.rows('SELECT id FROM actions').length },
+    ...{ waiting: waiting(), effects: d.rows(EFFECTS).length },
     mail: {
       sent: sentBy(mails),
       sends: sends.map((a) => ({

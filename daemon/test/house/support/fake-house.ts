@@ -20,6 +20,7 @@ import type {
 } from '../../../src/house/ports.ts';
 import { idMaker } from '../../../src/ids.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
+import { onEnd } from '../../support/on-end.ts';
 import { tempStore } from '../../support/temp-store.ts';
 import { lines } from './program.ts';
 
@@ -248,6 +249,7 @@ export const HUB: Paired['link'] = { id: BRIDGE, driver: 'matter', kind: 'bridge
 /** The host's side, with the program in this process. It counts how often it was started. */
 export class FakeHost implements HostSide {
   readonly #make: (channel: Channel) => HouseProgram;
+  readonly #clock: Pick<FakeClock, 'now'>;
   #mark: Seen;
   #moved: ((m: Seen) => void) | null = null;
   #end: (() => void) | null = null;
@@ -256,16 +258,18 @@ export class FakeHost implements HostSide {
   /** Set by a test: the program does not start. */
   isBroken = false;
 
-  constructor(mark: string | null, make: (channel: Channel) => HouseProgram) {
-    this.#mark = asMark(mark);
+  constructor(mark: string | null, clock: Pick<FakeClock, 'now'>, make: (channel: Channel) => HouseProgram) {
+    this.#clock = clock;
+    this.#mark = asMark(mark, clock.now());
     this.#make = make;
   }
   mark = (): Promise<Seen> => Promise.resolve(this.#mark);
   onMark(fn: (m: Seen) => void): void {
     this.#moved = fn;
   }
-  moves(to: string | null): void {
-    this.#mark = asMark(to);
+  /** `passing`: nothing tells that network from another one. `since`: when the connection came up. */
+  moves(to: string | null, passing = false, since = this.#clock.now()): void {
+    this.#mark = asMark(to, since, passing);
     this.#moved?.(this.#mark);
   }
   async start(): Promise<Channel> {
@@ -296,8 +300,8 @@ export class FakeHost implements HostSide {
   }
 }
 /** `unknown` is no name of a network: Xinu Host cannot tell yet. */
-const asMark = (mark: string | null): Seen =>
-  mark === null || mark === 'unknown' ? mark : { mark, link: 'wifi', since: 0 };
+const asMark = (mark: string | null, since: number, passing = false): Seen =>
+  mark === null || mark === 'unknown' ? mark : { mark, link: 'wifi', since, ...(passing ? { passing } : {}) };
 
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */
 export async function fakeHouse(
@@ -314,10 +318,10 @@ export async function fakeHouse(
     screen?: HouseOptions['screen'];
   } = {},
 ) {
+  const { store, clock, blobs } = tempStore(t);
   let end = (): Promise<void> => Promise.resolve();
   // Before the store is closed, as in the daemon.
-  t.after(() => end());
-  const { store, clock } = tempStore(t);
+  onEnd(t, () => end());
   const log = lines();
   const driver = new FakeDriver(clock);
   o.has?.(driver);
@@ -341,6 +345,7 @@ export async function fakeHouse(
   const authorities = new Authorities(clock);
   const host = new FakeHost(
     o.mark === undefined ? 'home' : o.mark,
+    clock,
     ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock, log, authorities }),
   );
   const newId = idMaker(clock);
@@ -375,7 +380,7 @@ export async function fakeHouse(
   }
   end = house.end;
   return {
-    ...{ house, host, driver, authorities, clock, store, log, make, live, isThere, asks },
+    ...{ house, host, driver, authorities, clock, store, blobs, log, make, live, isThere, asks },
     hears: (s: Partial<Sign> & { host: string }) =>
       hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
     view: () => store.readTx((r) => house.view(r)),

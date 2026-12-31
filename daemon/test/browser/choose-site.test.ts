@@ -46,6 +46,29 @@ test('choose.one: of several accounts the one that this bot may use, and no word
   assert.deepEqual(await asks(`Look at ${SITE}`), { account: mine }, 'a pause makes no second one');
 });
 
+test('choose.end: after a choice only the account on the sheet is signed out', async (t) => {
+  const { x, put } = await lab(t);
+  const one = put('mine', 'Mine', ['primary']);
+  const two = put('office', 'At work', ['primary']);
+  const w = await x.p.atWork({ words: 'Stop using my login at shop.example.org' });
+  const which = await x.call(w, 'sign_in', { op: 'sign_out', site: SITE });
+  assert.equal(which.wait, undefined, words(which));
+  assert.equal(x.p.cards('approval').length, 0);
+  assert.match(words(which), /At work/);
+  assert.match(words(which), /Mine/);
+  const selected = await x.call(w, 'sign_in', { op: 'sign_out', account: two });
+  assert.equal(selected.wait?.needs, 'approval', words(selected));
+  assert.equal(x.p.cards('approval').length, 1);
+  assert.equal(x.actionOf(selected).target['account'], two);
+  assert.match(JSON.stringify(x.p.card(x.actionOf(selected).id).body), /At work/);
+  const state = (id: string) =>
+    x.p.read((r) => r.prepare('SELECT state FROM accounts WHERE id = ?').get([id]))?.['state'];
+  assert.deepEqual([state(one), state(two)], ['ok', 'ok']);
+  await x.answer(w, selected);
+  assert.deepEqual([state(one), state(two)], ['ok', 'needs_sign_in']);
+  await w.end();
+});
+
 test('choose.several: the one that the owner named, and else they are asked by the names of this bot alone', async (t) => {
   const { x, put, rows, asks } = await lab(t);
   const [mine, work] = [put('mine', 'Mine', ['primary']), put('work', 'At work', ['primary', 'second'])];
@@ -99,8 +122,6 @@ test('choose.another: a further account is made when the bot says that the owner
   const { x, put, rows, asks } = await lab(t);
   const mine = put('mine', HOST, ['primary']);
   assert.deepEqual(await asks(`Do not use another account at ${HOST}`), { account: mine });
-  assert.deepEqual(await asks('Go on there', { another: true }), { account: mine }, 'nobody named the site');
-  assert.equal(rows().length, 1);
   const made = await asks(`At ${HOST} take the login that I have for the club too`, { another: true });
   const [second, ...more] = rows().filter((r) => r.id !== mine);
   assert.ok(second !== undefined && more.length === 0);
@@ -114,22 +135,28 @@ test('choose.another: a further account is made when the bot says that the owner
   x.p.clock.set(3_600_000);
   await w.end();
   assert.equal(rows().length, 3);
-  // The tool hands on what the bot says.
+  // No run that began by itself makes one, whatever stands in its chat.
+  const thread = x.p.thread();
+  await (await x.p.atWork({ thread, words: `Use another account at ${HOST}` })).end();
+  await asks('Go on', { thread, itself: 'automation', another: true });
+  assert.equal(rows().length, 3);
+});
+
+test('choose.another: the tool hands on what the bot says', async (t) => {
+  const { x, put } = await lab(t);
+  put('mine', HOST, ['primary']);
   const byTool = await x.p.atWork({ words: `And at ${HOST} with a third one` });
   const choice = t.mock.method(x.browser, 'chooseSite', () => null);
-  for (const more of [{ another: true }, {}])
-    await x.call(byTool, 'sign_in', { op: 'sign_in', site: SITE, ...more });
+  // One more is a sheet first, for nobody reads their words here.
+  const further = await x.call(byTool, 'sign_in', { op: 'sign_in', site: SITE, another: true });
+  assert.equal(further.wait?.needs, 'approval', words(further));
+  await x.answer(byTool, further);
+  await x.call(byTool, 'sign_in', { op: 'sign_in', site: SITE });
   assert.deepEqual(
     choice.mock.calls.map((c) => c.arguments[2]?.another),
     [true, false],
   );
-  choice.mock.restore();
   await byTool.end();
-  // No run that began by itself makes one, whatever stands in its chat.
-  const thread = x.p.thread();
-  x.p.say(thread, `Use another account at ${HOST}`);
-  await asks('Go on', { thread, source: 'automation', another: true });
-  assert.equal(rows().length, 3);
 });
 
 test('choose.new: an account that the owner added and gave to nobody is taken, one of another bot never', async (t) => {
@@ -139,7 +166,7 @@ test('choose.new: an account that the owner added and gave to nobody is taken, o
     ...{ allowed: false, state: 'needs_sign_in', principal: 'free@example.com' },
     connection: { service: 'site.address', inForce: 0, since: 0, deadlines: [] },
   });
-  assert.equal(await asks('Order it'), null, 'nobody named the site');
+  // Whether they want a login there is judged before this: `order-of-sites.test.ts`.
   assert.deepEqual(await asks(`Order it at ${SITE}`), { account: free });
   assert.equal(rows().length, 2);
 });

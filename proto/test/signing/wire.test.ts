@@ -25,6 +25,15 @@ test('wire.texts: the signed texts are these lines and no others', () => {
     requestText({ ...request, deviceId: 'dev_1', epoch: '' }),
     'XINU1\nGET\n/v1/sync?after=1&epoch=2\nab\n5\nn\ndev_1\n',
   );
+  // A part of a copy that comes back: which bytes of which file it is, the signature covers. The same text stands in
+  // `WireTests.swift`.
+  assert.equal(
+    requestText({
+      ...{ method: 'PUT', path: '/v1/restore/staging/blobs:ab.age?from=8388608&of=9000000000' },
+      ...{ body: 'ab', time: 5, nonce: 'n', deviceId: 'dev_1', epoch: '' },
+    }),
+    'XINU1\nPUT\n/v1/restore/staging/blobs:ab.age?from=8388608&of=9000000000\nab\n5\nn\ndev_1\n',
+  );
   assert.equal(answerText({ nonce: 'n', status: 200, body: 'ab' }), 'XINU1R\nn\n200\nab');
   const protocol = { min: 3, max: 4 };
   assert.equal(helloText({ nonce: 'n', protocol }), 'XINU1HELLO\nn\n3\n4\n');

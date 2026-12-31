@@ -28,7 +28,7 @@ import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
 import { RENAMES } from './parts/views.ts';
-import { NO_LOCK, type Said, allEvents, listens } from './said.ts';
+import { NO_LOCK, NO_MESSAGES, type Said, allEvents, listens } from './said.ts';
 import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
@@ -45,6 +45,10 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /installation/ready': HOSTED,
   'POST /installation/retire': HOSTED,
   'POST /backup/relay/carried': HOSTED,
+  'POST /restore/staging': HOSTED,
+  'PUT /restore/staging/{name}': HOSTED,
+  'POST /restore/staging/place': HOSTED,
+  'POST /restore/staging/close': HOSTED,
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
@@ -53,6 +57,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
   ...{ 'POST /lock/unlock': NO_LOCK, 'POST /lock/pin': NO_LOCK, 'POST /lock/requests/{id}': NO_LOCK },
+  ...{ 'POST /text-orders/{id}/sign': NO_MESSAGES, 'POST /text-orders/{id}/revoke': NO_MESSAGES },
   'POST /accounts/{id}/x-looked': 'only for an account at X, and here there is none',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,

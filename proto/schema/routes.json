@@ -9,6 +9,38 @@
       "required": ["clientOpId"],
       "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" } }
     },
+    "TextWorkCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ordered", "order", "state"],
+      "properties": {
+        "ordered": { "type": "boolean" },
+        "order": { "$ref": "helper.json#/$defs/TextWorkOrder" },
+        "state": { "type": "string", "enum": ["pending", "active", "ending"] },
+        "renewal": { "type": "boolean" }
+      }
+    },
+    "TextWorkList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orders"],
+      "properties": { "orders": { "type": "array", "items": { "$ref": "#/$defs/TextWorkCard" } } }
+    },
+    "SignTextWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "signed"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "signed": { "$ref": "helper.json#/$defs/SignedTextWork" }
+      }
+    },
+    "TextWorkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "properties": { "active": { "type": "boolean" } }
+    },
     "SignedOperation": {
       "description": "A mutation whose content is the signed OwnerBody.",
       "type": "object",
@@ -187,6 +219,63 @@
         "files": { "type": "integer", "minimum": 1 },
         "checked": { "type": "boolean" }
       }
+    },
+    "RestoreFile": {
+      "description": "A file of the copy that the computer still lacks. held: so many of its bytes are there, and the next part begins with the one after them. size: absent until the computer knows it. mayLack: a copy can be whole without it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "held"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 128 },
+        "held": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 0 },
+        "mayLack": { "type": "boolean" }
+      }
+    },
+    "RestoreStaging": {
+      "description": "A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "wanted", "left", "leftBytes", "lost"],
+      "properties": {
+        "state": { "type": "string", "enum": ["none", "open", "whole", "placing"] },
+        "set": { "type": "string", "maxLength": 64 },
+        "fingerprint": { "type": "string", "maxLength": 64 },
+        "needsKey": { "type": "boolean" },
+        "wanted": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/RestoreFile" } },
+        "left": { "type": "integer", "minimum": 0 },
+        "leftBytes": { "type": "integer", "minimum": 0 },
+        "lost": { "type": "integer", "minimum": 0 },
+        "manifestSha256": { "$ref": "common.json#/$defs/Sha256" },
+        "missingSha256": { "$ref": "common.json#/$defs/Sha256" },
+        "reason": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RestorePart": {
+      "description": "So many bytes of the file are there now. whole: all of it, and checked.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["held", "whole"],
+      "properties": {
+        "held": { "type": "integer", "minimum": 0 },
+        "whole": { "type": "boolean" }
+      }
+    },
+    "RestorePartQuery": {
+      "description": "Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "of"],
+      "properties": {
+        "from": { "type": "integer", "minimum": 0 },
+        "of": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "RestoreClose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" } }
     },
     "HelloRequest": {
       "description": "Its form never changes, so that sides of any age can read it (R-334).",
@@ -7122,19 +7211,68 @@
         "after": { "type": "string", "maxLength": 100000 }
       }
     },
+    "VaultGivenPhoto": {
+      "description": "A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "blob", "takeOut"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "takeOut": { "type": "boolean" }
+      }
+    },
+    "VaultGivenScan": {
+      "description": "The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "x-exactlyOne": ["photo", "space"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 65536 },
+        "photo": { "$ref": "#/$defs/VaultGivenPhoto" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "file": { "$ref": "#/$defs/VaultGivenFile" }
+      }
+    },
+    "VaultGivenFile": {
+      "description": "The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "key", "name", "mediaType", "size"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "key": { "$ref": "common.json#/$defs/Base64Url32" },
+        "name": { "type": "string", "maxLength": 200 },
+        "mediaType": { "type": "string", "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultGivenSent": {
+      "description": "A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "message"],
+      "properties": {
+        "account": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 1024 }
+      }
+    },
     "VaultAddRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
-      "x-exactlyOne": ["item", "words"],
+      "x-exactlyOne": ["item", "words", "scan", "sent"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "item": { "$ref": "#/$defs/VaultGivenItem" },
-        "words": { "$ref": "#/$defs/VaultGivenWords" }
+        "words": { "$ref": "#/$defs/VaultGivenWords" },
+        "scan": { "$ref": "#/$defs/VaultGivenScan" },
+        "sent": { "$ref": "#/$defs/VaultGivenSent" }
       }
     },
     "VaultAddAnswer": {
-      "description": "Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -7144,7 +7282,8 @@
         "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
-        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
+        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 },
+        "isChecked": { "type": "boolean" }
       }
     },
     "SignInWhy": {
@@ -7863,6 +8002,17 @@
         "words": { "type": "string", "maxLength": 300 }
       }
     },
+    "HouseNetworkNo": {
+      "description": "The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "mark"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "mark": { "type": "string", "maxLength": 128 },
+        "forget": { "type": "boolean" }
+      }
+    },
     "HouseCandidatePatch": {
       "type": "object",
       "additionalProperties": false,
@@ -7936,6 +8086,38 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/CarriedRequest" },
       "response": { "$ref": "#/$defs/InstallationView" }
+    },
+    "GET /restore/staging": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/RestoreStaging" }
+    },
+    "POST /restore/staging": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["restore"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/RestoreStaging" }
+    },
+    "PUT /restore/staging/{name}": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/RestorePartQuery" },
+      "request": { "x-bytes": true },
+      "response": { "$ref": "#/$defs/RestorePart" }
+    },
+    "POST /restore/staging/place": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["restore"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/RestoreStaging" }
+    },
+    "POST /restore/staging/close": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RestoreClose" },
+      "response": { "$ref": "#/$defs/RestoreStaging" }
     },
     "POST /hooks/{hook}": {
       "auth": "none",
@@ -8158,6 +8340,23 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/KeptViewAnswer" }
+    },
+    "GET /text-orders": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/TextWorkList" }
+    },
+    "POST /text-orders/{id}/sign": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SignTextWork" },
+      "response": { "$ref": "#/$defs/TextWorkResult" }
+    },
+    "POST /text-orders/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/TextWorkResult" }
     },
     "POST /drafts/{id}/prepare": {
       "auth": "device",
@@ -9591,6 +9790,19 @@
       "mutation": true,
       "approvalKey": ["house_camera", "house_camera_sound"],
       "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /house/network": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_network"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /house/network/no": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseNetworkNo" },
       "response": { "x-json": true }
     },
     "POST /house/presence": {

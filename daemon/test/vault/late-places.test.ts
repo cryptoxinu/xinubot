@@ -98,6 +98,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   meetings: ['title', 'notes'],
   meeting_lines: ['text'],
   owner_attempts: ['who', 'address', 'asked'],
+  text_orders: ['body'],
   standing_orders: ['people', 'only_this'],
 };
 
@@ -121,6 +122,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   vault_takes: { said: VAULT },
   vault_uses: { place: VAULT },
+  purchases: { shop: VAULT, cart: VAULT, service_ref: VAULT },
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },

@@ -215,7 +215,7 @@ daemon/test/pictures/   daemon/test/fixtures/pictures/ (invented: a receipt, a w
 | `HelperMediaTests` | unit, macOS | `convert`, `text` and `page` take blobs only, touch no network, and strip location |
 | `daemon.pictures` | integration, macOS | The built daemon starts; a message with a picture reaches the scripted provider as one image part with the model copy |
 | `made.*` (`made.test.ts`) | integration, the whole daemon and two played vendors | Rules 30 to 37 from the owner's message to the card: the requests that left, byte for byte what the vendors publish; what was held and booked; no key; a space that does not allow it; a refusal; a line that broke; a day without room; words from outside; a purge |
-| `made.wanted`, `made.words`, `made.name`, `made.price`, `made.once` | unit | Which words ask for a picture; what is said of a refusal; a name for the file that is no path; the price of words and of pictures in one answer; one picture for one call over a start |
+| `made.words`, `made.name`, `made.price`, `made.once` | unit | What is said of a refusal; a name for the file that is no path; the price of words and of pictures in one answer; one picture for one call over a start |
 
 ## Gate
 

@@ -1150,7 +1150,8 @@
           "items": { "type": "string", "maxLength": 512 }
         },
         "chat": { "type": "string", "maxLength": 512 },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "evidenceAfter": { "type": "integer", "minimum": 0 }
       }
     },
     "TextChat": {
@@ -1165,14 +1166,18 @@
         "name": { "type": "string" },
         "service": { "type": "string", "enum": ["imessage", "sms", "rcs", "other"] },
         "lastAt": { "$ref": "common.json#/$defs/Millis" },
-        "own": { "type": "boolean" }
+        "own": { "type": "boolean" },
+        "ownerWrote": { "type": "boolean" }
       }
     },
     "TextChats": {
       "type": "object",
       "additionalProperties": false,
       "required": ["chats"],
-      "properties": { "chats": { "type": "array", "items": { "$ref": "#/$defs/TextChat" } } }
+      "properties": {
+        "chats": { "type": "array", "items": { "$ref": "#/$defs/TextChat" } },
+        "nextRow": { "type": "integer", "minimum": 0 }
+      }
     },
     "TextState": {
       "description": "What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS.",
@@ -1187,6 +1192,126 @@
         }
       }
     },
+    "TextWorkDestination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "binding", "chat", "participants", "group"],
+      "properties": {
+        "account": { "type": "string", "maxLength": 128 },
+        "binding": { "type": "integer", "minimum": 0 },
+        "chat": { "type": "string", "maxLength": 512 },
+        "participants": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 512 } },
+        "group": { "type": "boolean" }
+      }
+    },
+    "TextWorkOrder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "orderId",
+        "workId",
+        "revision",
+        "messageId",
+        "workDigest",
+        "scope",
+        "bot",
+        "space",
+        "account",
+        "binding",
+        "chat",
+        "participants",
+        "group",
+        "purpose",
+        "perRun",
+        "perDay",
+        "issuedAt",
+        "expiresAt",
+        "epoch",
+        "deviceId"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "text_work" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "workId": { "type": "string", "maxLength": 128 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "workDigest": { "type": "string", "maxLength": 64 },
+        "scope": { "type": "string", "enum": ["once", "routine"] },
+        "bot": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 64 },
+        "account": { "type": "string", "maxLength": 128 },
+        "binding": { "type": "integer", "minimum": 0 },
+        "chat": { "type": "string", "maxLength": 512 },
+        "participants": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 512 } },
+        "group": { "type": "boolean" },
+        "purpose": { "type": "string", "maxLength": 2048 },
+        "exactSha256": { "type": "string", "maxLength": 64 },
+        "perRun": { "type": "integer", "minimum": 1 },
+        "perDay": { "type": "integer", "minimum": 1 },
+        "issuedAt": { "$ref": "common.json#/$defs/Millis" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "destinations": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/TextWorkDestination" }
+        },
+        "timeZone": { "type": "string", "maxLength": 128 },
+        "total": { "type": "integer", "minimum": 1 },
+        "exactText": { "type": "string", "maxLength": 2048 },
+        "schedule": { "type": "string", "maxLength": 2048 },
+        "ownId": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "SignedTextWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "keyId", "signature"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 262144 },
+        "keyId": { "type": "string", "maxLength": 128 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "TextWorkCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orderId", "bodySha256", "runId", "actionId"],
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "bodySha256": { "type": "string", "maxLength": 64 },
+        "runId": { "type": "string", "maxLength": 128 },
+        "actionId": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "TextWorkStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "properties": { "active": { "type": "boolean" } }
+    },
+    "EndTextWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["all"],
+      "properties": { "orderId": { "type": "string", "maxLength": 128 }, "all": { "type": "boolean" } }
+    },
+    "OrderedTextParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signed", "runId", "actionId", "content", "payload"],
+      "properties": {
+        "signed": { "$ref": "#/$defs/SignedTextWork" },
+        "runId": { "type": "string", "maxLength": 128 },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "payload": { "type": "string", "maxLength": 1500000 }
+      }
+    },
     "TextSentParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1194,6 +1319,18 @@
       "properties": {
         "actionId": { "$ref": "common.json#/$defs/ActionId" },
         "chat": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "TextGiveParams": {
+      "description": "A text with one value of the vault in it. `use` is for a person; `chat` is the chat with that person alone, and `standIn` what the signed words have where the value goes. The words of the text begin behind the first empty line of the payload. `id` is that of the action, and one action is one text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["use", "id", "chat", "standIn"],
+      "properties": {
+        "use": { "$ref": "#/$defs/VaultReleaseParams" },
+        "id": { "$ref": "common.json#/$defs/ActionId" },
+        "chat": { "type": "string", "maxLength": 512 },
+        "standIn": { "type": "string", "maxLength": 512 }
       }
     },
     "TextSent": {
@@ -1397,6 +1534,17 @@
       "required": ["name"],
       "properties": { "name": { "type": "string", "maxLength": 512 } }
     },
+    "BackupPlaceBackParams": {
+      "description": "The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authority", "session", "without"],
+      "properties": {
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "session": { "type": "string", "maxLength": 16 },
+        "without": { "type": "array", "maxItems": 10000, "items": { "type": "string", "maxLength": 64 } }
+      }
+    },
     "BackupListParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1517,14 +1665,15 @@
       }
     },
     "NetworkMark": {
-      "description": "The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up.",
+      "description": "The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. passing: nothing tells this network from another one, so the mark is good for this connection alone (R-628, point 9).",
       "type": "object",
       "additionalProperties": false,
       "required": ["mark", "link", "since"],
       "properties": {
         "mark": { "$ref": "common.json#/$defs/Base64Url32" },
         "link": { "type": "string", "enum": ["wifi", "ethernet"] },
-        "since": { "type": "integer", "minimum": 0 }
+        "since": { "type": "integer", "minimum": 0 },
+        "passing": { "type": "boolean" }
       }
     },
     "NetworkSeen": {
@@ -1533,6 +1682,7 @@
       "additionalProperties": false,
       "properties": {
         "mark": { "$ref": "#/$defs/NetworkMark" },
+        "discoveryOff": { "type": "boolean" },
         "unknown": { "type": "boolean" }
       }
     },
@@ -2500,6 +2650,137 @@
         "after": { "type": "array", "items": { "type": "string", "maxLength": 1000 }, "maxItems": 100 }
       }
     },
+    "VmBot": {
+      "description": "What a bot asks of its Mac. gen: the number of the control that it has seen. While the owner has this Mac, or has had it since, it is a conflict.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "gen"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "confirm": { "$ref": "#/$defs/VmTarget" },
+        "gen": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VmProgram": {
+      "description": "A program of the guest by its bundle id. The guest's own words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "running"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 1000 },
+        "name": { "type": "string", "maxLength": 1000 },
+        "running": { "type": "boolean" }
+      }
+    },
+    "VmPrograms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["programs"],
+      "properties": {
+        "programs": { "type": "array", "items": { "$ref": "#/$defs/VmProgram" }, "maxItems": 300 }
+      }
+    },
+    "VmElement": {
+      "description": "One thing in the window in front, as macOS inside names it. Places are points of the guest's screen. A field for a password has the state secret and never a value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "role", "label", "states", "depth", "x", "y", "width", "height"],
+      "properties": {
+        "ref": { "type": "integer", "minimum": 0 },
+        "role": { "type": "string", "maxLength": 1000 },
+        "label": { "type": "string", "maxLength": 300 },
+        "value": { "type": "string", "maxLength": 4000 },
+        "states": { "type": "array", "items": { "type": "string", "maxLength": 20 }, "maxItems": 10 },
+        "depth": { "type": "integer", "minimum": 0 },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" }
+      }
+    },
+    "VmSight": {
+      "description": "What the window in front holds, read as text. number: only the elements of the last one can be named in a step. cut: there was more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "window", "elements", "cut"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 0 },
+        "app": { "$ref": "#/$defs/VmProgram" },
+        "window": { "type": "string", "maxLength": 1000 },
+        "elements": { "type": "array", "items": { "$ref": "#/$defs/VmElement" }, "maxItems": 300 },
+        "regionDigest": { "type": "string", "maxLength": 64 },
+        "picture": { "type": "string", "maxLength": 400000 },
+        "cut": { "type": "boolean" }
+      }
+    },
+    "VmLaunchParams": {
+      "description": "Starts a program or brings it to the front. program: its bundle id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "gen", "program"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "gen": { "type": "integer", "minimum": 0 },
+        "program": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "VmTarget": {
+      "description": "Where a step goes: an element of the last sight with the role and the label that it had there, looked up again right before; or a point of the screen.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sight": { "type": "integer", "minimum": 0 },
+        "ref": { "type": "integer", "minimum": 0 },
+        "role": { "type": "string", "maxLength": 1000 },
+        "label": { "type": "string", "maxLength": 300 },
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "VmDoing": {
+      "description": "click takes button and count, scroll dx and dy, drag toX and toY, text text and replace, keys the names of keys as the web calls them, all but the last of them held.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["click", "hover", "scroll", "drag", "text", "keys"] },
+        "approved": { "$ref": "#/$defs/VmSight" },
+        "button": { "type": "string", "enum": ["left", "right"] },
+        "count": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "dx": { "type": "number" },
+        "dy": { "type": "number" },
+        "toRef": { "type": "integer", "minimum": 0 },
+        "until": { "type": "integer", "minimum": 0 },
+        "toX": { "type": "number" },
+        "toY": { "type": "number" },
+        "text": { "type": "string", "maxLength": 4000 },
+        "replace": { "type": "boolean" },
+        "keys": { "type": "array", "items": { "type": "string", "maxLength": 20 }, "maxItems": 5 }
+      }
+    },
+    "VmActParams": {
+      "description": "One step of a bot. Without target it goes where the keyboard is. A target that is another thing now is a conflict, and nothing is done.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "gen", "act"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "gen": { "type": "integer", "minimum": 0 },
+        "target": { "$ref": "#/$defs/VmTarget" },
+        "act": { "$ref": "#/$defs/VmDoing" }
+      }
+    },
+    "VmAimed": {
+      "description": "What the step went to, as it stood right before.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["window"],
+      "properties": {
+        "element": { "$ref": "#/$defs/VmElement" },
+        "typed": { "type": "integer", "minimum": 0 },
+        "window": { "type": "string", "maxLength": 1000 }
+      }
+    },
     "VmFileEntry": {
       "description": "One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed.",
       "type": "object",
@@ -3265,10 +3546,34 @@
       "params": { "$ref": "#/$defs/TextSentParams" },
       "result": { "$ref": "#/$defs/TextSent" }
     },
+    "apple.messages.order": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/SignedTextWork" },
+      "result": { "$ref": "#/$defs/Nothing" }
+    },
+    "apple.messages.end_order": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/EndTextWork" },
+      "result": { "$ref": "#/$defs/Nothing" }
+    },
+    "apple.messages.send_ordered": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/OrderedTextParams" },
+      "result": { "$ref": "entities.json#/$defs/Receipt" }
+    },
     "apple.messages.send": {
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/SignedParams" },
+      "result": { "$ref": "entities.json#/$defs/Receipt" }
+    },
+    "apple.messages.give": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/TextGiveParams" },
       "result": { "$ref": "entities.json#/$defs/Receipt" }
     },
     "files.stat": {
@@ -3377,6 +3682,12 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/BackupName" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "backup.place_back": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/BackupPlaceBackParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "node.hello": {
@@ -3570,6 +3881,36 @@
       "changes": true,
       "params": { "$ref": "#/$defs/VmFilePutParams" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.text_order": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/TextWorkCheck" },
+      "result": { "$ref": "#/$defs/TextWorkStatus" }
+    },
+    "vm.sight": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmBot" },
+      "result": { "$ref": "#/$defs/VmSight" }
+    },
+    "vm.programs": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmBot" },
+      "result": { "$ref": "#/$defs/VmPrograms" }
+    },
+    "vm.launch": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmLaunchParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.act": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmActParams" },
+      "result": { "$ref": "#/$defs/VmAimed" }
     },
     "vm.hold": {
       "from": "daemon",

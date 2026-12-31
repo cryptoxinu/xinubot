@@ -71,6 +71,9 @@
       "GET /installation", "POST /installation/notice", "POST /pause", "POST /pair/complete",
       "GET /pair/status", "POST /recovery/proof",
     ]
+    private static let toStaging = "/restore/staging/"
+    /// The files of a person's own copy that came back, by the name in the path, as far as they are here.
+    public private(set) var brought: [String: Data] = [:]
     public var refusals: [String: ErrorBody] = [:]
     public var refusalsAreSigned = true
     /// The next answers of `/drafts/{id}/prepare` go through this first.
@@ -859,7 +862,13 @@
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
-        let body = try await answer(request.method, path, request.body.whole(), device)
+        let body =
+          if request.method == "PUT", path.hasPrefix(Self.toStaging) {
+            try takePart(
+              of: String(path.dropFirst(Self.toStaging.count)), request.body.whole())
+          } else {
+            try await answer(request.method, path, request.body.whole(), device)
+          }
         if let holdsAnswer, path.hasPrefix(holdsAnswer) {
           await withCheckedContinuation { held.append($0) }
         }
@@ -871,10 +880,27 @@
           lostRoutes[route, default: 0] -= 1
           throw TransportError.hostSilent
         }
-        return try signed(200, body, nonce, isGenuine)
+        return try signed(200, body, nonce, isGenuine, rest: request.headers["Range"])
       } catch let error as Refusal {
         return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
+    }
+
+    /// A part of a person's own copy that comes back (R-725). It goes on where the last one ended.
+    private func takePart(of address: String, _ piece: Data) throws -> Data {
+      guard let part = address.wholeMatch(of: /([^?]+)\?from=([0-9]+)&of=([0-9]+)/),
+        let from = Int(part.2), let total = Int(part.3), from + piece.count <= total,
+        !piece.isEmpty || from == total
+      else { throw refusal(.invalidArgument) }
+      let name = String(part.1)
+      let held = brought[name] ?? Data()
+      guard from == held.count else {
+        throw refusal(
+          .conflict, ["reason": .string("offset"), "held": .integer(Int64(held.count))])
+      }
+      let joined = held + piece
+      brought[name] = joined
+      return try json(RestorePart(held: joined.count, whole: joined.count == total))
     }
 
     private func prove(_ body: Data) throws -> Data {
@@ -923,13 +949,16 @@
     }
 
     private func signed(
-      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool
+      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool, rest range: String? = nil
     ) throws -> WireAnswer {
       let genuine = isGenuine && (status == 200 || refusalsAreSigned)
+      // The rest of a file is signed for as the whole.
+      let from = range.flatMap { Int($0.dropFirst("bytes=".count).dropLast()) }
+      let status = from == nil ? status : 206
       let text = Wire.answer(nonce: nonce, status: status, bodyDigest: sha256Hex(body))
       return WireAnswer(
         status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, pair)] : [:],
-        body: body)
+        body: from.map { Data(body.dropFirst($0)) } ?? body)
     }
 
     func refusal(_ code: ErrorCode, _ details: JSONObject? = nil) -> Refusal {

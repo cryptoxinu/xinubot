@@ -7,6 +7,7 @@ import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
 import type { SigningKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { CheckoutOptions } from '../../src/checkout/module.ts';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
@@ -134,7 +135,10 @@ type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
-  at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published' | 'capabilities'>;
+  at?: Pick<
+    SignIn,
+    'slug' | 'wire' | 'baseUrl' | 'model' | 'published' | 'capabilities' | 'background' | 'writing'
+  >;
   key?: string;
   /** The signed day/month spending ceiling in micros. Default $100 when the whole `real` option is absent. */
   dayMicro?: number;
@@ -172,6 +176,7 @@ export async function wholeDaemon(
     background?: boolean;
     /** The model `main` can see pictures. */
     sees?: true;
+    backgroundSees?: true;
     /** `turns` answers also what is asked about an answer that may turn the order down. */
     judge?: true;
     /** `turns` answers also what the finders ask about new mail. */
@@ -214,6 +219,8 @@ export async function wholeDaemon(
     answersAlone?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
     vaultUse?: true;
+    /** A bot pays at a shop that the test plays, whatever the switch of the build says. */
+    checkout?: CheckoutOptions;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
     /** GitHub may start work, whatever the switch of the build says. */
@@ -246,6 +253,8 @@ export async function wholeDaemon(
      * they went back from that build.
      */
     hosted?: { operatorName: string; isUnsigned?: true; back?: { from: string; at: number } };
+    /** What is free on the disk for a copy that comes back to it. */
+    freeForCopy?: () => Promise<number>;
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The modules of these names are not there. */
@@ -295,7 +304,9 @@ export async function wholeDaemon(
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
     ...{ ...main, provider: 'fake', model },
     capabilities:
-      o.sees === true && model === 'main' ? ['cache' as const, 'images' as const] : ['cache' as const],
+      (model === 'main' ? o.sees : o.backgroundSees) === true
+        ? ['cache' as const, 'images' as const]
+        : ['cache' as const],
   }));
   const script = new ScriptedProvider(
     {
@@ -422,6 +433,7 @@ export async function wholeDaemon(
           ...(o.forms === undefined ? {} : { forms: o.forms }),
           ...(o.answersAlone === undefined ? {} : { answers: o.answersAlone }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
+          ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
@@ -429,6 +441,7 @@ export async function wholeDaemon(
           ...(o.tries === undefined ? {} : { tries: o.tries }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
+          ...(o.freeForCopy === undefined ? {} : { freeForCopy: o.freeForCopy }),
           ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),
         },
         () => link,

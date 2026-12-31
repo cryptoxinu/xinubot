@@ -12,6 +12,7 @@ import { mayConnect } from '../support/mail-daemon.ts';
 import { WROTE } from '../support/mail-desk.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
+import { pastUndo } from '../support/past-undo.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { AIM, DANA, KIM, MINUTE, type Talk, talk } from './support/talk.ts';
@@ -306,7 +307,8 @@ test('answers.restart: it goes on after the daemon was away, and what came meanw
       recipients: [{ handle: DANA }],
     });
   });
-  await until('it is answered', () => x.mails.taken.length === 2).catch(() =>
+  const isAnswered = until('it is answered', () => x.mails.taken.length === 2);
+  await pastUndo(next, isAnswered).catch(() =>
     assert.fail(
       [
         ...next.rows('SELECT state, trigger_key FROM occurrences').map((o) => JSON.stringify(o)),

@@ -4,6 +4,7 @@ import { orderRun } from '../engine/again.ts';
 import { putNotice } from '../engine/health.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
@@ -121,9 +122,8 @@ export function offerNamed(
 }
 
 const BY_OWNER = "m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1";
-/** A command line is no place for it: any program of that account could have written there (R-264). */
 const OF_THE_MESSAGE = `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-  WHERE m.id = ? AND m.thread_id = ? AND ${BY_OWNER} AND d.kind <> 'cli'`;
+  WHERE m.id = ? AND m.thread_id = ? AND ${THEIR_MESSAGE}`;
 /** First which message it is and then whose, so that the next one never takes its place. A repeated order has its own. */
 const BEGAN_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
   WHERE ${BY_OWNER} AND m.id = (SELECT id FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY n LIMIT 1)`;

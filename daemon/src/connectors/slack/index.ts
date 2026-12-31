@@ -12,6 +12,7 @@ import {
 } from '../shared/account-work.ts';
 import { type Query, eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import type { SentWords } from '../shared/sent.ts';
 import { accessOf, configOf, endBefore, endLeft } from './access.ts';
 import { type ReadOptions, type SlackApi, SlackBusy, SlackRefused, SlackRoomGone, cursorIn } from './api.ts';
 import { Membership } from './membership.ts';
@@ -591,6 +592,18 @@ export class SlackConnector {
   }
   /** One message, or null when it is not there. */
   async message(c: Credentials, a: Account, of: Conversation, ts: string): Promise<Read | null> {
+    const raw = await this.#one(c, a, of, ts);
+    return raw === null ? null : ((await this.read(c, a, of, [raw]))[0] ?? null);
+  }
+  /** One message with its secrets, for the vault alone (L84b). Null when it is not there. */
+  async unmasked(c: Credentials, a: Account, of: Conversation, ts: string): Promise<SentWords | null> {
+    const raw = await this.#one(c, a, of, ts);
+    if (raw === null) return null;
+    const names = await this.people(c, a, [textIn(raw, 'user')].filter(Boolean));
+    const { text } = readable(rawText(raw), { user: () => undefined, channel: () => undefined });
+    return { text, sender: this.#messageOf(a, of, raw, names).authorName };
+  }
+  async #one(c: Credentials, a: Account, of: Conversation, ts: string): Promise<RawMessage | null> {
     mustBeTs(ts);
     try {
       // The first one that is not older than itself: in the conversation, or else among the replies of a thread.
@@ -603,7 +616,7 @@ export class SlackConnector {
       const more = page['has_more'];
       if (raw.length === 0 && (cursorIn(page) !== '' || (more !== undefined && more !== false)))
         throw new MessageUncertain();
-      return (await this.read(c, a, of, raw))[0] ?? null;
+      return raw[0] ?? null;
     } catch (e) {
       if (e instanceof XinuError && e.code === 'not_found') return null;
       throw e;

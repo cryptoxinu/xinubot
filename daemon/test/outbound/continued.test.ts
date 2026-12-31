@@ -13,6 +13,12 @@ import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
+/** What opens a thread that goes on from no other, each with its reason. */
+const OF_NO_WORK: Readonly<Record<string, string>> = {
+  'policy/mandates/audience.ts':
+    'a talk for notices, which the engine opens where the owner has put away every other',
+};
+
 test('reply.openers: every place that opens a thread considers what the earlier one was for', () => {
   const root = new URL('../../src/', import.meta.url);
   const openers = readdirSync(root, { recursive: true, encoding: 'utf8' })
@@ -23,9 +29,11 @@ test('reply.openers: every place that opens a thread considers what the earlier 
     'bots/delegation/links.ts',
     'bots/designer/opening.ts',
     'gateway/open-thread.ts',
+    'policy/mandates/audience.ts',
     'scheduler/delivery.ts',
   ]);
-  for (const [file, code] of openers) assert.match(code, /goesOnThere\(t, /, file);
+  for (const [file, code] of openers)
+    assert.equal(/goesOnThere\(t, /.test(code), OF_NO_WORK[file] === undefined, file);
 });
 
 for (const kind of ['spawn', 'handoff'])

@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { Labels } from '@xinu/proto';
+import type { Budget } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { ContextPolicy, ModelRef } from '../models/types.ts';
@@ -10,16 +12,19 @@ import { readBlob } from '../tools/stored.ts';
 import type { PictureDesk } from './desk.ts';
 import type { PictureIndex } from './index.ts';
 import { faultOf, isBare, isEnough, noteText, secretsOf } from './note.ts';
+import { lookedAt, parted } from './reader.ts';
 import type { PictureRows } from './rows.ts';
 import { type SeeingParts, ableModels, chosenEyes, seeingModels } from './seeing.ts';
-import type {
-  ChosenEyes,
-  ModelCopy,
-  PictureNote,
-  PicturePlace,
-  PictureState,
-  Pictures,
-  PlacedPicture,
+import {
+  PER_DAY,
+  type ChosenEyes,
+  type Glimpse,
+  type ModelCopy,
+  type PictureNote,
+  type PicturePlace,
+  type PictureState,
+  type Pictures,
+  type PlacedPicture,
 } from './types.ts';
 
 /** How long an answer waits for all of its pictures. While the Mac does not even begin it waits less. */
@@ -31,6 +36,7 @@ export interface ServiceParts extends SeeingParts {
   clock: Clock;
   log: () => Logger;
   redactor: () => Redactor;
+  budget: () => Budget;
   blobs: () => BlobStore;
   rows: PictureRows;
   desk: PictureDesk;
@@ -40,12 +46,21 @@ export interface ServiceParts extends SeeingParts {
 }
 export const nameOf = (r: Pick<ModelRef, 'provider' | 'model'>): string => `${r.provider}/${r.model}`;
 
+/** Why no model looks, for a bot to say. */
+export const NO_EYES: Readonly<Record<'no_model' | 'not_allowed', string>> = {
+  no_model: 'none of the models here that can see pictures is available',
+  not_allowed: 'the rules of this space let no model that can see pictures have this content',
+};
+export const NO_ROOM = `the ${PER_DAY} looks of a day in this space are used up. It can be looked at tomorrow`;
+
 /** What the quick reader alone has seen is not read. */
 const read = (n: PictureNote | null): PictureNote | null => (n?.careful === true ? n : null);
 
 /** What the conversation and the tools ask of pictures (L48b). */
 export class PictureService implements Pictures {
   readonly #p: ServiceParts;
+  /** The pictures that a model is looking at now and that are kept nowhere, by the name that stands in the request. */
+  readonly #passing = new Map<string, Uint8Array>();
 
   constructor(p: ServiceParts) {
     this.#p = p;
@@ -223,7 +238,28 @@ export class PictureService implements Pictures {
     return Object.fromEntries([...said, ...read]) as Record<number, string>;
   }
 
+  async glimpse(jpeg: Uint8Array, at: Glimpse): Promise<{ text: string; by: string } | { none: string }> {
+    const { labels, rows } = this.#p;
+    const { labels: brings, question, runId, signal, space, stepId, threadId } = at;
+    const policy = contextPolicy(unionLabels(labels(threadId), brings), space);
+    const chain = await this.seeing(policy, at);
+    if ('none' in chain) return { none: NO_EYES[chain.none] };
+    // It says nothing of the picture, and no file has this name.
+    const blob = `passing-${randomUUID()}`;
+    if (!rows.claim([{ blob }], at, 'look').has(blob)) return { none: NO_ROOM };
+    this.#passing.set(blob, jpeg);
+    try {
+      const ask = { chain, policy, question, runId, signal, stepId, threadId, pictures: [blob] };
+      const { text, by } = await lookedAt({ ...this.#p, pictures: this }, ask);
+      return { text: parted(text, 1)[0] ?? text, by: nameOf(by) };
+    } finally {
+      this.#passing.delete(blob);
+    }
+  }
+
   async open(blob: string): Promise<{ bytes: Uint8Array; mediaType: string }> {
+    const passing = this.#passing.get(blob);
+    if (passing !== undefined) return { bytes: passing, mediaType: 'image/jpeg' };
     const { blobs, rows } = this.#p;
     const note = rows.note(blob) ?? rows.ofCopy(blob);
     if (note?.copy === undefined || note.hides.length > 0)

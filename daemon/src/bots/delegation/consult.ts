@@ -21,7 +21,7 @@ import {
 } from './links.ts';
 import type { DelegationParts } from './parts.ts';
 import { type Saying, leftOutOf } from './sensitive.ts';
-import { sentencesOf } from './sent-on.ts';
+import { sentencesOf } from './sentences.ts';
 import { sliceOf } from './slices.ts';
 import type { Told } from './told.ts';
 
@@ -56,15 +56,15 @@ export class Consult {
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
       p.taskBlock()?.(r, run.id);
-      const { tells, about } = p.telling.said(r, this.#saying(a, run, ctx));
+      const { tells, about, forOrder } = p.telling.said(r, this.#saying(a, run, ctx));
       if (!tells) return null;
       this.#check(r, a, run.bot, run.space);
-      return { labels: labelsOfCaller(r, run), space: run.space, about };
+      return { labels: labelsOfCaller(r, run), space: run.space, about, forOrder };
     });
     if (before === null) return wordsOnly(a);
-    const { about, ...of } = before;
+    const { about, forOrder, ...of } = before;
     await requireModel(p, { role: 'talk', bot: a.bot, ...of });
-    return p.telling.asks({ bot: a.bot, space: ctx.space }, textOf(a), about);
+    return p.telling.asks({ bot: a.bot, space: ctx.space }, textOf(a), { about, forOrder });
   }
   #saying(a: ConsultArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
     const { question, disclose } = a;

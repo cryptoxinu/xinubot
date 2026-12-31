@@ -213,7 +213,9 @@ public final class BackupModel {
           .conflict,
           isPaperLost
             ? "a new key needs a folder without backups"
-            : "this folder holds backups under another key. To bring them back, choose “Restore from a Backup…”"
+            : isHosted
+              ? "this folder holds backups under another key. Choose an empty one"
+              : "this folder holds backups under another key. To bring them back, choose “Restore from a Backup…”"
         )
       }
       if stage == .tryKey { drill.clear() }

@@ -86,6 +86,31 @@ test('schedule.effects: a free job and a reminder need no yes, and what asks a m
   x.script.check();
 });
 
+test('schedule.private_talk: what a talk of one device made is on no list elsewhere, and is not stopped from there', async (t) => {
+  const { x, thread, back, row } = await lab(t, [
+    schedule('create', { automation: { ...FREE, name: 'Ring', slug: 'ring' } }),
+    says('It is there.'),
+    schedule('list'),
+    says('One.'),
+    schedule('disable', { slug: 'ring' }),
+    says('There is none.'),
+    schedule('list'),
+    says('There it is.'),
+  ]);
+  const own = await x.thread();
+  x.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([x.phone.id, own]));
+  assert.equal(await x.ask(own, 'Look each morning.'), 'succeeded', logOf(x));
+  assert.equal(row('ring')?.['enabled'], 1);
+  assert.equal(await x.ask(thread, 'What is planned?'), 'succeeded', logOf(x));
+  assert.doesNotMatch(back(), /\bring\b/i);
+  assert.equal(await x.ask(thread, 'Stop the look of the morning.'), 'succeeded', logOf(x));
+  assert.match(back(), /no such automation/);
+  assert.equal(row('ring')?.['enabled'], 1);
+  assert.equal(await x.ask(own, 'What is there now?'), 'succeeded', logOf(x));
+  assert.match(back(), /\bring\b/i);
+  x.script.check();
+});
+
 test('schedule.prepare: the owner is shown what a source has looked up for the bot, and signs just that', async (t) => {
   const trigger = {
     ...{ kind: 'event_source', source: { type: 'registered', name: 'asks', params: { place: 'harbour' } } },

@@ -8,6 +8,8 @@ export interface Told {
   status: number;
   /** A text goes out as it is. */
   body: Json;
+  /** In the place of `body`: a picture. */
+  bytes?: Uint8Array;
 }
 export interface Request {
   method: string;
@@ -30,14 +32,14 @@ export class Served {
       q.on('data', (part: Buffer) => read.push(part));
       q.on('end', () => {
         const text = Buffer.concat(read).toString('utf8');
-        const { status, body } = answer({
+        const { status, body, bytes } = answer({
           method: q.method ?? '',
           path: q.url ?? '',
           headers: q.headers,
           text,
         });
-        r.writeHead(status, { 'content-type': type }).end(
-          typeof body === 'string' ? body : JSON.stringify(body),
+        r.writeHead(status, { 'content-type': bytes === undefined ? type : 'image/jpeg' }).end(
+          bytes ?? (typeof body === 'string' ? body : JSON.stringify(body)),
         );
       });
     };

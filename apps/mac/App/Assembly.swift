@@ -132,14 +132,16 @@ struct Assembly {
         isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, run: run,
         table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
         keepLogin: { try secrets.keepGuestLogin(of: $0, $1) },
-        host: { installation.host(now: clock.millis()) }))
+        host: { installation.host(now: clock.millis()) }, log: { log.write($0) }))
+    let ownersCopy = OwnersCopy()
     let store = TextStore(clock: clock)
     let texts = TextProof(state: state, store: store, app: SystemMessages(), mac: mac)
     let handlers: [String: any NamespaceHandling] = [
       "files": ChosenFolders(state: state),
-      "apple.messages": TextDesk(state: state, store: store, proof: texts, mac: mac),
+      "apple.messages": TextDesk(
+        state: state, store: store, proof: texts, mac: mac, vault: vault),
       "house": house, "near": near,
-      "backup": BackupNamespace(memory: outside.place, data: data),
+      "backup": BackupNamespace(memory: outside.place, data: data, back: ownersCopy),
       "vm": machine,
       "docs": DocsDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
@@ -210,16 +212,17 @@ struct Assembly {
         core: core, bell: AlarmBell(state: state, secrets: secrets, clock: clock),
         notes: WatchNotes(logs: data.appending(path: "logs"), commands: commands),
         ports: OpenPorts(run: run, commands: commands), notices: notices, clock: clock))
-    let backup = BackupModel(
-      .init(
-        service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
-        data: data))
+    let backups = BackupParts(
+      service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
+      data: data)
+    ownersCopy.connect(backups)
+    let backup = BackupModel(backups)
     let exports = ExportFlow(
       opener: ExportOpener(
         runtime: files.runtime, program: files.opener, isWhole: { files.areIntact() }),
       clock: clock)
     let model = HostModel(
-      core: core, watch: watch, backup: backup, exports: exports,
+      core: core, watch: watch, backup: backup, ownersCopy: ownersCopy, exports: exports,
       mac: OwnMacModel(.init(core: core, service: service, machine: machine)),
       login: LoginStart(
         label: config.agentLabel, isHosted: installation.isHosted, launchd: outside.launchd))

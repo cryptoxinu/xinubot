@@ -236,6 +236,25 @@ func heavy() throws {
   guard case .held = lock.take() else { throw FakeHost.Broken() }
 }
 
+@Test("heavy.release: a duplicate descriptor does not keep a finished job's turn")
+func heavyRelease() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  try RootFile.write(Data(), to: host.paths.heavyLock, mode: 0o444)
+  let lock = HeavyLock(host.paths)
+  func duplicateWhileHeld() throws -> Int32 {
+    guard case .held(let holder) = lock.take() else { throw FakeHost.Broken() }
+    return withExtendedLifetime(holder) { fcntl(holder.file, F_DUPFD_CLOEXEC, 0) }
+  }
+  let copy = try duplicateWhileHeld()
+  try #require(copy >= 0)
+  defer { close(copy) }
+  guard case .held = lock.take() else {
+    Issue.record("The next job must acquire the lock while the duplicate is still open")
+    return
+  }
+}
+
 @Test("hosted.unsupported: the helper's own no, without a look at any permission")
 func profile() {
   for name in [

@@ -114,6 +114,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'vault_kept',
     'vault_files',
     'vault_uses',
+    'purchases',
     'vault_keys',
     'vault_asks',
   ],
@@ -141,6 +142,8 @@ export interface LeftOut {
   keeps?: { where: string; without: string };
 }
 export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
+  text_orders: { why: 'a signed text order does not survive a restore' },
+  text_work_runs: { why: 'the runs of text orders before a restore' },
   // An open app does not survive a restore: the owner opens it again with their face or finger.
   unlock_sessions: { why: 'which apps are open now' },
   owner_pin: {

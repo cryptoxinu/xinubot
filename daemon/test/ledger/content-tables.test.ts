@@ -57,6 +57,7 @@ const GOES: Record<string, Record<string, string>> = {
     },
     ...{ vault_versions: 'envelope host_wrap blob hint plain next_owner', vault_files: 'path stand_in kept' },
     vault_uses: 'place',
+    purchases: 'shop cart service_ref',
   },
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
@@ -133,6 +134,7 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'who tried (R-704, in the list of rows of L12)': { owner_attempts: 'who address asked' },
   'with the people whom it is for, or its account (R-707, in the list of rows of L12)': {
+    text_orders: 'body',
     standing_orders: 'people only_this',
   },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },

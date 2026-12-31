@@ -72,6 +72,10 @@ test('zones.first_match_wins', (t) => {
     'papers/.ssh/key',
     'papers/.env',
     'papers/.env.local',
+  ])
+    assert.equal(at(path), 'guarded', path);
+  // What holds the bot itself together opens for no order (R-711).
+  for (const path of [
     'papers/Library/Application Support/XinuBotCLI/device.json',
     'papers/.config/xinubot-cli/device.json',
   ])
@@ -81,8 +85,8 @@ test('zones.first_match_wins', (t) => {
     assert.equal(zone(path), 'sensitive', path);
   assert.equal(zone(join(data, 'workspaces', OTHER, 'files/a')), 'sensitive');
   assert.equal(zone(`../../${OTHER}/files/a`), 'sensitive');
-  assert.equal(zone('.env'), 'sensitive');
-  assert.equal(zone('.ssh/id'), 'sensitive');
+  assert.equal(zone('.env'), 'guarded');
+  assert.equal(zone('.ssh/id'), 'guarded');
 });
 
 test('path_guard.links', (t) => {
@@ -97,8 +101,8 @@ test('path_guard.links', (t) => {
   assert.equal(zone('out/b'), 'outside');
   assert.equal(zone('out/not/there/yet'), 'outside');
   assert.equal(zone('twice/b'), 'outside');
-  assert.equal(zone('keys/key'), 'sensitive');
-  assert.equal(zone('keys'), 'sensitive');
+  assert.equal(zone('keys/key'), 'guarded');
+  assert.equal(zone('keys'), 'guarded');
   assert.equal(zone('inner/a'), 'workspace');
   assert.throws(() => zone('dangling'), codeIs('invalid_argument'));
   assert.throws(() => zone('dangling/x'), codeIs('invalid_argument'));
@@ -117,11 +121,11 @@ test('path_guard.spellings', ON_MAC, (t) => {
     'papers/x/../.ssh/key',
     'PAPERS/.Env.Local',
   ])
-    assert.equal(zone(join(root, path)), 'sensitive', path);
+    assert.equal(zone(join(root, path)), 'guarded', path);
   assert.equal(zone(join(root, 'PAPERS/A.TXT')), 'folder_read');
   assert.equal(guard.resolve(join(root, 'papers/Cafe\u0301'), RUN).zone, 'folder_read');
   assert.equal(zone(join('/System/Volumes/Data', root, 'papers/a.txt')), 'folder_read');
-  assert.equal(zone(join('/System/Volumes/Data', root, 'papers/.ssh/key')), 'sensitive');
+  assert.equal(zone(join('/System/Volumes/Data', root, 'papers/.ssh/key')), 'guarded');
 });
 
 test('path_guard.swapped', async (t) => {

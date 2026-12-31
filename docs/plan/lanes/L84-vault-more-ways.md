@@ -10,6 +10,10 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+**As built:** R-705 and R-728 say how, and win over the rules below where they differ: rules 1, 3 and 5 (who reads a file),
+7 (the extension seals the thing and reads nothing in it), 9 (one item a request), 22 and 28 (the choice of who may read
+stands on the card and not in a switch of its own).
+
 ## Goal
 
 A card held to the camera, a picture or a file dropped into chat, a thing shared from another app and the export of

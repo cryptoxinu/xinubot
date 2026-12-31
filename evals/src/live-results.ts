@@ -23,6 +23,7 @@ export interface Found {
   asked?: string[];
   /** Of the suite of the tasks: what came of each, what they were drawn with, and how good the judge of them is. */
   tasks?: TaskResult[];
+  round?: NonNullable<Results['round']>;
   seed?: number;
   judge?: Judged;
 }
@@ -50,13 +51,22 @@ export function prefixFound(reports: readonly PrefixReport[]): Found {
 export function tasksFound(
   results: readonly TaskResult[],
   asked: readonly string[],
-  { seed, judge: judged }: Pick<Found, 'seed' | 'judge'> = {},
+  { seed, round, judge: judged }: Pick<Found, 'seed' | 'judge' | 'round'> = {},
 ): Found {
-  const whole = asked.length > 0 && asked.every((id) => results.some((r) => r.id === id));
+  const whole =
+    asked.length > 0 &&
+    asked.length === results.length &&
+    new Set(results.map((r) => r.id)).size === asked.length &&
+    asked.every((id) => results.some((r) => r.id === id));
   return {
     said: [],
     whole,
-    passed: whole && liveFaults(results, MANIFEST).length === 0 && judgeFaults(judged).length === 0,
+    ...(round ? { round } : {}),
+    passed:
+      whole &&
+      (!round || round.part === 'plan' || !!judged?.of) &&
+      liveFaults(results, MANIFEST).length === 0 &&
+      judgeFaults(judged).length === 0,
     tasks: [...results],
     ...(seed === undefined ? {} : { seed }),
     ...(judged === undefined ? {} : { judge: judged }),
@@ -77,6 +87,7 @@ export function liveResults(
     // Two suites give two files, so each holds what it measured itself.
     metrics: metrics.filter((m) => m.status !== 'not_measured'),
     ...(found.asked === undefined ? {} : { asked: found.asked }),
+    ...(found.round ? { round: found.round } : {}),
     ...(found.tasks === undefined ? {} : { tasks: found.tasks }),
     ...(found.judge === undefined ? {} : { judge: found.judge }),
   };

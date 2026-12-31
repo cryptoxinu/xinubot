@@ -6,7 +6,7 @@ import type { Host } from '../../src/host.ts';
 import type { McpHub } from '../../src/mcp/hub.ts';
 import { mcpModule } from '../../src/mcp/module.ts';
 import { type Server, allServers, serverById } from '../../src/mcp/rows.ts';
-import type { ReadOrder } from '../../src/policy/order-reader.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { refOf } from '../../src/tools/outcome.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
@@ -69,12 +69,20 @@ export interface McpTest extends ConnectionsTest {
 }
 export const words = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
-/** Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has to end. */
-export async function inTime<T>(x: Pick<ConnectionsTest, 'clock'>, call: Promise<T>): Promise<T> {
+/**
+ * Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has
+ * to end. `isThere`: whether the daemon that was asked still runs. The call of one that is gone never ends, and nobody
+ * lets time pass for it, or the test would go on for ever behind its last line.
+ */
+export async function inTime<T>(
+  x: Pick<ConnectionsTest, 'clock'>,
+  call: Promise<T>,
+  isThere: () => boolean = () => true,
+): Promise<T> {
   let isOver = false;
   const mark = (): void => void (isOver = true);
   call.then(mark, mark);
-  while (!isOver) {
+  while (!isOver && isThere()) {
     await new Promise((r) => setTimeout(r, 20));
     await x.clock.advance(100);
   }
@@ -101,14 +109,14 @@ export async function mcpStart(
     /** Made-up services that this build does not have. */
     without?: readonly string[];
     /** Plays the model that reads an order of the owner. */
-    readOrder?: ReadOrder;
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
     ...(o.document === undefined ? {} : { document: o.document }),
     ...(o.without === undefined ? {} : { without: o.without }),
-    ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+    ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
     more(h) {
       got = wireTools(h);
       o.wire?.(h);

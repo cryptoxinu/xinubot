@@ -12,6 +12,7 @@ import type { TransportOptions } from '../../../src/runtime/claude-plan/transpor
 import { buildHandover } from '../../../src/runtime/claude-plan/handover.ts';
 import { type Entry, noted, part, resultPart, textPart, userEntry } from '../../../src/runtime/history.ts';
 import { NONE } from '../../../src/tools/labels.ts';
+import { goesOnAfter, saidIn, sends, waitsForModel } from '../../support/model-away.ts';
 import { factsOf, fakeTool, words } from '../../support/tool-start.ts';
 import { SECOND, lines as noticesOf } from '../../support/two-models.ts';
 import {
@@ -25,9 +26,14 @@ import {
   planSignIn,
 } from '../../support/plan-daemon.ts';
 
+const HOUR_MS = 3_600_000;
+/** By then a limit of an hour is over. */
+const AFTER_RESET_MS = HOUR_MS + 60_000;
+/** What the owner reads of a plan at its limit, once: when it is back, and that they need do nothing (R-707). */
+const PLAN_USED_UP = /plan limit is reached; resets .*This goes on by itself/;
 /** A reached plan limit, as the SDK reports it, followed by the turn's end. */
 const limitFrames = (): SdkMessage[] => [
-  { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + 3_600_000 } },
+  { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR_MS } },
   resultOk(),
 ];
 /** A plan turn that meets a reached plan limit before any output and before any tool of its own runs. */
@@ -192,12 +198,15 @@ test('LN-29: a died child’s finished tool is handed over to the plan lane’s 
   const d = await planDaemon(t, [diesAfterTool, answers('Here is the answer.')], { tools: [lookup] });
   const thread = await d.thread();
 
-  const first = await d.ask(thread, 'Look it up.');
-  assert.equal(first, 'failed', `a died child fails the turn; got ${first}: ${d.lines.slice(-10).join('')}`);
+  // A lost line ends no order: its run waits, and a word of the owner has it go on at once (R-707).
+  const run = await sends(d, thread, 'Look it up.');
+  await waitsForModel(d, run);
   assert.equal(lookup.ran.length, 1, 'the tool ran before the child died');
-  assert.equal(await d.ask(thread, 'Carry on.'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.equal(await sends(d, thread, 'Carry on.'), run, 'the run that waits hears it');
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
 
-  assert.equal(d.probe.sessions.length, 2, 'each message opened its own fresh child session');
+  assert.equal(lookup.ran.length, 1, 'the tool ran once');
+  assert.equal(d.probe.sessions.length, 2, 'the run went on in a fresh child session');
   const handover = handoverOf(d.probe.sessions[1] as ProbeSession);
   assert.match(handover, /used a tool/, 'the next child is told the tool ran, though the turn before failed');
   assert.match(handover, /finder/, 'and which tool it was');
@@ -207,10 +216,14 @@ test('LN-29: a died child’s finished tool is handed over to the plan lane’s 
 // the plan's own sentence (the limit is reached, resets at a time in their zone), not the generic "this build cannot
 // run it" that the fallback to an empty chain would otherwise produce.
 test('LN-6: with only a plan, a limit shows the plan’s own reason, not the generic build line', async (t) => {
-  const d = await planDaemon(t, [planLimit], { force: false });
+  const d = await planDaemon(t, [planLimit, answers('Here I am.')], { force: false });
   planSignIn(d);
-  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
-  assert.equal(await d.settled(runId), 'failed', d.lines.slice(-12).join(''));
+  const runId = await sends(d, await d.thread(), 'Hello');
+  const until = await waitsForModel(d, runId, PLAN_USED_UP);
+  assert.ok(
+    until - d.host.clock.now() > HOUR_MS / 2,
+    'it waits until the plan is back, and does not ask before',
+  );
 
   const said = d
     .rows("SELECT blocks FROM messages WHERE role = 'system' AND run_id = ?", runId)
@@ -222,6 +235,8 @@ test('LN-6: with only a plan, a limit shows the plan’s own reason, not the gen
     `the owner reads the plan’s own limit, not the generic line:\n${said}`,
   );
   assert.doesNotMatch(said, /this build cannot run it/, 'not the generic "this build cannot run it"');
+  await goesOnAfter(d, runId, AFTER_RESET_MS);
+  assert.deepEqual(saidIn(d, runId), ['Here I am.']);
 });
 
 // LN-6, second half: when another model answers, the line that explains the switch must name the limit and its reset,
@@ -244,45 +259,44 @@ test('LN-6: with another model, the switch line names the limit and its reset, n
 });
 
 // LN-32: the fallback's "a tool ran" guard. A tool with side effects ran this turn, so a later limit cannot be cleanly
-// restarted on another model: the run ends, the next model is never asked. Removing the guard (worker.ts) goes red —
-// the run would silently continue on the other model after the side effect.
-test('LN-32: a limit after a tool ran this turn ends the run, it does not restart on the next model', async (t) => {
+// restarted on another model: the next model is never asked, and the run waits for its plan (R-707). Removing the guard
+// (worker.ts) goes red — the run would silently continue on the other model after the side effect.
+test('LN-32: after a limit behind a tool of this turn the run waits for its plan, and does not restart on the next model', async (t) => {
   const lookup = fakeTool('finder', { find: { does: () => words('done') } });
   const toolThenLimit = callsTool('finder', 'find', { text: 'q' }, limitFrames());
-  const d = await planDaemon(t, [toolThenLimit], {
+  const d = await planDaemon(t, [toolThenLimit, answers('It is done.')], {
     force: false,
     tools: [lookup],
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [], // the next model must never be asked; no turn is scripted for it
   });
   planSignIn(d);
-  const state = await d.ask(await d.thread(), 'Go.');
-  assert.equal(
-    state,
-    'failed',
-    `a limit after a tool ran ends the run; got ${state}: ${d.lines.slice(-10).join('')}`,
-  );
+  const run = await sends(d, await d.thread(), 'Go.');
+  await waitsForModel(d, run, PLAN_USED_UP);
+  assert.equal(lookup.ran.length, 1);
+  await goesOnAfter(d, run, AFTER_RESET_MS);
+  assert.deepEqual(saidIn(d, run), ['It is done.']);
   assert.equal(d.script.seen.length, 0, 'the next model was never asked — the "a tool ran" guard held');
   assert.equal(lookup.ran.length, 1, 'the tool ran once, and was not run again on another lane');
 });
 
 // LN-32: the fallback's "words were shown" guard. Text already reached the owner this turn, so a later limit cannot be
-// cleanly restarted: the run ends rather than answer a second time on another model. Removing the guard goes red.
-test('LN-32: a limit after words were shown this turn ends the run, it does not restart on the next model', async (t) => {
+// cleanly restarted on another model: the run waits for its plan (R-707). The half answer goes, and the whole one stands
+// once. Removing the guard goes red.
+test('LN-32: after a limit behind words of this turn the run waits for its plan, and its words do not stand twice', async (t) => {
   const textThenLimit = (): Promise<SdkMessage[]> =>
     Promise.resolve([say('Here is the start.'), ...limitFrames()]);
-  const d = await planDaemon(t, [textThenLimit], {
+  const d = await planDaemon(t, [textThenLimit, answers('Here is the whole answer.')], {
     force: false,
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [],
   });
   planSignIn(d);
-  const state = await d.ask(await d.thread(), 'Go.');
-  assert.equal(
-    state,
-    'failed',
-    `a limit after text ends the run; got ${state}: ${d.lines.slice(-10).join('')}`,
-  );
+  const run = await sends(d, await d.thread(), 'Go.');
+  await waitsForModel(d, run, PLAN_USED_UP);
+  assert.deepEqual(saidIn(d, run), [], 'half an answer does not stay beside the one that comes');
+  await goesOnAfter(d, run, AFTER_RESET_MS);
+  assert.deepEqual(saidIn(d, run), ['Here is the whole answer.']);
   assert.equal(d.script.seen.length, 0, 'the next model was never asked — the "words were shown" guard held');
 });
 

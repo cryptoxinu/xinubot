@@ -743,6 +743,34 @@
       },
       "primaryKey": ["id"]
     },
+    "text_orders": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "work": { "type": "text", "mark": "metadata" },
+        "own_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "account": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "message_id": { "type": "text", "mark": "metadata" },
+        "body": { "type": "json", "optional": true, "mark": "content" },
+        "key_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "signature": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": { "type": "text", "values": ["pending", "active", "ending", "ended"], "mark": "metadata" },
+        "renewal": { "type": "flag", "mark": "metadata" },
+        "expires_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
+    "text_work_runs": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "own_id": { "type": "text", "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "digest": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
     "standing_orders": {
       "columns": {
         "bot": { "type": "text", "mark": "metadata" },
@@ -3145,6 +3173,31 @@
         "held": { "type": "text", "values": ["held", "lost", "ending", "ended"], "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "purchases": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "intent": { "type": "text", "mark": "metadata" },
+        "cart_key": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "shop": { "type": "text", "mark": "content" },
+        "cart": { "type": "json", "mark": "content" },
+        "total": { "type": "integer", "mark": "metadata" },
+        "currency": { "type": "text", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["reserved", "filled", "sent", "paid", "failed", "unknown", "released"],
+          "mark": "metadata"
+        },
+        "service_ref": { "type": "text", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

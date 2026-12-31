@@ -29,14 +29,18 @@ export interface PressOrder {
 export function controlFor(look: Look, ref: string, is: 'step' | 'final'): Control {
   const c = look.map.controls.find((x) => x.ref === ref);
   if (c === undefined) throw new XinuError('stale_reference', 'there is no such control on this page');
-  if (c.class === is) return c;
+  if (c.class === is || (is === 'final' && c.orders !== undefined)) return c;
   const say = {
-    order: 'this one is only for the owner to press',
+    order:
+      c.orders === undefined
+        ? 'this one is only for the owner to press'
+        : 'this one orders or signs: use `submit`, and the owner sees a card first',
     unknown: 'nobody knows what this one does: use `ask` with `control`, and the owner says it',
     step: 'this one goes on to the next page: use `step`',
     final: 'this one sends the form: use `submit`',
   }[c.class];
-  throw new XinuError(c.class === 'order' ? 'policy_blocked' : 'invalid_argument', `${say} (${c.why})`);
+  const isTheirs = c.class === 'order' && c.orders === undefined;
+  throw new XinuError(isTheirs ? 'policy_blocked' : 'invalid_argument', `${say} (${c.why})`);
 }
 
 /**
@@ -47,6 +51,7 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
   const { e, snapshotId, ref, is, ctx } = o;
   tabs.mark(e, was);
   const target = ctx.approved?.target ?? {};
+  const { orders, money } = target;
   return p.browser().press(tabs.lease(e), snapshotId, click(ref), {
     async check(now) {
       const map = await tabs.again(e, now);
@@ -61,12 +66,16 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
         return found;
       });
       if (e.record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
-      requireAsSigned(got, { record: e.record, map, lines, given: givenBy(tabs, got, lines), ref, is });
+      requireAsSigned(got, {
+        ...{ record: e.record, map, lines, given: givenBy(tabs, got, lines), ref, is },
+        ordered: { orders, money },
+      });
       requireGoing(ctx);
     },
     // While it is sent, what stands in it leaves for nobody else, wherever the page or the site leads it.
     ...{ to: e.record?.receives ?? [], sends: true, signal: ctx.signal },
     ...(was.map.wants === 'account' ? { makesAccount: true } : {}),
+    ...(orders === undefined ? {} : { orders: true }),
   });
 }
 /**

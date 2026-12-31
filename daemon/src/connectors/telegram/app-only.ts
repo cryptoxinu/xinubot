@@ -1,13 +1,14 @@
 import type { DigestCard } from '@xinu/proto';
 import { type Kept, gradesOf } from '../../bots/delegation/comparison.ts';
+import { sentencesOf } from '../../bots/delegation/sentences.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { predicateOf } from '../../memory/predicates.ts';
 import { isOwnText, isShown } from '../../memory/purge/texts.ts';
 import { Stems } from '../../memory/retrieve/stems.ts';
 import { HIDDEN, holds, plain } from '../../memory/tombstones.ts';
 
-// What stays in the paired app, as the service can read every chat with the bot (rule S1). Codes and sign-in links are found
-// by the mask. Here is the rest: what the owner's health and money are, whole digests, and what an approval says.
+// The service can read every chat with the bot (rule S1). So codes and sign-in links, which the mask finds, whole digests and
+// what an approval says stay in the paired app. What tells of somebody's health or money goes there by the owner's word alone.
 
 /** So many of the newest cards of a kind are held against a text. */
 const CARDS = 100;
@@ -68,11 +69,20 @@ const isAccount = (found: string): boolean => {
 export class AppOnly {
   readonly #stems = new Stems();
 
-  /** Whether any of it stands in a text. In doubt it does: the owner can still copy it and send it by hand. */
+  /** Whether something stands in a text that never leaves the app, whoever orders it. The owner can still copy it. */
   holds(r: Reader, text: string): boolean {
-    if (tellsOfSomebody(text) || ASKING.test(text)) return true;
-    if ([...text.matchAll(ACCOUNT)].some(([found]) => isAccount(found))) return true;
-    return this.#tellsKept(r, text) || isDigest(r, plain(text)) || isApproval(r, plain(text));
+    return ASKING.test(text) || isDigest(r, plain(text)) || isApproval(r, plain(text));
+  }
+  /** What in a text tells of somebody's health or money, for the policy to ask about. Null: nothing. In doubt it does. */
+  tells(r: Reader, text: string): string | null {
+    const isPrivate = (s: string): boolean =>
+      tellsOfSomebody(s) ||
+      [...s.matchAll(ACCOUNT)].some(([found]) => isAccount(found)) ||
+      this.#tellsKept(r, s);
+    if (!isPrivate(text)) return null;
+    const said = sentencesOf(text).filter(isPrivate).join('').trim();
+    // Two sentences can tell it only together.
+    return said === '' ? text : said;
   }
   /** What is kept of the owner's health and money, and what they have called sensitive themselves. */
   #tellsKept(r: Reader, text: string): boolean {

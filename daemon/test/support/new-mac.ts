@@ -20,6 +20,8 @@ export interface NewMac {
   /** In its Keychain: the key that the owner typed, and a new identity. */
   secrets: Record<string, string>;
   backup: { root: string; data: string };
+  /** What the one who runs this computer calls themselves, when it is not the owner's own. */
+  hosted?: string;
 }
 
 export function newMac(

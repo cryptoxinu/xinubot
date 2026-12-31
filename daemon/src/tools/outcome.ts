@@ -315,6 +315,7 @@ export function withoutWait(out: Outcome): Outcome {
 export const cardOf = (w: ToolWait): string | undefined => ('card' in w ? w.card : undefined);
 /** What the engine knows a wait by. */
 export function refOf(stepId: string, w: ToolWait): string {
+  if (w.needs === 'limit' && w.shown === 'mac_room') return `mac_room:${stepId}`;
   if (w.needs === 'draft_review') return w.draftId;
   if ('cards' in w) return w.cards.join(' ');
   return cardOf(w) ?? (w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId;

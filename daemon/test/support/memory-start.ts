@@ -12,6 +12,7 @@ import { memoryModule } from '../../src/memory/module.ts';
 import { purgeModule } from '../../src/memory/purge/module.ts';
 import type { ModelRequest } from '../../src/models/types.ts';
 import { policyModule } from '../../src/policy/module.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { NOT_SAID, type Settles, namedIn, settledIn } from './capture-lab.ts';
@@ -86,6 +87,8 @@ export async function memoryStart(
     modules?: DaemonModule[] | ((dir: DataDir) => DaemonModule[]);
     models?: ScriptModel[];
     answer?: (seen: Seen) => Turn | undefined;
+    /** What reads the owner's orders. */
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<MemoryTest> {
   let dir: DataDir | null = null;
@@ -106,7 +109,7 @@ export async function memoryStart(
   const x = (await loopLab(t, [], {
     policy: (d) => {
       dir = d;
-      return policyModule({ dir: d });
+      return policyModule({ dir: d, ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }) });
     },
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.models === undefined ? {} : { models: o.models }),

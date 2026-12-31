@@ -8,7 +8,7 @@ import { NONE } from '../tools/labels.ts';
 import type { CardBody, ToolContext, ToolResult } from '../tools/types.ts';
 import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsOut } from './change.ts';
 import { resultsOf } from './agree.ts';
-import { bundle, extras, GUIDE, SKETCH_GUIDE, sketch } from './bundle.ts';
+import { bundle, extras, FREE, GUIDE, NOT_ON, SKETCH_GUIDE, sketch } from './bundle.ts';
 import { XinuError } from '../errors.ts';
 import { type CheckContext, type ViewCheck, checkView } from './check.ts';
 import { DRAWN, shown } from './compose.ts';
@@ -130,8 +130,10 @@ class BotViews {
 
   /** The guide, or what is wanted: with the examples that this bot has learnt, and with the views that are kept. */
   help(guide: string, words: string, ctx: ToolContext): ToolResult {
-    if (words === 'free' || words === 'sketch')
-      return { origin: 'system', content: [{ type: 'text', text: words === 'free' ? GUIDE : SKETCH_GUIDE }] };
+    if (words === 'free' || words === 'sketch') {
+      const free = FREE.open ? GUIDE : NOT_ON;
+      return { origin: 'system', content: [{ type: 'text', text: words === 'free' ? free : SKETCH_GUIDE }] };
+    }
     const { store } = this.#p.host();
     if (asksForKept(words)) return store.readTx((r) => keptList(r, ctx));
     const own = words.trim() === '' ? [] : this.#learnt(ctx);

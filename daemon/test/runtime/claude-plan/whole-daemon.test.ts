@@ -611,12 +611,17 @@ test('pictures.blind_plan: when nobody can look the plan is sent no picture, and
   );
 });
 
-// audit N7: an empty answer must not count as a silent success.
+// audit N7: an empty answer must not count as a silent success. Nor is it a model that is away, for which a run waits.
 test('audit N7: an empty answer does not pass as success', async (t) => {
   const d = await planDaemon(t, [answers()]);
   const runId = (await d.phone.send(await d.thread(), 'Well?'))['runId'] as string;
   const state = await d.settled(runId);
   assert.equal(state, 'failed', `an empty answer must not succeed; got ${state}`);
+  assert.equal(
+    d.rows('SELECT state_reason FROM runs WHERE id = ?', runId)[0]?.['state_reason'],
+    'empty_answer',
+  );
+  assert.equal(d.probe.sessions.length, 1, 'it is not asked again');
 });
 
 // audit N8: an owner stop uses the abort signal to end a turn still in flight (the 5 s/90 s deadlines

@@ -43,7 +43,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
   meetings: { in: 'its own space, and what its chat has read' },
   meeting_lines: { in: 'the space of its meeting' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
-  ...all(['vault_takes', 'vault_kept', 'vault_uses'], out(null, 'marks of the vault about other rows')),
+  ...all(
+    ['vault_takes', 'vault_kept', 'vault_uses', 'purchases'],
+    out(null, 'marks of the vault about other rows'),
+  ),
   ...all(
     ['vault_keys', 'vault_asks'],
     out(null, 'keys that only a device paired with this installation opens'),
@@ -172,6 +175,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  text_orders: out('permissions', 'a device signs each text order for this installation'),
+  text_work_runs: out(null, 'the versions that started the runs of text orders'),
   standing_orders: out('permissions', 'what a routine may do without a question; its file is in Notes'),
   ...all(
     ['unlock_sessions', 'unlock_devices', 'owner_pin', 'blocked_ways'],

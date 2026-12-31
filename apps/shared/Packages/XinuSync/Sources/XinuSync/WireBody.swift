@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import XinuStore
 
 /// What a request carries. A file stays on the disk until the way takes its next piece, so its size costs no memory.
@@ -82,6 +83,30 @@ public enum WireBody: Sendable, Equatable {
 /// Takes the body of an answer to the disk piece by piece, and its digest with it.
 public final class BodyFile: Sendable {
   private let writer: FileWriter
+  /// So many of the bytes that come now are here already.
+  private let known = Mutex(0)
+  private let allowance = Mutex((limit: Int?.none, expected: Int?.none))
+
+  /// On a new network even the part on disk counts against the new allowance.
+  func limit(to maximum: Int?) throws {
+    let total = allowance.withLock {
+      $0.limit = maximum
+      return $0.expected
+    }
+    let count = max(size, total ?? 0)
+    if let maximum, count > maximum { throw AnswerTooLarge(size: count) }
+  }
+
+  public func expectBody(_ length: Int, status: Int) throws {
+    let offset = status == 206 ? writer.size : 0
+    guard length >= 0, length <= Int.max - offset else { throw DaemonError.unreadable }
+    let total = offset + length
+    let limit = allowance.withLock {
+      $0.expected = total
+      return $0.limit
+    }
+    if let limit, total > limit { throw AnswerTooLarge(size: total) }
+  }
 
   public convenience init(_ url: URL) throws { self.init(try FileWriter(url)) }
   init(_ writer: FileWriter) { self.writer = writer }
@@ -90,7 +115,29 @@ public final class BodyFile: Sendable {
   /// Its bytes may lie nowhere else on the disk, not even on their way.
   var isSealed: Bool { writer.isSealed }
 
-  public func write(_ piece: Data) throws { try writer.write(piece) }
+  /// How many bytes are here.
+  var size: Int { writer.size }
+
+  /// Before the body of each good answer. A file that broke off goes on: with 206 the rest comes, and with any other the
+  /// whole file once more.
+  public func begins(_ status: Int) {
+    let size = status == 206 ? 0 : writer.size
+    known.withLock { $0 = size }
+  }
+
+  public func write(_ piece: Data) throws {
+    let old = known.withLock { known in
+      let old = min(known, piece.count)
+      known -= old
+      return old
+    }
+    guard old < piece.count else { return }
+    let count = writer.size + (piece.count - old)
+    if let limit = allowance.withLock({ $0.limit }), count > limit {
+      throw AnswerTooLarge(size: count)
+    }
+    try writer.write(old == 0 ? piece : Data(piece.dropFirst(old)))
+  }
 
   /// The digest of all that was written. Nothing can be written after it.
   public func finish() throws -> String { try writer.finish().sha }

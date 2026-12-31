@@ -54,6 +54,10 @@ describe('view.help: the guide', () => {
     assert.deepEqual([...named].sort(), [...OFFERED].sort());
   });
 
+  it('offers no free page, which no release of the apps draws yet', () => {
+    assert.match(guide, /"free" \(offline app, not turned on yet\)/);
+  });
+
   it('names no block that the apps do not draw yet', () => {
     const now = guideText(guide, fewer);
     for (const kind of OFFERED) assert.equal(new RegExp(`^- ${kind}:`, 'm').test(now), fewer.has(kind), kind);

@@ -144,6 +144,30 @@ test('purge.whose: where a thing in the vault was used is named only where the t
   assert.deepEqual(both(x, uses), [uses, uses.slice(1)]);
 });
 
+test('purge.whose: a purchase needs both the vault item and the talk that used it', async (t) => {
+  const { x } = await vault(t);
+  const shared = id('itm', 2);
+  keep(x, { item: shared, title: 'Travel', talk: '' });
+  const talk = x.chat();
+  await x.tell(talk, 'A blue mug.');
+  const refs = x.tx((tx) => {
+    const run = tx.prepare('SELECT id FROM runs WHERE thread_id = ?').get([talk])?.['id'];
+    assert.ok(typeof run === 'string');
+    return [ITEM, shared].map((item, i) => {
+      const action = id('act', i);
+      tx.prepare(
+        `INSERT INTO purchases (id, intent, cart_key, item_id, bot, run_id, root_id, shop, cart, total, currency,
+          state, created_at, updated_at)
+         VALUES (?, ?, 'cart', ?, 'primary', ?, ?, 'shop.example', '{}', 100, 'EUR', 'paid', 5, 6)`,
+      ).run([action, action, item, run, run]);
+      return `pay:${action}`;
+    });
+  });
+  assert.deepEqual(both(x, refs), [refs, refs.slice(1)]);
+  x.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([PHONE, talk]));
+  assert.deepEqual(both(x, refs), [refs, []]);
+});
+
 test('purge.whose: the vault is asked too where no talk is private to another device', async (t) => {
   const { x, own, refs } = await vault(t);
   // Its talk is gone, so nobody knows for whom it was, and nothing else here is private.

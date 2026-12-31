@@ -141,10 +141,10 @@ This part is for L92b to L92h. Their rules are right as they stand but for the t
 | A store for keys | The helper's Keychain by name; the vault for what he typed (L80 to L82) |
 | A row of `accounts` or a form for a bridge, a hub or the fabric | nobody; they are rows of `house_links` (rule 12). Only a maker's account is a connection, from L92d |
 | A view of section 27 or a part of `XinuKit` for Rooms | nobody; Rooms is drawn by `XinuRooms` from typed data |
-| A card, an approval or a notice with a button for a guarded act that text from outside asked for | nobody (rule 106) |
+| A second card in a run for a guarded act that the owner did not name, or any where no message of theirs is there | nobody (rule 106) |
 | A screen of settings for a device; a form | nobody (R-474) |
 | A bot's view with a tile that acts | nobody; a view reads the source `house` |
-| A camera's picture or sound | L92k, for the owner's own look alone (R-639); a clip: nobody |
+| A camera's picture or sound | L92k, for the owner's own look (R-639) and one still for a bot (R-726); a clip: nobody |
 | Bluetooth, Zigbee, Z-Wave or Thread radios at the host | not built (R-465) |
 | Installing or running Home Assistant; a HomeKit helper | not built (R-461); E27 on his word |
 | A port scan or any request to a device that did not announce itself | nobody (SEC-432) |
@@ -363,9 +363,10 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
      `house.find` and `house.pair` of L92a pass again with them.
 101. **Local Network.** Xinu Host asks the system's question once, at the first search, with the words of
      R-464. A no ends the search with the words of R-488 and no retry by itself.
-102. **The sheet.** The first search shows the sheet of R-464; "This is my home" signs `house_network`. After a
-     changed mark the card asks "Is this your new home?" with "Yes", which signs, and "No, just away", which
-     keeps the old mark and asks again only on a new change.
+102. **The question.** The first search shows the question of R-464; "Yes, this is home" signs `house_network` at the
+     tap. After a changed mark Rooms asks "Is this your new home?" with "Yes", which signs, and "No, just away", which
+     keeps the old marks and never asks about that network again. The test `daemon.house_network` goes the whole way with
+     no home given beforehand.
 103. **The first evening.** OJ62 is run with him in his house before the slice is merged; what a device of his
      does that the simulated house does not is added to `fakes/house` as a case.
 
@@ -471,10 +472,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 **L92c, added with the ruling on text from outside.**
 
-106. **Text from outside proposes nothing.** Before the policy asks anything, the house reads the labels the daemon
+106. **Text from outside opens nothing, and asks once at most.** Before the policy asks anything, the house reads the labels the daemon
      recorded for the run (SEC-024: `untrusted` with its sources). With that label, and with no word of his own about the
-     home (`orderOf`, R-709), a `guarded` act gets `house_refused`: no approval, no card, no row in Needs you, no
-     notice with a button, on "Always", under `run_everything` and with full access too. The same check stands
+     home (`orderOf`, R-709), a `guarded` act is one card for the whole run that says so (`beside.ts`), and each
+     further one gets `house_refused`; with no message of his at all every one does: no approval, no card, no row in
+     Needs you, no notice with a button. That holds on "Always", under `run_everything` and with full access too. The same check stands
      in `house.act`, in `house.scene`, in `Automations.propose` for a rule of the house, and in the action of a
      bot-made screen. What the model says about its input is not read.
 107. **Where the label goes.** It is set by code when the text enters (a mail, a page, a message of another
@@ -631,7 +633,7 @@ locked" is the main button, the grammar makes it with 0 model requests).
 `daemon.house_guarded` (whole daemon): the daemon as `modules.ts` starts it, with a simulated lock. His typed
 "unlock the front door" gives the card of rule 108 with 0 model requests; "Unlock once" with a signed `house_act`
 passes the check of the process, and the tile shows "unlocked" only after the lock reported it. A run that read a
-page with the same words gets the refusal and no card, on "Always" too. A rule that unlocks at a time is refused
+page with the same words gets one card that says that he did not name it, and then the refusal, on "Always" too. A rule that unlocks at a time is refused
 when it is proposed. An automation's run that nobody attends reaches the lock by no tool.
 
 **Table D (L92d).** `house.helped` (integration); `house.describe.check` (unit; ST-311); `house.steps.page_orders`
@@ -691,7 +693,7 @@ devices and three rules: 0 model requests.
 - SEC-434: rules 10, 11 and 67. SEC-435: rule 16. SEC-436: rules 54 and 55. SEC-437: rules 26, 53, 56 and 106
   to 109.
 - SEC-438: rule 60. SEC-439: rule 38. SEC-440: rule 44 and the limits of R-478. SEC-441: rules 69 and 70.
-- SEC-442: rule 72 and 94. SEC-443: rule 15 drops a camera's stream. SEC-444: rules 49 and 50.
+- SEC-442: rule 72 and 94. SEC-443: rule 15 drops a camera's stream; `mayLook` for a bot's still (R-726). SEC-444: rules 49 and 50.
 - SEC-445: rule 4. SEC-446: rules 17 and 34. SEC-447: rules 76 and 80.
 
 ## Audit notes

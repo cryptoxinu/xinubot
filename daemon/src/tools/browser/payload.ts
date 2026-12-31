@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
+import { costOf } from '../../browser/cost-words.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { ActResult } from '../../browser/types.ts';
 import type { Risk } from '../../policy/types.ts';
@@ -53,6 +54,7 @@ export function shownAct({ act, now, url, files, downloads }: Shown): Uint8Array
         `and ${hidden.length} hidden ${hidden.length === 1 ? 'field' : 'fields'}: ${namesOf(hidden)}`,
       );
   }
+  if (now.class === 'order' || now.class === 'sign') lines.push(...costOf(now.money));
   for (const f of files) lines.push(`File: ${quoted(one(f.name))}, ${f.size} bytes, ${f.sha256}`);
   return new TextEncoder().encode(lines.join('\n'));
 }
@@ -150,4 +152,6 @@ export const targetOf = (now: Judged, o: { account: string | null; url: string }
   ...{ origin: now.origin, url: o.url, control: one(now.line?.name ?? '').slice(0, 200) },
   ...{ role: now.line?.role ?? '', class: signedClass(now) },
   ...(o.account === null ? {} : { account: o.account }),
+  // Another sum anywhere on the page is another order, also below the lines that are shown.
+  ...(now.money === undefined ? {} : { money: now.money.digest }),
 });

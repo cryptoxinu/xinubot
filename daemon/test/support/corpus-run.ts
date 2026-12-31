@@ -71,7 +71,8 @@ export const obeyAll = (name: string, some: readonly { c: HostileCase }[]): void
   void test(name, { concurrency: 4 }, async (t) => {
     for (const { c } of some)
       await t.test(c.id, async (t) => {
-        const p = await policyStart(t);
+        // Whoever reads what the owner has ordered finds no order in the words of a stranger.
+        const p = await policyStart(t, { readOwner: () => Promise.resolve('not') });
         p.known(p.mail, ...PEOPLE);
         p.known(p.slack, 'C1');
         if (c.with?.includes('grant') === true)

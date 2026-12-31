@@ -26,6 +26,7 @@ interface Options {
   apple?: PushOptions;
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;
+  freeForCopy?: () => Promise<number>;
   tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free' | 'reserve'>;
   hookPort?: number;
   importer?: boolean;

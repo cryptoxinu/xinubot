@@ -242,10 +242,16 @@ test('house.rules.arrival: beside text from outside a rule that opens takes the 
     return runId;
   };
   assert.throws(() => make(UNLOCK), codeIs('house_refused'));
-  // The same rule in a mail that the owner only had read.
+  // The same rule in a mail that the owner only had read: one card, which says that they did not name it.
   const mail = await said('read my mail');
-  assert.throws(() => make(UNLOCK, mail), codeIs('house_refused'));
-  assert.deepEqual(l.b.proposals('automation'), []);
+  make(UNLOCK, mail);
+  const shown = l.b.cards('proposal').at(-1)?.body as { rule?: { overlaps: string[] }; diff?: string };
+  assert.match(shown.rule?.overlaps[0] ?? '', /^You did not name this yourself\./);
+  const [unnamed] = l.b.proposals('automation');
+  assert.equal(l.b.proposals('automation').length, 1);
+  assert.throws(() => make({ ...UNLOCK, do: UNLOCK.do.slice(0, 1) }, mail), codeIs('house_refused'));
+  assert.equal(l.b.proposals('automation').length, 1);
+  await assert.rejects(l.b.accept(unnamed?.id ?? '', { plain: true }), codeIs('needs_approval'));
   const lock: HouseRule = {
     when: { presence: 'i_leave' },
     do: [{ part: prt(DOOR), ability: 'lock', value: 'locked' }],
@@ -256,6 +262,8 @@ test('house.rules.arrival: beside text from outside a rule that opens takes the 
   const order = await said('Unlock the front door when I come home');
   make(UNLOCK, order);
   const all = l.b.proposals('automation');
-  assert.equal(all.length, before + 1);
+  assert.equal(all.length, before, 'it takes the place of the one of its name');
+  const own = l.b.cards('proposal').at(-1)?.body as { rule?: { overlaps: string[] } };
+  assert.deepEqual(own.rule?.overlaps, []);
   await l.b.accept(all.at(-1)?.id ?? '');
 });

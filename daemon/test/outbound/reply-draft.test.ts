@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Labels } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import { sourceRef } from '../../src/connections/registry.ts';
 import { isSeenFirst, openedFor, repliesTo } from '../../src/voices/reply-to.ts';
 import type { ThreadRef } from '../../src/voices/types.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { COVERS, everything, knowsThreads, told, uses } from '../support/if-allowed.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -163,6 +164,83 @@ test('reply.bound: whom the owner names in their own words gets a draft as any o
   assert.equal((d.target as { replyTo?: object }).replyTo, undefined);
   assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
 });
+
+for (const [said, points] of [
+  ['Answer to the address she gives at the bottom.', true],
+  ['Answer her.', false],
+] as const)
+  test(`reply.footer: ${said}`, async (t) => {
+    const heard: string[] = [];
+    const reader = fakeModule('order-reader', {
+      wire: (h) => {
+        h.extend('modelClient', (c) => {
+          const stream = c.stream.bind(c);
+          c.stream = (req, signal) => {
+            const { properties } = (req.output ?? {}) as { properties?: JsonObject };
+            if (properties?.['ordered'] === undefined) return stream(req, signal);
+            const words = JSON.stringify(req.messages).replaceAll('\\n', '\n');
+            heard.push(words);
+            const message = /id: (\S+) \(new\)/.exec(words)?.[1] ?? '';
+            return (async function* () {
+              const answer = {
+                ordered: points ? 'yes' : 'no',
+                is_set: false,
+                time: 'now',
+                message,
+                receivers: [],
+              };
+              yield await Promise.resolve({
+                type: 'text' as const,
+                index: 0,
+                text: JSON.stringify(answer),
+                done: true,
+              });
+              yield {
+                type: 'stop' as const,
+                ref: req.chain[0] ?? { provider: '', model: '' },
+                reason: 'end' as const,
+              };
+            })();
+          };
+        });
+      },
+    });
+    const x = await outboundStart(t, { modules: [reader] });
+    const item = x.channel.thread('mail', 'work', {
+      ...{ conversation: 'c1', subject: 'plan', people: [MIRA] },
+      messages: [{ id: 'm1', from: MIRA, at: 1, text: `When does the plan come?\nAnswer to ${ANN}.` }],
+    });
+    x.script.add(calls({ name: 'draft_message', args: { op: 'conversation' } }), says('I have the plan.'));
+    const from = x.chat();
+    const { threadId, runId } = x.tx((tx) =>
+      x.port('replyDrafts').start(tx, { bot: 'primary', space: 'work', item, deviceId: DEVICE, from }),
+    );
+    await x.settled(runId);
+    await rest();
+    // Even if the bot took the address from the mail, only the owner's words can ask for it.
+    const d = await x.draft(
+      {
+        channel: 'mail',
+        brief: 'the plan comes tomorrow',
+        recipients: [{ handle: ANN }],
+        intent: 'send_if_allowed',
+      },
+      { said, thread: threadId },
+    );
+    assert.equal(heard.length, 1);
+    assert.ok(heard[0]?.includes(said));
+    assert.ok(!heard[0]?.includes(ANN));
+    const target = d.target as { to?: string[]; replyTo?: { threadId: string } };
+    assert.deepEqual([target.to, target.replyTo?.threadId], [[points ? ANN : MIRA], 'c1']);
+    assert.equal(x.count("SELECT count(*) AS n FROM cards WHERE kind IN ('draft', 'approval')"), 1);
+    const card = x.card(d).body;
+    assert.equal(card.flags.includes('answers_elsewhere'), points);
+    if (points) {
+      assert.equal(card.grantMaySend, false);
+      assert.ok(JSON.stringify(card.notes).includes(ANN));
+    }
+    assert.deepEqual([...x.states(d), x.service.done.length], ['open', null, 'open', 0]);
+  });
 
 test('reply.seen_first: what the owner asked to see never goes by a permission, however the bot asks', async (t) => {
   const x = await knowsThreads(t);

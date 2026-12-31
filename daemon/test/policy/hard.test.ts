@@ -17,11 +17,13 @@ const onApp = (bundleId: string, o: Partial<Call> = {}): Call => ({
   ...o,
 });
 const CALCULATOR = 'com.apple.calculator';
+/** What an order opens is in `hard-order.test.ts`. Here the model says that there is none. */
+const NOBODY_ORDERED = { readOwner: () => Promise.resolve('not' as const) };
 
 test('hard.own_apps', async (t) => {
   for (const machine of ['host', 'node_1'])
     await t.test(machine, async (t) => {
-      const p = await policyStart(t);
+      const p = await policyStart(t, NOBODY_ORDERED);
       const w = await p.atWork();
       p.grant({
         tool: 'computer',
@@ -52,7 +54,7 @@ test('hard.own_apps', async (t) => {
 });
 
 test('hard.blocks', async (t) => {
-  const { p, judge, w } = await table(t);
+  const { p, judge, w } = await table(t, NOBODY_ORDERED);
   const root = p.f.dir.root;
   const home = userInfo().homedir;
   // As Xinu Host starts the daemon: its own `HOME` lies in the data folder.
@@ -176,7 +178,7 @@ test('hard.blocks', async (t) => {
 });
 
 test('hard.blocks: also where the system does not say whose account it is, as in the walls of a try-out', async (t) => {
-  const { p, judge } = await table(t);
+  const { p, judge } = await table(t, NOBODY_ORDERED);
   const home = userInfo().homedir;
   t.mock.method(os, 'userInfo', () => {
     throw new Error('no service answers');

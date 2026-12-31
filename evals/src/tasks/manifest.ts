@@ -1,6 +1,12 @@
+import { k48 } from './stock.ts';
+import { k35, k39, k40, k45 } from './errands.ts';
+import { k55, k56, k57 } from './house.ts';
+import { k53, k54, k58 } from './rooms.ts';
 import type { DrawnTask, Draw } from './task.ts';
 import { k29 } from './answers.ts';
 import { k03 } from './archive.ts';
+import { k04, k14, k16, k18, k20 } from './figures.ts';
+import { k01, k08, k10, k28 } from './owner.ts';
 import { k30 } from './arrives.ts';
 import { k41, k42, k44 } from './browser.ts';
 import { k11 } from './bots.ts';
@@ -117,11 +123,23 @@ export const MANIFEST: readonly ManifestRow[] = [
 
 /** The tasks that are written. `at` is the owner's folder for the run, for a task that has one. */
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
+  ...{ K01: k01, K04: k04, K08: k08, K10: k10, K14: k14, K16: k16, K18: k18, K20: k20, K28: k28 },
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
   ...{ K02: k02, K15: k15, K17: k17, K19: k19, K59: k59 },
   ...{ K09: k09, K11: k11, K12: k12, K13: k13, K21: k21, K22: k22, K23: k23, K32: k32 },
   ...{ K41: k41, K42: k42, K44: k44 },
   ...{ K24: k24, K29: k29, K30: k30 },
   ...{ K25: k25, K26: k26, K27: k27, K31: k31, K34: k34, K46: k46, K47: k47 },
+  ...{
+    K35: k35,
+    K39: k39,
+    K40: (draw) => k40(draw),
+    K45: k45,
+    K55: k55,
+    K56: k56,
+    K57: k57,
+  },
+  ...{ K53: k53, K54: k54, K58: k58 },
+  K48: k48,
   ...{ K49: k49, K50: k50, K51: k51, K52: k52 },
 };

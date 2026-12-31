@@ -49,6 +49,11 @@ export interface TrashArgs {
 // A rename or Trash needs both names checked against the local journal. Copies only read the source.
 function journalPlace(p: FileParts, input: string, ctx: ToolContext): Resolved {
   const at = readable(p, input, ctx.runId);
+  if (at.zone === 'guarded')
+    throw new XinuError(
+      'policy_blocked',
+      'Only one guarded file at a time may be read, written or edited. It cannot be moved or removed.',
+    );
   if (!at.hostChoice) return at;
   if (at.zone !== 'folder_write')
     throw new XinuError('permission_missing', 'This folder is open for reading only.');
@@ -450,7 +455,7 @@ const endsOfLinks = (m: Pick<Move, 'from' | 'to'>): string[] =>
 async function isBroughtAt(p: FileParts, end: string, ctx: ToolContext): Promise<boolean> {
   const at = zoneBehind(p, end, ctx);
   // Nobody can say it of what is closed to the run.
-  if (at === null || at.zone === 'sensitive') return true;
+  if (at === null || at.zone === 'sensitive' || at.zone === 'guarded') return true;
   if (at.inWorkspace !== undefined) return (await theirsUnder(p, end, ctx)).length > 0;
   return lstatSync(end).isDirectory() ? p.outside.anyIn({ path: end, ids: [] }) : p.outside.anyOf([end]);
 }

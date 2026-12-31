@@ -127,6 +127,7 @@ public struct HelperState: Codable, Sendable, Equatable {
   }
   /// Recorded before hand-over, by action: a day if seen to leave, otherwise eight days.
   public var textsSent: [String: SentText]?
+  var textWork: TextWorkLedger?
   /// The action alone prevents a second send. Only the message id lets us check the outcome.
   public struct SentText: Codable, Sendable, Equatable {
     public var at: Int
@@ -149,6 +150,14 @@ public struct HelperState: Codable, Sendable, Equatable {
       self.digest = digest
       self.commit = commit
     }
+  }
+
+  /// The copy that the owner has signed for on their own device, from the moment when it goes in place until its epoch
+  /// counts here (R-725).
+  public var ownersCopy: OwnersCopy?
+  public struct OwnersCopy: Codable, Sendable, Equatable {
+    public let set: String
+    public init(set: String) { self.set = set }
   }
 
   public init() {}

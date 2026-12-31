@@ -60,7 +60,7 @@ export function checkSetting(key: string, value: Json): void {
   if (!own && !WORK.open && Object.keys(s.scripts).length > 0)
     throw new XinuError(
       'unsupported',
-      'a script that came with a skill of somebody else is not run before the bot has a Mac of its own (L60c)',
+      'a script that came with a skill of somebody else is not run before the bot has a Mac of its own',
       { kind: 'not_built', lane: 'L60c' },
     );
 }

@@ -247,7 +247,7 @@ private let makers: [String: [String]] = {
     #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
   }
 
-  /// The door stays shut with the main answer, and the quiet one asks for the face.
+  /// The same signature is needed whichever answer is primary.
   @Test func aDoorIsOpenedByASignatureOnItsCard() throws {
     func actions(_ body: CardRecord.Body) -> [CardAction] {
       catalog.actions(samples.card(body), CardStatus())
@@ -263,6 +263,11 @@ private let makers: [String: [String]] = {
     #expect(what.name == "Front door" && what.reason == "Unlock Front door")
     #expect(what.setting == HouseSetting(ability: .lock, value: .string("unlocked")))
     #expect(titles(Samples.opening()) == ["Keep locked", "Unlock once"])
+    let order = Samples.opening(ordered: true)
+    #expect(titles(order) == ["Not now", "Unlock"])
+    #expect(actions(order).map(\.style) == [.plain, .main])
+    guard case .openAtHome(let ordered)? = actions(order).last?.effect else { throw WrongBody() }
+    #expect(ordered.setting == what.setting && ordered.part == what.part)
     let shut = HouseSetting(ability: .cover, value: .integer(0))
     let open = HouseSetting(ability: .cover, value: .integer(100))
     #expect(
@@ -272,6 +277,9 @@ private let makers: [String: [String]] = {
     #expect(
       titles(Samples.opening("Heating", .thermostat, now: warm, to: warm))
         == ["Leave it", "Set 28° once"])
+    #expect(
+      titles(Samples.opening("Heating", .thermostat, now: warm, to: warm, ordered: true))
+        == ["Not now", "Set 28°"])
     let off = HouseSetting(ability: .mode, value: .string("disarmed"))
     #expect(
       titles(Samples.opening("Alarm", .alarm, now: off, to: off)) == ["Keep armed", "Disarm once"])

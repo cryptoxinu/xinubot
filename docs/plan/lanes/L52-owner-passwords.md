@@ -64,7 +64,8 @@ Only these. Do not load the rest of the plan.
   asks for one.
 - `login_repair` card: account, site, "Fill from Passwords".
 - `BringOver` (L52b): the list a transfer produced, in memory; the extension target `XinuCredentials`, which
-  declares the exchange and offers no credential.
+  declares the exchange and offers no credential. As built (R-728): the list stands in `Sources/Vault/BringOver.swift`, the
+  extension in `apps/shared/Credentials/`, and only a build with `XINU_TRANSFER=YES` has it. Each entry is one request.
 
 **What the sheet sends.** Each field goes to `POST /secrets/stage/{stageId}/{field}` over the pinned channel, never
 to a durable name. "Sign in" signs one `OwnerBody` of kind `site_fill` (L18): the account, the address, the attempt

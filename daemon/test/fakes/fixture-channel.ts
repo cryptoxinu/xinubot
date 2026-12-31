@@ -4,7 +4,7 @@ import { sourceRef } from '../../src/connections/registry.ts';
 import { registerRepliedTo, registerSubjectRule } from '../../src/policy/registries.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { cutTo } from '../../src/voices/exemplars.ts';
-import { type Sender, bytesOf, registerSender } from '../../src/outbound/senders.ts';
+import { type HeldFile, type Sender, bytesOf, filesOf, registerSender } from '../../src/outbound/senders.ts';
 import {
   type ThreadSource,
   type Waiting,
@@ -62,6 +62,8 @@ export class FixtureChannel {
   can: CanSend = 'ok';
   /** Whether it says whom a permission would be for, as a connector does that a grant can send by. */
   hasSubjects = false;
+  /** The files that went beside the attachments of a target. */
+  readonly files: HeldFile[] = [];
   /** The authority that came with each send. */
   readonly given: (string | null)[] = [];
 
@@ -217,6 +219,7 @@ export class FixtureChannel {
     return {
       send: (a, key, authority, signal) => {
         this.given.push(authority?.kind ?? null);
+        this.files.push(...filesOf(a));
         return this.service.effect(key, new TextDecoder().decode(bytesOf(a)), a.createdAt, signal);
       },
       readBack: async (a) => {

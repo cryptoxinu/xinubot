@@ -27,6 +27,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   owner_pin: 'only once the owner has set a PIN, which no kept installation has',
   noted_tries: 'only once somebody tried, and with the switch of the marks on',
   standing_orders: 'only once the owner has ordered a routine that sends something, in their open app',
+  text_orders: 'only once the owner has ordered a text in their open app, which is switched off',
   blocked_ways: 'only once the owner has blocked an address',
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
@@ -52,6 +53,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   way_presses: 'only once the owner has pressed Undo or taken over, and it is one more line about that act',
   way_past: 'only once the owner has asked for the look at their past mail',
   vault_uses: 'only once a bot has used something of the vault, which is switched off',
+  purchases: 'only once a bot has paid with a card of the vault, which is switched off',
   vault_asks: 'only until that device is let into the vault',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

@@ -6,6 +6,7 @@ import type { Budget } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { Unlogged, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import { PLACEHOLDERS } from '../redact/patterns.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -54,6 +55,8 @@ export interface ComposeParts extends Omit<WriterParts, 'budget'> {
   metricClaims: () => MetricClaims | null;
 }
 export interface Wish {
+  /** Literal words of a signed scheduled text. Lint them without rewriting. */
+  exact?: string;
   /** Only for a delegated answer, the signed purpose followed by the owner's answers in order. */
   ownerTerms?: string[];
   bot: string;
@@ -273,8 +276,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       ...(owner === null ? {} : { owner }),
     },
   };
-  const finish = (w: Written) => {
-    const text = repair(clean(w.text), ends);
+  const finish = (w: Omit<Written, 'model'> & { model: { model: string } }) => {
+    const text = q.exact === undefined ? repair(clean(w.text), ends) : clean(q.exact);
     const line = w.subject === undefined ? undefined : { subject: tidySubject(clean(w.subject)) };
     const given: LintInput = { ...input, text, ...line };
     return {
@@ -308,13 +311,16 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     return isOver ? first : await once(true);
   };
 
-  const answer = await write(parts, base, signal);
+  const answer =
+    q.exact === undefined
+      ? await write(parts, base, signal)
+      : { ok: true as const, text: q.exact, missing: [], model: { model: 'owner' } };
   if (!answer.ok) throw new NotWritten(answer.code, answer.why);
   const drafted = finish(answer);
   let last = drafted;
   let revised = false;
   const isClean = drafted.checked.passed;
-  if (!isClean) {
+  if (!isClean && q.exact === undefined) {
     const again = await revision({
       draft: drafted.subject === undefined ? drafted.text : `Subject: ${drafted.subject}\n${drafted.text}`,
       failures: drafted.checked.failures,
@@ -347,7 +353,12 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       : { offeredAmounts: await offered(parts, base, q.ownerTerms, text, signal) }),
     ...(last.subject === undefined ? {} : { subject: last.subject }),
     lint: {
-      ...{ ...checked, firstPass: isClean || slipped, revised, modelTextBlob: sha256Hex(text) },
+      ...{
+        ...checked,
+        firstPass: (isClean || slipped) && !hasHole(written),
+        revised,
+        modelTextBlob: sha256Hex(text),
+      },
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
@@ -355,6 +366,9 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
 }
 
+/** Where a code or a password was taken out, the owner looks at what is left before it goes to anybody. */
+const hasHole = (w: { text: string; subject?: string }): boolean =>
+  `${w.subject ?? ''}\n${w.text}`.search(PLACEHOLDERS) !== -1;
 const hasEnds = (f: Features): boolean => [...f.greeting, ...f.signOff].some((form) => form !== '');
 /** What nobody said, what another message said, and whoever speaks as somebody else. No fault of style weighs as much. */
 const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12', OF_ITSELF]);

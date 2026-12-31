@@ -17,7 +17,7 @@ import { probeAll } from '../../tools/directory/probe.ts';
 import { withWayOut } from '../../tools/directory/way-out.ts';
 import { ROOT, isMain } from '../../tools/src/lib.ts';
 import { textMatches } from '../../tools/src/leak-rules.ts';
-import { relaysAdvisories } from '../../tools/src/vulns.ts';
+import { makersAnswers } from '../../tools/src/vulns.ts';
 import { parsed } from '../../tools/src/workflows.ts';
 import { logsOf } from './evidence-flows.ts';
 import { ON_THE_RUNNER } from './evidence-lists.ts';
@@ -129,7 +129,11 @@ if (isMain(import.meta.url)) {
         fieldsOf(JSON.parse(readFileSync(join(about.release, 'dependencies.json'), 'utf8')))['packages'],
       ),
     }),
-    faults: async () => ({ audit: audited(), relay: listOf(JSON.parse(await relaysAdvisories())) }),
+    faults: async () => {
+      const makers = Object.entries(await makersAnswers());
+      const lists = makers.map(([name, answer]) => [name, listOf(JSON.parse(answer))]);
+      return { audit: audited(), makers: Object.fromEntries(lists) as Fields };
+    },
     logs: () => logsSeen(ask, run, logsOf(fieldsOf(parsed(ourTree.workflow('release-mac.yml'))))),
     directory: directorySeen,
     'client-document': documentSeen,

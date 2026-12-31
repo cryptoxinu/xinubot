@@ -16,6 +16,10 @@ public struct RestoreJournal: Codable, Sendable, Equatable {
   var newer: String?
   /// The owner's word: go on without these files.
   var without: [String]?
+  /// The set lies checked in the folder of this session, and not at the place of the backups (R-725).
+  var session: String?
+  /// The daemon notes the id by which the list of installations knows this one.
+  var former: String?
 
   /// Nothing is in its place yet, so another set can be taken.
   var isBeforePlacing: Bool { ["begun", "fetched", "verified"].contains(step) }
@@ -100,10 +104,23 @@ public struct RestoreFiles: Sendable {
     return (try? JSONDecoder().decode([LostFile].self, from: Data(contentsOf: file))) ?? []
   }
 
-  func write(_ journal: RestoreJournal) throws {
+  /// Where a copy that came back lies, whole and checked, as `sessionAt` of the daemon has it. Nil: no session has this name.
+  func copy(of session: String) -> URL? {
+    guard session.wholeMatch(of: /[0-9a-f]{16}/) != nil else { return nil }
+    return folder.appending(path: "incoming").appending(path: session).appending(path: "copy")
+  }
+
+  func write(_ journal: RestoreJournal) throws { try write(journal, "journal.json") }
+  /// Why the copy of the owner is not in place (R-725). The daemon that starts next reads it, and tells them.
+  func leaveWord(_ why: String) throws { try write(GivenUp(error: why), "given-up.json") }
+  private struct GivenUp: Encodable {
+    var v = 1
+    let error: String
+  }
+  private func write(_ value: some Encodable, _ name: String) throws {
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    try Files.write(JSONEncoder().encode(journal), to: folder.appending(path: "journal.json"))
+    try Files.write(JSONEncoder().encode(value), to: folder.appending(path: name))
   }
 }
 

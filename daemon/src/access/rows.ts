@@ -1,5 +1,6 @@
 import { ANSWERS } from '../answering/open.ts';
 import { CALLS } from '../calls/open.ts';
+import { MAC_HANDS } from '../desk/hands-open.ts';
 import { WORK } from '../desk/work-open.ts';
 import { FORMS } from '../errands/open.ts';
 import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
@@ -34,6 +35,17 @@ export const CALL_MANIFEST: Pick<Manifest, 'on'> = {
     op('calls.status', 'call.status', 'read', 'L97'),
   ],
 };
+/** Of the programs in the bot's own Mac. A step there goes by what it does, as a press on a site does (R-681). */
+export const HANDS_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
+  on: [
+    op('computer.see', 'computer.see', 'read', 'L60b'),
+    op('computer.programs', 'computer.programs', 'read', 'L60b'),
+    op('computer.files', 'computer.files', 'by_call', 'L60b'),
+    op('computer.stop', 'computer.stop', 'read', 'L60b'),
+  ],
+  never: ['open', 'act'].map((x) => ({ what: `computer.${x}`, rule: 'R-681' })),
+};
+const { on: HANDS_ROWS, never: HANDS_NEVER } = MAC_HANDS.open ? HANDS_MANIFEST : { on: [], never: [] };
 /** Of the work in the bot's own Mac. What opens a project to the internet, or puts something private there, asks once (R-682). */
 export const WORK_MANIFEST: Pick<Manifest, 'on'> = {
   on: [
@@ -140,6 +152,7 @@ const ON: OnRow[] = [
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),
   op('browse.save', 'browser.download', 'by_call', 'L17'),
   op('browse.close', 'browser.close', 'read', 'L17'),
+  op('browse.sites', 'sign_in.sites', 'read', 'AM'),
   op('weather.forecast', 'weather.forecast', 'read', 'W36'),
   op('places.find', 'places.find', 'read', 'W36'),
   // Their switch has a signature of its own, and full access turns none on (R-642).
@@ -210,6 +223,7 @@ const ON: OnRow[] = [
   op('wiki.add', 'wiki.add', 'internal_write', 'L38b'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
   op('vault.find', 'vault.find', 'read', 'L82b'),
+  op('vault.show', 'vault.show', 'internal_write', 'L84a'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
@@ -230,6 +244,7 @@ const ON: OnRow[] = [
   op('trackers.aim', 'tracker.aim', 'internal_write', 'L24'),
   ...FORM_ROWS,
   ...CALL_ROWS,
+  ...HANDS_ROWS,
   ...WORK_ROWS,
   ...ANSWER_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
@@ -237,6 +252,8 @@ const ON: OnRow[] = [
   op('house.find', 'house.find', 'read', 'L92a'),
   op('house.read', 'house.read', 'read', 'L92a'),
   op('house.explain', 'house.explain', 'read', 'L92a'),
+  // Only of a camera that the owner has signed for, on their order or for a routine that names it (R-726).
+  op('house.look', 'house.look', 'by_call', 'L92k'),
   op('house.name', 'house.name', 'internal_write', 'L92a'),
   op('house.room', 'house.room', 'internal_write', 'L92a'),
   op('house.group', 'house.group', 'internal_write', 'L92a'),
@@ -279,6 +296,9 @@ const NEVER: NeverRow[] = [
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
   { what: 'vault.use', rule: 'R-195' },
+  { what: 'vault.read', rule: 'R-195' },
+  // A card pays by its own choice and its own limit, and by nothing else.
+  { what: 'buy.checkout', rule: 'R-706' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
   // It is made and deleted at the Mac, and the owner signs that it may start. No tool has a way there.
@@ -312,7 +332,9 @@ const NEVER: NeverRow[] = [
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },
+  { what: 'sign_in.sign_out', rule: 'R-713' },
   ...FORM_NEVER,
+  ...HANDS_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },
@@ -326,7 +348,7 @@ const NEVER: NeverRow[] = [
   { what: 'system.propose', rule: 'R-154' },
   // Text of an invitation asks for an answer, so each one is the owner's own word.
   { what: 'calendar.respond', rule: 'R-154' },
-  // Text of a mail asks for this too.
+  // Text of a mail asks for this too, so it takes the owner's own order or their tap.
   { what: 'mail.leave_list', rule: 'R-632' },
   // Others see both, and text of a message can ask for them.
   { what: 'slack.react', rule: 'R-154' },

@@ -53,7 +53,8 @@ test('house.host: start, fall, another network and stop of the program over the 
   const log = lines();
   const keeper = new Keeper({
     ...{ host: side, clock: systemClock, log: () => log },
-    ...{ marks: () => [HOME.mark], hasDevices: () => isOurs },
+    ...{ marks: () => [HOME.mark], hasHome: () => true, hasDevices: () => isOurs },
+    onSeen: () => undefined,
     onUp: (all) => void ups.push(all),
     onEvent: (e) => void events.push(e),
     onDown: (why) => void downs.push(why),
@@ -198,6 +199,10 @@ test('house.host: the started daemon asks Xinu Host for the network, and hears w
   await d.mac.call('daemon.network_moved', {});
   await d.mac.call('daemon.network_moved', { unknown: true });
   assert.deepEqual(heard, [markOf('o'), null, 'unknown']);
+  await d.mac.call('daemon.network_moved', { discoveryOff: true });
+  assert.equal(side.discoveryOff?.(), true);
+  await d.mac.call('daemon.network_moved', {});
+  assert.equal(side.discoveryOff?.(), false);
 });
 
 test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the owner has a home and wants something of it', async (t) => {
@@ -207,7 +212,8 @@ test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the ow
   const log = lines();
   const keeper = new Keeper({
     ...{ host: side, clock: systemClock, log: () => log },
-    ...{ marks: () => marks, hasDevices: () => false },
+    ...{ marks: () => marks, hasHome: () => marks.length > 0, hasDevices: () => false },
+    onSeen: () => undefined,
     ...{ onUp: () => undefined, onEvent: () => undefined, onDown: () => undefined },
     ...{ onOther: () => undefined, onMoved: () => undefined },
   });
@@ -287,7 +293,8 @@ test('house.host: Xinu Host asks macOS for every kind of announcement that the h
   const signs = JSON.parse(at('daemon/src/house/signs.json')) as { bonjour: string }[];
   assert.deepEqual(
     [...listed.matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1]),
-    signs.map((s) => s.bonjour),
+    // The first one is the link's own sign, by which a device at home finds this Mac (R-717).
+    ['_xinu-link._udp', ...signs.map((s) => s.bonjour)],
   );
   // One text for both that need it: the link with his devices, and the house (R-359, R-462).
   const why = /<key>NSLocalNetworkUsageDescription<\/key>\s*<string>(.*?)<\/string>/.exec(plist)?.[1] ?? '';

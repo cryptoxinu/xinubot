@@ -17,6 +17,8 @@ export function switchCamera(t: Tx, { kind, part, name, on }: Signed, device: st
   if (row.look === undefined) throw new XinuError('house_refused', 'this thing has no picture to show');
   if (row.name !== name) throw new XinuError('conflict', 'this thing has another name now');
   const isSound = kind === 'house_camera_sound';
+  if (isSound && row.look.silent === true)
+    throw new XinuError('house_refused', 'this camera is reached in a way that has no sound');
   if (isSound && on && !row.look.picture)
     throw new XinuError('conflict', 'the picture of this camera is off, and it has no sound without that');
   const [picture, sound] = isSound ? [row.look.picture, on] : [on, on && row.look.sound];

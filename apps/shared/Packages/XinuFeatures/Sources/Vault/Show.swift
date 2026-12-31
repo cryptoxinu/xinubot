@@ -9,11 +9,12 @@ struct ShowPage: View {
   let shown: ShownItem
   let item: VaultItem?
   let now: () -> Date
+  var open: ((VaultFile) async throws -> Data)?
   let hide: () -> Void
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { _ in
-      ShownValues(shown: shown, item: item, now: now())
+      ShownValues(shown: shown, item: item, now: now(), open: open)
     }
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
@@ -31,11 +32,15 @@ struct ShownValues: View {
   let shown: ShownItem
   let item: VaultItem?
   let now: Date
+  /// Brings the file of the item. Nil in a picture.
+  var open: ((VaultFile) async throws -> Data)?
+  var speaks = ReadAloud.isOn
   @State private var showsSeed = false
   @State private var copied: String?
   @AppStorage("vault.pictures.said") private var saidPictures = false
   @State private var saysPictures = false
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.talkGear) private var gear
 
   private struct Value: Identifiable {
     let id: String
@@ -105,7 +110,8 @@ struct ShownValues: View {
 
   private var values: [Value] {
     let kind = item?.kind ?? .note
-    return shown.fields.filter(\.secret).flatMap { field -> [Value] in
+    return shown.fields.filter { $0.secret && $0.name != VaultFile.field }.flatMap {
+      field -> [Value] in
       guard let text = shown.text(field.name) else { return [] }
       let name = VaultWords.field(field.name)
       guard field.name == "seed", let clock = TimeCode(text) else {
@@ -141,12 +147,16 @@ struct ShownValues: View {
               copy(value)
             }
           }
+          if speaks, let output = gear?.output {
+            ReadAloudButton(field: value.id, text: value.text, output: output)
+          }
           if value.id == "seed", !showsSeed {
             WordButton("Show its seed", id: "show.seed") { showsSeed = true }
           }
         }
         .frame(maxWidth: .infinity)
       }
+      if let file = shown.file { VaultFileView(file: file, open: open) }
     }
   }
 
@@ -169,7 +179,7 @@ struct ShowLayer: ViewModifier {
     content.cover(item: shown) { shown in
       ShowPage(
         shown: shown, item: workspace.secrets.item(shown.id), now: workspace.now,
-        hide: workspace.secrets.hide
+        open: { try await workspace.secrets.data(of: $0) }, hide: workspace.secrets.hide
       )
       .tint(Tint.ink)
     }
@@ -177,6 +187,8 @@ struct ShowLayer: ViewModifier {
 
   private var shown: Binding<ShownItem?> {
     Binding(
-      get: { workspace.secrets.shown }, set: { if $0 == nil { workspace.secrets.hide() } })
+      // A sheet that has asked for it shows it by itself: over that one the system lays nothing else.
+      get: { workspace.secrets.shown.flatMap { $0.isInPlace ? nil : $0 } },
+      set: { if $0 == nil { workspace.secrets.hide() } })
   }
 }

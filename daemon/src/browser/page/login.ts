@@ -106,6 +106,15 @@ export class LoginPage {
     return result.value as T;
   }
 
+  /** What a function of ours finds in the document that is there now. The page cannot change what it finds it with. */
+  async read<A, T>(fn: (a: A) => T | Promise<T>, a: A): Promise<T> {
+    this.#world = null;
+    const before = await this.document();
+    const found = await this.#call(fn, a);
+    if ((await this.document()) !== before) throw gone();
+    return found;
+  }
+
   /**
    * What the page asks for. A new look, so whatever stood there before is forgotten. `isFirst`: nothing says yet that
    * somebody signs in here but the page. What it says is of the document that it names, from the first question to the last.

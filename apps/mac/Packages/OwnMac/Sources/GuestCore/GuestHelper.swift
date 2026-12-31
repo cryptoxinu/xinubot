@@ -18,8 +18,8 @@ public protocol GuestSystem: Sendable {
   func replaceHelper()
 }
 
-/// Our small program inside the bot's Mac (L60, rule 23). It holds no key, and does four things for the host: it sets the
-/// clock, says how it stands, takes a newer copy of itself from the host's disk, and shuts the guest down. Everything else that comes over the link says nothing to it.
+/// Root sets the clock, reports status, replaces the helper and shuts the guest down. It passes separate
+/// values to the desktop helper and the helper for work. Neither account answers for the other.
 public actor GuestHelper {
   public static let version = HelperKit.version
   /// Where every program in the guest finds the proxy, on its own loopback.
@@ -41,6 +41,10 @@ public actor GuestHelper {
   /// All connections share one budget, even if the disk never holds the promised kit.
   private var replacements = 0
   private var retry: Task<Void, Never>?
+  /// The last `DeskValue` of the host, and the one that our program in the account of the desktop shows by now.
+  private var value: String?
+  private var served: String?
+  private let give: @Sendable (String?) -> Void
   static let replacementLimit = 6
   static let retryAfter: Double = 5
 
@@ -59,16 +63,19 @@ public actor GuestHelper {
     retry = nil
   }
 
-  /// `ask` asks the proxy once through the port that all programs here use.
+  /// `ask` asks the proxy once through the port that all programs here use. `give` takes the host's value to our program in
+  /// the account of the desktop.
   public init(
     system: any GuestSystem, clock: any HostClock, work: (any WorkDoor)? = nil,
     ask: @escaping @Sendable () -> Bool = {
       Passage.ask(port: GuestHelper.proxyPort)
-    }
+    },
+    give: @escaping @Sendable (String?) -> Void = { _ in }
   ) {
     self.system = system
     self.clock = clock
     self.ask = ask
+    self.give = give
     self.work = work
   }
 
@@ -78,12 +85,14 @@ public actor GuestHelper {
     stopRetry()
     host?.close(.exit)
     host = channel
+    show(nil)
     for await line in channel.lines where host === channel {
       if let word = try? JSONDecoder().decode(HostWord.self, from: line) { take(word) }
     }
     if host === channel {
       stopRetry()
       host = nil
+      show(nil)
     }
   }
 
@@ -97,7 +106,20 @@ public actor GuestHelper {
     }
   }
 
+  /// Our program in the account of the desktop shows this value now, or none. The host learns it at once.
+  public func serves(_ value: String?) {
+    let before = served
+    served = value
+    if host != nil, value == self.value || before == self.value { say() }
+  }
+
+  private func show(_ value: String?) {
+    self.value = value
+    give(value)
+  }
+
   private func take(_ word: HostWord) {
+    if let desk = word.desk, DeskValue.isOne(desk) { show(desk) }
     if let now = word.now {
       system.setClock(now)
       say()
@@ -128,7 +150,8 @@ public actor GuestHelper {
     let (now, shown) = (system.session(), work?.shown)
     let word = GuestWord(
       helper: Self.version, os: system.os, isSignedIn: now.isSignedIn, hasDesktop: now.hasDesktop,
-      now: system.now(), inside: system.inside(), work: shown)
+      now: system.now(), inside: system.inside(),
+      desk: served == value ? value : nil, work: shown)
     guard let host, let line = try? JSONEncoder().encode(word) else { return }
     host.send(line)
     told = now

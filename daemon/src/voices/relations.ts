@@ -1,9 +1,10 @@
 import type { Json, MessageBlock } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, readRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { dayIn } from '../memory/dates.ts';
 import { isSettled } from '../memory/now.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
+import { THEIR_MESSAGE, theirMessages } from '../memory/pass/own-messages.ts';
 import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { isRentalDesk } from '../trackers/rental.ts';
@@ -27,8 +28,6 @@ export interface Known {
   by: KnownBy;
 }
 
-/** A message of the owner themself, on a device of theirs that is in their hand. */
-const BY_HAND = "m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1";
 type Message = readonly MessageBlock[];
 const blocksOf = (rows: readonly Record<string, unknown>[]): Message[] =>
   rows.map((row) => JSON.parse(String(row['blocks'])) as MessageBlock[]);
@@ -36,21 +35,14 @@ const blocksOf = (rows: readonly Record<string, unknown>[]): Message[] =>
  * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
  * those since then. `talk`: in the whole talk that it belongs to. What they pasted, quoted or forwarded is somebody else's.
  */
-export const ownerWords = (r: Reader, runId: string, after = -1, scope: 'talk' | 'run' = 'run'): string =>
-  blocksOf(
-    r
-      .prepare(
-        `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-           JOIN runs root ON root.id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1)
-         WHERE ${BY_HAND} AND m.created_at > ?2 AND m.thread_id = root.thread_id AND (?3 = 'talk' OR m.run_id = root.id)
-         ORDER BY m.rowid`,
-      )
-      .all([runId, after, scope]),
-  )
-    .map(ownWords)
+export function ownerWords(r: Reader, runId: string, after = -1, scope: 'talk' | 'run' = 'run'): string {
+  const root = readRun(r, readRun(r, runId).rootId);
+  return theirMessages(r, scope === 'talk' ? { thread: root.threadId } : { runs: [root.id] })
+    .flatMap((m) => (m.at > after ? [m.text] : []))
     .join('\n')
     .replaceAll(/[^\S\n]{2,}/g, ' ')
     .trim();
+}
 /** Whether the owner has said something after the event, in the talk or just to this run, and nothing but their own words. */
 export function spokeAlone(r: Reader, runId: string, seq: number, scope: 'talk' | 'run'): boolean {
   const said = blocksOf(
@@ -59,7 +51,7 @@ export function spokeAlone(r: Reader, runId: string, seq: number, scope: 'talk' 
         `SELECT m.blocks FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
            JOIN devices d ON d.id = m.device_id
            JOIN runs root ON root.id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1)
-         WHERE e.type = 'message.created' AND e.seq > ?2 AND ${BY_HAND}
+         WHERE e.type = 'message.created' AND e.seq > ?2 AND ${THEIR_MESSAGE}
            AND e.thread_id = root.thread_id AND (?3 = 'talk' OR m.run_id = root.id)
          ORDER BY e.seq`,
       )

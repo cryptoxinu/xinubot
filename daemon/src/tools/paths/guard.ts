@@ -3,10 +3,13 @@ import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { Layer } from './folders.ts';
 import { pathError } from './open.ts';
-import { folded, isSensitive } from './sensitive.ts';
+import { folded, isOurs, isSensitive } from './sensitive.ts';
 
-/** First match wins, in this order: `sensitive`, `workspace`, the folders, `outside` (rule 2). */
-export type PathZone = 'workspace' | 'folder_read' | 'folder_write' | 'outside' | 'sensitive';
+/**
+ * First match wins, in this order: `sensitive`, which is the bot's own and closed to every order, `guarded`, which opens
+ * for one act with the sheet of the owner (R-711), `workspace`, the folders, `outside` (rule 2).
+ */
+export type PathZone = 'workspace' | 'folder_read' | 'folder_write' | 'outside' | 'guarded' | 'sensitive';
 export interface Resolved {
   /** Every link followed. The last parts may not exist yet. */
   real: string;
@@ -92,10 +95,11 @@ export class FileGuard implements PathGuard {
     if (isIn(real, join(own, 'files')) || isIn(real, join(own, 'tmp'))) {
       const inWorkspace = relative(own, real);
       return isSensitive(`/${inWorkspace}`)
-        ? { real, zone: 'sensitive' }
+        ? { real, zone: 'guarded' }
         : { real, zone: 'workspace', inWorkspace };
     }
-    if (isSensitive(real) || isIn(folded(real), folded(root))) return { real, zone: 'sensitive' };
+    if (isOurs(real) || isIn(folded(real), folded(root))) return { real, zone: 'sensitive' };
+    if (isSensitive(real)) return { real, zone: 'guarded' };
 
     const found = this.#layers(this.#spaceOf(runId)).findLast((l) => isIn(real, l.path));
     if (found === undefined) return { real, zone: 'outside' };

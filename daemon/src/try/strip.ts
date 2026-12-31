@@ -24,6 +24,7 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   vault_kept: { why: 'what is in the vault' },
   vault_takes: { why: 'what is in the vault' },
   vault_uses: { why: 'what the real bots have used out of the vault' },
+  purchases: { why: 'what the real bots have paid with a card of the owner’s' },
   vault_versions: { why: 'what is in the vault, sealed', blob: 'blob' },
   vault_items: { why: 'what is in the vault' },
   vault_keys: { why: 'what opens the vault, sealed for each device' },

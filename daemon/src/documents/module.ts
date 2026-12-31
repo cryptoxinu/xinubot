@@ -1,4 +1,6 @@
-import { extname } from 'node:path';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, extname, join } from 'node:path';
 import type { MessageBlock } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -13,8 +15,10 @@ import type { FileParts } from '../tools/files/parts.ts';
 import { docTool } from '../tools/doc/doc.ts';
 import { sheetTool } from '../tools/sheet/sheet.ts';
 import type {} from '../tools/shell/module.ts';
+import type { ToolContext } from '../tools/types.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
 import { DocumentEditor, type Formats } from './editor.ts';
+import { docFile, madeFile } from './files.ts';
 import { EditJournal } from './journal.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex } from './index.ts';
@@ -25,6 +29,7 @@ import { OnlineReads } from './online/reads.ts';
 import { Snapshots } from './online/source.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
+import type { Change } from './work.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -37,9 +42,20 @@ declare module '../host.ts' {
   }
 }
 
+export interface WholeFile {
+  name: string;
+  bytes: Buffer;
+  tag: string;
+}
 /** The process that reads and writes documents, and the keeper of what bots have changed. */
 export interface DocumentWork {
   work: ParserProcess['work'];
+  /** All words of a document that is no file of anybody yet. Nothing of it is written down. */
+  words: (file: { name: string; bytes: Uint8Array }, signal: AbortSignal) => Promise<string>;
+  /** A file as this conversation may see it, whole. */
+  bytesOf: (path: string, ctx: ToolContext) => Promise<WholeFile>;
+  /** The same with the change, checked by a second process, for whoever keeps it. Null: a place was not found in it. */
+  filled: (file: WholeFile, change: Change, ctx: ToolContext) => Promise<Buffer | null>;
   /** Whether a bot has changed the file with this digest, so that no old signature may stand beside it (R-548). */
   isAltered: (tag: string) => boolean;
   /** Writes checked bytes to a place of the owner, under a new name and with a version to go back to. */
@@ -197,6 +213,26 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       h.provide('docText', made);
       h.provide('documentWork', {
         work: (files, how) => parser.work(files, how),
+        async words({ name, bytes }, signal) {
+          const how = { ask: { op: 'index' }, withEntries: true, isUrgent: true, signal } as const;
+          const { entries } = await parser.ask(madeFile(name, bytes), how);
+          return (entries?.entries ?? []).map((e) => e.text).join('\n');
+        },
+        async bytesOf(path, ctx) {
+          const file = await docFile(parts(), path, ctx);
+          const dir = await mkdtemp(join(tmpdir(), 'xinu-file-'));
+          try {
+            const to = join(dir, 'file');
+            const { tag } = await file.copy(to);
+            return { name: basename(file.name), bytes: await readFile(to), tag };
+          } finally {
+            await rm(dir, { recursive: true, force: true });
+          }
+        },
+        async filled({ name, bytes, tag }, change, ctx) {
+          const { bytes: made, told } = await editor.changed(madeFile(name, bytes), change, ctx, tag);
+          return Array.isArray(told['notFound']) && told['notFound'].length > 0 ? null : made;
+        },
         isAltered: (tag) => journal.isAltered(tag),
         ...{ editor, online },
       });

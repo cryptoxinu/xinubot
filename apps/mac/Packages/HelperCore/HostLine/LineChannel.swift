@@ -53,6 +53,14 @@ public final class LineChannel: Sendable {
     if first { shutdown(descriptor, SHUT_RDWR) }
   }
 
+  /// The reader can still receive a final count after the peer sees the end of input.
+  public func finishSending() {
+    writer.async { [self] in
+      guard ended == nil else { return }
+      shutdown(descriptor, SHUT_WR)
+    }
+  }
+
   /// Ends the channel once everything that was sent before has gone out.
   public func closeAfterWrites(_ why: End) { writer.async { self.close(why) } }
 

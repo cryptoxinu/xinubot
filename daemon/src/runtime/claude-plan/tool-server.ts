@@ -51,6 +51,8 @@ export interface ToolHost {
   run(): RunContext;
   executor: ToolExecutor;
   redactor: Redactor;
+  /** The last hand on the answer of a call: a value of the vault that this provider alone may read (R-728). */
+  fill?: (text: string) => string;
   /** True when the provider may train, so a private result must not be returned (R-114). */
   mayTrain: boolean;
   /** Whether a result with these labels may go to this provider under the space policy, checked per result (N6). */
@@ -183,7 +185,7 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
     const { text } = host.redactor.redact(plainText(called.content), 'provider', {
       thread: host.run().run.threadId,
     });
-    return okResult(text);
+    return okResult(host.fill?.(text) ?? text);
   };
 }
 

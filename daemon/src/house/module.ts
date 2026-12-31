@@ -52,6 +52,7 @@ export interface HouseModuleOptions {
 }
 /** What starts the house program, where nothing can: no network is known, so none is ever home. */
 const NO_HOST: HostSide = {
+  discoveryOff: () => true,
   mark: () => Promise.resolve(null),
   onMark: () => undefined,
   start: () => Promise.reject(new XinuError('house_not_home', 'nothing here can start the house')),
@@ -65,6 +66,7 @@ export function xinuHost(h: Pick<Host, 'extend'>): HostSide {
     host = p;
   });
   return {
+    discoveryOff: () => host.discoveryOff?.() === true,
     mark: () => host.mark(),
     onMark: (fn) => host.onMark(fn),
     start: (mark) => host.start(mark),
@@ -184,7 +186,9 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   h.extend('toolRegistry', (r) =>
     r.register(
       houseTool({
-        ...{ house, talk, store, describing, labels: () => h.port('labels') },
+        ...{ house, talk, store, log, describing, labels: () => h.port('labels') },
+        eyes: () => h.optional('pictures'),
+        judgeLook: (act) => h.port('ownerOrder').look(act),
         rules: () => h.optional('houseRules'),
       }),
     ),

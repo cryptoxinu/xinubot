@@ -108,6 +108,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     phase: 'asked',
     held: 'held',
   },
+  purchases: { id: ulid('act', 9), item_id: ITEM, total: 1, currency: 'EUR', state: 'paid' },
   sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },
   sheet_base: { collection: 'planted' },
   systems: { bot: 'primary', slug: 'planted', state: 'removed' },

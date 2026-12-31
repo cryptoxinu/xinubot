@@ -37,8 +37,9 @@ import {
 } from './known.ts';
 import type { Reason } from './manifest.ts';
 import { type NotYet, mayConnectIn } from './may-connect.ts';
+import type { KeyBundle } from './recovery-key.ts';
 import { RENEW_MS, STALE_MS } from './retention.ts';
-import type { BackupRunner, Check, FilesHere, RunResult, Trial } from './service.ts';
+import type { BackupRunner, Beside, Check, FilesHere, RunResult, Trial } from './service.ts';
 import { dayInWords } from './whereabouts.ts';
 
 export type BackupState = (typeof BACKUP_STATES)[number];
@@ -186,6 +187,10 @@ export class Backups {
   }
   carry(name: string, to: string): ReturnType<BackupRunner['carry']> {
     return this.#p.runner.carry(name, to);
+  }
+  /** What lies at the place of the backups under the key of a copy that comes back (R-725). It is only read. */
+  beside<T>(key: KeyBundle, fn: (b: Beside) => Promise<T>): Promise<T> {
+    return this.#p.runner.beside(key, fn);
   }
   /** The name of the newest set that is whole, or else of the newest; null: there is none. */
   newestToTest(): string | null {

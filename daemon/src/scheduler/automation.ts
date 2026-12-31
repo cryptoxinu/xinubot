@@ -52,6 +52,7 @@ export interface Act {
   /** Whole addresses, or the id of a conversation. */
   to?: string[];
   only?: StandingOnly;
+  text?: NonNullable<StandingOnly['text']>;
 }
 /** Code shipped in xinud. */
 export interface Job {
@@ -259,11 +260,20 @@ export const AUTOMATION: JSONSchema = only(
         {
           ...{ tool: text(128), operation: text(64), account: text(200) },
           only: only(terms, ...Object.keys(terms)),
+          text: only(
+            { exact: text(2048), compose: YES, chat: text(512), times: int(1, 100000), days: int(1, 10000) },
+            'exact',
+            'compose',
+            'chat',
+            'times',
+            'days',
+          ),
           to: { type: 'array', items: text(320), minItems: 1, maxItems: 20, uniqueItems: true },
         },
         'account',
         'to',
         'only',
+        'text',
       ),
     },
   },

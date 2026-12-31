@@ -59,6 +59,8 @@ export interface Operation {
   holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
+  /** A local step with real input cannot be repeated after losing its answer. */
+  recordInput?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
   notYet?: string;
 }
@@ -90,6 +92,10 @@ export interface Tool {
   /** The vendor's own form of this tool, for the providers that have one. */
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
+  /** A lost view needs a new look before facts can name anything on it. */
+  beforeFacts?(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult | null>;
+  /** Acquire a resource before dispatch, while a temporary shortage can still park the call safely. */
+  ready?(op: string, ctx: ToolContext): Promise<void>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
   /**
    * Subject, target, account, risks. A tool without it cannot have an external effect. It throws `CannotDo` for a call that
@@ -176,7 +182,12 @@ export interface ToolContext {
 /** What an answer on a card ends. */
 type OnCard = 'question' | 'challenge' | 'unlock';
 export type ToolWait =
-  | { needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in'>; expiresAt: number }
+  | {
+      needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in' | 'limit' | 'owner_takeover'>;
+      expiresAt: number;
+    }
+  | { needs: 'owner_takeover'; retry?: 'mac_work'; expiresAt: number }
+  | { needs: 'limit'; shown?: 'mac_room'; expiresAt: number }
   /**
    * `card`: the one whose answer ends it, and no other card of the run does. `shown`: a digest of what a question was
    * about, for a tool that acts on the answer only while that still holds.

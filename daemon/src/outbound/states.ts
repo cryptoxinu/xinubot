@@ -168,7 +168,9 @@ export class DraftStates {
     );
     if (why === null) return;
     const { ownAnswer } = d.context;
-    if (ownAnswer !== undefined && ownAnswer.told !== true) tellNotSent(t, d, why);
+    if (a.facts.own?.signedText === true)
+      tellSignedNotSent(t, d, why + ' Check the draft and send it yourself, or review Text orders.');
+    else if (ownAnswer !== undefined && ownAnswer.told !== true) tellNotSent(t, d, why);
     else if (isLast) tellNotAfterAll(t, d, why);
     // They signed it a while ago and count on it.
     else if (a.stateReason === 'lookup' || isLateForMac(a, d.context)) tellSignedNotSent(t, d, why);

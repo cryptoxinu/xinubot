@@ -66,7 +66,7 @@ test('policy.table', async (t) => {
   });
 
   await t.test('steps', async (t) => {
-    const { p, judge } = await table(t);
+    const { p, judge } = await table(t, { readOwner: () => Promise.resolve('not') });
     const everything = { mode: 'run_everything' };
     const call = send(reply(p.mail));
     const subject = call.subject;

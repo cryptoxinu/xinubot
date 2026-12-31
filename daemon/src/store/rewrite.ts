@@ -15,7 +15,15 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
   const isOwners = row['role'] === 'owner';
   const threadId = text(row, 'thread_id');
   const next = blocks.map((b) => (isOwners ? ownBlock(o, b) : cleanBlock(o, b, { thread: threadId })));
-  if (next.length !== old.length || next.some((b, i) => b.type !== old[i]?.type))
+  // A file that went into the vault leaves its stand-in, and "Put back" gives it its place again. Nothing else becomes
+  // another block (R-705, R-728).
+  const isKept = (b: MessageBlock, i: number): boolean => {
+    const was = old[i];
+    if (b.type === was?.type) return true;
+    if (!isOwners) return false;
+    return b.type === 'text' ? was?.type === 'attachment' : b.type === 'attachment' && isStandIn(was);
+  };
+  if (next.length !== old.length || !next.every(isKept))
     fail('invalid_argument', 'a message keeps the blocks it has');
   o.db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([JSON.stringify(next), id]);
   mirrorMessage(o.db, id, next);
@@ -28,6 +36,10 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
   }
 }
 
+/** A block that is one stand-in of the vault and nothing beside it. */
+const isStandIn = (b: MessageBlock | undefined): boolean =>
+  b?.type === 'text' &&
+  b.ranges?.some((r) => r.kind === 'vault' && r.start === 0 && r.end === b.text.length) === true;
 /** `held:<session>:<way>`, `denied:<way>` or `over:<way>`. */
 export type ClosedAnswer = `held:${string}:${string}` | `denied:${string}` | `over:${string}`;
 

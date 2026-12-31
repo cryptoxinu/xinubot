@@ -37,6 +37,8 @@ export type MetaKey =
   | `house_connector:${string}`
   /** The sheet of a rule that opens something, as the owner has signed it: `<bot>/<slug>` (R-709). */
   | `house_rule:${string}`
+  /** This run has laid something before the owner that they did not name: there is no second such card (R-709). */
+  | `house_unnamed:${string}`
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`

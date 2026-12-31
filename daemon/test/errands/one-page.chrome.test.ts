@@ -132,7 +132,7 @@ test('fill.read_back: a field that the page changes stops the press', skip, asyn
 });
 
 test(
-  'controls.class: "Continue" without a word of what follows waits, and an order is never pressed',
+  'controls.class: an unclear button waits, and an order is pressed once after its own yes',
   skip,
   async (t) => {
     const d = await errandDay(t, (bot) => [
@@ -142,7 +142,10 @@ test(
       bot.press('submit', 'Continue'),
       says('I do not know what it does.'),
       bot.open(`${SITE}/order`, 'Order one'),
-      says('The last press is yours.'),
+      bot.ask(),
+      bot.fill(),
+      bot.press('submit', 'Order now'),
+      says('It is sent.'),
     ]);
     const thread = await d.thread();
     // Nobody has said what it does, so there is no sheet to sign, and without one nothing is typed or pressed.
@@ -150,8 +153,17 @@ test(
     assert.match(why(d), /nobody knows which button sends page 1/);
     assert.deepEqual([d.rows('SELECT 1 FROM errands WHERE record IS NOT NULL'), d.releases()], [[], []]);
     assert.equal(d.web.hits('/unclear/sent'), 0);
-    assert.equal(await d.ask(thread, `Fill in ${SITE}/order for me`), 'succeeded', why(d));
-    assert.equal(d.errand()['state'], 'handed_over', why(d));
+    assert.equal(await d.ask(thread, `Fill in ${SITE}/order for me`), 'needs_owner', why(d));
+    await d.fills(ANSWERS, true);
+    const run = d.run();
+    await d.signs();
+    await d.comes(
+      'the order',
+      () => d.rows("SELECT 1 FROM cards WHERE kind = 'approval' AND state = 'open'").length === 1,
+    );
     assert.equal(d.web.hits('/order/sent'), 0);
+    await d.approve();
+    assert.equal(await d.ends(run), 'succeeded', why(d));
+    assert.equal(d.web.hits('/order/sent'), 1);
   },
 );

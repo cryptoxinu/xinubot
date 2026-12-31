@@ -3,7 +3,7 @@
  * another. Side by side they take the ports and the processor from each other, and then a slow computer looks like a
  * fault.
  */
-export const ALONE = /(?:\/(?:flood|load|port|reconnect|stream|kept\/ways)|\.chrome)\.test\.ts$/;
+export const ALONE = /(?:\/(?:flood|load|long-history|port|reconnect|stream|kept\/ways)|\.chrome)\.test\.ts$/;
 /** An area with this end takes minutes. It runs when it is asked for by name, and not among all the others. */
 export const LONG = /^[^/]+\/test\/[^/]+-long\//;
 /** How many of the others run at once on a hosted computer. A file that runs alone holds up as many. */

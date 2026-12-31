@@ -40,6 +40,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /cards/{id}/answer': 'named',
   'POST /cards/{id}/notify': 'own',
   'POST /cards/{id}/seen': 'own',
+  'POST /text-orders/{id}/sign': 'refused',
+  'POST /text-orders/{id}/revoke': 'named',
   'POST /drafts/{id}/prepare': 'refused',
   'POST /views/{id}/act': 'named',
   // What the owner keeps, and how it looks, is theirs to say, and a bot learns from it.
@@ -77,6 +79,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /host/readiness/{id}/leave': 'refused',
   'POST /host/restart/prepare': 'refused',
   'POST /restore/seen': 'refused',
+  'POST /restore/staging': 'refused',
+  'PUT /restore/staging/{name}': 'refused',
+  'POST /restore/staging/place': 'refused',
+  'POST /restore/staging/close': 'refused',
   'POST /prices': 'refused',
   // Bots, their files and what is proposed.
   'POST /bot-pictures': 'refused',
@@ -207,6 +213,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/act/signed': 'refused',
   'POST /house/parts/{id}/choice': 'refused',
   'POST /house/parts/{id}/camera': 'refused',
+  'POST /house/network': 'refused',
+  'POST /house/network/no': 'refused',
   // Who is home, what a rule says and a try of it are the owner's own.
   'POST /house/presence': 'refused',
   'PATCH /house/rules/{bot}/{slug}': 'refused',
@@ -289,7 +297,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
  * Every other route that only reads waits for nothing.
  */
 const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>([
-  ...(['GET /restore', 'GET /secrets/once/{id}'] as const),
+  ...(['GET /restore', 'GET /restore/staging', 'GET /secrets/once/{id}'] as const),
   ...(['GET /exports', 'GET /exports/preview', 'GET /exports/{id}', 'GET /exports/{id}/file'] as const),
   // All of the owner's data, sealed as it is.
   ...(['GET /backup/relay', 'GET /backup/relay/{name}'] as const),

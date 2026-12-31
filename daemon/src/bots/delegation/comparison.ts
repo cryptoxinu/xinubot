@@ -11,7 +11,7 @@ import {
   KEPT_AS,
   WITHOUT,
 } from './common-words.ts';
-import { sentencesOf } from './sent-on.ts';
+import { sentencesOf } from './sentences.ts';
 
 /** What is kept of something sensitive, as far as a text can say it. */
 export interface Kept {
@@ -82,23 +82,6 @@ const KEPT_AS_OF: Readonly<Record<string, string>> = {
   ...{ salary: 'money', debt: 'money', savings: 'money', bank: 'bank', doctor: 'doctor', place: 'address' },
 };
 
-/**
- * The text without the words that the owner has said themselves: each is filled up, so that what is left stands where it
- * stood. What it is about is still to be read from the whole.
- */
-export function withoutOwn(stems: Stems, text: string, own: readonly string[]): string {
-  const [ofText = [], ...ofOwn] = stems.of([text, ...own]).map((x) => x.map(kin));
-  const said = new Set(ofOwn.flat());
-  const words = [...text.matchAll(WORDS)];
-  if (words.length !== ofText.length) return text;
-  let i = 0;
-  return text.replace(WORDS, (word) => {
-    const stem = ofText[i++] ?? '';
-    return said.has(stem) && !isStop(stem) && !BINDS.has(stem) ? 'z'.repeat(word.length) : word;
-  });
-}
-const WORDS = /[\p{L}\p{N}\p{M}]+/gu;
-
 /** The same thing as a noun and as what one is: "asthma" and "asthmatic". The tokenizer keeps them apart. */
 const KIN: ReadonlyMap<string, string> = new Map(
   [
@@ -131,10 +114,9 @@ const TELLS_WHY = /psychiatr|psycholog|psychother|oncolog/i;
 const OWNERS = "(?:my|our|his|her|their|the|owner['’]s)";
 
 /**
- * For each kept thing how the text says it. A thing said in quite other words is not found. `about`: the whole of it, when
- * some words of the text were taken out.
+ * For each kept thing how the text says it. A thing said in quite other words is not found.
  */
-export function gradesOf(stems: Stems, text: string, kept: readonly Kept[], about = text): Grade[] {
+export function gradesOf(stems: Stems, text: string, kept: readonly Kept[]): Grade[] {
   if (kept.length === 0) return [];
   const lists = listsOf(stems);
   const keys = [...new Set(kept.map((k) => headOf(k)))];
@@ -156,10 +138,10 @@ export function gradesOf(stems: Stems, text: string, kept: readonly Kept[], abou
       text: plain(text),
       streets: asStreets(text),
       stems: new Set(inText),
-      numbers: numbersSaid(text, about),
+      numbers: numbersSaid(text),
     },
     ...{ pairs: pairsOf(inText), squeezed: squeezed(text) },
-    ...{ named: new Set(stems.predicates(about, keys)), isAbout: isAbout(about), isAboutIn: isAbout },
+    ...{ named: new Set(stems.predicates(text, keys)), isAbout: isAbout(text), isAboutIn: isAbout },
     ...{ isWithout: inText.some((s) => lists.without.has(s)), ...writtenIn(text, inText) },
   };
   return kept.map((k, n) => {
@@ -466,9 +448,9 @@ function withoutCents(n: string, before: string, behind: string): string {
   return WITH_CENTS.test(n) || isMoney ? n.slice(0, -3) : n;
 }
 /** Every number of four digits or more, however they are grouped. No year, no date and no dose. */
-function numbersSaid(given: string, whole = given): SaidNumber[] {
+function numbersSaid(given: string): SaidNumber[] {
   const found: { digits: string; at: number; end: number; isYear?: boolean }[] = [];
-  const [text, about] = [given.normalize('NFKC'), whole.normalize('NFKC')];
+  const text = given.normalize('NFKC');
   const left = text
     .replace(DATE, blank)
     .replace(AMOUNT, blank)
@@ -493,7 +475,7 @@ function numbersSaid(given: string, whole = given): SaidNumber[] {
       const isYear = /^(?:19|20)\d\d$/.test(digits) && amount === x[0] && !IN_GROUPS.test(amount);
       found.push({ digits, at, end, isYear });
     }
-  const sentences = sentencesOf(about);
+  const sentences = sentencesOf(text);
   const sentenceAt = (at: number): string => {
     let end = 0;
     return sentences.find((s) => (end += s.length) > at) ?? '';
@@ -502,7 +484,7 @@ function numbersSaid(given: string, whole = given): SaidNumber[] {
     .filter(({ digits, isYear }) => digits.length >= 4 && isYear !== true)
     .map(({ digits, at, end }) => ({
       ...{ digits, sentence: sentenceAt(at) },
-      ...{ before: about.slice(Math.max(0, at - AROUND), at), behind: about.slice(end, end + AROUND) },
+      ...{ before: text.slice(Math.max(0, at - AROUND), at), behind: text.slice(end, end + AROUND) },
     }));
 }
 const AROUND = 40;

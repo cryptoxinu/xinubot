@@ -118,6 +118,7 @@ public actor SyncEngine {
     onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
   ) {
     self.store = store
+    (daemon.transport as? any RelayedTransport)?.pinDaemon(daemon.daemonPub)
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
@@ -1169,12 +1170,33 @@ public actor SyncEngine {
 
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
-    let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
     guard isLive else { throw TransportError.hostSilent }
     return try await transfers.inTurn(isUnasked ? .unasked : .opened, path) {
-      try await proven().fetch(path, to: file, atMost: isUnasked ? limit : nil)
+      try await whole(path, to: file, isUnasked: isUnasked)
     }
   }
+
+  /// A file that breaks off goes on from where it stopped, over whichever way there is by then, until nothing more of it
+  /// has come for so many tries. One of which nothing has come yet fails at once, like all that is asked for.
+  private func whole(
+    _ path: String, to file: BodyFile, isUnasked: Bool
+  ) async throws -> Sha256 {
+    var (had, quiet) = (0, 0)
+    while true {
+      do {
+        let current = try proven()
+        let limit = current.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
+        return try await current.fetch(path, to: file, atMost: isUnasked ? limit : nil)
+      } catch {
+        quiet = file.size > had ? 0 : quiet + 1
+        had = file.size
+        guard had > 0, quiet < Self.fileTries, Self.mayPass(error) else { throw error }
+      }
+      try await clock.sleep(for: Self.filePause)
+    }
+  }
+  static let fileTries = 30
+  private static let filePause: Duration = .seconds(1)
 
   /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.
   static let largestUnasked = 25_000_000
