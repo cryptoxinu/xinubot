@@ -49,6 +49,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type OfferId = string;
+
 export type ErrandId = string;
 
 export type WishId = string;
@@ -723,6 +725,19 @@ export interface OwnerHouseCameraSound {
   on: boolean;
 }
 
+/** The network that the server stands in is the owner's home (R-464). mark: that of HouseView.network as the owner read it, and the daemon refuses it when the server stands in another one by then. at: since when it stood there, as the owner read it. passing: the home counts until this connection breaks, and the owner read that. */
+export interface OwnerHouseNetwork {
+  v: 1;
+  kind: "house_network";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  mark: string;
+  at: number;
+  passing?: boolean;
+}
+
 /** One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault. */
 export interface OwnerSiteFill {
   v: 1;
@@ -927,6 +942,22 @@ export interface OwnerRetire {
   nonce: string;
   choice: "copy" | "discard";
   set?: string;
+}
+
+/** The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF. */
+export interface OwnerRestore {
+  v: 1;
+  kind: "restore";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  step: "open" | "place";
+  set: string;
+  fingerprint: string;
+  without: number;
+  manifestSha256?: string;
+  missingSha256?: string;
 }
 
 /** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
@@ -1288,7 +1319,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerHealthKinds | OwnerPlanLeave | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerRestore | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerHouseNetwork | OwnerLinkRelay | OwnerHealthKinds | OwnerPlanLeave | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2021,6 +2052,49 @@ export interface FixedNote {
   text?: string;
 }
 
+export interface PageScript {
+  name: string;
+  text: string;
+}
+
+export interface PageField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "date";
+  max?: number;
+}
+
+export interface PageLink {
+  name: string;
+  label: string;
+  url: string;
+}
+
+export interface FreeBundle {
+  files: PageScript[];
+  fields?: PageField[];
+  links?: PageLink[];
+  digest: Sha256;
+}
+
+export interface FreeCall {
+  op: "get" | "set" | "act" | "size" | "field" | "link";
+  name?: string;
+  values?: JsonObject;
+  height?: number;
+}
+
+export interface SketchItem {
+  id: BlockId;
+  kind: "box" | "circle" | "formula" | "picture" | "bar";
+  label: string;
+  x: number;
+  y: number;
+  size?: number;
+  picture?: Sha256;
+  to?: BlockId;
+}
+
 /** What a bot shows: typed data that the apps draw (R-401). */
 export interface View {
   v: 1;
@@ -2036,6 +2110,8 @@ export interface View {
   ready?: string;
   simple?: boolean;
   fixed?: FixedNote[];
+  free?: FreeBundle;
+  sketch?: SketchItem[];
 }
 
 /** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
@@ -2690,11 +2766,12 @@ export interface HousePart {
   home?: DeviceId;
 }
 
-/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. */
+/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on. */
 export interface HouseLookable {
   rev: number;
   picture: boolean;
   sound: boolean;
+  silent?: boolean;
 }
 
 export interface HouseRoom {
@@ -2775,7 +2852,7 @@ export interface HouseElsewhere {
   since?: Millis;
 }
 
-/** homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. */
+/** homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -2791,6 +2868,18 @@ export interface HouseView {
   counts: HouseCounts;
   held?: HouseHeld;
   homes?: HouseElsewhere[];
+  homeMark?: string;
+  discoveryOff?: boolean;
+  network?: HouseNetwork;
+}
+
+/** The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks. */
+export interface HouseNetwork {
+  mark: string;
+  link: "wifi" | "ethernet";
+  since: Millis;
+  asks: "first" | "changed" | "no";
+  passing?: boolean;
 }
 
 /** So many rules for the home stand still, and why. Without it none does. */
@@ -3191,6 +3280,16 @@ export interface PlaceAsked {
   until: Millis;
 }
 
+/** A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent. */
+export interface MacFileRequest {
+  askId: string;
+  selection: string;
+  space: string;
+  what: "find" | "check" | "send";
+  words?: string[];
+  ref?: string;
+}
+
 /** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
 export interface NotesAsked {
   askId: string;
@@ -3587,7 +3686,7 @@ export interface ProposalCard {
   rule?: ProposedRule;
 }
 
-/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does. */
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: what the owner has to know first, as that they did not name this themselves, and a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does. */
 export interface ProposedRule {
   bot: Slug;
   slug: Slug;
@@ -3845,7 +3944,7 @@ export interface HouseBefore {
   at?: Millis;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
   kind: "which" | "do" | "sign" | "house";
   message?: MessageId;
@@ -3853,6 +3952,7 @@ export interface HouseAsk {
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
+  ordered?: boolean;
   steps?: HouseAskStep[];
 }
 
@@ -4036,6 +4136,12 @@ export interface ErrandFromTerms {
   field: string;
 }
 
+/** The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is. */
+export interface ErrandFromNewPassword {
+  kind: "new_password";
+  field: string;
+}
+
 /** value: of the option, not its text. bot: a bot chose it. */
 export interface ErrandFromOption {
   kind: "option";
@@ -4062,7 +4168,7 @@ export interface ErrandFromKnown {
   kind: "known";
 }
 
-export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown;
+export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromNewPassword | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown;
 
 export type ErrandFieldKind = "text" | "long_text" | "email" | "phone" | "url" | "number" | "date" | "choice" | "multi_choice" | "check" | "file" | "password" | "code" | "unknown";
 
@@ -4071,7 +4177,7 @@ export type ErrandObligation = "none" | "unknown" | "payment";
 
 export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed";
 
-/** Written before any page was read. message or card: where the owner named the address. */
+/** Written before any page was read. message or card: where the owner ordered it. */
 export interface ErrandInstruction {
   errandId: ErrandId;
   site: string;
@@ -4143,10 +4249,19 @@ export interface ErrandAgain {
   ticked: boolean;
 }
 
-/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. */
+/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page. */
 export interface ErrandCarries {
   to: string[];
   names: string[];
+  buttons?: ErrandButton[];
+}
+
+/** The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself. */
+export interface ErrandButton {
+  page: number;
+  label: string;
+  to?: string;
+  sends?: string;
 }
 
 /** What the pages say of money. said: the first lines, as they stand there. digest: of all of them. */
@@ -4397,7 +4512,10 @@ export interface FileCandidate {
 
 export interface LookedPlace {
   label: string;
-  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
+  mac?: DeviceId;
+  seenAt?: Millis;
+  waiting?: boolean;
+  state: "searched" | "offline" | "not_allowed_yet" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
@@ -4546,6 +4664,45 @@ export interface CarriedRequest {
   set: string;
   files: number;
   checked: boolean;
+}
+
+/** A file of the copy that the computer still lacks. held: so many of its bytes are there, and the next part begins with the one after them. size: absent until the computer knows it. mayLack: a copy can be whole without it. */
+export interface RestoreFile {
+  name: string;
+  held: number;
+  size?: number;
+  mayLack?: boolean;
+}
+
+/** A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work. */
+export interface RestoreStaging {
+  state: "none" | "open" | "whole" | "placing";
+  set?: string;
+  fingerprint?: string;
+  needsKey?: boolean;
+  wanted: RestoreFile[];
+  left: number;
+  leftBytes: number;
+  lost: number;
+  manifestSha256?: Sha256;
+  missingSha256?: Sha256;
+  reason?: string;
+}
+
+/** So many bytes of the file are there now. whole: all of it, and checked. */
+export interface RestorePart {
+  held: number;
+  whole: boolean;
+}
+
+/** Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this. */
+export interface RestorePartQuery {
+  from: number;
+  of: number;
+}
+
+export interface RestoreClose {
+  clientOpId: ClientOpId;
 }
 
 /** Its form never changes, so that sides of any age can read it (R-334). */
@@ -4869,6 +5026,26 @@ export interface FoundNote {
   locked?: boolean;
   shared?: boolean;
   excerpt?: string;
+}
+
+export interface MacFileMatch {
+  ref: string;
+  name: string;
+  size: number;
+  modified: Millis;
+  version: string;
+  mediaType: string;
+  inText: boolean;
+  notDownloaded?: boolean;
+}
+
+export interface MacFileAnswer {
+  askId: string;
+  matches?: MacFileMatch[];
+  namesOnly?: boolean;
+  cut?: boolean;
+  blob?: Sha256;
+  reason?: "off" | "changed" | "failed";
 }
 
 /** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
@@ -6976,7 +7153,7 @@ export interface SystemStepAnswer {
 
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
-  state: "pause" | "disable";
+  state: "pause" | "disable" | "ask_first";
   seen?: AutomationSeen;
 }
 
@@ -7080,6 +7257,12 @@ export interface AutomationView {
   waiting?: AutomationSheet;
   again?: AutomationSheet;
   hooks?: HookView[];
+  acts?: AutomationAct[];
+}
+
+export interface AutomationAct {
+  words: string;
+  asks: boolean;
 }
 
 export interface HookView {
@@ -9031,6 +9214,13 @@ export interface HouseGoneAnswer {
   words?: string;
 }
 
+/** The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches. */
+export interface HouseNetworkNo {
+  clientOpId: ClientOpId;
+  mark: string;
+  forget?: boolean;
+}
+
 export interface HouseCandidatePatch {
   clientOpId: ClientOpId;
   notMine: boolean;
@@ -9900,6 +10090,13 @@ export interface BackupName {
   name: string;
 }
 
+/** The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests. */
+export interface BackupPlaceBackParams {
+  authority: OwnerSigned;
+  session: string;
+  without: string[];
+}
+
 export interface BackupListParams {
   prefix: string;
 }
@@ -10176,16 +10373,18 @@ export interface AlarmDevice {
   topic: string;
 }
 
-/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. passing: nothing tells this network from another one, so the mark is good for this connection alone (R-628, point 9). */
 export interface NetworkMark {
   mark: Base64Url32;
   link: "wifi" | "ethernet";
   since: number;
+  passing?: boolean;
 }
 
 /** Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then. */
 export interface NetworkSeen {
   mark?: NetworkMark;
+  discoveryOff?: boolean;
   unknown?: boolean;
 }
 
@@ -10201,6 +10400,26 @@ export interface NearStartParams {
   port: number;
   word: Base64Url32;
   mark: Base64Url32;
+}
+
+/** One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch. */
+export interface NearConnectParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+  address: string;
+  interface: string;
+  by: number;
+}
+
+export interface NearConnected {
+  state: "connected" | "ways_unknown" | "router" | "this_mac" | "not_home" | "no_answer";
+}
+
+export interface NearFinishParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
 }
 
 export interface NearStopParams {
@@ -11180,7 +11399,8 @@ export type LiveFrame =
   | (LiveFields & { type: "house.now"; payload: HouseNow })
   | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
-  | (LiveFields & { type: "notes.asked"; payload: NotesAsked });
+  | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
+  | (LiveFields & { type: "files.request"; payload: MacFileRequest });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -11285,6 +11505,7 @@ export interface LiveEventPayloads {
   "house.frame": HouseFrame;
   "place.asked": PlaceAsked;
   "notes.asked": NotesAsked;
+  "files.request": MacFileRequest;
 }
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","document.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
@@ -11320,6 +11541,11 @@ export const ROUTES = {
   "GET /backup/relay": {"method":"GET","path":"/backup/relay","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /backup/relay/{name}": {"method":"GET","path":"/backup/relay/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /backup/relay/carried": {"method":"POST","path":"/backup/relay/carried","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /restore/staging": {"method":"GET","path":"/restore/staging","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/staging": {"method":"POST","path":"/restore/staging","auth":"device","approvalKey":["restore"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "PUT /restore/staging/{name}": {"method":"PUT","path":"/restore/staging/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/staging/place": {"method":"POST","path":"/restore/staging/place","auth":"device","approvalKey":["restore"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /restore/staging/close": {"method":"POST","path":"/restore/staging/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /hooks/{hook}": {"method":"POST","path":"/hooks/{hook}","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /snapshot": {"method":"GET","path":"/snapshot","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /sync": {"method":"GET","path":"/sync","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -11550,6 +11776,7 @@ export const ROUTES = {
   "POST /today/device": {"method":"POST","path":"/today/device","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/unfollow": {"method":"POST","path":"/push/unfollow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /files/answers": {"method":"POST","path":"/files/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -11604,6 +11831,8 @@ export const ROUTES = {
   "POST /house/look/{id}/open": {"method":"POST","path":"/house/look/{id}/open","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "DELETE /house/look/{id}": {"method":"DELETE","path":"/house/look/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/parts/{id}/camera": {"method":"POST","path":"/house/parts/{id}/camera","auth":"device","approvalKey":["house_camera","house_camera_sound"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/network": {"method":"POST","path":"/house/network","auth":"device","approvalKey":["house_network"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/network/no": {"method":"POST","path":"/house/network/no","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/presence": {"method":"POST","path":"/house/presence","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rules/{bot}/{slug}": {"method":"PATCH","path":"/house/rules/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -11705,6 +11934,7 @@ export interface HelperParams {
   "backup.put": BackupName;
   "backup.get": BackupName;
   "backup.remove": BackupName;
+  "backup.place_back": BackupPlaceBackParams;
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "node.house_mark": Nothing;
@@ -11741,6 +11971,8 @@ export interface HelperParams {
   "house.start": HouseStartParams;
   "house.stop": Nothing;
   "near.start": NearStartParams;
+  "near.connect": NearConnectParams;
+  "near.finish": NearFinishParams;
   "near.stop": NearStopParams;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
@@ -11911,6 +12143,7 @@ export interface HelperResults {
   "backup.put": BackupStored;
   "backup.get": BackupStored;
   "backup.remove": Done;
+  "backup.place_back": Done;
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "node.house_mark": NetworkSeen;
@@ -11947,6 +12180,8 @@ export interface HelperResults {
   "house.start": Done;
   "house.stop": Done;
   "near.start": Done;
+  "near.connect": NearConnected;
+  "near.finish": Done;
   "near.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;

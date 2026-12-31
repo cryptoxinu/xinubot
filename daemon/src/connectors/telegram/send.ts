@@ -26,6 +26,7 @@ export interface SendParts {
   store: () => Store;
   telegram: TelegramConnector;
   mask: MaskSecrets;
+  appOnly: AppOnly;
 }
 const isText = (t: SendTarget): t is TextTarget => t.channel === 'text';
 const textOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
@@ -39,15 +40,19 @@ export function telegramSubjects(target: JsonObject): Subject[] {
   return subjects;
 }
 export const telegramFacts =
-  (p: Pick<SendParts, 'store'>) =>
-  (target: SendTarget): Promise<SendFacts> =>
+  (p: Pick<SendParts, 'store'> & { appOnly: AppOnly }) =>
+  (target: SendTarget, text: string): Promise<SendFacts> =>
     Promise.resolve(
       p.store().readTx((r) => {
         const { space } = telegramRow(r, target.account);
         const { recipients, repliedTo, destination, ownRecords } = sendFacts(target, null, (handle) =>
           personWith(r, space, handle),
         );
-        return { recipients, repliedTo, destination, ownRecords };
+        const what = p.appOnly.tells(r, text);
+        return {
+          ...{ recipients, repliedTo, destination, ownRecords },
+          ...(what === null ? {} : { tells: { what } }),
+        };
       }),
     );
 
@@ -55,7 +60,6 @@ export const telegramFacts =
 export class TelegramSender implements Sender {
   readonly #p: SendParts;
   readonly #stop = new AbortController();
-  readonly #appOnly = new AppOnly();
   /** Those of one account go one after another. */
   readonly #lines = new Map<string, Promise<unknown>>();
   /** When the last one of an account left, by the clock that nobody can set. */
@@ -69,7 +73,7 @@ export class TelegramSender implements Sender {
   }
   stop(): void {
     this.#stop.abort();
-    this.#appOnly.close();
+    this.#p.appOnly.close();
   }
 
   async canSend(target: SendTarget, text?: Uint8Array): Promise<CanSend> {
@@ -80,9 +84,9 @@ export class TelegramSender implements Sender {
     if (can !== 'ok' || text === undefined) return can;
     const said = textOf(text);
     if (said.length > MOST_TEXT) return 'too_large';
-    // The service can read the chat, so what is for the owner alone stays in the paired app (rule S1).
+    // What never leaves the paired app (rule S1). Of health and money the policy asks (`telegramFacts`).
     const isAppOnly =
-      this.#p.mask(said).all > 0 || this.#p.store().readTx((r) => this.#appOnly.holds(r, said));
+      this.#p.mask(said).all > 0 || this.#p.store().readTx((r) => this.#p.appOnly.holds(r, said));
     return isAppOnly ? 'copy_only' : 'ok';
   }
   /** The chat as it is now, under the connection that is in force now. */

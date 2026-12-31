@@ -1,9 +1,12 @@
 import type { ErrorCode, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { beganAll } from '../engine/links.ts';
+import { readRun } from '../engine/rows.ts';
 import type { Budget } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { Unlogged, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import { PLACEHOLDERS } from '../redact/patterns.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -167,9 +170,10 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
   const ownSource = `voice:${q.resolved.voice}`;
-  const { set, zone, owner, people, isOurs } = p.store().readTx((r) => ({
+  const { set, zone, owner, people, isOurs, isRoutine } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     isOurs: ours(r, q.space),
+    isRoutine: beganAll(r, readRun(r, q.runId)).automation !== undefined,
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null, p.clock.now()),
   }));
   // The bot may know something of the samples already: then what it asks for is no proof that a word is not theirs. A draft that
@@ -258,7 +262,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const clean = (t: string): string => p.redactor().redact(t, 'store', { thread: q.threadId }).text;
 
   const input: Omit<LintInput, 'text'> = {
-    ...{ voice: taught, exemplars, ownLast: own, mirror, language, opensThread, task, length },
+    ...{ voice: taught, exemplars, ownLast: own, mirror, language, opensThread, task, length, isRoutine },
     ...{ antislop: set.antislop, taken: lessons.taken, earlier: [...lessons.texts, ...bots], people },
     sources: {
       brief: [ask.brief, ...figures.map((c) => `${c.metric} ${c.value} ${c.unit} ${c.asOf}`)].join('\n'),
@@ -344,7 +348,12 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       : { offeredAmounts: await offered(parts, base, q.ownerTerms, text, signal) }),
     ...(last.subject === undefined ? {} : { subject: last.subject }),
     lint: {
-      ...{ ...checked, firstPass: isClean || slipped, revised, modelTextBlob: sha256Hex(text) },
+      ...{
+        ...checked,
+        firstPass: (isClean || slipped) && !hasHole(written),
+        revised,
+        modelTextBlob: sha256Hex(text),
+      },
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
@@ -352,6 +361,9 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
 }
 
+/** Where a code or a password was taken out, the owner looks at what is left before it goes to anybody. */
+const hasHole = (w: { text: string; subject?: string }): boolean =>
+  `${w.subject ?? ''}\n${w.text}`.search(PLACEHOLDERS) !== -1;
 const hasEnds = (f: Features): boolean => [...f.greeting, ...f.signOff].some((form) => form !== '');
 /** What nobody said, what another message said, and whoever speaks as somebody else. No fault of style weighs as much. */
 const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12', OF_ITSELF]);

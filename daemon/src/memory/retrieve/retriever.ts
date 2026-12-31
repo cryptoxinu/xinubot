@@ -7,7 +7,7 @@ import { type Range, dayIn, endOf, startOf } from '../dates.ts';
 import { CURRENT, NONE_VALUE, SAID_OF, factOf } from '../ledger.ts';
 import { bears } from '../pass/evidence.ts';
 import { predicateOf } from '../predicates.ts';
-import { holds, plain } from '../tombstones.ts';
+import { holds, isShort, plain } from '../tombstones.ts';
 import type { Embedder, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
 import { OLD_CHAT } from '../old-chats.ts';
 import { fitting, itemOf, labelled } from './block.ts';
@@ -507,7 +507,8 @@ export class HybridRetriever implements Retriever {
       .prepare(
         `SELECT f.id, f.value FROM json_each($subjects) s JOIN facts f ON
            f.subject = s.value COLLATE NOCASE WHERE f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL
-           AND f.value <> '${NONE_VALUE}' AND (f.space IS NULL OR f.space = $space) ORDER BY f.valid_to DESC LIMIT 200`,
+           AND f.value <> '${NONE_VALUE}' AND (f.space IS NULL OR f.space = $space) AND NOT ${isShort('f')}
+           ORDER BY f.valid_to DESC LIMIT 200`,
       )
       .all({ subjects: JSON.stringify([...subjects, 'owner']), space: q.ctx.space })
       .find((f) => plain(String(f['value'])).length >= 3 && holds(text, plain(String(f['value']))));
@@ -519,7 +520,7 @@ const isOld = (i: RecallItem): boolean => i.kind === 'document' && i.sourceId.st
 /** The facts that came from the messages of a round, given by its first one, and that another has replaced since. */
 const ENDED_OF_ROUND = `SELECT f.id, f.value FROM messages first JOIN messages m ON m.run_id = first.run_id
   JOIN facts f ON f.source_msg = m.id
-  WHERE first.id = ? AND f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL ORDER BY f.n DESC`;
+  WHERE first.id = ? AND f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL AND NOT ${isShort('f')} ORDER BY f.n DESC`;
 /** Codes of rows: all but documents, those of them that are kept in places of their own, and documents. */
 interface Rows {
   codes: Int32Array;

@@ -275,6 +275,110 @@ public struct CarriedRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// A file of the copy that the computer still lacks. held: so many of its bytes are there, and the next part begins with the one after them. size: absent until the computer knows it. mayLack: a copy can be whole without it.
+public struct RestoreFile: Codable, Sendable, Equatable {
+  public var name: String
+  public var held: Int
+  public var size: Int?
+  public var mayLack: Bool?
+
+  public init(name: String, held: Int, size: Int? = nil, mayLack: Bool? = nil) {
+    self.name = name
+    self.held = held
+    self.size = size
+    self.mayLack = mayLack
+  }
+}
+
+/// A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work.
+public struct RestoreStaging: Codable, Sendable, Equatable {
+  public var state: State
+  public var set: String?
+  public var fingerprint: String?
+  public var needsKey: Bool?
+  public var wanted: [RestoreFile]
+  public var left: Int
+  public var leftBytes: Int
+  public var lost: Int
+  public var manifestSha256: Sha256?
+  public var missingSha256: Sha256?
+  public var reason: String?
+
+  public init(state: State, set: String? = nil, fingerprint: String? = nil, needsKey: Bool? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, manifestSha256: Sha256? = nil, missingSha256: Sha256? = nil, reason: String? = nil) {
+    self.state = state
+    self.set = set
+    self.fingerprint = fingerprint
+    self.needsKey = needsKey
+    self.wanted = wanted
+    self.left = left
+    self.leftBytes = leftBytes
+    self.lost = lost
+    self.manifestSha256 = manifestSha256
+    self.missingSha256 = missingSha256
+    self.reason = reason
+  }
+
+  public enum State: OpenEnum {
+    case none
+    case open
+    case whole
+    case placing
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .open, .whole, .placing]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "open": self = .open
+      case "whole": self = .whole
+      case "placing": self = .placing
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .open: "open"
+      case .whole: "whole"
+      case .placing: "placing"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// So many bytes of the file are there now. whole: all of it, and checked.
+public struct RestorePart: Codable, Sendable, Equatable {
+  public var held: Int
+  public var whole: Bool
+
+  public init(held: Int, whole: Bool) {
+    self.held = held
+    self.whole = whole
+  }
+}
+
+/// Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this.
+public struct RestorePartQuery: Codable, Sendable, Equatable {
+  public var from: Int
+  public var of: Int
+
+  public init(from: Int, of: Int) {
+    self.from = from
+    self.of = of
+  }
+}
+
+public struct RestoreClose: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+
+  public init(clientOpId: ClientOpId) {
+    self.clientOpId = clientOpId
+  }
+}
+
 /// Its form never changes, so that sides of any age can read it (R-334).
 public struct HelloRequest: Codable, Sendable, Equatable {
   public var nonce: String
@@ -1099,6 +1203,73 @@ public struct FoundNote: Codable, Sendable, Equatable {
     self.locked = locked
     self.shared = shared
     self.excerpt = excerpt
+  }
+}
+
+public struct MacFileMatch: Codable, Sendable, Equatable {
+  public var ref: String
+  public var name: String
+  public var size: Int
+  public var modified: Millis
+  public var version: String
+  public var mediaType: String
+  public var inText: Bool
+  public var notDownloaded: Bool?
+
+  public init(ref: String, name: String, size: Int, modified: Millis, version: String, mediaType: String, inText: Bool, notDownloaded: Bool? = nil) {
+    self.ref = ref
+    self.name = name
+    self.size = size
+    self.modified = modified
+    self.version = version
+    self.mediaType = mediaType
+    self.inText = inText
+    self.notDownloaded = notDownloaded
+  }
+}
+
+public struct MacFileAnswer: Codable, Sendable, Equatable {
+  public var askId: String
+  public var matches: [MacFileMatch]?
+  public var namesOnly: Bool?
+  public var cut: Bool?
+  public var blob: Sha256?
+  public var reason: Reason?
+
+  public init(askId: String, matches: [MacFileMatch]? = nil, namesOnly: Bool? = nil, cut: Bool? = nil, blob: Sha256? = nil, reason: Reason? = nil) {
+    self.askId = askId
+    self.matches = matches
+    self.namesOnly = namesOnly
+    self.cut = cut
+    self.blob = blob
+    self.reason = reason
+  }
+
+  public enum Reason: OpenEnum {
+    case off
+    case changed
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.off, .changed, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "off": self = .off
+      case "changed": self = .changed
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .off: "off"
+      case .changed: "changed"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -7693,14 +7864,16 @@ public struct AutomationStateRequest: Codable, Sendable, Equatable {
   public enum State: OpenEnum {
     case pause
     case disable
+    case askFirst
     case unknown(String)
 
-    public static let known: [Self] = [.pause, .disable]
+    public static let known: [Self] = [.pause, .disable, .askFirst]
 
     public init(rawValue: String) {
       switch rawValue {
       case "pause": self = .pause
       case "disable": self = .disable
+      case "ask_first": self = .askFirst
       default: self = .unknown(rawValue)
       }
     }
@@ -7709,6 +7882,7 @@ public struct AutomationStateRequest: Codable, Sendable, Equatable {
       switch self {
       case .pause: "pause"
       case .disable: "disable"
+      case .askFirst: "ask_first"
       case .unknown(let value): value
       }
     }
@@ -7968,8 +8142,9 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var waiting: AutomationSheet?
   public var again: AutomationSheet?
   public var hooks: [HookView]?
+  public var acts: [AutomationAct]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, proposal: ProposalId? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, proposal: ProposalId? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil, acts: [AutomationAct]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -7998,6 +8173,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.waiting = waiting
     self.again = again
     self.hooks = hooks
+    self.acts = acts
   }
 
   public enum Form: OpenEnum {
@@ -8025,6 +8201,16 @@ public struct AutomationView: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+public struct AutomationAct: Codable, Sendable, Equatable {
+  public var words: String
+  public var asks: Bool
+
+  public init(words: String, asks: Bool) {
+    self.words = words
+    self.asks = asks
   }
 }
 
@@ -14438,6 +14624,19 @@ public struct HouseGoneAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches.
+public struct HouseNetworkNo: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var mark: String
+  public var forget: Bool?
+
+  public init(clientOpId: ClientOpId, mark: String, forget: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.mark = mark
+    self.forget = forget
+  }
+}
+
 public struct HouseCandidatePatch: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var notMine: Bool
@@ -14474,6 +14673,11 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/backup/relay", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/backup/relay/{name}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/backup/relay/carried", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/restore/staging", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/restore/staging", auth: .device, approvalKey: ["restore"], mutation: true, transient: false),
+    Route(method: "PUT", path: "/restore/staging/{name}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/restore/staging/place", auth: .device, approvalKey: ["restore"], mutation: true, transient: false),
+    Route(method: "POST", path: "/restore/staging/close", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/hooks/{hook}", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/snapshot", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/sync", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -14704,6 +14908,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/today/device", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/unfollow", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/files/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -14758,6 +14963,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/look/{id}/open", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "DELETE", path: "/house/look/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/house/parts/{id}/camera", auth: .device, approvalKey: ["house_camera", "house_camera_sound"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/network", auth: .device, approvalKey: ["house_network"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/network/no", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/presence", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rules/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/rules/{bot}/{slug}/try", auth: .device, approvalKey: nil, mutation: true, transient: false),

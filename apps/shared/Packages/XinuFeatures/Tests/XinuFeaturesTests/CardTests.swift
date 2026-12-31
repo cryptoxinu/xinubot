@@ -230,8 +230,11 @@ private let makers: [String: [String]] = {
     #expect(mutation.body["version"] == .integer(1))
 
     let pieces = RuleText.pieces(rule)
-    #expect(pieces.first == .words("When") && pieces.last == .words("."))
-    #expect(pieces.count == 7)
+    #expect(
+      pieces == [
+        .words("When"), .pill(rule.spans[1], 1), .words(", turn"), .pill(rule.spans[4], 4),
+        .pill(rule.spans[6], 6), .words("."),
+      ])
     #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
     let span = rule.spans[4]
     let other = try #require(span.choices?.last)
@@ -244,7 +247,7 @@ private let makers: [String: [String]] = {
     #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
   }
 
-  /// The door stays shut with the main answer, and the quiet one asks for the face.
+  /// The same signature is needed whichever answer is primary.
   @Test func aDoorIsOpenedByASignatureOnItsCard() throws {
     func actions(_ body: CardRecord.Body) -> [CardAction] {
       catalog.actions(samples.card(body), CardStatus())
@@ -260,6 +263,11 @@ private let makers: [String: [String]] = {
     #expect(what.name == "Front door" && what.reason == "Unlock Front door")
     #expect(what.setting == HouseSetting(ability: .lock, value: .string("unlocked")))
     #expect(titles(Samples.opening()) == ["Keep locked", "Unlock once"])
+    let order = Samples.opening(ordered: true)
+    #expect(titles(order) == ["Not now", "Unlock"])
+    #expect(actions(order).map(\.style) == [.plain, .main])
+    guard case .openAtHome(let ordered)? = actions(order).last?.effect else { throw WrongBody() }
+    #expect(ordered.setting == what.setting && ordered.part == what.part)
     let shut = HouseSetting(ability: .cover, value: .integer(0))
     let open = HouseSetting(ability: .cover, value: .integer(100))
     #expect(
@@ -269,6 +277,9 @@ private let makers: [String: [String]] = {
     #expect(
       titles(Samples.opening("Heating", .thermostat, now: warm, to: warm))
         == ["Leave it", "Set 28° once"])
+    #expect(
+      titles(Samples.opening("Heating", .thermostat, now: warm, to: warm, ordered: true))
+        == ["Not now", "Set 28°"])
     let off = HouseSetting(ability: .mode, value: .string("disarmed"))
     #expect(
       titles(Samples.opening("Alarm", .alarm, now: off, to: off)) == ["Keep armed", "Disarm once"])
@@ -610,7 +621,7 @@ private let makers: [String: [String]] = {
     }
     #expect(titles([.lookAgain, .notThere]) == ["Look again", "It is not there"])
     #expect(titles([.lookAgain, .notDone]) == ["Look again", "It was not done"])
-    #expect(titles([.iKnowThem, .ack]) == ["I know them", "OK"])
+    #expect(titles([.iKnowThem, .ack]) == ["I know them", "Got it"])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
@@ -806,6 +817,15 @@ private let makers: [String: [String]] = {
     for body in [Samples.files(chosen: "1-1"), Samples.files(isEmpty: true)] {
       #expect(FilesModule.actions(try card(body), CardStatus()).isEmpty)
     }
+  }
+
+  @Test func aMacThatFellAsleepCanBeWaitedForOrStopped() throws {
+    var model = try card(Samples.files(isEmpty: true))
+    model.looked = [LookedPlace(label: "Desk", mac: "desk", state: .timedOut, found: 0)]
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["look_when_on"])
+    model.looked[0].waiting = true
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["none"])
+    #expect(FilesModule.silent(model).first?.contains("reconnects") == true)
   }
 
   @Test func theDraftAndWhomItGoesToStandWithTheFiles() throws {

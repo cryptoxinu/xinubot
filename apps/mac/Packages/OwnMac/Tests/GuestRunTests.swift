@@ -28,7 +28,9 @@ import Testing
     got = Data()
   }
 
+  var canStart = true
   func start() async throws {
+    guard canStart else { throw POSIXError(.EIO) }
     done.append("start")
     while isHeld { await Task.yield() }
   }
@@ -131,6 +133,7 @@ import Testing
   let proxy: Listening
   var reports: [Report] = []
   var hasLeft = false
+  var logged: [String] = []
   var fault: (any Error)?
   var made: [[String]] = []
   private(set) var run: GuestRun!
@@ -148,7 +151,8 @@ import Testing
           return machine
         },
         clock: clock, report: { [weak self] in self?.reports.append($0) },
-        leave: { [weak self] in self?.hasLeft = true }))
+        leave: { [weak self] in self?.hasLeft = true },
+        log: { [weak self] in self?.logged.append($0) }))
   }
 
   func start(kit: String? = "/kit.cdr") {
@@ -517,6 +521,25 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     lab.run.take(.rest(attempt: 5))
     await lab.eventually { lab.hasLeft }
     #expect(lab.stage == .failed)
+    #expect(lab.logged.count == 1 && lab.logged[0].hasPrefix("the guest did not rest: "))
+  }
+
+  /// The daemon hears only that it failed, so the reason has to stand somewhere else.
+  @Test func whyItDidNotStartIsWrittenDown() async throws {
+    lab.machine.canStart = false
+    lab.start()
+    await lab.eventually { lab.hasLeft }
+    #expect(lab.stage == .failed)
+    // As `any Error` it speaks through its NSError, and a `POSIXError` written out here would not.
+    let why = "the guest did not start: Error Domain=NSPOSIXErrorDomain Code=5"
+    #expect(lab.logged.count == 1 && lab.logged[0].hasPrefix(why), "\(lab.logged)")
+
+    let other = try Lab()
+    other.fault = CocoaError(.fileReadCorruptFile)
+    other.start()
+    #expect(other.stage == .failed && other.hasLeft)
+    #expect(
+      other.logged.count == 1 && other.logged[0].hasPrefix("the guest could not be put together: "))
   }
 
   @Test func aPauseWhileItStartsEndsItAtOnce() async {

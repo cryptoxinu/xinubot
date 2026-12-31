@@ -1,4 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
+import type { MoneyLines } from '../browser/classify.ts';
+import { costOf } from '../browser/cost-words.ts';
 import type { Reader } from '../engine/rows.ts';
 import { sourcesIn } from './flow.ts';
 import type { ErrandParts } from './parts.ts';
@@ -7,7 +9,7 @@ import { questionOf } from './sources.ts';
 import { earlierOf } from './earlier.ts';
 import { releasesOf, shownRelease } from './store.ts';
 import type { Errand, PageMap } from './types.ts';
-import type { FieldNow } from './verify.ts';
+import { type FieldNow, undecided } from './verify.ts';
 
 /** The page for the model: what it asks for and what its controls do, and no value of the owner's. */
 export function shownMap(map: PageMap, now: readonly FieldNow[] = []): JsonObject {
@@ -17,7 +19,11 @@ export function shownMap(map: PageMap, now: readonly FieldNow[] = []): JsonObjec
     ...{ page, snapshotId, receives, puzzle, obligation, skippedHidden },
     ...(pagesKnown === undefined ? {} : { pagesKnown }),
     ...(wants === undefined ? {} : { wants }),
-    controls: map.controls.map(({ ref, label, class: is, why }) => ({ ref, label, class: is, why })),
+    // `pressed`: the one that stands on the sheet, or will. No other one of the page is ever pressed.
+    controls: map.controls.map(({ ref, label, class: is, why, id }) => ({
+      ...{ ref, label, class: is, why },
+      ...(id === map.button?.id ? { pressed: true } : {}),
+    })),
     errors: map.errors,
     fields: map.fields.map((f) => ({
       ...{ id: f.id, ref: f.ref, label: f.label, kind: f.kind, required: f.required },
@@ -37,8 +43,14 @@ export function shownPlan(p: ErrandParts, r: Reader, e: Errand): JsonObject {
   const answers = p.answers();
   const { record, gaps, isReady } = sheetOf(parts, e, e.rev);
   const fields = new Map(fieldsOf(e.plan).map((x) => [x.field.id, x.field]));
+  const open = undecided(e.plan).map(({ page, buttons }) => ({
+    page,
+    buttons: buttons.map(({ id, label, class: is, to = '' }) => ({ id, label, class: is, to })),
+  }));
   return {
     ...{ rev: e.rev, state: e.state, isReady },
+    // For these pages one button is to be named before `ask`.
+    ...(open.length === 0 ? {} : { undecided: open }),
     planned: record.lines.map((l) => ({ field: l.field, label: l.label, from: l.source.kind })),
     held: record.lines.filter((l) => l.held).map((l) => l.field),
     gaps: gaps.map((g) => {
@@ -72,13 +84,17 @@ export function payloadOf(
   o: {
     does: string;
     lines: readonly { label: string; value: string; source: { kind: string; name?: string } }[];
+    /** Of a press that orders: what the page says of money at this moment. */
+    costs?: MoneyLines;
   },
 ): Uint8Array {
   const { record } = e;
   const elsewhere = (record?.receives ?? []).filter((x) => x !== e.origin);
   const more = [
     ...(elsewhere.length === 0 ? [] : [`It also reaches: ${elsewhere.join(', ')}`]),
-    ...(record?.money?.said ?? []).map((l) => `The page says of money: ${quoted(l)}`),
+    ...(o.costs === undefined
+      ? (record?.money?.said ?? []).map((l) => `The page says of money: ${quoted(l)}`)
+      : costOf(o.costs)),
     ...(record?.consents ?? []).map((c) => `You agree to: ${quoted(c.label)}`),
   ];
   const lines = o.lines.map((l) => {

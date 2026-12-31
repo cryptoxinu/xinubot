@@ -139,6 +139,12 @@ export function macModule(o: {
           });
           ready.stopped();
         },
+        control() {
+          const id = source.list()[0]?.id;
+          if (id === undefined) return null;
+          if (h.optional('computers')?.get(id).gate.isClosed) return 'owner';
+          return source.isFrozen && life.state === 'awake' ? 'returning' : null;
+        },
         onDemand(runId) {
           if (shutdown() !== null)
             store().tx((t) => {

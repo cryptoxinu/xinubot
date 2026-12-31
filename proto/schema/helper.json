@@ -1397,6 +1397,17 @@
       "required": ["name"],
       "properties": { "name": { "type": "string", "maxLength": 512 } }
     },
+    "BackupPlaceBackParams": {
+      "description": "The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authority", "session", "without"],
+      "properties": {
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "session": { "type": "string", "maxLength": 16 },
+        "without": { "type": "array", "maxItems": 10000, "items": { "type": "string", "maxLength": 64 } }
+      }
+    },
     "BackupListParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1839,14 +1850,15 @@
       }
     },
     "NetworkMark": {
-      "description": "The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up.",
+      "description": "The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. passing: nothing tells this network from another one, so the mark is good for this connection alone (R-628, point 9).",
       "type": "object",
       "additionalProperties": false,
       "required": ["mark", "link", "since"],
       "properties": {
         "mark": { "$ref": "common.json#/$defs/Base64Url32" },
         "link": { "type": "string", "enum": ["wifi", "ethernet"] },
-        "since": { "type": "integer", "minimum": 0 }
+        "since": { "type": "integer", "minimum": 0 },
+        "passing": { "type": "boolean" }
       }
     },
     "NetworkSeen": {
@@ -1855,6 +1867,7 @@
       "additionalProperties": false,
       "properties": {
         "mark": { "$ref": "#/$defs/NetworkMark" },
+        "discoveryOff": { "type": "boolean" },
         "unknown": { "type": "boolean" }
       }
     },
@@ -1878,6 +1891,38 @@
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "word": { "$ref": "common.json#/$defs/Base64Url32" },
         "mark": { "$ref": "common.json#/$defs/Base64Url32" }
+      }
+    },
+    "NearConnectParams": {
+      "description": "One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "word", "id", "address", "interface", "by"],
+      "properties": {
+        "slot": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "word": { "$ref": "common.json#/$defs/Base64Url32" },
+        "id": { "type": "integer", "minimum": 1 },
+        "address": { "type": "string", "maxLength": 15 },
+        "interface": { "type": "string", "maxLength": 15 },
+        "by": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "NearConnected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "type": "string", "enum": ["connected", "ways_unknown", "router", "this_mac", "not_home", "no_answer"] }
+      }
+    },
+    "NearFinishParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "word", "id"],
+      "properties": {
+        "slot": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "word": { "$ref": "common.json#/$defs/Base64Url32" },
+        "id": { "type": "integer", "minimum": 1 }
       }
     },
     "NearStopParams": {
@@ -3800,6 +3845,12 @@
       "params": { "$ref": "#/$defs/BackupName" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "backup.place_back": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/BackupPlaceBackParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "node.hello": {
       "from": "node",
       "changes": true,
@@ -4014,6 +4065,18 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/NearStartParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "near.connect": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NearConnectParams" },
+      "result": { "$ref": "#/$defs/NearConnected" }
+    },
+    "near.finish": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NearFinishParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "near.stop": {

@@ -51,9 +51,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/desk/way-out.ts': {
     'created_at >': 'whether a warning has already been shown within the last day',
   },
-  'daemon/src/engine/after-break.ts': {
-    'max(m.created_at)': 'how long a break was',
-  },
   'daemon/src/engine/archive.ts': {
     'ended_at <=': 'how old a run is',
     'ORDER BY ended_at': 'the oldest goes first',
@@ -182,6 +179,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/scheduler/attention.ts': {
     'max(created_at)': 'the hours that a summary was about; what it leaves out is in the inbox all the same',
   },
+  'daemon/src/scheduler/away.ts': {
+    'runs.ended_at >': 'what came to its end while the owner was away, which is a span of time',
+    'runs.ended_at <': 'as above',
+  },
   'daemon/src/scheduler/brief.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
@@ -216,6 +217,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/tools/files/kept.ts': {
     'x.createdAt > end': 'of a file',
     'ORDER BY id': 'all of them are taken, and the order only lists them',
+  },
+  'daemon/src/tools/late-yes.ts': {
+    'p.endsAt > a.createdAt':
+      'whether what it is about had ended when it was asked for, against the time of an event',
   },
   'daemon/src/tools/session-search/index.ts': {
     'm.created_at >=': 'dates that somebody names',

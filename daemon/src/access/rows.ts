@@ -161,6 +161,7 @@ const ON: OnRow[] = [
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),
   op('browse.save', 'browser.download', 'by_call', 'L17'),
   op('browse.close', 'browser.close', 'read', 'L17'),
+  op('browse.sites', 'sign_in.sites', 'read', 'AM'),
   op('weather.forecast', 'weather.forecast', 'read', 'W36'),
   op('places.find', 'places.find', 'read', 'W36'),
   // Their switch has a signature of its own, and full access turns none on (R-642).
@@ -200,6 +201,11 @@ const ON: OnRow[] = [
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.close', 'skill.close', 'internal_write', 'L89b'),
+  op('lookup.open', 'lookup.open', 'read', 'L89d'),
+  op('lookup.search', 'lookup.search', 'read', 'L89d'),
+  op('lookup.read', 'lookup.read', 'read', 'L89d'),
+  op('lookup.close', 'lookup.close', 'read', 'L89d'),
+  op('lookup.compare', 'lookup.compare', 'read', 'L89d'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
   op('skills.show', 'skill_admin.show', 'read', 'L12'),
   op('skills.learned', 'skill_admin.learned', 'read', 'L27b'),
@@ -255,6 +261,8 @@ const ON: OnRow[] = [
   op('house.find', 'house.find', 'read', 'L92a'),
   op('house.read', 'house.read', 'read', 'L92a'),
   op('house.explain', 'house.explain', 'read', 'L92a'),
+  // Only of a camera that the owner has signed for, on their order or for a routine that names it (R-726).
+  op('house.look', 'house.look', 'by_call', 'L92k'),
   op('house.name', 'house.name', 'internal_write', 'L92a'),
   op('house.room', 'house.room', 'internal_write', 'L92a'),
   op('house.group', 'house.group', 'internal_write', 'L92a'),
@@ -330,6 +338,7 @@ const NEVER: NeverRow[] = [
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },
+  { what: 'sign_in.sign_out', rule: 'R-713' },
   ...FORM_NEVER,
   ...HANDS_NEVER,
   ...LENT_NEVER,
@@ -346,7 +355,7 @@ const NEVER: NeverRow[] = [
   { what: 'system.propose', rule: 'R-154' },
   // Text of an invitation asks for an answer, so each one is the owner's own word.
   { what: 'calendar.respond', rule: 'R-154' },
-  // Text of a mail asks for this too.
+  // Text of a mail asks for this too, so it takes the owner's own order or their tap.
   { what: 'mail.leave_list', rule: 'R-632' },
   // Others see both, and text of a message can ask for them.
   { what: 'slack.react', rule: 'R-154' },

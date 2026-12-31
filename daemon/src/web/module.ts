@@ -126,6 +126,7 @@ export function webModule(o: WebOptions): DaemonModule {
         ports: new HeldPorts({ log: h.log, free: LOOPBACK_PORTS }),
         ...{ localEndpoint: localEndpoint(h), socket: join(o.folder, 'run', 'web.sock') },
         knowsHome: () => guarded.knowsHome(),
+        deviceAt: (url, isNamed) => guarded.deviceAt(url, isNamed),
       });
       [log, dialer, proxy] = [egress, guarded, way];
 

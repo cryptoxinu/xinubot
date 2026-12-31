@@ -231,6 +231,9 @@ jobs:
           node tools/src/shared-tests.ts write
           destination="platform=macOS"
           [[ $PLACE == mac* ]] || destination="platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"
+          # Every test of the views needs the main thread. Side by side each waits for all the others until a time runs out.
+          # Xcode's own switch (-parallel-testing-enabled) leaves the tests within one target side by side.
+          [[ $PLACE != *_views ]] || export TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1
           xcodebuild test -workspace apps/shared/All.xcworkspace -scheme All -destination "$destination" \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/shared.xcresult" \
             CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
@@ -303,6 +306,9 @@ jobs:
       - id: ready
         uses: ./.github/actions/xcode
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          TEST_RUNNER_XINU_PICTURES: ${{ runner.temp }}/pictures
+          TEST_RUNNER_XINU_PICTURES_ALL: ${{ env.ALL_PICTURES }}
         run: >-
           xcodebuild test -project apps/mac-client/XinuMac.xcodeproj -scheme XinuMac -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO

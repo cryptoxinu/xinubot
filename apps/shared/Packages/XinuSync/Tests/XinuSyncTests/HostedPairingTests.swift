@@ -115,6 +115,42 @@ import XinuVerify
     await workspace.close()
   }
 
+  @Test("put_back.parts: a file of the copy goes up in parts, and each says which bytes it brings")
+  func aFileOfTheCopyGoesUpInParts() async throws {
+    let phone = phone()
+    await phone.client.start()
+    let workspace = try await phone.pair(.first, mac)
+    let copy = Opened.folder()
+    let bytes = Data((0..<10).map { UInt8($0) })
+    try FileManager.default.createDirectory(
+      at: copy.appending(path: "db"), withIntermediateDirectories: true)
+    try bytes.write(to: copy.appending(path: "db/one.enc"))
+
+    let first = try await workspace.bring("db/one.enc", 0..<4, of: 10, from: copy)
+    #expect(first == RestorePart(held: 4, whole: false))
+    // The same part again is refused with the place to go on from.
+    await #expect(throws: DaemonError.self) {
+      _ = try await workspace.bring("db/one.enc", 0..<4, of: 10, from: copy)
+    }
+    let last = try await workspace.bring("db/one.enc", 4..<10, of: 10, from: copy)
+    #expect(last == RestorePart(held: 10, whole: true))
+    let again = try await workspace.bring("db/one.enc", 10..<10, of: 10, from: copy)
+    #expect(again.whole, "without bytes it only asks to look again")
+    #expect(await mac.brought == ["db:one.enc": bytes])
+    // What is signed is the address, so it is the address that says which bytes these are.
+    let paths = await mac.seen.filter { $0.method == "PUT" }.map(\.path)
+    #expect(paths.first == "/restore/staging/db:one.enc?from=0&of=10")
+    #expect(paths.last == "/restore/staging/db:one.enc?from=10&of=10")
+
+    for name in ["../one.enc", "/one.enc", "db//one.enc", "db/../../one.enc", ""] {
+      await #expect(throws: DaemonError.self, "\(name)") {
+        _ = try await workspace.bring(name, 0..<1, of: 10, from: copy)
+      }
+    }
+    #expect(await mac.brought.count == 1)
+    await workspace.close()
+  }
+
   @Test("recovery.proof: a new phone gets in with the key on the paper, and with no other")
   func theKeyOnThePaperLetsIn() async throws {
     let key = RecoveryKey.make()

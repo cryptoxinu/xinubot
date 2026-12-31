@@ -64,6 +64,16 @@ public struct Aside: Sendable {
   /// The same once more, as nothing but the note says what lies where. It is written first and removed last: whichever of
   /// the two is read, nothing of the next step was done before both say it.
   private var second: URL { restore.appending(path: "aside.copy.json") }
+  /// Room for both notes and the renames on a full data volume, even after staging has been emptied.
+  private var reserve: URL { restore.appending(path: "return.reserve") }
+  private func releaseRoom() throws {
+    for url in [reserve, reserve.appendingPathExtension("part")] {
+      if try PathFacts(url, .data, followsLinks: false) != nil {
+        try Files.remove(url, .data)
+        try Files.flush(folder: restore, .data)
+      }
+    }
+  }
   private var folders: URL { restore.appending(path: "aside") }
   private var files: RestoreFiles { RestoreFiles(data: data) }
 
@@ -96,7 +106,8 @@ public struct Aside: Sendable {
 
   /// Rule 22. The journal is last: without it nothing is restored, and with it everything before was done.
   func begin(
-    _ set: SetName, _ bundle: KeyBundle, _ place: BackupPlace, at now: Date, replaces: Bool
+    _ set: SetName, _ bundle: KeyBundle, _ place: BackupPlace, at now: Date, replaces: Bool,
+    without: [String] = [], session: String? = nil
   ) throws {
     try settle()
     guard files.look() == .none else {
@@ -108,6 +119,10 @@ public struct Aside: Sendable {
     // A ready export and the plain copy of one still being made belong only to the stopped daemon.
     try emptyScratch("exports", in: data)
     do {
+      if session != nil {
+        try Self.make(restore)
+        try Files.write(Data(repeating: 1, count: 1 << 20), to: reserve)
+      }
       let name = state == .used ? Self.name(now) : nil
       try write(Note(step: .goes, folder: name, at: now, place: memory.load()))
       try gate()
@@ -119,7 +134,10 @@ public struct Aside: Sendable {
       let minEpoch = try service.prepareRestore(bundle)
       memory.save(place)
       try gate()
-      try files.write(RestoreJournal(set: set.text, minEpoch: minEpoch, startedAt: now.millis))
+      var journal = RestoreJournal(set: set.text, minEpoch: minEpoch, startedAt: now.millis)
+      if !without.isEmpty { journal.without = without }
+      journal.session = session
+      try files.write(journal)
     } catch {
       try? settle()
       throw error
@@ -140,6 +158,7 @@ public struct Aside: Sendable {
     }
     // Without a note nothing is known to be here from before, and the place stays as it is.
     var note = try note() ?? Note(step: .leaves, folder: nil, at: now, place: memory.load())
+    try releaseRoom()
     note.step = .leaves
     note.forgets = look != .damaged
     do { try write(note) } catch  where Self.isFull(error) {
@@ -179,6 +198,7 @@ public struct Aside: Sendable {
   /// Ends what was cut in the middle. It runs before each start of the daemon, which must never meet half of anything.
   public func settle() throws {
     guard var note = try note() else {
+      try releaseRoom()
       // Half of a note that was cut as it was written or removed. Nothing hangs on it.
       if try PathFacts(second, .data) != nil {
         try gate()
@@ -188,6 +208,7 @@ public struct Aside: Sendable {
     }
     try dropWhatIsDone()
     let isUnderWay = files.look() != .none
+    if !isUnderWay || note.step == .leaves || note.step == .returns { try releaseRoom() }
     if note.step == .goes {
       note.step = isUnderWay ? .lies : .returns
       try write(note)

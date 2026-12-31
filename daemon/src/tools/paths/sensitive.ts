@@ -24,6 +24,14 @@ export function isSensitive(path: string): boolean {
   return RUNS.some((run) => text.includes(`/${run}/`) || (goesOn(run) && text.includes(`/${run}.`)));
 }
 
+/** Whether it is of our own apps, which no order opens (R-711). */
+export function isOurs(path: string): boolean {
+  const text = `${folded(path)}/`;
+  return (GUARDED_PATHS['own_app'] ?? []).some(
+    (run) => text.includes(`/${run}/`) || (goesOn(run) && text.includes(`/${run}.`)),
+  );
+}
+
 /** A name that may be written into the workspace: one on the list gets another beginning. */
 export const plainName = (name: string): string => (isSensitive(`/${basename(name)}`) ? `_${name}` : name);
 

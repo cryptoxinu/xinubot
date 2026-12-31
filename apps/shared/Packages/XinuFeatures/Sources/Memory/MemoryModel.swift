@@ -37,6 +37,8 @@ final class MemoryModel {
   /// What was said to an earlier assistant: the pieces that a search has found, and without one how many there are.
   private(set) var earlier: [EarlierTalk] = []
   private(set) var oldChats: EarlierTalks?
+  /// The earlier assistants that came into this space, the newest first.
+  private(set) var imports: [BroughtOver] = []
   private(set) var next: String?
   /// Why there is nothing to show.
   private(set) var problem: String?
@@ -57,6 +59,7 @@ final class MemoryModel {
   var isSearch: Bool { answered?.isSearch == true }
   var isEmpty: Bool {
     things.isEmpty && lines.isEmpty && said.isEmpty && earlier.isEmpty && oldChats == nil
+      && imports.isEmpty
   }
 
   // MARK: Reading
@@ -76,7 +79,7 @@ final class MemoryModel {
       // The owner has asked for something else in the meantime.
       guard asked == self.asked else { return }
       (things, lines, said) = (all, first.lines ?? [], first.said ?? [])
-      (earlier, oldChats) = (first.earlier ?? [], first.oldChats)
+      (earlier, oldChats, imports) = (first.earlier ?? [], first.oldChats, first.imports ?? [])
       (next, answered, problem) = (first.next, asked, nil)
     } catch is CancellationError {} catch {
       if asked == self.asked { problem = Words.problem(error) }

@@ -2571,6 +2571,19 @@ public struct BackupName: Codable, Sendable, Equatable {
   }
 }
 
+/// The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests.
+public struct BackupPlaceBackParams: Codable, Sendable, Equatable {
+  public var authority: OwnerSigned
+  public var session: String
+  public var without: [String]
+
+  public init(authority: OwnerSigned, session: String, without: [String]) {
+    self.authority = authority
+    self.session = session
+    self.without = without
+  }
+}
+
 public struct BackupListParams: Codable, Sendable, Equatable {
   public var prefix: String
 
@@ -3216,16 +3229,18 @@ public struct AlarmDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up.
+/// The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. passing: nothing tells this network from another one, so the mark is good for this connection alone (R-628, point 9).
 public struct NetworkMark: Codable, Sendable, Equatable {
   public var mark: Base64Url32
   public var link: Link
   public var since: Int
+  public var passing: Bool?
 
-  public init(mark: Base64Url32, link: Link, since: Int) {
+  public init(mark: Base64Url32, link: Link, since: Int, passing: Bool? = nil) {
     self.mark = mark
     self.link = link
     self.since = since
+    self.passing = passing
   }
 
   public enum Link: OpenEnum {
@@ -3256,10 +3271,12 @@ public struct NetworkMark: Codable, Sendable, Equatable {
 /// Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then.
 public struct NetworkSeen: Codable, Sendable, Equatable {
   public var mark: NetworkMark?
+  public var discoveryOff: Bool?
   public var unknown: Bool?
 
-  public init(mark: NetworkMark? = nil, unknown: Bool? = nil) {
+  public init(mark: NetworkMark? = nil, discoveryOff: Bool? = nil, unknown: Bool? = nil) {
     self.mark = mark
+    self.discoveryOff = discoveryOff
     self.unknown = unknown
   }
 }
@@ -3287,6 +3304,81 @@ public struct NearStartParams: Codable, Sendable, Equatable {
     self.port = port
     self.word = word
     self.mark = mark
+  }
+}
+
+/// One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch.
+public struct NearConnectParams: Codable, Sendable, Equatable {
+  public var slot: Int
+  public var word: Base64Url32
+  public var id: Int
+  public var address: String
+  public var interface: String
+  public var by: Int
+
+  public init(slot: Int, word: Base64Url32, id: Int, address: String, interface: String, by: Int) {
+    self.slot = slot
+    self.word = word
+    self.id = id
+    self.address = address
+    self.interface = interface
+    self.by = by
+  }
+}
+
+public struct NearConnected: Codable, Sendable, Equatable {
+  public var state: State
+
+  public init(state: State) {
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case connected
+    case waysUnknown
+    case router
+    case thisMac
+    case notHome
+    case noAnswer
+    case unknown(String)
+
+    public static let known: [Self] = [.connected, .waysUnknown, .router, .thisMac, .notHome, .noAnswer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connected": self = .connected
+      case "ways_unknown": self = .waysUnknown
+      case "router": self = .router
+      case "this_mac": self = .thisMac
+      case "not_home": self = .notHome
+      case "no_answer": self = .noAnswer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connected: "connected"
+      case .waysUnknown: "ways_unknown"
+      case .router: "router"
+      case .thisMac: "this_mac"
+      case .notHome: "not_home"
+      case .noAnswer: "no_answer"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct NearFinishParams: Codable, Sendable, Equatable {
+  public var slot: Int
+  public var word: Base64Url32
+  public var id: Int
+
+  public init(slot: Int, word: Base64Url32, id: Int) {
+    self.slot = slot
+    self.word = word
+    self.id = id
   }
 }
 
@@ -5625,6 +5717,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case backupPut = "backup.put"
   case backupGet = "backup.get"
   case backupRemove = "backup.remove"
+  case backupPlaceBack = "backup.place_back"
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case nodeHouseMark = "node.house_mark"
@@ -5661,6 +5754,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case houseStart = "house.start"
   case houseStop = "house.stop"
   case nearStart = "near.start"
+  case nearConnect = "near.connect"
+  case nearFinish = "near.finish"
   case nearStop = "near.stop"
   case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"

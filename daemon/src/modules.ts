@@ -13,6 +13,7 @@ import { BUILD_KIND } from './build-info.ts';
 import { composeModule } from './compose/module.ts';
 import { macModule } from './desk/module.ts';
 import { deskWorkModule } from './desk/work-module.ts';
+import { WORK } from './desk/work-open.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
@@ -79,6 +80,7 @@ import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { triesModule } from './tries/module.ts';
 import { unlockModule } from './unlock/module.ts';
+import { LOCK } from './unlock/open.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
 import { secondOpinionModule } from './second-opinion/module.ts';
@@ -86,6 +88,7 @@ import { shippedModule } from './shipped/module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { type LookupOptions, lookupModule } from './tasks/lookup/module.ts';
 import { tasksModule } from './tasks/module.ts';
 import { taskRulesModule } from './tasks/rules/module.ts';
 import { computersModule } from './computers/module.ts';
@@ -142,6 +145,8 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: a Chrome without a window. */
   browser?: Omit<BrowserOptions, 'folder'>;
+  /** For tests: what is known of their sites. */
+  lookup?: Pick<LookupOptions, 'sites'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
   /** Only a test gives it: whether a further Mac may help, in the place of the switch in `nodes/open.ts`. */
@@ -170,6 +175,8 @@ export const modules = (o: {
   ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: the same for a copy of the person's that comes back (R-725). */
+  freeForCopy?: () => Promise<number>;
   /** Only a test gives it: the program of a try-out, and what is free for one. */
   tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free' | 'reserve'>;
   /** Only a test gives it: where other programs of this Mac call. */
@@ -186,7 +193,13 @@ export const modules = (o: {
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
     // Whose computer this is, before any part begins that would do too much on one of another person (L70).
-    { module: installationModule(o), whenPaused: true },
+    {
+      module: installationModule({
+        ...o,
+        ...(o.freeForCopy === undefined ? {} : { free: o.freeForCopy }),
+      }),
+      whenPaused: true,
+    },
     // The Mac itself (L85b): right behind its helper, so that the first news after a restart is how long it was away.
     ...(o.waits === undefined ? [{ module: hostModule(o), whenPaused: true as const }] : []),
     { module: modelsModule(o.models) },
@@ -238,7 +251,13 @@ export const modules = (o: {
     // Systems that a bot builds, on paper alone: code with tests, whose steps the clock starts (L41a).
     ...(o.waits === undefined ? [{ module: systemsModule({ dir: o.dir }) }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
-    ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
+    // The places of such a task are looked up and compared (L89d). Its end of a run comes before that of the task.
+    ...(o.waits === undefined
+      ? [
+          { module: lookupModule({ ...o.lookup, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
+          { module: tasksModule() },
+        ]
+      : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // What is said in films, podcasts and recordings (W37). Beside the pages it needs the files, and the recogniser of this Mac.
     ...(o.waits === undefined ? [{ module: transcriptsModule({ folder: o.dir.root }) }] : []),
@@ -310,7 +329,7 @@ export const modules = (o: {
           // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
           {
             module: mcpModule({
-              ...{ folder: o.dir.root, directory: o.connections?.directory },
+              ...{ folder: o.dir.root, directory: o.connections?.directory, ownMac: WORK.open },
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
@@ -331,7 +350,7 @@ export const modules = (o: {
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them, each after a signature.
-          { module: appleMessagesModule() },
+          { module: appleMessagesModule(LOCK.open ? 'ownerSessions' : null) },
           // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
           { module: notesModule() },
           // The owner's calendars at the same services (L21).

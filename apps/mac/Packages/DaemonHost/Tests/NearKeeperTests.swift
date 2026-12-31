@@ -75,6 +75,21 @@ private func value(_ line: Data?) throws -> JSONValue {
 }
 
 @Suite("near.keeper", .timeLimit(.minutes(1))) struct NearKeeperTests {
+  @Test func aConnectionBelongsToOneStartAndOneRequest() async throws {
+    let b = try await Bench()
+    try await b.start(1)
+    func connect(_ word: String) async throws -> JSONValue {
+      let q = NearConnectParams(
+        slot: 1, word: word, id: 1, address: "192.0.2.8", interface: "en0",
+        by: Int(Date.now.timeIntervalSince1970 * 1000) + 5000)
+      return try await b.keeper.handle(.nearConnect, jsonValue(q))
+    }
+    #expect(await b.fault { _ = try await connect(Bench.other) } == .conflict)
+    #expect(try await connect(Bench.word) == .object(["state": .string("ways_unknown")]))
+    #expect(await b.fault { _ = try await connect(Bench.word) } == .conflict)
+    await b.keeper.stop()
+  }
+
   @Test func eachDeviceHasAProgramOfItsOwnInASlotOfItsOwn() async throws {
     let b = try await Bench()
     try await b.start(1, 80)
@@ -103,7 +118,7 @@ private func value(_ line: Data?) throws -> JSONValue {
   @Test func itRunsInsideItsProfileAndIsToldNothingOfThisMac() {
     let data = URL(filePath: "/tmp/x", directoryHint: .isDirectory)
     let plan = NearSandbox.plan(node: "/n/node", script: "/n/xinu-near.mjs", port: 81, data: data)
-    #expect(plan.program == "/usr/bin/sandbox-exec" && plan.environment.isEmpty)
+    #expect(plan.program == "/usr/bin/sandbox-exec" && plan.environment == ["NODE_CHANNEL_FD": "4"])
     #expect(plan.keepsResponsibility)
     #expect(
       plan.arguments.suffix(5)

@@ -12,7 +12,7 @@
     "./export-open": "./src/export/open.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node --max-old-space-size=8192 ../node_modules/typescript/bin/tsc --noEmit",
     "test": "node ../tools/src/run-tests.ts --package daemon"
   },
   "dependencies": {
@@ -33,6 +33,7 @@
     "@sigstore/protobuf-specs": "0.5.2",
     "@sigstore/verify": "4.1.5",
     "@xinu/proto": "workspace:*",
+    "acorn": "8.19.2",
     "age-encryption": "0.3.1",
     "ajv": "8.20.0",
     "csv-parse": "7.0.3",
@@ -46,7 +47,7 @@
     "tldts": "7.6.9",
     "tree-sitter-bash": "0.25.1",
     "web-tree-sitter": "0.27.3",
-    "ws": "8.23.2",
+    "ws": "8.23.4",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

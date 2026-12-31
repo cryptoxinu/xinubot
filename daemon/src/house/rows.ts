@@ -97,7 +97,7 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...(standing === undefined ? {} : { standing }),
     ...(via === undefined ? {} : { via, ofAccount: true }),
     ...(text(row['driver']).startsWith('built.') ? { built: true } : {}),
-    ...(via === undefined && abilities.includes('camera') ? { look: lookOf(row) } : {}),
+    ...(abilities.includes('camera') ? { look: lookOf(row, via !== undefined) } : {}),
     ...(via !== undefined && row['tried_at'] === null && canBeMoved(abilities, limits)
       ? { untried: true }
       : {}),
@@ -126,12 +126,13 @@ function allowedOf(row: Row): { standing?: OwnerSigned; choice: HousePart['choic
     },
   };
 }
-/** A camera that the owner has never switched on has no row. */
-const lookOf = (row: Row): HouseLookable => ({
+/** A camera that the owner has never switched on has no row. Through the account of a maker one still follows the other. */
+const lookOf = (row: Row, isSilent: boolean): HouseLookable => ({
   ...{ rev: Number(row['look_rev'] ?? 0), picture: row['picture'] === 1, sound: row['sound'] === 1 },
+  ...(isSilent ? { silent: true } : {}),
 });
 const canBeMoved = (abilities: readonly HouseAbility[], { tellsOnly = [] }: HouseLimits): boolean =>
-  abilities.some((a) => a !== 'sensor' && a !== 'energy' && !tellsOnly.includes(a));
+  abilities.some((a) => !['sensor', 'energy', 'camera'].includes(a) && !tellsOnly.includes(a));
 /**
  * A thing that answers and has no word on how it is, or not one any more, is as little known as one that is silent. One
  * without a lead is not known only when it says so: a button has nothing to tell before it is pressed.

@@ -251,6 +251,8 @@ export async function wholeDaemon(
      * they went back from that build.
      */
     hosted?: { operatorName: string; isUnsigned?: true; back?: { from: string; at: number } };
+    /** What is free on the disk for a copy that comes back to it. */
+    freeForCopy?: () => Promise<number>;
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The modules of these names are not there. */
@@ -438,6 +440,7 @@ export async function wholeDaemon(
           ...(o.tries === undefined ? {} : { tries: o.tries }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
+          ...(o.freeForCopy === undefined ? {} : { freeForCopy: o.freeForCopy }),
           ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),
         },
         () => link,

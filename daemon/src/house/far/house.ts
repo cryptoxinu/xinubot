@@ -72,6 +72,9 @@ export class FarHouse {
     this.keeper = new Keeper({
       ...{ host: o.host, clock: o.clock, log: o.log },
       marks: () => store().readTx((r) => [this.#o.signed(r)?.mark ?? []].flat()),
+      hasHome: () => store().readTx((r) => this.#o.signed(r) !== null),
+      // The questions about a new home are for the network of the server alone.
+      onSeen: () => undefined,
       hasDevices: () =>
         store().readTx((r) => hasDevices(r, '', this.id) || readUnfinished(r, this.id).length > 0),
       onUp: (all) => {

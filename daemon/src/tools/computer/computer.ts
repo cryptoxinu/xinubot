@@ -447,8 +447,9 @@ export function computerTool(p: ComputerToolParts): Tool {
       const question = 'The window on my Mac has stopped changing. Take over to finish this step.';
       ctx.progress(question);
       const help = askForHelp(
-        { place: { placeOf: () => ({ computer: idOf(ctx.space) }) } },
-        { question },
+        { place: { placeOf: () => ({ computer: idOf(ctx.space) }) }, store: p.store() },
+        // The same words for this Mac are never asked twice. Whatever else is open is about something else.
+        { question, another: true },
         ctx,
       );
       return { ...help, labels: labelsOf(ctx.space) };

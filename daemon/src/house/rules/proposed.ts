@@ -65,7 +65,13 @@ function asksWords({ when }: HouseRule, r: Reader): string[] {
 export function proposedOf(
   r: Reader,
   a: Automation,
-  { bot, version, threadId, offer }: { bot: string; version: number; threadId?: string; offer?: string },
+  {
+    bot,
+    version,
+    threadId,
+    offer,
+    note,
+  }: { bot: string; version: number; threadId?: string; offer?: string; note?: string },
   o: { house: House; clock: Clock; p: Parts },
 ): ProposedRule {
   const rule = a.job?.params as unknown as HouseRule;
@@ -80,9 +86,11 @@ export function proposedOf(
     ...{ bot, slug: a.slug, version, name: a.name, spans: sentence(rule, h, starts) },
     tested: replayWords(replay(rule, past), h.place?.tz ?? ownerZone(r)),
     changes: [touchWords(rule, h), ...asksWords(rule, r)].join(' '),
-    overlaps: overlaps(rule, others, h)
-      .slice(0, MOST_OVERLAPS)
-      .map((x) => x.words),
+    // What the owner has to know first stands first.
+    overlaps: [...(note === undefined ? [] : [note]), ...overlaps(rule, others, h).map((x) => x.words)].slice(
+      0,
+      MOST_OVERLAPS,
+    ),
     isTapEnough: takesTap(a, bot),
     ...(offer === undefined ? {} : { offer }),
     ...(goesByPresence(rule) ? { presence: isToldAtAll(readPhones(r, now)) ? 'told' : 'untold' } : {}),

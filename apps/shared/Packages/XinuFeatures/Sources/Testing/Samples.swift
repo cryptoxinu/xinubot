@@ -92,7 +92,7 @@
       _ name: String = "Front door", _ kind: HouseKind = .lock, icon: String = "lock",
       now: HouseSetting = HouseSetting(ability: .lock, value: .string("locked")),
       to setting: HouseSetting = HouseSetting(ability: .lock, value: .string("unlocked")),
-      line: String = "Unlock Front door?"
+      line: String = "Unlock the front door?", ordered: Bool? = nil
     ) -> CardRecord.Body {
       .house(
         HouseCard(
@@ -100,7 +100,7 @@
           parts: [
             HouseCardPart(
               id: housePart(2), name: name, kind: kind, icon: icon, room: "Hall", state: now)
-          ], ask: HouseAsk(kind: .sign, parts: [housePart(2)], set: [setting])))
+          ], ask: HouseAsk(kind: .sign, parts: [housePart(2)], set: [setting], ordered: ordered)))
     }
     /// The thing with this number in `SampleHouse.design`.
     public static func housePart(_ number: Int) -> PartId {

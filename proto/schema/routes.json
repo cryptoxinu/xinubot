@@ -188,6 +188,63 @@
         "checked": { "type": "boolean" }
       }
     },
+    "RestoreFile": {
+      "description": "A file of the copy that the computer still lacks. held: so many of its bytes are there, and the next part begins with the one after them. size: absent until the computer knows it. mayLack: a copy can be whole without it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "held"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 128 },
+        "held": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 0 },
+        "mayLack": { "type": "boolean" }
+      }
+    },
+    "RestoreStaging": {
+      "description": "A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "wanted", "left", "leftBytes", "lost"],
+      "properties": {
+        "state": { "type": "string", "enum": ["none", "open", "whole", "placing"] },
+        "set": { "type": "string", "maxLength": 64 },
+        "fingerprint": { "type": "string", "maxLength": 64 },
+        "needsKey": { "type": "boolean" },
+        "wanted": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/RestoreFile" } },
+        "left": { "type": "integer", "minimum": 0 },
+        "leftBytes": { "type": "integer", "minimum": 0 },
+        "lost": { "type": "integer", "minimum": 0 },
+        "manifestSha256": { "$ref": "common.json#/$defs/Sha256" },
+        "missingSha256": { "$ref": "common.json#/$defs/Sha256" },
+        "reason": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RestorePart": {
+      "description": "So many bytes of the file are there now. whole: all of it, and checked.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["held", "whole"],
+      "properties": {
+        "held": { "type": "integer", "minimum": 0 },
+        "whole": { "type": "boolean" }
+      }
+    },
+    "RestorePartQuery": {
+      "description": "Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "of"],
+      "properties": {
+        "from": { "type": "integer", "minimum": 0 },
+        "of": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "RestoreClose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" } }
+    },
     "HelloRequest": {
       "description": "Its form never changes, so that sides of any age can read it (R-334).",
       "type": "object",
@@ -690,6 +747,34 @@
         "locked": { "type": "boolean" },
         "shared": { "type": "boolean" },
         "excerpt": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "MacFileMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "name", "size", "modified", "version", "mediaType", "inText"],
+      "properties": {
+        "ref": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 0 },
+        "modified": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string", "maxLength": 128 },
+        "mediaType": { "type": "string", "maxLength": 255 },
+        "inText": { "type": "boolean" },
+        "notDownloaded": { "type": "boolean" }
+      }
+    },
+    "MacFileAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "matches": { "type": "array", "items": { "$ref": "#/$defs/MacFileMatch" }, "maxItems": 20 },
+        "namesOnly": { "type": "boolean" },
+        "cut": { "type": "boolean" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "reason": { "type": "string", "enum": ["off", "changed", "failed"] }
       }
     },
     "NotesAnswer": {
@@ -4276,7 +4361,11 @@
       "required": ["clientOpId", "state"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "state": { "type": "string", "enum": ["pause", "disable"] },
+        "state": {
+          "description": "ask_first: what it did to others without a question it asks each time from now on. It goes on otherwise.",
+          "type": "string",
+          "enum": ["pause", "disable", "ask_first"]
+        },
         "seen": { "$ref": "#/$defs/AutomationSeen" }
       }
     },
@@ -4498,7 +4587,22 @@
           "type": "array",
           "items": { "$ref": "#/$defs/HookView" },
           "maxItems": 5
+        },
+        "acts": {
+          "description": "What it does to others each time, as the owner ordered it with the routine.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AutomationAct" },
+          "maxItems": 10
         }
+      }
+    },
+    "AutomationAct": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["words", "asks"],
+      "properties": {
+        "words": { "description": "As \"Write to mira@example.com from Work\".", "type": "string" },
+        "asks": { "description": "The owner is asked for it each time.", "type": "boolean" }
       }
     },
     "HookView": {
@@ -7792,6 +7896,17 @@
         "words": { "type": "string", "maxLength": 300 }
       }
     },
+    "HouseNetworkNo": {
+      "description": "The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "mark"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "mark": { "type": "string", "maxLength": 128 },
+        "forget": { "type": "boolean" }
+      }
+    },
     "HouseCandidatePatch": {
       "type": "object",
       "additionalProperties": false,
@@ -7865,6 +7980,38 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/CarriedRequest" },
       "response": { "$ref": "#/$defs/InstallationView" }
+    },
+    "GET /restore/staging": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/RestoreStaging" }
+    },
+    "POST /restore/staging": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["restore"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/RestoreStaging" }
+    },
+    "PUT /restore/staging/{name}": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/RestorePartQuery" },
+      "request": { "x-bytes": true },
+      "response": { "$ref": "#/$defs/RestorePart" }
+    },
+    "POST /restore/staging/place": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["restore"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/RestoreStaging" }
+    },
+    "POST /restore/staging/close": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RestoreClose" },
+      "response": { "$ref": "#/$defs/RestoreStaging" }
     },
     "POST /hooks/{hook}": {
       "auth": "none",
@@ -9165,6 +9312,12 @@
       "request": { "$ref": "#/$defs/PlaceAnswer" },
       "response": { "x-json": true }
     },
+    "POST /files/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/MacFileAnswer" },
+      "response": { "x-json": true }
+    },
     "POST /notes/answers": {
       "auth": "device",
       "mutation": false,
@@ -9486,6 +9639,19 @@
       "mutation": true,
       "approvalKey": ["house_camera", "house_camera_sound"],
       "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /house/network": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_network"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /house/network/no": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseNetworkNo" },
       "response": { "x-json": true }
     },
     "POST /house/presence": {

@@ -44,7 +44,9 @@ struct DetailPage: View {
     }
     if let parts = row.parts, row.words != .notFinished {
       VStack(spacing: 0) {
-        ForEach(parts, id: \.id) { PartRow(flow: flow, part: $0, isAlone: parts.count == 1) }
+        ForEach(parts, id: \.id) {
+          ConnectionPartRow(flow: flow, part: $0, isAlone: parts.count == 1)
+        }
         ForEach(missing(row), id: \.id) { part in
           Hairline()
           HStack(spacing: Space.m) {
@@ -89,7 +91,7 @@ private struct NoteLines: View {
   }
 }
 
-private struct PartRow: View {
+private struct ConnectionPartRow: View {
   let flow: ConnectionFlow
   let part: ConnectionPart
   /// The last part goes with the whole connection.

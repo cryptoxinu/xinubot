@@ -10,6 +10,7 @@ import { type MailDaemon, allowMail, mailDaemon } from '../../support/mail-daemo
 import { DANA, WROTE, knowsDana } from '../../support/mail-desk.ts';
 import { mandateApp } from '../../support/mandate-app.ts';
 import { until } from '../../support/model-lab.ts';
+import { pastUndo } from '../../support/past-undo.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 
 export const MINUTE = 60_000;
@@ -32,7 +33,7 @@ export interface Talk extends MailDaemon {
   /** The owner asks for it in a chat of Work, and a sheet lies before them. */
   asks(more?: JsonObject): Promise<MandateOffer>;
   signs(offer: MandateOffer): Promise<MandateChangeAnswer>;
-  /** So many of the bot's firings are over. */
+  /** So many of the bot's firings are over. The time in which the owner could take an answer back passes at once. */
   over(n: number): Promise<unknown[]>;
   /** The watcher has had its time to look again, so often. */
   looks(times?: number): Promise<void>;
@@ -108,10 +109,11 @@ export async function talk(t: TestContext): Promise<Talk> {
       return made ?? assert.fail('nothing was signed');
     },
     async over(n) {
-      await until(`${n} are over`, () => {
+      const areOver = until(`${n} are over`, () => {
         const all = firings();
         return all.length >= n && !all.some((s) => s === 'due' || s === 'running');
-      }).catch((error: unknown) => {
+      });
+      await pastUndo(d, areOver).catch((error: unknown) => {
         const runs = d.rows("SELECT state, needs FROM runs WHERE automation GLOB 'answers-*'");
         assert.fail(`${String(error)}: ${JSON.stringify({ firings: firings(), runs })}\n${log()}`);
       });

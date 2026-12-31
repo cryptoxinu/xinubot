@@ -65,10 +65,12 @@ struct CameraView: View {
   /// Each leads to a sheet of its own.
   private var switches: some View {
     VStack(spacing: Space.m) {
-      QuietAction(
-        to: camera.sound ? Text("Switch off the sound") : Text("Switch on the sound"),
-        id: "camera.sound"
-      ) { sign(sound: !camera.sound) }
+      if camera.silent != true {
+        QuietAction(
+          to: camera.sound ? Text("Switch off the sound") : Text("Switch on the sound"),
+          id: "camera.sound"
+        ) { sign(sound: !camera.sound) }
+      }
       QuietAction(to: Text("Switch off the picture"), id: "camera.picture.off") {
         sign(picture: false)
       }

@@ -26,7 +26,7 @@ import { bare } from '../../src/gateway/errors.ts';
 import { transients } from '../../src/gateway/ports.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
-import type { ReadOrder } from '../../src/policy/order-reader.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import { Tools } from '../../src/tools/registry.ts';
 import { Dialer } from '../../src/web/egress/dialer.ts';
@@ -163,7 +163,7 @@ export async function connectionsStart(
     /** The same of Slack. */
     slack?: 'made_up' | 'ships';
     /** Plays the model that reads an order of the owner. */
-    readOrder?: ReadOrder;
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<ConnectionsTest> {
   const web = await startFixtureWeb(t);
@@ -219,7 +219,7 @@ export async function connectionsStart(
         o.more?.(h, ask);
       },
       more: [{ module, whenPaused: true }],
-      ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+      ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
       ...(beside === undefined ? {} : { tools: (dir: DataDir) => beside(dir, web) }),
     }),
   );
@@ -310,7 +310,8 @@ export async function connectionsStart(
         w.keep === true && said.status === 'pending_identity' && said.why === 'space'
           ? await x.finish(made.id, { choiceId: said.choiceId, choice: 'keep' }, w.by)
           : said;
-      if (answer.status !== 'connected') throw new Error(`the sign-in asks for ${answer.why}`);
+      if (answer.status !== 'connected')
+        throw new Error(`the sign-in asks for ${'why' in answer ? answer.why : answer.status}`);
       return x.view(made.id);
     },
     async setUp(id: string, entries: Record<string, string>) {

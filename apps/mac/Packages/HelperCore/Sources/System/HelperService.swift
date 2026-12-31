@@ -344,6 +344,8 @@ final class HelperSession: Sendable {
       // Nobody types it at this Mac, so it comes from a device of the owner (R-251).
       if parts.installation.isHosted, by == nil, SecretName(name) == .backup {
         try parts.secrets.keepBackupKey(try KeyBundle(sent: value))
+      } else if parts.installation.isHosted, by == nil, SecretName(name) == .incoming {
+        try parts.secrets.keepIncomingKey(try KeyBundle(sent: value))
       } else if let by {
         try parts.secrets.putAside(name, value, by: by)
       } else {
@@ -453,7 +455,8 @@ final class HelperSession: Sendable {
       let on = try fromJSON(HeavyAsked.self, params).on
       return try jsonValue(HeavyAnswer(state: parts.installation.heavy(on)))
     case .systemInstallationReport:
-      parts.installation.report(try fromJSON(InstallationReport.self, params))
+      parts.installation.report(
+        try fromJSON(InstallationReport.self, params), at: parts.clock.millis())
       return .object(["ok": .bool(true)])
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }

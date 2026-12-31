@@ -7,6 +7,8 @@ import XinuProtocol
 /// at one port, so there is one for each such device, four at most, each in a slot of its own. None is started a second time.
 public actor NearKeeper: NamespaceHandling {
   static let slots = 1...4
+  private static let startsPerSecond = 32
+  private static let longestRequestMS = 10_000
   /// It has nothing to write down, so it goes at once.
   static let orderly: Double = 2
   static let afterKill: Double = 2
@@ -49,10 +51,27 @@ public actor NearKeeper: NamespaceHandling {
     }
   }
 
+  private struct Order {
+    let device: NearDevice
+    let file: FileHandle
+    let timeout: Task<Void, Never>
+    func revoke() {
+      timeout.cancel()
+      // This shuts down the child's copy too, even if it has yet to read the handover.
+      shutdown(file.fileDescriptor, SHUT_RDWR)
+    }
+  }
+
   private struct Here {
     let process: any RunningDaemon
     /// The network for which it was started.
     let mark: String
+    let port: Int
+    let word: String
+    var lastID = 0
+    var opening = false
+    var order: Order?
+    var starts: [Int] = []
     /// What it heard last of the ways out.
     var told: [String]?
     /// It is on its way out, because the network is another one.
@@ -75,10 +94,72 @@ public actor NearKeeper: NamespaceHandling {
     case .nearStart:
       let asked = try fromJSON(NearStartParams.self, params)
       try await start(asked.slot, word: asked.word, port: asked.port, in: asked.mark)
+    case .nearConnect:
+      let asked = try fromJSON(NearConnectParams.self, params)
+      let state = try await connect(asked)
+      return try jsonValue(NearConnected(state: state))
+    case .nearFinish:
+      let asked = try fromJSON(NearFinishParams.self, params)
+      finish(asked.slot, asked.word, asked.id)
     case .nearStop: try await stop(fromJSON(NearStopParams.self, params).slot)
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
     return .object(["ok": .bool(true)])
+  }
+
+  private func finish(_ slot: Int, _ word: String, _ id: Int) {
+    guard let here = running[slot], here.word == word, here.lastID == id else { return }
+    here.order?.revoke()
+    running[slot]?.order = nil
+  }
+
+  /// The request comes from the daemon after the program is ready. Nothing the program writes can start a dial.
+  private func connect(_ q: NearConnectParams) async throws -> NearConnected.State {
+    let slot = q.slot
+    guard let here = running[slot], here.word == q.word, here.lastID < q.id,
+      !here.isLeaving, !here.opening, daemon != nil, !parts.run.isStopped
+    else {
+      throw HelperFailure(.conflict, "the request belongs to another start")
+    }
+    finish(slot, here.word, here.lastID)
+    running[slot]?.lastID = q.id
+    let now = NearDevice.nowMS
+    let recent = here.starts.filter { $0 > now - 1000 }
+    guard recent.count < Self.startsPerSecond, q.by > now, q.by <= now + Self.longestRequestMS
+    else { return .noAnswer }
+    running[slot]?.starts = recent + [now]
+    running[slot]?.opening = true
+    defer {
+      if running[slot]?.word == q.word { running[slot]?.opening = false }
+    }
+    do {
+      let device = try NearDevice(
+        address: q.address, interface: q.interface, port: here.port,
+        mark: here.mark, now: parts.network(), faces: SystemNetwork.interfaces(requireAll: true))
+      let file = try await device.dial(by: q.by)
+      guard let live = running[slot], live.word == q.word, live.lastID == q.id,
+        live.process.pid == here.process.pid,
+        !live.isLeaving, daemon != nil, !parts.run.isStopped,
+        device.matches(file, now: parts.network())
+      else { return .notHome }
+      let left = q.by - NearDevice.nowMS
+      guard left > 0 else { return .noAnswer }
+      let expiry = Task {
+        do { try await Task.sleep(for: .milliseconds(left)) } catch { return }
+        self.finish(slot, q.word, q.id)
+      }
+      running[slot]?.order = Order(device: device, file: file, timeout: expiry)
+      Self.handOver(file, id: q.id, to: live.process)
+      return .connected
+    } catch let refusal as NearDevice.Refusal {
+      return refusal.state
+    }
+  }
+
+  /// Node's JSON IPC envelope. Each descriptor is sent once. ACKs never cause a retry.
+  static func handOver(_ file: FileHandle, id: Int, to process: any RunningDaemon) {
+    let line = #"{"cmd":"NODE_HANDLE","type":"net.Socket","msg":{"id":\#(id)}}"#
+    process.channel.send(Data(line.utf8), passing: file)
   }
 
   /// This is the daemon that runs from now on.
@@ -92,6 +173,9 @@ public actor NearKeeper: NamespaceHandling {
     guard let here = running[slot] else { return }
     // Of one look, so no program ever hears of the routers of another network than its own.
     let now = parts.network()
+    if let order = here.order, !order.device.matches(order.file, now: now) {
+      finish(slot, here.word, here.lastID)
+    }
     let (mark, all) = (now.mark, now.mark == here.mark ? now.waysOut : nil)
     if all != here.told {
       say(all, to: here.process)
@@ -191,7 +275,7 @@ public actor NearKeeper: NamespaceHandling {
     // The first line comes at once, also when it says that nothing is known: the program waits for it.
     let now = parts.network()
     let waysOut = now.mark == mark ? now.waysOut : nil
-    running[slot] = Here(process: process, mark: mark, told: waysOut)
+    running[slot] = Here(process: process, mark: mark, port: port, word: word, told: waysOut)
     say(waysOut, to: process)
     // It may have become another one while the program was started.
     look(slot)
@@ -209,16 +293,25 @@ public actor NearKeeper: NamespaceHandling {
     _ = await process.ended()
     looking.cancel()
     if let record { parts.run.settle(record, parts.table) }
-    if running[slot]?.process.pid == process.pid { running[slot] = nil }
+    if running[slot]?.process.pid == process.pid {
+      running[slot]?.order?.revoke()
+      running[slot] = nil
+    }
   }
 
   /// Throws when it lives on. Nothing is started beside it then. `pid`: this one alone, and no later one.
   private func end(_ slot: Int, _ pid: Int32? = nil) async throws {
     guard let process = running[slot]?.process, pid == nil || pid == process.pid else { return }
+    running[slot]?.isLeaving = true
+    running[slot]?.order?.revoke()
+    running[slot]?.order = nil
     process.signal(SIGTERM)
     guard await process.ends([(Self.orderly, SIGKILL), (Self.afterKill, nil)], parts.clock) else {
       throw HelperFailure(.conflict, "the program that ran in this slot does not end")
     }
-    if running[slot]?.process.pid == process.pid { running[slot] = nil }
+    if running[slot]?.process.pid == process.pid {
+      running[slot]?.order?.revoke()
+      running[slot] = nil
+    }
   }
 }

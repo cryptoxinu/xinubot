@@ -56,7 +56,8 @@ public struct RoomsAdd: View {
       .padding(.bottom, Space.tight)
     }
     .background(Tint.canvas)
-    .task { if model.step == .list { await model.listen() } }
+    // Also when they have just said that this is their home: then it begins to listen.
+    .task(id: rooms.view?.place) { if model.step == .list { await model.listen() } }
     .onAppear { rooms.left = nil }
     .onDisappear { model.close() }
     .accessibilityIdentifier("add")
@@ -214,6 +215,18 @@ private struct HeardList: View {
   @Environment(\.newDevices) private var newDevices
 
   var body: some View {
+    if let network = model.network, network.asks != .no {
+      VStack(alignment: .leading, spacing: 0) {
+        if !model.houses.isEmpty { house }
+        HomeQuestion(model: rooms, network: network)
+          .padding(.horizontal, Space.l).padding(.top, Space.l)
+      }
+    } else {
+      heard
+    }
+  }
+
+  private var heard: some View {
     VStack(alignment: .leading, spacing: 0) {
       if !model.houses.isEmpty { house }
       Text(verbatim: model.sentence).font(Letters.heading).foregroundStyle(Tint.ink)
@@ -233,7 +246,11 @@ private struct HeardList: View {
           Tile(HouseIcon.symbol(heard: thing))
         }
       }
-      if !model.isAway { share }
+      if let network = model.network {
+        HomeAfterAll(model: rooms, network: network).padding(.horizontal, Space.page)
+      } else if !model.isAway, !model.isDiscoveryOff {
+        share
+      }
       if let problem = model.problem {
         Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
           .padding(.horizontal, Space.page).padding(.top, Space.l)

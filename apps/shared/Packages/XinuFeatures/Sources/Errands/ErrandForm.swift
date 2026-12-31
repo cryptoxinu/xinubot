@@ -224,7 +224,7 @@ extension ErrandLine {
   fileprivate var canBeTyped: Bool {
     switch source {
     case .answer, .figure, .owner, .draft, .known, .default, .option, .blank: true
-    case .file, .terms, .unknown: false
+    case .file, .terms, .newPassword, .unknown: false
     }
   }
 }

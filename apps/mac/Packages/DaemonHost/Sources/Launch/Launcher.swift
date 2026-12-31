@@ -59,7 +59,8 @@ public struct LaunchPlan: Sendable, Equatable {
   init(near program: [String], profile: String, data: URL) {
     self.init(
       program: "/usr/bin/sandbox-exec", arguments: ["-p", profile] + program, data: data,
-      keepsResponsibility: HostChild.near.keepsResponsibility, environment: [:])
+      keepsResponsibility: HostChild.near.keepsResponsibility, environment: ["NODE_CHANNEL_FD": "4"]
+    )
   }
 
   /// A command of a bot in the folder that this Mac has lent it (R-730). The question whether it may go into Documents is

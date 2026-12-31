@@ -73,9 +73,13 @@ final class AddingModel {
     return others.isEmpty ? [] : [(nil, "Home")] + others.map { ($0.id, $0.name) }
   }
   private var elsewhere: HouseElsewhere? { rooms?.elsewhere.first { $0.id == home } }
+  /// The network that the owner is asked about is one of the server, so it says nothing of another house.
+  var network: HouseNetwork? { home == nil ? rooms?.network : nil }
   var isAway: Bool {
-    elsewhere.map { $0.place != .here } ?? (rooms?.view?.place == .away)
+    elsewhere.map { $0.place != .here } ?? (rooms?.view?.place == .away || network != nil)
   }
+  /// Nothing can be found in the house of the server.
+  var isDiscoveryOff: Bool { home == nil && rooms?.view?.discoveryOff == true }
 
   /// Another house: what is heard there stands on the page from then on.
   func look(in home: DeviceId?) async {
@@ -90,6 +94,9 @@ final class AddingModel {
 
   /// "6 things can be heard at home."
   var sentence: String {
+    if isDiscoveryOff {
+      return "Device discovery is off. Add an account in Connections."
+    }
     if isAway { return elsewhere?.line ?? rooms?.view?.line ?? HouseWords.notHome }
     let place = elsewhere.map { "in “\($0.name)”" } ?? "at home"
     let count = candidates.count
@@ -102,7 +109,9 @@ final class AddingModel {
 
   /// Asks the server to listen, and returns when it has done so.
   func listen() async {
-    let isThere = elsewhere.map { $0.place == .here } ?? (rooms?.view?.place == .here)
+    let isThere =
+      elsewhere.map { $0.place == .here }
+      ?? (!isDiscoveryOff && rooms?.view?.place == .here)
     guard isThere, !isListening else { return }
     isListening = true
     problem = nil

@@ -14,6 +14,7 @@ import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { SECOND_LOOK, isLocalOnlyKey, mcpServer } from './settings.ts';
 import { LENDING_WORDS, houseIn, houseWords, isLending, mayLendIn, nodeIn } from './node-items.ts';
 import { notesIn, notesKey, notesWords, scopeIn } from './notes-items.ts';
+import { MAC_FOLDERS, folderWords } from './mac-folders.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 import { sendIfAllowed } from '../voices/ports.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
@@ -133,6 +134,7 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   if (mailbox !== null) return ofMailbox(r, mailbox, value);
   const telegram = setupIn(key);
   if (telegram !== null) return ofTelegram(r, telegram, value);
+  if (key.startsWith(MAC_FOLDERS)) return folderWords(r, key, value);
   const notes = notesIn(key);
   if (notes !== null) return ofNotes(r, notes, value);
   const node = nodeIn(key);

@@ -655,7 +655,7 @@ public final class Client {
         transport: workspace?.way ?? way(of: identity), signer: signer,
         deviceId: identity.deviceId, daemonPub: identity.daemonPub, epoch: identity.epoch, now: now
       ),
-      isItsOwn: workspace == nil, notifier: platform.notifier, clock: clock,
+      isItsOwn: workspace == nil, files: platform.files, notifier: platform.notifier, clock: clock,
       preview: { [identities, pictures = workspace?.keepsData == true] in
         identities.preview($0, for: identity.keys, pictures: pictures)
       },

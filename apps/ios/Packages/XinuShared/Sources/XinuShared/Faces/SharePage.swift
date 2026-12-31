@@ -208,11 +208,14 @@ public struct SharePage: View {
 
   private var field: some View {
     HStack(alignment: .bottom, spacing: Space.xs) {
-      TextField("Say something about it", text: $comment, axis: .vertical)
-        .font(Letters.entry).lineLimit(1...Size.fieldLines).focused($isWriting)
-        .padding(.vertical, Space.ten)
-        .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
-        .accessibilityIdentifier("share.comment")
+      TextField(
+        textSize.isAccessibilitySize ? "Add a note" : "Say something about it", text: $comment,
+        axis: .vertical
+      )
+      .font(Letters.entry).lineLimit(1...Size.fieldLines).focused($isWriting)
+      .padding(.vertical, Space.ten)
+      .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
+      .accessibilityIdentifier("share.comment")
       Button(action: save) {
         ComposerButton(.send).accessibilityLabel("Keep for Xinu Bot")
       }

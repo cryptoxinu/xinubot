@@ -11,7 +11,7 @@ export const SEND = { tool: 'draft_message', operation: 'send' } as const;
 /** What a connector knows of a send beside its target: who wrote in the thread, who is in it, and what the owner is shown. */
 export type SendFacts = Pick<
   Partial<StoredFacts>,
-  'recipients' | 'repliedTo' | 'threadPeople' | 'destination' | 'ownRecords' | 'shown'
+  'recipients' | 'repliedTo' | 'threadPeople' | 'destination' | 'ownRecords' | 'shown' | 'tells'
 >;
 type FactsOf = (target: SendTarget, text: string) => Promise<SendFacts>;
 const known = new Registry<AccountKind, FactsOf>('facts of a send');
@@ -42,6 +42,8 @@ export async function factsOf(
     ...given,
     repliedTo,
     destination: given?.destination ?? null,
+    // On X one order can be for several posts, and only this tells a second one from the same one in other words.
+    ...(kind === 'x' ? { writtenAt: d.editedAt } : {}),
     sendSignIn: account.signIn,
     draftHolds: untouched && grantMaySend(d) === null,
     // From the draft in the store. The voice of any other, or a text that says what a sample says, stays private.

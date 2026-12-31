@@ -135,11 +135,14 @@ public enum SecretName: Hashable, Sendable {
   case signIn(String)
   /// What follows from the recovery key, for an installation on the computer of another person (R-252).
   case workingKey
+  /// The same of a copy that comes back. It lies beside the one in force until all of the copy is put in place (R-725).
+  case comingKey
 
   public var text: String {
     switch self {
     case .signIn(let name): name
     case .workingKey: "backup.key"
+    case .comingKey: "backup.incoming"
     }
   }
 }

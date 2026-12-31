@@ -6,7 +6,7 @@ import { waitsWith } from '../connections/words.ts';
 import { bindingIn, needsOwner, reasonIn } from '../connectors/shared/account-work.ts';
 import { Unlogged, XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { untilAnswer } from './cards/for-answer.ts';
+import { NO_END } from './cards/answer-time.ts';
 import type { ToolContext, ToolResult } from './types.ts';
 
 // What the tools over the owner's accounts (mail, calendar, people) say alike: what was read, and what was not.
@@ -76,25 +76,17 @@ const waitingOf = (p: Parts, a: Account): Account | undefined =>
     if (now === null) return undefined;
     return [rootOf(r, now), now].find((x) => x.state === 'needs_sign_in' && !x.paused);
   });
-/** The run goes on when this account works again. */
-export const untilSignedIn = (
-  p: Parts,
-  a: Account,
-  ctx: Pick<ToolContext, 'clock' | 'attended'>,
-  text: string,
-): ToolResult => ({
+/** The run goes on by itself when this account works again, however long that takes: what was ordered is still wanted (R-707). */
+export const untilSignedIn = (p: Parts, a: Account, text: string): ToolResult => ({
   ...ours(text),
-  wait: {
-    ...{ needs: 'sign_in', accountId: a.id, binding: bindingOf(p, a) },
-    expiresAt: untilAnswer(ctx),
-  },
+  wait: { needs: 'sign_in', accountId: a.id, binding: bindingOf(p, a), expiresAt: NO_END },
 });
 /** The answer when nothing was read. What is no trouble of the account is thrown as it came. */
-export function notGiven(p: Parts, { account, error }: Unread, ctx: ToolContext): ToolResult {
+export function notGiven(p: Parts, { account, error }: Unread): ToolResult {
   // The run waits only for something that a sign-in brings back. What else is wrong stands on a card of its own.
   const waiting = waitingOf(p, account);
   if (waiting !== undefined)
-    return untilSignedIn(p, account, ctx, waitsWith(account.label, stateOf(waiting).reason ?? null));
+    return untilSignedIn(p, account, waitsWith(account.label, stateOf(waiting).reason ?? null));
   if (reasonIn(error) === null) throw error;
   // An account is called by its address until the owner gives it a name.
   throw new Unlogged('tool_failed', `${whyNot(p, account, error)}. Go on without it, and say so`);

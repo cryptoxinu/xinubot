@@ -15,6 +15,7 @@ struct DevicePage: View {
   @State private var macs = Reading<NodesAnswer>()
   @Environment(Client.self) private var client: Client?
   @Environment(\.macOptions) private var macOptions
+  @Environment(\.workJournal) private var workJournal
   @AppStorage(ShowTime.key) private var seconds = VaultDesk.usualTime
 
   var body: some View {
@@ -29,6 +30,8 @@ struct DevicePage: View {
         NoticesCard(workspace: workspace, stage: stage)
         AlarmsCard(workspace: workspace, stage: stage)
         if let macOptions { MacOptionsCard(options: macOptions) }
+        if macOptions != nil { MacFileSwitch().padding(Space.l).ground(.card) }
+        if let workJournal { workJournal() }
         showTime.padding(.horizontal, Space.page).padding(.top, Space.xl)
         HelperRows(macs: macs.value?.nodes ?? []) { go(.helper($0)) }
         OtherDevices(

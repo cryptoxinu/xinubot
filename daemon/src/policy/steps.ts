@@ -4,7 +4,7 @@ import { isOwnMac } from '../desk/own-mac.ts';
 import { inQuestion } from '../engine/in-question.ts';
 import { attendedTime } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
-import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
+import { type Reader, atReset, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { isOfFew, isWithinDay } from './calendar-limits.ts';
 import type { Case } from './case.ts';
@@ -12,6 +12,8 @@ import { type WHILE_CLOSED, clockStopsWork } from './closed-app.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
+import { BOTS_OWN, BY_OTHER_TOOL, NOT_ORDERED, ON_ORDER, OTHER_TOOL } from './hard-blocks.data.ts';
+import { hardBlocks } from './hard-blocks.ts';
 import {
   type AccessAnswer,
   isNewSinceSigned,
@@ -22,10 +24,10 @@ import {
   runsBrought,
   startsByItself,
 } from './kinds.ts';
-import { hardBlock } from './hard-blocks.ts';
 import { isWithinReplies } from './reply-limits.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
+import { theirMessages } from '../memory/pass/own-messages.ts';
 import { isAlsoAsked } from './owners-run.ts';
 import { bareSubject } from './readers.ts';
 import { holdsHealth, ofHealthRun } from '../tools/labels.ts';
@@ -57,13 +59,59 @@ export const exactTarget = (target: JsonObject): JsonObject => ({
   targetSha256: sha256Hex(canonicalJson(target)),
 });
 
+const HARD = 'hard.';
+const opens = (rule: Fired): boolean => Object.hasOwn(ON_ORDER, nameOf(rule));
+/** Every hard block that this action meets, one that no order opens before the others. */
+export const hardRules = (c: Case, dataRoot: string): Fired[] =>
+  hardBlocks(c, dataRoot)
+    .map((name) => fired(1, `${HARD}${name}`))
+    .toSorted((a, b) => Number(opens(a)) - Number(opens(b)));
+/** Whether an order of the owner brings a sheet for what meets these (R-711). A tool that cannot do it brings none. */
+export const opensOnOrder = (c: Case, rules: readonly Fired[]): boolean =>
+  rules.length > 0 && rules.every(opens) && !OTHER_TOOL.has(c.a.tool);
+/**
+ * It is of a form whose whole sheet the owner has signed, with the word of its button and what the page says of money. That
+ * is their order, so no model is asked for one. The press still has a card of its own.
+ */
+export const isOfSignedForm = (r: Reader, { subjects }: Pick<Case, 'subjects'>): boolean =>
+  subjects.some(
+    (s) =>
+      s.kind === 'errand' &&
+      r
+        .prepare(
+          `SELECT 1 FROM grants WHERE state = 'in_force' AND json_extract(subject, '$.kind') = 'errand'
+             AND json_extract(subject, '$.digest') = ?`,
+        )
+        .get([s.digest]) !== undefined,
+  );
+
+/** The hard blocks that stand on the sheet of a stored action. Any other one still blocks it. */
+export const onSheet = ({ rules }: Pick<Decision, 'rules'>): Fired[] => rules.filter((r) => r.step === 1);
+
+/** A device at home, the one sheet that offers "always" (R-732). */
+export const isHomeSheet = (rules: readonly Fired[]): boolean =>
+  rules.length > 0 && rules.every((r) => nameOf(r) === 'home_device');
+const nameOf = ({ ruleId }: Fired): string => ruleId.slice(HARD.length);
+/** What the bot is told of such a block, and null where it says no more than its name. */
+export function hardRefusal(rules: readonly Fired[], tool = ''): string | null {
+  const [rule] = onSheet({ rules: [...rules] });
+  if (rule === undefined) return null;
+  const why = OTHER_TOOL.has(tool) ? BY_OTHER_TOOL : NOT_ORDERED;
+  // A device at home opens in the browser alone, too.
+  const isElsewhere = opens(rule) || (tool === 'web_fetch' && nameOf(rule) === 'private_address');
+  return BOTS_OWN[nameOf(rule)] ?? (isElsewhere ? why : null);
+}
+
 /**
  * Steps 1 to 3: the rule that blocks this action, or null. `signed`: the owner approved this exact action, so the
- * silence limit does not speak of it (rule 27).
+ * silence limit does not speak of it (rule 27). `sheet`: the hard blocks that the owner is asked about, or was.
  */
-export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fired | null {
-  const hard = hardBlock(c, o.dataRoot);
-  if (hard !== null) return fired(1, `hard.${hard}`);
+export function blockOf(
+  c: Case,
+  o: { dataRoot: string; signed: boolean; sheet?: readonly Fired[] },
+): Fired | null {
+  const [hard] = hardRules(c, o.dataRoot).filter((r) => o.sheet?.some((s) => s.ruleId === r.ruleId) !== true);
+  if (hard !== undefined) return hard;
   // A tool that nobody described could forget the very fact that would stop it.
   if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
   return refusalOf(c) ?? workBlock(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
@@ -203,9 +251,15 @@ export function isBegunByOwner(r: Reader, root: Run): boolean {
     .get([root.id]);
   return first?.['source'] === 'owner';
 }
+/**
+ * Whether the owner has written something in this work themself: what they send joins a run that is at work, also one that
+ * began by itself. It says that there are words to read, and never that an act is ordered: `ownerOrder` says that.
+ */
+export const hasOwnersWord = (r: Reader, run: Run): boolean =>
+  theirMessages(r, { runs: [run.id, run.rootId] }, { most: 1 }).length > 0;
 /** The same, and nobody else had a word in it: no command line, and no device that is not theirs (R-264, R-541). */
 export const isFromOwner = (r: Reader, run: Run): boolean =>
-  isBegunByOwner(r, readRun(r, run.rootId)) && doubtOf(r, run) === null;
+  hasOwnersWord(r, run) && doubtOf(r, run) === null;
 
 /**
  * Writes of a run that stay in its own talk or workspace, and those that only bring the owner something to decide. By the

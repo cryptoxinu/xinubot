@@ -72,15 +72,18 @@ import XinuSync
 
   /// Nobody tells of a new day or of a file that was saved, so the copy alone would stand as fresh.
   @Test func aViewWithRowsOfASourceIsReadAnewWhenItIsOpened() async {
+    let start = ContinuousClock.now
+    reader.instant = { start }
     host.kept[id] = ViewCopy(view: withRows())
     host.views[id] = withRows()
     await reader.follow(1)
     #expect(host.reads == 1 && reader.model.freshness == .fresh)
     await reader.follow(1)
     #expect(host.reads == 1, "it was read a moment ago")
-    reader.readsAgainAfter = .zero
+    reader.instant = { start + .seconds(60) }
     await reader.follow(1)
     #expect(host.reads == 2)
+    reader.instant = { start + .seconds(120) }
     host.failure = TransportError.hostSilent
     await reader.follow(1)
     #expect(reader.model.freshness == .old(.cannotReach))
@@ -359,6 +362,7 @@ import XinuSync
   }
 
   @Test func undoStopsWhenTheCardGoesEvenIfTheViewStays() async {
+    reader.undoTime = .seconds(3600)
     host.views[id] = Samples.shown(rev: 2)
     host.changed = ViewLastChange(at: Date.now.millis, line: "Added the 14:05")
     await reader.follow(2)

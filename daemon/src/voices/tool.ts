@@ -1,7 +1,7 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { forAnswer, untilAnswer } from '../tools/cards/for-answer.ts';
+import { NO_END, forAnswer } from '../tools/cards/answer-time.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
@@ -191,7 +191,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     const cardId = ctx.cards.create('question', questionFor(e) as unknown as Json);
     return {
       ...{ origin: 'system', content: facts({ status: 'waiting', code: 'ambiguous_target', cardId }) },
-      wait: forAnswer(ctx, cardId),
+      wait: forAnswer(cardId),
     };
   }
   /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */
@@ -209,7 +209,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     if (isAnswer(ctx.runId) && !isOver) return told(made, came, WAITS_ALONE);
     return {
       ...told(made, came),
-      ...(isOver ? {} : { wait: { needs: 'draft_review', draftId: id, expiresAt: untilAnswer(ctx) } }),
+      ...(isOver ? {} : { wait: { needs: 'draft_review', draftId: id, expiresAt: NO_END } }),
     };
   }
   const whoNote = (d: Draft, { clock }: ToolContext): string =>

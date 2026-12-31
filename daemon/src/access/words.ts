@@ -21,6 +21,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const PLACES =
+  'Look at the places of a task you taught it and compare what they show. It books and pays nothing there';
 const SOUND =
   'Write down what is said in recordings you send or that lie in those folders. That happens on your Mac';
 const BROWSE =
@@ -67,6 +69,8 @@ const OTHER_MAC_ACTS =
 const ANSWERING =
   'Put one sheet before you to answer one conversation for you until it is done, tell you of it, and stop. Nothing is answered without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const HOME_LOOK =
+  'Look through a camera whose picture you have switched on, when you ask for it or a routine of yours names it';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
 const HOME_PLACE =
@@ -122,6 +126,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
+  'lookup.open': PLACES,
+  'lookup.search': PLACES,
+  'lookup.read': PLACES,
+  'lookup.close': PLACES,
+  'lookup.compare': PLACES,
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'skills.learned': TOOLS,
@@ -178,6 +187,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.picture': BROWSE,
   'browse.save': BROWSE,
   'browse.close': BROWSE,
+  'browse.sites': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
   'health.read': NUMBERS,
@@ -285,6 +295,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,
+  'house.look': HOME_LOOK,
   'house.name': HOME,
   'house.room': HOME,
   'house.group': HOME,
@@ -348,6 +359,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
   'browser.act': `Pressing and filling in on websites, except for ${LOOKING_UP}`,
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
+  'sign_in.sign_out': 'Ending a login of yours at a website',
   'computer.open': OWN_MAC_ACTS,
   'computer.act': OWN_MAC_ACTS,
   'other_mac.lend': OTHER_MAC_ACTS,
@@ -367,7 +379,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.enable': PLANNING,
   'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
-  'mail.leave_list': 'Asking a mailing list to take you off',
+  'mail.leave_list': 'Asking a mailing list to take you off, where you did not order it',
   'slack.react': 'Putting a reaction on a Slack message in your name',
   'slack.delete_own': 'Taking back something you wrote in Slack',
   'x.delete_own': 'Deleting a post of yours on X',

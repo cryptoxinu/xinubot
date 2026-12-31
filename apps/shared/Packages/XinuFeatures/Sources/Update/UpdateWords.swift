@@ -99,6 +99,12 @@ struct UpdateLook: Equatable {
       look.text = "A backup is made first. That takes a few minutes."
       (look.isBusy, look.step) = (true, nil)
     case .ready:
+      if ready.reason == "not_reached" {
+        look.title = "Waiting for a connection"
+        look.text = "Your approval is saved. Your bot will check the update again in a minute."
+        (look.tone, look.step) = (.quiet, nil)
+        return look
+      }
       look.title = "Version \(offer.version) can come"
       look.text = "You agreed, and the backup is made. \(host) puts it in place next."
       (look.tone, look.step) = (.good, nil)
@@ -171,7 +177,7 @@ struct UpdateLook: Equatable {
         title: "Update this app",
         text: isPhone
           ? "Xinu Bot on your Mac is newer than this app understands. Install the newest version of the app. \(rest)"
-          : "Xinu Bot on your bot’s computer is newer than this app understands. Download the newest version of the app and put it in place. \(rest)",
+          : "Xinu Bot on your bot’s computer is newer than this app understands. Sign in to get the approved Mac app from its draft, or ask the person who set it up. \(rest)",
         tone: .warn, step: isPhone ? nil : releases.map(Step.release))
     case .daemon:
       return UpdateLook(
@@ -300,7 +306,7 @@ struct UpdateLook: Equatable {
       look.tone = .warn
     case .noSource:
       look.text =
-        "This build of Xinu Bot does not know where its releases lie, so it looks for none."
+        "Private updates could not be checked. On the Mac, open Xinu Host, then Setup and Private Updates."
       look.tone = .warn
     default: break
     }
@@ -337,6 +343,7 @@ struct UpdateLook: Equatable {
   static func reason(_ code: String) -> String {
     switch code {
     case "not_reached": "The place where releases lie could not be reached."
+    case "withdrawn": "This build is no longer available. Your current version is still running."
     case "no_release": "What lies there is no release of Xinu Bot."
     case "wrong_digest": "The download was not the build that you signed for."
     case "no_provenance":

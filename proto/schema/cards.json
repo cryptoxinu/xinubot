@@ -687,7 +687,7 @@
       }
     },
     "ProposedRule": {
-      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.",
+      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: what the owner has to know first, as that they did not name this themselves, and a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.",
       "type": "object",
       "additionalProperties": false,
       "required": ["bot", "slug", "name", "spans", "tested", "changes", "overlaps", "isTapEnough"],
@@ -1148,7 +1148,7 @@
       }
     },
     "HouseAsk": {
-      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "parts", "set"],
@@ -1159,6 +1159,7 @@
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
         "words": { "type": "string", "maxLength": 40 },
+        "ordered": { "type": "boolean" },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/HouseAskStep" }, "maxItems": 20 }
       }
     },
@@ -1471,6 +1472,16 @@
         "field": { "type": "string", "maxLength": 40 }
       }
     },
+    "ErrandFromNewPassword": {
+      "description": "The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field"],
+      "properties": {
+        "kind": { "const": "new_password" },
+        "field": { "type": "string", "maxLength": 40 }
+      }
+    },
     "ErrandFromOption": {
       "description": "value: of the option, not its text. bot: a bot chose it.",
       "type": "object",
@@ -1519,6 +1530,7 @@
         { "$ref": "#/$defs/ErrandFromOwner" },
         { "$ref": "#/$defs/ErrandFromDraft" },
         { "$ref": "#/$defs/ErrandFromTerms" },
+        { "$ref": "#/$defs/ErrandFromNewPassword" },
         { "$ref": "#/$defs/ErrandFromOption" },
         { "$ref": "#/$defs/ErrandFromDefault" },
         { "$ref": "#/$defs/ErrandFromBlank" },
@@ -1567,7 +1579,7 @@
       ]
     },
     "ErrandInstruction": {
-      "description": "Written before any page was read. message or card: where the owner named the address.",
+      "description": "Written before any page was read. message or card: where the owner ordered it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["errandId", "site", "address", "purpose", "device", "at"],
@@ -1690,13 +1702,26 @@
       }
     },
     "ErrandCarries": {
-      "description": "to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.",
+      "description": "to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page.",
       "type": "object",
       "additionalProperties": false,
       "required": ["to", "names"],
       "properties": {
         "to": { "type": "array", "items": { "type": "string", "maxLength": 2100 }, "maxItems": 40 },
-        "names": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 }
+        "names": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 },
+        "buttons": { "type": "array", "items": { "$ref": "#/$defs/ErrandButton" }, "maxItems": 20 }
+      }
+    },
+    "ErrandButton": {
+      "description": "The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "label"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "maxLength": 500 },
+        "to": { "type": "string", "maxLength": 2100 },
+        "sends": { "type": "string", "maxLength": 200 }
       }
     },
     "ErrandMoney": {
@@ -2178,12 +2203,16 @@
       "required": ["label", "state", "found"],
       "properties": {
         "label": { "type": "string", "maxLength": 300 },
+        "mac": { "$ref": "common.json#/$defs/DeviceId" },
+        "seenAt": { "$ref": "common.json#/$defs/Millis" },
+        "waiting": { "type": "boolean" },
         "state": {
           "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
           "type": "string",
           "enum": [
             "searched",
             "offline",
+            "not_allowed_yet",
             "no_permission",
             "needs_sign_in",
             "not_covered",

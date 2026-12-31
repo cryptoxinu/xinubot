@@ -21,23 +21,24 @@ export const releasesIn = (root: string): string[] =>
         .sort(byVersion)
     : [];
 
-/** Withdrawn versions still have installed apps. Drafts, including signed drafts, never did. */
+/** Successful approvals include withdrawn builds. Public CI never gets private storage access. */
 export function publishedTags(root: string): Set<string> {
+  if (releasesIn(root).length === 0) return new Set();
   const published = execFileSync(
     'gh',
     [
       'api',
       '--paginate',
-      'repos/{owner}/{repo}/releases?per_page=100',
+      'repos/{owner}/{repo}/actions/workflows/release-offer.yml/runs?per_page=100',
       '--jq',
-      '.[] | select(.draft == false) | .tag_name',
+      '.workflow_runs[] | select(.event == "workflow_dispatch" and .conclusion == "success") | .head_branch',
     ],
     { cwd: root, encoding: 'utf8' },
   );
   return new Set(published.split('\n'));
 }
 
-/** A signed draft already has a tag. Only a public release could be the build an owner is coming from. */
+/** A signed draft already has a tag. Only an approved build could be the build an owner is coming from. */
 export function buildable(root: string, published: ReadonlySet<string>): string[] {
   const tags = new Set(git(root, ['tag', '--list', 'mac-v*']).split('\n'));
   return releasesIn(root).filter((v) => tags.has(`mac-v${v}`) && published.has(`mac-v${v}`));

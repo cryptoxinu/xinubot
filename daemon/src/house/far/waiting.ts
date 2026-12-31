@@ -5,10 +5,10 @@ import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { Acts, Cause, Target } from '../acts.ts';
 import { outcomeLine } from '../cards.ts';
-import { classOf } from '../classes.ts';
+import { classOf, hasChoice } from '../classes.ts';
 import { type Ability, type Limits, type Value, LIGHT, isAct } from '../model.ts';
 import { readPart } from '../rows.ts';
-import { signFor, wouldDo } from '../words.ts';
+import { ONCE_OVER_NEVER, signFor, wouldDo } from '../words.ts';
 import { isBack, quoted, willDo } from './words.ts';
 
 /** An order to shut, lock or switch something off, or to heat, is still meant hours later. Any other one is not. */
@@ -196,7 +196,8 @@ export class Waiting {
           continue;
         }
         if (row.needsSignature || classOf(part.kind, ability, value, part.limits) === 'guarded') {
-          this.#finish(t, row, isBack(this.#o.nameOf(t, home), signFor(part, target)), {
+          const never = hasChoice(part) && part.choice === 'never' ? ` ${ONCE_OVER_NEVER}` : '';
+          this.#finish(t, row, isBack(this.#o.nameOf(t, home), `${signFor(part, target)}${never}`), {
             kind: 'sign',
             parts: [part.id],
             set: [{ ability, value }],

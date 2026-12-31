@@ -20,6 +20,7 @@ import {
   type Classed,
   type ControlClass,
   type ControlFacts,
+  type MoneyLines,
   type PaymentFacts,
   type SiteRule,
   chargesOn,
@@ -37,7 +38,7 @@ import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
 import { type Going, Guard, type GuardRules } from './guard.ts';
-import { alongOf, besideFields, chosenOf } from './forms.ts';
+import { type PlaceOf, alongOf, besideFields, chosenOf } from './forms.ts';
 import {
   Finder,
   LED_ON,
@@ -46,8 +47,11 @@ import {
   type Sending,
   answerTo,
   answersOf,
-  asks,
+  contentOf,
   flat,
+  isRepeated,
+  tells,
+  withoutHeld,
 } from './requests.ts';
 import {
   type RawAsk,
@@ -57,6 +61,7 @@ import {
   controlAt,
   cover,
   coverWhole,
+  formAround,
   isMet,
   maybeClosed,
   readAround,
@@ -117,6 +122,8 @@ interface Strayed {
 export interface Holding {
   to?: readonly string[];
   sends?: true;
+  /** A new password may be typed. */
+  makesAccount?: true;
 }
 interface Known {
   line: Line;
@@ -173,6 +180,8 @@ export interface Judged extends Classed {
   facts: ControlFacts | null;
   raw: RawControl | null;
   url: string | null;
+  /** Of an order or signature: what the page says of money at this moment. */
+  money?: MoneyLines;
 }
 
 const noPicture = (): XinuError =>
@@ -217,6 +226,9 @@ export class Tab {
   #strayed: Strayed | null = null;
   /** Something of the last press has left the page that can have been the form. */
   #isOut = false;
+  /** What of the form has left the page at the last press, and what was held back because it had left already. */
+  readonly #gone = new Set<string>();
+  #held: Pick<Going, 'url' | 'method'>[] = [];
   /** The page wanted to send its form while a field was filled in, and was not let. */
   #sentItself = false;
   /** Whom the form may reach. */
@@ -314,19 +326,22 @@ export class Tab {
    * the form is in it, or when it is the one that Chrome makes of that form. Whatever else the page asks for beside it
    * proves nothing, and one that fails beside it leaves it open.
    */
-  get #answerToForm(): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted'> {
+  get #answerToForm(): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted' | 'isRepeated'> {
     const strayed = this.#strayed && { strayed: this.#strayed.host, wanted: this.#strayed.origins };
     // A question that is still open can be the first half of it.
-    const isOpen = this.#sent.some((s) => !s.isOver);
+    const sent = withoutHeld(this.#sent, this.#held);
+    const isOpen = sent.some((s) => !s.isOver);
     if (!this.#isOut && !isOpen)
       return strayed === null ? { pressed: 'nothing' } : { pressed: 'held', ...strayed };
     // Whatever the site says beside it: a part of it was to go to somebody else.
     if (strayed !== null) return { pressed: 'unsure', ...strayed };
-    const answer = this.#form === null ? null : answerTo(this.#form, this.#sent);
-    return answer === null ? { pressed: 'unsure' } : { pressed: 'seen', lastRequest: answer };
+    const answer = this.#form === null ? null : answerTo(this.#form, sent);
+    if (answer !== null) return { pressed: 'seen', lastRequest: answer };
+    const isTwice = this.#form !== null && isRepeated(this.#form, sent);
+    return { pressed: 'unsure', ...(isTwice ? { isRepeated: true as const } : {}) };
   }
   get #answers(): Sent {
-    return answersOf(this.#sent, this.#form);
+    return answersOf(withoutHeld(this.#sent, this.#held), this.#form);
   }
   get snapshotId(): string | null {
     return this.#look?.id ?? null;
@@ -393,7 +408,8 @@ export class Tab {
   /** What the last press has done counts no more. */
   #begins(): void {
     [this.#sent, this.#form, this.#strayed] = [[], null, null];
-    [this.#isOut, this.#sentItself] = [false, false];
+    [this.#isOut, this.#sentItself, this.#held] = [false, false, []];
+    this.#gone.clear();
   }
   /** Nobody fills in a form here any more, so nothing that leaves the page is held back. */
   async letGo(): Promise<void> {
@@ -688,7 +704,9 @@ export class Tab {
     this.#look.known.set(ref, known);
     const now = this.#judge(known, a);
     if (isStricter(now.class, then.class)) throw stale();
-    return now;
+    return now.class === 'order' || now.class === 'sign'
+      ? { ...now, money: moneyLines(documents.said.map((d) => d.text)) }
+      : now;
   }
 
   /**
@@ -702,7 +720,7 @@ export class Tab {
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
-    { to, sends }: Holding = {},
+    { to, sends, makesAccount }: Holding = {},
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -722,7 +740,7 @@ export class Tab {
     // Zero would be no limit at all for the library.
     const left = (): number => Math.max(1, end - this.#p.clock.elapsed());
     try {
-      await this.#reach(a, target, look, left);
+      await this.#reach(a, target, look, left, makesAccount === true);
       if (to !== undefined) {
         this.#to = to;
         await this.#guard.hold((r) => this.#mayGo(r, isFilling));
@@ -825,11 +843,12 @@ export class Tab {
     const holds = this.#finder.isIn(r.url, r.body);
     if (this.#to.includes(url.origin)) {
       // A page that goes on by itself with what stands in it has sent its form.
-      const isForm = r.isDocument && (!onlyAsks || r.hasBody || holds || asks(r.url, this.#short));
+      const isForm = r.isDocument && (!onlyAsks || r.hasBody || holds || tells(r.url, this.#short, this.url));
       if (isFilling && isForm) {
         this.#sentItself = true;
         return false;
       }
+      if (!onlyAsks && !isFilling && (r.isDocument || holds) && this.#isAgain(r)) return false;
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
     }
@@ -839,6 +858,20 @@ export class Tab {
     const isForm = holds || isUnread || (r.isDocument && !onlyAsks);
     if (!isForm && (onlyAsks || isOfSite)) return true;
     if (isForm) this.#stray(url);
+    return false;
+  }
+  /**
+   * The page sends its form once more with the same in it, as one does that has two listeners for its button: the owner has
+   * signed for one press, so this one stays here. A site that leads the form on asks for it again itself.
+   */
+  #isAgain(r: Going): boolean {
+    if (r.isLedOn) return false;
+    const content = contentOf(r);
+    if (this.#gone.has(content)) {
+      this.#held = [...this.#held, { url: r.url, method: r.method }];
+      return true;
+    }
+    this.#gone.add(content);
     return false;
   }
   #stray(url: URL): void {
@@ -930,7 +963,13 @@ export class Tab {
    * Until the element can take what comes to it. Nothing is pressed or typed here, so what ends here was not given to
    * the page. The library's own trial press is not used: its events can be heard by a page that listens early enough.
    */
-  async #reach(a: BrowserAct, target: Locator | null, look: Look, left: () => number): Promise<void> {
+  async #reach(
+    a: BrowserAct,
+    target: Locator | null,
+    look: Look,
+    left: () => number,
+    makesAccount: boolean,
+  ): Promise<void> {
     if (a.kind === 'key' && target === null) {
       // Nobody can say where the next field is, and it could be the one of the check.
       if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
@@ -950,7 +989,7 @@ export class Tab {
     if (a.kind === 'select' && raw?.tag !== 'select')
       throw new XinuError('invalid_argument', 'this is no list of the page: click it, then click a choice');
     if (a.kind === 'type') {
-      if (raw?.isSecret === true)
+      if (raw?.isSecret === true && !(makesAccount && raw.inputType === 'password'))
         throw new XinuError(
           'policy_blocked',
           'this field is for a secret, which the owner types: use sign_in for a login, and else ask them for it',
@@ -995,7 +1034,11 @@ export class Tab {
       case 'select':
         return void (await target.selectOption(a.values, { timeout: left() }));
       case 'type':
-        return this.#type(a.text, a.replace === true, target, raw, left);
+        await this.#type(a.text, a.replace === true, target, raw, left);
+        // Nobody can read it later, so it is looked at here whether the page took it as it is.
+        if (raw?.isSecret === true && (await target.inputValue({ timeout: left() })) !== a.text)
+          throw new XinuError('tool_failed', 'the page does not take this password as it is');
+        return;
       case 'upload': {
         if (raw?.inputType === 'file') return target.setInputFiles([...files], { timeout: left() });
         const [chooser] = await Promise.all([
@@ -1333,11 +1376,18 @@ export class Tab {
       this.#closedBeside(),
     ]);
     const own = siteOf(this.url);
+    const framed = await Promise.all(
+      wholes.map(async ({ f, x }) => {
+        const all = isOfCheck(f) ? [] : (x ?? []);
+        const asks = all.some((w) => w.place !== '' && w.shown + w.unread > 0);
+        return { f, all, within: asks ? await this.#formsAround(f) : [] };
+      }),
+    );
     const chosen = chosenOf(
-      wholes.flatMap(({ f, x }) => {
+      framed.flatMap(({ f, all, within }) => {
         const origin = originOf(f.url());
         const isForeign = origin === 'null' || !isOneSite(siteOf(f.url()), own);
-        return isOfCheck(f) ? [] : (x ?? []).map((w) => ({ ...w, origin, isForeign }));
+        return all.map((w) => ({ ...w, origin, isForeign, within: within ?? [] }));
       }),
     );
     const fields = questions.flatMap((r) =>
@@ -1346,6 +1396,7 @@ export class Tab {
     const unread =
       questions.filter((r) => r === 'unread').length +
       wholes.filter(({ f, x }) => x === null && !f.isDetached() && !isOfCheck(f)).length +
+      framed.filter(({ f, within }) => within === null && !f.isDetached()).length +
       sum(chosen.parts.map((w) => w.unread)) +
       closed;
     const known = [...look.known].filter(
@@ -1371,23 +1422,8 @@ export class Tab {
     return {
       ...{ snapshotId: look.id, url: this.url, origin: this.origin, fields },
       sendsTo: unique(forms.map((f) => f.actionOrigin)).toSorted(),
-      sendsAt: unique(
-        known.flatMap(([, k]) => {
-          const form = k.raw?.form;
-          if (form?.isReal !== true || k.facts?.submits !== true) return [];
-          return [
-            `${form.method.toUpperCase()} ${URL.parse(form.action, this.#frameAt(k)?.url())?.href ?? ''}`,
-          ];
-        }),
-      ),
-      // The button that is pressed sends its own name with the rest.
-      along: [
-        ...beside.along,
-        ...buttons.flatMap((r) =>
-          r.name === '' || r.inputType === 'image' ? [] : [alongOf(r.name, r.value)],
-        ),
-      ],
-      ...{ loose: beside.loose, unread },
+      sendsAt: unique(known.flatMap(([, k]) => this.#sendsAt(k) ?? [])),
+      ...{ along: beside.along, loose: beside.loose, unread },
       ...(doubt === undefined ? {} : { doubt }),
       ...(step === undefined ? {} : { stepText: step }),
       ...(steps.length === 0 ? {} : { steps: steps.slice(0, MOST_STEPS) }),
@@ -1405,16 +1441,44 @@ export class Tab {
       controls: known.flatMap(([ref, k]) =>
         k.facts === null || FIELDS.has(k.line.role) || k.line.role === 'link'
           ? []
-          : [{ ref, name: k.line.name, class: this.#classOf(ref, k), submits: k.facts.submits === true }],
+          : [this.#controlOf(ref, k)],
       ),
       payment: { ...look.money, chargeWords: chargesOn(texts) },
       money: moneyLines(texts),
       ...{ said: this.#saidBy(said), ...this.#answerToForm },
     };
   }
+  /** The forms in which this frame stands, in the document around it and in those around that. Null: nobody can say it. */
+  async #formsAround(frame: Frame): Promise<PlaceOf[] | null> {
+    const found: PlaceOf[] = [];
+    for (let at = frame; ;) {
+      const parent = at.parentFrame();
+      if (parent === null) return found;
+      const place = await this.#soon(at.frameElement().then((el) => el.evaluate(formAround)));
+      if (place === null) return null;
+      if (place !== '') found.push({ origin: originOf(parent.url()), place });
+      at = parent;
+    }
+  }
   /** What each document says, by whose it is. Without the frames there is only one. */
   #saidBy(said: readonly RawMoney[]): { origin: string; text: string }[] {
     return said.map((d) => ({ origin: d.origin, text: d.text.slice(0, MOST_TEXT) }));
+  }
+  /** How and to which address this button sends its form. */
+  #sendsAt(k: Known): string | null {
+    const form = k.raw?.form;
+    if (form?.isReal !== true || k.facts?.submits !== true) return null;
+    return `${form.method.toUpperCase()} ${URL.parse(form.action, this.#frameAt(k)?.url())?.href ?? ''}`;
+  }
+  #controlOf(ref: string, k: Known): FormFacts['controls'][number] {
+    const [to, { raw }] = [this.#sendsAt(k), k];
+    const submits = k.facts?.submits === true;
+    const adds = submits && raw !== null && raw.name !== '' && raw.inputType !== 'image';
+    return {
+      ...{ ref, name: k.line.name, class: this.#classOf(ref, k), submits },
+      ...(to === null ? {} : { to }),
+      ...(adds ? { sends: alongOf(raw.name, raw.value) } : {}),
+    };
   }
   #classOf(ref: string, k: Known): ControlClass {
     return this.#judge(k, { kind: 'click', ref }).class;
@@ -1490,6 +1554,7 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
   return {
     ...{ ref, key: `${frameOrigin}/${f.key}`, frameOrigin, label: f.label, tag: f.tag },
     ...{ required: f.required, visible: f.visible, value },
+    ...(raw.isSecret && raw.isFilled ? { isFilled: true as const } : {}),
     ...(f.help === '' ? {} : { help: f.help }),
     ...(f.inputType === '' ? {} : { inputType: f.inputType }),
     ...(f.token === '' ? {} : { token: f.token }),

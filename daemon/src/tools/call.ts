@@ -6,8 +6,7 @@ export const TOOL_CALL = 'tool_call';
 /** What the model writes to use a tool that is not among those it was given. The executor puts the target in its place. */
 export const toolCall: Tool = {
   name: TOOL_CALL,
-  description:
-    'Use a tool that tool_search found. Give its name, one of its operations and the arguments for that operation.',
+  description: 'Call a tool found by tool_search.',
   load: 'always',
   operations: {
     call: {

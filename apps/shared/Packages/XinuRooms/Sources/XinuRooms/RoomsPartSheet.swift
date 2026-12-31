@@ -259,11 +259,12 @@ private struct PartLimits: View {
     let now = part.targets
     VStack(alignment: .leading, spacing: 0) {
       Sentence {
-        ForEach(["It", "is", "set", "to", "stay", "between"], id: \.self, content: word)
+        Text("It is set to stay between").font(Letters.message)
+          .fixedSize(horizontal: false, vertical: true)
         pill(now.lowerBound, "part.least", choices.filter { $0 < now.upperBound }) {
           model.keep(part, between: $0...now.upperBound)
         }
-        word("and")
+        Text("and").font(Letters.message)
         pill(now.upperBound, "part.most", choices.filter { $0 > now.lowerBound }) {
           model.keep(part, between: now.lowerBound...$0)
         }
@@ -272,10 +273,6 @@ private struct PartLimits: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  private func word(_ word: String) -> some View {
-    Text(verbatim: word).font(Letters.message).frame(minHeight: Size.touch)
   }
 
   private func pill(

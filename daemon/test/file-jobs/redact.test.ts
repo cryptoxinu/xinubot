@@ -466,7 +466,7 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     assert.equal(stateOf(x), 'cancelled');
     assert.deepEqual([opsOf(x).includes('rebuild'), x.shown()], [false, []]);
   });
-  it('file hold: an update cancels the run, and the next daemon finishes the agreed job', async (t) => {
+  it('file hold: an update parks the run, and the next daemon finishes the agreed job', async (t) => {
     const timers = watchTimers(t);
     // The simulated crash abandons the old daemon without cancelling its unlock timer.
     t.after(() => timers.open.forEach((timer) => timer.cancel()));
@@ -474,7 +474,7 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     const pause = x.p.port('engine').pause('update');
     await w.end();
     await pause;
-    assert.equal(x.p.run(w.run.id).state, 'cancelled');
+    assert.equal(x.p.run(w.run.id).state, 'running');
     assert.equal(stateOf(x), 'review');
     await x.p.crash();
     // A paused start leaves file jobs dormant until the update releases its hold.

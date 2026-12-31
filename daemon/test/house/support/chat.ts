@@ -1,14 +1,16 @@
-import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
 import type { Audience } from '../../../src/engine/automation-visibility.ts';
+import { readLook } from '../../../src/policy/owner-order.ts';
+import type { ReadOwner } from '../../../src/policy/owner-reader.ts';
+import { enrol, newSigner } from '../../support/signer.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { Describing } from '../../../src/house/describing.ts';
 import type { Fault } from '../../../src/house/rules/check.ts';
 import type { RanBy, Wished } from '../../../src/house/rules/maker.ts';
 import type { Place } from '../../../src/house/rules/types.ts';
 import { HouseTalk } from '../../../src/house/talk.ts';
-import { houseTool } from '../../../src/house/tool.ts';
+import { type HouseToolParts, houseTool } from '../../../src/house/tool.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
 import { signed } from '../../support/engine-start.ts';
 import { NO_LABELS, typed } from '../../support/temp-store.ts';
@@ -29,9 +31,13 @@ export interface Shown {
 export async function chatHouse(
   t: TestContext,
   has: (d: FakeDriver) => void,
+  /** With it another Mac stands in the lake house, where these things are. */
   there?: (d: FakeDriver) => void,
+  reader: ReadOwner | null = null,
+  eyes: HouseToolParts['eyes'] = () => null,
 ) {
   const h = await fakeHouse(t, { has, ...(there === undefined ? {} : { there }) });
+  if (reader !== null) h.store.tx((tx) => enrol(tx, newSigner(PHONE), { at: h.clock.now() }));
   const parts = { house: h.house, clock: h.clock, log: () => h.log, store: () => h.store };
   const talk = new HouseTalk(parts);
   /** What this talk has read, as the engine keeps it. */
@@ -62,6 +68,9 @@ export async function chatHouse(
   };
   const tool = houseTool({
     ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },
+    log: parts.log,
+    eyes,
+    judgeLook: (act) => readLook(h.store, h.clock.now(), reader, act),
   });
   let n = 0;
   const opens = (id: string, space: string): void =>
@@ -80,26 +89,34 @@ export async function chatHouse(
     return id;
   };
 
-  /** A message of his with its run, as the engine has it once the run has taken it. */
-  function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD) {
+  /**
+   * A message of his with its run, as the engine has it once the run has taken it. `proof`: how it came in, which only the
+   * store writes, and only with the message.
+   */
+  function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD, proof?: string) {
     n += 1;
     return h.store.tx((x) => {
       x.prepare("UPDATE runs SET state = 'succeeded'").run([]);
-      const said = { deviceId: PHONE, clientOpId: `op_${n}`, threadId, blocks };
+      const from = { deviceId: PHONE, clientOpId: `op_${n}`, threadId, blocks };
+      const said = proof === undefined ? from : { ...from, proof };
       const { messageId: id, runId } = x.acceptOwnerMessage(said);
       x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, id]);
       return { id, runId, threadId };
     });
   }
   /** The run has read what somebody else wrote, with this tool. */
-  const readsWith = (runId: string, name: string): void =>
+  const readsWith = (
+    runId: string,
+    name: string,
+    operation = 'fetch',
+    labels: Labels = { ...NO_LABELS, untrusted: true },
+  ): void =>
     h.store.tx((x) => {
       const stepId = `stp_${pad(100 + n)}`;
-      const labels = { ...NO_LABELS, untrusted: true };
       x.prepare(
         `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, started_at, created_at)
-         VALUES (?, ?, 1, 'tool', ?, 'fetch', ?, 'succeeded', 1, 1)`,
-      ).run([stepId, runId, name, JSON.stringify(labels)]);
+         VALUES (?, ?, 1, 'tool', ?, ?, ?, 'succeeded', 1, 1)`,
+      ).run([stepId, runId, name, operation, JSON.stringify(labels)]);
       read = { labels, sources: ['untrusted', 'outside'].map((label) => ({ label, tool: name, stepId })) };
     });
   const cards = (): Shown[] =>
@@ -120,8 +137,8 @@ export async function chatHouse(
     ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
     ...{ clock: h.clock, progress: () => undefined },
     cards: { create: () => '', update: () => undefined },
-    blobs: undefined as never,
-    commit: () => assert.fail('the house writes with a transaction of its own'),
+    blobs: h.blobs,
+    commit: (fn) => h.store.tx(fn),
     ...o,
   });
   const effectOf = (op: string, args: unknown, ctx: ToolContext): string => {
@@ -145,8 +162,10 @@ export async function chatHouse(
     /** He taps a button of a card. */
     taps(id: string, answer: Json): void {
       h.store.tx((x: Tx) => {
+        const at = x.prepare('SELECT thread_id FROM cards WHERE id = ?').get([id]);
         const card = {
           ...{ id, kind: 'house', body: cards().find((c) => c.id === id)?.body },
+          threadId: at?.['thread_id'],
         } as unknown as CardRecord;
         const said = talk.answer(x, card, answer, { deviceId: PHONE } as never);
         if (said !== 'stays') x.updateCard(id, { state: 'resolved', resolvedBy: PHONE, body: said.final });

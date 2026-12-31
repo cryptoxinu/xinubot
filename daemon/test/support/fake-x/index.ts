@@ -17,6 +17,7 @@ export interface FakePost {
   history: string[];
   key?: string;
   media: string[];
+  urls?: { url: string; expanded_url: string }[];
   madeWithAi: boolean;
   gone: boolean;
 }
@@ -244,7 +245,11 @@ export class FakeX {
         ...{ id: p.id, text: p.text, author_id: p.author, conversation_id: p.conversation },
         ...{ created_at: new Date(p.at).toISOString(), edit_history_tweet_ids: p.history },
         ...(about.length === 0 ? {} : { referenced_tweets: about }),
-        entities: { mentions: p.names.map((n) => ({ id: n, username: user(n).handle, start: 0, end: 1 })) },
+        ...(p.media.length > 0 ? { attachments: { media_keys: p.media } } : {}),
+        entities: {
+          urls: p.urls ?? [],
+          mentions: p.names.map((n) => ({ id: n, username: user(n).handle, start: 0, end: 1 })),
+        },
         edit_controls: {
           is_edit_eligible: this.#mayEdit(p),
           edits_remaining: Math.max(0, MOST_EDITS + 1 - p.history.length),

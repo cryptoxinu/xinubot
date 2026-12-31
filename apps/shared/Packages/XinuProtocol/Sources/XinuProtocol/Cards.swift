@@ -1299,7 +1299,7 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   }
 }
 
-/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.
+/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: what the owner has to know first, as that they did not name this themselves, and a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.
 public struct ProposedRule: Codable, Sendable, Equatable {
   public var bot: Slug
   public var slug: Slug
@@ -2269,7 +2269,7 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
   public var message: MessageId?
@@ -2277,15 +2277,17 @@ public struct HouseAsk: Codable, Sendable, Equatable {
   public var parts: [PartId]
   public var set: [HouseSetting]
   public var words: String?
+  public var ordered: Bool?
   public var steps: [HouseAskStep]?
 
-  public init(kind: Kind, message: MessageId? = nil, homes: [HouseAskHome]? = nil, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
+  public init(kind: Kind, message: MessageId? = nil, homes: [HouseAskHome]? = nil, parts: [PartId], set: [HouseSetting], words: String? = nil, ordered: Bool? = nil, steps: [HouseAskStep]? = nil) {
     self.kind = kind
     self.message = message
     self.homes = homes
     self.parts = parts
     self.set = set
     self.words = words
+    self.ordered = ordered
     self.steps = steps
   }
 
@@ -2900,6 +2902,28 @@ public struct ErrandFromTerms: Codable, Sendable, Equatable {
   }
 }
 
+/// The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is.
+public struct ErrandFromNewPassword: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+
+  public init(field: String) {
+    self.kind = "new_password"
+    self.field = field
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "new_password", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+  }
+}
+
 /// value: of the option, not its text. bot: a bot chose it.
 public struct ErrandFromOption: Codable, Sendable, Equatable {
   public let kind: String
@@ -3001,6 +3025,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
   case owner(ErrandFromOwner)
   case draft(ErrandFromDraft)
   case terms(ErrandFromTerms)
+  case newPassword(ErrandFromNewPassword)
   case option(ErrandFromOption)
   case `default`(ErrandFromDefault)
   case blank(ErrandFromBlank)
@@ -3016,6 +3041,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case "owner": self = .owner(try ErrandFromOwner(from: decoder))
     case "draft": self = .draft(try ErrandFromDraft(from: decoder))
     case "terms": self = .terms(try ErrandFromTerms(from: decoder))
+    case "new_password": self = .newPassword(try ErrandFromNewPassword(from: decoder))
     case "option": self = .option(try ErrandFromOption(from: decoder))
     case "default": self = .`default`(try ErrandFromDefault(from: decoder))
     case "blank": self = .blank(try ErrandFromBlank(from: decoder))
@@ -3032,6 +3058,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case .owner(let value): try value.encode(to: encoder)
     case .draft(let value): try value.encode(to: encoder)
     case .terms(let value): try value.encode(to: encoder)
+    case .newPassword(let value): try value.encode(to: encoder)
     case .option(let value): try value.encode(to: encoder)
     case .`default`(let value): try value.encode(to: encoder)
     case .blank(let value): try value.encode(to: encoder)
@@ -3177,7 +3204,7 @@ public enum ErrandState: OpenEnum {
   }
 }
 
-/// Written before any page was read. message or card: where the owner named the address.
+/// Written before any page was read. message or card: where the owner ordered it.
 public struct ErrandInstruction: Codable, Sendable, Equatable {
   public var errandId: ErrandId
   public var site: String
@@ -3316,14 +3343,31 @@ public struct ErrandAgain: Codable, Sendable, Equatable {
   }
 }
 
-/// to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.
+/// to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page.
 public struct ErrandCarries: Codable, Sendable, Equatable {
   public var to: [String]
   public var names: [String]
+  public var buttons: [ErrandButton]?
 
-  public init(to: [String], names: [String]) {
+  public init(to: [String], names: [String], buttons: [ErrandButton]? = nil) {
     self.to = to
     self.names = names
+    self.buttons = buttons
+  }
+}
+
+/// The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself.
+public struct ErrandButton: Codable, Sendable, Equatable {
+  public var page: Int
+  public var label: String
+  public var to: String?
+  public var sends: String?
+
+  public init(page: Int, label: String, to: String? = nil, sends: String? = nil) {
+    self.page = page
+    self.label = label
+    self.to = to
+    self.sends = sends
   }
 }
 
@@ -4334,14 +4378,20 @@ public struct FileCandidate: Codable, Sendable, Equatable {
 
 public struct LookedPlace: Codable, Sendable, Equatable {
   public var label: String
+  public var mac: DeviceId?
+  public var seenAt: Millis?
+  public var waiting: Bool?
   public var state: State
   public var found: Int
   public var namesOnly: Bool?
   public var cut: Bool?
   public var limits: [LookedLimit]?
 
-  public init(label: String, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil, limits: [LookedLimit]? = nil) {
+  public init(label: String, mac: DeviceId? = nil, seenAt: Millis? = nil, waiting: Bool? = nil, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil, limits: [LookedLimit]? = nil) {
     self.label = label
+    self.mac = mac
+    self.seenAt = seenAt
+    self.waiting = waiting
     self.state = state
     self.found = found
     self.namesOnly = namesOnly
@@ -4352,6 +4402,7 @@ public struct LookedPlace: Codable, Sendable, Equatable {
   public enum State: OpenEnum {
     case searched
     case offline
+    case notAllowedYet
     case noPermission
     case needsSignIn
     case notCovered
@@ -4359,12 +4410,13 @@ public struct LookedPlace: Codable, Sendable, Equatable {
     case otherSpace
     case unknown(String)
 
-    public static let known: [Self] = [.searched, .offline, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
+    public static let known: [Self] = [.searched, .offline, .notAllowedYet, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
 
     public init(rawValue: String) {
       switch rawValue {
       case "searched": self = .searched
       case "offline": self = .offline
+      case "not_allowed_yet": self = .notAllowedYet
       case "no_permission": self = .noPermission
       case "needs_sign_in": self = .needsSignIn
       case "not_covered": self = .notCovered
@@ -4378,6 +4430,7 @@ public struct LookedPlace: Codable, Sendable, Equatable {
       switch self {
       case .searched: "searched"
       case .offline: "offline"
+      case .notAllowedYet: "not_allowed_yet"
       case .noPermission: "no_permission"
       case .needsSignIn: "needs_sign_in"
       case .notCovered: "not_covered"

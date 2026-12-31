@@ -27,6 +27,7 @@ export const MOST_FIELDS = 300;
 export const MOST_RECIPIENTS = 20;
 export const MOST_TARGETS = 40;
 export const MOST_NAMES = 100;
+export const MOST_BUTTONS = 20;
 export const LONGEST_MS = 24 * 60 * 60_000;
 export const MOST_MICRO = 500_000;
 
@@ -47,6 +48,8 @@ export interface Field {
   pattern?: string;
   accept?: string[];
   consent?: 'terms' | 'opt_in';
+  /** It takes the password of a new account, which is made here and which only the vault shows. */
+  isNew?: true;
   /** What a box sends when it is ticked. */
   mark?: string;
   /** Why no line can be said truly of it. It is never filled in, and one that holds something or has to stops the form. */
@@ -54,18 +57,32 @@ export interface Field {
   link?: string;
   /** The page's own word for a detail of a person (`autocomplete`). */
   token?: string;
-  /** What stands in it now. Of a box `true` or `false`, of a file field its name. */
+  /** What stands in it now. Of a box `true` or `false`, of a file field its name, of a secret only that something does. */
   value: string;
   error?: string;
   /** Why Chrome would not let the form go with what stands in it. */
   invalid?: string;
 }
 export type ControlKind = 'step' | 'final' | 'order' | 'unknown';
-export interface Control {
-  ref: string;
+/**
+ * A button as it stands on the sheet. `id`: of its page, its word, what it adds and where it sends the page, so that another
+ * one beside it, or the same one with something else behind it, is another button.
+ */
+export interface Button {
+  id: string;
   label: string;
   class: ControlKind;
+  /** How and to which address it sends the page. Of one that a script answers nobody can say it. */
+  to?: string;
+  /** What it adds itself, as a sheet says it. */
+  sends?: string;
+}
+export interface Control extends Button {
+  ref: string;
   why: string;
+  submits: boolean;
+  /** Of one that orders: what the owner sees on a sheet of its own before it is pressed (R-711). Without it, it is theirs. */
+  orders?: 'purchase' | 'sign';
 }
 /** One page of a form, as code read it (rule 4). */
 export interface PageMap {
@@ -74,9 +91,16 @@ export interface PageMap {
   url: string;
   origin: string;
   snapshotId: string;
+  /** It and the documents that hold its fields. */
+  own: string[];
+  /** Whoever gets something of it: those, and whom the button that is pressed sends it to. */
   receives: string[];
-  /** How and to which address its buttons send it. */
+  /** How and to which address that button sends it. While nobody knows which one that is, each address of all of them. */
   to: string[];
+  /** The one button that is pressed on it, once it is known. */
+  button?: Button;
+  /** Those that it can be. None: the page has none yet, or none but the owner's. */
+  buttons: Button[];
   /** What it sends along by itself, which nobody was ever to see. */
   along: { name: string; digest: string; text?: string }[];
   /** What holds something and cannot be shown to anybody. */
@@ -96,7 +120,8 @@ export interface PageMap {
   puzzle: 'none' | 'embedded' | 'wall';
   errors: { field?: string; text: string }[];
   obligation: ErrandObligation;
-  wants?: 'account' | 'sign_in' | 'code' | 'link';
+  /** `account`: a new one is made here. `password`: one that is there is changed. `card`: the number of one is typed here. */
+  wants?: 'account' | 'password' | 'sign_in' | 'code' | 'link' | 'card';
   /** Pages of the same form that a link leads to. */
   steps: string[];
 }
@@ -143,7 +168,7 @@ export interface Plan {
   limit: ErrandLimit;
   /** Of controls that code could not place: what the owner said, for this page alone. */
   classed: Classed[];
-  unclear?: { ref: string; label: string; why: string; page: number; fields: string[] };
+  unclear?: { ref: string; label: string; why: string; page: number; fields: string[]; button: Button };
   /** Files that a page nobody has seen yet may ask for. */
   files: ErrandFile[];
   /** The record that the owner signed last, by which a new one says what has changed. */

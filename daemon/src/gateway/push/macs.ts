@@ -1,5 +1,6 @@
 import type { HeldGone, NoticeBadge, NoticeGone, NoticeShow, StreamPing } from '@xinu/proto';
 import { validateNoticeGot } from '@xinu/proto/validators';
+import type { MacFileRequest } from '@xinu/proto';
 import type { CallContext, Clock } from '../../ports.ts';
 import type { NodeSocket, SocketHandler } from '../ports.ts';
 import { CLOSE, PING_MS } from '../stream.ts';
@@ -21,6 +22,12 @@ interface Line {
  * its app keeps a line open, and what a phone gets as a push goes out over that.
  */
 export class Macs implements SocketHandler {
+  onOpen?: (id: string) => void;
+  files(id: string, payload: MacFileRequest): void {
+    this.#lines
+      .get(id)
+      ?.socket.send(JSON.stringify({ type: 'files.request', payload, at: this.#clock.now() }));
+  }
   readonly #clock: Clock;
   readonly #came: (deviceId: string) => void;
   readonly #left: (deviceId: string) => void;
@@ -44,6 +51,7 @@ export class Macs implements SocketHandler {
     socket.onClose(() => this.#end(deviceId, line));
     this.#beat(line);
     this.#came(deviceId);
+    this.onOpen?.(deviceId);
   }
 
   /** The app ends a line that says nothing for 45 seconds, as it does with the stream. */

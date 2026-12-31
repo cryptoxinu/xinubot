@@ -10,7 +10,6 @@ import { errandOf } from './errand.ts';
 import { SECOND_LOOK } from './host-view.ts';
 import { type Judged, shownText } from './judge.ts';
 import { isOwn } from './kinds.ts';
-import { ownParts } from './named-sites.ts';
 import { findItem } from './signed-items.ts';
 import { ownTexts } from './told.ts';
 
@@ -62,11 +61,9 @@ export function lookAt(c: Case): LookAsked | null {
   const text = shownText(a.payload);
   if (text === null) return null;
   const said = ownTexts(c)
-    .map((m) => m.flatMap(ownParts).join('\n').trim())
+    .map((x) => x.trim())
     .filter((x) => x !== '')
-    // They come with the newest first.
-    .slice(0, MOST_SAID)
-    .toReversed();
+    .slice(-MOST_SAID);
   const receivers = [...c.recipients, ...(a.audience?.recipients ?? [])].map((p) => p.handle);
   const act: JsonObject = {
     ...{ tool: a.tool, operation: a.operation, target: a.target, text },

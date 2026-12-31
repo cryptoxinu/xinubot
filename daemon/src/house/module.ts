@@ -53,6 +53,7 @@ export interface HouseModuleOptions {
 }
 /** What starts the house program, where nothing can: no network is known, so none is ever home. */
 const NO_HOST: HostSide = {
+  discoveryOff: () => true,
   mark: () => Promise.resolve(null),
   onMark: () => undefined,
   start: () => Promise.reject(new XinuError('house_not_home', 'nothing here can start the house')),
@@ -66,6 +67,7 @@ export function xinuHost(h: Pick<Host, 'extend'>): HostSide {
     host = p;
   });
   return {
+    discoveryOff: () => host.discoveryOff?.() === true,
     mark: () => host.mark(),
     onMark: (fn) => host.onMark(fn),
     start: (mark) => host.start(mark),
@@ -86,7 +88,7 @@ function xinuNear(h: Pick<Host, 'extend'>): NearSide {
 }
 /**
  * What the owner's Mac has not shown yet stays off (R-631): that macOS asks nothing a second time, that the profile holds,
- * and that the program sees the addresses of its Mac in it. `spikes/E25/near-sitting.sh` asks for the three.
+ * and that the program sees the addresses of its Mac in it. The sitting also checks the handover by Xinu Host.
  */
 const PROVEN: { near: boolean } = { near: false };
 
@@ -186,7 +188,9 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   h.extend('toolRegistry', (r) =>
     r.register(
       houseTool({
-        ...{ house, talk, store, describing, labels: () => h.port('labels') },
+        ...{ house, talk, store, log, describing, labels: () => h.port('labels') },
+        eyes: () => h.optional('pictures'),
+        judgeLook: (act) => h.port('ownerOrder').look(act),
         rules: () => h.optional('houseRules'),
       }),
     ),

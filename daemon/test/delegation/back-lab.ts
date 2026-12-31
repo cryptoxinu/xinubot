@@ -1,5 +1,6 @@
 import type { TestContext } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type DelegationTest, delegationLab } from '../support/delegation-lab.ts';
 import { says } from '../support/loop-lab.ts';
 import { putFact } from '../support/put-bot.ts';
@@ -12,8 +13,11 @@ const BACK = 'lower back pain';
 const HOME = '14 Garden Road, Brighton';
 export const STRETCHES = 'Have Research find me three stretches for lower back pain.';
 
-export async function lab(t: TestContext): Promise<DelegationTest> {
-  const x = await delegationLab(t, { bots: { research: ['work', 'personal'], post: ['work'] } });
+export async function lab(t: TestContext, readOwner?: ReadOwner): Promise<DelegationTest> {
+  const x = await delegationLab(t, {
+    bots: { research: ['work', 'personal'], post: ['work'] },
+    ...(readOwner === undefined ? {} : { readOwner }),
+  });
   for (const [n, predicate, value] of [
     [1, 'condition/back', BACK],
     [2, 'place/home', HOME],

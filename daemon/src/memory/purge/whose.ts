@@ -211,6 +211,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       ...{ root_run_id: 'runId', thread_id: 'threadId' },
     }),
     trn_: ofRun('SELECT run_id FROM task_runs WHERE id = ?'),
+    ofr_: ofRun('SELECT run_id FROM task_offers WHERE id = ?'),
+    'spc:': ofRun('SELECT run_id FROM site_pace WHERE rowid = ?', 'key'),
     'tgt:': belongs(
       "SELECT message_id FROM taught WHERE message_id || ':' || from_at = ?",
       { message_id: 'messageId' },

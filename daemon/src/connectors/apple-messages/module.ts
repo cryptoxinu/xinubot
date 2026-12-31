@@ -49,12 +49,12 @@ export function registerTextSignature(): void {
  * The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them; without its rights every other part goes
  * on, and a text opens in the owner's own Messages instead. Each text is signed by itself.
  */
-export function appleMessagesModule(): DaemonModule {
+export function appleMessagesModule(sessions: 'ownerSessions' | null): DaemonModule {
   return {
     name: 'apple-messages',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'helper'],
-    wants: ['connections', 'refusedSearches', 'people', 'handoffs', 'ownerSessions'],
+    wants: ['connections', 'refusedSearches', 'people', 'handoffs', ...(sessions === null ? [] : [sessions])],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -80,7 +80,7 @@ export function appleMessagesModule(): DaemonModule {
       registerNames(APPLE_MESSAGES, (_, account) => texts.groupNames(account));
       registerSendFacts(
         APPLE_MESSAGES,
-        textFacts({ store, texts }, (r) => h.optional('ownerSessions')?.isOn(r) ?? false),
+        textFacts({ store, texts }, (r) => sessions !== null && h.optional(sessions)?.isOn(r) === true),
       );
       registerSubjectRule('draft_message', 'send', APPLE_MESSAGES, textSubjects);
       registerTextSignature();

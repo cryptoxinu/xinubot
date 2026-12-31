@@ -1,9 +1,12 @@
 import { join } from 'node:path';
+import { readRun } from '../../../daemon/src/engine/rows.ts';
+import { idMaker } from '../../../daemon/src/ids.ts';
 import type { ModelClient, ModelInfo } from '../../../daemon/src/models/types.ts';
 import { PatternRedactor } from '../../../daemon/src/redact/pattern-redactor.ts';
 import { type ComposeParts, type Composed, compose } from '../../../daemon/src/voices/compose.ts';
 import type { Correction } from '../../../daemon/src/voices/lessons.ts';
 import type { Channel } from '../../../daemon/src/voices/types.ts';
+import { finished } from '../../../daemon/test/support/finished-run.ts';
 import { NO_LABELS } from '../../../daemon/test/support/temp-store.ts';
 import { SHIPPED } from '../../../daemon/test/support/voices-lab.ts';
 import { yamlFile } from '../../../daemon/test/support/yaml-file.ts';
@@ -108,6 +111,15 @@ function partsOf(
   };
 }
 
+/** The run of the owner's that asks for the text: the writing looks up who began it. */
+function asking(lab: LiveLab, space: string): { runId: string; threadId: string } {
+  const bot = 'primary';
+  return lab.host.store.tx((t) => {
+    const runId = finished(idMaker(lab.clock), t, { bot, space });
+    return { runId, threadId: readRun(t, runId).threadId };
+  });
+}
+
 export async function writeAll(
   lab: LiveLab,
   model: ModelInfo,
@@ -122,17 +134,13 @@ export async function writeAll(
     const spent: { failed?: string } = {};
     const voice = SHIPPED.voices.get(a.voice);
     const to = { kind: 'to' as const, handle: 'someone', name: 'Robin Vale' };
+    const space = a.voice.startsWith('work') ? 'work' : 'personal';
     let made: Composed;
     try {
       made = await compose(
         partsOf(lab, model, a.corrected, spent),
         {
-          ...{
-            bot: 'primary',
-            space: a.voice.startsWith('work') ? 'work' : 'personal',
-            threadId: 'thr_1',
-            runId: 'run_1',
-          },
+          ...{ bot: 'primary', space, ...asking(lab, space) },
           ...{
             key: String(n),
             channel: a.channel,

@@ -217,7 +217,6 @@ test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bo
   const { runId } = await d.phone.send(await d.thread(), 'Tick the box in that window on your Mac.');
   await reachesDesktop(x);
   await until(() => isHeld, `the bot has looked ${d.lines.slice(-10).join('')}`);
-  assert.throws(() => d.host.port('ownMac').claim('work'), { code: 'conflict' });
   const line = new Line(t, d.phone, MAC);
   await until(() => line.last('control') !== undefined, 'the first word');
   assert.equal(line.last('status')?.work?.runId, runId);

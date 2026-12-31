@@ -1,6 +1,6 @@
-import type { JsonObject, Labels } from '@xinu/proto';
-import { askInTime, marked, objectIn } from '../../policy/order-reader.ts';
-import type { OneCall } from '../../tasks/teach/one-call.ts';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { withDeadline } from '../../clock.ts';
+import { type OneCall, askOnce } from '../../tasks/teach/one-call.ts';
 import type { WriterParts } from '../../tasks/teach/writer.ts';
 
 /** What the question is about. `name` is the only word in it that somebody else may have written. */
@@ -51,3 +51,42 @@ export const audienceReader =
     const got = answer === null ? null : objectIn(answer);
     return got?.['states'] === true && typeof got['words'] === 'string' ? got['words'] : null;
   };
+
+const MOST_MS = 8_000;
+const MOST_OUTPUT = 600;
+const MOST_WORDS = 8_000;
+/** Quoted text cannot end its own marks. */
+const marked = (name: 'owner_said' | 'note', body: string): string =>
+  `<${name}>\n${body.replace(/<(?=\/?\s*(?:owner_said|act|note))/gi, '(')}\n</${name}>`;
+
+/** One short question about words of the owner, inside a run that waits for the answer. Null: nobody could say in time. */
+async function askInTime(
+  p: WriterParts,
+  of: OneCall,
+  q: { system: string; body: string; output: JsonObject; labels: Labels; stepId: string },
+): Promise<string | null> {
+  if (q.body.length > MOST_WORDS) return null;
+  // The whole of it, also the search for a model that may answer: whoever waits sees nothing meanwhile.
+  const stop = new AbortController();
+  const late = new Error('nobody has read the words of the owner in time');
+  const asked = { ...q, maxOutputTokens: MOST_OUTPUT, ms: MOST_MS };
+  try {
+    return await withDeadline(p.clock, MOST_MS, askOnce(p, of, asked, stop.signal), () => late);
+  } catch (e) {
+    if (e === late) return null;
+    throw e;
+  } finally {
+    stop.abort();
+  }
+}
+
+/** The one JSON object of an answer. Null: there is none. */
+function objectIn(answer: string): JsonObject | null {
+  let v: Json;
+  try {
+    v = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)) as Json;
+  } catch {
+    return null;
+  }
+  return typeof v !== 'object' || v === null || Array.isArray(v) ? null : v;
+}

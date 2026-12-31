@@ -20,7 +20,7 @@ import { wireSchedule } from '../tools/schedule/wire.ts';
 import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { AlarmDesk } from './alarms.ts';
-import { type AutomationId, accountsOf } from './automation.ts';
+import { type AutomationId, accountsOf, isTimed } from './automation.ts';
 import { isMorningNear, morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
 import {
@@ -36,6 +36,8 @@ import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
+import { endOldHolds } from './goes-on.ts';
+import { recoverAsks, replacedWork } from './questions.ts';
 import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
@@ -328,6 +330,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       lookAtLeft = () =>
         h.store.tx((t) => {
           compareMandates(t, p, holds);
+          endOldHolds(t, holds, (s) => inForce(p, t, s)?.name ?? s.slug);
+          recoverAsks(p, t);
           atLeft(t);
         });
       h.extend('devices', (d) => {
@@ -357,6 +361,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
         takesBack: (t, run) => takesBack(p, t, run),
+        replaced: (r, run) => replacedWork(p, r, run),
       });
     },
     async work(_, attempt) {
@@ -408,6 +413,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
+    cancel: (runId, by) => h.port('engine').cancel(runId, by),
     firstCost: () => h.optional('firstCost'),
     isOffline: o.isOffline ?? hasNoNetwork,
   };
@@ -464,6 +470,7 @@ function workOf(
   const o = occurrenceId === undefined ? [] : foldedIn(r, readOccurrence(r, occurrenceId));
   return {
     ...{ tools: a.tools, perRunMicro: a.budget.perRunMicro, model: a.model, models: a.models ?? [] },
+    ...(isTimed(a.trigger) ? {} : { isEvent: true }),
     labels: labelsOfAll(o, s.labels),
   };
 }

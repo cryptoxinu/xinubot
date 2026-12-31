@@ -35,6 +35,7 @@
       "candidates": [],
       "line": "“Front door” is unlocked.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [
@@ -178,6 +179,7 @@
       "candidates": [],
       "line": "“Front door” is unlocked.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [
@@ -324,6 +326,7 @@
       "candidates": [],
       "line": "“Front door” is unlocked.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [
@@ -523,6 +526,7 @@
       "candidates": [],
       "line": "“Front door” is unlocked.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [
@@ -715,6 +719,7 @@
       "candidates": [],
       "line": "1 thing is on. “Front door” is locked.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [
@@ -808,6 +813,7 @@
           "candidates": [],
           "line": "1 thing is on.",
           "bare": [],
+          "homeMark": "home",
           "rooms": [],
           "groups": [],
           "links": [
@@ -901,6 +907,7 @@
           "candidates": [],
           "line": "Reconnecting to the house",
           "bare": [],
+          "homeMark": "home",
           "rooms": [],
           "groups": [],
           "links": [
@@ -994,6 +1001,7 @@
           "candidates": [],
           "line": "1 thing is on. “Front door” is locked.",
           "bare": [],
+          "homeMark": "home",
           "rooms": [],
           "groups": [],
           "links": [
@@ -1055,6 +1063,7 @@
       "candidates": [],
       "line": "Nothing is on.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [
@@ -1163,6 +1172,7 @@
       ],
       "line": "I can hear 2 things at home.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [],
@@ -1223,6 +1233,7 @@
       ],
       "line": "Nothing is on.",
       "bare": [],
+      "homeMark": "home",
       "rooms": [],
       "groups": [],
       "links": [

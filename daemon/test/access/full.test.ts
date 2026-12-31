@@ -121,7 +121,7 @@ test('manifest.local_wins: what the owner set, and what is closed at the Mac, ho
   p.item('thing_setting', key, 'block');
   assert.equal(await answer(call()), 'block');
   p.item('thing_setting', key, null);
-  assert.equal(await answer(call({ risks: ['purchase'] })), 'block', 'a hard block');
+  assert.equal(await answer(call({ risks: ['purchase'] })), 'ask', 'a purchase never goes by itself');
   p.item('bot_permission', 'primary.tools.allow', ['fixture_read']);
   assert.equal(await answer(call()), 'block', 'the tools of the bot');
   p.item('bot_permission', 'primary.tools.allow', null);
@@ -210,9 +210,13 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     ),
     // The owner's own hand signs in, and what is stored for it goes out only on a yes.
     async 'sign_in.sign_in'({ answer, call }) {
-      assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
+      assert.equal(isOn('sign_in', 'sign_in'), false);
       return answer(call(risk('credential_release')));
     },
+    'sign_in.sign_out': ({ answer }) => (
+      assert.equal(isOn('sign_in', 'sign_out'), false),
+      answer(other({ operation: 'sign_out', target: { path: '/login' } }))
+    ),
     // The same for what a bot has put into a request or a command without seeing it.
     async 'vault.use'({ answer, call }) {
       assert.ok(

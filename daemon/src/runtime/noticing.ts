@@ -1,3 +1,4 @@
+import { writeOrigin } from '../engine/origin.ts';
 import type { NewUsage } from '../engine/types.ts';
 import { QUIET } from '../engine/usage.ts';
 import type { Host } from '../host.ts';
@@ -75,16 +76,21 @@ export function noticing(
     const made = h.store.tx((t) => {
       if (
         !leaves.canNotice(t, account) ||
+        t.prepare("SELECT 1 FROM runs WHERE thread_id = ? AND state = 'queued'").get([threadId]) !==
+          undefined ||
         t
           .prepare('SELECT 1 FROM threads WHERE id = ? AND space = ? AND bot = ?')
           .get([threadId, space, bot]) === undefined
       )
         return false;
+      // Set its origin while queued and finish it in the same transaction. No worker can ever take it.
       t.prepare(
-        `INSERT INTO runs (id,root_id,thread_id,bot,space,source,origin,mode,attended,state,model,lane,budget_micro,
-        spent_micro,generation,created_at,ended_at)
-        VALUES (?1,?1,?2,?3,?4,'automation','owner','ask',0,'succeeded','','runtime',0,0,0,?5,?5)`,
+        `INSERT INTO runs (id,root_id,thread_id,bot,space,source,mode,attended,state,model,lane,budget_micro,
+        spent_micro,generation,created_at)
+        VALUES (?1,?1,?2,?3,?4,'automation','ask',0,'queued','','runtime',0,0,0,?5)`,
       ).run([runId, threadId, bot, space, h.clock.now()]);
+      writeOrigin(t, runId, 'proactive');
+      t.prepare("UPDATE runs SET state = 'succeeded', ended_at = created_at WHERE id = ?").run([runId]);
       return leaves.look(t, { id: runId, attended: false }, account);
     });
     if (!made) return null;

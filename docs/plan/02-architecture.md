@@ -753,7 +753,7 @@ at the Mac. The run engine enforces it inside the dispatch transaction. **Stop**
 supervisor of Xinu Host, so it works when the daemon is hung: it unloads the daemon and the helper, kills the browser
 and all children, and prevents a restart. **Isolate**: switch the connection off in Xinu Host's menu; this cuts access only,
 so stop comes first. Separately, after 72 hours without a sign of the owner, unattended runs lose the right to any
-external effect. A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
+external effect, unless the owner ordered the work or signed the routine (R-707). A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
 sync or a delivered push does not.
 
 **Freedom inside a balance** (R-153 to R-164) is built on top of this by lane L42, after the lanes of Phase 1. Until
@@ -1050,11 +1050,11 @@ made is a stored file with its card (L48 rules 30 to 37).
 - **A busy host.** A job runs at background priority, waits a few minutes for a loaded host, and catches up once
   after downtime (R-168).
 - **Cost hygiene:** each automation has a budget, offered at four times the worst first request of its model; one whose
-  results go unread, or that keeps hitting its budget, pauses itself and says so, and the two are counted apart; quiet
-  hours and a daily notification cap apply.
-- **Holds.** Each cause that stops an automation (the owner, an account, a budget, a restore, unread results, failures)
-  is a hold of its own. A hold ends only when its own cause does, and none starts work that another still stops. Unread
-  results stop holding when the owner opens the automation's thread or card, with no signature.
+  results go unread, or that hits its budget, says so and goes on at its next time (R-707); quiet hours and a daily
+  notification cap apply.
+- **Holds.** Each cause that stops an automation (the owner, an account, a restore)
+  is a hold of its own. A hold ends only when its own cause does, and none starts work that another still stops.
+  Unread results, failures and a budget hold nothing (R-707).
 - **System jobs** (backup, the session digest, clean-up) register with the run engine, so they run before the scheduler
   exists. The scheduler later adopts the same list.
 
@@ -1294,7 +1294,8 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
 
 - **One process meets the house.** `xinu-house` is a second child of Xinu Host's helper. It is the only program
   that dials an address of the home network, its dialer has no way to the internet, and it holds no content of the owner
-  but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself.
+  but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself,
+  except for Chrome the one device whose page the owner has let through (R-732).
   macOS asks "Local Network" once, for Xinu Host (R-462). The program reaches the world only through three
   ports (the helper, what was heard, the one dialer), so the whole of it is built and tested against simulated
   devices on the loopback interface before it meets his network (lane L92a, then L92j).
@@ -1317,12 +1318,14 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
   comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
   model and no new process on the way (R-472, R-473).
 - **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
-  signature to the last hop, and the process checks it again. Where only a text from outside asks for it, the
+  signature to the last hop, and the process checks it again. Where a text from outside was read and the
+  owner named nothing at home, there is one card for the run, which says so; where no message of theirs is there, the
   operation refuses by the labels the daemon recorded, before the policy asks, with no card and no notice. The
   owner's own order counts whatever was read beside it (R-476 to R-478, R-709).
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).
 - **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the phones he
-  named, for 30 days. A camera's picture passes only while the owner looks at it, and nothing of it is kept (R-639). Two
+  named, for 30 days. A camera's picture passes only while the owner looks at it (R-639), or as one still that a
+  model answers a question from, and nothing of it is kept unless they say so (R-726). Two
   installations on one host never share a house (R-486).

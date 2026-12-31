@@ -4,7 +4,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { linesOf } from './lines.ts';
 import { type Answer, MOST_LINE, MOST_MS, type Send, fromNear } from './near/wire.ts';
-import type { Channel, NearSide } from './ports.ts';
+import type { NearChannel, NearSide } from './ports.ts';
 
 /** As many processes as run at once. Each holds the key of one device. */
 export const PLACES = [1, 2, 3, 4] as const;
@@ -33,6 +33,8 @@ export interface Aim {
   signal?: AbortSignal | undefined;
   /** Asked right before the line is written, in the same breath. After a `go` it is written. */
   last: () => Last;
+  /** Before connecting, without recording a key as sent. */
+  fresh?: () => Last;
   /** Reads on this very channel, with the same address and end time. */
   checks?: readonly { question: Asked; accept: (answer: Answer) => void | Promise<void> }[];
 }
@@ -92,9 +94,10 @@ export class Nears {
   async ask(device: string, aim: Aim, q: Asked): Promise<Answer | 'again'> {
     const at = await this.#take(device, aim);
     // Asked right before the line is written, however long the request has waited for its turn.
-    const may = (): Last | 'over' => {
+    const may = (dial = false): Last | 'over' => {
       this.#needIn(aim.home);
-      return this.#isOverFor(aim) ? 'over' : aim.last();
+      if (this.#isOverFor(aim)) return 'over';
+      return dial ? (aim.fresh?.() ?? 'go') : aim.last();
     };
     let answer: Answer | 'again' | 'over';
     try {
@@ -270,7 +273,7 @@ export const givenUp = (): XinuError =>
 /** `xinud`'s end of the channel to one process. */
 class Near {
   readonly ready: Promise<void>;
-  readonly #channel: Channel;
+  readonly #channel: NearChannel;
   readonly #clock: Clock;
   readonly #waiting = new Map<number, { resolve: (a: Answer) => void; reject: (e: Error) => void }>();
   readonly #over = Promise.withResolvers<never>();
@@ -278,7 +281,7 @@ class Near {
   #last: Promise<unknown> = Promise.resolve();
   #hasEnded = false;
 
-  constructor(channel: Channel, clock: Clock, log: Logger) {
+  constructor(channel: NearChannel, clock: Clock, log: Logger) {
     [this.#channel, this.#clock] = [channel, clock];
     this.#over.promise.catch(() => undefined);
     const up = Promise.withResolvers<void>();
@@ -313,7 +316,7 @@ class Near {
   ask(
     q: Asked,
     until: number,
-    may: () => Last | 'over',
+    may: (dial?: boolean) => Last | 'over',
     checks: Aim['checks'] = [],
   ): Promise<Answer | 'again' | 'over'> {
     const mine = this.#last.then(async () => {
@@ -328,22 +331,40 @@ class Near {
     this.#last = mine.catch(() => undefined);
     return mine;
   }
-  async #ask(q: Asked, until: number, may: () => Last | 'over'): Promise<Answer | 'again' | 'over'> {
+  async #ask(
+    q: Asked,
+    until: number,
+    may: (dial?: boolean) => Last | 'over',
+  ): Promise<Answer | 'again' | 'over'> {
     const { stream } = this.#channel;
     if (this.#hasEnded || !stream.writable) throw away();
-    // The last thing before the line. From a `go` on the address counts as one that has the key.
-    const said = may();
-    if (said !== 'go') return said;
-    const ms = Math.min(q.ms ?? MOST_MS, until - this.#clock.elapsed());
-    const by = this.#clock.now() + ms;
     const id = this.#next++;
-    const answer = new Promise<Answer>((resolve, reject) => this.#waiting.set(id, { resolve, reject }));
-    stream.write(`${JSON.stringify({ ...q, ms, by, id, op: 'send' } satisfies Send)}\n`);
-    const late = (): XinuError => new XinuError('house_no_answer', 'the device did not answer in time');
+    const { connect, finish } = this.#channel;
+    const gate = may(true);
+    if (gate !== 'go') return gate;
+    const budget = Math.min(q.ms ?? MOST_MS, until - this.#clock.elapsed());
+    const by = Math.floor(this.#clock.now() + budget);
+    if (connect !== undefined) {
+      const state = await connect({ id, address: q.address, interface: q.interface, by });
+      if (state !== 'connected') return { id, failed: state };
+    }
     try {
-      return await withDeadline(this.#clock, ms + LATER_MS, answer, late);
+      if (this.#hasEnded || !stream.writable) throw away();
+      const ms = Math.min(budget, by - this.#clock.now(), until - this.#clock.elapsed());
+      if (ms <= 0) return { id, failed: 'no_answer' };
+      // Only now may the address count as one that has the key.
+      const said = may();
+      if (said !== 'go') return said;
+      const answer = new Promise<Answer>((resolve, reject) => this.#waiting.set(id, { resolve, reject }));
+      stream.write(`${JSON.stringify({ ...q, ms, by, id, op: 'send' } satisfies Send)}\n`);
+      const late = (): XinuError => new XinuError('house_no_answer', 'the device did not answer in time');
+      try {
+        return await withDeadline(this.#clock, ms + LATER_MS, answer, late);
+      } finally {
+        this.#waiting.delete(id);
+      }
     } finally {
-      this.#waiting.delete(id);
+      await finish?.(id);
     }
   }
   end(): void {

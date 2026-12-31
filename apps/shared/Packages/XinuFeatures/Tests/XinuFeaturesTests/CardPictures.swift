@@ -185,19 +185,25 @@ import XinuProtocol
       ])
   }
 
-  /// What only the owner opens. Leaving it shut is the main answer.
+  /// The owner’s orders and a suggestion by the bot.
   @Test(arguments: Self.sizes) func whatIsSignedAtHome(size: DynamicTypeSize) {
     let now = HouseSetting(ability: .target, value: .integer(210))
     let warm = HouseSetting(ability: .target, value: .integer(280))
     expectAlike(
       "house-open", size,
       [
-        Shown(body: Samples.opening(), example: "A lock"),
+        Shown(body: Samples.opening(ordered: true), example: "The owner asks to unlock"),
         Shown(
           body: Samples.opening(
             "Heating", .thermostat, icon: "climate", now: now, to: warm,
-            line: "Heating is set to stay between 16° and 25°. Set 28° once?"),
+            line: "Heating is set to stay between 16° and 25°. Set 28° once?", ordered: true),
           example: "Beyond the limits"),
+        Shown(
+          body: Samples.opening(
+            line: "Unlock the front door? You chose Never, so this applies only once.",
+            ordered: true),
+          example: "One order over Never"),
+        Shown(body: Samples.opening(), example: "The bot suggests it"),
       ])
   }
 

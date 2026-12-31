@@ -12,15 +12,27 @@ public struct BackupNamespace: NamespaceHandling {
   private let memory: any PlaceMemory
   private let data: URL
   private let names: @Sendable (URL) throws -> [String]
+  private let back: OwnersCopy?
 
-  public init(memory: any PlaceMemory, data: URL) {
-    self.init(memory: memory, data: data) { try Files.names(in: $0, .place) }
+  /// `back`: who puts the copy of the owner in place, on the computer of another person (R-725).
+  public init(memory: any PlaceMemory, data: URL, back: OwnersCopy? = nil) {
+    self.init(memory: memory, data: data, back: back) { try Files.names(in: $0, .place) }
   }
-  init(memory: any PlaceMemory, data: URL, names: @escaping @Sendable (URL) throws -> [String]) {
-    (self.memory, self.data, self.names) = (memory, data, names)
+  init(
+    memory: any PlaceMemory, data: URL, back: OwnersCopy? = nil,
+    names: @escaping @Sendable (URL) throws -> [String]
+  ) {
+    (self.memory, self.data, self.back, self.names) = (memory, data, back, names)
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
+    if method == .backupPlaceBack, let back {
+      try await back.begin(fromJSON(BackupPlaceBackParams.self, params))
+      return .object(["ok": .bool(true)])
+    }
+    return try await answered(method, params)
+  }
+  private func answered(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     try await withCheckedThrowingContinuation { one in
       Self.queue.async { one.resume(with: Result { try answer(method, params) }) }
     }

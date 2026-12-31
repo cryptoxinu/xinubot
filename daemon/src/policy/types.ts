@@ -95,22 +95,6 @@ export interface TypedText {
 }
 
 /**
- * What a model has read out of a message of the owner about one act: each text a quotation of that message. It allows
- * nothing by itself. Code holds it against the message and the act each time that it judges (`ordered-share.ts`).
- */
-export interface OrderRead {
-  /** The id of the message. */
-  message: string;
-  /** The one word that says what to do. */
-  act: string;
-  receivers: string[];
-  content: string[];
-  time: 'now' | 'not_now';
-  /** Set by the code alone, where the order names several things: which of them this act is. */
-  part?: string;
-}
-
-/**
  * What a model has read out of the owner's words in an open app about one act (R-703, R-708). It allows nothing by itself:
  * code holds it against the words and the act each time that it judges (`owner-order.ts`).
  */
@@ -130,6 +114,8 @@ export interface OwnOrder {
   isAgreed?: true;
   /** The order itself is for several such acts: "write to each of them". */
   isSet?: true;
+  /** Earlier X posts the reader counted when it judged this further post. Set only by code. */
+  afterPosts?: string[];
   /** Of an act on a server of tools: the names of its arguments that only hold words for people to read there. */
   notes?: string[];
   /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
@@ -168,6 +154,8 @@ export interface Payment {
   minor: number;
   /** ISO 4217. */
   currency: string;
+  /** With what it is paid, as the owner knows it: the name of the card and its last digits. */
+  by?: string;
 }
 
 /** One act that a routine is to do each time without a question, as the owner ordered it with the routine. */
@@ -222,8 +210,8 @@ export interface StoredFacts extends EffectFacts {
   canShare?: boolean;
   /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
   audience?: Audience;
-  /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
-  order?: OrderRead;
+  /** Earlier actions still name the message on their receipt. This is never authority for a new act. */
+  order?: { message: string };
   /** Set by the policy engine alone, where the owner may have ordered it in an open app (R-703). */
   own?: OwnOrder;
   kept?: KeptUse;
@@ -238,6 +226,10 @@ export interface StoredFacts extends EffectFacts {
   figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
+  /** When what it is about is over: a yes that comes after that is asked for once more. */
+  endsAt?: number;
+  /** Of an act that is asked about once more: what is different from what the owner had said yes to. Set by the executor. */
+  changed?: string[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
   /** The sign-in under which this send was prepared, including the revision of a suite's root account. */
@@ -252,6 +244,10 @@ export interface StoredFacts extends EffectFacts {
    * block was another one. It only ever names more copies.
    */
   bare?: string;
+  /** Of a drafted message: since when it says what it says. An earlier one of the same order in other words is found by it. */
+  writtenAt?: number;
+  /** Digests of the posts that would leave the browser with this press, in editor order. */
+  xPosts?: string[];
   /** Of a drafted message: what code stated of it to whoever says yes. When it goes, the same must still be so. */
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
@@ -311,7 +307,6 @@ export interface Decision {
   /** Whom it was judged for, kept in the same way. */
   audience?: Audience;
   /** What was read of the owner's order, kept in the same way. */
-  order?: OrderRead;
   own?: OwnOrder;
   /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
   isOrdered?: true;
@@ -331,13 +326,25 @@ export interface Which {
 /**
  * Whether the owner has ordered an act in their own proved words (R-708).
  * `ordered`: by this message of theirs. `not`: their words do not order it, or order something else. `nobody could say`: the lock
- * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
+ * is off, the words are not proved or no model answered in time; a question that needed their order stays on its sheet.
  */
 export type OrderAnswer =
   /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
   | { answer: 'ordered'; message: string; figures?: string[] }
   | { answer: 'not'; which?: Which }
   | { answer: 'nobody could say' };
+export interface CameraOrder {
+  runId: string;
+  stepId: string;
+  labels: Labels;
+  part: string;
+  name: string;
+  /** `house`: the name of a house elsewhere. Without it a camera is in the house of the server. */
+  cameras: { part: string; name: string; room?: string; house?: string; on: boolean }[];
+  question: string;
+  keep: boolean;
+}
+
 /** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
 export interface OwnerOrder {
   /**
@@ -345,6 +352,10 @@ export interface OwnerOrder {
    * message and kind of act.
    */
   of(act: ProposedAction): Promise<OrderAnswer>;
+  /** A look needs an order even without the app lock. A routine orders only what is in its approved prompt. */
+  look(act: CameraOrder): Promise<OrderAnswer>;
+  /** Only for a draft the owner will see. Did they refer to an address in the message itself? */
+  pointsToAddress(runId: string, stepId: string): Promise<boolean>;
 }
 
 export type ApprovalOutcome =
@@ -432,6 +443,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
+    ...(p.xPosts === undefined ? {} : { xPosts: p.xPosts }),
+    ...(p.writtenAt === undefined ? {} : { writtenAt: p.writtenAt }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
     ...(p.standing === undefined ? {} : { standing: p.standing }),
     ...(p.kept === undefined ? {} : { kept: p.kept }),
@@ -440,6 +453,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.sites === undefined ? {} : { sites: p.sites }),
     ...(p.tells === undefined ? {} : { tells: p.tells }),
     ...(p.figures === undefined ? {} : { figures: p.figures }),
+    ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
+    ...(p.changed === undefined ? {} : { changed: p.changed }),
   };
 }
 
@@ -466,7 +481,7 @@ export interface Policy extends PolicyEngine {
   /** What the caller hands the model for a block. */
   refusalCode(d: Decision): ErrorCode;
   /** The words for the model beside that code, where the code alone does not say which way is left; else null. */
-  refusalText(d: Decision): string | null;
+  refusalText(d: Decision, tool?: string): string | null;
   /**
    * For a surface other than the `approval` card, as the draft card: call it in the transaction that shows the action,
    * after it was proposed. A decision is checked against the last offer.

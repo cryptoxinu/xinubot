@@ -55,6 +55,7 @@ export async function rulesLab(
         const [drivers, keys] = [[driver], (authorities ??= new Authorities(clock))];
         host = new FakeHost(
           mark,
+          clock,
           ({ stream }) => new HouseProgram({ stream, signs, drivers, clock, log, authorities: keys }),
         );
         own = houseModule({ dir, host });
@@ -79,6 +80,7 @@ export async function rulesLab(
           if (far.parts.size === 0) there(far);
           const remote = new FakeHost(
             'lake',
+            clock,
             ({ stream }) =>
               new HouseProgram({
                 stream,

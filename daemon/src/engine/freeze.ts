@@ -9,7 +9,11 @@ import { epochOf, meta, readAction, readRun } from './rows.ts';
 import { destinationOf, keysFor } from './send-keys.ts';
 import type { Action, DesktopCommit, Frozen, NewAction, SiteTarget } from './types.ts';
 
-const LONGEST_MS = 24 * 60 * 60_000;
+/**
+ * How long what the owner was asked for stays theirs to answer: as a question does, until they answer it (R-707). It is
+ * judged anew when they do. A signed row needs an end, so this is one that nobody meets.
+ */
+export const LONGEST_MS = 365 * 24 * 60 * 60_000;
 
 /** The content whose digest is signed, rebuilt from the stored row. */
 export function actionContent(a: Action): ActionContent {
@@ -62,7 +66,7 @@ export async function freeze(e: Engine, given: NewAction): Promise<Frozen> {
  */
 export function insert(e: Engine, t: Tx, f: Frozen): Action {
   const a = f.action;
-  const { store, audience, order, own, ...decision } = a.decision;
+  const { store, audience, own, ...decision } = a.decision;
   const run = readRun(t, a.runId);
   // A sheet signed directly has no order from the reader. Keep the link for duplicate checks alone.
   const asked =
@@ -77,7 +81,6 @@ export function insert(e: Engine, t: Tx, f: Frozen): Action {
     ...a.facts,
     ...(store === undefined ? {} : { store }),
     ...(audience === undefined ? {} : { audience }),
-    ...(order === undefined ? {} : { order }),
     ...(own === undefined ? {} : { own }),
     ...(asked === undefined ? {} : { doneFor: String(asked['id']) }),
   };

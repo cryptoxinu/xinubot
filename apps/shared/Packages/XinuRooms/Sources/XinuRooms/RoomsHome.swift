@@ -27,9 +27,9 @@ public struct RoomsHome: View {
     VStack(alignment: .leading, spacing: Space.l) {
       Text("When I am home").titleLetters().foregroundStyle(Tint.ink)
         .accessibilityAddTraits(.isHeader)
-      Text(verbatim: HomeWords.lead(desk)).font(Letters.lead).foregroundStyle(Tint.ink)
+      Text(verbatim: PresenceWords.lead(desk)).font(Letters.lead).foregroundStyle(Tint.ink)
         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("home.state")
-      if let more = HomeWords.more(desk) {
+      if let more = PresenceWords.more(desk) {
         Text(verbatim: more).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("home.more")
       }
@@ -50,7 +50,7 @@ public struct RoomsHome: View {
         }
       }
       acts
-      Text(verbatim: HomeWords.stays).font(Letters.small).foregroundStyle(Tint.text2)
+      Text(verbatim: PresenceWords.stays).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,7 +64,7 @@ public struct RoomsHome: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s))
       : AnyLayout(HStackLayout(spacing: Space.l))
     return row {
-      if HomeWords.needsSettings(desk) {
+      if PresenceWords.needsSettings(desk) {
         Pill("Open Settings", id: "home.settings") { desk.openSettings() }
       } else if !desk.isOn {
         Pill("I am home now", symbol: "house", id: "home.here") { turnOn() }
@@ -81,7 +81,7 @@ public struct RoomsHome: View {
 }
 
 /// What the page says of each state.
-@MainActor enum HomeWords {
+@MainActor private enum PresenceWords {
   static let stays =
     "Your location stays on this iPhone. Your server hears which house you chose and whether you’re there."
 
