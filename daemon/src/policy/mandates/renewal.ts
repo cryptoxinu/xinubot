@@ -4,7 +4,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Row, Tx } from '../../store/index.ts';
 import { sameJson } from '../case.ts';
-import { type For, audienceOfCard, forDraft, isThere, talkFor } from './audience.ts';
+import { type For, audienceOfCard, forDraft, isThere, openTalkFor } from './audience.ts';
 import { type Draft, closeDraft, draftsWhere, settleCard } from './drafts.ts';
 import { MAX_TERMS, type Want, type Why } from './draw.ts';
 import type { MandateParts } from './parts.ts';
@@ -112,8 +112,9 @@ function offerOn(p: MandateParts, t: Tx, open: readonly Draft[], due: readonly D
       (first.why === 'signer' ? isOf(x, first) : x.why !== 'signer'),
   );
   const there = waiting[0]?.cardId;
-  const threadId = first.mandate?.privateTo === undefined ? noticeThread(t) : talkFor(t, first.mandate);
-  if (there === undefined && threadId === null) return [];
+  const { mandate } = first;
+  const isPrivate = mandate?.privateTo !== undefined;
+  if (there === undefined && !isPrivate && noticeThread(t) === null) return [];
   const cardId = there ?? p.newId('crd');
   const drawn = due.flatMap((d) => {
     const made = drawAgain(
@@ -129,6 +130,8 @@ function offerOn(p: MandateParts, t: Tx, open: readonly Draft[], due: readonly D
   const body = { offers: drawn.map((x) => x.offer), dueAt: Math.min(...drawn.map((x) => x.at)) };
   const was = there === undefined ? undefined : t.prepare('SELECT body FROM cards WHERE id = ?').get([there]);
   if (was === undefined) {
+    // Opened only now that there is something to sign in it.
+    const threadId = isPrivate ? openTalkFor(p, t, mandate) : noticeThread(t);
     if (threadId !== null)
       t.putCard({ id: cardId, kind: 'mandate', threadId, createdBy: 'engine', labels: NO_LABELS, body });
   } else if (!sameJson(body.offers, (JSON.parse(String(was['body'])) as typeof body).offers))
