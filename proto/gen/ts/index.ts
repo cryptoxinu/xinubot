@@ -3712,7 +3712,7 @@ export interface NoticeCard {
   chips?: VaultChip[];
 }
 
-/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did. */
+/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did. `keeps`: it is instead the key of a system for the site that `once` names. The helper keeps it for the requests of that system to that site alone, there is no page, and no bot, code or model has it. */
 export interface SecretFormCard {
   itemKind: VaultKind;
   fields: VaultFieldShown[];
@@ -3722,6 +3722,7 @@ export interface SecretFormCard {
   saved?: VaultChip;
   once?: string;
   given?: boolean;
+  keeps?: boolean;
 }
 
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */

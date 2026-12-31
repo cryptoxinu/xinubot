@@ -5,6 +5,7 @@ import { actWords } from './acts.ts';
 import { type Automation, accountsOf, isScript } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { mindWords } from './minds.ts';
+import { findFeeds } from './feeds.ts';
 import { findJob } from './registries.ts';
 
 const NOTIFY = {
@@ -67,6 +68,11 @@ export function sheetText(
     );
   say('Mode of its bot', about.mode);
   say('Space', a.delivery.space);
+  const { feed } = a.delivery;
+  if (feed !== undefined) {
+    const name = about.r === undefined ? null : findFeeds()?.nameOf(about.r, s.ref.bot, feed);
+    say('Hands its results to', `the system “${name ?? feed.system}” (${feed.system}), under ${feed.feed}`);
+  }
   say('Tells you', NOTIFY[a.delivery.notify] + (a.brief === true ? '; this is the morning card' : ''));
   if (a.budget.perDayMicro > 0) {
     say('Budget', `${dollars(a.budget.perRunMicro)} for each run, ${dollars(a.budget.perDayMicro)} a day`);

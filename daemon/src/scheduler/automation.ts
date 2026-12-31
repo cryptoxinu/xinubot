@@ -5,6 +5,7 @@ import type { StandingOnly } from '../policy/types.ts';
 import type { JSONSchema, ModelRef } from '../models/types.ts';
 import { argsFault } from '../tools/schema.ts';
 import { type CronMore, STEPS, parseCron } from './cron.ts';
+import type { FeedTo } from './feeds.ts';
 
 export interface AutomationId {
   bot: string;
@@ -27,7 +28,8 @@ export interface Automation {
   trigger: Trigger;
   /** Only with a prompt. */
   gate?: Script | Builtin;
-  delivery: { space: string; notify: Notify };
+  /** `feed`: its results also go into this system of the same bot, under one of the names that it takes (L41a, rule 47). */
+  delivery: { space: string; notify: Notify; feed?: FeedTo };
   /** This one is the morning card. */
   brief?: true;
   tools: string[];
@@ -237,7 +239,16 @@ export const AUTOMATION: JSONSchema = only(
       type: 'object',
       description: 'The check before a prompt: a script {language, source, reads?} or {builtin, params}.',
     },
-    delivery: only({ space: slug, notify: oneOf('push', 'inbox', 'log', 'brief') }),
+    delivery: only(
+      {
+        ...{ space: slug, notify: oneOf('push', 'inbox', 'log', 'brief') },
+        feed: {
+          ...only({ system: text(39), feed: { type: 'string', pattern: '^[a-z0-9]{1,20}$', maxLength: 20 } }),
+          description: 'Its results also go into this system of yours, under a name in the `feeds` of that.',
+        },
+      },
+      'feed',
+    ),
     brief: YES,
     tools: { type: 'array', items: text(128), maxItems: 100, uniqueItems: true },
     budget: only({ perRunMicro: int(0, MICRO_MAX), perDayMicro: int(0, MICRO_MAX) }),
@@ -387,7 +398,9 @@ export function readAutomation(v: unknown): Automation {
   if (a.budget.perRunMicro > a.budget.perDayMicro) refuse('one run may not cost more than a day', 'budget');
   if (a.prompt !== undefined && a.budget.perRunMicro === 0) refuse('a prompt needs a budget', 'budget');
   if (a.prompt === undefined && a.models !== undefined) refuse('only a prompt has a model', 'models');
-  if (a.prompt === undefined && a.task === undefined && a.tools.length > 0)
+  // A step of a system may ask for one run of its bot, inside the money that its owner signed (L41a).
+  const mayWake = a.job?.runner === 'system' && a.budget.perRunMicro > 0;
+  if (a.prompt === undefined && a.task === undefined && !mayWake && a.tools.length > 0)
     refuse('only a prompt or a task has tools', 'tools');
   if (a.prompt === undefined && a.task === undefined && a.acts !== undefined)
     refuse('only a prompt or a task does something to others', 'acts');

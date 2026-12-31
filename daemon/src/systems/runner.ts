@@ -9,14 +9,17 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import { jobEnvironment } from '../tools/shell/developer.ts';
 import { JOB_LIMITS, type SandboxRunner } from '../tools/shell/runner.ts';
 import { StepFailed } from './failed.ts';
-import type { Draft, Step } from './manifest.ts';
+import { MADE_BYTES, MADE_NAME, MOST_MADE, type MadeFile, madeFile } from './files.ts';
+import { ASKS, KIT, KIT_TEXT } from './kit.ts';
+import { type Draft, PACKAGES, type Step } from './manifest.ts';
+import type { Installed, PackageStore } from './packages.ts';
 import { pinText } from './pin.ts';
 import { PICTURE_BYTES } from './png.ts';
 import { RESULT_BYTES, type StepInput } from './result.ts';
@@ -27,6 +30,8 @@ const MEMORY_MB = 256;
 const MB = 1024 ** 2;
 const OUTPUT_BYTES = 64 * 1024;
 const LOG_CHARS = 4000;
+/** With what it sends along: two thousand questions fit, and no file of the owner's does. */
+const ASKS_BYTES = 1024 * 1024;
 /** Somebody has tapped and waits. */
 const CODE_SECONDS = 5;
 const TEST_SECONDS = 120;
@@ -44,7 +49,13 @@ export interface Written {
   raw: string;
   pages: Record<string, string>;
   pictures: Record<string, Buffer>;
+  /** The files that its result names. */
+  files: MadeFile[];
+  /** It wants to know this first, and has done nothing else. */
+  asks?: string;
 }
+/** What lies in `in/` of a step beside its pages, by its path. */
+export type Beside = Readonly<Record<string, string | Buffer>>;
 /** With the digests that say of what it was made. */
 export interface StepRan extends Written {
   log: string;
@@ -53,7 +64,9 @@ export interface StepRan extends Written {
 }
 interface Work {
   id: string;
-  files: Readonly<Record<string, string>>;
+  files: Beside;
+  /** Those of a system, which `packages.json` names. */
+  packages?: readonly string[];
   now: number;
   seed: string;
   commands: readonly (readonly string[])[];
@@ -66,6 +79,7 @@ interface RunnerParts {
   /** Below the workspaces, where a start looks for what a crash left at work. */
   folder: string;
   developer: string | null;
+  packages?: PackageStore;
 }
 const quoted = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
@@ -86,22 +100,31 @@ export class StepRunner {
    * something that nobody can look up again, so it is a failure and none of it is kept.
    */
   async step(
-    o: { id: string; draft: Draft; step: Step; input: StepInput; pages: readonly Page[] },
+    o: {
+      id: string;
+      draft: Draft;
+      step: Step;
+      input: StepInput;
+      pages: readonly Page[];
+      beside?: Beside;
+    },
     signal: AbortSignal,
   ): Promise<StepRan> {
-    const { step, input, pages, draft } = o;
+    const { step, input, pages, draft, beside = {} } = o;
     const where = StepRunner.pagesOf(pages.map((p) => p.url));
     const text = JSON.stringify(input);
     const texts = {
       'in/input.json': text,
       ...Object.fromEntries(pages.map((p) => [where[p.url] ?? '', p.text])),
     };
-    const inputSha = sha256Hex(JSON.stringify(texts));
+    const digests = Object.entries(beside).map(([path, x]) => [path, sha256Hex(x)]);
+    const inputSha = sha256Hex(JSON.stringify(digests.length === 0 ? texts : [texts, digests]));
     const ran = await this.#twice(
       {
         ...{
           id: o.id,
-          files: { ...draft.files, ...texts },
+          files: { ...draft.files, ...texts, ...beside },
+          ...packagesOf(draft),
           now: input.now,
           seed: inputSha,
           commands: step.run,
@@ -110,6 +133,7 @@ export class StepRunner {
       },
       draft.system.pages !== undefined,
       signal,
+      readMade,
     );
     return { ...ran.found, log: ran.log, inputSha, resultSha: ran.resultSha };
   }
@@ -132,10 +156,11 @@ export class StepRunner {
     work: Work,
     hasPages: boolean,
     signal: AbortSignal,
+    made: (work: string, raw: string) => MadeFile[] = () => [],
   ): Promise<{ found: Written; log: string; resultSha: string }> {
     const both = await Promise.allSettled(
       ['a', 'b'].map((x) =>
-        this.#run({ ...work, id: `${work.id}-${x}` }, signal, (at) => readWritten(at, hasPages)),
+        this.#run({ ...work, id: `${work.id}-${x}` }, signal, (at) => readWritten(at, hasPages, made)),
       ),
     );
     const [first, second] = both.map((x) => {
@@ -154,12 +179,13 @@ export class StepRunner {
 
   /** Runs the tests, and says how many there were. A file without a test counts for nothing. */
   async tests(
-    o: { id: string; draft: Pick<Draft, 'files'>; files: readonly string[] },
+    o: { id: string; draft: Pick<Draft, 'files'> & { system?: Draft['system'] }; files: readonly string[] },
     signal: AbortSignal,
   ): Promise<number> {
     const { found } = await this.#run(
       {
         ...{ id: o.id, files: o.draft.files, now: TEST_NOW, seed: sha256Hex('tests') },
+        ...(o.draft.system === undefined ? {} : packagesOf({ files: o.draft.files, system: o.draft.system })),
         commands: o.files.map((f) => ['node', f]),
         ...{ seconds: TEST_SECONDS, memoryMb: 2 * MEMORY_MB },
       },
@@ -170,6 +196,13 @@ export class StepRunner {
     return [...found.matchAll(/^# pass (\d+)$/gm)].reduce((sum, [, n]) => sum + Number(n), 0);
   }
 
+  /** The folder with the packages of a version. They are laid down where a restore has left none. */
+  async #packages({ packages, files }: Work, signal: AbortSignal): Promise<Installed | null> {
+    const pinned = files[PACKAGES];
+    if (packages === undefined || typeof pinned !== 'string') return null;
+    if (this.#o.packages === undefined) throw new StepFailed('no package can be used here', 'packages');
+    return this.#o.packages.install(pinned, packages, { signal, runId: 'systems' });
+  }
   async #run<T>(
     w: Work,
     signal: AbortSignal,
@@ -182,6 +215,7 @@ export class StepRunner {
         'sandbox_unavailable',
         'systems do not run, because the sandbox does not hold here',
       );
+    const env = await this.#packages(w, signal);
     mkdirSync(this.#o.folder, { recursive: true, mode: 0o700 });
     // The sandbox knows a folder by its real name only, and the data folder can lie behind a link.
     const folder = join(realpathSync.native(this.#o.folder), 'jobs', w.id);
@@ -189,8 +223,11 @@ export class StepRunner {
     try {
       for (const d of ['src', 'tests', 'in/pages', 'out/pages', 'tmp'])
         mkdirSync(join(work, d), { recursive: true, mode: 0o700 });
-      const pin = pinText({ now: w.now, seed: Number.parseInt(w.seed.slice(0, 8), 16) });
-      for (const [path, text] of Object.entries({ ...w.files, 'pin.mjs': pin })) {
+      const pin = pinText({
+        ...{ now: w.now, seed: Number.parseInt(w.seed.slice(0, 8), 16) },
+        ...(env === null ? {} : { packages: env }),
+      });
+      for (const [path, text] of Object.entries({ ...w.files, [KIT]: KIT_TEXT, 'pin.mjs': pin })) {
         const file = join(work, path);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, text, { mode: 0o600 });
@@ -200,22 +237,31 @@ export class StepRunner {
       const node = [
         ...['node', '--no-warnings', '--permission', `--max-old-space-size=${w.memoryMb}`],
         ...[`--allow-fs-read=${work}/`, `--allow-fs-write=${work}/out/`, `--import=${join(work, 'pin.mjs')}`],
+        ...(env === null ? [] : [`--allow-fs-read=${env.folder}/`]),
         ...flags,
       ];
       const commandFile = join(folder, 'command');
       const lines = w.commands.map(
-        ([, ...rest]) => `${[...node, ...rest].map(quoted).join(' ')} 2>&1 || exit $?\n`,
+        // The commands after one that has asked something wait for its answer too.
+        ([, ...rest]) =>
+          `${[...node, ...rest].map(quoted).join(' ')} 2>&1 || exit $?\n[ ! -e ${ASKS} ] || exit 0\n`,
       );
       writeFileSync(commandFile, lines.join(''), { mode: 0o600 });
-      const env = {
+      const variables = {
         ...jobEnvironment(join(work, 'tmp'), this.#o.developer),
         TZ: 'UTC',
         UV_THREADPOOL_SIZE: '2',
       };
       const result = await sandbox.run(
         {
-          ...{ folder, commandFile, cwd: work, background: true, env },
-          reach: { readFiles: [], readRoots: [], writeRoots: [work], noStart: [], noRead: [] },
+          ...{ folder, commandFile, cwd: work, background: true, env: variables },
+          reach: {
+            readFiles: [],
+            readRoots: env === null ? [] : [env.folder],
+            writeRoots: [work],
+            noStart: [],
+            noRead: [],
+          },
           limits: {
             ...JOB_LIMITS,
             ...{ timeoutMs: w.seconds * 1000, outputBytes: OUTPUT_BYTES },
@@ -243,6 +289,8 @@ export class StepRunner {
     }
   }
 }
+const packagesOf = ({ system, files }: Draft): { packages?: readonly string[] } =>
+  files[PACKAGES] === undefined ? {} : { packages: system.runtime.packages ?? [] };
 /** The way through the code of the runtime says nothing, and would push out the sentence that names what was wrong. */
 const IS_STACK = /^\s+at |^Node\.js v/;
 const lastLines = (log: string): string =>
@@ -270,10 +318,38 @@ function readPlain(work: string, folder: string, name: string, most: number): Bu
     throw new StepFailed(`${folder}/${name} is larger than ${Math.round(most / 1024)} KB`, 'output');
   return readFileSync(file);
 }
+/** The files that a result names. What it says of them is judged where the rest of it is. */
+function readMade(work: string, raw: string): MadeFile[] {
+  let names: unknown;
+  try {
+    names = (JSON.parse(raw) as { files?: unknown } | null)?.files;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(names)) return [];
+  let left = MADE_BYTES;
+  return names.slice(0, MOST_MADE).map((name: unknown) => {
+    if (typeof name !== 'string' || !MADE_NAME.test(name) || name === 'result.json')
+      throw new StepFailed(
+        'a file of a result is named without a folder and is a .txt, .md, .csv, .json or .png',
+        'bad_file',
+      );
+    const bytes = readPlain(work, 'out', name, left);
+    if (bytes === null) throw new StepFailed(`it wrote no out/${name}`, 'bad_file');
+    left -= bytes.length;
+    return madeFile(name, bytes);
+  });
+}
 const namesIn = (folder: string): string[] =>
   lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === true ? readdirSync(folder).sort() : [];
 
-function readWritten(work: string, hasPages: boolean): Written {
+function readWritten(
+  work: string,
+  hasPages: boolean,
+  made: (work: string, raw: string) => MadeFile[],
+): Written {
+  const asks = readPlain(work, 'out', basename(ASKS), ASKS_BYTES);
+  if (asks !== null) return { raw: '', pages: {}, pictures: {}, files: [], asks: asks.toString('utf8') };
   const raw = readPlain(work, 'out', 'result.json', RESULT_BYTES);
   if (raw === null) throw new StepFailed('it wrote no out/result.json', 'output');
   const pages: Written['pages'] = {};
@@ -294,9 +370,15 @@ function readWritten(work: string, hasPages: boolean): Written {
       if (bytes !== null) pictures[file] = bytes;
     }
   }
-  return { raw: raw.toString('utf8'), pages, pictures };
+  const text = raw.toString('utf8');
+  return { raw: text, pages, pictures, files: made(work, text) };
 }
-const shaOf = ({ raw, pages, pictures }: Written): string =>
+const shaOf = ({ raw, pages, pictures, files, asks }: Written): string =>
   sha256Hex(
-    JSON.stringify([raw, pages, Object.entries(pictures).map(([name, bytes]) => [name, sha256Hex(bytes)])]),
+    JSON.stringify([
+      ...[raw, pages, Object.entries(pictures).map(([name, bytes]) => [name, sha256Hex(bytes)])],
+      // Without them the digest is the one that it always was.
+      ...(files.length === 0 ? [] : [files.map((f) => [f.name, f.sha256])]),
+      ...(asks === undefined ? [] : [asks]),
+    ]),
   );

@@ -25,6 +25,7 @@ import {
   timesOf,
 } from './registries.ts';
 import { type Occurrence, type Stored, findAutomation } from './rows.ts';
+import { wakeOf } from './runs.ts';
 import {
   OWN_STATE_BYTES,
   type ReadPage,
@@ -91,7 +92,8 @@ type Answer =
       /** Of the morning card, for one that needs no run. */
       sections?: Sections;
     }
-  | ({ is: 'job' } & JobOutput);
+  // `isDone`: its work was kept with an earlier start of this firing, and only the run for it is still to come.
+  | ({ is: 'job'; isDone?: true } & JobOutput);
 const FROM_OUTSIDE: Labels = { ...NONE, untrusted: true };
 
 /** The code that was to run has not begun. */
@@ -217,6 +219,9 @@ export async function doWork(
     trigger: timesOf(a, a.trigger),
   };
   let found: Extract<Answer, { is: 'gate' | 'job' }>;
+  const wake = p.store().readTx((r) => wakeOf(r, s, o.id));
+  // Its labels stand in the row of the firing.
+  if (wake !== null) return { ...{ is: 'job', result: 'nothing', isDone: true, wake }, ...batch };
   try {
     found = await answerOf(p, s, a, { input, forJob }, signal);
   } catch (error) {

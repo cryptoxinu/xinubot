@@ -200,6 +200,7 @@ const REASONS: Readonly<Record<string, string>> = {
   bad_file: 'a file of its result could not be used',
   access: 'what it reads or writes of yours is not open to it now',
   no_key: 'the key for a site is missing',
+  bad_key: 'a site does not take the key that it was given',
   refused_ask: 'it asked a site for something that you have not signed',
   site_answer: 'a site did not answer it',
   packages: 'the code of others that it needs could not be brought',

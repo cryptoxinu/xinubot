@@ -45,6 +45,10 @@ enum VaultWords {
     "Sign in on the page that opens. It then shows a code. Paste it here: it goes only to the program of \(company) in your bot’s own Mac. It is not kept, and no bot sees it."
   }
   static let onceGiven = "You have signed in. The sign-in stays in your bot’s own Mac."
+  static func keySteps(_ company: String) -> String {
+    "Paste your key for \(company). Your Mac keeps it and adds it to the requests of this system to \(company) alone. No bot sees it."
+  }
+  static let keyGiven = "Your Mac has this key. The system goes on by itself."
 
   // MARK: An item
 

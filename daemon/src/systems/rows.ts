@@ -1,9 +1,10 @@
 import type { Json, Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { Given } from '../scheduler/rows.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
 import { type Entry, type Ledger, ONE, type Order, bookOf } from './book.ts';
-import type { BookPlan, Draft, System } from './manifest.ts';
+import { type BookPlan, type Draft, PACKAGES, type System } from './manifest.ts';
 import type { Reach } from './reach.ts';
 import type { KeptRow, Reason } from './result.ts';
 
@@ -147,6 +148,14 @@ export function newestVersion(r: Reader, { bot, slug }: SystemId): Version | nul
     .get([bot, slug]);
   return row === undefined ? null : versionOf(row);
 }
+/** The digests of the packages that any version stands on. */
+export const packagesNamed = (r: Reader): Set<string> =>
+  new Set(
+    r
+      .prepare(`SELECT DISTINCT json_extract(files, '$."${PACKAGES}"') AS pinned FROM system_versions`)
+      .all()
+      .flatMap(({ pinned }) => (typeof pinned === 'string' ? [sha256Hex(pinned)] : [])),
+  );
 export const versionsOf = (r: Reader, { bot, slug }: SystemId): Version[] =>
   r.prepare('SELECT * FROM system_versions WHERE bot = ? AND slug = ?').all([bot, slug]).map(versionOf);
 /**
@@ -303,7 +312,9 @@ export function putPosted(
 export function dropRows(t: Tx, { bot, slug }: SystemId): void {
   for (const table of ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'])
     t.prepare(`DELETE FROM ${table} WHERE bot = ? AND slug = ?`).run([bot, slug]);
-  t.prepare("DELETE FROM cursors WHERE account_id = ? OR (account_id GLOB ? AND stream = 'state')").run([
-    ...[`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`],
-  ]);
+  // The names of its keys stay until the helper has let go of them.
+  t.prepare(
+    `DELETE FROM cursors WHERE (account_id = ? AND stream NOT GLOB 'key:*')
+       OR (account_id GLOB ? AND stream = 'state')`,
+  ).run([...[`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`]]);
 }

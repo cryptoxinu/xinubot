@@ -44,6 +44,7 @@ import {
 import { lapseOffers } from './convert-offer.ts';
 import { type CostLine, costLine } from './cost-line.ts';
 import { refOf } from './digest.ts';
+import { type FeedTo, findFeeds } from './feeds.ts';
 import { formOf, requireForm } from './forms.ts';
 import { FREE_A_DAY, countFree, freeMade } from './free-count.ts';
 import { LOOP, type StoredHolds, inForce } from './holds.ts';
@@ -320,6 +321,7 @@ export class Versions implements Automations, AutomationDigests {
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
     this.#checkStart(r, a, bot, from);
+    if (a.delivery.feed !== undefined) this.#checkFeed(r, a, bot, a.delivery.feed);
     const own = toolsOf(r, bot);
     const hasMore = this.#hasMore(r, from);
     const isTheirs = (x: string): boolean =>
@@ -351,6 +353,10 @@ export class Versions implements Automations, AutomationDigests {
     const strange = addressesOf(a).find((url) => !from.given.some((g) => g.url === url));
     if (strange !== undefined)
       refuse(`nobody gave the address ${strange} here. Read the page first, or ask for the link`, 'reads');
+  }
+  #checkFeed(r: Reader, a: Automation, bot: string, to: FeedTo): void {
+    const feeds = findFeeds() ?? refuse('there are no systems here now', 'delivery.feed');
+    feeds.check(r, { bot, space: a.delivery.space }, to);
   }
   /** These can change without changing the approved digest, even while a sheet waits or a job is off. */
   #startProblem(

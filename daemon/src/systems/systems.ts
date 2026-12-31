@@ -58,6 +58,10 @@ export class Systems {
   /** Another version is in force than before, or the first one. */
   onVersion: (t: Tx, now: Stored, v: Version, was: Stored | null) => void = () => undefined;
   onRestored: (t: Tx, id: SystemId, removedAt: number) => void = () => undefined;
+  /** It is in force and at work: what it still lacks from the owner is asked for. */
+  onReady: (t: Tx, s: Stored, v: Version) => void = () => undefined;
+  /** In the transaction that forgets old systems, before what is remembered of them goes. */
+  onForgotten: (t: Tx) => void = () => undefined;
   /** The button of this card lets it go on, with this version. */
   onOffered: (t: Tx, s: Stored, cardId: string) => void = () => undefined;
   constructor(p: SystemParts) {
@@ -158,6 +162,7 @@ export class Systems {
     keepSystemAudience(t, s, now);
     this.#steps(t, s, v, isOn);
     if (!isSame) this.onVersion(t, s, v, was);
+    if (s.state === 'on') this.onReady(t, s, v);
     dropSigned(t, s);
     if (typeof was?.removedAt === 'number') this.onRestored(t, s, was.removedAt);
     this.announce(t, s);
@@ -539,6 +544,7 @@ export class Systems {
       ).run([now - KEPT_MS]);
       dropLostPages(t, this.p.blobs());
       t.prepare('DELETE FROM system_runs WHERE created_at < ?').run([now - RUNS_KEPT_MS]);
+      this.onForgotten(t);
       // What a button or a talk remembers of a draft that is gone.
       t.prepare(
         `DELETE FROM cursors WHERE account_id GLOB 'sys:*' AND NOT EXISTS (

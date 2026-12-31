@@ -1,6 +1,5 @@
 import type { Reader } from '../engine/rows.ts';
 import { dollars } from '../scheduler/cost-line.ts';
-import { findCollection } from '../trackers/rows.ts';
 import { type Draft, type KeyPlace, PACKAGES, type Use } from './manifest.ts';
 import { pinnedIn } from './packages.ts';
 import { plain } from './plain.ts';
@@ -25,12 +24,9 @@ const folderName = (r: Reader, id: string): string => {
   const row = r.prepare('SELECT label FROM folders WHERE id = ?').get([id]);
   return row === undefined ? id : plain(String(row['label']));
 };
-const trackerName = (r: Reader, space: string, slug: string): string =>
-  plain(findCollection(r, space, slug)?.schema.title ?? slug);
 
 /** Everything that a version reaches beside whole addresses, one sentence each (rule 20). The owner signs these very words. */
 export function reachWords(r: Reader, draft: Draft): string[] {
-  const { space } = draft.system;
   const { uses, feeds, reads, writes, starts, judges } = reachOf(draft);
   const packages = pinnedIn(draft.files[PACKAGES]);
   const more = packages.length - PACKAGES_NAMED;
@@ -47,12 +43,9 @@ export function reachWords(r: Reader, draft: Draft): string[] {
             .map((p) => `${p.name} ${p.version}`)
             .join(', ')}${more > 0 ? ` and ${more} more` : ''}. That code has no network either`,
         ]),
-    ...reads.trackers.map((x) => `It reads your tracker “${trackerName(r, space, x)}”`),
+    ...reads.trackers.map((x) => `It reads your tracker “${x}”`),
     ...reads.folders.map((x) => `It reads the files in your folder “${folderName(r, x)}”`),
-    ...writes.map(
-      (x) =>
-        `It writes rows into your tracker “${trackerName(r, space, x)}”, and none of them counts as checked`,
-    ),
+    ...writes.map((x) => `It writes rows into your tracker “${x}”, and none of them counts as checked`),
     ...feeds.map((x) => `It takes what a routine of the same bot hands over under “${x}”`),
     ...(starts.some((x) => x.kind === 'message')
       ? ['Of a message that starts it, it gets the files, at most 5, and never the text']

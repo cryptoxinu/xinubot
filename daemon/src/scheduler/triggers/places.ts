@@ -25,6 +25,12 @@ export interface Looked {
   entries: Record<string, string>;
 }
 
+declare module '../../host.ts' {
+  interface PortMap {
+    /** The folders of the owner for work that has no run (L41a). */
+    ownPlaces: Pick<OwnPlaces, 'look' | 'bytes'>;
+  }
+}
 type Opened = Pick<Folders, 'list' | 'layers' | 'isAway' | 'refresh'>;
 
 const MOST_ENTRIES = 5000;
@@ -180,15 +186,23 @@ export class OwnPlaces {
   }
 
   async read(space: string, path: InFolder): Promise<{ text: string; name: string }> {
+    const { data, real } = await this.#whole(space, path, MOST_BYTES);
+    if (data.includes(0))
+      throw new XinuError('unsupported', 'this file is no text', { reason: 'page_unread' });
+    return { text: decoded(data), name: basename(real) };
+  }
+  /** The file as it lies there. One of more than `most` bytes is refused as `invalid_argument`. */
+  async bytes(space: string, path: InFolder, most: number): Promise<Buffer> {
+    return (await this.#whole(space, path, most)).data;
+  }
+  async #whole(space: string, path: InFolder, most: number): Promise<{ data: Buffer; real: string }> {
     await this.refresh();
     const real = this.real(space, path);
     const selected = this.#guard.chosen(real, space);
     const { data } = selected?.hostChoice
-      ? await fromHost(this.#host, { folderId: selected.hostChoice, relPath: path.relPath }, MOST_BYTES)
-      : await readWhole(real, MOST_BYTES);
-    if (data.includes(0))
-      throw new XinuError('unsupported', 'this file is no text', { reason: 'page_unread' });
-    return { text: decoded(data), name: basename(real) };
+      ? await fromHost(this.#host, { folderId: selected.hostChoice, relPath: path.relPath }, most)
+      : await readWhole(real, most);
+    return { data, real };
   }
 }
 

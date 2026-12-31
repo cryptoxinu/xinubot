@@ -163,6 +163,14 @@
           why: "To sign Claude Code in to your plan, in the bot's own Mac.", bot: "poppy",
           once: "Claude", given: given))
     }
+    /// A system that a bot built needs the key of the owner for one site.
+    public static func keyForm(given: Bool? = nil) -> CardRecord.Body {
+      .secretForm(
+        SecretFormCard(
+          itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
+          why: "“Morning prices” asks prices.example. It needs: Example key.", bot: "poppy",
+          once: "prices.example", given: given, keeps: true))
+    }
 
     public static let table = CardRecord.Body.table(
       TableCard(
@@ -1295,6 +1303,7 @@
       case .secretForm:
         return [
           Self.secretForm, Self.outsideForm, Self.onceForm(), Self.onceForm(given: true),
+          Self.keyForm(), Self.keyForm(given: true),
           .secretForm(SecretFormCard(itemKind: .note, fields: [], why: "")),
           .secretForm(
             SecretFormCard(

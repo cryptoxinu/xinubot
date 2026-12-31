@@ -72,7 +72,7 @@ function isSecret(name: string): boolean {
   if (more.length > 0 || !ACCOUNT.test(id)) return false;
   if (kind === 'site') return field !== undefined && ACCOUNT.test(field);
   if (kind === 'provider' && field !== undefined) return ACCOUNT.test(field);
-  return field === undefined && ['provider', 'hook', 'connector', 'mcp'].includes(kind);
+  return field === undefined && ['provider', 'hook', 'connector', 'mcp', 'system'].includes(kind);
 }
 
 class Refusal extends Error {

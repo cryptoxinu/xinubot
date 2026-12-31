@@ -6,6 +6,8 @@ public enum SecretName: Equatable, Sendable {
   /// Of the digests that the forms on the web leave behind. The daemon makes it once, and nothing of it is in its store.
   case errands
   case provider, hook, connector, mcp, site
+  /// The key of one line of use of a system that a bot built, which the daemon adds to its requests.
+  case system
   /// Of the devices at home: only `xinu-house` gets it, and the daemon never does.
   case house
 
@@ -27,6 +29,7 @@ public enum SecretName: Equatable, Sendable {
       case ("hook", 2): self = .hook
       case ("connector", 2): self = .connector
       case ("mcp", 2): self = .mcp
+      case ("system", 2): self = .system
       case ("site", 3): self = .site
       default: return nil
       }

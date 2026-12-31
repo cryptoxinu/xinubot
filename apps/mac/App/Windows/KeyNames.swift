@@ -55,6 +55,7 @@ struct KeyNames: Equatable {
       case .connector: "A key of a connection"
       case .mcp: "A key of a tool server"
       case .site: "A sign-in at a website"
+      case .system: "A key of a system"
       default: "A key"
       }
     guard let changed = secret.changed else { return what }

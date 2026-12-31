@@ -56773,7 +56773,7 @@ validate1305.errors = vErrors;
 return errors === 0;
 }
 
-const schema482 = {"type":"object","additionalProperties":false,"required":["itemKind","fields","why"],"properties":{"itemKind":{"$ref":"#/$defs/VaultKind"},"fields":{"type":"array","items":{"$ref":"#/$defs/VaultFieldShown"},"maxItems":40},"why":{"type":"string"},"bot":{"type":"string"},"outside":{"type":"boolean"},"saved":{"$ref":"#/$defs/VaultChip"},"once":{"type":"string","maxLength":40},"given":{"type":"boolean"}}};
+const schema482 = {"type":"object","additionalProperties":false,"required":["itemKind","fields","why"],"properties":{"itemKind":{"$ref":"#/$defs/VaultKind"},"fields":{"type":"array","items":{"$ref":"#/$defs/VaultFieldShown"},"maxItems":40},"why":{"type":"string"},"bot":{"type":"string"},"outside":{"type":"boolean"},"saved":{"$ref":"#/$defs/VaultChip"},"once":{"type":"string","maxLength":40},"given":{"type":"boolean"},"keeps":{"type":"boolean"}}};
 
 function validate1336(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -56788,7 +56788,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "itemKind") || (key0 === "fields")) || (key0 === "why")) || (key0 === "bot")) || (key0 === "outside")) || (key0 === "saved")) || (key0 === "once")) || (key0 === "given"))){
+if(!(func2.call(schema482.properties, key0))){
 validate1336.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -56922,6 +56922,19 @@ var valid0 = _errs15 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.keeps !== undefined){
+const _errs17 = errors;
+if(typeof data.keeps !== "boolean"){
+validate1336.errors = [{instancePath:instancePath+"/keeps",schemaPath:"#/properties/keeps/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -81340,7 +81353,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "itemKind") || (key0 === "fields")) || (key0 === "why")) || (key0 === "bot")) || (key0 === "outside")) || (key0 === "saved")) || (key0 === "once")) || (key0 === "given"))){
+if(!(func2.call(schema482.properties, key0))){
 validate1897.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -81474,6 +81487,19 @@ var valid0 = _errs15 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.keeps !== undefined){
+const _errs17 = errors;
+if(typeof data.keeps !== "boolean"){
+validate1897.errors = [{instancePath:instancePath+"/keeps",schemaPath:"#/properties/keeps/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

@@ -36,6 +36,13 @@ export interface Wanted {
   forRun?: Json;
   /** The keys of what had gone before it, of which it is told nothing. */
   before?: readonly string[];
+  /** Of a job that has kept what it did already: until the run is over, so that nothing makes the job do it again. */
+  wake?: KeptWake;
+}
+/** What a job wants judged. */
+export interface KeptWake {
+  context: string;
+  task?: string;
 }
 
 /** One run of a model for this firing, in a session of its own (rules 16 and 19). The engine takes it after the commit. */
@@ -79,6 +86,7 @@ export function queueRun(
   if (w.state !== undefined) keep(p, t, s, pendingKey(o.id), t.clean(JSON.stringify(w.state), null));
   if (w.forRun !== undefined) keep(p, t, s, forRunKey(o.id), t.clean(JSON.stringify(w.forRun), null));
   if (w.before?.length) keep(p, t, s, beforeKey(o.id), JSON.stringify(w.before));
+  if (w.wake !== undefined) keep(p, t, s, wakeKey(o.id), t.clean(JSON.stringify(w.wake), null));
   return id;
 }
 
@@ -126,6 +134,7 @@ export function hasOnlyLooked(r: Reader, tools: readonly Tool[], runId: string):
 const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;
 const forRunKey = (occurrenceId: string): string => `for_run:${occurrenceId}`;
 const beforeKey = (occurrenceId: string): string => `before:${occurrenceId}`;
+const wakeKey = (occurrenceId: string): string => `wake:${occurrenceId}`;
 function keep(p: Parts, t: Tx, id: AutomationId, stream: string, position: string): void {
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
@@ -165,6 +174,15 @@ function keptOf(r: Reader, run: { id: string }, keyOf: (occurrenceId: string) =>
     .get([stateAccount(o.of), keyOf(o.id)]);
   return row === undefined ? null : (JSON.parse(String(row['position'])) as Json);
 }
+/** Its job is done, and the run for this was held back before it began. Null: nothing of the kind. */
+export function wakeOf(r: Reader, id: AutomationId, occurrenceId: string): KeptWake | null {
+  const row = r
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([stateAccount(id), wakeKey(occurrenceId)]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as KeptWake);
+}
+export const dropWake = (t: Tx, id: AutomationId, occurrenceId: string): void =>
+  drop(t, id, wakeKey(occurrenceId));
 /** What was to be saved when that run ended well. Takes it away, with what was for the run alone. */
 export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json | undefined {
   drop(t, id, forRunKey(occurrenceId));

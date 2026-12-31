@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import type { Labels } from '@xinu/proto';
 import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
+import { registerFeeds } from '../scheduler/feeds.ts';
 import { registerJob } from '../scheduler/registries.ts';
 import { findAutomation } from '../scheduler/rows.ts';
 import { registerTriggerSource } from '../scheduler/triggers/port.ts';
@@ -20,14 +22,17 @@ import type { SandboxRunner } from '../tools/shell/runner.ts';
 import { KEEP, MADE, rememberOffer, wireSystemTool } from '../tools/system/wire.ts';
 import { paperDays } from './book.ts';
 import { healthOf, inMorningCard } from './health.ts';
+import { feedsOf } from './feeds.ts';
 import { cleanHistory, oweHistory } from './history.ts';
 import { BY_HAND, REDRAW, SYSTEM_JOB, StepJob, formEvent, ledgerFor } from './job.ts';
-import { automationSlug } from './manifest.ts';
+import { SystemKeys, tooLate } from './keys.ts';
+import { PACKAGES, automationSlug } from './manifest.ts';
+import { PackageStore } from './packages.ts';
 import { PageViews } from './page-views.ts';
 import './port.ts';
 import type { FormInput } from './result.ts';
 import { mountSystems } from './routes.ts';
-import { type SystemId, findSystem, findVersion } from './rows.ts';
+import { type Stored, type SystemId, findSystem, findVersion, packagesNamed, runsWhere } from './rows.ts';
 import { StepRunner } from './runner.ts';
 import { SYSTEM_VIEW, ShownPages } from './shown.ts';
 import { CLEANED, Systems } from './systems.ts';
@@ -62,8 +67,11 @@ export function systemsModule(o: {
   return {
     name: 'systems',
     core: false,
-    requires: ['homeRepo', 'toolRegistry', 'blobs', 'redactor'],
-    wants: ['ownJobs', 'triggerHost', 'fire'],
+    requires: ['homeRepo', 'toolRegistry', 'blobs', 'redactor', 'secretSource', 'secretCarrier'],
+    wants: [
+      ...(['ownJobs', 'triggerHost', 'fire', 'trackers', 'mail', 'ownPlaces', 'systemHttp'] as const),
+      ...(['packageFetcher', 'fetchPage', 'pauseSwitch', 'helper'] as const),
+    ],
     wire(h) {
       const p = {
         ...{ store: () => h.store, clock: h.clock, log: () => h.log, home: () => h.port('homeRepo') },
@@ -73,7 +81,20 @@ export function systemsModule(o: {
         talkOf: (t: Tx, id: AutomationId) => h.optional('ownJobs')?.talkOf(t, id) ?? null,
       };
       const systems = new Systems(p);
+      const packages = new PackageStore({
+        root: join(o.dir.root, 'toolchains', 'env'),
+        fetcher: () => h.optional('packageFetcher'),
+      });
+      const keys = new SystemKeys({
+        clock: h.clock,
+        secrets: () => ({
+          get: (name) => h.port('secretSource').get(name),
+          put: (name, value) => h.port('secretCarrier').put(name, value),
+          drop: async (name) => void (await h.port('helper').call('system.secret_delete', { name })),
+        }),
+      });
       const runner = new StepRunner({
+        packages,
         async sandbox() {
           if (o.sandbox !== undefined) return o.sandbox;
           await h.need('core-shell');
@@ -82,6 +103,10 @@ export function systemsModule(o: {
         folder: join(o.dir.root, 'workspaces', '.systems'),
         developer: developerTools(),
       });
+      const theirs = {
+        places: () => h.optional('ownPlaces'),
+        mail: () => h.optional('mail')?.connector ?? null,
+      };
       const job = new StepJob({
         ...{ p, runner: () => runner, fetchPage: () => h.optional('fetchPage') },
         changed: (t, id) => systems.changedOnDisk(t, id),
@@ -90,6 +115,10 @@ export function systemsModule(o: {
           if (s !== null) systems.announce(t, s);
         },
         moved: (t, id, e) => systems.movedAway(t, id, e),
+        gather: theirs,
+        ...{ trackers: () => h.optional('trackers'), http: () => h.optional('systemHttp'), keys },
+        redactor: () => h.port('redactor'),
+        start: (t, s, step, key, labels) => goOn(t, s, step, key, labels),
       });
       settleNow = () => {
         systems.settle();
@@ -104,9 +133,25 @@ export function systemsModule(o: {
         describe: () => 'when you start it',
         poll: () => Promise.resolve({ firings: [], state: null }),
       });
-      registerSystemJob('systems.upkeep', 'daily@04:50', () => Promise.try(() => systems.upkeep()));
+      systems.onReady = (t, s, { draft }) => keys.askFor(t, s, draft, s.threadId);
+      systems.onForgotten = (t) => keys.leave(t);
+      registerSystemJob('systems.upkeep', 'daily@04:50', async () => {
+        systems.upkeep();
+        packages.sweep(h.store.readTx(packagesNamed));
+        await keys.drop(
+          (fn) => h.store.readTx(fn),
+          (fn) => h.store.tx(fn),
+        );
+      });
 
-      const start = (t: Tx, id: SystemId, step: string, key: string, form?: FormInput): string => {
+      const start = (
+        t: Tx,
+        id: SystemId,
+        step: string,
+        key: string,
+        form?: FormInput,
+        labels?: Labels,
+      ): string => {
         const s = findSystem(t, id);
         const at = { bot: id.bot, slug: automationSlug(id.slug, step) };
         const a = findAutomation(t, at);
@@ -120,8 +165,36 @@ export function systemsModule(o: {
         const why = whyNotNow(h.port('triggerHost').p, t, a);
         if (why !== null) throw new XinuError('conflict', why, { reason: 'not_now' });
         const typed = form === undefined ? {} : { event: formEvent(form), alone: true as const };
-        return h.port('fire')(t, at, { key, labels: v.labels, ...typed });
+        return h.port('fire')(t, at, { key, labels: labels ?? v.labels, ...typed });
       };
+      /** What code starts. A step that the owner has stopped stays where it is, and says so on its page. */
+      const goOn = (t: Tx, s: Stored, step: string, key: string, labels: Labels = s.labels): void => {
+        try {
+          t.savepoint(() => start(t, s, step, key, undefined, labels));
+        } catch (e) {
+          if (!(e instanceof XinuError)) throw e;
+          h.log.info('systems.not_started', { system: `${s.bot}/${s.slug}`, step, reason: e.code });
+        }
+      };
+      registerFeeds(feedsOf({ clock: h.clock, start: goOn }));
+      h.provide('systemKeys', {
+        give(cardId, value) {
+          const of = h.store.readTx((r) => keys.behind(r, cardId));
+          return of === null ? Promise.reject(tooLate()) : keys.give(of.name, value);
+        },
+        given(t, card) {
+          const s = findSystem(t, keys.given(t, card));
+          const v = s === null ? null : findVersion(t, s, s.digest);
+          if (s === null || v === null) return;
+          // What had stood still for want of it is done now, and nobody waits for its next time.
+          for (const { name } of v.draft.system.steps) {
+            const where = 'bot = ? AND slug = ? AND step = ?';
+            const [last] = runsWhere(t, where, [s.bot, s.slug, name], 1);
+            if (['no_key', 'bad_key'].includes(last?.reason ?? '')) goOn(t, s, name, `n:${card.id}`);
+          }
+          systems.announce(t, s);
+        },
+      });
       const shown = new ShownPages({ p, start });
       const views = new PageViews({
         ...{ shown, kept: () => h.optional('keptViews'), cards: () => h.optional('viewCards') },
@@ -133,8 +206,10 @@ export function systemsModule(o: {
       systems.onVersion = (t, s, { draft }, was) => {
         const { pages = [] } = draft.system;
         views.keepNew(t, s, pages);
-        // A first version has its page from the moment it was tried. A later one draws it with what is kept now.
-        if (was === null || s.state !== 'on') return;
+        // A first version has its page from the moment it was tried, unless it had to be signed before it could run. A later
+        // one draws it with what is kept now.
+        const isDrawn = was === null && draft.files[PACKAGES] === undefined;
+        if (isDrawn || s.state !== 'on') return;
         for (const step of new Set(pages.map((x) => x.step)))
           h.port('fire')(
             t,
@@ -166,7 +241,7 @@ export function systemsModule(o: {
       registerBriefSection('Systems', (space) =>
         Promise.resolve({ accounts: [], items: h.store.readTx((r) => inMorningCard(p, r, space)) }),
       );
-      const tool = wireSystemTool(h, { systems, runner, start, views });
+      const tool = wireSystemTool(h, { systems, runner, start, views, gather: theirs });
       onNoticeAction(KEEP, tool.onKeep);
       onNoticeAction(MADE, tool.onUndo);
       onNoticeAction(CLEANED, tool.onGoOn);
