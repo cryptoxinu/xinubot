@@ -133,7 +133,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
 | L93 | Trackers: the three that fill themselves | in_audit | | | | | | | | Merged. Left: real data |
 | L94 | A tracker in step with a sheet | in_audit | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. Each link has an automation of its own, which starts its steps and stands in the list (CHANGES 1188). A sheet online is followed while nobody else can open it (CHANGES 1197, R-629). Both ways after L45b and E20; a sheet that is shared on purpose is owed (R-517, R-594) |
-| L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
+| L91b | What is noticed | in_audit | | | | | | | | Merged. Left: its gate, the simulated month on a set the auditor writes and the builder never sees (R-459) |
 | L91c | Tracking by talking | in_audit | | t3/track-by-talking | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510); pictures at 31 with the reader of L48b (R-610) |
 | L91d | What is noticed: messages that are not in English | dropped | | | | | | | | Dropped 2026-12-28: the product is in English only |
 | L92b | The house: rules | open | | | | | | | | The daemon part is merged. Left: the part in the app |
@@ -149,7 +149,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L28a | Connectors (MCP) | done | | t3/mcp-connectors | | | Full suite on GitHub's Linux, 2026-12-25; its tests on a Mac, 2026-12-25 | closed | | Open: a real service, and its pages tried on a phone |
 | L36b | Connections: directory | in_audit | | helmline/connections-directory-cloud-files | | | | | | Merged. Left: one real sign-in at each service |
 | L37a | Telegram: the connected bot | in_audit | | | | | | | | Merged. Left: a real account |
-| L38a | The wiki: pages from mail | todo | | | | | | | | The auditor reads the revised brief before the first test is written. Offered once, no form, no page for a trip (R-512) |
+| L38a | The wiki: pages from mail | in_audit | | | | | | | | Merged. Left: its audit, and real mail. Offered once, no form, no page for a trip (R-512) |
 | L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
 | L38c | The wiki: further sources | todo | | | | | | | | After L38b, L21, L22 and L23; the Telegram file when L37a is merged (R-515) |
 | L42d | Freedom inside a balance: replies inside their thread | open | | | | | | | | A part is merged |
@@ -188,7 +188,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L89e | Tasks: accounts and codes | todo | | | | | | | | After L89d, L18a and L82a. ST-247 runs here. S26 passes here but for its step 6, which is L89f's (R-503) |
 | L89f | Tasks: learned steps | todo | | | | | | | | After L89d |
 | L82b | The vault: a service, a command, a person, a file | todo | | | | | | | | |
-| L83 | Paying with a card | todo | | | | | | | | Replaces L43c. One real purchase with the owner at its gate |
+| L83 | Paying with a card | in_audit | | | | | | | | Merged, and switched off. Replaces L43c. Left: one real purchase with the owner at its gate |
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
 | E23 | Is the frame of a free page closed | open | | | | | | n/a | | Measured on a rented Mac and in the simulator: yes for the form of R-625. Left: the owner's ten minutes with a real iPhone (`spikes/E23/OWNER-STEPS.md`) |
 | L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |
@@ -211,8 +211,8 @@ Ends with the milestone "Extended".
 | L25e | Phone app: four health numbers | open | | | | | | | | Written, not merged |
 | L25f | Phone app: the phone's place for one question | open | | | | | | | | Written, not merged |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | in_audit | | | | | |  | | `CHANGES.md`, entry 1808 |
-| L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
-| L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
+| L84a | The vault: camera, pictures and files, share sheet, import | in_audit | | | | | | | | Merged, and switched off. Left: its trials on a real iPhone and Mac |
+| L84b | The vault: "Keep" for a received secret, a bot that may read, dates | in_audit | | | | | | | | Merged, and switched off. Left: its trials with a real message and a real model |
 | L89g | Tasks: show me once | todo | | | | | | | | After L89f and L54 (R-385) |
 | L90c | Screens that bots compose: the free page | todo | | | | | | | | E23 said yes to the form of R-625; off on the iPhone until ST-270 passed on a real one. Waits for the owner's word on `CHANGES.md`, entry 298 |
 | L92e | The house: outside the app | todo | | | | | | | | After L92i and L25a: widget, Control Centre, Siri and Shortcuts |
@@ -237,7 +237,7 @@ named. The Codex part of E2 and L32 was opened on 2026-12-25 at the owner's requ
 | L29 | Desktop control | todo | | | | | | | | |
 | L30 | Nodes | todo | | | | | | | | |
 | L60b | The bot's Mac: its screen and hands | open | | | | | | | | A part is merged. Left: the bot's own hands inside its Mac |
-| L60c | The bot's Mac: a shell and foreign code | todo | | | | | | | | After L60a. Takes the place of L31 where a guest is always ready (R-586) |
+| L60c | The bot's Mac: a shell and foreign code | in_audit | | | | | | | | Merged, and switched off. Takes the place of L31 where a guest is always ready (R-586). Left: a real run in its Mac on the host |
 | L92g | The house: a house elsewhere | todo | | | | | | | | After L92j and L30: the house process on a node at home, for a host that stands elsewhere |
 | L33 | Hardening and release | open | | t3/owner-setup | | | First half: full suite on GitHub's Linux, 2026-12-25 | | | In: an app with everything in it, the set-up at Apple and GitHub, the check of a release, the drills as a script, the search of a finished repository. Left: the first signed release, the drills themselves, the seven days of use |
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |

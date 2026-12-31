@@ -4,12 +4,31 @@
     {
       "name": "Stripe",
       "source": "https://docs.stripe.com/security/guide#content-security-policy",
-      "origins": ["https://js.stripe.com", "https://*.js.stripe.com"]
+      "origins": ["https://js.stripe.com", "https://*.js.stripe.com"],
+      "pages": [
+        {
+          "read": "2026-12-31",
+          "source": "https://docs.stripe.com/api/payment-link/object",
+          "origins": ["https://buy.stripe.com", "https://book.stripe.com", "https://donate.stripe.com"]
+        },
+        {
+          "read": "2026-12-31",
+          "source": "https://docs.stripe.com/api/checkout/sessions/object",
+          "origins": ["https://checkout.stripe.com"]
+        }
+      ]
     },
     {
       "name": "Square",
       "source": "https://developer.squareup.com/docs/web-payments/content-security-policy",
-      "origins": ["https://web.squarecdn.com"]
+      "origins": ["https://web.squarecdn.com"],
+      "pages": [
+        {
+          "read": "2026-12-31",
+          "source": "https://developer.squareup.com/reference/square/checkout-api/create-payment-link",
+          "origins": ["https://square.link", "https://checkout.square.site"]
+        }
+      ]
     }
   ]
 }

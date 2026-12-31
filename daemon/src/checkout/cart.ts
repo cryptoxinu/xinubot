@@ -2,6 +2,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { lastingWords } from '../browser/write-words.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 import type { RawBill, RawSum } from './bill-in-page.ts';
+import { serviceOfPage } from './fields.ts';
 import { type Money, bareSign, moneyOf, moneyText, signsOf, sumsIn } from './money.ts';
 
 export interface CartLine {
@@ -120,9 +121,11 @@ export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unre
     lines.reduce((n, l) => n + l.minor * l.quantity, 0) + added,
   ].includes(total.minor);
   const seen = sums.filter((s) => s.odd !== null);
+  const service = serviceOfPage(page.origin);
+  const title = clean(page.title);
   return {
     ...(page.method === undefined ? {} : { method: sha256Hex(page.method) }),
-    ...{ shop: page.origin, title: clean(page.title), items: lines },
+    ...{ shop: page.origin, title, items: lines },
     extras: dedup(extras.map(({ name, minor }) => ({ name, minor }))),
     ...{ total: total.minor, currency: total.currency },
     delivery: page.delivery === null ? null : clean(page.delivery, 300),
@@ -131,6 +134,12 @@ export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unre
       [...lastingWords(page.text), ...(page.text.match(AGAIN) ?? [])].map((x) => clean(x.toLowerCase())),
     ).slice(0, 8),
     doubts: [
+      // Every seller has this address, so an "Always" for it would be one for all of them (`whyOnce`).
+      ...(service === null
+        ? []
+        : [
+            `This page belongs to ${service}, which takes payments for many sellers.${title === '' ? '' : ` It calls itself “${title}”.`}`,
+          ]),
       ...(sign !== null && signs.isGuess(sign)
         ? [`The page writes ${sign} and does not say which currency it means.`]
         : []),

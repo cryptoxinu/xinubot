@@ -264,6 +264,49 @@ for (const [what, change, why] of ASKS)
     assert.deepEqual([x.shop.typed, x.d.mac.vault.releases.asked], [[], []]);
   });
 
+const LINK = 'https://buy.stripe.com';
+const LINK_PATH = '/test_cN25nr0iZ7bUa7meUY';
+test('link.hosted: a payment link is paid once with a yes that names the service and the seller, and "Always" never covers it', async (t) => {
+  const x = await payLab(t, [buys(), says('It is paid.')]);
+  const item = await x.keepCard();
+  // Whatever the owner signed for this address, it would be for every seller that has a link there.
+  await x.owner.choose(item, 'always', {
+    places: [{ kind: 'site', origin: LINK }],
+    limit: { currency: 'EUR', shops: [LINK], perPurchase: 6000 },
+  });
+  x.shop.now.page = { ...mug(), origin: LINK, path: LINK_PATH, title: 'Mug Studio' };
+  x.shop.now.buttons = ['Pay'];
+  const run = await send(x, `Pay for the blue mug with this link: ${LINK}${LINK_PATH}`);
+  assert.equal(await x.d.settled(run), 'needs_owner', last(x) + x.heard().slice(-600));
+  const { payload, target } = x.card();
+  assert.match(payload, /^Pay 18\.40 EUR at buy\.stripe\.com with /);
+  assert.match(
+    payload,
+    /^This page belongs to Stripe, which takes payments for many sellers\. It calls itself “Mug Studio”\.$/m,
+  );
+  assert.equal((target as { payment: Record<string, unknown> }).payment['once'], true);
+  assert.deepEqual([x.shop.typed, x.d.mac.vault.releases.asked], [[], []], 'nothing before the yes');
+
+  await x.allow();
+  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', last(x));
+  assert.deepEqual([x.shop.typed, x.shop.presses], [[TYPED], 1]);
+  const [bought] = x.purchases();
+  assert.deepEqual([bought?.['state'], bought?.['shop'], bought?.['total']], ['paid', LINK, 1840]);
+  assert.deepEqual(numberIn(x), []);
+});
+
+test('link.seller: the page of another seller after the yes gets no card', async (t) => {
+  const x = await payLab(t, [buys(), says('The page changed.')]);
+  await x.keepCard();
+  x.shop.now.page = { ...mug(), origin: LINK, path: LINK_PATH, title: 'Mug Studio' };
+  const run = await send(x, `Pay for the blue mug with this link: ${LINK}${LINK_PATH}`);
+  assert.equal(await x.d.settled(run), 'needs_owner', last(x));
+  x.shop.now.page.title = 'Somebody Else';
+  await x.allow();
+  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', last(x));
+  assert.deepEqual([x.shop.typed, x.shop.presses], [[], 0]);
+});
+
 test('always.expired: an expired card never covers the order', async (t) => {
   const x = await payLab(t, [buys()]);
   await x.always(await x.keepCard('2020-02'));

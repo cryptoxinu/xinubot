@@ -29,6 +29,9 @@ export function isService(origin: string, listed: readonly string[] = LISTED): b
     );
   });
 }
+/** The payment service whose own page this is, as behind a payment link. Null: the page is a shop's own, as far as we know. */
+export const serviceOfPage = (origin: string): string | null =>
+  SERVICES.services.find((s) => s.pages.some((p) => p.origins.includes(origin)))?.name ?? null;
 
 const BY_TOKEN: Readonly<Record<string, CardPart>> = {
   ...{ 'cc-number': 'number', 'cc-exp': 'expiry', 'cc-exp-month': 'month', 'cc-exp-year': 'year' },

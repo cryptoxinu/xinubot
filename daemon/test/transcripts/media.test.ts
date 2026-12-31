@@ -42,6 +42,44 @@ test('page_media.words: tracks and the captions of a player come before the reco
   ]);
 });
 
+test("page_media.youtube: the captions of a video are found in the script of its player, a writer's before the program's", () => {
+  const base = 'https://www.youtube.com/api/timedtext?v=aqz-KE-bpKQ&caps=asr&ei=x&lang=en';
+  const player = {
+    videoDetails: {
+      videoId: 'aqz-KE-bpKQ',
+      title: 'A film [4K] {remastered}',
+      shortDescription: 'a "b" ]};',
+    },
+    captions: {
+      playerCaptionsTracklistRenderer: {
+        captionTracks: [
+          {
+            ...{ baseUrl: `${base}&kind=asr`, name: { runs: [{ text: 'English (auto-generated)' }] } },
+            ...{ vssId: 'a.en', languageCode: 'en', kind: 'asr', isTranslatable: true, trackName: '' },
+          },
+          {
+            ...{ baseUrl: `${base}&fmt=srv3`, name: { runs: [{ text: 'English ]' }] } },
+            ...{ vssId: '.en', languageCode: 'en', isTranslatable: true, trackName: '' },
+          },
+        ],
+        audioTracks: [{ captionTrackIndices: [0, 1] }],
+        translationLanguages: [{ languageCode: 'de', languageName: { runs: [{ text: 'German' }] } }],
+      },
+    },
+  };
+  // The page writes `&` of an address in the script as a sign of JSON, and more code stands behind the object.
+  const script = JSON.stringify(player).replaceAll('&', '\\u0026');
+  assert.ok(script.includes('\\u0026lang=en') && !script.includes('&'));
+  const { media } = readHtml(
+    `<html><head><title>A film - YouTube</title></head><body><div id="player"></div><script nonce="x">var ytInitialPlayerResponse = ${script};var meta = document.createElement('meta');</script></body></html>`,
+    'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+  );
+  assert.deepEqual(media, [
+    { is: 'words', url: `${base}&fmt=vtt`, language: 'en' },
+    { is: 'words', url: `${base}&kind=asr&fmt=vtt`, language: 'en', byProgram: true },
+  ]);
+});
+
 test('page_media.sound: a player, a link, the head of the page and what search engines read, each once', () => {
   const about = {
     '@type': 'PodcastEpisode',
