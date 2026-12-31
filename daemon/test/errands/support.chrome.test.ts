@@ -245,7 +245,8 @@ test(
         // Whoever reads the owner's words finds the help desk in them, and no other address.
         t.mock.method(order, 'of', (act: ProposedAction): Promise<OrderAnswer> => {
           if (act.operation !== 'open') return real(act);
-          const url = String(act.target['url']);
+          const { url } = act.target;
+          if (typeof url !== 'string') return Promise.resolve({ answer: 'not' });
           judged.push(url);
           const [said] = day.rows(
             "SELECT id, blocks FROM messages WHERE role = 'owner' ORDER BY rowid LIMIT 1",
