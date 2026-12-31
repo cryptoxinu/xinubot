@@ -1138,7 +1138,7 @@ export class Browser implements BrowserService {
   isLeft({ runId, pin }: OpenTab): boolean {
     if (runId === null || pin?.why !== 'errand') return false;
     const run = this.#read((r) => findRun(r, runId));
-    return run === null || !ACTIVE.includes(run.state as never);
+    return run === null || !ACTIVE.includes(run.state);
   }
   /**
    * Pages that were left to the owner give their place to whoever needs one, the oldest first: they must not keep every
