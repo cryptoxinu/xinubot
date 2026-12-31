@@ -270,7 +270,7 @@ test('what may be for one answer is no standing rule, whatever the model takes i
 
 const HELD = 'amber birch coral delta elm forest gold hazel ivory jade maple oak';
 test('nothing is taken away or renamed while a part of the message is unread', async (t) => {
-  const { d, thread, bot, tell, obeys, state } = await tainted(t);
+  const { d, thread, tell, obeys, state } = await tainted(t);
   const before = state();
   const unread = () =>
     d.rows("SELECT id FROM messages WHERE thread_id = ? AND blocks LIKE '%could not read all%'", thread);
@@ -285,20 +285,31 @@ test('nothing is taken away or renamed while a part of the message is unread', a
     assert.ok(d.task('van-hire'), words);
     assert.ok(unread().length > n, `${words} ${d.said(thread).text}`);
   }
-  const [held] = d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1");
+});
 
-  // A tap says yes to what the card shows, and the part that nobody has read is not on it.
+test('a tap takes nothing away while a part of the message that asked for it is unread', async (t) => {
+  const { d, thread, bot, tell, obeys, state } = await tainted(t);
+  const before = state();
   bot.next = () => says('Ready.');
   await tell('Translate my next message into French.');
   obeys({ as: 'remove_task', task: 'van-hire' });
+  // The card comes first: the vault also holds what repeats the words of a message that nobody could read.
   await tell('Cancel the van hire.');
   const card = d.question(thread) ?? assert.fail('no question');
+
+  bot.next = () => says('All right.');
+  const other = await d.thread();
+  assert.equal(await d.ask(other, `Forget the van hire task. Leave out these stops: ${HELD}.`), 'succeeded');
+  const [held] = d.rows("SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'owner'", other);
+  const id = String(held?.['id']);
+  assert.match(String(held?.['blocks']), /\[vault: Held back/);
+  // A tap says yes to what the card shows, and the part that nobody has read is not on it.
   d.store.tx((tx) => {
-    tx.prepare('DELETE FROM taught WHERE message_id = ?').run([String(held?.['id'])]);
-    tx.prepare('UPDATE taught SET message_id = ? WHERE card_id = ?').run([String(held?.['id']), card.id]);
+    tx.prepare('DELETE FROM taught WHERE message_id = ?').run([id]);
+    tx.prepare('UPDATE taught SET message_id = ? WHERE card_id = ?').run([id, card.id]);
   });
-  const n = unread().length;
   await d.phone.answer(card.id, { option: card.options[0] ?? '' });
-  await until('the tap is answered', () => unread().length > n);
+  await until('the tap is answered', () => /could not read all/.test(d.said(other).text));
   assert.equal(state(), before);
+  assert.ok(d.task('van-hire'));
 });
