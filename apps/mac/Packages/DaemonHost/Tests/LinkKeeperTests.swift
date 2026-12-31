@@ -34,7 +34,7 @@ private final class Memory: SecretVault, StateStorage, CommandRunner {
 
 private struct Bench {
   let clock = TestClock()
-  let launcher = StubLauncher()
+  let launcher: StubLauncher
   let memory: Memory
   let scratch: Scratch
   let run: RunFolder
@@ -42,8 +42,11 @@ private struct Bench {
   let keeper: LinkKeeper
   let list = LinkAdmitParams(devices: [LinkKeys.publicKey(of: LinkKeys.newSecret())!])
 
-  init(_ memory: Memory = Memory(), looks: Bool = true) async throws {
+  init(
+    _ memory: Memory = Memory(), obeys: Set<Int32> = [SIGTERM, SIGKILL], looks: Bool = true
+  ) async throws {
     self.memory = memory
+    launcher = StubLauncher(obeys: obeys)
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     state = try StateBox(storage: memory)
@@ -328,6 +331,45 @@ private struct Bench {
     await until { b.launcher.count == 2 }
     #expect(first.signals == [SIGTERM])
     await b.stopped()
+  }
+
+  @Test(
+    "link.stuck: one that a KILL does not end holds up no end of the app, and none is started beside it",
+    .timeLimit(.minutes(1)))
+  func livesOn() async throws {
+    let b = try await Bench(obeys: [])
+    defer { for one in b.launcher.made.withLock({ $0 }) { one.end(DaemonExit(code: nil)) } }
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 && !b.run.records().all.isEmpty }
+    let stuck = b.launcher.last
+    let isOver = Mutex(false)
+    let ending = Task {
+      await b.keeper.stop()
+      isOver.withLock { $0 = true }
+    }
+    // Its own time, and as much after each signal. No more time passes.
+    for signals in [[], [SIGTERM], [SIGTERM, SIGKILL]] {
+      await until { stuck.signals == signals }
+      await b.pass(LinkKeeper.orderly)
+    }
+    await until { isOver.withLock { $0 } }
+    let didEnd = isOver.withLock { $0 }
+    try #require(didEnd, "the end of the app waits for it")
+    await ending.value
+    // Stop finds it.
+    #expect(b.run.records().all.map(\.pid) == [stuck.pid])
+
+    await b.keeper.admit(b.list)
+    await until { b.keeper.health == .blocked }
+    #expect(b.launcher.count == 1 && b.run.records().all.map(\.pid) == [stuck.pid])
+    stuck.end(DaemonExit(code: nil))
+    await until { b.run.records().all.isEmpty }
+    await b.pass(LinkKeeper.pauses[1])
+    await until { b.launcher.count == 2 }
+    #expect(b.launcher.count == 2)
+    let last = Task { await b.keeper.stop() }
+    b.launcher.last.end(DaemonExit(code: nil))
+    await last.value
   }
 
   @Test("a program that cannot be started is tried again, and that is not counted as a fall")
