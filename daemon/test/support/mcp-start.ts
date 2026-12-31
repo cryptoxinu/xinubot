@@ -72,19 +72,21 @@ export const words = (c: Pick<Called, 'content'>): string =>
 /**
  * Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has
  * to end. `isThere`: whether the daemon that was asked still runs. The call of one that is gone never ends, and nobody
- * lets time pass for it, or the test would go on for ever behind its last line.
+ * lets time pass for it, or the test would go on for ever behind its last line. `step`: how much passes each time. Of work
+ * that has a time limit of its own only little, or a slow Mac brings it over that.
  */
 export async function inTime<T>(
   x: Pick<ConnectionsTest, 'clock'>,
   call: Promise<T>,
   isThere: () => boolean = () => true,
+  step = 100,
 ): Promise<T> {
   let isOver = false;
   const mark = (): void => void (isOver = true);
   call.then(mark, mark);
   while (!isOver && isThere()) {
     await new Promise((r) => setTimeout(r, 20));
-    await x.clock.advance(100);
+    await x.clock.advance(step);
   }
   return call;
 }
