@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { CardRecord, NoticeCard } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { putMeta } from '../../src/backup/claim.ts';
 import { isClosedSpace } from '../../src/engine/registry.ts';
 import { proofHolds } from '../../src/gateway/identity.ts';
-import type { IdentityKey } from '../../src/gateway/ports.ts';
+import { type IdentityKey, noticeActs } from '../../src/gateway/ports.ts';
 import { idOf, proofBodyOf } from '../../src/ledger/entries.ts';
 import { spacesOf } from '../../src/ledger/open-lines.ts';
 import { identityOf } from '../support/fake-gateway.ts';
@@ -353,6 +354,50 @@ test('ledger.line_open: a line that the purger cannot do stops no start, its spa
   assert.deepEqual(notices(), ['resolved'], 'it has nothing left to say');
   assert.equal(x.shown(m1), true);
   assert.equal(x.meta('ledger_n'), '3');
+});
+
+test('ledger.line_open: with a tap on "Go on" its space opens before the line is done, also at the next start (LC-35)', async (t) => {
+  const x = await ledgerLab(t);
+  const m1 = x.message('one');
+  const back = await x.snapshot();
+  await x.purger.forget(TOMB(1), [m1]);
+  const works = forgetFails(x);
+  const cards = () =>
+    x.p.read((r) =>
+      r
+        .prepare("SELECT id, state, body FROM cards WHERE json_extract(body, '$.code') = 'removal_open'")
+        .all(),
+    );
+  const space = String(
+    x.p.read((r) =>
+      r
+        .prepare('SELECT t.space FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?')
+        .get([m1]),
+    )?.['space'],
+  );
+  const tap = (action: 'go_on' | 'undo') => {
+    const { act } = noticeActs.get('removal_open') ?? assert.fail('nobody hears the tap');
+    const card = { id: String(cards()[0]?.['id']) } as CardRecord;
+    return x.p.tx((tx) => act(tx, card, action, {} as Parameters<typeof act>[3]));
+  };
+  try {
+    await back();
+    assert.deepEqual((JSON.parse(String(cards()[0]?.['body'])) as NoticeCard).actions, ['go_on']);
+    assert.throws(() => tap('undo'), /no such button/);
+    assert.equal(isClosedSpace(space), true);
+    assert.equal(tap('go_on'), 'final');
+    assert.equal(isClosedSpace(space), false);
+    // The line is owed as before, and nobody is asked about it a second time.
+    assert.equal(x.meta('ledger_n') ?? '0', '0');
+    await x.ledger.settle();
+    await x.p.crash();
+    assert.deepEqual([isClosedSpace(space), cards().length], [false, 1]);
+  } finally {
+    works();
+  }
+  await x.ledger.settle();
+  assert.deepEqual(x.purger.again, [`forget ${TOMB(1)}`]);
+  assert.deepEqual([x.meta('ledger_n'), x.meta('ledger_let_on') ?? null], ['1', null]);
 });
 
 test('ledger.line_open: a notice goes as well when the line is done by the next start', async (t) => {

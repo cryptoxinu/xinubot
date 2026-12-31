@@ -1,3 +1,4 @@
+import { metaOf, putMeta } from '../backup/claim.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
@@ -33,11 +34,26 @@ export function spacesOf(r: Reader, entry: LedgerEntry): ReadonlySet<string> | '
   return spaces;
 }
 
-const CODE = 'removal_open';
+/** The lines that the owner lets go on although they are not done, by name. */
+const LET_ON = 'ledger_let_on';
+export const letOnIn = (r: Reader): ReadonlySet<string> =>
+  new Set(JSON.parse(metaOf(r, LET_ON) ?? '[]') as string[]);
+export function letOn(t: Tx, names: readonly string[], now: number): void {
+  const all = new Set([...letOnIn(t), ...names]);
+  if (all.size > 0) putMeta(t, LET_ON, JSON.stringify([...all]), now);
+}
+/** Of these alone: once a line is done, there is nothing left to let go on. */
+export function keepLetOn(t: Tx, names: readonly string[], now: number): void {
+  const [was, open] = [letOnIn(t), new Set(names)];
+  const still = [...was].filter((name) => open.has(name));
+  if (still.length < was.size) putMeta(t, LET_ON, still.length === 0 ? null : JSON.stringify(still), now);
+}
+
+export const REMOVAL_OPEN = 'removal_open';
 const told = (t: Tx): string[] =>
   t
     .prepare("SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = ?")
-    .all([CODE])
+    .all([REMOVAL_OPEN])
     .map((c) => String(c['id']));
 /** All of it is done: the notice has nothing left to say. */
 export function tellDone(t: Tx): void {
@@ -48,7 +64,8 @@ export function tellOpen(t: Tx, spaces: ReadonlySet<string> | 'all'): void {
   if (told(t).length > 0) return;
   const where = spaces === 'all' ? 'nothing runs' : 'nothing runs where it stood';
   putNotice(t, {
-    code: CODE,
-    text: `Something that you had removed could not be taken out of the data of this Mac yet. Until that is done ${where}. I try again by myself.`,
+    code: REMOVAL_OPEN,
+    text: `Something that you had removed could not be taken out of the data of this Mac yet. Until that is done ${where}. I try again by myself. You can let it go on before that. A bot may then still read what you had removed.`,
+    actions: ['go_on'],
   });
 }

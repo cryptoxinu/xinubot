@@ -55,7 +55,7 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
  */
 const META = [
   ...['host_calls', 'former_identity_keys', 'update_offer', 'update_night', 'update_state'],
-  ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
+  ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches', 'ledger_let_on'],
   // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
   'expected_back_at',
   // Where the owner is, their phone says to the real bots alone.
