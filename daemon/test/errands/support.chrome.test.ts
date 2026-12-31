@@ -327,3 +327,40 @@ test(
     assert.match(String(d.errand()['outcome']), /stays open/);
   },
 );
+
+test(
+  'support.swapped: another case that greets with the same words gets no message by the signature for the first one',
+  skip,
+  async (t) => {
+    const { d, desk, run } = await chat(
+      t,
+      (bot) => [
+        writes(bot, 'Hello, the lamp of order LK-20417 came broken.'),
+        ...[bot.does('close'), says('It is another chat now.')],
+      ],
+      '/help/swaps',
+    );
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    assert.deepEqual([desk.heard(), d.releases()], [[], []], d.story());
+    assert.match(
+      JSON.stringify(d.script.seen.map((s) => s.blocks)),
+      /another chat than the one that was signed for/,
+    );
+  },
+);
+
+test(
+  'support.echo: a message that the window shows and that nothing has taken along is not told as sent',
+  skip,
+  async (t) => {
+    const { d, desk } = await chat(
+      t,
+      (bot) => [writes(bot, 'Hello, the lamp of order LK-20417 came broken.'), says('Nobody knows.')],
+      '/help/echo',
+    );
+    await d.signs();
+    await d.comes('nobody knows it', () => d.errand()['state'] === 'unconfirmed');
+    assert.deepEqual([desk.heard(), d.releases()], [[], ['step unknown']], d.story());
+  },
+);

@@ -111,13 +111,16 @@ export function contentOf({ url, method, body = '' }: Asked): string {
   const pairs = partsOf(body) ?? (isPairs ? [...new URLSearchParams(body)] : null);
   return digest('sha256', JSON.stringify([method, url.replace(/#.*$/s, ''), pairs ?? body]), 'hex');
 }
-/** One that was held back. `isNew`: the one that has left went to another address. */
+/** Whether it is this one. What it says is compared only where that is known. */
+export const isRequest = (q: Request, { url, method, body }: Asked): boolean =>
+  q.url() === url && q.method() === method && (body === undefined || q.postData() === body);
+/** One that was held back. `isNew`: the one that has left was another one. */
 export type Held = Asked & { isNew?: boolean };
 /** Without those that were held back, of which the site has nothing: the last ones to that address. */
 export function withoutHeld(sent: readonly PressRequest[], held: readonly Held[]): PressRequest[] {
   const left = [...sent];
   for (const h of held) {
-    const isIt = (s: PressRequest): boolean => s.request.url() === h.url && s.request.method() === h.method;
+    const isIt = (s: PressRequest): boolean => isRequest(s.request, h);
     const at = left.findLastIndex(isIt);
     // The first one has left.
     if (at > left.findIndex(isIt) || (h.isNew === true && at !== -1)) left.splice(at, 1);

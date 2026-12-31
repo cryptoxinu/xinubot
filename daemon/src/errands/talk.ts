@@ -22,6 +22,8 @@ export interface Talk {
   send?: { ref: string; name: string };
   /** Line by line what stands in the document of the chat. */
   lines: string[];
+  /** The pieces of the window by their digests. A chat that was put in the place of this one has others. */
+  places: string[];
   /** Whoever reads what is written there. */
   receives: string[];
 }
@@ -60,6 +62,7 @@ export function talkOf(facts: FormFacts): Talk | null {
     box,
     ...(send === undefined ? {} : { send: { ref: send.ref, name: send.name } }),
     lines: saidOn(facts, documents),
+    places: placesIn(facts.places ?? []),
     // A window without an address of its own is one of the page. What it sends goes to an address, and that is watched.
     receives: [...new Set([facts.origin, ...documents, ...facts.sendsTo])].filter((o) => o !== 'null').sort(),
   };
@@ -116,7 +119,7 @@ export function begun(
   const lines = talk.lines.slice(-TALK_READ).map((l) => clean(l.slice(0, MOST_LINE)));
   return {
     ...{ ...chat, seen: seenIn(talk.lines, chat.seen), window: visit, isRead: undefined },
-    ...{ opening: marksIn(talk.lines), exchanged: [] },
+    ...{ opening: marksIn(talk.lines), exchanged: [], places: talk.places },
     log: lines.map((text) => ({ by: 'desk' as const, text, at: now, isOld: true as const })),
   };
 }
@@ -174,6 +177,16 @@ export const marksIn = (lines: readonly string[]): string[] =>
     .map((l) => oneLine(l.replace(TIMES, '')))
     .filter((l) => l !== '')
     .map(markOf);
+/** It is written anew all the while. */
+const GOES_ON = /\b(?:just now|\d+\s*(?:s|m|h|secs?|seconds?|mins?|minutes?|hours?)\s+ago)\b/iu;
+/** The pieces by which a window is known. Of one with a time in it only the place counts, and not what it says. */
+export const placesIn = (all: NonNullable<FormFacts['places']>): string[] => [
+  ...new Set(
+    all
+      .filter(({ text }) => !isPassing(text) && !LOADS.test(text) && !GOES_ON.test(text))
+      .map(({ n, text }) => markOf(text.replace(TIMES, '') === text ? n : n.replace(/\/\d+$/, ''))),
+  ),
+];
 /** What stands there beyond what the window had when it was first seen: all that was said since, by either side. */
 export function exchangedIn(lines: readonly string[], opening: readonly string[]): string[] {
   const left = new Map<string, number>();
@@ -194,18 +207,24 @@ function standsIn(known: readonly string[], now: readonly string[]): boolean {
   });
 }
 /** Nothing has stood in the window yet by which it could be known again. */
-export const isBlank = ({ opening = [], exchanged = [] }: Pick<Chat, 'opening' | 'exchanged'>): boolean =>
-  opening.length + exchanged.length === 0;
+export const isBlank = ({
+  opening = [],
+  exchanged = [],
+  places = [],
+}: Pick<Chat, 'opening' | 'exchanged' | 'places'>): boolean =>
+  opening.length + exchanged.length === 0 || places.length === 0;
 /**
  * Whether the conversation that the owner has signed for stands in the window still (rule 18). A site can end it and begin
  * another one in the same place, and every desk greets and asks alike, so one line proves nothing, and neither does the
  * document alone. All that was said there since has to stand there, in its order. With it goes what the window had when it
  * was first seen, unless a message from here stands in the very same document; and in another document, as when the page
- * loads itself anew, one has to stand there. `unknown`: a message from here was never shown, or nothing stood there at all.
+ * loads itself anew, one has to stand there. Before the first message from here the window also has to be made of the very
+ * same pieces, for another case can begin with the same words. `unknown`: a message from here was never shown, or there is
+ * nothing by which the window could be known.
  */
 export function isSameTalk(
-  chat: Pick<Chat, 'log' | 'mine' | 'seen' | 'window' | 'opening' | 'exchanged'>,
-  lines: readonly string[],
+  chat: Pick<Chat, 'log' | 'mine' | 'seen' | 'window' | 'opening' | 'exchanged' | 'places'>,
+  { lines, places }: { lines: readonly string[]; places: readonly string[] },
   visit: string | undefined,
 ): 'same' | 'other' | 'unknown' {
   const { opening = [], exchanged = [] } = chat;
@@ -218,6 +237,7 @@ export function isSameTalk(
     .some((l) => l !== '' && !left.includes(l));
   if (!standsIn(exchanged, now) || (!isThere && !hasOurs)) return 'other';
   if (!(isThere && hasOurs) && !standsIn(opening, now)) return 'other';
+  if (!hasOurs && chat.places?.every((x) => places.includes(x)) === false) return 'other';
   return left.length > 0 || isBlank(chat) ? 'unknown' : 'same';
 }
 

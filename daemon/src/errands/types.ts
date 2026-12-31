@@ -187,6 +187,8 @@ export interface Chat {
   /** By their digests and in their order: the lines of the window when it was first seen, and those that have come since. */
   opening?: string[];
   exchanged?: string[];
+  /** The pieces that the window was made of when it was last known, by their digests. */
+  places?: string[];
   /** What stood there from the beginning was looked through for the question who writes. */
   isRead?: true | undefined;
   /** Another conversation stands there since, or nobody can say that it is the same: the owner signs for it first. */

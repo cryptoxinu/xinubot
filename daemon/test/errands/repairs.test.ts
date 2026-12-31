@@ -460,13 +460,15 @@ test('limit.now: a file is not given to a page that takes less at the last momen
   assert.deepEqual([d.forms.files, offer], [[], undefined]);
 });
 
-for (const [what, later, state, sent] of [
-  ['less', '10 B', 'interrupted', 0],
-  ['the same', '10 MB', 'accepted', 1],
+for (const [what, later, state, sent, upload] of [
+  ['less', '10 B', 'interrupted', 0, { is: 'nothing' }],
+  ['the same', '10 MB', 'accepted', 1, { is: 'nothing' }],
+  // The site has it already, and it lies in its field still, so it leaves once more.
+  ['less for one that the site has', '10 B', 'interrupted', 0, { is: 'taken', status: 200 }],
 ] as const)
   test(`limit.press: a file that leaves with the form is held against the limit at the press, which is ${what} now`, async (t) => {
     const field = { ref: 'e6', label: 'Deck', type: 'file', maxSize: '10 MB' };
-    const site = deck(() => ({ is: 'nothing' }));
+    const site = deck(() => upload);
     const d = await dayOf(
       t,
       {

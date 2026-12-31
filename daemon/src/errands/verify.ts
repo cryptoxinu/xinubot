@@ -156,9 +156,9 @@ export function requireAsSigned(
       stopNaming(`the field ${quoted(f.label)} does not hold what is on the sheet`);
     // A page that has taken a file at once empties its field, and says the name beside it.
     const isTaken = f.kind === 'file' && o.given(f.id)?.is === 'up';
-    // One that lies in its field leaves by this very press.
+    // One that lies in its field leaves by this very press, also when the site had it before.
     const l = o.lines.find((x) => x.field === f.id);
-    if (l?.source.kind === 'file' && !isTaken)
+    if (l?.source.kind === 'file' && !(isTaken && isEmptyValue(f.kind, f.value)))
       requireFits(map, { plan: e.plan, field: f.id, sha256: l.value, bytes: l.source.bytes });
     if (f.required && isEmptyValue(f.kind, f.value) && !isTaken)
       stopNaming(`the page wants something in ${quoted(f.label)}`);

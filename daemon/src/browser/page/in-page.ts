@@ -592,6 +592,80 @@ export function stopLines(): { tried: () => number; end: () => void } {
   };
 }
 
+/** One piece of what a window is made of. `n`: which one it is. Another one with the same words has another number. */
+export interface RawPlace {
+  /** `3/1`: the third one, whose text was written anew once. */
+  n: string;
+  /** What it says. Empty for a field, and for what the page calls the window. */
+  text: string;
+}
+/**
+ * Tells the pieces of a window apart by what they are and not by what they say: a chat that is replaced by another one
+ * greets with the same words, and those are other pieces of the page then. With them goes by what name the page calls it, as
+ * in its address or beside an element. Nothing at all: there are too many of them to tell.
+ */
+export function watchPlaces(): { now: () => RawPlace[] } {
+  const list = <T>(x: ArrayLike<T>): T[] => Array.prototype.slice.call(x) as T[];
+  const known = new WeakMap<object, { no: number; anew: number }>();
+  let last = 0;
+  const numberOf = (x: object): string => {
+    const it = known.get(x) ?? { no: ++last, anew: 0 };
+    known.set(x, it);
+    return `${it.no}/${it.anew}`;
+  };
+  const note = (all: ArrayLike<{ target: object }>): void => {
+    for (const { target } of list(all)) {
+      const it = known.get(target);
+      if (it !== undefined) it.anew += 1;
+    }
+  };
+  const observer = new MutationObserver(note);
+  const watched = new WeakSet<object>();
+  const names = /session|case|ticket|thread|conversation|chat|uuid|(?:^|[-_])(?:id|key)$/i;
+  /** It changes with what somebody does there, and says nothing of which one it is. */
+  const changes = /(?:state|status|count|unread|open|size|width|height|index|time|at|version|focus(?:ed)?)$/i;
+  const most = 4000;
+  return {
+    now: () => {
+      note(observer.takeRecords());
+      const trees: (DomDocument | DomTree)[] = [document];
+      const found: RawPlace[] = [{ n: `@ ${document.location.href}`, text: '' }];
+      for (let i = 0; i < trees.length && i < 2000; i++) {
+        const tree = trees[i];
+        if (tree === undefined) break;
+        if (!watched.has(tree)) observer.observe(tree, { characterData: true, subtree: true });
+        watched.add(tree);
+        for (const e of list(tree.querySelectorAll('*'))) {
+          if (e.shadowRoot !== null) trees.push(e.shadowRoot);
+          if (found.length > most) return [];
+          for (const { name, value } of list(e.attributes)) {
+            // Its own name says something only when it speaks of a chat: many a page makes up new ones all the time.
+            const isName = name === 'id' ? /\d/.test(value) && names.test(value) : names.test(name);
+            if (isName && !changes.test(name) && !/^(?:|true|false|open|closed)$/.test(value))
+              found.push({ n: `@ ${name} ${value.slice(0, 300)}`, text: '' });
+          }
+          if (e.tagName === 'INPUT' && e.type === 'hidden') {
+            const { name = '', value = '' } = e;
+            if (names.test(name)) found.push({ n: `@ ${name} ${value.slice(0, 300)}`, text: '' });
+            continue;
+          }
+          if (/^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName)) continue;
+          if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          const isField = e.matches('input, textarea, [contenteditable]');
+          if (isField) found.push({ n: numberOf(e), text: '' });
+          // What somebody writes in a field is no part of the window.
+          if (isField || e.isContentEditable === true) continue;
+          for (const x of list(e.childNodes)) {
+            const text = x.nodeType === 3 ? (x.data ?? '').replace(/\s+/g, ' ').trim() : '';
+            if (text !== '') found.push({ n: numberOf(x), text: text.slice(0, 200) });
+          }
+        }
+      }
+      return found;
+    },
+  };
+}
+
 /** Whether a person could see this frame. */
 export function isSeenByAnyone(el: unknown): boolean {
   const own = el as Dom;

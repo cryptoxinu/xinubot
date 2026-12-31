@@ -475,6 +475,7 @@ describe('what a form asks', { skip: noChrome }, () => {
     for (const path of ['/desk', '/desk/2', '/settled']) x.web.set(path, { body: 'ok' });
     const post = (path: string, body: string): string =>
       `fetch('${path}', { method: 'POST', body: ${body} })`;
+    const REVERSED = "[...text].reverse().join('')";
     const numbered = (n: number): string => `JSON.stringify({ id: ${n}, text })`;
     const ways: [what: string, text: string, sends: string[], arrives: number, isUntold?: true][] = [
       ['once', 'Order LK-20417', [post('/desk', numbered(1))], 1],
@@ -489,7 +490,13 @@ describe('what a form asks', { skip: noChrome }, () => {
         ],
         1,
       ],
-      ['beside something else', 'Order LK-20417', [post('/desk', "'typing'"), post('/desk', numbered(1))], 2],
+      ['beside something else', 'Order LK-20417', [post('/desk', "'typing'"), post('/desk', numbered(1))], 1],
+      [
+        'once more in other signs',
+        'Order LK-20417',
+        [post('/desk', numbered(1)), post('/desk', REVERSED)],
+        1,
+      ],
       [
         'to two addresses',
         'Order LK-20417',
@@ -497,7 +504,8 @@ describe('what a form asks', { skip: noChrome }, () => {
         1,
         true,
       ],
-      ['as nobody can read it', 'Order LK-20417', [post('/desk', "[...text].reverse().join('')")], 1, true],
+      ['as nobody can read it', 'Order LK-20417', [post('/desk', REVERSED)], 0, true],
+      ['nowhere at all', 'Order LK-20417', [], 0, true],
     ];
     const count = (): number => x.web.hits('/desk') + x.web.hits('/desk/2');
     for (const [n, [what, text, sends, arrives, isUntold]] of ways.entries()) {
@@ -505,6 +513,7 @@ describe('what a form asks', { skip: noChrome }, () => {
         body: `<textarea aria-label=Message></textarea><button type=button>Send</button><script>
           document.querySelector('button').addEventListener('click', () => {
             const text = document.querySelector('textarea').value;
+            document.body.append('You: ' + text);
             Promise.allSettled([${sends.join(', ')}]).then(() => fetch('/settled')) })</script>`,
       });
       const [before, settled] = [count(), x.web.hits('/settled')];
@@ -525,6 +534,35 @@ describe('what a form asks', { skip: noChrome }, () => {
       await until(`${what}: all of it is over`, () => x.web.hits('/settled') > settled);
       assert.equal(count() - before, arrives, what);
       assert.equal((await tab.form()).isUntold, isUntold, what);
+    }
+  });
+
+  test('form.places: a window that is replaced by one with the same words is made of other pieces', async () => {
+    x.web.set('/places', {
+      body: `<section id=w data-case=A><p id=log>Welcome to the help desk.</p></section>
+        <textarea aria-label=Message></textarea>`,
+    });
+    const tab = await opened('/places');
+    const places = async (): Promise<string[]> =>
+      ((await tab.form()).places ?? assert.fail('nobody can tell them apart')).map((p) => p.n);
+    const first = await places();
+    await tab.page.evaluate("document.querySelector('textarea').value = 'Hello'");
+    assert.deepEqual(await places(), first, 'nothing was replaced');
+    await tab.page.evaluate("document.querySelector('section').append('How can I help?')");
+    const more = await places();
+    assert.ok(more.length > first.length && first.every((n) => more.includes(n)), 'a line came to it');
+    const log = "document.getElementById('log')";
+    for (const [what, does] of [
+      ['the whole window', "{ const w = document.getElementById('w'); w.innerHTML = String(w.innerHTML) }"],
+      ['the line', `${log}.textContent = 'Welcome to the help desk.'`],
+      ['what the line says', `${log}.firstChild.data = 'Welcome to the help desk.'`],
+      ['the name of the case', "document.getElementById('w').dataset.case = 'B'"],
+      ['the address', "history.pushState(null, '', '/places?of=B')"],
+    ] as const) {
+      const before = await places();
+      await tab.page.evaluate(does);
+      const now = await places();
+      assert.ok(!before.every((n) => now.includes(n)), what);
     }
   });
 

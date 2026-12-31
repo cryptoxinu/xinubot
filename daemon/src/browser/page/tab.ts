@@ -52,6 +52,7 @@ import {
   contentOf,
   flat,
   isRepeated,
+  isRequest,
   saysWhole,
   tells,
   withoutHeld,
@@ -61,6 +62,7 @@ import {
   type RawControl,
   type RawField,
   type RawMoney,
+  type RawPlace,
   controlAt,
   cover,
   coverWhole,
@@ -78,6 +80,7 @@ import {
   stopLines,
   stopSending,
   uncover,
+  watchPlaces,
 } from './in-page.ts';
 import { CODE_WORDS } from './login-in-page.ts';
 import { FIELDS, type Line, isControl, parseOutline, pieceOfOutline, pruned, shown } from './outline.ts';
@@ -93,6 +96,8 @@ const OPEN_MS = 30_000;
 const ACT_MS = 15_000;
 /** With less than this left nothing is given to the page any more: it could not say what became of it. */
 const LEAST_MS = 2000;
+/** So long after its press a message of a chat is on its way: longer than anybody waits to see it there. */
+const SAYING_MS = 15_000;
 /** For so long a control may be out of reach after the last look at the page. Then the page is looked at once more. */
 const AT_ONCE_MS = 500;
 /** Until then what a page loads by itself after it has opened counts to it. */
@@ -250,11 +255,12 @@ export class Tab {
   /** What of the form has left the page at the last press, and what was held back because it had left already. */
   readonly #gone = new Set<string>();
   #held: Held[] = [];
-  /** In a chat: the one request of the last press that was let go with the message, or with what nobody could read. */
-  #message: (Pick<Going, 'url' | 'method'> & { isRead: boolean }) | null = null;
-  /** Something else was sent beside it, or was to take it to another address and was held back. */
-  #isBeside = false;
+  /** In a chat: the one request of the last press that was let go with the message. */
+  #message: Pick<Going, 'url' | 'method' | 'body'> | null = null;
+  /** Another one was to take it to another address, and was held back. */
   #isElsewhere = false;
+  /** When the message of a chat was sent, by the clock that nobody sets. */
+  #saidAt: number | null = null;
   /** The page wanted to send its form while a field was filled in, and was not let. */
   #sentItself = false;
   /** Whom the form may reach. */
@@ -263,6 +269,9 @@ export class Tab {
   readonly #stops = new Map<Frame, JSHandle<ReturnType<typeof stopSending>>>();
   /** The same for the lines that a page could open to whoever it likes, while somebody writes in a chat. */
   readonly #lineStops = new Map<Frame, JSHandle<ReturnType<typeof stopLines>>>();
+  /** What tells the pieces of each document apart, and the number of that document. */
+  readonly #places = new Map<Frame, { by: JSHandle<ReturnType<typeof watchPlaces>>; no: number }>();
+  #watched = 0;
   /** The lines that stand open. What goes through them no guard ever sees. */
   readonly #lines = new Set<OpenLine>();
   #dialog: { type: string; message: string } | null = null;
@@ -442,7 +451,7 @@ export class Tab {
   #begins(): void {
     [this.#sent, this.#form, this.#strayed] = [[], null, null];
     [this.#isOut, this.#sentItself, this.#held] = [false, false, []];
-    [this.#message, this.#isBeside, this.#isElsewhere] = [null, false, false];
+    [this.#message, this.#isElsewhere, this.#saidAt] = [null, false, null];
     this.#gone.clear();
   }
   /** Nobody fills in a form here any more, so nothing that leaves the page is held back. */
@@ -818,6 +827,7 @@ export class Tab {
         this.#finder = new Finder(this.#keeps);
         this.#short = new Set([...this.#short, ...(form?.all ?? []), ...typed]);
       }
+      if (isTalk && !isFilling) this.#saidAt = this.#p.clock.elapsed();
       if (!isSigned || target === null) {
         this.#isPressing = SENDS.has(a.kind);
         isPressed = !isFilling;
@@ -894,8 +904,8 @@ export class Tab {
     const url = URL.parse(r.url);
     if (url === null || !/^https?:$/.test(url.protocol)) return true;
     const onlyAsks = ONLY_ASKS.has(r.method);
-    const takes = isTalk ? this.#takesWritten(r) : null;
-    const holds = takes === 'read' || this.#finder.isIn(r.url, r.body);
+    const takes = isTalk && this.#takesWritten(r);
+    const holds = takes || this.#finder.isIn(r.url, r.body);
     if (this.#to.includes(url.origin)) {
       // A page that goes on by itself with what stands in it has sent its form.
       const isForm = r.isDocument && (!onlyAsks || r.hasBody || holds || tells(r.url, this.#short, this.url));
@@ -912,41 +922,53 @@ export class Tab {
     const isUnread = r.hasBody && r.body === undefined;
     // Whoever only counts visitors gets nothing either, and that says nothing of the form.
     const isForm = holds || isUnread || (r.isDocument && !onlyAsks);
-    if (!isForm && (onlyAsks || isOfSite)) return true;
+    if (!isForm && (onlyAsks || (isOfSite && !(isTalk && this.#isSaying)))) return true;
     if (isForm) this.#stray(url);
     return false;
   }
-  /** Whether a request takes along what is written in the chat. `unread`: it does not say what it takes. */
-  #takesWritten(r: Going): 'read' | 'unread' | null {
+  /** Whether a request takes along what is written in the chat, as far as code can read it. */
+  #takesWritten(r: Going): boolean {
     const { finder, short } = this.#written;
-    if (finder.isIn(r.url, r.body) || saysWhole(r.url, r.body, short)) return 'read';
-    return r.hasBody && r.body === undefined ? 'unread' : null;
+    return finder.isIn(r.url, r.body) || saysWhole(r.url, r.body, short);
+  }
+  /** A message is on its way. */
+  get #isSaying(): boolean {
+    return this.#saidAt !== null && this.#p.clock.elapsed() - this.#saidAt < SAYING_MS;
   }
   /**
    * One press sends one message, and the owner's signature counts it once: whatever else is to take it along stays here, also
-   * under another number or to another address. A site that leads the first one on asks for it again itself.
+   * under another number or to another address. While it is on its way nothing else is sent either, since nobody can say that
+   * it is not the same message in other signs, and what nobody can read is not sent at all. A site that leads the first one
+   * on asks for it again itself.
    */
-  #isOnly(r: Going, takes: 'read' | 'unread' | null): boolean {
+  #isOnly(r: Going, takes: boolean): boolean {
     if (r.isLedOn) return true;
-    if (takes === null) {
-      this.#isBeside ||= !ONLY_ASKS.has(r.method);
-      return true;
+    const { url, method, body } = r;
+    const it = { url, method, ...(body === undefined ? {} : { body }) };
+    if (!takes) {
+      const isUnread = r.hasBody && body === undefined;
+      if (ONLY_ASKS.has(method) || !(this.#isSaying || isUnread)) return true;
+      this.#held = [...this.#held, { ...it, isNew: true }];
+      return false;
     }
-    const { url, method } = r;
     const first = this.#message;
     if (first === null) {
-      this.#message = { url, method, isRead: takes === 'read' };
+      this.#message = it;
       return true;
     }
-    const isNew = first.url !== url || first.method !== method;
-    this.#held = [...this.#held, { url, method, isNew }];
+    const isNew = first.url !== url || first.method !== method || first.body !== body;
+    this.#held = [...this.#held, { ...it, isNew }];
     this.#isElsewhere ||= first.method !== method || addressIn(first.url) !== addressIn(url);
     return false;
   }
-  /** Nobody can say that the message has left, and that it left once. */
+  /** Nobody has seen that the message left once and that the site has answered it. What the page shows proves nothing. */
   get #isUntold(): boolean {
-    if (this.#message === null) return this.#isBeside;
-    return this.#isElsewhere || (!this.#message.isRead && this.#isBeside);
+    if (this.#saidAt === null) return false;
+    const it = this.#message;
+    if (it === null || this.#isElsewhere) return true;
+    // Of a beacon or a picture that takes it along no answer comes, so it is not among these.
+    const sent = this.#sent.find(({ request: q }) => isRequest(q, it));
+    return sent?.isOver !== true || sent.status === null || sent.status >= 400;
   }
   /** What is to be written in a chat is known before the page is given any of it, so that no request can carry it off. */
   #keepIn(a: BrowserAct): void {
@@ -1582,6 +1604,8 @@ export class Tab {
       (u) => originOf(u) === this.origin,
     );
     const signIn = await this.asksToSignIn();
+    const isOne = fields.filter((f) => f.visible && f.isOff !== true && f.inputType !== 'file').length === 1;
+    const places = isOne ? await this.#placesIn(documents.length === 0 ? [this.origin] : documents) : null;
     const forms = known.flatMap(([, k]) => k.facts?.form ?? []);
     const texts = said.map((d) => d.text);
     return {
@@ -1595,6 +1619,7 @@ export class Tab {
       ...(look.challenge === null ? {} : { challenge: look.challenge }),
       ...(signIn === null ? {} : { signIn }),
       ...(visit === null ? {} : { visit }),
+      ...(places === null ? {} : { places }),
       ...(lines.length === 0 ? {} : { lines }),
       ...(this.#isUntold ? { isUntold: true as const } : {}),
       count: sum(chosen.parts.map((w) => w.carries.filter((c) => !c.isKept).length)),
@@ -1622,6 +1647,31 @@ export class Tab {
       all.map(({ f }) => this.#soon(f.evaluate<number>('performance.timeOrigin'))),
     );
     return begun.length === 0 || begun.includes(null) ? null : begun.map(String).toSorted().join(' ');
+  }
+  /** The pieces that these documents are made of. Null: one of them does not say it, or has too many. */
+  async #placesIn(origins: readonly string[]): Promise<RawPlace[] | null> {
+    for (const f of this.#places.keys()) if (f.isDetached()) this.#places.delete(f);
+    const frames = this.page.frames().filter((f) => origins.includes(originOf(f.url())));
+    const all = await Promise.all(
+      frames.map(async (f) => {
+        const there = this.#places.get(f);
+        const known = there === undefined ? null : await this.#soon(there.by.evaluate((x) => x.now()));
+        if (there !== undefined && known !== null) return { no: there.no, known };
+        // It went with its document, and in the next one everything is counted anew.
+        const by = await this.#soon(f.evaluateHandle(watchPlaces));
+        if (by === null) return null;
+        this.#watched += 1;
+        const no = this.#watched;
+        this.#places.set(f, { by, no });
+        const now = await this.#soon(by.evaluate((x) => x.now()));
+        return now === null ? null : { no, known: now };
+      }),
+    );
+    const said = all.filter((x) => x !== null).filter((x) => x.known.length > 0);
+    if (said.length < all.length) return null;
+    return said.flatMap(({ no, known }) =>
+      known.map(({ n, text }) => ({ n: n.startsWith('@') ? n : `${no}.${n}`, text })),
+    );
   }
   /** The forms in which this frame stands, in the document around it and in those around that. Null: nobody can say it. */
   async #formsAround(frame: Frame): Promise<PlaceOf[] | null> {

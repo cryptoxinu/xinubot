@@ -11,6 +11,9 @@ export interface Desk {
   heard(): string[];
 }
 
+/** How a window sends what is written there. */
+const POST =
+  "await fetch('/desk', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: text });";
 /** A window that sends by its button, and shows what is written there and what the desk answers. */
 const WINDOW = `<div id=talk hidden><div id=log></div><textarea id=box aria-label="Message"></textarea>
   <button type=button id=go>Send</button></div><script>
@@ -19,7 +22,7 @@ const WINDOW = `<div id=talk hidden><div id=log></div><textarea id=box aria-labe
   const hears = async () => { for (;;) for (const l of await (await fetch('/desk/next')).json()) shows(l) };
   const opens = () => { talk.hidden = false; shows('${NOTICE}'); hears().catch(() => undefined) };
   go.addEventListener('click', async () => { const text = box.value; box.value = '';
-    await fetch('/desk', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: text }); shows('You: ' + text) });`;
+    ${POST} shows('You: ' + text) });`;
 
 /** An invented help desk: one page whose button opens the chat, and one that asks for a name before it. */
 export function laysDesk(web: FixtureWeb): Desk {
@@ -54,6 +57,15 @@ export function laysDesk(web: FixtureWeb): Desk {
   web.set(`${HOST}/help/eager`, {
     body: `<title>Help</title><h1>Help</h1>${WINDOW} opens();
       box.addEventListener('input', () => { fetch('/desk', { method: 'POST', body: box.value }) })</script>`,
+  });
+  // It begins another case with the same words while the pointer is on its way to the button.
+  web.set(`${HOST}/help/swaps`, {
+    body: `<title>Help</title><h1>Help</h1>${WINDOW} opens();
+      go.addEventListener('pointerenter', () => { log.replaceChildren(); shows('${NOTICE}') })</script>`,
+  });
+  // It shows each message as sent, and sends none.
+  web.set(`${HOST}/help/echo`, {
+    body: `<title>Help</title><h1>Help</h1>${WINDOW.replace(POST, '')} opens()</script>`,
   });
   // It talks through a line that stays open.
   web.set(`${HOST}/line`, { stall: 'start' });

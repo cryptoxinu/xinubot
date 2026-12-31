@@ -13,6 +13,7 @@ import {
   newLines,
   oneLine,
   opensChat,
+  placesIn,
   seenIn,
   talkOf,
   unknownIn,
@@ -136,46 +137,69 @@ test('talk.same: a chat is known by all that was said in it, and before that by 
   const [HELLO, ONE, MORE] = ['Hello, my lamp came broken.', 'Which lamp is it?', 'The one of last week.'];
   const [WELCOME, CASE] = ['Welcome to the help desk.', 'Case 7'];
   const opened = [WELCOME, CASE];
+  const same = (
+    chat: Parameters<typeof isSameTalk>[0],
+    lines: readonly string[],
+    visit: string | undefined,
+    places = ['a'],
+  ): string => isSameTalk(chat, { lines, places }, visit);
   /** The chat as it is kept once these lines were seen, the first two of them at its beginning. */
   const kept = (lines: string[], own: string[] = [], mine: string[] = []) => ({
     log: own.map((text) => ({ by: 'me' as const, text, at: 1 })),
-    ...{ mine, seen: seenIn(lines), window: 'one' },
+    ...{ mine, seen: seenIn(lines), window: 'one', places: ['a'] },
     ...{ opening: marksIn(opened), exchanged: exchangedIn(lines, marksIn(opened)) },
   });
   // Nobody has said anything yet, and a greeting stands in every window.
   const fresh = kept(opened);
-  assert.equal(isSameTalk(fresh, opened, 'one'), 'same');
-  assert.equal(isSameTalk(fresh, opened, 'two'), 'other');
-  assert.equal(isSameTalk(fresh, opened, undefined), 'other', 'nobody can say which window it is');
-  assert.equal(isSameTalk(fresh, [WELCOME], 'one'), 'other', 'the document alone proves nothing');
+  assert.equal(same(fresh, opened, 'one'), 'same');
+  assert.equal(same(fresh, opened, 'two'), 'other');
+  assert.equal(same(fresh, opened, undefined), 'other', 'nobody can say which window it is');
+  assert.equal(same(fresh, [WELCOME], 'one'), 'other', 'the document alone proves nothing');
+  // Another case can begin with the very same words, so the window has to be made of the same pieces too.
+  assert.equal(same(fresh, opened, 'one', ['b']), 'other', 'the words are the same, and the window is not');
+  assert.equal(same(fresh, opened, 'one', ['a', 'b']), 'same', 'something came to it');
+  const nameless = { ...fresh, places: [] };
+  assert.deepEqual([isBlank(nameless), same(nameless, opened, 'one')], [true, 'unknown']);
   const asked = kept([...opened, ONE]);
-  assert.equal(isSameTalk(asked, [...opened, ONE], 'one'), 'same');
-  assert.equal(isSameTalk(asked, [...opened, ONE], 'two'), 'other', 'every desk asks that');
+  assert.equal(same(asked, [...opened, ONE], 'one'), 'same');
+  assert.equal(same(asked, [...opened, ONE], 'two'), 'other', 'every desk asks that');
 
   // Something was said: all of it has to stand there, in its order.
   const all = [...opened, `You: ${HELLO}`, ONE, `You: ${MORE}`];
   const chat = kept(all, [HELLO, MORE]);
-  assert.equal(isSameTalk(chat, all, 'one'), 'same');
-  assert.equal(isSameTalk(chat, all, 'two'), 'same', 'its page has loaded itself anew');
-  assert.equal(isSameTalk(chat, all.slice(2), 'one'), 'same', 'the greeting has gone');
-  assert.equal(isSameTalk(chat, all.slice(2), 'two'), 'other');
-  assert.equal(isSameTalk(chat, [...all.slice(0, 4), '14:05', `You: ${MORE}`, 'Thank you.'], 'one'), 'same');
+  assert.equal(same(chat, all, 'one'), 'same');
+  assert.equal(same(chat, all, 'one', ['b']), 'same', 'it is drawn anew, and our own words stand in it');
+  assert.equal(same(chat, all, 'two'), 'same', 'its page has loaded itself anew');
+  assert.equal(same(chat, all.slice(2), 'one'), 'same', 'the greeting has gone');
+  assert.equal(same(chat, all.slice(2), 'two'), 'other');
+  assert.equal(same(chat, [...all.slice(0, 4), '14:05', `You: ${MORE}`, 'Thank you.'], 'one'), 'same');
   for (const [what, lines] of [
     ['one of our lines', [...opened, `You: ${HELLO}`]],
     ['the last lines', [...opened, ONE, `You: ${MORE}`]],
     ['the lines in another order', [...opened, `You: ${MORE}`, ONE, `You: ${HELLO}`]],
     ['the greeting', opened],
   ] as const)
-    for (const visit of ['one', 'two']) assert.equal(isSameTalk(chat, lines, visit), 'other', what);
+    for (const visit of ['one', 'two']) assert.equal(same(chat, lines, visit), 'other', what);
 
   // It went out, and the window has never shown it, or shows it for the first time.
   const sent = kept(opened, [HELLO], [HELLO]);
-  assert.equal(isSameTalk(sent, opened, 'one'), 'unknown');
-  assert.equal(isSameTalk(sent, opened, 'two'), 'other');
-  assert.equal(isSameTalk(sent, [...opened, HELLO], 'two'), 'same');
+  assert.equal(same(sent, opened, 'one'), 'unknown');
+  assert.equal(same(sent, opened, 'two'), 'other');
+  assert.equal(same(sent, [...opened, HELLO], 'two'), 'same');
   // By a window in which nothing stands nobody knows it again.
   const blank = { ...kept([]), opening: [] };
-  assert.deepEqual([isBlank(blank), isSameTalk(blank, [], 'one')], [true, 'unknown']);
+  assert.deepEqual([isBlank(blank), same(blank, [], 'one')], [true, 'unknown']);
+});
+
+test('talk.places: of a piece that says a time only its place counts, and one that goes on by itself not at all', () => {
+  const of = (n: string, text: string): string[] => placesIn([{ n, text }]);
+  assert.notDeepEqual(of('1.3/0', 'Welcome'), of('1.4/0', 'Welcome'));
+  assert.notDeepEqual(of('1.3/0', 'Welcome'), of('1.3/1', 'Welcome'), 'it was written anew');
+  assert.deepEqual(of('1.3/0', 'Kim, 14:05'), of('1.3/1', 'Kim, 14:06'));
+  assert.notDeepEqual(of('1.3/0', 'Kim, 14:05'), of('1.4/0', 'Kim, 14:05'));
+  for (const text of ['Kim, 2 min ago', 'Kim is typing…', '14:05', 'Connecting…'])
+    assert.deepEqual(of('1.3/0', text), [], text);
+  assert.equal(of('@ data-case 7', '').length, 1);
 });
 
 test('talk.marks: the time beside a line and a window that is still loading are nothing to know a chat by', () => {

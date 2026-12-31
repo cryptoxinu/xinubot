@@ -89,6 +89,10 @@ test('press.once: a form that went to one address twice has no answer that anybo
   const other = sent(`${BODY}&id=2`, null, `${SITE}/send?id=2`);
   const held = { url: `${SITE}/send?id=2`, method: 'POST' };
   assert.deepEqual(withoutHeld([first, other], [{ ...held, isNew: true }]), [first]);
+  // What was held back is known by what it says, also when it wanted to go first.
+  const [status, message] = [sent('typing', null), sent(BODY, 200)];
+  const kept = { url: `${SITE}/send`, method: 'POST', body: 'typing', isNew: true };
+  assert.deepEqual(withoutHeld([status, message], [kept]), [message]);
   // Looked at under one address and sent to another is one sending.
   assert.equal(isRepeated(FORM, [sent(BODY, 200, `${SITE}/check`), sent(BODY, 200)]), false);
 });

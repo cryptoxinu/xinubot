@@ -58,7 +58,7 @@ const OTHER_CHAT = 'this is another chat than the one that was signed for: use `
 const NOTHING_THERE =
   'nothing stands in the chat by which it could be known again, so nobody can say that it stays the same one: it is the owner’s';
 const UNTOLD =
-  'the chat sends what is written in a way that nobody can read, so nobody knows whether it went out once';
+  'nobody has seen that the message left once and that the site took it, whatever the window shows';
 const THEY_WROTE = 'they have written meanwhile, and nothing was sent: call `listen`, and answer that';
 const WHO_ASKS =
   'they ask who is writing, and only the owner answers that: call `listen`, which waits for it';
@@ -214,7 +214,7 @@ export class Chats {
     const { talk } = look;
     if (talk === undefined) return held('the window of the chat is not there now: call `listen`');
     if (isBlank(chatOf(e))) return { is: 'theirs', e, why: NOTHING_THERE };
-    if (isSameTalk(chatOf(e), talk.lines, look.facts.visit) !== 'same')
+    if (isSameTalk(chatOf(e), talk, look.facts.visit) !== 'same')
       return { is: 'held', e: this.#anew(id, talk, look.facts.visit), why: OTHER_CHAT };
     // The owner's own words are their answer. Those of the bot were worded before it had read this.
     if (ready?.by !== 'owner' && unread.some((l) => !isPassing(l))) return held(THEY_WROTE);
@@ -246,7 +246,7 @@ export class Chats {
       if (talk === undefined) return { e, look };
       const isLast = misses >= MOST_MISSES;
       // A window that is drawn anew is empty for a moment, and so is one that has only just come up.
-      if (isSameTalk(chatOf(e), talk.lines, facts.visit) !== 'other') {
+      if (isSameTalk(chatOf(e), talk, facts.visit) !== 'other') {
         const now = this.#took(id, talk, facts.visit);
         if (isLast || !isBlank(chatOf(now))) return { e: now, look };
       } else if (isLast) return { e: this.#anew(id, talk, facts.visit), look };
@@ -293,7 +293,7 @@ export class Chats {
       );
     });
   }
-  #took(id: string, { lines }: Talk, visit: string | undefined): Errand {
+  #took(id: string, { lines, places }: Talk, visit: string | undefined): Errand {
     const p = this.#p;
     return p.store().tx((t) => {
       const e = readErrand(t, id);
@@ -312,6 +312,8 @@ export class Chats {
       const next = withChat(p, t, e, {
         ...{ seen: seenIn(lines, chat.seen), mine: left, window },
         exchanged: exchangedIn(lines, chat.opening ?? []),
+        // What it was not known by when it was signed for it is not known by later.
+        ...(isBlank(chat) || places.length === 0 ? {} : { places }),
         ...(isFirst ? { isRead: true as const } : {}),
         unread: [...chat.unread, ...texts].slice(-MOST_LOG),
         log: [...chat.log, ...texts.map((text) => ({ by: 'desk' as const, text, at: now }))].slice(-MOST_LOG),
@@ -400,8 +402,7 @@ export class Chats {
         throw new XinuError('approval_mismatch', 'the window of the chat is another one now');
       if (holds !== undefined && oneLine(is.box.value) !== oneLine(holds))
         throw new XinuError('approval_mismatch', 'something else stands in the field of the chat');
-      if (isSameTalk(chatOf(e), is.lines, visit) !== 'same')
-        throw new XinuError('approval_mismatch', OTHER_CHAT);
+      if (isSameTalk(chatOf(e), is, visit) !== 'same') throw new XinuError('approval_mismatch', OTHER_CHAT);
       const { seen, mine } = chatOf(this.#read(id));
       if (!o.isOwn && newLines(is.lines, seen, mine).said.some((l) => !isPassing(l))) {
         late = () => this.#took(id, is, visit);
@@ -519,7 +520,7 @@ export class Chats {
         const { mine, isOther } = chatOf(look.e);
         // Of another chat nothing that stands there tells of this message.
         const isShown = isOther !== true && lines.some((l) => !mine.includes(l));
-        // The window can show what has not gone out, or has gone out twice.
+        // The window can show what has not gone out.
         isUntold = facts.isUntold === true;
         if (isShown && !isUntold) return this.#done(id, { isShown, isTyped: o.isTyped, look: look.look });
         const isGone = talk === undefined || isOther === true;

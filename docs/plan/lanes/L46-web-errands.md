@@ -36,12 +36,13 @@ How it is built (CHANGES 1952): `open` with `chat` finds the window or the form 
 be told there, and one sheet is signed for the whole talk (its purpose begins with "Support chat: "). A button that opens the
 window stands on that sheet and is pressed with `step`, as a press can open a case. Then `say` writes one message and `listen`
 waits for the desk or for the owner. The signature is for the chat that stands there: it is known by all that was
-said in it, in its order, and until a message of ours stands there also by its document and by what stood there from the beginning
-(`talk.same`, `chat.other`). Where another one stands, `ask` comes first, also where a window lets its older lines go; one in
+said in it, in its order, and until a message of ours stands there also by its document, by what stood there from the beginning and by the very pieces of
+the page that it is made of (`talk.same`, `form.places`, `chat.other`), as another case greets with the same words. Where another one stands, `ask` comes first, also where a window lets its older lines go; one in
 which nothing stands is the owner's. What the desk had asked before anybody came is looked through for the question who writes
 before the first message (`chat.asked_first`), and a check for a person is looked for once more at the press (`chat.check`). One
-press lets one request with the message go (`press.one_message`); where nobody can read what the chat sends, the message is
-`unconfirmed` and none follows it (`chat.untold`). A chat that talks through an open line (a WebSocket,
+press lets one request with the message go, and for 15 seconds nothing beside it but what only asks (`press.one_message`). A
+message that no request took along, whatever the window shows, or that nobody can read in one, is `unconfirmed` and none
+follows it (`chat.untold`, `support.echo`). A chat that talks through an open line (a WebSocket,
 a worker) is handed to the owner, since nobody can hold back what goes through one: for now that is many a chat of a real
 company. The window has to be on the page of the site or in the form that
 leads to it: a form before the window that stands in a frame of another company is still the owner's, and the same chat is

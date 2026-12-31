@@ -175,6 +175,12 @@ export interface FormFacts {
   signIn?: 'form' | 'link';
   /** Which documents its questions stand in: the same address opened once more is another one. Missing: nobody could say. */
   visit?: string;
+  /**
+   * Of a page with one field, as the window of a chat is: the pieces that it is made of. One that was put in the place of
+   * another has another `n`, also when it says the same, and of `3/1` the last number says how often its text was written
+   * anew. Missing: nobody could tell them apart.
+   */
+  places?: { n: string; text: string }[];
   /** Whoever a page can talk to through a line that stays open, which nobody can hold back. */
   lines?: string[];
   /**
@@ -186,7 +192,7 @@ export interface FormFacts {
   lastRequest?: { status: number; method: string };
   /** The form went to one address more than once, with something else in it each time. */
   isRepeated?: true;
-  /** Of a message in a chat: nobody can say which of the requests took it along, or whether it left once. */
+  /** Of a message in a chat: nobody has seen that it left once and that the site has answered it. */
   isUntold?: true;
   /** Whoever the page wanted to send it to, and was not let. */
   strayed?: string;

@@ -59,6 +59,8 @@ export interface PlayedPage {
   visit?: string;
   /** Whom it talks to through a line that stays open. */
   lines?: string[];
+  /** The pieces that it is made of. */
+  places?: string[] | undefined;
   /** A check for people beside its fields. */
   isSolved?: boolean | undefined;
   /** Nobody can read what it sends. */
@@ -173,6 +175,7 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
       ...{ payment: FREE, money: moneyLines([text]), ...pressedIn(p) },
       visit: page.visit ?? p.lease.id,
+      places: (page.places ?? ['1.1/0']).map((n) => ({ n, text: '' })),
       ...(page.lines === undefined ? {} : { lines: [...page.lines] }),
       ...(page.isSolved === undefined
         ? {}
