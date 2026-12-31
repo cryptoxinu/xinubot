@@ -24,18 +24,23 @@ export const isCaseName = (name: string): boolean => {
 };
 export const isCase = ([name, value]: Named): boolean => isCaseName(name) && isId(value);
 
-/** The names and values in an address: `?case=20417`, `/tickets/20417`, and the same behind its `#`. */
-export function namedIn(address: string): Named[] {
+/** The names and values behind the question mark of an address, and the same behind its `#`: `?case=20417`. */
+export function fieldsIn(address: string): Named[] {
   const url = URL.parse(address);
   if (url === null) return [];
   const [path = '', ...more] = url.hash.slice(1).split('?');
-  const steps = `${url.pathname}/${path}`.split('/').filter((x) => x !== '');
-  return [
-    ...url.searchParams,
-    ...new URLSearchParams(more.length > 0 ? more.join('?') : path),
-    ...steps.map((x, i): Named => [`${steps[i - 1] ?? ''}-id`, x]),
-  ];
+  return [...url.searchParams, ...new URLSearchParams(more.length > 0 ? more.join('?') : path)];
 }
+/** Each step of its path by the one before it, and the same behind its `#`: `/tickets/20417`. */
+export function stepsIn(address: string): Named[] {
+  const url = URL.parse(address);
+  if (url === null) return [];
+  const steps = `${url.pathname}/${url.hash.slice(1).replace(/[?].*$/s, '')}`
+    .split('/')
+    .filter((x) => x !== '');
+  return steps.map((x, i): Named => [`${steps[i - 1] ?? ''}-id`, x]);
+}
+export const namedIn = (address: string): Named[] => [...fieldsIn(address), ...stepsIn(address)];
 /** The name that an element has for itself. */
 export function namedById(id: string): Named[] {
   if (NO_CASE.test(plainName(id))) return [];

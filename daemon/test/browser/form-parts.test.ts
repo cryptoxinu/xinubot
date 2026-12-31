@@ -109,6 +109,7 @@ test('press.case: a message goes to the signed case when its address or its body
     [at, '{"conversationId":"HD-20417","text":"Yes"}'],
     [at, '{"message":{"text":"Yes"},"conversation":{"id":"HD-20417"}}'],
     [at, '{"session":"HD-20417","text":"Yes"}'],
+    [`${SITE}/chat/send?case=HD-20417`, '{"ticketId":"","thread":null,"text":"Yes"}'],
     [at, '--x\r\nContent-Disposition: form-data; name="case"\r\n\r\nHD-20417\r\n--x--\r\n'],
   ] as const)
     assert.ok(to(url, body), `${url} ${body}`);
@@ -123,6 +124,11 @@ test('press.case: a message goes to the signed case when its address or its body
     [`${at}?case=HD-20417&case=HD-20418`, 'Yes'],
     [`${SITE}/tickets/HD-20418`, '{"case":"HD-20417"}'],
     [`${at}?case=HD-20417`, '{"conversation":{"id":"HD-20418"},"text":"Yes"}'],
+    // However short it is, and whatever it is made of.
+    [`${at}?case=HD-20417`, '{"caseId":"123","text":"Yes"}'],
+    [`${at}?case=HD-20417`, '{"caseId":7,"text":"Yes"}'],
+    [`${at}?case=HD-20417`, 'ticket=open&text=Yes'],
+    [`${SITE}/tickets/123?case=HD-20417`, 'Yes'],
   ] as const)
     assert.ok(!to(url, body), `${url} ${body ?? ''}`);
   assert.ok(!requests.goesToCase({ url: `${at}?case=HD-20417` }, []), 'nothing was signed');

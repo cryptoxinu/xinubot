@@ -54,6 +54,7 @@ import {
   goesToCase,
   isRepeated,
   isRequest,
+  namesOther,
   saysWhole,
   tells,
   withoutHeld,
@@ -937,7 +938,9 @@ export class Tab {
     const isUnread = r.hasBody && r.body === undefined;
     // Whoever only counts visitors gets nothing either, and that says nothing of the form.
     const isForm = holds || isUnread || (r.isDocument && !onlyAsks);
-    if (!isForm && (isSaying ? r.isLedOn : onlyAsks || isOfSite)) return true;
+    const mayPass =
+      isTalk && r.isLedOn ? onlyAsks && this.#isLedRight(r, takes) : !isSaying && (onlyAsks || isOfSite);
+    if (!isForm && mayPass) return true;
     if (isForm) this.#stray(url);
     return false;
   }
@@ -954,10 +957,10 @@ export class Tab {
    * One press sends one message, and the owner's signature counts it once: whatever else is to take it along stays here, also
    * under another number or to another address. While it is on its way nothing else leaves either, not even what only asks,
    * since nobody can say that it is not the same message in other signs; and what nobody can read is not sent at all. The one
-   * that goes has to name the case that was signed for. A site that leads it on asks for it again itself.
+   * that goes has to name the case that was signed for. A site that leads it on asks for it again itself, for that case alone.
    */
   #isOnly(r: Going, takes: boolean): boolean {
-    if (r.isLedOn) return true;
+    if (r.isLedOn) return this.#isLedRight(r, takes);
     const { url, method, body } = r;
     const it = { url, method, ...(body === undefined ? {} : { body }) };
     if (!takes) {
@@ -978,6 +981,21 @@ export class Tab {
     this.#held = [...this.#held, { ...it, isNew }];
     this.#isElsewhere ||= !isIts || first.method !== method || addressIn(first.url) !== addressIn(url);
     return false;
+  }
+  /**
+   * Whether the site leads a request on to where it may go. With the message in it, it has to name the signed case there as
+   * well; without, it only names no other one. The site has had the message by then, so nobody can say what became of it.
+   */
+  #isLedRight({ url, method, body: said }: Going, takes: boolean): boolean {
+    const onlyAsks = ONLY_ASKS.has(method);
+    // It takes the same body along, also where Chrome does not tell it once more. One that only asks takes none.
+    const body = said ?? (onlyAsks ? undefined : this.#message?.body);
+    const isIts =
+      takes || !onlyAsks
+        ? goesToCase({ url, ...(body === undefined ? {} : { body }) }, this.#cases)
+        : !namesOther({ url }, this.#cases);
+    this.#isElsewhere ||= !isIts;
+    return isIts;
   }
   /** Nobody has seen that the message left once and that the site has answered it. What the page shows proves nothing. */
   get #isUntold(): boolean {

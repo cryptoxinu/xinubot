@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Request } from 'playwright-core';
-import { type Named, isCase, isCaseName, namedIn } from '../case-names.ts';
+import { type Named, fieldsIn, isCaseName, stepsIn } from '../case-names.ts';
 import type { Sent } from '../types.ts';
 import type { Going } from './guard.ts';
 
@@ -275,26 +275,32 @@ function namedInBody(body: string): Named[] {
     return [];
   }
   for (const [name, x] of open) {
-    if (typeof x === 'string' || typeof x === 'number') found.push([name, String(x)]);
+    if (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean')
+      found.push([name, String(x)]);
     else if (Array.isArray(x)) for (const y of x as unknown[]) open.push([name, y]);
     else if (typeof x === 'object' && x !== null)
       for (const [k, y] of Object.entries(x)) open.push([BARE.test(k) ? `${name}-${k}` : k, y]);
   }
   return found;
 }
+const allNamed = ({ url, body = '' }: Pick<Asked, 'url' | 'body'>): Named[] => [
+  ...fieldsIn(url),
+  ...namedInBody(body),
+];
+/**
+ * Whether a request names a case that is none of these. Whatever stands under such a name counts, however short it is. Of a
+ * path a word is no case, as in `/chat/send`, and a number is one.
+ */
+export const namesOther = (r: Pick<Asked, 'url' | 'body'>, cases: readonly string[]): boolean =>
+  allNamed(r).some(([name, value]) => isCaseName(name) && value.trim() !== '' && !cases.includes(value)) ||
+  stepsIn(r.url).some(([name, value]) => isCaseName(name) && /\d/.test(value) && !cases.includes(value));
 /**
  * Whether a message goes to one of these cases, and to no other: its address or its body says so, under a name for it. What
  * the page shows proves nothing of where it sends.
  */
-export function goesToCase(
-  { url, body = '' }: Pick<Asked, 'url' | 'body'>,
-  cases: readonly string[],
-): boolean {
-  const all = [...namedIn(url), ...namedInBody(body)];
-  if (all.some((x) => isCase(x) && !cases.includes(x[1]))) return false;
-  const steps = (URL.parse(url)?.pathname ?? '').split('/');
-  return (
-    steps.some((x) => cases.includes(x)) ||
-    all.some(([name, value]) => cases.includes(value) && (isCaseName(name) || /session/i.test(name)))
-  );
-}
+export const goesToCase = (r: Pick<Asked, 'url' | 'body'>, cases: readonly string[]): boolean =>
+  !namesOther(r, cases) &&
+  (stepsIn(r.url).some(([, value]) => cases.includes(value)) ||
+    allNamed(r).some(
+      ([name, value]) => cases.includes(value) && (isCaseName(name) || /session/i.test(name)),
+    ));

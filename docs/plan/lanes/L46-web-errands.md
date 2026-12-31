@@ -43,13 +43,13 @@ where a window lets its older lines go; one in which nothing stands is the owner
 came is looked through for the question who writes before the first message (`chat.asked_first`), and a check for a person
 is looked for once more at the press (`chat.check`). One press lets one request with the message go, and for 15 seconds
 nothing at all beside it, not even what only asks (`press.one_message`). That request has to name the signed case itself,
-whatever the page shows, and no other (`press.case`, `support.crossed`); else nothing leaves and the chat is the owner's, as
-is one for which the browser has to ask another origin first. A message that no request took along, whatever the window
-shows, or that nobody can read in one, is `unconfirmed` and none follows it (`chat.untold`, `support.echo`). A chat that
-talks through an open line (a WebSocket, a worker) is handed to the owner, since nobody can hold back what goes through one:
-for now that is many a chat of a real company. The window has to be on the page of the site or in the form that leads to it:
-a form before the window that stands in a frame of another company is still the owner's, and the same chat is not opened
-again after a restart of the daemon.
+whatever the page shows, and no other (`press.case`, `support.crossed`), also where the site leads it on to; else nothing
+leaves and the chat is the owner's, as is one for which the browser has to ask another origin first. A message that no
+request took along, whatever the window shows, or that nobody can read in one, is `unconfirmed` and none follows it
+(`chat.untold`, `support.echo`). A chat that talks through an open line (a WebSocket, a worker) is handed to the owner,
+since nobody can hold back what goes through one: for now that is many a chat of a real company. The window has to be on the
+page of the site or in the form that leads to it: a form before the window that stands in a frame of another company is
+still the owner's, and the same chat is not opened again after a restart of the daemon.
 
 ## What is there already
 

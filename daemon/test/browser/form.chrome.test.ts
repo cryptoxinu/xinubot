@@ -473,6 +473,13 @@ describe('what a form asks', { skip: noChrome }, () => {
 
   test('press.one_message: of one press one request takes the message along, under whatever number and to whatever address', async () => {
     for (const path of ['/desk', '/desk/2']) x.web.set(path, { body: 'ok' });
+    for (const [path, status, id] of [
+      ['/leads', 307, 'HD-20417'],
+      ['/leads/away', 307, 'HD-20418'],
+      ['/leads/after', 303, 'HD-20418'],
+    ] as const)
+      x.web.set(path, { status, headers: { location: `/desk?case=${id}` } });
+    x.web.set('/leads/nowhere', { status: 303, headers: { location: '/desk?text=Order%20LK-20417' } });
     const post = (path: string, body: string, to = '?case=HD-20417'): string =>
       `fetch('${path}${to}', { method: 'POST', body: ${body} })`;
     const REVERSED = "[...text].reverse().join('')";
@@ -544,6 +551,16 @@ describe('what a form asks', { skip: noChrome }, () => {
           'Order LK-20417',
           [post('/desk', numbered(1)), post('/desk', numbered(1), '?case=HD-20418')],
           1,
+          'untold',
+        ],
+        ['led on within the case', 'Order LK-20417', [post('/leads', numbered(1))], 1],
+        ['led on to another case', 'Order LK-20417', [post('/leads/away', numbered(1))], 0, 'untold'],
+        ['led to another case after it', 'Order LK-20417', [post('/leads/after', numbered(1))], 0, 'untold'],
+        [
+          'led on with the message and without the case',
+          'Order LK-20417',
+          [post('/leads/nowhere', "JSON.stringify({ caseId: 'HD-20417', text })")],
+          0,
           'untold',
         ],
         [
