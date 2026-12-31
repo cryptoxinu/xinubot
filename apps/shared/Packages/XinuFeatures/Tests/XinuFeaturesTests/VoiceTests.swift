@@ -403,12 +403,13 @@ import XinuSync
   }
 }
 
-/// A live talk goes the way of every other message.
+/// A live talk goes the way of every other message. An approval waits in the talk of the booth, so the bot counts as at work
+/// there from the beginning, and a talk that hears the owner is not always in their turn.
 @MainActor @Suite struct LiveVoiceTests {
   private func begin(_ booth: Booth) async throws -> LiveTalk {
     let live = try #require(booth.voice.live)
     booth.voice.toggleLive()
-    try await eventually("it listens") { live.state == .listening }
+    try await eventually("it listens") { live.isHearing }
     return live
   }
 
@@ -466,7 +467,7 @@ import XinuSync
     booth.voice.cover(booth.model)
     #expect(live.state == .held(.covered) && booth.voice.field != nil)
     booth.voice.open(booth.model)
-    try await eventually("it goes on") { live.state == .listening }
+    try await eventually("it goes on") { live.isHearing }
     booth.room.hears("half a sen")
     try await eventually("it is heard") { !live.said.isEmpty }
     booth.voice.close(booth.model)
@@ -488,12 +489,12 @@ import XinuSync
     let command = TalkCommand()
     command.startLive()
     booth.voice.follow(command)
-    try await eventually("it listens") { booth.voice.live?.state == .listening }
+    try await eventually("it listens") { booth.voice.live?.isHearing == true }
     command.startLive()
     booth.voice.follow(command)
     command.start()
     booth.voice.follow(command)
-    #expect(booth.voice.live?.state == .listening && !booth.voice.talk.state.isHearing)
+    #expect(booth.voice.live?.isHearing == true && !booth.voice.talk.state.isHearing)
     command.startOrStopLive()
     booth.voice.follow(command)
     try await eventually("it is over") { booth.voice.live?.isOn == false }

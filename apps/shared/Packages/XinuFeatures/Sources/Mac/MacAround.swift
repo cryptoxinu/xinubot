@@ -142,14 +142,23 @@ public final class OpenAround {
     }
   }
 
-  /// The list as the store has it now. False: the app closed meanwhile.
-  func read() async -> Bool {
-    if roster.isLoaded { return true }
-    for await content in workspace.store.observeRoster() {
-      roster.take(content)
-      return true
+  /// The list, once it came from the Mac. Where nothing is kept on the disk it comes anew after each lock, and until then
+  /// an empty one says nothing. False: the app closed meanwhile, or no list came in this time.
+  func read(within limit: Duration = .seconds(5)) async -> Bool {
+    if roster.isKnown { return true }
+    let reading = Task { [workspace, roster] () async -> Bool in
+      for await content in workspace.store.observeRoster() {
+        roster.take(content)
+        if content.isRead { return true }
+      }
+      return false
     }
-    return false
+    let ending = Task {
+      try? await Task.sleep(for: limit)
+      reading.cancel()
+    }
+    defer { ending.cancel() }
+    return await reading.value
   }
 
   private func take(_ items: [OutboxItem]) {

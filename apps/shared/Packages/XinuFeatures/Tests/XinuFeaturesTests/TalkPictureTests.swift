@@ -84,7 +84,7 @@ import XinuSpeechTesting
     case .live, .liveOffline, .livePaused:
       let live = try #require(booth.voice.live)
       booth.voice.toggleLive()
-      try await eventually("it listens") { live.state == .listening }
+      try await eventually("it listens") { live.isHearing }
       if state == .livePaused { live.hold(.byOwner) }
       if state == .liveOffline {
         live.link(isLive: false)
