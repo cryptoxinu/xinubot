@@ -179,17 +179,17 @@ public final class MeetingDesk {
     case .notAsked:
       let asking = asking ?? Task { [gear] in await gear.microphone.ask() }
       self.asking = asking
-      let limit = Task { [clock] in try? await clock.sleep(for: Self.forTheOwner) }
-      let said = await withTaskGroup(of: Bool?.self) { group in
-        group.addTask { await asking.value }
-        group.addTask {
-          await limit.value
-          return nil
-        }
-        // A task that waits for another does not end with its group, so the slower one is let go of here.
-        let first = await group.next() ?? nil
-        limit.cancel()
-        return first
+      // No group: it would wait for the owner too, as nobody can stop waiting for another task.
+      let (answers, first) = AsyncStream<Bool?>.makeStream()
+      Task { first.yield(await asking.value) }
+      let limit = Task { [clock] in
+        if (try? await clock.sleep(for: Self.forTheOwner)) != nil { first.yield(nil) }
+      }
+      defer { limit.cancel() }
+      var said: Bool?
+      for await answer in answers {
+        said = answer
+        break
       }
       guard let said else { throw No.waiting }
       self.asking = nil

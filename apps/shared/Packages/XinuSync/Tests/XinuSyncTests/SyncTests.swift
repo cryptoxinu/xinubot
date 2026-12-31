@@ -296,7 +296,13 @@ import XinuVerify
   @Test func aMessageThatNeedsTheOwnersFaceGoesAfterIt() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
-    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn { $0.lock = FakeLock() }
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    // Without a lock there is no face to wait for, and the app sends it again at once.
+    try await eventually("it knows of the lock") { workspace.lock?.isOn == true }
+    // The owner puts the question away, should it come.
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
     let route = "/threads/\(thread)/messages"
     let closed = ErrorBody(
       code: .needsApproval, message: "", retryable: false,
@@ -306,6 +312,7 @@ import XinuVerify
     try await eventually("it waits") {
       try await workspace.store.outbox().map(\.waitsForOwner) == [true]
     }
+    #expect(await daemon.messages.isEmpty)
     await daemon.turn { $0.refusals = [:] }
     try await workspace.store.ownerIsHere()
     await workspace.engine.flush()

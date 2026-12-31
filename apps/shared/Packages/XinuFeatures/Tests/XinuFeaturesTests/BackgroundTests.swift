@@ -51,7 +51,9 @@ private struct SlowAtFirst: NoticeKind {
 
 /// Can neither be sent nor kept while `isFull`: the way of a notice takes no decision.
 private struct Unkept: NoticeKind {
-  static let category = NoticeCategory(id: "unkept", actions: [])
+  static let category = NoticeCategory(
+    id: "unkept",
+    actions: [.init(id: "say", title: "Answer", needsUnlock: true, takesText: true)])
   static let isFull = Mutex(true)
   static func mutation(_ reply: NoticeReply) -> Mutation? {
     guard reply.action == "say", let text = reply.text else { return nil }
