@@ -176,6 +176,19 @@ test('hard.blocks', async (t) => {
     }),
   ];
   for (const call of fine) assert.notEqual((await judge(call)).answer, 'block', JSON.stringify(call.target));
+  // What the guard of the file tools has judged is a name on the disk, and nothing in it is decoded.
+  const judged = (path: string, isGuarded: boolean) =>
+    judge(at(path), undefined, {}, { paths: [{ path, isGuarded }] });
+  for (const [path, isGuarded, rule] of [
+    ['/work/.ssh/%2e%2e/key.txt', true, 'sensitive_path'],
+    ['/work/.env/a\\..\\b', true, 'sensitive_path'],
+    ['/work/Library/LaunchAgents/%2e%2e/a.plist', true, 'launch_agent'],
+    ['/work/named/elsewhere.txt', true, 'sensitive_path'],
+    [`${root}/%2e%2e/xinu.db`, false, 'data_folder'],
+  ] as const)
+    assert.deepEqual(ruleIds(await judged(path, isGuarded)), [`hard.${rule}`], path);
+  for (const path of ['/work/%2essh/notes.txt', '/work/a .env b/notes.txt'])
+    assert.notEqual((await judged(path, false)).answer, 'block', path);
   // The run's own folder is its to use, and no way out of it.
   const own = `${root}/workspaces/${w.run.id}`;
   assert.equal((await judge(at(`${own}/a.txt`))).answer, 'allow');

@@ -145,6 +145,44 @@ test('path_guard.closed_on_the_way: what stands in a closed place is not told by
   assert.equal(zone(join(root, 'papers/a.txt')), 'folder_read');
 });
 
+test('path_guard.closed_without_it: a guarded name opens nothing that is closed to the run by itself', (t) => {
+  const { root, guard, zone } = lab(t, [
+    { space: 'work', path: 'chosen', access: 'read', hostChoice: 'one' },
+  ]);
+  mkdirSync(join(root, 'chosen'));
+  mkdirSync(join(root, 'home/.ssh'));
+  for (const path of ['chosen/a.txt', 'home/diary.txt', 'home/.ssh/key'])
+    writeFileSync(join(root, path), 'text');
+  const from = (name: string, end: string): string => {
+    symlinkSync(join(root, end), join(root, 'papers/.ssh', name));
+    return join(root, 'papers/.ssh', name);
+  };
+  const why = (path: string): string | undefined => {
+    const at = guard.resolve(path, RUN);
+    assert.equal(at.zone, 'guarded', path);
+    assert.deepEqual([at.folderId, at.hostChoice], [undefined, undefined], path);
+    return at.unreached?.code;
+  };
+  // A folder of another space.
+  assert.equal(why(from('diary', 'home/diary.txt')), 'policy_blocked');
+  assert.equal(why(join(root, 'home/.ssh/key')), 'policy_blocked');
+  // One that only Host reads.
+  assert.equal(why(from('chosen', 'chosen/a.txt')), 'permission_missing');
+  assert.equal(why(from('open', 'papers/a.txt')), undefined);
+  assert.equal(zone(join(root, 'papers/a.txt')), 'folder_read');
+});
+
+test('path_guard.names: a path has the name that was given and one more for each link on the way', (t) => {
+  const { root, guard } = lab(t);
+  symlinkSync('drafts', join(root, 'papers/first'));
+  symlinkSync('first', join(root, 'papers/second'));
+  const names = guard.names(join(root, 'papers/second/new/a.txt'), RUN);
+  assert.deepEqual(
+    [...new Set(names)],
+    ['second', 'first', 'drafts'].map((name) => join(root, 'papers', name, 'new/a.txt')),
+  );
+});
+
 test('path_guard.spellings', ON_MAC, (t) => {
   const { root, zone, guard } = lab(t);
   mkdirSync(join(root, 'papers/Caf\u00e9'));

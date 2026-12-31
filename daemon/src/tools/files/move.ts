@@ -25,18 +25,18 @@ const MOST_ENTRIES = 100_000;
 
 /**
  * How many files are in it, itself included; it throws for one that no tool may touch, for one that would get a guarded name
- * at `to`, as `gh` in `.config`, and for a folder without end.
+ * under one of the `names` of its new place, as `gh` in `.config`, and for a folder without end.
  */
-export function countInside(real: string, to = real): number {
+export function countInside(real: string, names: readonly string[] = []): number {
   let count = 0;
   const look = (path: string): void => {
     if (++count > MOST_ENTRIES) throw new XinuError('invalid_argument', `${real} holds too many files`);
     if (isSensitive(path))
       throw new XinuError('policy_blocked', `${real} holds something that no bot may touch`);
-    if (isSensitive(to + path.slice(real.length)))
+    if (names.some((name) => isSensitive(name + path.slice(real.length))))
       throw new XinuError(
         'policy_blocked',
-        `at ${to} something in it would get a guarded name; choose another place`,
+        `something in ${real} would get a guarded name there; choose another place`,
       );
     if (lstatSync(path).isDirectory()) for (const name of readdirSync(path)) look(join(path, name));
   };

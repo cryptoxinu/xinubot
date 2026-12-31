@@ -2,8 +2,9 @@ import { BlockList, isIP } from 'node:net';
 import { userInfo } from 'node:os';
 import { posix } from 'node:path';
 import type { Json, JsonObject, Subject } from '@xinu/proto';
-import { folded } from '../tools/paths/sensitive.ts';
+import { folded, kindsOf } from '../tools/paths/sensitive.ts';
 import type { Case } from './case.ts';
+import type { JudgedPath } from './types.ts';
 import {
   CONTROL_SITES,
   DESTRUCTIVE_CHORDS,
@@ -98,13 +99,18 @@ function* blocksOf(c: Case, dataRoot: string): Generator<string> {
   if (c.send !== null) return;
 
   const remote = a.tool.startsWith('mcp:');
-  const texts = [...walk(a.target), ...walk(jsonOf(a.payload))];
-  for (const { key, value } of texts) {
+  const o = { root: dataRoot, runId: a.runId };
+  for (const path of a.paths ?? []) yield* judgedBlocks(path, o);
+  const aims = [...walk(a.target)];
+  const texts = [...aims, ...walk(jsonOf(a.payload))];
+  for (const [n, { key, value }] of texts.entries()) {
     if (FIELD_KEYS.has(key) && SECRET_FIELDS.test(value.trim())) yield 'secret_field';
     if (CHORD_KEYS.has(key) && isDestructive(value)) yield 'key_chord';
     if (WORDS.has(key)) continue;
     if (/^\s*[a-z][a-z0-9+.-]*:/i.test(value)) yield* addressBlocks(value.trim(), { strict: false, home });
-    if (!remote) yield* pathBlocks(value, { root: dataRoot, runId: a.runId });
+    // The target of a file tool holds paths alone, and the guard has judged them. Any other text can be a command.
+    const isJudged = a.paths !== undefined && n < aims.length;
+    if (!remote && !isJudged) yield* pathBlocks(value, o);
   }
   if (isSecure(a.target) || isSecure(jsonOf(a.payload))) yield 'secret_field';
   for (const keys of chordLists(a.target)) if (isDestructive(keys.join('+'))) yield 'key_chord';
@@ -201,6 +207,21 @@ function homeOfAccount(): string {
     // In the walls of a try-out no service names it. What lies below it is known by the rest of its path all the same.
     return '/~';
   }
+}
+
+/**
+ * A path that the guard of the file tools has judged. It is a name on the disk: `%2e%2e` in it is a folder of that name and
+ * leads nowhere up, so nothing is decoded or taken out of it.
+ */
+function* judgedBlocks(
+  { path, isGuarded }: JudgedPath,
+  o: { root: string; runId: string },
+): Generator<string> {
+  const text = folded(path);
+  if (dataBlock(text, o)) yield 'data_folder';
+  const kinds = kindsOf(path);
+  yield* kinds;
+  if ((isGuarded && kinds.length === 0) || text.endsWith('.sb')) yield 'sensitive_path';
 }
 
 /** Looks for guarded paths in a path, and in a command line that holds some. */

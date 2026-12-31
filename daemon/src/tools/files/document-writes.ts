@@ -10,7 +10,8 @@ import { folderSubjects } from './files-write.ts';
 import type { Seen } from './kept.ts';
 import { addressesIn, cut, inLines, listed, onCard } from './card-words.ts';
 import { ofGuarded } from './guarded.ts';
-import { type FileParts, bytes, facts, isUnopened, provably, readable } from './parts.ts';
+import { type FileParts, bytes, facts, isUnopened, pathsOf, provably, readable } from './parts.ts';
+import { startsItself } from './starts.ts';
 
 /** One operation of a tool that changes a document or makes one. */
 export interface WriteOperation {
@@ -36,22 +37,28 @@ export async function writeFacts(
 ): Promise<ActionFacts> {
   const at = 'to' in ask ? readable(p.files, ask.to, ctx.runId) : null;
   if (!('to' in ask) || at?.zone !== 'guarded') return plannedFacts(p, ask, ctx);
-  const says = [
-    `Make a new file: ${at.real}`,
-    ...(ask.op === 'make' ? contentOf(ask.file) : []),
-    ...(ask.op === 'pages' ? pagesOf(ask) : []),
-    ...(ask.op === 'fill'
-      ? [`From ${nameIn(ask.path)}`, ...Object.entries(ask.fields).map(([k, v]) => `${k}: ${String(v)}`)]
-      : []),
-    ...(ask.op === 'given' ? ask.says : []),
-    ...('signs' in ask && ask.signs === true ? [SIGNS] : []),
-  ];
+  const says = (path: string): string =>
+    [
+      `Make a new file: ${path}`,
+      ...(ask.op === 'make' ? contentOf(ask.file) : []),
+      ...(ask.op === 'pages' ? pagesOf(ask) : []),
+      ...(ask.op === 'fill'
+        ? [`From ${nameIn(ask.path)}`, ...Object.entries(ask.fields).map(([k, v]) => `${k}: ${String(v)}`)]
+        : []),
+      ...(ask.op === 'given' ? ask.says : []),
+      ...('signs' in ask && ask.signs === true ? [SIGNS] : []),
+    ].join('\n');
   const none = { risks: [], account: null, machine: 'host', subject: null };
   return ofGuarded(
     at,
     {
-      ...{ path: ask.to, text: says.join('\n') },
-      facts: { ...none, reach: 'own' as const, asksEachTime: true as const },
+      ...{ path: ask.to, text: says(ask.to), sheet: says(at.real), isWritten: true },
+      facts: {
+        ...none,
+        ...(startsItself(at.real) ? { starts: 'itself' as const } : {}),
+        reach: 'own' as const,
+        asksEachTime: true as const,
+      },
     },
     () => plannedFacts(p, ask, ctx),
   );
@@ -74,7 +81,7 @@ async function plannedFacts(
   };
   return {
     ...{ risks: [], account: null, machine: 'host', target, subject: folderSubjects(target)[0] ?? null },
-    payload: bytes(wordsOf(plan, ask, keeps)),
+    ...{ paths: pathsOf([at]), payload: bytes(wordsOf(plan, ask, keeps)) },
     // A file that hands its values on or loads something reaches more than the owner as soon as somebody opens it.
     ...(at.inWorkspace !== undefined || reachesOut(plan.told) ? {} : { reach: 'own' as const }),
     ...(isUnopened(at) ? { asksEachTime: true as const } : {}),

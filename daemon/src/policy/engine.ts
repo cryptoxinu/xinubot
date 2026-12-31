@@ -358,6 +358,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
       kind,
       q.refusedId ?? '',
       canonicalJson(p.target),
+      p.forReader === undefined ? '' : canonicalJson(p.forReader),
       sha256Hex(p.payload),
       JSON.stringify([
         q.startsByItself,
@@ -427,9 +428,10 @@ export class StoredPolicy implements Policy, OwnerOrder {
     afterPosts: string[] = [],
   ): OwnerAsked | null {
     const { a: p } = c;
-    const text = shownText(
-      p.forReader === undefined ? p.payload : new TextEncoder().encode(p.forReader.text),
-    );
+    const { forReader } = p;
+    // Of a stored one only the whole is left, and that is not for a reader.
+    if (p.asCalled !== undefined && forReader === undefined) return null;
+    const text = shownText(forReader === undefined ? p.payload : new TextEncoder().encode(forReader.text));
     if (text === null) return null;
     const { id: runId, bot, space, threadId } = c.run;
     const { kept, pays, installs, figures = [] } = p;
@@ -447,7 +449,8 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const group = groupOf(c)?.name ?? null;
     const routine = routineOf(t, c.run);
     // The picture belongs on the approval sheet alone. The reader gets all of the actual fields as text.
-    const target = { ...(p.forReader?.target ?? p.target) };
+    const target = { ...(forReader?.target ?? p.target) };
+    const isStarting = forReader?.startsByItself ?? startsByItself(c);
     if (p.desktopRead === true) delete target['screenPicture'];
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
@@ -466,9 +469,11 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(place === null ? {} : { place }),
       ...(reached === undefined ? {} : { reached }),
       ...(afterPosts.length === 0 ? {} : { afterPosts }),
-      ...(afterPosts.length > 0 || isReadAlone(c, asking) ? { isAlone: true as const } : {}),
-      ...(startsByItself(c) ? { startsByItself: true as const } : {}),
-      ...(leavesOwner(c) ? { handsOut: true as const } : {}),
+      ...(afterPosts.length > 0 || forReader !== undefined || isReadAlone(c, asking)
+        ? { isAlone: true as const }
+        : {}),
+      ...(isStarting ? { startsByItself: true as const } : {}),
+      ...(forReader === undefined && leavesOwner(c) ? { handsOut: true as const } : {}),
       ...(mcpServer(p.tool) === null ? {} : { isOnServer: true as const }),
       ...(tells === undefined ? {} : { tells }),
       ...(routineTells.length === 0 ? {} : { routineTells }),
@@ -476,7 +481,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(figures.length === 0 ? {} : { figures }),
       ...(refused === undefined
         ? {}
-        : { refusedId: refused.id, refused: [refused, ...before].map((x) => withoutDigests(x.target)) }),
+        : { refusedId: refused.id, refused: [refused, ...before].map(forReading) }),
       ...(pays === undefined
         ? {}
         : { pays: { names: pays.names, sum: amountText(BigInt(pays.minor), pays.currency) } }),
@@ -618,8 +623,9 @@ function looked(c: Case, judged: Judged, look: Objection | null | undefined): Ju
 const addressText = (d: Decision): string | null =>
   d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
 
-/** A digest of a file says nothing to a reader, and of a guarded one it says too much. */
-const withoutDigests = (target: JsonObject): JsonObject => omit(target, 'oldSha256', 'newSha256');
+/** What a reader is told of an act that was refused. A digest of a file says nothing to it. */
+const forReading = ({ target, asCalled }: { target: JsonObject; asCalled?: JsonObject }): JsonObject =>
+  asCalled ?? omit(target, 'oldSha256', 'newSha256');
 
 /** What the caller says of the run, of who has access, of who gets it and of an order is left out: the policy reads each itself. */
 function copyOf(p: ProposedAction): ProposedAction {

@@ -89,6 +89,14 @@ function movable(p: FileParts, input: string, ctx: ToolContext): Resolved {
     throw new XinuError('invalid_argument', `${input} is a link; move what it leads to`);
   return at;
 }
+/**
+ * Every name that a new place has: where it is, how the call names it, and what each link on the way makes of that. They are
+ * asked for anew before each step, since a link can have come there meanwhile.
+ */
+const namesAt = (p: FileParts, to: Resolved, input: string, ctx: ToolContext): string[] => [
+  to.real,
+  ...p.guard.names(input, ctx.runId),
+];
 /** Something is there, and nothing in it is closed to the run. */
 function requireWhole(p: FileParts, input: string, at: Resolved, ctx: ToolContext): void {
   if (lstatSync(at.real, { throwIfNoEntry: false }) === undefined)
@@ -152,7 +160,7 @@ export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
     const file = await fromHost(requireHost(p.host), placeOf(from));
     return { from, to, files: 1, isCopy, quiet: AS_IT_IS, starts: undefined, tree: file.sha256 };
   }
-  const files = countInside(from.real, to.real);
+  const files = countInside(from.real, namesAt(p, to, args.to, ctx));
   const isDelivery = from.inWorkspace !== undefined && to.inWorkspace === undefined;
   const quiet = isDelivery ? await makeQuiet(p, from, ctx) : AS_IT_IS;
   const m = { from, to, files, isCopy, quiet, starts: undefined, tree: await treeDigest(from.real) };
@@ -275,7 +283,7 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   p.room();
   FAULT: await faultAt('relocate_planned');
   // Something guarded can have come into it since it was looked at, and no byte of that is read.
-  if (!m.isCopy || !m.from.hostChoice) countInside(m.from.real, m.to.real);
+  if (!m.isCopy || !m.from.hostChoice) countInside(m.from.real, namesAt(p, m.to, args.to, ctx));
   // The labels stand under the new names before the files do.
   if (m.to.inWorkspace !== undefined && !m.isCopy)
     for (const real of filesUnder(m.from.real)) {
@@ -305,7 +313,7 @@ async function carryOut(
   } catch (e) {
     throw pathError(e, args.to);
   }
-  if (m.isCopy) return takeCopy(p, m, { ctx, hold });
+  if (m.isCopy) return takeCopy(p, m, args, { ctx, hold });
   await noteOrigins(p, m, ctx);
   const stop = AbortSignal.any([ctx.signal, ctx.stopping, hold.signal]);
   const act = async (): Promise<void> => {
@@ -319,7 +327,7 @@ async function carryOut(
       if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop);
       else await requireHost(p.host)().call('files.move', { from: placeOf(m.from), to: placeOf(m.to) });
     } else {
-      countInside(m.from.real, m.to.real);
+      countInside(m.from.real, namesAt(p, m.to, args.to, ctx));
       await moveTo(m.from.real, m.to.real, stop);
     }
   };
@@ -368,6 +376,7 @@ const placingOf = (m: Move): Pick<Placing, 'kind' | 'path' | 'movedTo'> =>
 async function takeCopy(
   p: FileParts,
   m: Move,
+  args: MoveArgs,
   { ctx, hold }: { ctx: ToolContext; hold: FolderHold },
 ): Promise<ToolResult> {
   const files: { path: string; sha256: string }[] = [];
@@ -381,8 +390,9 @@ async function takeCopy(
   try {
     requireOpen(hold);
     // A link in it could lead anywhere, and what is guarded can come into it while it is copied.
+    const names = namesAt(p, m.to, args.to, ctx);
     const requireOpenName = (path: string): void => {
-      if ([path, m.to.real + path.slice(m.from.real.length)].some(isSensitive))
+      if ([path, ...names.map((name) => name + path.slice(m.from.real.length))].some(isSensitive))
         throw new XinuError('policy_blocked', `${nameOf(m.from)} holds something that no bot may touch`);
     };
     if (m.from.hostChoice) {

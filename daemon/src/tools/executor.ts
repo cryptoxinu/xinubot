@@ -37,6 +37,7 @@ import {
   called,
   cannot,
   cardOf,
+  failure,
   fieldsOf,
   neverRan,
   refOf,
@@ -662,7 +663,10 @@ export class Executor implements ToolExecutor {
         };
         // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
-        ran = await this.#attempt(at, ready, { signal, effect });
+        const isSignedAsNot = facts.asCalled !== undefined && target['cannot'] === true;
+        ran = isSignedAsNot
+          ? await this.#asSigned(at, ready.tool)
+          : await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
         if (ran.isError !== true)
@@ -691,6 +695,23 @@ export class Executor implements ToolExecutor {
       if (a.state === 'approved' && goesByItself(a)) return sendsItself();
       return told(a, ran, this.#standing(a));
     }
+  }
+
+  /**
+   * The owner has signed a sheet which says that this cannot be done. So it is not done, also where something has come there
+   * since: that takes a sheet which shows it.
+   */
+  async #asSigned(at: At, tool: Tool): Promise<Outcome> {
+    try {
+      const { unfit } = await at.limits.run((signal) => this.#factsOf(at, tool, signal));
+      if (unfit !== undefined) return { ...failure(unfit), applied: false };
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      return neverRan(e);
+    }
+    const why =
+      'what stands there has changed since the owner was asked, and their sheet said that this cannot be done. Nothing was done; call again, and they are asked about it as it is now';
+    return { ...refused('conflict', why), applied: false };
   }
 
   /**

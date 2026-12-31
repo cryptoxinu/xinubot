@@ -333,6 +333,94 @@ test('zones.named: a guarded name is guarded also where it is a link to an open 
   assert.equal((await alone(x, 'files', { op: 'read', path: real })).isError, false);
 });
 
+test('zones.named_closed: a guarded name opens no file of another space, also with a signature', async (t) => {
+  const x = await coreTools(t);
+  const diary = x.put('other/diary.txt', 'a line of the diary');
+  await x.addFolder(join(x.owner, 'other'), 'write', { space: 'personal' });
+  mkdirSync(join(x.owner, 'home'));
+  const path = join(x.owner, 'home/.zprofile');
+  symlinkSync(diary, path);
+  for (const [tool, args] of [
+    ['files', { op: 'read', path }],
+    ['files_write', { op: 'write', path, content: 'x', expectedSha256: sha256(readFileSync(diary)) }],
+  ] as const) {
+    const w = await x.p.atWork();
+    const c = await x.call(w, tool, args);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    refusedWith(await x.answer(w, c), 'policy_blocked', /another space/);
+    await w.end();
+  }
+  assert.equal(readFileSync(diary, 'utf8'), 'a line of the diary');
+});
+
+test('zones.signed_as_not: a yes to a sheet that says that it cannot be done lets nothing happen', async (t) => {
+  const x = await coreTools(t);
+  const none = join(x.owner, 'home/.ssh/none');
+  const text = 'it came since';
+  const expectedSha256 = sha256(Buffer.from(text));
+  const calls: [tool: string, args: JsonObject][] = [
+    ['files', { op: 'read', path: none }],
+    ['files_write', { op: 'write', path: none, content: 'x', expectedSha256 }],
+    ['files_write', { op: 'edit', path: none, edits: [{ find: 'it', replace: 'x' }], expectedSha256 }],
+  ];
+  for (const [tool, args] of calls) {
+    rmSync(none, { force: true });
+    const w = await x.p.atWork();
+    const c = await x.call(w, tool, args);
+    const sheetOf = (of: Called): string => JSON.stringify(x.p.card(x.actionOf(of).id).body);
+    assert.match(sheetOf(c), /As it stands this cannot be done/);
+    // It comes before they sign, and now the call would fit.
+    x.put('home/.ssh/none', text);
+    refusedWith(await x.answer(w, c), 'conflict', /has changed since the owner was asked/);
+    assert.equal(readFileSync(none, 'utf8'), text);
+    // Asked again, they see what would be done, and that is what their yes is for.
+    const again = await x.call(w, tool, args);
+    assert.equal(again.wait?.needs, 'approval', words(again));
+    assert.doesNotMatch(x.p.card(x.actionOf(again).id).body.payload, /As it stands/);
+    const done = await x.answer(w, again);
+    assert.equal(done.isError, false, words(done));
+    if (tool === 'files') assert.equal(below(done), text);
+    else assert.notEqual(readFileSync(none, 'utf8'), text);
+    await w.end();
+  }
+});
+
+test('zones.spelling: who reads the order hears the path as the call names it, and not where it leads', async (t) => {
+  const asked: OwnerAsked[] = [];
+  const x = await coreTools(t, {
+    readOwner(q) {
+      asked.push(q);
+      return Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: [] });
+    },
+  });
+  const names = ['first', 'second'].map((name) => {
+    x.put(`home/.ssh/hidden-${name}`, 'planted');
+    symlinkSync(join(x.owner, `home/.ssh/hidden-${name}`), join(x.owner, 'home', name));
+    return join(x.owner, 'home', name);
+  });
+  const w = await x.p.atWork({ words: 'Read first and second' });
+  for (const path of names) {
+    const c = await x.call(w, 'files', { op: 'read', path });
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    // The owner reads where it leads.
+    assert.match(JSON.stringify(x.p.card(x.actionOf(c).id).body), /hidden-/);
+    await x.answer(w, c, 'deny');
+  }
+  assert.ok(!JSON.stringify(asked).includes('hidden-'), JSON.stringify(asked));
+  assert.deepEqual(
+    asked.map((q) => q.target),
+    names.map((path) => ({ path })),
+  );
+  assert.deepEqual(asked[1]?.refused, [{ path: names[0] }], 'nor by what they refused before');
+});
+
+test('zones.literal: a folder whose name reads like a way up leads nowhere up', async (t) => {
+  const x = await coreTools(t, { readOwner: () => Promise.resolve('not') });
+  const path = x.put('home/.ssh/%2e%2e/key.txt', 'planted');
+  refusedWith(await alone(x, 'files', { op: 'read', path }), 'policy_blocked', /has not ordered it/);
+  assert.equal(x.p.cards('approval').length, 0);
+});
+
 test('zones.unopened: the word of the owner opens one place around which no folder is open, and nothing else there', async (t) => {
   const x = await coreTools(t);
   const loose = x.put('loose/file.txt', 'loose');
@@ -701,6 +789,24 @@ test('relocate.guarded_inside: a folder with something guarded in it is not copi
   assert.deepEqual(readdirSync(folder).sort(), ['old', 'shop', 'tools']);
   assert.deepEqual(readdirSync(x.trash), []);
   assert.equal(x.p.cards('approval').length, 0);
+});
+
+test('relocate.guarded_name: a folder is held against the name by which the call gives its new place as well', async (t) => {
+  const x = await coreTools(t);
+  const folder = join(x.owner, 'papers');
+  x.put('papers/pack/Firefox/a.txt', 'a');
+  mkdirSync(join(folder, 'shelf'));
+  symlinkSync('shelf', join(folder, 'Library'));
+  symlinkSync('Library', join(folder, 'books'));
+  await x.addFolder(folder, 'write');
+  for (const to of ['Library/Application Support', 'books/Application Support'])
+    refusedWith(
+      await alone(x, 'files_write', { op: 'move', from: join(folder, 'pack'), to: join(folder, to) }),
+      'policy_blocked',
+      /would get a guarded name/,
+    );
+  assert.deepEqual(readdirSync(join(folder, 'shelf')), []);
+  assert.ok(existsSync(join(folder, 'pack/Firefox/a.txt')));
 });
 
 test('relocate.guarded_later: what is guarded and comes into a folder after it was looked at goes nowhere either', async (t) => {

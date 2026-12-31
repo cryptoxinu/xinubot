@@ -18,7 +18,17 @@ import {
 import { ofGuarded } from './guarded.ts';
 import { presentAt } from './safe-write.ts';
 import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
-import { type FileParts, asNamed, bytes, isFree, isUnopened, provably, readable, textAt } from './parts.ts';
+import {
+  type FileParts,
+  asNamed,
+  bytes,
+  isFree,
+  isUnopened,
+  pathsOf,
+  provably,
+  readable,
+  textAt,
+} from './parts.ts';
 import { lossIn } from './loss.ts';
 import { textOf } from './read.ts';
 import { startsItself } from './starts.ts';
@@ -134,6 +144,7 @@ export function filesWriteTool(p: FileParts): Tool {
           ...own,
           ...aimed(batch.target),
           payload: bytes(batch.says),
+          paths: batch.judged,
           deletes: batch.deletes,
           keepsEarlier: true,
           ...(batch.plain ? { plain: true } : { trashes: move.pairs.length }),
@@ -144,6 +155,7 @@ export function filesWriteTool(p: FileParts): Tool {
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
       return {
         ...{ ...COMMON, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) },
+        paths: pathsOf([m.from, m.to]),
         ...([m.from, m.to].some(isUnopened) ? EACH_TIME : { keepsEarlier: true }),
         // Out of a folder of the owner, a large one counts as one to the Trash does (R-535).
         ...(m.from.inWorkspace === undefined && !m.isCopy ? { trashes: m.files } : {}),
@@ -157,7 +169,7 @@ export function filesWriteTool(p: FileParts): Tool {
       const isOutside = t.all.some((at) => at.inWorkspace === undefined);
       return {
         ...{ ...COMMON, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
-        ...(t.isKept ? { keepsEarlier: true } : {}),
+        ...{ paths: pathsOf(t.all), ...(t.isKept ? { keepsEarlier: true } : {}) },
         ...(t.all.some(isUnopened) ? EACH_TIME : {}),
         deletes: isOutside,
         ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
@@ -173,7 +185,7 @@ export function filesWriteTool(p: FileParts): Tool {
     return ofGuarded(
       at,
       {
-        ...{ path: change.path, text: saidOf(change) },
+        ...{ path: change.path, text: saidOf(change), sheet: saidOf(change), isWritten: true },
         facts: {
           ...{ ...COMMON, ...own, ...EACH_TIME, subject: null },
           ...(isStarting ? { starts: 'itself' as const } : {}),
@@ -192,6 +204,7 @@ export function filesWriteTool(p: FileParts): Tool {
     const deletes = lossOf(c);
     return {
       ...{ ...COMMON, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
+      paths: pathsOf([c.at]),
       ...(c.isKept ? { keepsEarlier: true } : {}),
       ...(deletes === undefined ? {} : { deletes }),
       ...(c.isPlain ? { plain: true } : {}),
