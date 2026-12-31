@@ -13,6 +13,7 @@ import { type Lab, NEXT, SECOND, act, asClaudePlan, lab, send, signIn } from '..
 import { signed } from '../../support/engine-start.ts';
 import { type FakeCodexOptions, type Play, limitsAt } from '../../support/fake-codex.ts';
 import { textOf } from '../../support/loop-lab.ts';
+import { goesOnAfter, saidIn, waitsForModel } from '../../support/model-away.ts';
 import { member, sha512, tgz } from '../../support/npm-tarball.ts';
 import { type Step, answers } from '../../support/plan-daemon.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
@@ -402,16 +403,23 @@ test('codex.whole: what a program had used when it went counts, once and for not
         x.used(100, 10, 40);
         x.die();
       },
+      (x) => x.say('It is noon.'),
     ],
   });
   await signIn(d);
-  const { run, state } = await send(d, 'Hello');
-  assert.equal(state, 'failed');
-  const used = d.rows('SELECT input, cached_read, output FROM usage WHERE run_id = ?', run);
-  assert.deepEqual(
-    used.map((u) => ({ ...u })),
-    [{ input: 60, cached_read: 40, output: 10 }],
-  );
+  const { run, said } = await send(d, 'Hello');
+  const used = () =>
+    d
+      .rows('SELECT input, cached_read, output FROM usage WHERE run_id = ? ORDER BY rowid', run)
+      .map((u) => ({ ...u }));
+  const first = { input: 60, cached_read: 40, output: 10 };
+  // The line is lost, and the order is not: it waits, and its answer takes the place of the half one (R-707).
+  await waitsForModel(d, run);
+  assert.equal(said, '');
+  assert.deepEqual(used(), [first]);
+  await goesOnAfter(d, run, 2 * 60_000);
+  assert.deepEqual(saidIn(d, run), ['It is noon.']);
+  assert.equal(used().filter((u) => u['input'] === first.input).length, 1);
 });
 
 test('codex.whole: a program whose files are gone can be installed again without a new start of the daemon', async (t) => {
@@ -472,6 +480,7 @@ test('codex.whole: a call that was never offered ends the turn, and nothing runs
   const d = await lab(t, { plays: [async (x) => void (await x.call('exec_command', { cmd: 'ls' }))] });
   await signIn(d);
   const { state } = await send(d, 'Hello');
+  // It has broken its lockdown, so it is no model that is away: nothing waits for it, and nothing asks it again.
   assert.equal(state, 'failed');
   assert.deepEqual(d.desk.ran, []);
   assert.ok(d.codex.starts.every((s) => s.isOver));

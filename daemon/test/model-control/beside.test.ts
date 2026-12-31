@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { standInsOf } from '../../src/model-control/stand-in.ts';
 import { filler } from '../support/loop-lab.ts';
+import { goesOnAfter, sends, waitsForModel } from '../support/model-away.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { BEHIND, SECOND, fails, lines, main, says, second, twoModels } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
 const NOTES = '## Goal\n- 2027-01-15 08:00: buy the blue lamp';
 const kept = (d: WholeDaemon): JsonObject[] =>
   d
@@ -73,7 +75,7 @@ test('beside: when the same model is out for the talk and for the work beside it
   d.script.check();
 });
 
-test('beside: when the answer fails after it, the next answer tells it', async (t) => {
+test('beside: when the answer has to wait after it, the one that comes later tells it', async (t) => {
   const d = await twoModels(
     t,
     [
@@ -84,12 +86,13 @@ test('beside: when the answer fails after it, the next answer tells it', async (
     [BEHIND],
   );
   const id = await longTalk(d);
-  assert.equal(await d.ask(id, filler(4_000, 'last')), 'failed');
+  const run = await sends(d, id, filler(4_000, 'last'));
+  await waitsForModel(d, run);
   assert.deepEqual(lines(d, id), []);
   assert.equal(kept(d)[0]?.['told'], false);
-  d.later(HOUR_MS + 1);
-  await d.ask(id, 'And now?');
-  assert.match(lines(d, id).join('\n'), /^main did the background work here, because second /);
+  await goesOnAfter(d, run, HOUR_MS + MINUTE_MS);
+  assert.equal(lines(d, id).length, 1);
+  assert.match(lines(d, id)[0] ?? '', /^main did the background work here, because second /);
   assert.equal(kept(d)[0]?.['told'], true);
   d.script.check();
 });

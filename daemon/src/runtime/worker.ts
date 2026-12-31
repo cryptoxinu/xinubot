@@ -392,6 +392,7 @@ export class Worker implements RunWorker {
           isOver: () => o.way !== null && this.#hasNumber(run) && !this.#mayRead(o.way.ref, run),
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
+          asksAgain: (e) => this.#waitsForModel(run, e),
         });
         hasActed ||= activity.any;
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
@@ -457,6 +458,8 @@ export class Worker implements RunWorker {
       isOver: () => boolean;
       answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>;
       by: (e: Extract<RuntimeEvent, { type: 'answer' }>) => AnsweredBy | undefined;
+      /** The run gets its answer anew by itself. */
+      asksAgain: (e: ErrorBody) => boolean;
     },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
@@ -494,7 +497,9 @@ export class Worker implements RunWorker {
           break; // the budget has stored it already
         case 'waiting':
         case 'done':
-          screen?.end();
+          // What broke off goes when the whole answer comes later, or its words would stand twice.
+          if (e.type === 'done' && e.error !== undefined && tell.asksAgain(e.error)) screen?.restart();
+          else screen?.end();
           return e;
       }
     }
@@ -570,7 +575,7 @@ export class Worker implements RunWorker {
   /** How a run ends that could not do its work. The owner of an attended one reads why. */
   #ended(ctx: RunContext, screen: Screen | null, error: ErrorBody): RunOutcome {
     const { run } = ctx;
-    const { code, message, details, retryable } = error;
+    const { code, message, details } = error;
     if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return this.#plainNumbers(ctx, screen);
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
@@ -585,11 +590,8 @@ export class Worker implements RunWorker {
     const waits =
       NOBODY.has(code) && !loginChanged(details?.['reason']) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
     if (waits !== null) return { state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until: waits.until };
-    // Nothing that was ordered ends with a lost line or a plan that is used up: it waits, and tries again by itself
-    // (R-707). The owner of what has only begun is told at once, for they may look at it. What works below another run says
-    // so to that one. A request that was lost on its way may be billed, so short work is not sent again unasked.
-    const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
-    if (isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])))) {
+    // The owner of what has only begun is told at once, for they may look at it.
+    if (this.#waitsForModel(run, error)) {
       if (!this.#isLong(run) && ctx.resumed?.by !== 'limit')
         screen?.say(`${details?.['ownText'] === true ? message : (WAITS[code] ?? WAITS_NOW)} ${BY_ITSELF}`);
       const at = details?.['resetsAt'];
@@ -614,6 +616,16 @@ export class Worker implements RunWorker {
       reason === NO_RULES;
     screen?.say(own ? message : (TOLD[code] ?? FAILED));
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
+  }
+
+  /**
+   * Nothing that was ordered ends with a lost line or a plan that is used up: it waits, and tries again by itself (R-707).
+   * What works below another run says so to that one. A request that was lost on its way may be billed, so short work is
+   * not sent again unasked.
+   */
+  #waitsForModel(run: Run, { code, details, retryable }: ErrorBody): boolean {
+    const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
+    return isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])));
   }
 
   /** Work in legs that has come so far that its owner may be gone. */

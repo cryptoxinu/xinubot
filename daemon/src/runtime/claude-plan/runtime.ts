@@ -75,7 +75,17 @@ import type { Ready } from './install.ts';
 import { lockdown } from './lockdown.ts';
 import { buildUserMessage } from './message.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
-import { type LimitInfo, type Terminal, EventQueue, bodyOf, errorCode, mapUsage } from './reader.ts';
+import {
+  type LimitInfo,
+  type Terminal,
+  EventQueue,
+  bodyOf,
+  brokeOff,
+  errorCode,
+  finalBody,
+  isBadRequest,
+  mapUsage,
+} from './reader.ts';
 import { type InitExpectation, checkInit, readInit, startupDeadline, verifyInit } from './session.ts';
 import { closeSignInCards, signInCardReaches } from './sign-in-cards.ts';
 import { TurnSpend } from './spend.ts';
@@ -228,6 +238,7 @@ const INTERRUPT_GRACE_MS = 5_000;
 const IDLE_MS = 90_000;
 /** After any sign of a reached limit, how long to wait for the result frame before ending the turn as a limit (LN-33). */
 const LIMIT_WAIT_MS = 5_000;
+const BROKE_LOCKDOWN = 'the runtime broke its lockdown';
 /** Below this, a reset time is read as seconds, not milliseconds — the SDK docs give no unit (LN-6). */
 const RESET_MS_FLOOR = 1_000_000_000_000;
 
@@ -630,11 +641,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       this.#deps.log.error(`${this.#log}.turn`, e, { run: input.runId });
       // Keep a known code (unsupported for a lockdown/init failure, tool_failed for a bad tool list) so the worker can
-      // tell the owner why; an unknown throw becomes provider_error.
+      // tell the owner why; an unknown throw is a fault of ours, as in the native lane, and no model that is away.
       const body =
-        e instanceof XinuError
-          ? bodyOf(e.code, e.message, e.details)
-          : bodyOf('provider_error', errorFields(e).error);
+        e instanceof XinuError ? bodyOf(e.code, e.message, e.details) : finalBody(errorFields(e).error);
       yield { type: 'done', reason: 'error', error: body };
     } finally {
       this.#steered.length = 0;
@@ -1555,7 +1564,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
           const reason = checkInit(msg, this.#initExpectation());
           if (reason !== null) {
             this.#toollistBroken = true;
-            this.#breakNow(bodyOf('provider_error', 'the runtime broke its lockdown', { reason }));
+            this.#breakNow(finalBody(BROKE_LOCKDOWN, { reason }));
           }
         }
         return;
@@ -1649,7 +1658,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   /** A tool outside Xinu's set was requested (by the gate or seen on a frame): break the lockdown and close at once. */
   #onBypass(name: string): void {
     this.#bypass ??= name;
-    this.#breakNow(bodyOf('provider_error', 'the runtime broke its lockdown'));
+    this.#breakNow(finalBody(BROKE_LOCKDOWN));
   }
 
   /** End the turn with this error and mark the session broken, so the read loop closes the child at once. */
@@ -1688,11 +1697,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         expiresAt: wait.expiresAt,
       };
     if (this.#toollistBroken || this.#bypass !== null)
-      return {
-        type: 'done',
-        reason: 'error',
-        error: bodyOf('provider_error', 'the runtime broke its lockdown'),
-      };
+      return { type: 'done', reason: 'error', error: finalBody(BROKE_LOCKDOWN) };
     if (this.#privateWithheld) {
       // Name the real reason (LN-20): a private result held from a training provider, or a result a contributing
       // space does not allow this provider to see at all.
@@ -1762,14 +1767,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
           `the request failed with HTTP ${r?.api_error_status ?? '401/403'}`,
         );
       }
-      return { type: 'done', reason: 'error', error: bodyOf(code, `the request failed (${code})`) };
+      const what = `the request failed (${code})`;
+      const isFinal = code === 'provider_error' && isBadRequest(r?.api_error_status ?? null);
+      return { type: 'done', reason: 'error', error: isFinal ? finalBody(what) : bodyOf(code, what) };
     }
     if (r?.subtype === 'success') return { type: 'done', reason: 'end' };
-    return {
-      type: 'done',
-      reason: 'error',
-      error: bodyOf('provider_error', r?.subtype ?? 'the turn did not end'),
-    };
+    const why = r?.subtype ?? 'the turn did not end';
+    const error = brokeOff(r) ? bodyOf('provider_error', why) : finalBody(why);
+    return { type: 'done', reason: 'error', error };
   }
 
   // -- The model step (ruling 2)
@@ -2054,7 +2059,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     return {
       type: 'done',
       reason: 'error',
-      error: bodyOf('provider_error', 'the answer was empty', { reason: 'empty_answer' }),
+      error: finalBody('the answer was empty', { reason: 'empty_answer' }),
     };
   }
 
