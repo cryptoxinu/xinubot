@@ -1523,15 +1523,10 @@ a revocation only from the daemon.
 
 **Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>` or, for one of several profiles,
 `provider.<slug>.<account id>`, `hook.<hook>`, `connector.<account id>`,
-<<<<<<< HEAD
-`mcp.<server id>`, `site.<account id>.<field>`, `errands.key` (32 random bytes that the daemon makes on first use, for the digests of the forms;
+`mcp.<server id>`, `site.<account id>.<field>`, `system.<digest>` (the key of a system for one line of `uses`, CHANGES 1947), `errands.key` (32 random bytes that the daemon makes on first use, for the digests of the forms;
 never deleted by it), `backup.key` (a working key made from the recovery key, never the
 recovery key itself) and `backup.incoming` (the same of a copy that comes back, R-725: `secret_get` reads and `secret_delete`
 removes it, only in a hosted installation, and it takes the place of `backup.key` with the switch of the restore). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
-=======
-`mcp.<server id>`, `site.<account id>.<field>`, `system.<digest>` (the key of a system for one line of `uses`, CHANGES 1947), `errands.key` (32 random bytes that the daemon makes on first use, for the digests of the forms;
-never deleted by it) and `backup.key` (a working key made from the recovery key, never the recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
->>>>>>> 8e0737c418c85b7ee1dbc78a63e2244ec7f22a0c
 `suite` row serves every part of the suite. A bundle may hold a `registration` entry; secure-form entries arrive as
 `{entry, value}` and are written under `entered`, and the rest of the bundle stays as it was. `secret_get` always
 refuses `site.` names, and `secret_put` refuses `site.` and `vault.` names: only the operation that the owner signed
