@@ -245,11 +245,14 @@ test('finders.judged: one request for a look says what is there, a promise that 
     ['ended'],
     'the switch ends the sheet for that day as well',
   );
+  const prepared = () => d.rows("SELECT id, state FROM finds WHERE kind = 'prepare' ORDER BY id");
+  const ofDays = prepared();
   const quiet = asked().length;
   says.set('Tiles', 'owner_asks');
   box.sent({ ...dana, subject: 'Tiles', text: 'Which tiles do you want for the bath?', at: now() });
   await look(16 * MINUTE, jobs);
   assert.deepEqual([asked().length, (await finds()).length], [quiet, 3]);
+  assert.deepEqual(prepared(), ofDays, 'and no sheet for a day is made while it is off');
   await d.phone.change('POST', '/finds/noticing', { on: true });
   await look();
   const found = (): number =>
