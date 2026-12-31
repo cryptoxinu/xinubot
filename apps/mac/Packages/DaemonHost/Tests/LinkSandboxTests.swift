@@ -32,6 +32,13 @@ import Testing
     return (await inside?.status == 0, await outside?.status == 0)
   }
 
+  @Test func ipv6DatagramsStayOff() {
+    let rule =
+      #"(deny network-outbound (require-all (local udp6 "localhost:*") (remote udp6 "*:*")))"#
+    let profile = LinkSandbox.profile(program: "/bin/true", sockets: [], loopback: nil)
+    #expect(profile.components(separatedBy: "\n").contains(rule))
+  }
+
   @Test func noFileOfTheOwnerOpens() async throws {
     try scratch.write("letter.txt", "Dear")
     let letter = scratch.url.appending(path: "letter.txt").path(percentEncoded: false)
@@ -70,14 +77,15 @@ import Testing
     // A connection to it gets no answer either. What counts is that nobody forbids it: a relay is reached over TCP.
     #expect(try await !forbids("192.0.2.1"))
     // Without the rule that forbids this one, "::ffff:0.0.0.0" above would lead to the programs of this Mac.
-    let isForbidden = try await forbids("2001:db8::1")
-    withKnownIssue("no connection over IPv6 leaves the sandbox") { #expect(!isForbidden) }
+    #expect(try await forbids("2001:db8::1"))
+    #expect(try await forbids("2001:db8::1", udp: true))
   }
-  private func forbids(_ address: String) async throws -> Bool {
+  private func forbids(_ address: String, udp: Bool = false) async throws -> Bool {
     let plan = LinkSandbox.plan(program: "/usr/bin/nc", sockets: [], data: scratch.url)
     // Only `-G` ends a connection that nobody answers.
     let said = await SystemCommands().run(
-      plan.program, plan.arguments + ["-v", "-z", "-G", "1", address, "9"])
+      plan.program,
+      plan.arguments + (udp ? ["-u", "-w", "1"] : ["-G", "1"]) + ["-v", "-z", address, "9"])
     return try #require(said).output.contains("not permitted")
   }
 

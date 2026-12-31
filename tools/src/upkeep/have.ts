@@ -2,7 +2,7 @@ import { globSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { directDependencies } from '../deps.ts';
 import type { PinnedTool } from '../fetch-tools.ts';
-import { relayVersion } from '../vulns.ts';
+import { makersVersions } from '../vulns.ts';
 
 /** Something of a repository at GitHub, at the version that we have. */
 export interface Pinned {
@@ -83,6 +83,7 @@ export function haveOf(root: string): Have {
       ];
     },
   );
+  const makers = makersVersions(text);
   const sdk = json<{ package: string; version: string }>('daemon/src/runtime/claude-plan/sdk-pins.json');
   const ages = json<Ages>(AGES);
   const { vendors } = json<Vendors>(VENDORS);
@@ -95,7 +96,12 @@ export function haveOf(root: string): Have {
     swift: unique(swift, (s) => `${s.name} ${s.have}`),
     programs: [
       ...unique(tools, (p) => p.name),
-      { name: 'iroh-relay', repository: 'n0-computer/iroh', have: relayVersion(text('relay/Dockerfile')) },
+      { name: 'iroh-relay', repository: 'n0-computer/iroh', have: makers.relay },
+      {
+        name: 'iroh-ffi',
+        repository: 'n0-computer/iroh-ffi',
+        have: makers.ffi,
+      },
     ],
     packages: unique(
       [

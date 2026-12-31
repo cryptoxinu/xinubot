@@ -1,5 +1,5 @@
 {
-  "originHash" : "31bead3683594ccd9c77dcc4abd6ea4683835f49657d9e684ad5030d7cba71c5",
+  "originHash" : "297ddc2bb4be87eea88cc194d0cffa9291a3bae1b00ba8d16c98fd202dce88f1",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -8,6 +8,14 @@
       "state" : {
         "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
         "version" : "7.12.1"
+      }
+    },
+    {
+      "identity" : "iroh-ffi",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/n0-computer/iroh-ffi.git",
+      "state" : {
+        "revision" : "ea9c213ac66d898a4c650c8ae6194ad2a6ed8ccb"
       }
     }
   ],

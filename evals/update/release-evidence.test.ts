@@ -82,7 +82,8 @@ const evidence = (workflow = flowOf('release-mac.yml')): Record<string, Body> =>
 const tree: Tree = {
   ...{ commit: () => COMMIT, isClean: () => true, schemaVersion: () => 41 },
   ...{ packages: () => PACKAGES, parts: () => [PART] },
-  ...{ licenceExceptions: () => [], faultExceptions: () => [], relay: () => '1.7.0' },
+  ...{ licenceExceptions: () => [], faultExceptions: () => [] },
+  makers: () => ({ relay: '1.7.0', ffi: '2.0.0', iroh: '1.7.0', noq: '1.7.0' }),
   ...{ services: () => ({ ids: ['one', 'two'], faults: [], leftOut: [] }), document: () => null },
   ...{ files: FILES, workflow: flowOf },
 };
@@ -305,7 +306,11 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put(['packages', 2, 'digest'], 'd2'),
     cut('packages', 2, 'digest'),
   ],
-  faults: [put(['audit', 'advisories'], HIGH), put(['relay'], [OF_RELAY])],
+  faults: [
+    put(['audit', 'advisories'], HIGH),
+    put(['makers', 'iroh'], [OF_RELAY]),
+    put(['makers', 'noq'], [OF_RELAY]),
+  ],
   leaks: [put(['apps', 'host', 'findings'], 1), add(['apps', 'host', 'files'], 'Contents/more')],
   logs: LOGS.map((job) => put(['logs', job, 'findings'], 2)),
   directory: [
@@ -359,7 +364,9 @@ const UNSEEN: Readonly<Record<string, Bend[]>> = {
   dependencies: [put(['packages'], {})],
   faults: [
     put(['audit'], { error: 'no answer' }),
-    put(['relay'], {}),
+    put(['makers'], {}),
+    cut('makers', 'noq'),
+    put(['makers', 'iroh-ffi'], {}),
     put(['audit', 'advisories'], { 1: { ...HIGH[1], severity: 'HIGH' } }),
     put(['audit', 'advisories'], { 1: { ...HIGH[1], findings: [] } }),
   ],
@@ -459,7 +466,7 @@ test('release_evidence: the checkout is held to the tag, and one that cannot be 
     ['source', { commit: fails }],
     ['schema-version', { schemaVersion: fails }],
     ['dependencies', { packages: fails }],
-    ['faults', { relay: fails }],
+    ['faults', { makers: fails }],
     ['directory', { services: fails }],
     ['client-document', { document: fails }],
     ['workflows', { workflow: (flow) => (flow === 'testflight.yml' ? fails() : flowOf(flow)) }],

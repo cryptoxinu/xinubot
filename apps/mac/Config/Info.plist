@@ -34,6 +34,7 @@
 	<string>Your devices reach this Mac directly, and Xinu Bot finds and controls the things in your home. It touches none of them before you have said that this is your home. Without this, your devices go through a relay, and nothing at home can be controlled.</string>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_xinu-link._udp</string>
 		<string>_matterc._udp</string>
 		<string>_matter._tcp</string>
 		<string>_hap._tcp</string>
