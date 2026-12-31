@@ -35,7 +35,7 @@ function itemsOf(r: Reader, id: SystemId, feed: string): Item[] {
 const cardsOf = (r: Reader, { cards }: Item) =>
   r
     .prepare(
-      'SELECT id, kind, body, labels FROM cards WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id',
+      'SELECT id, kind, body, labels FROM cards WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid',
     )
     .all([JSON.stringify(cards)]);
 
