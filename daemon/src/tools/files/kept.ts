@@ -45,6 +45,7 @@ import {
   touchesNow,
   touchesSame,
 } from './kept-places.ts';
+import { dropCopies } from './move.ts';
 import { type OwnWrite, type Publish, presentAt, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { digestOf } from './tree.ts';
@@ -387,6 +388,7 @@ export class KeptFiles {
     try {
       if (row.kind !== 'change') {
         if (this.#closed(row) !== null) return 'unseen';
+        if (row.kind !== 'trash') await this.#dropCopies(row, row.movedTo ?? row.path);
         const state = await placeState(row, { kept: this.#p.folder, hasFailed });
         this.#p.store().tx((t) => {
           if (state === null) this.#drop(t, row);
@@ -411,6 +413,13 @@ export class KeptFiles {
       this.#p.log.error('files.kept', e, { run: row.runId });
       return 'unseen';
     }
+  }
+
+  /** One that stays does no harm but to be there, so what the row is about goes on. */
+  async #dropCopies(row: Row, to: string): Promise<void> {
+    await dropCopies(to).catch((e: unknown) => {
+      this.#p.log.error('files.left_copy', e, { run: row.runId });
+    });
   }
 
   /** Lets go of the file beside it. Where a save of the owner was in it, that is in its place again, or named. */
@@ -659,6 +668,7 @@ export class KeptFiles {
         if (why !== null) return waits(why);
         if (row.kind !== 'trash' && this.#isBackSince(row))
           return row.kind === 'move' ? { state: 'left', why: 'moved' } : { state: 'undone', why: null };
+        if (row.kind === 'move') await this.#dropCopies(row, row.path);
         const became = await putPlaceBack(row, {
           ...{ kept: this.#p.folder, toTrash: this.#p.toTrash },
           aside: (path) =>

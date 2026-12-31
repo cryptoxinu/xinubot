@@ -554,6 +554,20 @@ test('kept.killed_between_names: a file that a kill left with both names gets on
   );
 });
 
+test('kept.killed_copy: what a kill leaves of a copy to another disk goes, and nothing else of that kind', async (t) => {
+  const x = await killed(t, 'move_before_name', 'old', 'across');
+  const folder = dirname(x.file);
+  const hidden = readdirSync(folder).filter((name) => name !== 'a.txt');
+  assert.equal(hidden.length, 1);
+  assert.match(hidden[0] ?? '', /^\.a\.txt\.moved\..*\.copy$/);
+  // A save of the owner can wait under such a name, and this copy is of another file.
+  const others = [(hidden[0] ?? '').replace(/copy$/, 'new'), (hidden[0] ?? '').replace('a.txt', 'b.txt')];
+  for (const name of others) writeFileSync(join(folder, name), 'theirs');
+  await x.kept.resume();
+  assert.deepEqual(readdirSync(folder).sort(), [...others, 'a.txt'].sort());
+  assert.deepEqual([x.now(), x.rows()], ['old', []]);
+});
+
 test('kept.killed_and_made_again: a new thing of the old name does not end Undo of the Trash', async (t) => {
   for (const [name, makes, state, why] of [
     // A file is not put in the place of a new file, and the notice says so.

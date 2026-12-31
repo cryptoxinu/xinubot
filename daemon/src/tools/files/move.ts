@@ -14,7 +14,7 @@ import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded, isSensitive } from '../paths/sensitive.ts';
-import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
+import { copyTree, dropRules, removeTree, requireNoStop } from './copy-tree.ts';
 import { nameBeside, syncFolder } from './safe-write.ts';
 import { digestOf } from './tree.ts';
 
@@ -208,6 +208,35 @@ async function stillHolds(path: string, read: BigIntStats, digest: string): Prom
   return then === undefined || isUntouched(then, now) ? now : null;
 }
 
+/**
+ * Beside its place until it is whole. No `.new`, for that can hold a save of the owner (`settle`): under this name there is
+ * never anything but a copy.
+ */
+const COPY = /^\.(.*)\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.copy$/su;
+const stemOf = (to: string): string => basename(to).slice(0, 60);
+/** Those that are being made now. */
+const beingMade = new Set<string>();
+
+/** Takes away what a kill has left of a copy that was on its way to this name. The first file is where it was. */
+export async function dropCopies(to: string): Promise<void> {
+  const folder = dirname(to);
+  if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) return;
+  for (const name of readdirSync(folder)) {
+    const path = join(folder, name);
+    if (COPY.exec(name)?.[1]?.normalize() !== stemOf(to).normalize() || beingMade.has(path)) continue;
+    await removeTree(path);
+  }
+}
+
+/** The first file cannot go, so the copy does, under each name that it has. What the owner has put there since stays. */
+async function takeBack(names: readonly string[], copy: Numbered): Promise<void> {
+  for (const name of names) {
+    if (!isNameOf(name, copy)) continue;
+    await dropRules(name);
+    if (isNameOf(name, copy)) unlinkSync(name);
+  }
+}
+
 /** To another disk: a copy with all that belongs to it, whole and read back before the first one goes. For one file. */
 export async function acrossVolumes(from: string, to: string, stop?: AbortSignal): Promise<void> {
   if ((await lstat(from)).isDirectory())
@@ -215,7 +244,16 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
       'invalid_argument',
       'a folder is not moved to another disk; move its files one by one',
     );
-  const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
+  const temporary = join(dirname(to), `.${stemOf(to)}.${randomUUID()}.copy`);
+  beingMade.add(temporary);
+  try {
+    await acrossBy(temporary, from, to, stop);
+  } finally {
+    beingMade.delete(temporary);
+  }
+}
+
+async function acrossBy(temporary: string, from: string, to: string, stop?: AbortSignal): Promise<void> {
   let hasBoth: boolean;
   let read: BigIntStats;
   let digest: string;
@@ -241,8 +279,18 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     await removeTree(temporary);
     throw e instanceof XinuError ? e : diskError(e);
   }
-  // From here on it is another name of the file that was moved.
-  if (hasBoth) await unlink(temporary);
+  const stays = async (): Promise<XinuError> => {
+    await takeBack([temporary, to], moved);
+    return new XinuError(
+      'tool_failed',
+      `${from} may not be deleted, so it was not moved. It is where it was`,
+    );
+  };
+  // From here on it is another name of the file that was moved. A rule against deleting came along with the copy.
+  if (hasBoth)
+    await unlink(temporary).catch(async () => {
+      throw await stays();
+    });
   await syncFolder(dirname(to));
   FAULT: await faultAt('move_after_name');
   const last = await stillHolds(from, read, digest);
@@ -250,5 +298,11 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
   // A disk like exFAT can give a file another number with its other name. Then the time when it was made knows it.
   const isLast = (now: BigIntStats): boolean =>
     isSaidSame(now, last) && (isOne(now, last) || now.birthtimeNs === last.birthtimeNs);
-  letGo(from, to, moved, isLast);
+  try {
+    letGo(from, to, moved, isLast);
+  } catch (e) {
+    const now = lookAt(from);
+    if (e instanceof XinuError || now === undefined || !isLast(now)) throw e;
+    throw await stays();
+  }
 }

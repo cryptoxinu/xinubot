@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { getEventListeners, once } from 'node:events';
 import {
   chmodSync,
@@ -398,6 +398,27 @@ test('move.stopped: a copy to another disk that is stopped while it is read back
   await assert.rejects(moved, codeIs('conflict'));
   assert.deepEqual(readdirSync(root), ['a.txt']);
 });
+
+test(
+  'move.may_not_go: a file that nobody may delete stays where it is, and no copy of it is left on the other disk',
+  { skip: process.platform !== 'darwin' && 'the rules of access are those of macOS' },
+  async (t) => {
+    const root = ownerRoot(t);
+    const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+    writeFileSync(from, 'one');
+    execFileSync('/bin/chmod', ['+a', 'everyone deny delete', from]);
+    try {
+      await assert.rejects(
+        acrossVolumes(from, to),
+        (e) => codeIs('tool_failed')(e) && /may not be deleted/.test(String(e)),
+      );
+    } finally {
+      execFileSync('/bin/chmod', ['-N', from]);
+    }
+    assert.deepEqual(readdirSync(root), ['a.txt']);
+    assert.equal(readFileSync(from, 'utf8'), 'one');
+  },
+);
 
 test('trash.missing_program', async (t) => {
   const root = ownerRoot(t);

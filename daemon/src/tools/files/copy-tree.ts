@@ -139,14 +139,18 @@ async function addFlags(from: string, to: string): Promise<void> {
   if (/^[0-7]*[1-7][0-7]*$/.test(flags)) await run(['/usr/bin/chflags', flags, to]);
 }
 
+/** A copy bears the rules of the first one, also one against deleting it. */
+export async function dropRules(copy: string): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  await run(['/usr/bin/chflags', '-RP', 'nouchg', copy]);
+  await run(['/bin/chmod', '-RPN', copy]);
+}
+
 /** Takes such a copy away, though its flags or rights say that nobody may. */
 export async function removeTree(copy: string): Promise<void> {
   const what = lstatSync(copy, { throwIfNoEntry: false });
   if (what === undefined) return;
-  if (process.platform === 'darwin') {
-    await run(['/usr/bin/chflags', '-RP', 'nouchg', copy]);
-    await run(['/bin/chmod', '-RPN', copy]);
-  }
+  await dropRules(copy);
   if (what.isDirectory()) unlock(copy);
   await rm(copy, { recursive: true, force: true });
 }
