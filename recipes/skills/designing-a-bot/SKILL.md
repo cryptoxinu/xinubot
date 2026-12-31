@@ -81,7 +81,7 @@ The card shows all six fields, their source words and your interpretation or def
 Send the draft with `send_card.file`. Fix all reported faults together in a new file.
 
 Below the card, explain assumptions in one sentence. Show three short sample answers covering an ordinary request,
-a limit and missing information. For each correction, update the file and send a fresh card. A corrected answer
+a limit and missing information. Put each correction into a new file and send a fresh card. A corrected answer
 often means a missing line in SOUL.md.
 
 ## 5. Make it
