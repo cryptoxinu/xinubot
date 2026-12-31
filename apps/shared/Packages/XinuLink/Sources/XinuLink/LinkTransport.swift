@@ -448,6 +448,8 @@ final class LinkLine: Sendable {
   /// A request on it had no answer in all its time. Whatever it says to the question whether it lives: where another
   /// relay is allowed and the daemon answers over that, it takes over.
   func mistrust(_ way: Way) {
+    // Before the caller hears of the silence: it may ask again at once, and that must not go over a dead line.
+    doubt(way)
     let others: [LinkRelay] = now.withLock { now in
       guard now.way === way, !now.isMoving, !now.isClosed, !way.connection.isDirect else {
         return []
@@ -456,9 +458,9 @@ final class LinkLine: Sendable {
       now.isMoving = !others.isEmpty
       return others
     }
+    guard !others.isEmpty else { return }
     Task {
-      let hasMoved = others.isEmpty ? false : await self.move(over: others)
-      if !hasMoved { self.doubt(way) }
+      if await !self.move(over: others) { self.doubt(way) }
     }
   }
 

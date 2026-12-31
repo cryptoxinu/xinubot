@@ -122,6 +122,20 @@ struct RelayTests {
     try await ask(way)
   }
 
+  @Test(
+    "link.sick: what is asked after a silent request does not go over the line that died under it")
+  func diedUnder() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 20, whole: FastClock.answers)
+    try await ask(way)
+    net.deaden()
+    await #expect(throws: TransportError.hostSilent) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+  }
+
   @Test("link.sick: after a loss a relay that takes the call and passes nothing on is not taken")
   func takesOnly() async throws {
     let host = try await host()
