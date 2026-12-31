@@ -1150,7 +1150,8 @@
           "items": { "type": "string", "maxLength": 512 }
         },
         "chat": { "type": "string", "maxLength": 512 },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "evidenceAfter": { "type": "integer", "minimum": 0 }
       }
     },
     "TextChat": {
@@ -1165,14 +1166,18 @@
         "name": { "type": "string" },
         "service": { "type": "string", "enum": ["imessage", "sms", "rcs", "other"] },
         "lastAt": { "$ref": "common.json#/$defs/Millis" },
-        "own": { "type": "boolean" }
+        "own": { "type": "boolean" },
+        "ownerWrote": { "type": "boolean" }
       }
     },
     "TextChats": {
       "type": "object",
       "additionalProperties": false,
       "required": ["chats"],
-      "properties": { "chats": { "type": "array", "items": { "$ref": "#/$defs/TextChat" } } }
+      "properties": {
+        "chats": { "type": "array", "items": { "$ref": "#/$defs/TextChat" } },
+        "nextRow": { "type": "integer", "minimum": 0 }
+      }
     },
     "TextState": {
       "description": "What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS.",
@@ -1185,6 +1190,126 @@
           "type": "string",
           "enum": ["ok", "switched_off", "not_proven", "host_locked", "cannot_read"]
         }
+      }
+    },
+    "TextWorkDestination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "binding", "chat", "participants", "group"],
+      "properties": {
+        "account": { "type": "string", "maxLength": 128 },
+        "binding": { "type": "integer", "minimum": 0 },
+        "chat": { "type": "string", "maxLength": 512 },
+        "participants": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 512 } },
+        "group": { "type": "boolean" }
+      }
+    },
+    "TextWorkOrder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "orderId",
+        "workId",
+        "revision",
+        "messageId",
+        "workDigest",
+        "scope",
+        "bot",
+        "space",
+        "account",
+        "binding",
+        "chat",
+        "participants",
+        "group",
+        "purpose",
+        "perRun",
+        "perDay",
+        "issuedAt",
+        "expiresAt",
+        "epoch",
+        "deviceId"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "text_work" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "workId": { "type": "string", "maxLength": 128 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "workDigest": { "type": "string", "maxLength": 64 },
+        "scope": { "type": "string", "enum": ["once", "routine"] },
+        "bot": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 64 },
+        "account": { "type": "string", "maxLength": 128 },
+        "binding": { "type": "integer", "minimum": 0 },
+        "chat": { "type": "string", "maxLength": 512 },
+        "participants": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 512 } },
+        "group": { "type": "boolean" },
+        "purpose": { "type": "string", "maxLength": 2048 },
+        "exactSha256": { "type": "string", "maxLength": 64 },
+        "perRun": { "type": "integer", "minimum": 1 },
+        "perDay": { "type": "integer", "minimum": 1 },
+        "issuedAt": { "$ref": "common.json#/$defs/Millis" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "destinations": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/TextWorkDestination" }
+        },
+        "timeZone": { "type": "string", "maxLength": 128 },
+        "total": { "type": "integer", "minimum": 1 },
+        "exactText": { "type": "string", "maxLength": 2048 },
+        "schedule": { "type": "string", "maxLength": 2048 },
+        "ownId": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "SignedTextWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "keyId", "signature"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 262144 },
+        "keyId": { "type": "string", "maxLength": 128 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "TextWorkCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orderId", "bodySha256", "runId", "actionId"],
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "bodySha256": { "type": "string", "maxLength": 64 },
+        "runId": { "type": "string", "maxLength": 128 },
+        "actionId": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "TextWorkStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "properties": { "active": { "type": "boolean" } }
+    },
+    "EndTextWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["all"],
+      "properties": { "orderId": { "type": "string", "maxLength": 128 }, "all": { "type": "boolean" } }
+    },
+    "OrderedTextParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signed", "runId", "actionId", "content", "payload"],
+      "properties": {
+        "signed": { "$ref": "#/$defs/SignedTextWork" },
+        "runId": { "type": "string", "maxLength": 128 },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "payload": { "type": "string", "maxLength": 1500000 }
       }
     },
     "TextSentParams": {
@@ -3421,6 +3546,24 @@
       "params": { "$ref": "#/$defs/TextSentParams" },
       "result": { "$ref": "#/$defs/TextSent" }
     },
+    "apple.messages.order": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/SignedTextWork" },
+      "result": { "$ref": "#/$defs/Nothing" }
+    },
+    "apple.messages.end_order": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/EndTextWork" },
+      "result": { "$ref": "#/$defs/Nothing" }
+    },
+    "apple.messages.send_ordered": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/OrderedTextParams" },
+      "result": { "$ref": "entities.json#/$defs/Receipt" }
+    },
     "apple.messages.send": {
       "from": "daemon",
       "changes": true,
@@ -3738,6 +3881,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/VmFilePutParams" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.text_order": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/TextWorkCheck" },
+      "result": { "$ref": "#/$defs/TextWorkStatus" }
     },
     "vm.sight": {
       "from": "daemon",

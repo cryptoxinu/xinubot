@@ -340,7 +340,23 @@ export function answerOf(c: Case): OrderAnswer {
     return NOT;
   if (hasRefused(c, own.message) || wasDone(c, own.message)) return NOT;
   const figures = (c.a.figures ?? []).filter((x) => own.figures?.includes(x) === true);
-  return { answer: 'ordered', message: own.message, ...(figures.length === 0 ? {} : { figures }) };
+  const answer = {
+    answer: 'ordered' as const,
+    message: own.message,
+    ...(figures.length === 0 ? {} : { figures }),
+  };
+  if (c.send?.channel !== 'text' || !own.isSet || own.receivers.length < 2) return answer;
+  // Keep the reader's set separate from membership of a group. An unresolved name
+  // leaves a hole, so a partial set cannot be offered for automatic signing.
+  const order = said.find((m) => m.id === own.message)?.text ?? '';
+  const whom = new Whom(c);
+  const textReceivers = own.receivers.map((name) => {
+    if (!holds(order, name)) return [];
+    const [one, second] = whom.meantBy(name);
+    if (second) return [];
+    return one?.handles ?? (stands(order, name) ? [name] : []);
+  });
+  return { ...answer, textReceivers };
 }
 
 /** Everybody who gets something by it, or hears of it; of a routine also those to whom it is to send each time. */
@@ -388,6 +404,15 @@ function whichOf(c: Case, own: OwnOrder, words: string, named: string): Which | 
       const found = whom.meantBy(said);
       return { said, people: found, near: found.length === 0 ? whom.nearTo(said) : [] };
     });
+  if (group !== null) {
+    // A group can be renamed by anyone in it. Only names backed by the owner's own history are registered.
+    if (group.name === null) return 'other';
+    const match = meant.find(
+      (m) => holds(words, m.said) && m.people.some((p) => p.handles.includes(group.id)),
+    );
+    if (match === undefined) return 'other';
+    if (match.people.length !== 1) return whichIs(match.said, match.people);
+  }
   const reaches = (all: readonly Meant[], who: string): boolean =>
     all.some((p) => p.handles.some((h) => idsOf(who).includes(h)));
   const isReached = meant.some((m) => m.people.length === 1 && people.some((who) => reaches(m.people, who)));

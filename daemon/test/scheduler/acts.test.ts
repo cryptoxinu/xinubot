@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { standingOf } from '../../src/policy/standing-order.ts';
+import { TEXT_WORK } from '../../src/policy/text-work.ts';
 import {
   actWords,
   actsView,
@@ -12,6 +13,7 @@ import {
 import { type Act, type Automation, automationText, readAutomation } from '../../src/scheduler/automation.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { WHY, automation, every } from '../support/automations.ts';
+import { onEnd } from '../support/on-end.ts';
 import { type SchedulerLab, id, schedulerLab } from '../support/scheduler-lab.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 
@@ -114,6 +116,45 @@ test('acts.moves: at another time the routine keeps its right, and Undo does, to
     false,
     'another person is another thing',
   );
+  await w.end();
+});
+
+test('acts.text_time: another time for a routine that texts is another order, and what the owner signed stays', async (t) => {
+  const lab = await schedulerLab(t);
+  const { b } = lab;
+  const isOpen = TEXT_WORK.open;
+  TEXT_WORK.open = true;
+  onEnd(t, () => {
+    TEXT_WORK.open = isOpen;
+  });
+  const w = await b.atWork({ mode: 'ask' });
+  const from = { bot: 'primary', by: 'bot', labels: NO_LABELS, given: [], runId: w.run.id } as const;
+  const later = { trigger: every('0 18 * * *') };
+  const mail = friday([{ ...SEND, account: b.mail }]);
+  await signs(lab, mail);
+  assert.ok(
+    b.read((r) => lab.versions.movesOnly(r, { ...mail, ...later }, from)),
+    'the same change of a routine that writes a mail',
+  );
+  const exact = 'Good morning';
+  const terms: NonNullable<Act['text']>[] = [{ exact, days: 3 }, { exact, times: 3 }, { exact }];
+  for (const text of terms) {
+    const now = friday([{ ...SEND, to: ['+12125550101'], account: b.mail, text }]);
+    await signs(lab, now);
+    const before = lab.stored('friday');
+    const moved = { ...now, ...later };
+    assert.equal(
+      b.read((r) => lab.versions.movesOnly(r, moved, from)),
+      false,
+      `the owner is asked: ${JSON.stringify(text)}`,
+    );
+    assert.equal(
+      b.read((r) => lab.versions.free(r, moved, from)),
+      false,
+    );
+    assert.deepEqual(lab.stored('friday'), before);
+    assert.deepEqual(rights(lab), ['send +12125550101']);
+  }
   await w.end();
 });
 

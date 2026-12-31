@@ -3389,6 +3389,26 @@ export interface Operation {
   clientOpId: ClientOpId;
 }
 
+export interface TextWorkCard {
+  ordered: boolean;
+  order: TextWorkOrder;
+  state: "pending" | "active" | "ending" | "unknown";
+  renewal?: boolean;
+}
+
+export interface TextWorkList {
+  orders: TextWorkCard[];
+}
+
+export interface SignTextWork {
+  clientOpId: ClientOpId;
+  signed: SignedTextWork;
+}
+
+export interface TextWorkResult {
+  active: boolean;
+}
+
 /** A mutation whose content is the signed OwnerBody. */
 export interface SignedOperation {
   clientOpId: ClientOpId;
@@ -8748,6 +8768,7 @@ export interface TextChatsParams {
   handles?: string[];
   chat?: string;
   limit: number;
+  evidenceAfter?: number;
 }
 
 /** own: the chat that the owner has with their own number or address. */
@@ -8759,16 +8780,88 @@ export interface TextChat {
   service: "imessage" | "sms" | "rcs" | "other" | "unknown";
   lastAt: Millis;
   own: boolean;
+  ownerWrote?: boolean;
 }
 
 export interface TextChats {
   chats: TextChat[];
+  nextRow?: number;
 }
 
 /** What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS. */
 export interface TextState {
   reading: "ok" | "permission_missing" | "no_store" | "unknown_layout" | "unknown";
   sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read" | "unknown";
+}
+
+export interface TextWorkDestination {
+  account: string;
+  binding: number;
+  chat: string;
+  participants: string[];
+  group: boolean;
+}
+
+export interface TextWorkOrder {
+  v: 1;
+  kind: "text_work";
+  orderId: string;
+  workId: string;
+  revision: number;
+  messageId: string;
+  workDigest: string;
+  scope: "once" | "routine" | "unknown";
+  bot: string;
+  space: string;
+  account: string;
+  binding: number;
+  chat: string;
+  participants: string[];
+  group: boolean;
+  purpose: string;
+  exactSha256?: string;
+  perRun: number;
+  perDay: number;
+  issuedAt: Millis;
+  expiresAt: Millis;
+  epoch: number;
+  deviceId: string;
+  destinations?: TextWorkDestination[];
+  timeZone?: string;
+  total?: number;
+  exactText?: string;
+  schedule?: string;
+  ownId?: string;
+}
+
+export interface SignedTextWork {
+  body: string;
+  keyId: string;
+  signature: string;
+}
+
+export interface TextWorkCheck {
+  orderId: string;
+  bodySha256: string;
+  runId: string;
+  actionId: string;
+}
+
+export interface TextWorkStatus {
+  active: boolean;
+}
+
+export interface EndTextWork {
+  orderId?: string;
+  all: boolean;
+}
+
+export interface OrderedTextParams {
+  signed: SignedTextWork;
+  runId: string;
+  actionId: ActionId;
+  content: ActionContent;
+  payload: string;
 }
 
 export interface TextSentParams {
@@ -10656,6 +10749,10 @@ export interface ReceivedTypes {
   "FilesDraft": FilesDraft;
   "FilesCard": FilesCard;
   "Operation": Operation;
+  "TextWorkCard": TextWorkCard;
+  "TextWorkList": TextWorkList;
+  "SignTextWork": SignTextWork;
+  "TextWorkResult": TextWorkResult;
   "SignedOperation": SignedOperation;
   "OwnerPlaceView": OwnerPlaceView;
   "LimitRaise": LimitRaise;
@@ -11386,6 +11483,13 @@ export interface ReceivedTypes {
   "TextChat": TextChat;
   "TextChats": TextChats;
   "TextState": TextState;
+  "TextWorkDestination": TextWorkDestination;
+  "TextWorkOrder": TextWorkOrder;
+  "SignedTextWork": SignedTextWork;
+  "TextWorkCheck": TextWorkCheck;
+  "TextWorkStatus": TextWorkStatus;
+  "EndTextWork": EndTextWork;
+  "OrderedTextParams": OrderedTextParams;
   "TextSentParams": TextSentParams;
   "TextGiveParams": TextGiveParams;
   "TextSent": TextSent;

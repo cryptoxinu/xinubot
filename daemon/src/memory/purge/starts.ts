@@ -2,6 +2,7 @@
 export type RefStart =
   | 'msg_'
   | 'try_'
+  | 'txo:'
   | 'sto:'
   | 'act_'
   | 'drf_'

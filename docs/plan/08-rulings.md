@@ -11932,6 +11932,40 @@ drive, whoever asked. It narrows SEC-075 and point 5 of R-711 for this one case.
    names that switch.
 
 *Tests:* `test/web/home-device.test.ts`, `test/policy/home-device.test.ts`, `test/browser/home-device.test.ts`.
+**R-734. A text that the owner ordered can go while the app is closed (L23, R-707, R-708).** Switched off in
+the daemon, app and Xinu Host until review. An ordinary draft still waits for the owner's signature.
+
+1. The app that sent the proved message may sign as soon as the shared reader knows who gets the text. It signs
+   the order id, root run or approved routine version and digest, message id, bot, space, account and binding,
+   chat and every handle, exact words by digest or words for this purpose, limits, times, epoch and device.
+   The purpose is the complete proved message. A group needs its own name in that order and a sent message or
+   an initial invitation from the owner in that chat. A group set up by somebody else called like a contact gives no such evidence.
+2. A single order covers one text per named chat within 24 hours of the message. A routine can be signed for up to 180 days.
+   Its last day remains available while the owner considers renewal. A new plan needs another signature. Another time
+   is a new plan, too, since the limits are counted from it: R-707 moves no routine that texts without the owner.
+   Each destination is named, with the first repeated as the primary chat. Exact wording and its digest travel
+   together. The schedule determines the limits per run and per day in the signed owner zone, and a named
+   number of occurrences or days sets a lifetime text count. A duration also ends at the first local midnight
+   after its last day, even if a send was missed. An earlier end of the routine takes precedence.
+   One push leads to the setup or renewal card. Expiry updates it in place.
+   Only confirmed, signed copies of the same literal in another firing or to another listed destination
+   can be scheduled repeats. Unknown delivery never counts as a confirmed copy.
+3. Host verifies the enrolled key, exact signed bytes, current chat and handles and any exact wording.
+   It commits the used action and counts before handing over to Messages. An uncertain result uses its place.
+   An edit, take-back, end, brake or loss of the signing device stops use. The daemon retries an unconfirmed end.
+   Host asks the daemon about the order, dispatched action and occurrence before each handoff. No answer
+   stops that order. Host keeps its own counts across renewal and restore and refuses clock rollback.
+   A new revision begins its own counts. A routine is counted under its own id, which the order names, so one made
+   later under the same name is another one.
+   Until the daemon confirms a renewal, the unexpired old signature spends from the same counts.
+   A signature does not prove what composed words mean or that a clock actually fired.
+4. Each confirmed owner app reads all orders and their signing devices at `GET /text-orders` on
+   `thread.updated` and on reconnect. Only the original device signs or renews at `/text-orders/{id}/sign`.
+   Any enrolled owner app can stop an order at `/text-orders/{id}/revoke`, even in pause or with signing off.
+   An app awaiting confirmation can stop a known id but cannot list or sign. A stop blocks use immediately
+   and stays visible as stopping until Host answers. No general permission, session in Host or backup of an order.
+
+*Tests:* `texts.work` in HelperCore and the daemon, `texts.groups`, `policy.owner`.
 
 **R-735. An update leaves orders in place.** R-707 applies through installation. Use the restart barrier and
 recovery. Resume the same run, never repeat an act of uncertain outcome and give one retry choice when the

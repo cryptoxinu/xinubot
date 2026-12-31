@@ -4552,6 +4552,26 @@ export interface Operation {
   clientOpId: ClientOpId;
 }
 
+export interface TextWorkCard {
+  ordered: boolean;
+  order: TextWorkOrder;
+  state: "pending" | "active" | "ending";
+  renewal?: boolean;
+}
+
+export interface TextWorkList {
+  orders: TextWorkCard[];
+}
+
+export interface SignTextWork {
+  clientOpId: ClientOpId;
+  signed: SignedTextWork;
+}
+
+export interface TextWorkResult {
+  active: boolean;
+}
+
 /** A mutation whose content is the signed OwnerBody. */
 export interface SignedOperation {
   clientOpId: ClientOpId;
@@ -9911,6 +9931,7 @@ export interface TextChatsParams {
   handles?: string[];
   chat?: string;
   limit: number;
+  evidenceAfter?: number;
 }
 
 /** own: the chat that the owner has with their own number or address. */
@@ -9922,16 +9943,88 @@ export interface TextChat {
   service: "imessage" | "sms" | "rcs" | "other";
   lastAt: Millis;
   own: boolean;
+  ownerWrote?: boolean;
 }
 
 export interface TextChats {
   chats: TextChat[];
+  nextRow?: number;
 }
 
 /** What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS. */
 export interface TextState {
   reading: "ok" | "permission_missing" | "no_store" | "unknown_layout";
   sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read";
+}
+
+export interface TextWorkDestination {
+  account: string;
+  binding: number;
+  chat: string;
+  participants: string[];
+  group: boolean;
+}
+
+export interface TextWorkOrder {
+  v: 1;
+  kind: "text_work";
+  orderId: string;
+  workId: string;
+  revision: number;
+  messageId: string;
+  workDigest: string;
+  scope: "once" | "routine";
+  bot: string;
+  space: string;
+  account: string;
+  binding: number;
+  chat: string;
+  participants: string[];
+  group: boolean;
+  purpose: string;
+  exactSha256?: string;
+  perRun: number;
+  perDay: number;
+  issuedAt: Millis;
+  expiresAt: Millis;
+  epoch: number;
+  deviceId: string;
+  destinations?: TextWorkDestination[];
+  timeZone?: string;
+  total?: number;
+  exactText?: string;
+  schedule?: string;
+  ownId?: string;
+}
+
+export interface SignedTextWork {
+  body: string;
+  keyId: string;
+  signature: string;
+}
+
+export interface TextWorkCheck {
+  orderId: string;
+  bodySha256: string;
+  runId: string;
+  actionId: string;
+}
+
+export interface TextWorkStatus {
+  active: boolean;
+}
+
+export interface EndTextWork {
+  orderId?: string;
+  all: boolean;
+}
+
+export interface OrderedTextParams {
+  signed: SignedTextWork;
+  runId: string;
+  actionId: ActionId;
+  content: ActionContent;
+  payload: string;
 }
 
 export interface TextSentParams {
@@ -11367,6 +11460,9 @@ export const ROUTES = {
   "POST /views/{id}/simpler": {"method":"POST","path":"/views/{id}/simpler","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /views/{id}": {"method":"DELETE","path":"/views/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /views/{id}/restore": {"method":"POST","path":"/views/{id}/restore","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /text-orders": {"method":"GET","path":"/text-orders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /text-orders/{id}/sign": {"method":"POST","path":"/text-orders/{id}/sign","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /text-orders/{id}/revoke": {"method":"POST","path":"/text-orders/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /drafts/{id}/prepare": {"method":"POST","path":"/drafts/{id}/prepare","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant","mandate"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -11698,6 +11794,9 @@ export interface HelperParams {
   "apple.messages.chats": TextChatsParams;
   "apple.messages.state": Nothing;
   "apple.messages.sent": TextSentParams;
+  "apple.messages.order": SignedTextWork;
+  "apple.messages.end_order": EndTextWork;
+  "apple.messages.send_ordered": OrderedTextParams;
   "apple.messages.send": SignedParams;
   "apple.messages.give": TextGiveParams;
   "files.stat": FileStatParams;
@@ -11751,6 +11850,7 @@ export interface HelperParams {
   "vm.file_list": VmAttempt;
   "vm.file_get": VmFileGetParams;
   "vm.file_put": VmFilePutParams;
+  "daemon.text_order": TextWorkCheck;
   "vm.sight": VmBot;
   "vm.programs": VmBot;
   "vm.launch": VmLaunchParams;
@@ -11879,6 +11979,9 @@ export interface HelperResults {
   "apple.messages.chats": TextChats;
   "apple.messages.state": TextState;
   "apple.messages.sent": TextSent;
+  "apple.messages.order": Nothing;
+  "apple.messages.end_order": Nothing;
+  "apple.messages.send_ordered": Receipt;
   "apple.messages.send": Receipt;
   "apple.messages.give": Receipt;
   "files.stat": FileStat;
@@ -11932,6 +12035,7 @@ export interface HelperResults {
   "vm.file_list": VmFiles;
   "vm.file_get": VmFileWhole;
   "vm.file_put": Done;
+  "daemon.text_order": TextWorkStatus;
   "vm.sight": VmSight;
   "vm.programs": VmPrograms;
   "vm.launch": Done;

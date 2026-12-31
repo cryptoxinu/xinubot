@@ -1,3 +1,4 @@
+import { sha256Hex } from '@xinu/proto/signing';
 import type { MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
@@ -13,6 +14,8 @@ import { specificsOf } from '../voices/specifics.ts';
 import { readable, sameAs } from './standing-marks.ts';
 import type { OwnOrder, ProposedAction, StandingAct, StandingOnly } from './types.ts';
 import { holds } from './whom.ts';
+
+export { IN_FORCE };
 
 // R-703, R-707: "Every Friday mail Mira the report", said in the open app, is the order for each Friday. The routine gets a
 // right to exactly that: this act, by this account, to these people, under the very plan that was made then. It ends
@@ -130,10 +133,11 @@ const wordsOf = (r: Reader, message: string): string => {
 };
 /** The reader has read whom it is for and what is told. The sum, the package and the site have to stand in their words. */
 function isInWords(
-  { site, pays, installs = [] }: StandingOnly,
+  { site, pays, installs = [], text }: StandingOnly,
   words: string,
   places: readonly string[],
 ): boolean {
+  if (text?.exact !== undefined && !words.includes(text.exact)) return false;
   if (site !== undefined && !holds(words, site) && !places.includes(site)) return false;
   if (!installs.every((x) => holds(words, x.name) && (x.version === '' || holds(words, x.version))))
     return false;
@@ -145,6 +149,15 @@ function isInWords(
 /** Whether the act is this and no more. */
 function isOnly(c: Case, only: StandingOnly): boolean {
   const { pays, installs = [], tells, kept, typed }: Partial<ProposedAction> = c.a;
+  if (only.text !== undefined) {
+    const { exact, chat } = only.text;
+    if (
+      c.send?.channel !== 'text' ||
+      (chat !== undefined && c.send.chat !== chat) ||
+      (exact !== undefined && sha256Hex(c.a.payload) !== sha256Hex(exact))
+    )
+      return false;
+  }
   const needsSite = kept !== undefined || typed !== undefined || goesOut(c);
   const isSame = sameAs(c.t);
   const isIt = (stored: string | undefined, now: string | undefined): boolean =>
@@ -209,10 +222,21 @@ export function hasStanding(r: Reader, routine: Routine, act: StandingAct): bool
     );
 }
 
-export function isStanding(r: Reader, runId: string, act: StandingAct): boolean {
+export function isStanding(r: Reader, runId: string, act: StandingAct, chat?: string): boolean {
   if (!LOCK.open) return false;
   const { bot, automation } = readRun(r, readRun(r, runId).rootId);
-  return automation !== undefined && hasStanding(r, { bot, automation }, act);
+  if (automation === undefined) return false;
+  if (hasStanding(r, { bot, automation }, act)) return true;
+  // The voice check asks about the audience alone. The policy still checks the words and the signature.
+  return (
+    chat !== undefined &&
+    standingOf(r, { bot, automation }).some(
+      (x) =>
+        x.only?.text !== undefined &&
+        (x.only.text.chat === undefined || x.only.text.chat === chat) &&
+        hasStanding(r, { bot, automation }, { ...act, only: x.only }),
+    )
+  );
 }
 
 /** The order behind this very act of a routine, given when the routine was made. Null: there is none. */

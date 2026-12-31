@@ -743,6 +743,34 @@
       },
       "primaryKey": ["id"]
     },
+    "text_orders": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "work": { "type": "text", "mark": "metadata" },
+        "own_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "account": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "message_id": { "type": "text", "mark": "metadata" },
+        "body": { "type": "json", "optional": true, "mark": "content" },
+        "key_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "signature": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": { "type": "text", "values": ["pending", "active", "ending", "ended"], "mark": "metadata" },
+        "renewal": { "type": "flag", "mark": "metadata" },
+        "expires_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
+    "text_work_runs": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "own_id": { "type": "text", "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "digest": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
     "standing_orders": {
       "columns": {
         "bot": { "type": "text", "mark": "metadata" },

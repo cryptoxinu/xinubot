@@ -2080,11 +2080,13 @@ public struct TextChatsParams: Codable, Sendable, Equatable {
   public var handles: [String]?
   public var chat: String?
   public var limit: Int
+  public var evidenceAfter: Int?
 
-  public init(handles: [String]? = nil, chat: String? = nil, limit: Int) {
+  public init(handles: [String]? = nil, chat: String? = nil, limit: Int, evidenceAfter: Int? = nil) {
     self.handles = handles
     self.chat = chat
     self.limit = limit
+    self.evidenceAfter = evidenceAfter
   }
 }
 
@@ -2097,8 +2099,9 @@ public struct TextChat: Codable, Sendable, Equatable {
   public var service: Service
   public var lastAt: Millis
   public var own: Bool
+  public var ownerWrote: Bool?
 
-  public init(chat: String, group: Bool, members: [String], name: String? = nil, service: Service, lastAt: Millis, own: Bool) {
+  public init(chat: String, group: Bool, members: [String], name: String? = nil, service: Service, lastAt: Millis, own: Bool, ownerWrote: Bool? = nil) {
     self.chat = chat
     self.group = group
     self.members = members
@@ -2106,6 +2109,7 @@ public struct TextChat: Codable, Sendable, Equatable {
     self.service = service
     self.lastAt = lastAt
     self.own = own
+    self.ownerWrote = ownerWrote
   }
 
   public enum Service: OpenEnum {
@@ -2141,9 +2145,11 @@ public struct TextChat: Codable, Sendable, Equatable {
 
 public struct TextChats: Codable, Sendable, Equatable {
   public var chats: [TextChat]
+  public var nextRow: Int?
 
-  public init(chats: [TextChat]) {
+  public init(chats: [TextChat], nextRow: Int? = nil) {
     self.chats = chats
+    self.nextRow = nextRow
   }
 }
 
@@ -2218,6 +2224,209 @@ public struct TextState: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+public struct TextWorkDestination: Codable, Sendable, Equatable {
+  public var account: String
+  public var binding: Int
+  public var chat: String
+  public var participants: [String]
+  public var group: Bool
+
+  public init(account: String, binding: Int, chat: String, participants: [String], group: Bool) {
+    self.account = account
+    self.binding = binding
+    self.chat = chat
+    self.participants = participants
+    self.group = group
+  }
+}
+
+public struct TextWorkOrder: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var orderId: String
+  public var workId: String
+  public var revision: Int
+  public var messageId: String
+  public var workDigest: String
+  public var scope: Scope
+  public var bot: String
+  public var space: String
+  public var account: String
+  public var binding: Int
+  public var chat: String
+  public var participants: [String]
+  public var group: Bool
+  public var purpose: String
+  public var exactSha256: String?
+  public var perRun: Int
+  public var perDay: Int
+  public var issuedAt: Millis
+  public var expiresAt: Millis
+  public var epoch: Int
+  public var deviceId: String
+  public var destinations: [TextWorkDestination]?
+  public var timeZone: String?
+  public var total: Int?
+  public var exactText: String?
+  public var schedule: String?
+  public var ownId: String?
+
+  public init(orderId: String, workId: String, revision: Int, messageId: String, workDigest: String, scope: Scope, bot: String, space: String, account: String, binding: Int, chat: String, participants: [String], group: Bool, purpose: String, exactSha256: String? = nil, perRun: Int, perDay: Int, issuedAt: Millis, expiresAt: Millis, epoch: Int, deviceId: String, destinations: [TextWorkDestination]? = nil, timeZone: String? = nil, total: Int? = nil, exactText: String? = nil, schedule: String? = nil, ownId: String? = nil) {
+    self.v = 1
+    self.kind = "text_work"
+    self.orderId = orderId
+    self.workId = workId
+    self.revision = revision
+    self.messageId = messageId
+    self.workDigest = workDigest
+    self.scope = scope
+    self.bot = bot
+    self.space = space
+    self.account = account
+    self.binding = binding
+    self.chat = chat
+    self.participants = participants
+    self.group = group
+    self.purpose = purpose
+    self.exactSha256 = exactSha256
+    self.perRun = perRun
+    self.perDay = perDay
+    self.issuedAt = issuedAt
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.destinations = destinations
+    self.timeZone = timeZone
+    self.total = total
+    self.exactText = exactText
+    self.schedule = schedule
+    self.ownId = ownId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, orderId, workId, revision, messageId, workDigest, scope, bot, space, account, binding, chat, participants, group, purpose, exactSha256, perRun, perDay, issuedAt, expiresAt, epoch, deviceId, destinations, timeZone, total, exactText, schedule, ownId
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "text_work", "kind")
+    self.orderId = try values.decode(String.self, forKey: .orderId)
+    self.workId = try values.decode(String.self, forKey: .workId)
+    self.revision = try values.decode(Int.self, forKey: .revision)
+    self.messageId = try values.decode(String.self, forKey: .messageId)
+    self.workDigest = try values.decode(String.self, forKey: .workDigest)
+    self.scope = try values.decode(Scope.self, forKey: .scope)
+    self.bot = try values.decode(String.self, forKey: .bot)
+    self.space = try values.decode(String.self, forKey: .space)
+    self.account = try values.decode(String.self, forKey: .account)
+    self.binding = try values.decode(Int.self, forKey: .binding)
+    self.chat = try values.decode(String.self, forKey: .chat)
+    self.participants = try values.decode([String].self, forKey: .participants)
+    self.group = try values.decode(Bool.self, forKey: .group)
+    self.purpose = try values.decode(String.self, forKey: .purpose)
+    self.exactSha256 = try values.decodeIfPresent(String.self, forKey: .exactSha256)
+    self.perRun = try values.decode(Int.self, forKey: .perRun)
+    self.perDay = try values.decode(Int.self, forKey: .perDay)
+    self.issuedAt = try values.decode(Millis.self, forKey: .issuedAt)
+    self.expiresAt = try values.decode(Millis.self, forKey: .expiresAt)
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    self.destinations = try values.decodeIfPresent([TextWorkDestination].self, forKey: .destinations)
+    self.timeZone = try values.decodeIfPresent(String.self, forKey: .timeZone)
+    self.total = try values.decodeIfPresent(Int.self, forKey: .total)
+    self.exactText = try values.decodeIfPresent(String.self, forKey: .exactText)
+    self.schedule = try values.decodeIfPresent(String.self, forKey: .schedule)
+    self.ownId = try values.decodeIfPresent(String.self, forKey: .ownId)
+  }
+
+  public enum Scope: OpenEnum {
+    case once
+    case routine
+    case unknown(String)
+
+    public static let known: [Self] = [.once, .routine]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "once": self = .once
+      case "routine": self = .routine
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .once: "once"
+      case .routine: "routine"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct SignedTextWork: Codable, Sendable, Equatable {
+  public var body: String
+  public var keyId: String
+  public var signature: String
+
+  public init(body: String, keyId: String, signature: String) {
+    self.body = body
+    self.keyId = keyId
+    self.signature = signature
+  }
+}
+
+public struct TextWorkCheck: Codable, Sendable, Equatable {
+  public var orderId: String
+  public var bodySha256: String
+  public var runId: String
+  public var actionId: String
+
+  public init(orderId: String, bodySha256: String, runId: String, actionId: String) {
+    self.orderId = orderId
+    self.bodySha256 = bodySha256
+    self.runId = runId
+    self.actionId = actionId
+  }
+}
+
+public struct TextWorkStatus: Codable, Sendable, Equatable {
+  public var active: Bool
+
+  public init(active: Bool) {
+    self.active = active
+  }
+}
+
+public struct EndTextWork: Codable, Sendable, Equatable {
+  public var orderId: String?
+  public var all: Bool
+
+  public init(orderId: String? = nil, all: Bool) {
+    self.orderId = orderId
+    self.all = all
+  }
+}
+
+public struct OrderedTextParams: Codable, Sendable, Equatable {
+  public var signed: SignedTextWork
+  public var runId: String
+  public var actionId: ActionId
+  public var content: ActionContent
+  public var payload: String
+
+  public init(signed: SignedTextWork, runId: String, actionId: ActionId, content: ActionContent, payload: String) {
+    self.signed = signed
+    self.runId = runId
+    self.actionId = actionId
+    self.content = content
+    self.payload = payload
   }
 }
 
@@ -5247,6 +5456,9 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case appleMessagesChats = "apple.messages.chats"
   case appleMessagesState = "apple.messages.state"
   case appleMessagesSent = "apple.messages.sent"
+  case appleMessagesOrder = "apple.messages.order"
+  case appleMessagesEndOrder = "apple.messages.end_order"
+  case appleMessagesSendOrdered = "apple.messages.send_ordered"
   case appleMessagesSend = "apple.messages.send"
   case appleMessagesGive = "apple.messages.give"
   case filesStat = "files.stat"
@@ -5300,6 +5512,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vmFileList = "vm.file_list"
   case vmFileGet = "vm.file_get"
   case vmFilePut = "vm.file_put"
+  case daemonTextOrder = "daemon.text_order"
   case vmSight = "vm.sight"
   case vmPrograms = "vm.programs"
   case vmLaunch = "vm.launch"

@@ -31,6 +31,7 @@ import { mcpServer } from './settings.ts';
 import { takesPrivate } from './disclosure.ts';
 import { type Asking, answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { PURCHASE, isPaidByRoutine } from './routine-pays.ts';
+import { TEXT_WORK, installedText } from './text-work.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, isHomeSheet, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -89,11 +90,38 @@ export function judge(
   if (paysFor) return byRoutine(c, alone, asking);
   const { own } = c.a;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
-  if (own !== undefined && answerOf(c).answer === 'ordered')
-    return isSignedAgain(c) ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
+  const present = own !== undefined && answerOf(c).answer === 'ordered' ? own : null;
+  const signed = isLimited ? null : bySignedText(c, alone, asking, present);
+  if (signed !== null) return signed;
+  if (present !== null)
+    return isSignedAgain(c) ? signedByApp(c, alone, present) : asOrdered(c, judged, present);
   return isLimited ? alone : byRoutine(c, alone, asking);
 }
 const isOfPurchase = ({ ruleId }: Fired): boolean => ruleId === PURCHASE.ruleId;
+
+/** A text whose order already has a signature that Xinu Host holds and checks again (R-734). Null: there is none for it. */
+function bySignedText(
+  c: Case,
+  judged: Judged,
+  asking: readonly Asking[],
+  present: OwnOrder | null,
+): Judged | null {
+  if (
+    !TEXT_WORK.open ||
+    !isSignedAgain(c) ||
+    c.send?.channel !== 'text' ||
+    c.account?.kind !== 'apple_messages' ||
+    c.a.tool !== 'draft_message' ||
+    c.a.operation !== 'send' ||
+    judged.decision.earlier.length > 0
+  )
+    return null;
+  const order = present ?? standingOrderOf(c, asking);
+  if (order === null) return null;
+  if (installedText(c.t, c.run.id, c.send, order.message, c.a.payload, c.now) === null) return null;
+  const by = present === null ? 'order.routine' : 'order.session';
+  return asOrdered(c, judged, { ...order, signedText: true }, by);
+}
 
 function byRoutine(c: Case, judged: Judged, asking: readonly Asking[]): Judged {
   const isRepeat = asking.some((x) => x.ruleId === 'dup.recent');

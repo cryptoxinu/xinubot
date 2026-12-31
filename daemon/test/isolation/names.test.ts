@@ -50,6 +50,7 @@ const JUDGED: Readonly<Record<string, string>> = {
   'type VmLeft.ownerApps': 'how many apps the one owner has open',
   'type ComputerTake.owner': YES_OR_NO,
   'type TrackerPage.ownerOnly': YES_OR_NO,
+  'type TextChat.ownerWrote': 'whether the one owner has written in that chat',
   'type ModelSignIn.userCode': 'the code that a vendor shows',
   'type PinRequest.owner': 'what the one owner signed to change the PIN',
   'type EnrolRequest.owner': 'what the one owner has signed',

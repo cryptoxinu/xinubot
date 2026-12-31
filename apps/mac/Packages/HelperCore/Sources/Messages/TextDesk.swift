@@ -19,10 +19,12 @@ public final class TextDesk: NamespaceHandling {
   /// An error in the store can still go away in this time, when Messages tries another way.
   static let settles = 60_000
 
+  private let workEnabled: Bool
   public init(
     state: StateBox, store: TextStore, proof: TextProof, mac: any MacFacts,
-    vault: VaultSealer? = nil
+    vault: VaultSealer? = nil, workEnabled: Bool = false
   ) {
+    self.workEnabled = workEnabled
     (self.state, self.store, self.proof, self.mac, self.vault) = (state, store, proof, mac, vault)
     verifier = AuthorityVerifier(state: state)
   }
@@ -42,6 +44,17 @@ public final class TextDesk: NamespaceHandling {
       return try jsonValue(TextState(reading: reading(), sending: sending()))
     case .appleMessagesSent:
       return try jsonValue(became(fromJSON(TextSentParams.self, params)))
+    case .appleMessagesEndOrder:
+      try TextWorkLedger.end(
+        fromJSON(EndTextWork.self, params), in: state, now: store.clock.millis())
+      return .object([:])
+    case .appleMessagesOrder, .appleMessagesSendOrdered:
+      guard workEnabled else { throw HelperFailure(.unsupported, "text orders are off") }
+      if method == .appleMessagesOrder {
+        try TextWorkLedger.install(fromJSON(SignedTextWork.self, params), in: state, store: store)
+        return .object([:])
+      }
+      throw HelperFailure(.policyBlocked, "the order cannot be checked")
     case .appleMessagesSend: return try jsonValue(await send(fromJSON(SignedParams.self, params)))
     case .appleMessagesGive: return try jsonValue(await give(fromJSON(TextGiveParams.self, params)))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
@@ -92,6 +105,56 @@ public final class TextDesk: NamespaceHandling {
       }
       return try await handOver(text, action, chat, after: row)
     }
+  }
+
+  /// Ask again inside the send queue. A missed end or a broken channel stops this order alone.
+  func sendOrdered(
+    _ params: JSONValue, check: @escaping @Sendable (TextWorkCheck) async throws -> Bool
+  ) async throws -> JSONValue {
+    guard workEnabled else { throw HelperFailure(.unsupported, "text orders are off") }
+    let p = try fromJSON(OrderedTextParams.self, params)
+    let receipt = try await proof.sending.inTurn { [self] in
+      guard
+        let order = try? JSONDecoder().decode(TextWorkOrder.self, from: Data(p.signed.body.utf8))
+      else {
+        throw HelperFailure(.badSignature, "the signed order cannot be read")
+      }
+      let question = TextWorkCheck(
+        orderId: order.orderId, bodySha256: sha256Hex(p.signed.body), runId: p.runId,
+        actionId: p.actionId)
+      guard (try? await check(question)) == true else {
+        throw HelperFailure(.policyBlocked, "the order is no longer active or cannot be checked")
+      }
+      let (text, chat, row) = try beforeItLeaves { () -> (String, String, Int) in
+        try isNew(p.actionId, state.now)
+        guard let payload = Data(base64Encoded: p.payload) else {
+          throw HelperFailure(.invalidArgument, "the payload is not base64")
+        }
+        let (text, chat) = try ready(p.content, payload)
+        let row = try store.newestRow()
+        try TextWorkLedger.consume(p, payload: payload, in: state, store: store)
+        return (text, chat, row)
+      }
+      return try await handOver(p.actionId, text, chat, row)
+    }
+    return try jsonValue(receipt)
+  }
+
+  private func handOver(_ action: String, _ text: String, _ chat: String, _ row: Int) async throws
+    -> Receipt
+  {
+    let left: TextLeft
+    do { left = try await proof.sending.one(text, chat: chat, after: row) } catch {
+      // macOS lets Xinu Host tell Messages nothing any more, so the button to turn it on is there again.
+      if error as? HelperFailure == TextSending.notAllowed {
+        try? state.change { $0.textsProvenOn = nil }
+      }
+      throw error
+    }
+    let at = store.clock.millis()
+    // Messages has the text, whether or not this can be written down.
+    note(action, left.id, sentAt: left.isSent ? at : nil)
+    return Self.receipt(left, chat: chat, at: at)
   }
   /// `unseen`: Messages took it, and nobody saw it leave. It is no proof that it was sent.
   private static func receipt(_ left: TextLeft, chat: String, at: Millis) -> Receipt {

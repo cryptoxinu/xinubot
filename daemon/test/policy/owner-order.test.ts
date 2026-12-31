@@ -1037,6 +1037,35 @@ test('policy.owner: what they unsubscribe from is the mailing, and not their own
   assert.equal((await judge(words, leave, at(), { more })).answer, 'ask', 'another mailing');
 });
 
+test('policy.owner: only unambiguous names in the proved message can supply a set of text chats', async (t) => {
+  const { p, model, person } = await lab(t);
+  const sam = '+12125550101';
+  const kim = '+12125550102';
+  person('Sam', [sam]);
+  person('Kim', [kim]);
+  const w = await p.atWork({ words: 'Text Sam and Kim separately', proof: OPEN });
+  const target = send({
+    channel: 'text',
+    account: p.texts,
+    chat: 'sam',
+    participants: [sam],
+    membersDigest: 'd',
+    attachments: [],
+  });
+  const ask = async (...receivers: string[]) => {
+    model.says = (q) => ({ message: newest(q).id, receivers, isSet: true });
+    const answer = await p
+      .port('ownerOrder')
+      .of({ runId: w.run.id, stepId: 'stp_none', machine: 'host', intentId: 'msg:1', ...target });
+    assert.equal(answer.answer, 'ordered');
+    return answer.textReceivers;
+  };
+  assert.deepEqual(await ask('Sam', 'Kim'), [[sam], [kim]]);
+  person('Kim', ['+12125550103']);
+  assert.deepEqual(await ask('Sam', 'Kim'), [[sam], []]);
+  await w.end();
+});
+
 test('policy.owner: a group of texts is known by its name, and one that was renamed after it gets nothing', async (t) => {
   const { p, model, groups, judge } = await lab(t);
   const members = ['+12125550101', '+12125550102'];
@@ -1049,6 +1078,11 @@ test('policy.owner: a group of texts is known by its name, and one that was rena
     const d = await judge(words, into(chat), yes(...who));
     return `${d.answer} ${d.rules[0]?.ruleId ?? ''}`;
   };
+  assert.match(
+    await go('Text +12125550101 and +12125550102 that we start at six', 'planted', ...members),
+    /^ask/,
+    'a chat named by somebody else cannot stand in for its two members',
+  );
   groups.push({ handle: 'chat-1', name: 'Choir' }, { handle: 'chat-2', name: 'Chess' });
   assert.equal(await go('Tell the choir that we start at six', 'chat-1', 'the choir'), 'allow order.session');
   assert.equal(model.last?.group, 'Choir');

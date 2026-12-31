@@ -40,6 +40,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /cards/{id}/answer': 'named',
   'POST /cards/{id}/notify': 'own',
   'POST /cards/{id}/seen': 'own',
+  'POST /text-orders/{id}/sign': 'refused',
+  'POST /text-orders/{id}/revoke': 'named',
   'POST /drafts/{id}/prepare': 'refused',
   'POST /views/{id}/act': 'named',
   // What the owner keeps, and how it looks, is theirs to say, and a bot learns from it.
