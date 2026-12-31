@@ -2,7 +2,9 @@ import { audienceOfRun } from '../../engine/automation-visibility.ts';
 import { noticeThread } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
+import { threadRecord } from '../../store/thread-record.ts';
 import type { Draft } from './drafts.ts';
+import type { MandateParts } from './parts.ts';
 import { findMandate } from './rows.ts';
 
 /** For whom a sheet is: the device whose private talk asked for it, or null for every device of the owner. */
@@ -54,4 +56,26 @@ export function talkFor(
     )
     .get([m.privateTo, m.space, m.bot]);
   return row === undefined ? null : String(row['id']);
+}
+
+/**
+ * The same, for what the owner has to hear or to sign: where they have put away every talk of the device that it is for, a
+ * new one opens there. No other device is told in its place, and a device that was removed gets none.
+ */
+export function openTalkFor(
+  p: Pick<MandateParts, 'clock' | 'newId'>,
+  t: Tx,
+  m: { privateTo?: string; bot: string; space: string },
+): string | null {
+  const there = talkFor(t, m);
+  if (there !== null || m.privateTo === undefined || !isThere(t, m.privateTo)) return there;
+  const id = p.newId('thr');
+  const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+  t.prepare(
+    `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, private_to, created_at)
+     VALUES (?, ?, ?, 'Notices', 1, ?, '[]', ?, ?)`,
+  ).run([id, m.bot, m.space, JSON.stringify(labels), m.privateTo, p.clock.now()]);
+  const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
+  t.append({ type: 'thread.created', threadId: id, payload: { thread } });
+  return id;
 }
