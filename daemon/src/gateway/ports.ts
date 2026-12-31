@@ -34,6 +34,7 @@ import type {
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { LateWords } from './late-words.ts';
+import type { NewLogins } from './new-logins.ts';
 import type { PauseSwitch } from '../engine/types.ts';
 import type { LinkOwn, LinkSeen } from '../link/choice.ts';
 import type { Device } from './devices.ts';
@@ -555,6 +556,8 @@ declare module '../host.ts' {
     ownerSigned: OwnerSignedCheck;
     /** What the model that answers finds in a message of the owner after all (R-312, step 5). */
     lateWords: Pick<LateWords, 'catch'>;
+    /** Keeps the login of an account that a bot makes on the owner's order (L46a). */
+    newLogins: Pick<NewLogins, 'keep'>;
     presence: Presence;
     setupRows: SetupRows;
     pairing: PairingService;

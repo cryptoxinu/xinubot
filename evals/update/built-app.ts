@@ -13,21 +13,33 @@ import type { TestContext } from 'node:test';
 import { Shelf, UpdateMac } from '../../daemon/test/support/update-lab.ts';
 import { isMain } from '../../tools/src/lib.ts';
 
-const [OLD, NEW] = ['0.9.0', '1.0.0'];
+const [OLD, NEW] = ['0.1.0', '0.3.0'];
 const THREADS = 'SELECT count(*) FROM threads';
 
 async function starts(t: TestContext, folder: string): Promise<void> {
   const mac = new UpdateMac(t, await Shelf.open(t), { release: true, linked: true });
-  mac.placed = { version: OLD };
-  mac.builds.set(NEW, {
-    ...{ version: NEW, main: join(folder, 'xinud.mjs'), program: join(folder, 'xinud') },
-  });
+  const shipped = { main: join(folder, 'xinud.mjs'), program: join(folder, 'xinud') };
+  mac.placed = { version: OLD, ...shipped };
   await mac.up();
   await mac.pair();
+  await mac.known();
+  assert.equal((await mac.status()).current.version, OLD);
+  await mac.down();
+  console.log('pass  the installed daemon starts from empty data and knows the paired phone');
+  // The network and its proof signer are fixtures only in this first process. The trial itself uses the app.
+  mac.placed = { version: OLD };
+  mac.builds.set(NEW, { version: NEW, ...shipped });
+  mac.shelf.put('0.2.0');
+  await mac.up();
   const { entry } = mac.shelf.put(NEW);
   await mac.offered(NEW);
+  assert.equal(mac.shelf.images(), 0);
+  await assert.rejects(mac.sign(entry, { version: '0.2.0' }));
+  assert.equal(mac.shelf.images(), 0);
   await mac.sign(entry);
   await mac.takes();
+  assert.equal(mac.shelf.images(), 1);
+  console.log('pass  one signed update skips the intervening version');
 
   await mac.up();
   assert.equal((await mac.rests('trial')).current.version, NEW);

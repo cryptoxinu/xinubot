@@ -89,19 +89,6 @@ struct TappedSentence<Pill: View>: View {
   let parts: [VaultWords.Part]
   @ViewBuilder let pill: (VaultWords.Part) -> Pill
 
-  private struct Piece: Identifiable {
-    let id: Int
-    let part: VaultWords.Part
-  }
-
-  private var pieces: [Piece] {
-    parts.flatMap { part -> [VaultWords.Part] in
-      guard case .words(let text) = part else { return [part] }
-      return text.split(separator: " ").map { .words(String($0)) }
-    }
-    .enumerated().map(Piece.init)
-  }
-
   private var hasPills: Bool {
     parts.contains { if case .words = $0 { false } else { true } }
   }
@@ -110,11 +97,11 @@ struct TappedSentence<Pill: View>: View {
     let whole = VaultWords.plain(parts)
     if hasPills {
       Sentence {
-        ForEach(pieces) { piece in
-          if case .words(let word) = piece.part {
-            Text(verbatim: word).font(Letters.lead.medium).accessibilityHidden(true)
+        ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+          if case .words(let words) = part {
+            Sentence.words(words).font(Letters.lead.medium).accessibilityHidden(true)
           } else {
-            pill(piece.part)
+            pill(part)
           }
         }
       }

@@ -187,7 +187,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ],
       ...['house', 'houseRules'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
-      ...['calls', 'call-stops', 'answering'],
+      ...['calls', 'call-stops'],
       // They read the mailboxes and the calendars, and a try-out has neither.
       'finders',
       ...['telegram', 'apple-messages', 'apple-notes', 'slack', 'github-notices', 'meetings', 'x'],
@@ -200,6 +200,8 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       // They start programs, or are brought by somebody else.
       ...['core-shell', 'documents', 'file-jobs', 'compose', 'mac', 'extensions'],
       ...['claude-plan', 'codex-plan', 'systems', 'desk-work'],
+      // One looks for what runs in the tasks of the real daemon. The other goes on writing to people for the owner.
+      ...['task-lookup', 'answering'],
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers', 'transcripts'],
       // No number from Apple Health is in a copy.

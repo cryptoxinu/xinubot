@@ -33,6 +33,8 @@ export type RefStart =
   | 'lse_'
   | 'tsk_'
   | 'trn_'
+  | 'ofr_'
+  | 'spc:'
   | 'wsh_'
   | 'mtg_'
   | 'mtl:'

@@ -178,17 +178,23 @@ export function asksWhoWrites(text: string): string | null {
 }
 
 export const TAKE_OVER = 'Take over';
-/** Said on it for as long as a message that was to go to them by itself waits for the answer. */
 export const WAITS = ' A message to them waits until you have answered.';
 /**
- * The one card for it. What the owner types into its field is sent as written; `TAKE_OVER` gives them the talk. `waits`: with
- * `WAITS`.
+ * The one card for it. What the owner types into its field is sent as written; `TAKE_OVER` gives them the talk. `waits`: a
+ * message that was to go to them by itself. `post`: everybody reads the answer.
  */
 export const whoWritesCard = (
   question: string,
-  { to, waits = false }: { to?: string; waits?: boolean } = {},
+  {
+    to,
+    waits = false,
+    post,
+  }: { to?: string; waits?: boolean; post?: { sender: string; postId: string } } = {},
 ): QuestionCard & { options: string[] } => ({
-  prompt: `They ask who is writing: “${question}” What you type here is sent${to === undefined ? '' : ` to ${to}`} as written.${waits ? WAITS : ''}`,
+  prompt:
+    post === undefined
+      ? `They ask who is writing: “${question}” What you type here is sent${to === undefined ? '' : ` to ${to}`} as written.${waits ? WAITS : ''}`
+      : `From @${post.sender} on X, public reply to post ${post.postId}. What you type here is posted as your answer to ${to ?? 'the author'} as written, and everybody can read it. They ask who is writing: “${question}”`,
   options: [TAKE_OVER],
   allowFreeText: true,
 });

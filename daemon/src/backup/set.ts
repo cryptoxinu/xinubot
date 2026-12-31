@@ -73,6 +73,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'open_invitations',
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
+  // Without the second one a restore would begin the pace of every site anew.
+  ...['task_offers', 'site_pace'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
   // Without them a call would pass for one that never was, and who does not want one could be called.

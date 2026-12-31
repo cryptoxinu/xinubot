@@ -535,7 +535,8 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(try Data(contentsOf: disk) == Data("before".utf8))
     #expect(await b.keeper.details.hasRunCopy)
     #expect(await b.keeper.details.runCopyDate != nil)
-    await #expect(throws: CopyFault.notWhole) { try await b.keeper.goBack() }
+    #expect(
+      await code { try await b.keeper.goBack() } == .toolFailed, "no copy of the set-up is there")
 
     let copies = b.guest.folder(of: .beforeRun).deletingLastPathComponent()
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: copies.path)

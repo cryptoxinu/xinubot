@@ -139,12 +139,20 @@ private enum Recording {
   private static func common(_ format: AudioFormatID) -> [String: Any] {
     [AVFormatIDKey: format, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2]
   }
+  struct MissingSamples: Error {
+    let needed: Int
+    let received: Int
+  }
   /// How loud a part of the samples is, from 0 to 1.
-  static func loudness(_ samples: Data, _ seconds: Range<Double>) -> Double {
+  static func loudness(_ samples: Data, _ seconds: Range<Double>) throws -> Double {
     let all = samples.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
-    let part = all[
-      Int(seconds.lowerBound * 16_000)..<min(all.count, Int(seconds.upperBound * 16_000))]
-    return part.map { abs(Double($0)) / 32_767 }.reduce(0, +) / Double(max(1, part.count))
+    let start = Int(seconds.lowerBound * 16_000)
+    let end = Int(seconds.upperBound * 16_000)
+    guard start >= 0, start < end, end <= all.count else {
+      throw MissingSamples(needed: end, received: all.count)
+    }
+    let part = all[start..<end]
+    return part.map { abs(Double($0)) / 32_767 }.reduce(0, +) / Double(part.count)
   }
 }
 
@@ -590,9 +598,9 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
   }
 
   @Test(
-    "whoever opens a file from outside reaches no file of the owner, no network and no other program"
-  )
-  func sandbox() async throws {
+    "whoever opens a file from outside reaches no file of the owner, no network and no other program",
+    arguments: [MediaStep.copy, .sound])
+  func sandbox(_ step: MediaStep) async throws {
     let lab = try Lab()
     let secret = lab.folder.appending(path: "secret")
     try Data("x".utf8).write(to: secret)
@@ -600,7 +608,8 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     func isLet(_ program: String, _ arguments: String...) async -> Bool {
       let command = RunningCommand(
         "/usr/bin/sandbox-exec",
-        ["-p", MediaTool.sandbox, "-D", "TOOL=\(program)", program] + arguments, grace: 0)
+        ["-p", MediaTool.sandbox(for: step), "-D", "TOOL=\(program)", program] + arguments, grace: 0
+      )
       return await command.result(patience: 20)?.status == 0
     }
     #expect(await isLet("/usr/bin/true"))
@@ -649,18 +658,19 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let all = ["own", "same group", "arguments", "old arguments", "entry", "list", "path", "usage"]
     let outside = try await looks([])
     #expect(outside == all, "the look itself has to work")
-    let rules = ["/usr/bin/sandbox-exec", "-p", MediaTool.sandbox, "-D", "TOOL=\(perl)"]
+    let sandbox = MediaTool.sandbox(for: .copy)
+    let rules = ["/usr/bin/sandbox-exec", "-p", sandbox, "-D", "TOOL=\(perl)"]
     let inside = try await looks(rules)
     #expect(inside == ["own", "same group"])
     // Rules that spare the own group would hold only for a program with a group of its own.
-    let half = MediaTool.sandbox.replacing(
+    let half = sandbox.replacing(
       "(deny process-info*)", with: "(deny process-info* (target others))")
     let spared = try await looks(["/usr/bin/sandbox-exec", "-p", half, "-D", "TOOL=\(perl)"])
     #expect(spared.contains("arguments"), "the test would not see it")
   }
 
   /// What the step `sound` gives: a line of facts and the samples.
-  private func cut(_ data: Data, from: Int, most: Int) async throws -> (String, Data) {
+  private func cut(_ data: Data, from: Int, most: Int) async throws -> (MediaFacts, Data) {
     let lab = try Lab()
     let path = lab.blobs.appending(path: try lab.put(data))
     let file = try FileHandle(forReadingFrom: path)
@@ -668,25 +678,40 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
       await MediaTool(path: Lab.tool).run(
         .sound, with: [String(from), String(most)], input: .file(file)))
     let end = try #require(said.firstIndex(of: 10))
-    return (String(decoding: said[..<end], as: UTF8.self), Data(said[(end + 1)...]))
+    return (try JSONDecoder().decode(MediaFacts.self, from: said[..<end]), Data(said[(end + 1)...]))
   }
 
-  @Test("a piece of a recording comes out of the sandbox as plain samples, whatever its kind")
-  func sound() async throws {
-    for (name, settings) in Recording.kinds {
-      let data = try Recording.tone(3, as: settings, name)
-      let (facts, whole) = try await cut(data, from: 0, most: 60_000)
-      #expect(
-        facts.contains("\"length\":30") || facts.contains("\"length\":31"), "\(name) \(facts)")
-      #expect(abs(whole.count - 3 * 32_000) < 6_000, "\(name) \(whole.count)")
-      // The tone stands in one channel of two, so half of it is left.
-      #expect(Recording.loudness(whole, 0.2..<0.8) > 0.2, "\(name)")
-      #expect(Recording.loudness(whole, 1.5..<2.5) < 0.01, "\(name)")
-      let (_, part) = try await cut(data, from: 500, most: 1_000)
-      #expect(part.count == 32_000, "\(name) \(part.count)")
-      #expect(Recording.loudness(part, 0.1..<0.4) > 0.2 && Recording.loudness(part, 0.7..<1) < 0.01)
-      let (_, after) = try await cut(data, from: 9_000, most: 1_000)
-      #expect(after.isEmpty)
+  @Test(
+    "a piece of a recording comes out of the sandbox as plain samples, whatever its kind",
+    arguments: Recording.kinds.map(\.0))
+  func sound(_ name: String) async throws {
+    let settings = try #require(Recording.kinds.first { $0.0 == name }?.1)
+    let data = try Recording.tone(3, as: settings, name)
+    func samples(from: Int, most: Int) async throws -> Data {
+      let (facts, bytes) = try await cut(data, from: from, most: most)
+      let length = try #require(facts.length, "\(name) at \(from) ms: \(facts)")
+      #expect((3_000..<3_200).contains(length))
+      return bytes
+    }
+    let whole = try await samples(from: 0, most: 60_000)
+    try #require(abs(whole.count - 3 * 32_000) < 6_000, "\(name) \(whole.count)")
+    // The tone stands in one channel of two, so half of it is left.
+    #expect(try Recording.loudness(whole, 0.2..<0.8) > 0.2, "\(name)")
+    #expect(try Recording.loudness(whole, 1.5..<2.5) < 0.01, "\(name)")
+    let part = try await samples(from: 500, most: 1_000)
+    try #require(part.count == 32_000, "\(name) \(part.count)")
+    #expect(try Recording.loudness(part, 0.1..<0.4) > 0.2)
+    #expect(try Recording.loudness(part, 0.7..<1) < 0.01)
+    let after = try await samples(from: 9_000, most: 1_000)
+    #expect(after.isEmpty)
+  }
+
+  @Test("missing samples are reported even when the whole interval is past the end")
+  func missingSamples() {
+    for data in [Data(), Data(count: 16_000)] {
+      #expect(throws: Recording.MissingSamples.self) {
+        _ = try Recording.loudness(data, 0.2..<0.8)
+      }
     }
   }
 
@@ -696,7 +721,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let wav = try Recording.tone(1, as: Recording.kinds[0].1, "a.wav")
     for data in [picture, Data("ID3 made up".utf8), Data(), wav.prefix(30)] {
       let (facts, samples) = try await cut(Data(data), from: 0, most: 1_000)
-      #expect(facts.contains("invalid_file") && samples.isEmpty, "\(facts)")
+      #expect(facts.code == "invalid_file" && samples.isEmpty, "\(facts)")
     }
   }
 

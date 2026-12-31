@@ -6,7 +6,7 @@ import { withoutDigests } from '../errands/withdraw.ts';
 import { inWords } from '../file-jobs/rows.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
-import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
+import type { BlobStore, CardContent, EventRow, Row, Tx } from '../store/index.ts';
 import { type Source, sourceId } from './items.ts';
 import type { Reach } from './reach.ts';
 import { rewriteDrafts } from './withdraw-drafts.ts';
@@ -26,6 +26,7 @@ interface RowsOf {
   /** What the owner said and what is written as it is from here on. */
   said: readonly Source[];
   since: number;
+  blobs: Pick<BlobStore, 'dropNow'>;
 }
 
 const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
@@ -266,18 +267,55 @@ export class Rows {
 
   /** What a run made of a task that the owner taught, and what the buttons of a question about one do. */
   #taught(): void {
+    /** The runs whose pages can show it. Nobody can take a word out of a page that was kept, so it goes whole. */
+    const shown = new Set<string>();
     for (const x of this.#rows(
-      `SELECT x.id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
+      `SELECT x.id, x.run_id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
        WHERE r.thread_id ${inThreads}`,
     )) {
       const plan = parsed(x['plan']);
       // It can be put right until the run ends.
       const at = typeof x['at'] === 'number' ? x['at'] : Infinity;
       const next = swapped(plan, this.#reach.at(String(x['thread']), at));
-      if (!isSame(next, plan))
-        this.#t
-          .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
-          .run([JSON.stringify(next), String(x['id'])]);
+      if (isSame(next, plan)) continue;
+      shown.add(String(x['run_id']));
+      this.#t
+        .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
+        .run([JSON.stringify(next), String(x['id'])]);
+    }
+    for (const x of this.#rows(
+      `SELECT x.*, r.thread_id AS thread FROM task_offers x JOIN runs r ON r.id = x.run_id WHERE r.thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(x['thread']), Number(x['seen_at']));
+      const isIn = (c: Json): boolean => !isSame(swapped(c, swaps, { whole: 'all' }), c);
+      const of = (c: string): Json => parsed(x[c] ?? 'null');
+      const [kind, link] = [String(x['kind']), String(x['link'] ?? '')];
+      const isTold = [of('fields'), of('total'), of('cash'), kind, link].some(isIn);
+      // A page can show it beside the rows that were read of it, once it was said in this talk.
+      const isAfter = this.#reach.isHere(String(x['thread'])) && Number(x['seen_at']) >= this.#o.since;
+      if (isTold || isAfter) shown.add(String(x['run_id']));
+      if (!isTold) continue;
+      // A sum is whole or not there: half of one would be compared as another.
+      this.#t
+        .prepare(
+          `UPDATE task_offers SET kind = ?, fields = ?, total = iif(?, NULL, total), cash = iif(?, NULL, cash),
+             link = iif(?, NULL, link) WHERE id = ?`,
+        )
+        .run([
+          ...[String(swapped(kind, swaps)), JSON.stringify(swapped(of('fields'), swaps))],
+          ...[isIn(of('total')) ? 1 : 0, isIn(of('cash')) ? 1 : 0, isIn(link) ? 1 : 0, String(x['id'])],
+        ]);
+    }
+    // A row that still answered was copied into a later run, with the page beside it.
+    const pages = this.#t
+      .prepare(
+        `SELECT id, capture FROM task_offers WHERE capture IN (
+           SELECT capture FROM task_offers WHERE run_id IN (SELECT value FROM json_each(?)))`,
+      )
+      .all([JSON.stringify([...shown])]);
+    for (const { id, capture } of pages) {
+      this.#t.prepare('UPDATE task_offers SET capture = NULL WHERE id = ?').run([String(id)]);
+      this.#o.blobs.dropNow(this.#t, String(capture));
     }
     for (const x of this.#rows(
       `SELECT x.rowid AS n, x.wish, c.thread_id AS thread, c.created_at AS at FROM taught x JOIN cards c ON c.id = x.card_id

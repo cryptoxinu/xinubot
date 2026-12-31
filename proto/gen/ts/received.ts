@@ -53,6 +53,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type OfferId = string;
+
 export type ErrandId = string;
 
 export type WishId = string;
@@ -3021,6 +3023,12 @@ export interface ErrandFromTerms {
   field: string;
 }
 
+/** The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is. */
+export interface ErrandFromNewPassword {
+  kind: "new_password";
+  field: string;
+}
+
 /** value: of the option, not its text. bot: a bot chose it. */
 export interface ErrandFromOption {
   kind: "option";
@@ -3047,7 +3055,7 @@ export interface ErrandFromKnown {
   kind: "known";
 }
 
-export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown | UnknownMember;
+export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromNewPassword | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown | UnknownMember;
 
 export type ErrandFieldKind = "text" | "long_text" | "email" | "phone" | "url" | "number" | "date" | "choice" | "multi_choice" | "check" | "file" | "password" | "code" | "unknown";
 
@@ -3056,7 +3064,7 @@ export type ErrandObligation = "none" | "unknown" | "payment";
 
 export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed" | "unknown";
 
-/** Written before any page was read. message or card: where the owner named the address. */
+/** Written before any page was read. message or card: where the owner ordered it. */
 export interface ErrandInstruction {
   errandId: ErrandId;
   site: string;
@@ -3128,10 +3136,19 @@ export interface ErrandAgain {
   ticked: boolean;
 }
 
-/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. */
+/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page. */
 export interface ErrandCarries {
   to: string[];
   names: string[];
+  buttons?: ErrandButton[];
+}
+
+/** The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself. */
+export interface ErrandButton {
+  page: number;
+  label: string;
+  to?: string;
+  sends?: string;
 }
 
 /** What the pages say of money. said: the first lines, as they stand there. digest: of all of them. */
@@ -6041,7 +6058,7 @@ export interface SystemStepAnswer {
 
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
-  state: "pause" | "disable" | "unknown";
+  state: "pause" | "disable" | "ask_first" | "unknown";
   seen?: AutomationSeen;
 }
 
@@ -6145,6 +6162,12 @@ export interface AutomationView {
   waiting?: AutomationSheet;
   again?: AutomationSheet;
   hooks?: HookView[];
+  acts?: AutomationAct[];
+}
+
+export interface AutomationAct {
+  words: string;
+  asks: boolean;
 }
 
 export interface HookView {
@@ -9013,6 +9036,26 @@ export interface NearStartParams {
   mark: Base64Url32;
 }
 
+/** One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch. */
+export interface NearConnectParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+  address: string;
+  interface: string;
+  by: number;
+}
+
+export interface NearConnected {
+  state: "connected" | "ways_unknown" | "router" | "this_mac" | "not_home" | "no_answer" | "unknown";
+}
+
+export interface NearFinishParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+}
+
 export interface NearStopParams {
   slot: number;
 }
@@ -9958,6 +10001,7 @@ export interface ReceivedTypes {
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
   "TaskRunId": TaskRunId;
+  "OfferId": OfferId;
   "ErrandId": ErrandId;
   "WishId": WishId;
   "RecordId": RecordId;
@@ -10478,6 +10522,7 @@ export interface ReceivedTypes {
   "ErrandFromOwner": ErrandFromOwner;
   "ErrandFromDraft": ErrandFromDraft;
   "ErrandFromTerms": ErrandFromTerms;
+  "ErrandFromNewPassword": ErrandFromNewPassword;
   "ErrandFromOption": ErrandFromOption;
   "ErrandFromDefault": ErrandFromDefault;
   "ErrandFromBlank": ErrandFromBlank;
@@ -10497,6 +10542,7 @@ export interface ReceivedTypes {
   "ErrandChange": ErrandChange;
   "ErrandAgain": ErrandAgain;
   "ErrandCarries": ErrandCarries;
+  "ErrandButton": ErrandButton;
   "ErrandMoney": ErrandMoney;
   "ErrandRecord": ErrandRecord;
   "ErrandChoice": ErrandChoice;
@@ -10904,6 +10950,7 @@ export interface ReceivedTypes {
   "AutomationSheet": AutomationSheet;
   "AutomationLast": AutomationLast;
   "AutomationView": AutomationView;
+  "AutomationAct": AutomationAct;
   "HookView": HookView;
   "HookKey": HookKey;
   "AutomationsAnswer": AutomationsAnswer;
@@ -11304,6 +11351,9 @@ export interface ReceivedTypes {
   "NetworkSeen": NetworkSeen;
   "HouseStartParams": HouseStartParams;
   "NearStartParams": NearStartParams;
+  "NearConnectParams": NearConnectParams;
+  "NearConnected": NearConnected;
+  "NearFinishParams": NearFinishParams;
   "NearStopParams": NearStopParams;
   "AlarmDevicesParams": AlarmDevicesParams;
   "LinkAdmitParams": LinkAdmitParams;

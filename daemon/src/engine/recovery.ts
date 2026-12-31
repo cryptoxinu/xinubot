@@ -1,5 +1,5 @@
 import type { Tx } from '../store/index.ts';
-import { laneAfterBreak } from './after-break.ts';
+import { retireBreakQuestions } from './after-break.ts';
 import { BROKE, offerAgain } from './again.ts';
 import type { Engine } from './engine.ts';
 import { claimsAgain, signedAnew } from './go-on.ts';
@@ -11,7 +11,17 @@ import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sweepPlanWaits } from './plan-busy.ts';
 import { sentByEngine } from './registry.ts';
-import { PARKED, PARKING, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
+import {
+  PARKED,
+  PARKING,
+  actionsWhere,
+  isActive,
+  isHeldBy,
+  isParking,
+  isPaused,
+  readRun,
+  runsWhere,
+} from './rows.ts';
 import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
@@ -36,7 +46,7 @@ export function recover(e: Engine, t: Tx): Recovered {
   const inFlight = actionsWhere(t, "state = 'dispatched'");
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
   e.budget.settleLeft(t);
-  holdAll(e, t, isPaused(t) ? 'pause' : 'restart');
+  holdAll(e, t, isPaused(t) && !(isParking(t) && isHeldBy(t, 'update')) ? 'pause' : 'restart');
   // The ONE plan-leave sweep, here at the core start and for every run that was at work, before any worker or lane takes
   // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
   // never run again by itself below.
@@ -50,6 +60,7 @@ export function recover(e: Engine, t: Tx): Recovered {
     if (by !== null)
       orAside(e, t, run, () => void cancelTree(e, t, run, by), { state: 'cancelled', reason: by });
   }
+  retireBreakQuestions(t);
   signedAnew(e, t);
   // The Mac was not restarted yet, or has no power: the runs stay where they were put down.
   const parks = isParking(t);
@@ -60,13 +71,12 @@ export function recover(e: Engine, t: Tx): Recovered {
   // A run whose plan prompt was marked as sent but got no stored answer is ended here by the engine — one card, "Try
   // again" — and no lane (plan, native, another model) takes it up to send or pay twice (R-637 points 2, 7, 8). This is
   // the core start alone; a module restart calls `takeOverAll` without it, by which time these runs are already ended.
-  if (!parks)
-    for (const run of stillActive(e, t))
-      if (run.state === 'running' && crashedOnPlan.has(run.id))
-        orAside(e, t, run, () => {
-          offerAgain(t, run, BROKE);
-          endRun(e, t, run, { state: 'failed', reason: BROKE });
-        });
+  for (const run of stillActive(e, t))
+    if (run.state === 'running' && crashedOnPlan.has(run.id))
+      orAside(e, t, run, () => {
+        offerAgain(t, run, BROKE);
+        endRun(e, t, run, { state: 'failed', reason: BROKE });
+      });
   const runs = parks ? [] : takeOverAll(e, t, (run) => !crashedOnPlan.has(run.id));
   dropOrphans(e, t);
   return { runs, unconfirmed: inFlight.length };
@@ -149,12 +159,11 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
     endRun(e, t, run, timeUp(run));
     return null;
   }
-  const lane = laneAfterBreak(t, run, { lane: run.lane, now, since: worked });
   endWork(e, t, run, 'goes_on');
   return moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
-      ...{ recoveries: run.recoveries + crashes, deadline_at: deadline, lane },
+      ...{ recoveries: run.recoveries + crashes, deadline_at: deadline },
     },
   });
 }

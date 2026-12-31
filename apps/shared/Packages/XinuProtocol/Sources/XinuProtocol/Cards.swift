@@ -2882,6 +2882,28 @@ public struct ErrandFromTerms: Codable, Sendable, Equatable {
   }
 }
 
+/// The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is.
+public struct ErrandFromNewPassword: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+
+  public init(field: String) {
+    self.kind = "new_password"
+    self.field = field
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "new_password", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+  }
+}
+
 /// value: of the option, not its text. bot: a bot chose it.
 public struct ErrandFromOption: Codable, Sendable, Equatable {
   public let kind: String
@@ -2983,6 +3005,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
   case owner(ErrandFromOwner)
   case draft(ErrandFromDraft)
   case terms(ErrandFromTerms)
+  case newPassword(ErrandFromNewPassword)
   case option(ErrandFromOption)
   case `default`(ErrandFromDefault)
   case blank(ErrandFromBlank)
@@ -2998,6 +3021,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case "owner": self = .owner(try ErrandFromOwner(from: decoder))
     case "draft": self = .draft(try ErrandFromDraft(from: decoder))
     case "terms": self = .terms(try ErrandFromTerms(from: decoder))
+    case "new_password": self = .newPassword(try ErrandFromNewPassword(from: decoder))
     case "option": self = .option(try ErrandFromOption(from: decoder))
     case "default": self = .`default`(try ErrandFromDefault(from: decoder))
     case "blank": self = .blank(try ErrandFromBlank(from: decoder))
@@ -3014,6 +3038,7 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case .owner(let value): try value.encode(to: encoder)
     case .draft(let value): try value.encode(to: encoder)
     case .terms(let value): try value.encode(to: encoder)
+    case .newPassword(let value): try value.encode(to: encoder)
     case .option(let value): try value.encode(to: encoder)
     case .`default`(let value): try value.encode(to: encoder)
     case .blank(let value): try value.encode(to: encoder)
@@ -3159,7 +3184,7 @@ public enum ErrandState: OpenEnum {
   }
 }
 
-/// Written before any page was read. message or card: where the owner named the address.
+/// Written before any page was read. message or card: where the owner ordered it.
 public struct ErrandInstruction: Codable, Sendable, Equatable {
   public var errandId: ErrandId
   public var site: String
@@ -3298,14 +3323,31 @@ public struct ErrandAgain: Codable, Sendable, Equatable {
   }
 }
 
-/// to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.
+/// to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page.
 public struct ErrandCarries: Codable, Sendable, Equatable {
   public var to: [String]
   public var names: [String]
+  public var buttons: [ErrandButton]?
 
-  public init(to: [String], names: [String]) {
+  public init(to: [String], names: [String], buttons: [ErrandButton]? = nil) {
     self.to = to
     self.names = names
+    self.buttons = buttons
+  }
+}
+
+/// The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself.
+public struct ErrandButton: Codable, Sendable, Equatable {
+  public var page: Int
+  public var label: String
+  public var to: String?
+  public var sends: String?
+
+  public init(page: Int, label: String, to: String? = nil, sends: String? = nil) {
+    self.page = page
+    self.label = label
+    self.to = to
+    self.sends = sends
   }
 }
 

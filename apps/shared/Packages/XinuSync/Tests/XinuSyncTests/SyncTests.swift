@@ -1094,7 +1094,8 @@ import XinuVerify
       n: 1, tombstoneId: "tmb_1", refs: ["msg_gone"], seqs: [], proof: Proof(keyId: "k", sig: "s"))
     await daemon.append(.purgeApplied(purge), in: nil)
     try await eventually("kept") { try await workspace.store.ledger().count == 1 }
-    #expect(device.notifier.state.withLock { $0.withdrawn } == ["msg_gone"])
+    // Its notice went before the ledger was kept. The app's own notice about unsent messages may be among them.
+    #expect(device.notifier.state.withLock { $0.withdrawn.contains("msg_gone") })
     try await eventually("the vault is read") { workspace.secrets.content.isRead }
     // What the first connection still had on its way can come later than this.
     let before = await daemon.greetings

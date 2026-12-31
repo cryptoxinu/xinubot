@@ -230,6 +230,23 @@ private final class SlowEnd: Transport {
     await workspace.close()
   }
 
+  /// Without a network, or swiped away in the next moment, the owner hears of it though nobody opens the app.
+  @Test func whatHasNotLeftIsToldByThisDevice() async throws {
+    let device = try await device()
+    let workspace = try await device.open()
+    await workspace.pauseSync()
+    try await workspace.send([words("Mail Mira the report")], in: thread)
+    try await eventually("a notice is set") {
+      device.notifier.pending().contains(OwnNotices.unsentId)
+    }
+    await workspace.resumeSync()
+    try await eventually("it arrives") { await daemon.messages.count == 1 }
+    try await eventually("and is told no more") {
+      !device.notifier.pending().contains(OwnNotices.unsentId)
+    }
+    await workspace.close()
+  }
+
   /// The app leaves the screen with a message on its way. That still goes out, and then the app stands still.
   @Test func leavingTheAppFinishesTheMessage() async throws {
     // The time that the app gives itself is not shortened here.

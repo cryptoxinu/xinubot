@@ -46,6 +46,8 @@ public typealias TaskId = String
 
 public typealias TaskRunId = String
 
+public typealias OfferId = String
+
 public typealias ErrandId = String
 
 public typealias WishId = String

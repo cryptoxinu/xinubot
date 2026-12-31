@@ -3,7 +3,8 @@ import { isSeenAlong } from './along.ts';
 import { compare, isEmptyValue, type Now } from './canonical.ts';
 import { untold } from './map.ts';
 import type { LineRow } from './store.ts';
-import type { ErrandRecord, Errand, Field, KeptField, KeptPage, PageMap, Plan } from './types.ts';
+import type { FileGiven } from './tab.ts';
+import type { Button, ErrandRecord, Errand, Field, KeptField, KeptPage, PageMap, Plan } from './types.ts';
 
 export const RANK = { none: 0, unknown: 1, payment: 2 } as const;
 export interface FieldNow {
@@ -20,16 +21,22 @@ const stopNaming = (why: string): never => {
 };
 const shownIn = (f: Field, l: LineRow): string => (f.kind === 'check' && l.value === '' ? 'false' : l.value);
 
-/** The file that a field was given last in this page, by its digest. */
-export type Given = (field: string) => string | undefined;
+/** The file that a field was given last in this page, by its digest, and what became of it. */
+export type Given = (field: string) => FileGiven | undefined;
 /** Each field of the page beside its line. One that has no line has to be empty (rule 10). */
 export const stateOf = (map: PageMap, lines: readonly LineRow[], given: Given): FieldNow[] =>
   map.fields.map((f) => {
     const l = lines.find((x) => x.field === f.id);
     if (f.kind === 'file' && l?.source.kind === 'file') {
       // Two files can have one name.
-      const isIt = given(f.id) === l.value && isAttached(map, f, l.source.name);
+      const last = given(f.id);
+      const isIt = last?.digest === l.value && isAttached(map, f, l.source.name, last.is);
       return { field: f.id, now: isIt ? 'matches' : isEmptyValue(f.kind, f.value) ? 'empty' : 'differs' };
+    }
+    // Nobody can read it, so it counts when it was typed here and something stands there.
+    if (l?.source.kind === 'new_password' && f.isNew === true) {
+      const isEmpty = isEmptyValue(f.kind, f.value);
+      return { field: f.id, now: isEmpty ? 'empty' : given(f.id) === undefined ? 'differs' : 'matches' };
     }
     if (l !== undefined) return { field: f.id, now: compare(f.kind, shownIn(f, l), baseName(f)) };
     return { field: f.id, now: isEmptyValue(f.kind, f.value) ? 'matches' : 'differs' };
@@ -37,10 +44,15 @@ export const stateOf = (map: PageMap, lines: readonly LineRow[], given: Given): 
 /** A browser puts a folder that is none before the name of a file. */
 const baseName = (f: Field): string => (f.kind === 'file' ? (f.value.split(/[\\/]/).at(-1) ?? '') : f.value);
 
-/** It stands in its field, or the page has taken it already and says its name. */
-const isAttached = (map: PageMap, f: Field, name: string): boolean =>
-  compare('file', name, baseName(f)) === 'matches' ||
-  (isEmptyValue(f.kind, f.value) && map.text.includes(name));
+/**
+ * It stands in its field and goes with the form, or the site has it already and the page says its name. The name alone
+ * proves nothing: many a page shows it before anything was sent, and still does when the site has refused the file.
+ */
+const isAttached = (map: PageMap, f: Field, name: string, is: FileGiven['is']): boolean =>
+  is === 'up'
+    ? compare('file', name, baseName(f)) === 'matches' ||
+      (isEmptyValue(f.kind, f.value) && map.text.includes(name))
+    : is === 'stands' && compare('file', name, baseName(f)) === 'matches';
 
 /** The page asks for nothing beyond what was signed: whom it sends to, and what it binds the owner to. */
 export function requireSamePlace(e: Errand, record: ErrandRecord, map: PageMap): void {
@@ -56,13 +68,24 @@ export function requireSamePlace(e: Errand, record: ErrandRecord, map: PageMap):
 export const keptOn = (plan: Pick<Plan, 'pages' | 'more'>, page: number): KeptPage[] =>
   [...plan.pages, ...plan.more].filter((x) => x.page === page);
 
+/** The one that is pressed there, by its last word. */
+export const buttonOn = (kept: readonly KeptPage[]): Button | undefined =>
+  kept.findLast((k) => k.button !== undefined)?.button;
+/** The pages of which nobody has said which of their buttons is pressed, with those that it can be. */
+export const undecided = (plan: Pick<Plan, 'pages' | 'more'>): { page: number; buttons: Button[] }[] =>
+  [...new Set([...plan.pages, ...plan.more].map((k) => k.page))].flatMap((page) => {
+    const kept = keptOn(plan, page);
+    const buttons = kept.flatMap((k) => k.buttons);
+    return buttonOn(kept) !== undefined || buttons.length === 0 ? [] : [{ page, buttons }];
+  });
+
 const quoted = (s: string): string => `"${s.slice(0, 200)}"`;
 const choiceIn = (f: KeptField, value: string): string | undefined =>
   f.options?.find((o) => o.value === value)?.text;
 /** The words by which the owner knew this field, and what stands in it, are those of the page that they signed for. */
 function requireSameWords(f: Field, was: KeptField): void {
   const words = (x: KeptField): unknown[] => [
-    ...[x.label, x.kind, x.consent, x.link, x.mark, choiceIn(x, f.value)],
+    ...[x.label, x.kind, x.isNew, x.consent, x.link, x.mark, choiceIn(x, f.value)],
   ];
   const then = words(was);
   // Its help is left out, for a page counts there how many letters are left.
@@ -95,6 +118,8 @@ export function requireAsSigned(
   if (control?.class !== o.is) stop('this control is not what it was when the owner signed');
 
   const kept = keptOn(e.plan, map.page);
+  // One button is signed for: its word, what it adds and where it sends the page. Any other is not pressed, whatever it does.
+  if (buttonOn(kept)?.id !== control?.id) stop('this is not the button that stands on the sheet');
   if (map.to.some((x) => !kept.some((k) => k.to.includes(x))))
     stop('the form would go to another address than the one on the sheet');
   const values = o.lines.map((l) => l.value);
@@ -115,7 +140,7 @@ export function requireAsSigned(
     if (states.get(f.id) !== 'matches')
       stopNaming(`the field ${quoted(f.label)} does not hold what is on the sheet`);
     // A page that has taken a file at once empties its field, and says the name beside it.
-    const isTaken = f.kind === 'file' && o.given(f.id) !== undefined;
+    const isTaken = f.kind === 'file' && o.given(f.id)?.is === 'up';
     if (f.required && isEmptyValue(f.kind, f.value) && !isTaken)
       stopNaming(`the page wants something in ${quoted(f.label)}`);
     if (f.invalid !== undefined && !isEmptyValue(f.kind, f.value))

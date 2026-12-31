@@ -12,6 +12,8 @@ import Testing
   private static let sound = [
     "shared/Packages/XinuSpeech/Sources/System/", "ios/Platform/Speech/",
     "mac-client/Platform/Speech/",
+    // What a camera of the owner hears while they look at it.
+    "shared/Packages/XinuRooms/Sources/XinuRooms/LookSpeaker.swift",
   ]
 
   private static let voice = "shared/Packages/XinuSpeech/Sources/System/VoiceMaker.swift"
@@ -76,7 +78,7 @@ import Testing
     }
   }
 
-  @Test func onlyThreeFoldersTouchSound() throws {
+  @Test func onlyTheNamedPlacesTouchSound() throws {
     let imports =
       /(?m)^\s*(?:@preconcurrency )?import (?:Speech|AVFAudio|CoreAudio|AudioToolbox|CallKit)\b/
     var seen = 0

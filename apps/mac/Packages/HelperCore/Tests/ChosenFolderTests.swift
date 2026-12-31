@@ -5,10 +5,17 @@ import XinuProtocol
 
 @testable import HelperCore
 
+/// Without a link on the way, as the panel gives it. `resolvingSymlinksInPath` leaves out `/private`, and `/var` is a link.
+private func realFolder() throws -> URL {
+  let real = try #require(realpath(URL.forTests.path(percentEncoded: false), nil))
+  defer { free(real) }
+  return URL(filePath: String(cString: real), directoryHint: .isDirectory)
+}
+
 @Test func chosenFolderIsPinnedAndCanBeWithdrawn() async throws {
   let storage = MemoryStorage()
   let state = try StateBox(storage: storage)
-  let root = URL.forTests.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+  let root = try realFolder().appending(path: UUID().uuidString)
   let fm = FileManager.default
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
@@ -55,7 +62,7 @@ import XinuProtocol
 }
 
 @Test func chosenFolderOnlyReplacesTheVersionThatWasRead() async throws {
-  let root = URL.forTests.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+  let root = try realFolder().appending(path: UUID().uuidString)
   let fm = FileManager.default
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }

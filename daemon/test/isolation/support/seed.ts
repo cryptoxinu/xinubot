@@ -90,7 +90,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
 const UNMARKED = [
   ...['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'],
   ...['quantity', 'limit_micro', 'fill_micro', 'cost_micro'].map((c) => `system_orders.${c}`),
-  ...['system_marks.micro', 'health_days.value'],
+  ...['system_marks.micro', 'health_days.value', 'task_offers.points'],
 ];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
 const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state', 'collections'];

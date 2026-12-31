@@ -191,9 +191,14 @@ test('plan.held_here: a talk that was set to a plan at its limit says when that 
   const id = await d.thread();
   const choice = fixed({ ...second, profile });
   await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
-  assert.equal(await d.ask(id, 'Hello'), 'failed');
+  const run = (await d.phone.send(id, 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(run), 'needs_owner');
   assert.match(lastWords(d), /the plan limit is reached; resets/);
   assert.equal(d.probe.sessions.length, 0, 'the plan was not asked');
+  await d.waited(3_660_000);
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.match(lastWords(d), /From the plan/);
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
 });
 
 /** A tool whose one act waits for the owner. */
@@ -234,11 +239,11 @@ test('audit N2: an approved action runs after the owner says yes', async (t) => 
 
 // audit N3: a tool call and its result belong in the history, so a later session is told the tool ran.
 test('audit N3: a later session is handed over the earlier tool call', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const lookup = fakeTool('finder', { find: { does: () => words('the answer is 42') } });
   const d = await planDaemon(
     t,
     [
-      callsTool('lookup', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]),
+      callsTool('finder', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]),
       answers('Anything else?'),
     ],
     { tools: [lookup] },
@@ -250,7 +255,7 @@ test('audit N3: a later session is handed over the earlier tool call', async (t)
   assert.equal(d.probe.sessions.length, 2, 'each message opened its own fresh session');
   const handover = handoverOf(d.probe.sessions[1] as ProbeSession);
   assert.match(handover, /used a tool/, 'the second session is told the earlier tool call happened');
-  assert.match(handover, /lookup/, 'and which tool it was');
+  assert.match(handover, /finder/, 'and which tool it was');
 });
 
 // audit N6: the system prompt and tool descriptions pass the same outbound filter as the native lane.
@@ -275,7 +280,7 @@ test('audit N9: a reached plan limit opens a breaker', async (t) => {
     ]);
   const d = await planDaemon(t, [limited]);
   const state = await d.ask(await d.thread(), 'Go.');
-  assert.equal(state, 'failed', `a reached limit ends the turn; got ${state}`);
+  assert.equal(state, 'needs_owner', `a reached limit waits for the plan; got ${state}`);
   const held = d.rows('SELECT provider, until FROM breakers');
   assert.ok(held.length > 0, 'the limit is reported to a breaker so the next message is held back');
   assert.ok(Number(held[0]?.['until']) > Date.now(), 'the breaker holds until the reset time');
@@ -1001,11 +1006,11 @@ test('one_message: a plan that the owner picks in a running talk is asked what t
 // wrongly finished as done, which would leave the owner with no answer. RED before the OWN-1 fix: ending on
 // `output !== null` finished the run as done, so no child opened and the owner was never answered.
 test('EN-18: a restart after a tool ran resumes, answers once, and does not run the tool again', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const lookup = fakeTool('finder', { find: { does: () => words('the answer is 42') } });
   let release: () => void = () => undefined;
   const held = new Promise<void>((r) => (release = r));
   const toolThenStall: Step = async (opts) => {
-    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'lookup');
+    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'finder');
     if (def === undefined) throw new Error('the child was given no lookup tool');
     await def.handler({ operation: 'find', args: { text: 'q' } });
     await held;

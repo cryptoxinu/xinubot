@@ -226,7 +226,7 @@ public final class SystemNetwork: NetworkReading {
   }
 
   /// By their numbers. Nil when the system does not name them.
-  static func interfaces() -> [Int: NetworkInterface]? {
+  static func interfaces(requireAll: Bool = false) -> [Int: NetworkInterface]? {
     var head: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&head) == 0 else { return nil }
     defer { freeifaddrs(head) }
@@ -236,10 +236,19 @@ public final class SystemNetwork: NetworkReading {
     while let one = next?.pointee {
       next = one.ifa_next
       let index = Int(if_nametoindex(one.ifa_name))
-      guard index != 0 else { continue }
+      guard index != 0 else {
+        if requireAll { return nil }
+        continue
+      }
       let name = String(cString: one.ifa_name)
       var face = all[index] ?? NetworkInterface(name: name, link: links[name])
-      if let own = own(one) { face.own.append(own) }
+      if let own = own(one) {
+        face.own.append(own)
+      } else if requireAll, let address = one.ifa_addr,
+        [AF_INET, AF_INET6].contains(Int32(address.pointee.sa_family))
+      {
+        return nil
+      }
       all[index] = face
     }
     return all

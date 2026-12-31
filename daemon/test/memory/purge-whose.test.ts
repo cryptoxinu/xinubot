@@ -10,6 +10,7 @@ import { type RowPlace, rowPlaces } from '../../src/memory/purge/rows.ts';
 import { shownTo, wordsShownTo } from '../../src/memory/purge/shown.ts';
 import { hasRule } from '../../src/memory/purge/whose.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 /*
  * The card of a purge names to a device only what that device is told of elsewhere, and a kind of row of which nobody has
@@ -177,6 +178,33 @@ test('purge.whose: the card itself says it so', async (t) => {
   const tablet = await on(TABLET);
   assert.match(tablet, /quokkatown opens with \[vault: private\]/);
   assert.doesNotMatch(tablet, /The cabin/);
+});
+
+test('purge.whose: a travel offer and a site visit belong to the device of the private run', async (t) => {
+  const x = await memoryStart(t);
+  const talk = x.chat({ privateTo: DEVICE });
+  await x.tell(talk, 'Find a train to Verona.');
+  const offer = id('ofr', 1);
+  const visit = x.tx((tx) => {
+    const run = tx.prepare('SELECT id FROM runs WHERE thread_id = ?').get([talk]);
+    assert.ok(run);
+    const runId = String(run['id']);
+    tx.prepare(
+      `INSERT INTO task_offers (id, run_id, source, seen_at, kind, fields, code, fresh_until, created_at)
+       VALUES (?, ?, 'train', 1, 'train', '{}', 'unknown', 2, 1)`,
+    ).run([offer, runId]);
+    const site = tx
+      .prepare(
+        `INSERT INTO site_pace (person, origin, run_id, last_at, day, count, created_at)
+       VALUES ('owner', 'https://rondo.example', ?, 1, '2026-01-01', 1, 1) RETURNING rowid`,
+      )
+      .get([runId]);
+    assert.ok(site);
+    return `spc:${String(site['rowid'])}`;
+  });
+  const refs = [offer, visit];
+  assert.deepEqual(seenBy(x, DEVICE, refs), refs);
+  assert.deepEqual(seenBy(x, TABLET, refs), []);
 });
 
 test('purge.whose: projects and jobs in the bot’s Mac are shown only where their talk is visible', async (t) => {

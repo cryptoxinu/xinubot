@@ -73,24 +73,17 @@ struct SuiteSentence: View {
 
   var body: some View {
     Sentence(alignment: .center) {
-      // Each word has a place of its own, and VoiceOver says them as one.
-      ForEach(Array(Self.start.split(separator: " ").enumerated()), id: \.offset) { index, part in
-        word(String(part)).accessibilityLabel(Self.start).accessibilityHidden(index > 0)
-      }
+      Sentence.words("Xinu Bot will read your").font(Letters.note).foregroundStyle(Tint.ink)
       ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
-        if index > 0, index == parts.count - 1 { word("and") }
+        if index > 0, index == parts.count - 1 {
+          Text("and").font(Letters.note).foregroundStyle(Tint.ink)
+        }
         PartPill(
           name: ConnectionWords.small(part.name), isOn: !leftOut.contains(part.id),
           id: "part.\(part.id)"
         ) { toggle(part.id) }
       }
     }
-  }
-
-  private static let start = "Xinu Bot will read your"
-
-  private func word(_ word: String) -> some View {
-    Text(verbatim: word).font(Letters.note).foregroundStyle(Tint.ink)
   }
 
   /// One part stays, for without any there is nothing to connect.

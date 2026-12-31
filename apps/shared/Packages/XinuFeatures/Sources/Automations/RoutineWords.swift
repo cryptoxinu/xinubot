@@ -13,6 +13,7 @@ enum RoutineWords {
   static let tryCheck = "Try its check"
   static let startAgain = "Start it again"
   static let approve = "Approve it"
+  static let askFirst = "Ask me each time"
   static let changeWaits =
     "A change waits for your approval. Until then it goes on as you approved it."
 
@@ -50,6 +51,17 @@ enum RoutineWords {
     }
   }
 
+  /// What it does to others each time, one line for each. The names in it are somebody's words.
+  static func acts(_ acts: [AutomationAct]) -> [String] {
+    acts.map {
+      let what = MarkedText.legible($0.words)
+      return $0.asks ? "Asks you each time: \(what)" : "Each time, without asking you: \(what)"
+    }
+  }
+
+  /// When it starts, in the words of the Mac, as the beginning of a line.
+  static func when(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
+
   static func next(_ view: AutomationView, now: Date) -> String? {
     view.next.first.map { "Next \(Words.at(Date(millis: $0), now: now))" }
   }
@@ -78,10 +90,21 @@ enum RoutineWords {
   }
 
   /// What it costs and how that is reached, as the Mac worked it out, and how urgent it is.
-  static func cost(_ view: AutomationView) -> String {
+  static func cost(_ view: AutomationView, isEditing: Bool = false) -> String {
     let first = MarkedText.legible(view.cost.words)
-    let urgent = priority(view.priority)
-    return "\(first) \(urgent.prefix(1).uppercased() + urgent.dropFirst())."
+    // Before the first approval, only the latest sheet says what would run.
+    let level: String
+    if view.approvedVersion == nil,
+      case .string(let proposed)? = view.waiting?.automation["priority"]
+    {
+      level = proposed
+    } else {
+      level = view.priority
+    }
+    let urgent = priority(level)
+    let line = "\(first) \(urgent.prefix(1).uppercased() + urgent.dropFirst())."
+    if view.hasChangeWaiting { return "Approved version\n\(line)" }
+    return isEditing ? "Saved version\n\(line)" : line
   }
 
   /// Saving switches nothing on. `view`: how the routine stands since then.

@@ -32,7 +32,13 @@
             digest: sha256Hex(words)),
         ], consents: [], later: ErrandLater(known: true, files: [], pages: 0),
         releases: ErrandReleaseCount(steps: 0, submit: true), obligation: .none, puzzle: false,
-        carries: ErrandCarries(to: ["POST https://apply.example/founders"], names: ["campaign"]),
+        carries: ErrandCarries(
+          to: ["POST https://apply.example/founders"], names: ["campaign"],
+          buttons: [
+            ErrandButton(
+              page: 1, label: "Submit application", to: "POST https://apply.example/founders",
+              sends: "round = seed")
+          ]),
         money: ErrandMoney(
           said: ["Applying is free of charge."], count: 1,
           digest: sha256Hex("Applying is free of charge.")),

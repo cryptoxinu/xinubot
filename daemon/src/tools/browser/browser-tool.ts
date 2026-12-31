@@ -178,11 +178,13 @@ export function browserTool(p: BrowserToolParts): Tool {
     const leads = (act.kind === 'click' || act.kind === 'key') && now.url !== null ? now.url : null;
     const isPage = leads !== null && /^https?:/.test(leads);
     const target = targetOf(now, { account, url });
+    const xPosts = pressGateFor(url)?.xPosts?.(watched(o, act, now, url, ctx));
     const looksUp = op === 'act' && target['class'] === 'lookup';
     const found = looksUp && act.kind === 'type' && (await p.addresses().holds(ctx.threadId, act.text));
     return {
       ...{ subject: looksUp ? (siteOfLookup(target)[0] ?? null) : null, risks: risksOf(act, now.class) },
       ...{ machine: 'host', account, target },
+      ...(xPosts === undefined ? {} : { xPosts }),
       payload: shownAct({ act, now, url, files, downloads: op === 'download' }),
       ...(text === null
         ? {}
@@ -349,6 +351,8 @@ export function browserTool(p: BrowserToolParts): Tool {
         },
       };
       const was = o.page?.url ?? o.address;
+      if (ctx.approved !== undefined)
+        await pressGateFor(was)?.look?.(watched(o, a, browser.judged(o, snapshotId, a), was, ctx));
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
       const key = ctx.key ?? '';
@@ -567,26 +571,33 @@ export const watched = (
   now: Pick<Judged, 'class' | 'facts' | 'raw'>,
   url: string,
   ctx: Pick<ToolContext, 'runId' | 'key' | 'stepId'>,
-): WatchedPress => ({
-  ...{ runId: ctx.runId, tab: o.id, actionId: ctx.key, url },
-  ...{ kind: a.kind, control: now.facts?.name ?? '', opensFileChooser: now.facts?.opensFileChooser === true },
-  ...(a.kind === 'type'
-    ? {
-        typed: {
-          ...{ text: a.text, replace: a.replace === true, stepId: ctx.stepId },
-          field: now.raw?.name || now.facts?.name || a.ref,
-          search:
-            now.facts?.role === 'searchbox' ||
-            now.raw?.inputType === 'search' ||
-            now.raw?.form?.isSearch === true,
-        },
-      }
-    : {}),
-  isHarmless: now.class === 'read' || now.class === 'lookup' || a.kind === 'hover' || a.kind === 'scroll',
-  fields: (now.raw?.form?.fields ?? []).flatMap((f) =>
-    f.value === null || /^(?:search|query)$/i.test(f.label) ? [] : [f.value],
-  ),
-});
+): WatchedPress => {
+  const around = (now.raw?.form?.fields ?? []).flatMap((f) =>
+    f.value === null || /^(?:search|query)$/i.test(f.label) ? [] : [{ label: f.label, value: f.value }],
+  );
+  return {
+    ...{ runId: ctx.runId, tab: o.id, actionId: ctx.key, url },
+    ...{
+      kind: a.kind,
+      control: now.facts?.name ?? '',
+      opensFileChooser: now.facts?.opensFileChooser === true,
+    },
+    ...(a.kind === 'type'
+      ? {
+          typed: {
+            ...{ text: a.text, replace: a.replace === true, stepId: ctx.stepId },
+            field: now.raw?.name || now.facts?.name || a.ref,
+            search:
+              now.facts?.role === 'searchbox' ||
+              now.raw?.inputType === 'search' ||
+              now.raw?.form?.isSearch === true,
+          },
+        }
+      : {}),
+    isHarmless: now.class === 'read' || now.class === 'lookup' || a.kind === 'hover' || a.kind === 'scroll',
+    ...{ fields: around.map((f) => f.value), labels: around.map((f) => f.label) },
+  };
+};
 
 /** Why an approved press has no page to show for it, although the site answered. */
 const noPage = (seen: Snapshot | undefined): string =>

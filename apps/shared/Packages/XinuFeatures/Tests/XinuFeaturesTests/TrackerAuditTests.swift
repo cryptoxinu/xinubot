@@ -44,7 +44,7 @@ import XinuStore
     return ProposalRecord(
       id: "prp_both", kind: .trackerField, target: "work/pipeline",
       diff: blocks.map { $0 + "\n" }.joined(separator: "\n"), origin: .untrusted,
-      source: .object(source), tainted: true, state: .open, createdAt: 1)
+      source: .object(source), tainted: true, state: .open, createdAt: 1_800_000_000_000)
   }
 
   @Test(arguments: [true, false])

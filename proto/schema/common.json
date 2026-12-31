@@ -129,6 +129,12 @@
       "maxLength": 30,
       "examples": ["trn_01JZ0000000000000000000000"]
     },
+    "OfferId": {
+      "type": "string",
+      "pattern": "^ofr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["ofr_01JZ0000000000000000000000"]
+    },
     "ErrandId": {
       "type": "string",
       "pattern": "^ern_[0-9A-HJKMNP-TV-Z]{26}$",

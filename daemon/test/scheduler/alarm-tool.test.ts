@@ -140,10 +140,26 @@ test('alarm.ordered: a yes to the offer of the bot sets one, one line says it, a
   assert.deepEqual(await kinds(), []);
 });
 
+test('alarm.read_only: asking what a page says leaves its alarm unset', async (t) => {
+  const { x, ask, alarms } = await lab(
+    t,
+    [remind('Take the pills'), says('It is set.'), readsPage(), remind('Renew your pass'), says('Done.')],
+    { tools: [page()] },
+  );
+  await ask('Remind me in 20 minutes to take the pills. Use a real alarm.');
+  await ask('What does the page say?');
+  assert.deepEqual(await alarms(), ['Take the pills']);
+  await x.stop();
+});
+
 test('alarm.ordered: what was read on the way takes nothing from an order, and each act can be undone', async (t) => {
   let slug = '';
   const turns: (() => Turn)[] = [
-    ...[readsPage, () => remind('Renew your pass'), () => says('It is set.')],
+    ...[
+      readsPage,
+      () => remind('Renew your pass', { alarmWords: 'wake me in time' }),
+      () => says('It is set.'),
+    ],
     ...[readsPage, () => schedule('disable', { slug }), () => says('Off.')],
   ];
   const { x, ask, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });

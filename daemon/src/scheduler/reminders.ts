@@ -172,11 +172,12 @@ function withoutHolidays(asked: WhenAsked): { asked: WhenAsked; holidays: boolea
   };
 }
 const isPaused = (s: Stored): boolean => s.holds.some((h) => h.cause === 'owner');
-/** Nobody but the owner asks to be reminded again and again (R-447), and only work that they ordered sets a real alarm (R-641). */
-function onlyAsked(a: Automation, { by, provenance, alarmAsked }: Asked): void {
+/** Nobody but the owner asks to be reminded again and again (R-447), or for a real alarm (R-641). */
+function onlyAsked(a: Automation, { by, provenance, nagAsked, alarmAsked }: Asked): void {
   const isOwners = (provenance ?? (by === 'owner' ? 'user' : 'bot')) === 'user';
   const { nag, alarm } = reminderParams(a.job?.params ?? {});
-  if (nag !== undefined && !isOwners) refuse('only the owner can ask to be reminded again and again', 'nag');
+  if (nag !== undefined && !isOwners && nagAsked !== true)
+    refuse('only the owner can ask to be reminded again and again', 'nag');
   if (alarm === true && by !== 'owner' && alarmAsked !== true)
     refuse('a real alarm is set only in work that the owner ordered', 'alarm');
 }

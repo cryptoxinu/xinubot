@@ -7,6 +7,7 @@ import type { Logger } from '../../src/log.ts';
 import { sayWaysOut, WaysOut } from '../../src/house/local/ways-out.ts';
 import { type Faces, isFrom, whyNot } from '../../src/house/near/judge.ts';
 import { nearProgram } from '../../src/house/near/program.ts';
+import { simulatedOpen } from '../../src/house/near/send.ts';
 import {
   type Answer,
   LONGEST_TYPE,
@@ -203,7 +204,16 @@ async function started(
     if ('event' in m) isReady = true;
     else answers.get(m.id)?.(m);
   });
-  nearProgram({ stream: its, host: itsHost, port: d.port, faces, isFrom: isFromIt, clock, log });
+  nearProgram({
+    open: simulatedOpen,
+    stream: its,
+    host: itsHost,
+    port: d.port,
+    faces,
+    isFrom: isFromIt,
+    clock,
+    log,
+  });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(isReady, false, 'before the first word of Xinu Host it would refuse every device');
   sayWaysOut(host, null);

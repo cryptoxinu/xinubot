@@ -43,7 +43,8 @@ const DAY_MS = 24 * 60 * 60_000;
 /** 07, section 13.3. */
 export const MANDATE_MS = 90 * DAY_MS;
 export const LONGEST_MS = 365 * DAY_MS;
-const AWAY_DAYS = 3;
+/** As long as it counts: what the owner has signed goes on while they are away, unless they choose fewer days (R-707). */
+const AWAY_DAYS = MANDATE_MS / DAY_MS;
 export const MAX_TERMS = 40;
 /** As long as an offer moves its end by less than this, it stays as another device may have it open. */
 const SAME_END_MS = DAY_MS;

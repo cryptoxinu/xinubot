@@ -150,7 +150,9 @@ enum AfterSend: Equatable {
   // MARK: Its words
 
   /// Its words change with each second.
-  var isCounting: Bool { if case .goes = self { true } else { false } }
+  var countdownUntil: Date? {
+    if case .goes(_, let at) = self { Date(millis: at) } else { nil }
+  }
 
   /// `place`: "on this Mac", or on the device that the owner calls so.
   func title(
@@ -195,6 +197,27 @@ enum AfterSend: Equatable {
   }
 }
 
+/// Draw only the part that counts down. A row can stay on screen long after its deadline.
+struct Countdown<Content: View>: View {
+  let until: Date
+  let now: () -> Date
+  let content: (Date) -> Content
+  @State private var ended: Date?
+
+  var body: some View {
+    if ended == until || now() >= until {
+      content(max(until, now()))
+    } else {
+      TimelineView(.periodic(from: .now, by: 1)) { _ in
+        let time = now()
+        content(time).onChange(of: time >= until, initial: true) {
+          if time >= until { ended = until }
+        }
+      }
+    }
+  }
+}
+
 /// It counts the seconds until it goes, and then says what is known. That can stand there for days, and no clock runs.
 struct AfterSendLine: View {
   let state: AfterSend
@@ -211,8 +234,8 @@ struct AfterSendLine: View {
 
   var body: some View {
     Group {
-      if state.isCounting {
-        TimelineView(.periodic(from: .now, by: 1)) { words(at: max($0.date, now)) }
+      if let until = state.countdownUntil {
+        Countdown(until: until, now: { max(.now, now) }) { words(at: $0) }
       } else {
         words(at: now)
       }

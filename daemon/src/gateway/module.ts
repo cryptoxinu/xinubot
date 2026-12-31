@@ -11,6 +11,7 @@ import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
 import { LateWords } from './late-words.ts';
+import { NewLogins } from './new-logins.ts';
 import { Admission, AdmissionFeed } from './link.ts';
 import { ENROLLED, Newcomers } from './newcomers.ts';
 import { Offered } from './offered.ts';
@@ -258,6 +259,7 @@ export function gatewayModule(o: {
 
       host.provide('fileWords', files);
       host.provide('lateWords', late);
+      host.provide('newLogins', new NewLogins({ host: h, intake }));
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);

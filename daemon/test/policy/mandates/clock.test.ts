@@ -64,7 +64,7 @@ test('clock.wrong: work that nobody attends waits, and one notice says why', asy
 test('clock.wrong: the OK to its notice on a paired device sets it right, and nothing is spent twice', async (t) => {
   const lab = await withSilence(t);
   const { p } = lab;
-  const id = await lab.made({ add: [lab.thread('th-1', { perDay: 2 })] });
+  const id = await lab.made({ awayDays: 3, add: [lab.thread('th-1', { perDay: 2 })] });
   const w = await lab.bound(id);
   assert.equal((await p.act(w.ctx, lab.replyIn('th-1', 'One'))).action?.state, 'confirmed');
   const talk = await p.atWork({ thread: p.thread() });
