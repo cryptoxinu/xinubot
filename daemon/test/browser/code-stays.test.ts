@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import type { Page } from 'playwright-core';
 import type { BrowserAct } from '../../src/browser/classify.ts';
 import { browserModule } from '../../src/browser/module.ts';
@@ -264,7 +265,7 @@ async function lab(t: TestContext) {
     browser.carry(o, { id: 'snp_1', act, check: () => void log.push('looks'), ...more });
   /** As the sink of the vault does it. */
   const gives = () => carries({ kind: 'type', ref: 'e1', text: CODE, replace: true }, { only: SITE });
-  const does = (args: Record<string, unknown>) => x.call(w, 'browser', { tab: o.id, ...args } as never);
+  const does = (args: JsonObject) => x.call(w, 'browser', { tab: o.id, ...args });
   const presses = () => does({ op: 'act', snapshotId: 'snp_1', action: { kind: 'click', ref: 'e2' } });
   return { x, w, browser, o, log, state, host, carries, gives, does, presses };
 }

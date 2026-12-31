@@ -261,14 +261,9 @@ async function asked(
       store.tx((tx) => {
         takeBack(tx, card.id);
         const given = { ...about(card), answer: 'Save it' };
-        show.question.act?.(
-          tx,
-          { id: card.id, threadId: card.threadId } as never,
-          given as never,
-          {
-            deviceId: 'dev_1',
-          } as never,
-        );
+        show.question.act?.(tx, { id: card.id, threadId: card.threadId } as never, given, {
+          deviceId: 'dev_1',
+        } as never);
       });
       await settle();
     },

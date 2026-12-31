@@ -156,7 +156,11 @@ test('ofx.refused: a file that ends early, that is no sound export or whose figu
       await refuses(read(slug, BROKER.replace(from, to)), /do not close in their order/, 'invalid_file');
   }
   await refuses(read('holdings', BROKER.replace('</OFX>', '')), /ends too early/, 'invalid_file');
-  await refuses(read('holdings', BROKER.slice(0, BROKER.indexOf('  <SECLISTMSGSRSV1>'))), /ends too early/);
+  await refuses(
+    read('holdings', BROKER.slice(0, BROKER.indexOf('  <SECLISTMSGSRSV1>'))),
+    /ends too early/,
+    'invalid_file',
+  );
   const typed = BROKER.replace('<OFX>', '<!DOCTYPE OFX [<!ENTITY a SYSTEM "file:///etc/hosts">]><OFX>');
   await refuses(read(PAYMENTS, typed), /document type definition/, 'invalid_file');
   const empty = BANK.replace(/<BANKMSGSRSV1>[^]*<\/BANKMSGSRSV1>\n/u, '');
