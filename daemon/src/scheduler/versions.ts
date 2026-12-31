@@ -344,7 +344,8 @@ export class Versions implements Automations, AutomationDigests {
       job.mayPropose?.(a.job.params, from, r);
     }
     // A reminder may come at any minute (rule 53).
-    if (findJob(a.job?.runner ?? '')?.onTime !== true) requireForm(a, formOf(a, bot, this.#p.taskForm()));
+    if (findJob(a.job?.runner ?? '')?.onTime !== true)
+      requireForm(a, formOf(a, bot, this.#p.taskForm(), from.threadId));
     const [lost] = lostModels(this.#p, a);
     if (lost !== undefined)
       refuse(`no work without the owner can use ${lost.provider}/${lost.model}`, 'models');

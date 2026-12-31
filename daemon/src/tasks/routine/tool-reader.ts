@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { isHeard } from '../../systems/audience.ts';
 import type { ReadStep } from '../../systems/read-step.ts';
 import { findSystem } from '../../systems/rows.ts';
 import { IS_PRICE, type ResultRow } from '../ends/rows.ts';
@@ -23,10 +24,10 @@ function fieldsOf(values: JsonObject): Record<string, string> {
  * rows as any others. A system that is held or paused gives none, and the owner is told that nobody looked.
  */
 export const toolReader = (readStep: () => ReadStep | null): SourceReader => ({
-  whyNot(r, { bot, space, source }) {
+  whyNot(r, { bot, space, audience, source }) {
     if (source.tool === undefined) return 'names no system that reads it';
     const s = findSystem(r, { bot, slug: source.tool.system });
-    return s === null || s.state === 'removed' || s.space !== space
+    return s === null || s.state === 'removed' || s.space !== space || !isHeard(r, audience, s)
       ? 'was read by a system that is gone'
       : null;
   },

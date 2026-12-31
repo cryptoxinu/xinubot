@@ -13,9 +13,14 @@ export type TaskAutomation = Automation & { task: NonNullable<Automation['task']
 export const isOfTask = (a: Automation): a is TaskAutomation => a.task !== undefined;
 /**
  * L89c: what the steps of its task need, and why. Null: the bot has no such task. It throws when the task is there and
- * this may not run it so: with an input that the task does not have, or with a tool that the task does not use.
+ * this may not run it so: with an input that the task does not have, or with a tool that the task does not use. `threadId`:
+ * the talk that is about to make or change it, whose readers will read its cards.
  */
-export type TaskForm = (bot: string, a: TaskAutomation) => { form: 'code' | 'model'; reason: string } | null;
+export type TaskForm = (
+  bot: string,
+  a: TaskAutomation,
+  threadId?: string,
+) => { form: 'code' | 'model'; reason: string } | null;
 /**
  * A run of a model works on the task that its routine names: it is bound to that task as if the owner had asked for it, in
  * the transaction of the run, and is told what to do. It throws when there is no such task any more.
@@ -39,13 +44,18 @@ export const MODEL_EVERY_MS = 24 * 60 * MINUTE;
 const comparesValues = (t: Trigger): boolean =>
   t.kind === 'group' ? t.any.every(comparesValues) : !isTimed(t);
 
-export function formOf(a: Automation, bot: string, taskForm: TaskForm | null = null): Form {
+export function formOf(
+  a: Automation,
+  bot: string,
+  taskForm: TaskForm | null = null,
+  threadId?: string,
+): Form {
   if (isOfTask(a)) {
     if (taskForm === null)
       throw new XinuError('unsupported', 'a task cannot be run by the clock yet', {
         ...{ kind: 'not_built', lane: 'L89c', field: 'task' },
       });
-    const found = taskForm(bot, a);
+    const found = taskForm(bot, a, threadId);
     if (found === null) throw new XinuError('not_found', 'this bot has no such task', { field: 'task' });
     return found.form;
   }

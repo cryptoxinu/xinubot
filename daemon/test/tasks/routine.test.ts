@@ -529,23 +529,45 @@ async function privately(y: Day): Promise<() => void> {
 const askedOf = (y: Day, host: string): string[] =>
   y.web.asked.filter((x) => x.host === host).map((x) => x.path);
 
+const remove = (y: Day): void =>
+  void y.d.store.tx((tx) =>
+    tx.prepare("UPDATE systems SET state = 'removed' WHERE slug = 'morning-prices'").run([]),
+  );
+
 test('tool.private: a shared routine tells nothing of a system that a private talk has made its own', async (t) => {
+  /** What the owner and the others see of a firing after the system went from them in this way. */
+  const after = async (goes: (y: Day) => Promise<void>): Promise<unknown[]> => {
+    const y = await day(t);
+    await y.app.on(ofTask('table'));
+    await y.fires('table');
+    assert.match(y.told().at(-1) ?? '', /Rye/, 'as long as it is shared');
+    const [looked, told] = [askedOf(y, 'example.com').length, y.told().length];
+    await goes(y);
+    const { state, reason } = await y.fires('table');
+    assert.equal(askedOf(y, 'example.com').length, looked, 'and it does not run for them');
+    const said = [...y.told().slice(told), ...y.notices('automation_failed').map((n) => n.text)];
+    assert.ok(!said.some((c) => /Morning prices|Rye|Oats|120/i.test(c)), said.join());
+    // Not since when, which no two days share.
+    return [state, reason, said, (await holds(y, 'table')).replace(/\d{6,}/g, '')];
+  };
+  const hidden = await after(async (y) => (await privately(y))());
+  assert.equal(hidden[0], 'failed');
+  const gone = await after((y) => Promise.resolve(remove(y)));
+  assert.deepEqual(hidden, gone, 'one that is private is to them as one that is not there');
+});
+
+test('tool.private: whether a private system is there is not to be learnt by making a routine', async (t) => {
   const y = await day(t);
-  await y.app.on(ofTask('table'));
-  await y.fires('table');
-  assert.match(y.told().at(-1) ?? '', /Rye/, 'as long as it is shared');
-  const hide = await privately(y);
-  hide();
-  const looked = askedOf(y, 'example.com').length;
-  await y.fires('table');
-  assert.match(y.told().at(-1) ?? '', /Not checked: the grain shop.*The system is not there any more/);
-  assert.doesNotMatch(y.told().at(-1) ?? '', /Rye|Oats|120/);
-  assert.equal(askedOf(y, 'example.com').length, looked, 'and it does not run for them');
-  // Nor is it said that it stands still, or what it is called.
-  await y.state('morning-prices', 'pause');
-  await y.fires('table');
-  assert.match(y.told().at(-1) ?? '', /The system is not there any more/);
-  assert.ok(!y.told().some((c) => /Morning prices/i.test(c)));
+  /** What the answer says, without its signature, which is another one each time. */
+  const saves = (slug: string): Promise<string> =>
+    y.app.put(ofTask(slug, { field: 'price', only: 'down' })).then(() => 'saved', String);
+  assert.equal(await saves('shared'), 'saved');
+  (await privately(y))();
+  const hidden = await saves('look');
+  remove(y);
+  const gone = await saves('look');
+  assert.match(gone, /only a task that runs as code can be watched|needs a model each time/);
+  assert.equal(hidden, gone);
 });
 
 test('tool.private: one that becomes private while it is read is not told either', async (t) => {

@@ -254,6 +254,54 @@ test('in force: with the task its rules go, and rules that cannot be read let no
   assert.equal(await answer(other, other.posts()), 'allow', 'a run without a task reads none');
 });
 
+/** A run of a routine that goes on by its task as it was, for the two do not fit any more (R-707). */
+async function goesOn(t: TestContext, was: TaskJson, now: TaskJson): Promise<Day> {
+  const d = await day(t, now, { isTaken: false });
+  takes(d.p, d.w, { steps: [], sources: [], asItWas: was });
+  return d;
+}
+
+test('in force: a run that goes by the task as it was is bound by what the owner has forbidden since', async (t) => {
+  const d = await goesOn(t, taskWith(), taskWith('Never use Kestrel.'));
+  const { p, w } = d;
+  const no = await p.judge(w.ctx, look(KESTREL));
+  assert.equal(no.answer, 'block');
+  assert.match(p.port('policy').refusalText(no) ?? '', /the owner's rule[^"]*"Never use Kestrel\."/);
+  assert.equal(await answer(d, look(WAYLINE)), 'allow');
+  assert.equal(await answer(d, look(KESTREL), p.run(p.child(w.run.id))), 'block', 'nor does a run below it');
+  // Whoever is given a part of this work is told of it as well.
+  const rules = rulesOfTasks(d.view);
+  const given = p.read((r) => rules.given(r, w.run.id, p.clock.now()));
+  assert.deepEqual(
+    given.map((x) => x.rules.map((rule) => rule.words)),
+    [['Never use Kestrel.']],
+  );
+  // It is the rule as it stands now that counts.
+  d.is.task = taskWith();
+  assert.equal(await answer(d, look(KESTREL)), 'allow');
+});
+
+test('in force: the rules of the task as it was hold beside those of today, and share no yes with them', async (t) => {
+  const both = await goesOn(t, taskWith('Never use Kestrel.'), taskWith('Never use Wayline.'));
+  assert.equal(await answer(both, look(KESTREL)), 'block');
+  assert.equal(await answer(both, look(WAYLINE)), 'block');
+
+  // The same words are one rule, so one yes is enough.
+  const words = 'Never use Kestrel for hotels.';
+  const same = await goesOn(t, taskWith(words), taskWith(words));
+  const once = await same.p.propose(same.w.ctx, look(KESTREL));
+  assert.equal(ruleIds(once.decision).filter((x) => x.startsWith('work.')).length, 1);
+  same.p.decide(once.action?.id ?? '', 'once');
+  assert.equal(await answer(same, look(KESTREL, '/other')), 'allow');
+
+  // The first rule of today is another one than the first of that day.
+  const d = await goesOn(t, taskWith(words), taskWith('Never use Kestrel for trains.'));
+  const { action } = await d.p.propose(d.w.ctx, look(KESTREL));
+  d.p.decide(action?.id ?? '', 'once');
+  d.is.task = taskWith('Never use Kestrel for ferries.');
+  assert.equal(await answer(d, look(KESTREL, '/other')), 'ask');
+});
+
 test('in force: a yes is for the one act that the card shows, and the next one asks anew', async (t) => {
   const d = await day(t, taskWith('Ask me before you send anything.'));
   const { p, w } = d;

@@ -20,7 +20,7 @@ import {
 import type { SaidWhy } from '../plan-types.ts';
 import type { Act, TaskJson } from '../schema/types.ts';
 import type { Tx } from '../../store/index.ts';
-import { isUnreadable } from '../teach/files.ts';
+import { isUnreadable, taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
 import { rowsAtWork } from './at-work.ts';
 import { type HeldTask, verdictOf } from './before.ts';
@@ -32,6 +32,28 @@ import { standing } from './so-far.ts';
 interface AtWork extends HeldTask {
   row: TaskRun;
 }
+
+/** Before the id of a rule that the owner gave after the version of the task by which a run goes. No id has this sign. */
+const SINCE = '~';
+/**
+ * The task as it is now, for a run that goes on by it as it was: what the owner has forbidden since holds for that run too
+ * (R-707). It has no steps to be held against. A rule that was there before in the same words keeps its id, so that a yes
+ * to it counts and it is asked for once.
+ */
+function sinceOf(home: HomeView | null, { row, json, isLater }: AtWork): HeldTask[] {
+  const now = row.asItWas === undefined ? null : taskOf(home, row.bot, row.task);
+  if (now === null) return [];
+  const rules = now.rules.map((rule) => ({
+    ...rule,
+    id: json.rules.find((x) => x.words === rule.words)?.id ?? SINCE + rule.id,
+  }));
+  return [{ json: { ...now, rules }, ...(isLater === true ? { isLater } : {}) }];
+}
+/** What was forbidden since, beside the rules of the version by which the run goes. */
+const withSince = (home: HomeView | null, x: AtWork): TaskJson => {
+  const more = sinceOf(home, x).flatMap(({ json }) => json.rules.filter((rule) => rule.id.startsWith(SINCE)));
+  return more.length === 0 ? x.json : { ...x.json, rules: [...x.json.rules, ...more] };
+};
 
 /** The rule and, where it wants to be asked once for a place, a digest of that place. No id has a dot in it. */
 const idOf = (row: TaskRun, rule: string, origin?: string): string =>
@@ -187,7 +209,8 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
   };
   const given = (r: Reader, runId: string, now: number, but: ReadonlySet<string> = new Set()): TaskJson[] => {
     const held = tasksAt(r, runId, now, true).filter((x) => x.isLater !== true && !but.has(x.row.id));
-    return [...new Map(held.map(({ row, json }) => [`${row.bot}/${json.id}`, json])).values()];
+    const home = view(r);
+    return [...new Map(held.map((x) => [`${x.row.bot}/${x.json.id}`, withSince(home, x)])).values()];
   };
   const came: WorkRules['came'] = (t, a, how, now) => {
     noteCame(t, tasksAt(t, a.runId, now), a, how);
@@ -197,7 +220,7 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
     given: (r, runId, now) => given(r, runId, now),
     above: (r, runId, now) => given(r, runId, now, new Set(taskRunsOf(r, runId).map((x) => x.id))),
     holds: (r, runId, now) =>
-      tasksAt(r, runId, now).some(({ json }) => json.rules.length > 0 || isInOrder(json)),
+      tasksAt(r, runId, now).some((x) => withSince(view(r), x).rules.length > 0 || isInOrder(x.json)),
     stands(t, runId, now) {
       const own = new Set(taskRunsOf(t, runId).map((x) => x.id));
       const lines = tasksAt(t, runId, now).flatMap(({ row, json, reached, isLater }) => {
@@ -265,8 +288,13 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
         : tasks
             .flatMap(({ row }) => openOf(row).map((i) => ofDoubt(row, i)))
             .filter((id) => !saidYes(r, rootId, id));
-      const asks = (ruleIds: string[]): WorkSays => ({ answer: 'ask', ruleIds: [...ruleIds, ...doubts] });
-      const v = verdictOf(tasks, a, ({ task, rule }, origin) =>
+      const asks = (ruleIds: string[]): WorkSays => ({
+        answer: 'ask',
+        ruleIds: [...new Set([...ruleIds, ...doubts])],
+      });
+      const home = view(r);
+      const held = [...tasks, ...tasks.flatMap((x) => sinceOf(home, x))];
+      const v = verdictOf(held, a, ({ task, rule }, origin) =>
         saidYes(r, rootId, idOf(rowOf(task), rule.id, origin)),
       );
       switch (v.is) {
@@ -317,7 +345,9 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
         const sentence = `${flat(site?.label ?? 'this site')} sent the browser away in this run, so nothing opens it again now. Say so in the result`;
         return { work, sentence };
       }
-      const words = task.rules.find((x) => x.id === rule)?.words;
+      const isSince = at !== null && rule.startsWith(SINCE);
+      const has = isSince ? taskOf(view(r), at.bot, at.task) : task;
+      const words = has?.rules.find((x) => x.id === (isSince ? rule.slice(SINCE.length) : rule))?.words;
       const unsure = unsureIn(n);
       return words === undefined
         ? null

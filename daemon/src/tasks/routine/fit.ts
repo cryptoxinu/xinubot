@@ -1,4 +1,5 @@
 import type { HomeView } from '../../bots/home-repo.ts';
+import { type Audience, audienceOfAutomation } from '../../engine/automation-visibility.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
@@ -21,11 +22,17 @@ export interface Fits extends Class {
 /**
  * Whether this automation may run the task that it names as `view` has it, and in which form. It is asked when it is made,
  * when it is put in force and at each firing. Null: the bot has no such task. It throws where the automation asks for
- * something that the task does not have.
+ * something that the task does not have. `audience`: who will read its cards, where a talk is about to change that.
  */
 export function fits(
   r: Reader,
-  o: { view: HomeView | null; bot: string; now: number; tools: readonly Tool[] },
+  o: {
+    view: HomeView | null;
+    bot: string;
+    now: number;
+    tools: readonly Tool[];
+    audience?: Audience | undefined;
+  },
   a: TaskAutomation,
 ): Fits | null {
   const task = taskAt(o.view, o.bot, a.task.name);
@@ -38,5 +45,6 @@ export function fits(
   requireRights(task, a.tools, o.tools);
   const inputs = givenInputs(task, a.task.inputs, dayIn(o.now, ownerZone(r)));
   const has = { hasInputs: inputs.length > 0, hasTools: a.tools.length > 0 };
-  return { task, space, inputs, ...classOf(r, task, { bot: o.bot, space, ...has }) };
+  const audience = o.audience ?? audienceOfAutomation(r, { bot: o.bot, slug: a.slug });
+  return { task, space, inputs, ...classOf(r, task, { bot: o.bot, space, audience, ...has }) };
 }

@@ -7,7 +7,7 @@ import { HOLDS_UP, QUESTIONS_WAIT } from '../gateway/push/gate.ts';
 import type { Tx } from '../store/index.ts';
 import { type Automation, type AutomationId, nameOf } from './automation.ts';
 import { inForce } from './holds.ts';
-import { isTrial } from './convert-offer.ts';
+import { isStaleTrial, isTrial } from './convert-offer.ts';
 import type { Parts } from './parts.ts';
 import { digestFor } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
@@ -74,7 +74,7 @@ export function replacedWork(p: Parts, r: Reader, run: Run): boolean {
   const root = run.id === run.rootId && run.link !== 'handoff' ? run : beganAll(r, run);
   if (root.automation === undefined) return false;
   const s = findAutomation(r, { bot: root.bot, slug: root.automation });
-  if (isTrial(root)) return s === null || !s.enabled || s.holds.length > 0;
+  if (isTrial(root)) return s === null || !s.enabled || s.holds.length > 0 || isStaleTrial(r, root, s);
   if (root.occurrenceId === undefined) return false;
   if (s === null || !s.enabled) return true;
   const a = inForce(p, r, s);
@@ -98,8 +98,10 @@ export function outdatedAsks(p: Parts, r: Reader): Outdated[] {
     if (s !== null && (a === null || !isAsSigned(r, s, a))) return [];
     const now = s === null || a === null ? null : workOf(s, a);
     const runs = all.filter((x) => {
-      const work = begunAs.get([x.root])?.['work'];
       if (s === null) return true;
+      const root = readRun(r, x.root);
+      if (isTrial(root)) return isStaleTrial(r, root, s);
+      const work = begunAs.get([x.root])?.['work'];
       return changed(work, s, now);
     });
     if (runs.length === 0) return [];

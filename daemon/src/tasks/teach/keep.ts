@@ -53,6 +53,7 @@ import {
   type Found,
   isAskedFirst,
   isLineId,
+  meansIt,
   namesIt,
   nothingSaidOf,
   numbered,
@@ -62,6 +63,7 @@ import {
   same,
   stepIds,
   tasksLike,
+  tasksNamed,
   titled,
   titlesIn,
   withoutTitles,
@@ -672,43 +674,46 @@ export class Keep {
     const task = tasks.find((x) => x.name === s.task);
     if (s.act === 'undo') return this.#undo(r, w, s, words, task ?? null, last);
     if (s.act === 'rename') return this.#renaming(tasks, words, s, last.task);
+    const named = tasksNamed(tasks, words);
     if (s.home === 'task') {
       // Whoever says which one it is may be wrong where the words fit several and name none.
-      const alike = s.sure || namedTask(words, tasks.map(known)) !== null ? [] : tasksLike(tasks, words);
+      const alike = s.sure || named.length > 0 ? [] : tasksLike(tasks, words);
       const like = task === undefined ? tasksLike(tasks, words) : alike.length > 1 ? alike : [task];
       const [only] = like;
-      if (only === undefined || like.length > 1)
-        return reply(
-          whichTask(like.length === 0 ? tasks : like, 'Which one should I forget?', (x) => ({
-            ...{ do: 'drop_task', task: x.id },
-          })),
-        );
+      const which = (of: readonly TaskJson[]): Doing | null =>
+        reply(whichTask(of, 'Which one should I forget?', (x) => ({ do: 'drop_task', task: x.id })));
+      if (only === undefined || like.length > 1) return which(like.length === 0 ? tasks : like);
       const wish: Wish = { do: 'drop_task', task: only.id };
       if (s.sure) return { wish };
-      // The model says which task it is and that it is to go. The words have to say both, or the owner is asked.
-      const isNamed =
-        tasks.length === 1 ||
-        namedTask(words, tasks.map(known)) !== null ||
-        tasksLike(tasks, words).some((x) => x.id === only.id);
-      if (OF_A_TASK.test(plain) && takesAway(words)) return isNamed ? { wish } : { wish, asks: true };
+      // The model says which task it is and that it is to go. The words have to say both, of this very task, or the owner
+      // is asked: by a card with each one that can be meant where they name another.
+      const isNamed = meansIt(tasks, words, only);
+      const asked = (): Doing | null =>
+        isNamed || named.length === 0 ? { wish, asks: true } : which([...new Set([...named, only])]);
+      if (OF_A_TASK.test(plain) && takesAway(words)) return isNamed ? { wish } : asked();
       // "Cancel the rental car" is work, and whoever takes it for a removal is wrong (R-529).
       // Where the words may be a text for somebody else, the owner says which it is.
-      if (ORDINARY.test(plain)) return s.asks === true ? { wish, asks: true } : null;
-      return UNLEARNS.test(plain) && takesAway(words) && isNamed ? { wish } : { wish, asks: true };
+      if (ORDINARY.test(plain)) return s.asks === true ? asked() : null;
+      return UNLEARNS.test(plain) && takesAway(words) && isNamed ? { wish } : asked();
     }
     const isClear = s.sure || takesRuleAway(words);
     const removes = (wish: Wish): Doing => (isClear ? { wish } : { wish, asks: true });
     // "Forget that rule": the one that was said last.
     if (nothingSaidOf(words) && last.receipt?.change === 'rule')
       return removes({ do: 'undo', version: last.receipt.version });
-    const named = task !== undefined && namesIt([task], words, task.name) ? task.name : undefined;
-    const like = this.#rulesLike(r, w, words, named);
+    const its = task !== undefined && namesIt([task], words, task.name) ? task.name : undefined;
+    const like = this.#rulesLike(r, w, words, its);
     const [only] = like;
-    if (only !== undefined && like.length === 1)
-      return removes({
+    if (only !== undefined && like.length === 1) {
+      const wish: Wish = {
         ...{ do: 'drop_rule', rule: only.rule },
         ...(only.task === undefined ? {} : { task: only.task.id }),
-      });
+      };
+      // A rule of another task than the one that the words name.
+      const ofTask = only.task?.id;
+      const isOfOther = ofTask !== undefined && named.length > 0 && !named.some((x) => x.id === ofTask);
+      return isOfOther && !s.sure ? { wish, asks: true } : removes(wish);
+    }
     return reply(whichRule(like, s.home));
   }
   /**

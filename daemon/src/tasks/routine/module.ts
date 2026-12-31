@@ -1,5 +1,6 @@
 import { available } from '../pick/available.ts';
 import type { Tx } from '../../store/index.ts';
+import { audienceOfThreads } from '../../engine/automation-visibility.ts';
 import { XinuError } from '../../errors.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
@@ -66,9 +67,10 @@ export const routinesModule = (): DaemonModule => {
         its.answered(t, card.id, action);
       });
 
-      h.provide('taskForm', (bot, a) =>
+      h.provide('taskForm', (bot, a, threadId) =>
         h.store.readTx((r) => {
-          const found = standingOf(p, r, bot, a);
+          const audience = threadId === undefined ? undefined : audienceOfThreads(r, [threadId]);
+          const found = standingOf(p, r, bot, a, audience);
           return found === null ? null : { form: found.form, reason: found.reason };
         }),
       );

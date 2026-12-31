@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import type { Audience } from '../../engine/automation-visibility.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { Registry } from '../../registry.ts';
 import type { ResultRow } from '../ends/rows.ts';
@@ -13,6 +14,10 @@ export interface SourceAt {
   /** The rules of the task about other addresses than those of the place itself: why not, or null. */
   mayOpen?: (addresses: readonly string[]) => string | null;
 }
+/** `audience`: those who read the cards of the routine. What is not for them is to it as if it were not there. */
+export interface SourceFor extends Pick<SourceAt, 'bot' | 'space' | 'source'> {
+  audience: Audience;
+}
 /**
  * The rows of a place, or in words for the owner why nobody could look. A failure is thrown. `mayTell`: whether those who
  * read the cards of the routine may be told of this, asked in the transaction that tells them.
@@ -23,7 +28,7 @@ export type SourceRead = (
 /** Reads the places of one route by code alone (rule 42). */
 export interface SourceReader {
   /** Null when code can read this place now; else why not, as the end of "“Kestrel” …". */
-  whyNot(r: Reader, at: SourceAt): string | null;
+  whyNot(r: Reader, at: SourceFor): string | null;
   read(at: SourceAt, signal: AbortSignal): Promise<SourceRead>;
 }
 const readers = new Registry<Route, SourceReader>('reader of a place of a task');
@@ -56,15 +61,15 @@ const WHY: Readonly<Record<Route, string>> = {
 export function classOf(
   r: Reader,
   task: TaskJson,
-  at: { bot: string; space: string; hasInputs: boolean; hasTools: boolean },
+  at: { bot: string; space: string; audience: Audience; hasInputs: boolean; hasTools: boolean },
 ): Class {
   if (task.sources.length === 0) return model('It names no place that code can read.');
   for (const source of task.sources) {
     if (source.route === 'fetch' && (task.result.fields?.length !== 1 || task.result.fields[0] !== 'price'))
       return model('The page reader checks a single price only.');
     const reader = readerOf(source.route);
-    const why =
-      reader === undefined ? WHY[source.route] : reader.whyNot(r, { bot: at.bot, space: at.space, source });
+    const { bot, space, audience } = at;
+    const why = reader === undefined ? WHY[source.route] : reader.whyNot(r, { bot, space, audience, source });
     if (why !== null) return model(`“${source.label}” ${why}.`);
   }
   // How a step is worded says nothing for sure. What does more than read needs a tool, and no code has one.

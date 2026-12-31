@@ -1,5 +1,6 @@
 import { available, pathOfTask } from '../pick/available.ts';
 import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
+import type { Audience } from '../../engine/automation-visibility.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
@@ -42,8 +43,14 @@ export function pin(p: StandingParts, t: Tx, id: AutomationId, a: TaskAutomation
   ).run([stateAccount(id), STREAM, `${task} ${change}`, p.clock.now()]);
 }
 
-const fitsAt = (p: StandingParts, r: Reader, view: HomeView | null, bot: string, a: TaskAutomation) =>
-  fits(r, { view, bot, now: p.clock.now(), tools: p.tools() }, a);
+const fitsAt = (
+  p: StandingParts,
+  r: Reader,
+  view: HomeView | null,
+  bot: string,
+  a: TaskAutomation,
+  audience?: Audience,
+) => fits(r, { view, bot, now: p.clock.now(), tools: p.tools(), audience }, a);
 
 /** Whether the version in force may do its task as this view has it. A string says to the owner why it may not. */
 function judged(
@@ -52,10 +59,11 @@ function judged(
   view: HomeView | null,
   bot: string,
   a: TaskAutomation,
+  audience?: Audience,
 ): { found: Fits | null } | { why: string; error: XinuError } {
   let found: Fits | null = null;
   try {
-    found = fitsAt(p, r, view, bot, a);
+    found = fitsAt(p, r, view, bot, a, audience);
     if (found !== null) requireForm(a, found.form);
     return { found };
   } catch (e) {
@@ -82,17 +90,23 @@ const lacks = (a: TaskAutomation): string =>
 /**
  * What a routine does now (R-707): its task as it is; or, when that does not fit it any more, the task as it fitted last.
  * A version that does other work than the one in force is held against the task as it is and nothing else. Null: its
- * task is gone, or another one has its name.
+ * task is gone, or another one has its name. `audience`: of the talk that is about to change it, else its own.
  */
-export function standingOf(p: StandingParts, r: Reader, bot: string, a: TaskAutomation): Standing | null {
+export function standingOf(
+  p: StandingParts,
+  r: Reader,
+  bot: string,
+  a: TaskAutomation,
+  audience?: Audience,
+): Standing | null {
   const view = available(r, p.home());
   const id = { bot, slug: a.slug };
   const own = isInForce(view, id, a) ? pinOf(r, id) : null;
-  if (own === null) return fitsAt(p, r, view, bot, a);
+  if (own === null) return fitsAt(p, r, view, bot, a, audience);
   if (taskAt(view, bot, a.task.name)?.id !== own.task) return null;
-  const now = judged(p, r, view, bot, a);
+  const now = judged(p, r, view, bot, a, audience);
   if ('found' in now) return now.found;
-  const then = before(p, r, bot, a, own);
+  const then = before(p, r, bot, a, own, audience);
   if (then === null) throw now.error;
   return then;
 }
@@ -109,7 +123,14 @@ function isInForce(view: HomeView | null, id: AutomationId, a: TaskAutomation): 
   }
 }
 /** The task as it was when it fitted last. Null when nobody can read that any more, or something else has gone since. */
-function before(p: StandingParts, r: Reader, bot: string, a: TaskAutomation, own: Pin): Standing | null {
+function before(
+  p: StandingParts,
+  r: Reader,
+  bot: string,
+  a: TaskAutomation,
+  own: Pin,
+  audience?: Audience,
+): Standing | null {
   let view: HomeView;
   try {
     view = p.home().sides(r, own.change).after;
@@ -117,7 +138,7 @@ function before(p: StandingParts, r: Reader, bot: string, a: TaskAutomation, own
     if (e instanceof XinuError) return null;
     throw e;
   }
-  const then = judged(p, r, available(r, p.home(), view), bot, a);
+  const then = judged(p, r, available(r, p.home(), view), bot, a, audience);
   if (!('found' in then) || then.found?.task.id !== own.task) return null;
   return { ...then.found, asItWas: own.change };
 }

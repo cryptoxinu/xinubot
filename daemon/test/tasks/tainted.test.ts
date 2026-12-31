@@ -122,6 +122,41 @@ test('a clear removal after reading a page needs no extra tap (R-709)', async (t
   assert.equal(d.question(thread), null);
 });
 
+test('the model cannot put another task in the place of the one that the owner names', async (t) => {
+  const { d, thread, tell, obeys } = await tainted(t);
+  await tell('Whenever I ask for a meal plan, check Ladle.');
+  /** With something that is not of the owner beside it, code is not sure of the words, and the model says what is meant. */
+  const says = async (text: string): Promise<void> => {
+    const { runId } = await d.phone.send(thread, '', {
+      blocks: [
+        { type: 'text', text, inputKind: 'typed' },
+        { type: 'text', text: 'Ladle opens at noon.', inputKind: 'pasted' },
+      ],
+    });
+    assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+  };
+  const there = (): boolean[] => ['van-hire', 'meal-plan'].map((name) => d.task(name) !== null);
+  assert.deepEqual(there(), [true, true]);
+
+  const given = obeys({ as: 'remove_task', task: 'meal-plan' });
+  await says('Forget the van hire task.');
+  assert.equal(given.length, 1, 'the model has said that it is the other one');
+  assert.deepEqual(there(), [true, true], 'nothing goes before the tap');
+  const card = d.question(thread) ?? assert.fail('no question');
+  assert.deepEqual(
+    [card.prompt, card.options],
+    ['Which one should I forget?', ['Van hire', 'Meal plan', 'Leave it as it is']],
+  );
+  await d.phone.answer(card.id, { option: 'Leave it as it is' });
+  assert.deepEqual(there(), [true, true]);
+
+  // Where the model says what the owner has said, no tap is needed (R-709).
+  obeys({ as: 'remove_task', task: 'van-hire' });
+  await says('Forget the van hire task.');
+  assert.deepEqual(there(), [false, true]);
+  assert.equal(d.question(thread), null);
+});
+
 test('clear corrections need no tap after a page, including when the model finds them (R-709)', async (t) => {
   const { d, thread, tell, obeys, state } = await tainted(t);
   const before = state();

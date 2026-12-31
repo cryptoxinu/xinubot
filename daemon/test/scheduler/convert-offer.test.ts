@@ -1,5 +1,5 @@
 import { digestOf } from '../../src/access/manifest.ts';
-import { automationGate, isReplaced } from '../../src/engine/registry.ts';
+import { automationGate, automationWork, isReplaced } from '../../src/engine/registry.ts';
 import { readRun } from '../../src/engine/rows.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import { PRESENT } from '../../src/access/rows.ts';
@@ -180,7 +180,7 @@ for (const full of [false, true])
   );
 
 /** Full access, and a routine of a task that has made the same reads for twelve days. No trial has begun yet. */
-async function ripe(t: TestContext, trial: (ctx: RunContext) => ReturnType<Script>) {
+async function ripe(t: TestContext, trial: (ctx: RunContext) => ReturnType<Script>, tools: string[] = []) {
   const lab = await schedulerLab(t, {
     wire(h) {
       h.provide('taskForm', () => ({ form: 'model', reason: 'A browser.' }));
@@ -189,12 +189,14 @@ async function ripe(t: TestContext, trial: (ctx: RunContext) => ReturnType<Scrip
     },
   });
   lab.b.item('thing_setting', 'full_access', { choice: 'on', manifest: digestOf(PRESENT) });
-  await lab.make(
-    automation({
-      task: { name: 'grain', inputs: {} },
-      budget: { perRunMicro: 50_000, perDayMicro: 250_000 },
-    }),
-  );
+  const made = (own: string[]) =>
+    lab.make(
+      automation({
+        ...{ task: { name: 'grain', inputs: {} }, tools: own },
+        budget: { perRunMicro: 50_000, perDayMicro: 250_000 },
+      }),
+    );
+  await made(tools);
   const set = (column: string, value: number | null): void =>
     lab.b.tx((x) => void x.prepare(`UPDATE automations SET ${column} = ? WHERE slug = 'shop'`).run([value]));
   lab.b.worker.usual = (ctx) => (ctx.run.source === 'bot' ? trial(ctx) : runOf(lab, LIST, TELL)(ctx));
@@ -213,7 +215,7 @@ async function ripe(t: TestContext, trial: (ctx: RunContext) => ReturnType<Scrip
         .all([]),
     );
   assert.deepEqual(trials(), []);
-  return { lab, set, day, trials };
+  return { lab, set, day, trials, made };
 }
 const reads = (ctx: RunContext): ReturnType<Script> => {
   ctx.commit((x) => void ctx.takeInputs(x));
@@ -278,4 +280,41 @@ test('trial.stop: what stops a routine keeps its trial from beginning and from g
   lab.b.tx((x) => holds.end(x, id(), 'owner'));
   set('enabled', 0);
   assert.deepEqual(stops(), ['disabled', true]);
+});
+
+test('trial.stale: a trial ends with the version that it was begun for, and keeps none of its tools', async (t) => {
+  const { lab, set, day, trials, made } = await ripe(t, reads, ['schedule.list']);
+  set('offer_after', null);
+  await day();
+  const [trial] = trials();
+  assert.ok(trial);
+  const now = (): [why: string | null | undefined, isOver: boolean, tools: string[]] =>
+    lab.b.tx((x) => {
+      const run = readRun(x, String(trial['id']));
+      return [automationGate()?.(x, run), isReplaced(x, run), [...(automationWork(x, run)?.tools ?? [])]];
+    });
+  const [why, isOver, tools] = now();
+  assert.deepEqual([why, isOver], [null, false]);
+  assert.ok(tools.includes('system.try') && tools.includes('schedule.list'), tools.join());
+  // The owner takes the tool away. The trial has it in its row still, and may use nothing of that.
+  await made([]);
+  assert.match(String(trial['link_tools']), /schedule\.list/);
+  assert.deepEqual(now(), ['over', true, []]);
+});
+
+test('trial.stale: one that waits in the queue is ended and not begun when its routine has changed', async (t) => {
+  const { lab, set, day, trials, made } = await ripe(t, reads, ['schedule.list']);
+  set('offer_after', null);
+  await day();
+  const id = String(trials()[0]?.['id']);
+  const state = (): unknown =>
+    lab.b.read((r) => r.prepare('SELECT state FROM runs WHERE id = ?').get([id]))?.['state'];
+  // As if no place had been free for it until now.
+  lab.b.tx((x) => x.prepare("UPDATE runs SET state = 'queued', ended_at = NULL WHERE id = ?").run([id]));
+  const begun = (): number => lab.b.worker.seen.filter((x) => x.run.id === id).length;
+  const before = begun();
+  await made([]);
+  await day();
+  assert.equal(begun(), before);
+  assert.equal(state(), 'cancelled');
 });

@@ -31,7 +31,7 @@ import {
   digestAnswer,
   registerBriefGate,
 } from './brief.ts';
-import { convert, isTrial, offerCode } from './convert-offer.ts';
+import { convert, isStaleTrial, isTrial, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
@@ -426,6 +426,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
 function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   const s = run.automation === undefined ? null : findAutomation(t, { bot: run.bot, slug: run.automation });
   if (s !== null && isTrial(run)) {
+    if (isStaleTrial(t, run, s)) return 'over';
     const j = judge(p, t, s);
     return j.ok ? null : j.why;
   }
@@ -469,12 +470,12 @@ const accountsIn = (p: SchedulerParts, run: Run): string[] => {
 function workOf(
   p: SchedulerParts,
   r: Reader,
-  run: Pick<Run, 'bot' | 'automation' | 'occurrenceId' | 'linkTools'>,
+  run: Pick<Run, 'id' | 'bot' | 'automation' | 'occurrenceId' | 'linkTools'>,
 ): AutomationWork | null {
   const { bot, automation: slug, occurrenceId } = run;
   const s = slug === undefined ? null : findAutomation(r, { bot, slug });
   const a = s === null ? null : inForce(p, r, s);
-  if (s === null || a === null) return null;
+  if (s === null || a === null || (isTrial(run) && isStaleTrial(r, run, s))) return null;
   const o = occurrenceId === undefined ? [] : foldedIn(r, readOccurrence(r, occurrenceId));
   const tools = isTrial(run) ? (run.linkTools ?? []) : a.tools;
   return {

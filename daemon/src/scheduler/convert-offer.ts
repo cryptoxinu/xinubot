@@ -1,9 +1,10 @@
 import { accessCovers } from '../policy/access.ts';
+import { setMeta } from '../bots/home-log.ts';
 import { writeOrigin } from '../engine/origin.ts';
 import type { Json, Labels } from '@xinu/proto';
 import type { Proposal, Proposals, Taken } from '../bots/proposals.ts';
 import { waitsFor } from '../engine/budget.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, meta } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ofAutomation, settled } from '../engine/usage.ts';
 import { XinuError } from '../errors.ts';
@@ -19,6 +20,7 @@ import type { Parts } from './parts.ts';
 import { judge } from './right.ts';
 import { type Stored, automationsWhere, findAutomation, patchStored, talkOf } from './rows.ts';
 import { MESSAGE, isRead } from './runs.ts';
+import { tappedOf } from './tag.ts';
 
 const DAY = 24 * 60 * 60_000;
 const LOOKED_AT = 10;
@@ -194,6 +196,13 @@ function mayTry(p: OfferParts, t: Tx, s: Stored, now: number): boolean {
  */
 export const isTrial = (run: Pick<Run, 'automation' | 'occurrenceId' | 'linkTools'>): boolean =>
   run.automation !== undefined && run.occurrenceId === undefined && run.linkTools !== undefined;
+const trialKey = (runId: string): string => `trial_of:${runId}`;
+/**
+ * Whether a trial was begun for another version than the one in force, or for another routine of that name. Its tools are
+ * those of that version, and the owner may have taken one away since. One of which nobody noted the version is stale too.
+ */
+export const isStaleTrial = (r: Reader, run: Pick<Run, 'id'>, s: Stored): boolean =>
+  meta(r, trialKey(run.id)) !== tappedOf(s);
 
 /** Full access covers a trial. An unattended suggestion is no order to put it to work. */
 function trySystem(p: OfferParts, t: Tx, s: Stored, a: Automation, task: string): void {
@@ -231,6 +240,7 @@ function trySystem(p: OfferParts, t: Tx, s: Stored, a: Automation, task: string)
     at: now,
   });
   writeOrigin(t, runId, 'proactive');
+  setMeta(t, trialKey(runId), tappedOf(s), now);
   if (s.mandateId !== null) p.mandates().bind(t, { runId }, s.mandateId);
   t.append({ type: 'run.state', threadId, payload: { runId, state: 'queued' } });
   const text = `Load the taught task \`${task}\`. Build a system for its repeated reads and test it with system.try. Do not turn it on. Tell the owner in one line with send_card.text what worked or what stopped you.`;
