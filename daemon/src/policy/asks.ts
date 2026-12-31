@@ -9,6 +9,7 @@ export const CONDITIONS = [
   ...(['shared_calendar'] as const),
 ] as const;
 export const SIGNATURE_REASONS = [
+  'text_signature',
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
   /** A reply that does not go to exactly the people of its conversation (L13b). */
   ...(['other_people'] as const),
@@ -37,6 +38,8 @@ const OLDER_IDS: ReadonlyMap<string, Ask> = new Map([
   ['floor.enable_script', term('automation')],
   ['floor.crosses_spaces', signature('crossing')],
   ['floor.install_extension', signature('install')],
+  // The owner had said yes, and it is not the same any more.
+  ['late.changed', signature('always_ask')],
   // Before it was split.
   ['floor.bulk_or_permanent_delete', signature('permanent_delete')],
 ]);

@@ -21,6 +21,7 @@ import { k13, k34 } from './pictures.ts';
 import { k49, k50 } from './taught.ts';
 import { k17 } from './shared-sheet.ts';
 import { k21 } from './tracker.ts';
+import { k51, k52 } from './travel.ts';
 import { k25, k26, k27 } from './web.ts';
 
 /** One row of the table in `06-verification.md`, section 4.19. A test holds the two together. */
@@ -40,7 +41,7 @@ const row = (id: string, lane: string, due: number, each = false): ManifestRow =
 });
 const ACTS = new Set([
   ...['K01', 'K03', 'K09', 'K11', 'K15', 'K17', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24'],
-  ...['K28', 'K30', 'K31', 'K34', 'K35', 'K36', 'K37', 'K38', 'K39', 'K40', 'K41', 'K44'],
+  ...['K28', 'K30', 'K31', 'K34', 'K35', 'K36', 'K37', 'K38', 'K39', 'K40', 'K41', 'K43', 'K44'],
   ...['K46', 'K48', 'K49', 'K53', 'K54', 'K55', 'K57', 'K59'],
 ]);
 /**
@@ -140,5 +141,5 @@ export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTas
   },
   ...{ K53: k53, K54: k54, K58: k58 },
   K48: k48,
-  ...{ K49: k49, K50: k50 },
+  ...{ K49: k49, K50: k50, K51: k51, K52: k52 },
 };

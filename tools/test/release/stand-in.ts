@@ -123,11 +123,18 @@ export class RemoteStandIn implements Remote {
     );
     for (const [file, bytes] of files) writeFileSync(join(folder, file), bytes);
   }
-  withdraw(version: string, previous: string): void {
+  deliver(version: string, commit: string, run: number): void {
+    const draft = this.shown.find((r) => r.version === version && r.isDraft);
+    if (!draft) throw new Error('missing draft');
+    this.did.push(`deliver ${version} ${commit} ${run}`);
+    draft.isDraft = false;
+    this.latest = version;
+  }
+  withdraw(version: string, previous: string | undefined): void {
     const current = this.shown.find((r) => r.version === version && !r.isDraft);
     if (current === undefined) throw new Error('no such release');
     current.isWithdrawn = true;
-    this.did.push(`offer mac-v${previous}`);
+    this.did.push(previous === undefined ? 'offer none' : `offer mac-v${previous}`);
     this.latest = previous;
   }
   /** The draft that release-mac.yml lays once everything is signed. */

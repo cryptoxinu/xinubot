@@ -272,8 +272,41 @@ final class SigningModel {
     return approval?.actionId
   }
 
+  /// What the owner ordered in the open app is signed without the sheet, over the same checks. They have read none of
+  /// it here, so anything that they could not have known when they ordered leaves it to the card.
+  func signOrdered(while isOpen: @escaping () -> Bool) async -> Bool {
+    stillOpen = isOpen
+    defer { stillOpen = { true } }
+    guard isOpen(), isAsOrdered else { return false }
+    wasReadToTheEnd = true
+    await sign()
+    return isDone
+  }
+
+  /// Nil while the Mac still makes it ready.
+  var orderedIsReady: Bool? {
+    switch content {
+    case .loading: nil
+    case .decision: waitsForDraft ? nil : true
+    default: false
+    }
+  }
+
+  private var isAsOrdered: Bool {
+    guard orderedIsReady == true, case .decision(_, differences: []) = content, choice == .once,
+      let approval, strange.isEmpty,
+      approval.earlier.isEmpty, approval.mayHaveGone == nil, draft?.mayHaveGone == nil,
+      !approval.draftFacts.contains(where: { DraftFacts.isWarning($0.kind) })
+    else { return false }
+    let news: [DraftFlag] = [.youReplied, .threadMoved, .otherDraft]
+    return !approval.draftFlags.contains(where: news.contains)
+  }
+
+  @ObservationIgnored private var stillOpen: () -> Bool = { true }
+
   /// Asked once more between the face and the outbox.
   private func isStillAsked() async throws -> Bool {
+    guard stillOpen() else { return false }
     if hasOwnWords {
       guard workspace.isClean(purges) else { return false }
       if case .owner(.automation(let automation), _, let words, _) = shown {
@@ -413,6 +446,7 @@ final class SigningModel {
       if let change, NewBotText.begins(change) { break }
       show(.owner(body, change: change))
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
+    case .planLeave(let leave, _): show(.owner(.planLeave(leave), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
@@ -533,6 +567,7 @@ final class SigningModel {
       let card = change(of: body)
       await showOwner(body, change: card?.diff, blob: card?.diffBlob)
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
+    case .planLeave(let leave, _): show(.owner(.planLeave(leave), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .errand(let errand): show(.errand(errand))
@@ -739,9 +774,12 @@ final class SigningModel {
     return !wasLive
   }
 
-  /// Whose things a deletion is about, or the site whose codes are read, as the owner saw it on the page before.
+  /// The account, plan or site the owner saw on the previous page.
   var account: String? {
-    if case .purge(_, let name) = item.request { name } else { codes?.site }
+    switch item.request {
+    case .purge(_, let name), .planLeave(_, let name): name
+    default: codes?.site
+    }
   }
   /// The names of what is signed by its ids, as the card has them that offered exactly this.
   var codes: NoticeCodes? {

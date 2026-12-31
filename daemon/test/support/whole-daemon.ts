@@ -25,7 +25,7 @@ import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { owner, signed } from './engine-start.ts';
-import { FakeHelper, type FixtureMap } from './fake-helper.ts';
+import { FakeHelper, type FixtureMap, type SwitchMap } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
@@ -177,6 +177,8 @@ export async function wholeDaemon(
     sees?: true;
     /** `turns` answers also what is asked about an answer that may turn the order down. */
     judge?: true;
+    /** `turns` answers also what the finders ask about new mail. */
+    sorts?: true;
     tools?: Tool[];
     rules?: () => void;
     modelClock?: Clock;
@@ -205,11 +207,14 @@ export async function wholeDaemon(
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     /** The services that the build knows, in the place of its own list. */
     directory?: unknown;
+    googlePicked?: true;
     secrets?: Record<string, string>;
     /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** Bots go on answering a conversation by themselves, whatever the switch of the build says. */
+    answersAlone?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
     vaultUse?: true;
     /** A phone line that is not real. Without one no bot can call. */
@@ -237,6 +242,8 @@ export async function wholeDaemon(
     bootTime?: number;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
+    /** What the owner has turned on in Xinu Host. */
+    switches?: SwitchMap;
     /**
      * This computer belongs to somebody else, who calls themselves so. The phone has signed that, or `isUnsigned`. `back`:
      * they went back from that build.
@@ -297,6 +304,7 @@ export async function wholeDaemon(
     {
       models: [...own, ...known],
       ...(o.judge === undefined ? {} : { judge: o.judge }),
+      ...(o.sorts === undefined ? {} : { sorts: o.sorts }),
       ...(typeof turns === 'function' ? { turns: [], answer: turns } : { turns }),
     },
     clock,
@@ -312,6 +320,7 @@ export async function wholeDaemon(
   const vault = o.again?.mac?.vault ?? o.vault;
   const mac = new FakeHelper({
     fixtures: { ...o.fixtures, ...o.update?.fixtures },
+    ...(o.switches === undefined ? {} : { switches: o.switches }),
     ...(o.appVersion === undefined ? {} : { appVersion: o.appVersion }),
     ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
@@ -409,11 +418,12 @@ export async function wholeDaemon(
             address,
             hookPort: 0,
             importer: o.importer === true,
-            connections: { directory: o.directory },
+            connections: { directory: o.directory, ...(o.googlePicked && { googlePicked: true }) },
             ...(web === undefined ? {} : { web }),
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.answersAlone === undefined ? {} : { answers: o.answersAlone }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
@@ -618,7 +628,10 @@ export async function wholeDaemon(
       await stop();
       const child = await startDaemon(t, {
         ...{ data: root, port, env, ...(main === undefined ? {} : { main }) },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets), memory: mac.memory },
+        helper: {
+          ...{ fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets), memory: mac.memory },
+          ...(o.switches === undefined ? {} : { switches: o.switches }),
+        },
       });
       // The Keychain outlives each of them.
       ({ secrets } = child.helper);

@@ -23,6 +23,8 @@ export interface PageRules {
 export interface ChromePagesParts extends PageRules {
   clock: Clock;
   running: Running;
+  /** The profile of the Chrome in which this tab has its place. */
+  chromeOf(o: OpenTab): string;
   /** Something that a page opened by itself. */
   adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean>;
   /** The same for a window of a tab that is held: it belongs to that tab. False: it may not stay. */
@@ -59,7 +61,7 @@ export class ChromePages implements Pages {
 
   async make(o: OpenTab, isOpen: () => boolean): Promise<PageView> {
     for (let n = 1; ; n++) {
-      const chrome = await this.#p.running.need(o.chrome, isOpen);
+      const chrome = await this.#p.running.need(this.#p.chromeOf(o), isOpen);
       try {
         return await chrome.whileOpen(this.#opened(o, chrome));
       } catch (e) {

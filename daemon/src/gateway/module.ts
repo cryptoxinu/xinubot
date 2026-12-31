@@ -11,6 +11,7 @@ import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
 import { LateWords } from './late-words.ts';
+import { NewLogins } from './new-logins.ts';
 import { Admission, AdmissionFeed } from './link.ts';
 import { ENROLLED, Newcomers } from './newcomers.ts';
 import { Offered } from './offered.ts';
@@ -23,6 +24,7 @@ import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { MacNotes } from './notes.ts';
+import { MacFileLine } from './mac-files.ts';
 import { PlacePermission } from './place-permission.ts';
 import { PhonePlace } from './place.ts';
 import { PresenceBook } from './presence.ts';
@@ -69,6 +71,7 @@ export function gatewayModule(o: {
   let late: LateWords;
   let place: PhonePlace;
   let notes: MacNotes;
+  let macFiles: MacFileLine;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
@@ -97,6 +100,7 @@ export function gatewayModule(o: {
       ...{ host, devices, presence: parts.presence },
       left: (deviceId) => {
         notes.left(deviceId);
+        macFiles.left(deviceId, () => parts.presence.connected(deviceId));
       },
     });
     serving = { ...parts, mutations, streams };
@@ -113,6 +117,7 @@ export function gatewayModule(o: {
           streams.close();
           place.close();
           notes.close();
+          macFiles.close();
           closeSync();
           closeLate();
           parts.intake.holding.stop();
@@ -168,6 +173,10 @@ export function gatewayModule(o: {
         ...{ host: h, permission: placePermission, presence },
         tell: (deviceId, asked) => serving?.streams.ask(deviceId, { type: 'place.asked', payload: asked }),
       });
+      macFiles = new MacFileLine(host.clock, (id, payload, canSend) =>
+        serving?.streams.ask(id, { type: 'files.request', payload, canSend }),
+      );
+      host.provide('macFileLine', macFiles);
       notes = new MacNotes({
         ...{ host: h, devices: () => devices, presence },
         tell: (deviceId, payload, canSend) =>
@@ -240,6 +249,7 @@ export function gatewayModule(o: {
 
       host.provide('fileWords', files);
       host.provide('lateWords', late);
+      host.provide('newLogins', new NewLogins({ host: h, intake }));
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);
@@ -295,6 +305,7 @@ export function gatewayModule(o: {
       mountLink(parts);
       mountPlace(place, placePermission);
       mountNotes(notes);
+      macFiles.mount();
     },
     /**
      * What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). What a part has

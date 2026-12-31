@@ -10,7 +10,7 @@ enum ActionWords {
   static func title(_ content: ActionContent) -> String {
     switch (content.tool, content.operation) {
     case ("draft_message", "send"): return send(content.target)
-    case ("x", "delete_own"): return "Take back a post on X"
+    case ("x", "delete_own"): return "Delete a post on X"
     case ("files_write", "write"): return "Write a file"
     case ("files_write", "edit"): return "Change a file"
     case ("files_write", "move"): return "Move a file"
@@ -148,7 +148,7 @@ enum ActionWords {
       }
       if content.target["to"] != nil { return "Send mail" }
       return content.target["participants"] != nil ? "Send text" : "Send message"
-    case ("x", "delete_own"): return "Take back"
+    case ("x", "delete_own"): return "Delete post"
     case ("files_write", "write"): return "Write file"
     case ("files_write", "edit"): return "Change file"
     case ("files_write", "move"): return "Move file"
@@ -226,6 +226,28 @@ enum ActionWords {
       return target["host"].flatMap(value).map { ($0, "host") }
     }
     return nil
+  }
+
+  /// Everybody in one field of a message, as they are signed. Empty for a field that is no plain list.
+  static func people(_ target: JSONObject, in key: String?) -> [String] {
+    guard let key, ["to", "cc", "bcc", "participants"].contains(key),
+      case .array(let list)? = target[key]
+    else { return [] }
+    let people: [String] = list.compactMap { entry in
+      if case .string(let handle) = entry { handle } else { nil }
+    }
+    return people.count == list.count ? people : []
+  }
+
+  /// One card and one yes for all of them, however many they are. Nil where one gets it.
+  static func oneYes(_ target: JSONObject) -> String? {
+    let count = ["to", "cc", "bcc", "participants"].reduce(0) {
+      $0 + people(target, in: $1).count
+    }
+    return count > 1 ? oneYes(count) : nil
+  }
+  static func oneYes(_ count: Int) -> String {
+    count == 2 ? "One yes sends it to both of them." : "One yes sends it to all \(count) of them."
   }
 
   private static func isVaultUse(_ target: JSONObject) -> Bool { vaultUse(target) != nil }

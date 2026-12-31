@@ -25,7 +25,7 @@ export interface OwnExample extends Example {
 /** One more that the owner liked: kept, or brought back. */
 export function learnFrom(t: Tx, view: StoredView, now: number): void {
   // One that a part of the daemon composes teaches a bot nothing: it has made none of it.
-  if (view.untrusted || view.whole.ready !== undefined) return;
+  if (view.untrusted || view.whole.ready !== undefined || view.whole.free || view.whole.sketch) return;
   const row = t
     .prepare(
       `SELECT m.id, m.blocks FROM cards c JOIN threads h ON h.id = c.thread_id JOIN messages m ON m.run_id = c.run_id

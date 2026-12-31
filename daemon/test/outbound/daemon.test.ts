@@ -82,7 +82,7 @@ async function begin(t: TestContext): Promise<{ d: WholeDaemon; service: Service
     swap: (m: DaemonModule) => (m.name === 'voices' ? withChannels(m, channel) : m),
     spaces: ['personal', 'work'],
     // The channels here are made up, so the mail and the Slack that ship stay away.
-    without: ['mail', 'slack'],
+    without: ['mail', 'slack', 'apple-messages'],
   });
   d.store.tx((tx) => FixtureChannel.connect(tx, 'work', 'sam@work.example'));
   assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));
@@ -167,4 +167,36 @@ test('daemon.handoff: the words come once more when the answer was lost, never f
   assert.deepEqual([over.state, over.cardState], ['sent', 'resolved']);
   await assert.rejects(tap(), (e) => e instanceof Refused && e.code === 'not_found');
   assert.deepEqual(await service.done(), [], 'nothing of ours has sent it');
+  const page = await d.phone.call('GET', '/errands?sent=all');
+  const rows = page['sent'] as JsonObject[];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.['result'], 'You said it went');
+  assert.equal(rows[0]?.['recipient'], NORA);
+});
+
+test('sent: the exact draft, receiver, authority, undo and result share one row', async (t) => {
+  const { d } = await begin(t);
+  const first = await draft(d);
+  const sent = async (scope: string) =>
+    (await d.phone.call('GET', '/errands?sent=all&space=' + scope))['sent'] as JsonObject[];
+  assert.deepEqual(await sent('work'), []);
+  const act = await send(d, first, 'I will be there by nine.');
+  const [pending] = await sent('work');
+  assert.equal(pending?.['id'], act.actionId);
+  assert.equal(pending?.['recipient'], NORA);
+  assert.ok(typeof pending?.['what'] === 'string');
+  assert.match(pending['what'], /by nine/);
+  assert.equal(typeof pending?.['undoUntil'], 'number');
+  assert.deepEqual(await sent('personal'), []);
+  await d.waited(10500);
+  await until('sent', () => shown(d, 'id = ?', first.cardId).state === 'sent');
+  const rows = await sent('work');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.['undoUntil'], undefined);
+  assert.equal(rows[0]?.['authority'], 'You approved it');
+  assert.ok(rows[0]?.['receipt']);
+  assert.deepEqual((await d.phone.call('GET', '/errands?sent=all&q=unrelated'))['sent'], []);
+  assert.ok(typeof rows[0]?.['at'] === 'number');
+  const older = '/errands?sent=all&cursor=' + act.actionId + '&before=' + String(rows[0]['at']);
+  assert.deepEqual((await d.phone.call('GET', older))['sent'], []);
 });

@@ -225,6 +225,26 @@ function fitting(all: readonly ReadSource[], room: number): (ReadSource & { to?:
   return taken;
 }
 
+/** Keep what is hidden everywhere out as well as words withheld in these conversations alone. */
+function cleanFor(redactor: Redactor, text: string, threads: Iterable<string | null>): string {
+  let clean = text;
+  for (const thread of threads) clean = redactor.redact(clean, 'provider', { thread }).text;
+  return clean;
+}
+
+/** A source can have been mentioned in several conversations. Clean it in each before cutting it up. */
+function cleanSource(p: NightParts, source: Source): (text: string) => string {
+  const from = source.ref?.from ?? [];
+  const threads = new Set<string | null>([null]);
+  if (from.length > 0)
+    p.store().readTx((r) => {
+      const sql = 'SELECT DISTINCT thread_id FROM messages WHERE id IN (SELECT value FROM json_each(?))';
+      for (const row of r.prepare(sql).all([JSON.stringify(from)])) threads.add(String(row['thread_id']));
+    });
+  const redactor = p.redactor();
+  return (text) => cleanFor(redactor, text, threads);
+}
+
 /** Reads what was claimed, asks one model once, and writes what passes. */
 async function write(p: NightParts, c: Claim, report: NightReport, signal: AbortSignal): Promise<Outcome> {
   const { store, clock } = p;
@@ -232,7 +252,6 @@ async function write(p: NightParts, c: Claim, report: NightReport, signal: Abort
   const isStill = (r: Reader): boolean => stillHolds(r, c.began, c.kinds);
   const zone = store().readTx(p.zone);
   const redactor = p.redactor();
-  const clean = (text: string): string => redactor.redact(text, 'provider', { thread: null }).text;
   const all: ReadSource[] = [];
   let isUnread = false;
   let size = 0;
@@ -260,6 +279,7 @@ async function write(p: NightParts, c: Claim, report: NightReport, signal: Abort
       continue;
     }
     // Before it is cut, so that nothing stands half in one part and half in the next.
+    const clean = cleanSource(p, source);
     const whole = clean(got.text);
     const text = whole.slice(0, MOST_STORED).replace(/[\uD800-\uDBFF]$/, '');
     if (whole.length > text.length && readTo === 0) report.long += 1;
@@ -406,7 +426,7 @@ async function ask(
   });
   if (!p.store().readTx((r) => stillHolds(r, c.began, c.kinds))) return 'stale';
   const system = systemText(p.store().readTx((r) => p.conventions(r, space)));
-  const content = p.redactor().redact(body, 'provider', { thread: null }).text;
+  const content = cleanFor(p.redactor(), body, [null, of.threadId]);
   const stop = new AbortController();
   const timer = p.clock.setTimer(MOST_MS, () => stop.abort());
   let said = '';

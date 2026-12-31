@@ -16,7 +16,7 @@ final class PlugInsModel {
   /// Why there is nothing to show.
   private(set) var unread: String?
   /// Why the last tap did not go through.
-  private(set) var problem: String?
+  var problem: String?
   private(set) var isBusy = false
   /// What the page has the Mac look for. It ends with the page.
   @ObservationIgnored private var looking: Task<PlugInImport.Report, any Error>?
@@ -124,7 +124,7 @@ final class PlugInsModel {
   /// The page is gone, so no sheet may come up for it any more.
   func leave() { looking?.cancel() }
 
-  private func attempt(_ work: () async throws -> Void) async {
+  func attempt(_ work: () async throws -> Void) async {
     guard !isBusy else { return }
     isBusy = true
     defer { isBusy = false }

@@ -25,7 +25,8 @@ import XinuProtocol
     }
     let old = try host.ownPub
     let written = [
-      "provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "link.host", "host.sign",
+      "provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "errands.key", "link.host",
+      "host.sign",
     ]
     for name in written {
       try host.vault.write(name, Data("x".utf8))
@@ -42,7 +43,9 @@ import XinuProtocol
     #expect(now.epoch == 7)
     #expect(
       names.filter { !$0.hasPrefix("before.") }
-        == ["backup.key", "host.sign", "provider.a", "site.a.b", "vault.recovery_pub"])
+        == [
+          "backup.key", "errands.key", "host.sign", "provider.a", "site.a.b", "vault.recovery_pub",
+        ])
     #expect(!names.contains("before.host.sign"), "it never leaves this Mac, so it only stays")
     #expect(try host.ownPub != old)
     // The daemon has no name for what lies aside.
@@ -127,9 +130,13 @@ import XinuProtocol
     let stays: Set = [
       "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
       "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",
+      // A text that has left has left, also for older data, and what proved the way is this Mac's own macOS.
+      "textsSent", "textsProvenOn",
       // Set aside, an "Always" that was signed before could be told once more after a "Never".
       "vaultChosen",
       "lossPagePrinted",
+      // The installation on this volume and the build approved for it belong to this Mac.
+      "binding", "agreed",
     ]
     #expect(parts(HelperState()) == aside.union(stays))
     #expect(aside.isDisjoint(with: stays))

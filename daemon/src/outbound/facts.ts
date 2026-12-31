@@ -2,6 +2,7 @@ import type { JsonObject, SendTarget } from '@xinu/proto';
 import { repliedToRule, subjectRule } from '../policy/registries.ts';
 import type { AccountKind, ProposedAction, StoredFacts } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
+import { neverQuoted } from '../voices/from-samples.ts';
 import { grantMaySend } from '../voices/grant-may-send.ts';
 import type { Draft } from '../voices/types.ts';
 
@@ -22,7 +23,7 @@ export const isReply = (target: JsonObject): boolean => target['replyTo'] !== un
 
 export async function factsOf(
   d: Draft,
-  account: { id: string; kind: AccountKind },
+  account: { id: string; kind: AccountKind; signIn: string },
   target: SendTarget,
   payload: Uint8Array,
 ): Promise<Omit<ProposedAction, 'runId' | 'stepId' | 'payload' | 'labels' | 'intentId'>> {
@@ -41,8 +42,11 @@ export async function factsOf(
     ...given,
     repliedTo,
     destination: given?.destination ?? null,
+    // On X one order can be for several posts, and only this tells a second one from the same one in other words.
+    ...(kind === 'x' ? { writtenAt: d.editedAt } : {}),
+    sendSignIn: account.signIn,
     draftHolds: untouched && grantMaySend(d) === null,
     // From the draft in the store. The voice of any other, or a text that says what a sample says, stays private.
-    ...(untouched && d.context.freeOf === d.voice ? { ownVoice: d.voice } : {}),
+    ...(untouched && neverQuoted(d) ? { ownVoice: d.voice } : {}),
   };
 }

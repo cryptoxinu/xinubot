@@ -25,11 +25,16 @@ const FIELD: readonly [RegExp, string][] = [
   [/(?<!\p{L})(?:rating|best rated|stars?)(?!\p{L})/iu, 'rating'],
 ];
 const fieldIn = (words: string): string | undefined => FIELD.find(([form]) => form.test(words))?.[1];
+// Keep separators inside the number. In "EUR 180, EUR 200" the comma ends the first price.
+// A currency and its amount share a line. A count on the next line starts a separate answer.
 const MONEY =
-  /(?:(€|\$|£)\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf)?)(?![\d\p{L}])/giu;
+  /(?:(€|(?<!\p{L})(?:[a-z]{1,3})?\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf|cad|aud|nzd))[\p{Zs}\t]*)?(\d+(?:[.,]\d+)*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf|cad|aud|nzd))?(?![\d\p{L}])/giu;
 const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:€|euros?|eur)$/i, 'EUR'],
-  [/^(?:\$|dollars?|usd)$/i, 'USD'],
+  [/^(?:(?:us)?\$|dollars?|usd)$/i, 'USD'],
+  [/^(?:ca?\$|cad)$/i, 'CAD'],
+  [/^(?:au?\$|aud)$/i, 'AUD'],
+  [/^(?:nz\$|nzd)$/i, 'NZD'],
   [/^(?:£|pounds?|gbp)$/i, 'GBP'],
   [/^(?:francs?|chf)$/i, 'CHF'],
 ];
@@ -46,18 +51,41 @@ export function decimalOf(said: string): string | null {
 export interface Amount {
   value: string;
   currency?: string;
+  period?: string;
+  unclear?: true;
   start: number;
   end: number;
 }
+export const priceOf = (a: Amount): string => [a.value, a.currency, a.period].filter(Boolean).join(' ');
+const PERIOD =
+  /^(?:[ \t]+(?:per|a|each)[ \t]+|[ \t]*\/[ \t]*)(?:night|day|week|month|year|hour|person|passenger|room|trip|ticket|leg)\b/iu;
 export const amountsIn = (words: string): Amount[] =>
   [...words.matchAll(MONEY)].flatMap((m): Amount[] => {
-    const value = decimalOf(m[2] ?? m[3] ?? '');
+    const value = decimalOf(m[2] ?? '');
     if (value === null) return [];
-    const sign = m[1] ?? m[4] ?? '';
-    const currency = CURRENCY.find(([form]) => form.test(sign))?.[1];
-    // The point after it ends the sentence.
-    const end = m.index + m[0].replace(/[\s.,]+$/u, '').length;
-    return [{ value, start: m.index, end, ...(currency === undefined ? {} : { currency }) }];
+    const code = (sign: string) => CURRENCY.find(([form]) => form.test(sign))?.[1];
+    const prefix = code(m[1] ?? '');
+    const suffix = code(m[3] ?? '');
+    // A plain dollar sign can introduce any dollar currency. Two specific currencies must agree.
+    const currency = suffix ?? prefix;
+    const qualifies = m[1] === '$' && ['USD', 'CAD', 'AUD', 'NZD'].includes(suffix ?? '');
+    const conflict =
+      m[1] !== undefined &&
+      (prefix === undefined || (suffix !== undefined && suffix !== prefix && !qualifies));
+    const end = m.index + m[0].length;
+    const period = PERIOD.exec(words.slice(end))?.[0] ?? '';
+    return [
+      {
+        value,
+        start: m.index,
+        end: end + period.length,
+        ...(conflict || (period === '' && /^\s*(?:per\b|\/\s*\p{L})/iu.test(words.slice(end)))
+          ? { unclear: true as const }
+          : {}),
+        ...(currency === undefined ? {} : { currency }),
+        ...(period === '' ? {} : { period: period.trim() }),
+      },
+    ];
   });
 
 /** Small numbers as people say them. */

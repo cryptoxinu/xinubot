@@ -7,13 +7,14 @@ import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { typeByEnding } from '../../find/kinds.ts';
 import type { Logger } from '../../log.ts';
-import { type ByRun, type Outgoing, type Sender, bytesOf } from '../../outbound/senders.ts';
+import { type ByRun, type Outgoing, type Sender, type Written, bytesOf } from '../../outbound/senders.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import type { Going, XPost } from './api.ts';
-import { type Ref, likeOf } from './claims.ts';
+import { type Ref, likeOf, permissionFor } from './claims.ts';
 import { type DraftingParts, type XDrafting, questionShown } from './drafting.ts';
-import { type XWho, whoOf, xRow } from './index.ts';
+import { type XWho, hasNamed, whoOf, xRow } from './index.ts';
 import { LOOK_FIRST, isLooked, mustBeLooked } from './looked.ts';
+import type { LostPosts } from './lost.ts';
 import type { Meter } from './meter.ts';
 import { XRefused, XUnsure } from './refusals.ts';
 import { newestOf, noCorrection } from './seen.ts';
@@ -21,6 +22,7 @@ import { hasLink, isLong, looksOf, wouldRefuse } from './text.ts';
 
 export interface XSendParts extends DraftingParts {
   drafting: XDrafting;
+  lost: LostPosts;
   meter: Meter;
   blobs: () => Pick<BlobStore, 'open'>;
   log: () => Logger;
@@ -82,6 +84,13 @@ export class XSender implements Sender {
       throw new XinuError('provider_capacity', `X takes no more posts for ${seconds} seconds`, { seconds });
   }
 
+  /** What answers or corrects something has its place, and the claim finds another one there by that. */
+  async lookFirst({ account, target, intentId, textDigest, writtenAt }: Written, by: ByRun): Promise<void> {
+    const { replyTo, edits, byHand } = xIn(target);
+    if (replyTo !== undefined || edits !== undefined || byHand !== undefined) return;
+    await this.#p.lost.look({ intentId, texts: [textDigest], writtenAt }, [account], by);
+  }
+
   /** What X would refuse for certain is said before anybody is asked for a yes, and so is a price that nobody knows. */
   async canSend(given: SendTarget, bytes?: Uint8Array, by?: ByRun): Promise<CanSend> {
     const target = xIn(given);
@@ -96,11 +105,13 @@ export class XSender implements Sender {
     const { replyTo, edits } = target;
     let mine = replyTo === undefined;
     if (replyTo !== undefined && by !== undefined) {
-      const { called } = await this.#p.drafting.look(target.account, replyTo.postId, by);
-      mine = called === 'mine';
-      if (called === 'not_called') return 'copy_only';
+      if (by.typedAnswer !== true) {
+        const { called } = await this.#p.drafting.look(target.account, replyTo.postId, by);
+        mine = called === 'mine';
+        if (called === 'not_called') return 'copy_only';
+      }
       // X lets a program answer each such post once.
-      if (called === 'called' && this.#p.store().readTx((r) => this.#p.claims.hasAnswered(r, replyTo.postId)))
+      if (!mine && this.#p.store().readTx((r) => this.#p.claims.hasAnswered(r, replyTo.postId)))
         return 'copy_only';
     }
     this.costOf(target, text, mine);
@@ -199,7 +210,17 @@ export class XSender implements Sender {
     const like = likeOf(target, a.intentId ?? '', a.textDigest ?? '');
     if (target.replyTo !== undefined) {
       const { postId, author } = target.replyTo;
-      const post = this.#p.seen.get(target.account, postId)?.post ?? (await x.api.current(c, postId, g));
+      // The owner typed into a notification. A correction during the undo period needs a new answer.
+      const typed = a.authorisedBy?.startsWith('answer:') === true;
+      const cached = typed ? undefined : this.#p.seen.get(target.account, postId)?.post;
+      const post =
+        cached ??
+        (typed ? await x.api.one(c, postId, { names: true }, g) : await x.api.current(c, postId, g));
+      if (typed && newestOf(post) !== post.id)
+        throw new XinuError(
+          'approval_mismatch',
+          'the post changed since you saw it, so read it again before answering',
+        );
       like.versions = post.versions;
       const answer = this.#p.drafting.shown(post, q.me);
       if (answer.postId !== postId || answer.author !== author) {
@@ -208,13 +229,24 @@ export class XSender implements Sender {
         this.#whys.set(a.id, { words: 'The post changed. Read it again before answering.', changed });
         throw new XinuError('approval_mismatch', 'the post changed since you saw it');
       }
+      if (typed && !hasNamed(post, q.me)) {
+        const quoted = store().readTx((r) =>
+          r
+            .prepare(
+              "SELECT context ->> '$.shown.quotedOwn' AS id FROM drafts WHERE action_id = ? AND account_id = ?",
+            )
+            .get([a.id, target.account]),
+        );
+        if (post.quotes === undefined || post.quotes !== quoted?.['id'])
+          throw new XinuError('unsupported', 'X allows a reply only when the author names or quotes you');
+      }
     }
     const claim = (): void =>
       store().tx((t) => {
         // The last word before the first byte: the same sign-in, the newest posts looked at, and no other like it.
         mustBeSignIn(t, xRow(t, target.account), q.signIn);
         mustBeLooked(t, target.account);
-        claims.claim(t, refOf(a), target.account, like);
+        claims.claim(t, refOf(a), target.account, { ...like, ...permissionFor(t, a) });
         line.isOut = true;
       });
     const post = {
@@ -298,11 +330,13 @@ export class XSender implements Sender {
     const isNo = e instanceof XRefused && e.why === 'refused';
     const long = isNo ? isLong(looksOf(new TextDecoder().decode(bytesOf(a)))) : null;
     const words =
-      e instanceof XinuError && !(e instanceof ConnectionError) && e.code !== 'tool_failed'
-        ? `It was not posted. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.${long === null ? '' : ` ${long}`}`
-        : e instanceof ConnectionError
-          ? 'It was not posted. X wants you to sign in again.'
-          : 'It was not posted. X could not be reached.';
+      e instanceof XinuError && e.code === 'not_found' && a.authorisedBy?.startsWith('answer:') === true
+        ? 'Your answer was not sent. The post is no longer available on X.'
+        : e instanceof XinuError && !(e instanceof ConnectionError) && e.code !== 'tool_failed'
+          ? `It was not posted. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.${long === null ? '' : ` ${long}`}`
+          : e instanceof ConnectionError
+            ? 'It was not posted. X wants you to sign in again.'
+            : 'It was not posted. X could not be reached.';
     const canSend = e instanceof XRefused && e.why === 'not_called' ? { canSend: 'copy_only' as const } : {};
     const [oldest] = this.#whys.keys();
     if (this.#whys.size >= MOST_WHYS && oldest !== undefined) this.#whys.delete(oldest);

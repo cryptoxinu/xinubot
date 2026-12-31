@@ -10,10 +10,13 @@ import {
   MOST_FILE_BYTES,
   mailRow,
 } from '../../connectors/mail/index.ts';
+import { withinThread } from '../../connectors/mail/message.ts';
+import type { Whole } from '../../connectors/mail/types.ts';
 import type { Http } from '../../web/http.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { XinuError } from '../../errors.ts';
+import type { ActionStates } from '../../engine/types.ts';
 import type { Store } from '../../store/index.ts';
 import {
   type Unread,
@@ -26,6 +29,8 @@ import {
   underOf,
   whyNot as whyOf,
 } from '../account-answers.ts';
+import type { Protection } from '../../protection/module.ts';
+import type { Odd } from '../../protection/who-writes.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import type { SaveParts } from './save.ts';
 
@@ -36,6 +41,8 @@ const MOST_NAMED = 40;
 export interface MailToolParts {
   save?: SaveParts;
   store: () => Store;
+  /** Only the engine writes to an action. */
+  states: () => Pick<ActionStates, 'keepLabelIds'>;
   mail: MailConnector;
   changes: MailChanges;
   mask: MaskSecrets;
@@ -43,6 +50,8 @@ export interface MailToolParts {
   http: Pick<Http, 'ask'>;
   /** L16: a question that an account did not answer is asked nowhere else. */
   refused: () => { refuse(runId: string, account: string, query: string, reason?: string): void };
+  /** Null while that part is off. */
+  protection?: () => Protection | null;
   /** Throws `disk_low` when no file may be kept now. */
   room: () => void;
 }
@@ -86,7 +95,7 @@ export async function search(p: MailToolParts, a: SearchArgs, ctx: ToolContext):
   );
   const [first] = unread;
   // With one that answers, the bot goes on and says which one it could not read.
-  if (first !== undefined && unread.length === accounts.length) return notGiven(p, first, ctx);
+  if (first !== undefined && unread.length === accounts.length) return notGiven(p, first);
   const mails = found
     .flat()
     .sort((x, y) => y.date - x.date)
@@ -113,11 +122,19 @@ export async function search(p: MailToolParts, a: SearchArgs, ctx: ToolContext):
 export async function readOne(p: MailToolParts, a: ReadArgs, ctx: ToolContext): Promise<ToolResult> {
   const account = p.store().readTx((r) => mailRow(r, a.ref.account, ctx.space));
   try {
-    const m = await p.mail.read(account, a.ref, underOf(p, account, ctx));
+    const w = await p.mail.whole(account, a.ref, underOf(p, account, ctx));
+    const m = p.mail.message(account, w);
+    const odd = p.protection?.()?.mails(account, [{ w, m }]).get(w.id);
     const saved =
-      a.saveAttachments === undefined ? {} : { saved: await save(p, account, m, a.saveAttachments, ctx) };
+      a.saveAttachments === undefined
+        ? {}
+        : { saved: await save(p, account, { m, w }, a.saveAttachments, ctx) };
     const { facts, texts } = messageFacts(m, 0);
-    return answer({ mail: facts, ...saved }, texts, labelsOf(ctx.space, [refSource(m.ref)]));
+    return answer(
+      { mail: { ...facts, ...oddFacts(odd) }, ...saved },
+      texts,
+      labelsOf(ctx.space, [refSource(m.ref)]),
+    );
   } catch (e) {
     return ended(p, { account, error: e }, ctx);
   }
@@ -126,12 +143,15 @@ export async function readOne(p: MailToolParts, a: ReadArgs, ctx: ToolContext): 
 export async function readThread(p: MailToolParts, a: ThreadArgs, ctx: ToolContext): Promise<ToolResult> {
   const account = p.store().readTx((r) => mailRow(r, a.ref.account, ctx.space));
   try {
-    const all = await p.mail.thread(account, a.ref, a.limit ?? USUAL, underOf(p, account, ctx));
+    const wholes = await p.mail.wholeThread(account, a.ref, a.limit ?? USUAL, underOf(p, account, ctx));
+    const each = wholes.map((w) => ({ w, m: p.mail.message(account, w) }));
+    const odd = p.protection?.()?.mails(account, each);
+    const all = withinThread(each.map(({ m }) => m));
     const texts: string[] = [];
     const mails = all.map((m) => {
       const one = messageFacts(m, texts.length);
       texts.push(...one.texts);
-      return one.facts;
+      return { ...one.facts, ...oddFacts(odd?.get(m.ref.messageId)) };
     });
     return answer({ mails }, texts, labelsOf(ctx.space, [refSource(a.ref)]));
   } catch (e) {
@@ -143,7 +163,7 @@ export async function readThread(p: MailToolParts, a: ThreadArgs, ctx: ToolConte
 async function save(
   p: MailToolParts,
   account: Account,
-  m: MailMessage,
+  { m, w }: { m: MailMessage; w: Pick<Whole, 'from' | 'authenticated'> },
   ids: readonly string[],
   ctx: ToolContext,
 ): Promise<JsonObject[]> {
@@ -172,11 +192,17 @@ async function save(
       out.push({ ...about, saved: false, why: e.message });
       continue;
     }
+    const address = w.from?.handle.value;
+    const who = w.from?.name ?? address ?? m.from;
+    const from = { way: 'mail' as const, account, who, address, proof: w.authenticated };
+    const look = p.protection?.()?.file(file.name, data, { ...from, ref: `${m.ref.messageId}/${id}` });
     const { sha256, size } = await ctx.blobs.put(once(data), {
-      ...{ maxBytes: MOST_FILE_BYTES, mediaType: plainType(file.mediaType), origin: 'untrusted' },
+      ...{ maxBytes: MOST_FILE_BYTES, mediaType: look?.mediaType ?? plainType(file.mediaType) },
+      origin: 'untrusted',
       labels: labelsOf(ctx.space, [refSource(m.ref)]),
     });
-    out.push({ ...about, size, saved: true, blob: sha256 });
+    const is = look?.is === undefined ? {} : { is: look.is };
+    out.push({ ...about, size, saved: true, blob: sha256, ...is });
   }
   return out;
 }
@@ -202,6 +228,9 @@ function summaryFacts(m: MailSummary): JsonObject {
     ...{ subject, snippet, hasAttachment, sent },
   };
 }
+/** What code found odd about who wrote it: a fact beside the work, which takes no order of the owner away. */
+const oddFacts = (odd: Odd | undefined): JsonObject =>
+  odd === undefined ? {} : { odd: odd.words, ...(odd.known === null ? {} : { knownAddress: odd.known }) };
 /** `before`: so many blocks of text stand in front of those of this mail. */
 function messageFacts(m: MailMessage, before: number): { facts: JsonObject; texts: string[] } {
   const { ref, from, date, subject, sent, cc, replyTo, answersTo = [], list, quoted, attachments, notes } = m;
@@ -234,7 +263,7 @@ function ended(p: MailToolParts, u: Unread, ctx: ToolContext): ToolResult {
   // An id that is not there says nothing of the account.
   const isAnswer = u.error instanceof XinuError && ['not_found', 'disk_low'].includes(u.error.code);
   if (!isAnswer) p.refused().refuse(ctx.runId, u.account.id, 'a mail', whyOf(p, u.account, u.error));
-  return notGiven(p, u, ctx);
+  return notGiven(p, u);
 }
 /** The sign-in that the run waited for has come, or not. */
 export const afterSignIn = (by: string): ToolResult => ({

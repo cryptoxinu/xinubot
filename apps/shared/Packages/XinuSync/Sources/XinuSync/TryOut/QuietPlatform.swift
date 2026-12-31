@@ -20,6 +20,7 @@ extension Identity {
     var new = self
     (new.auditN, new.auditHash, new.auditEpoch, new.auditNote) = (nil, nil, nil, nil)
     (new.knownDevices, new.arrivals, new.link, new.earlier) = (nil, nil, nil, nil)
+    new.lock = nil
     // So nothing is made or told of the secret of the real pairing.
     new.gaveSecret = true
     return new
@@ -48,6 +49,9 @@ struct RequestKeysOnly: KeyVault {
   func continuitySecret(_ ref: KeyRef) throws -> Data { throw KeyVaultError.noKeys }
   func vaultKey(_ ref: KeyRef) throws -> String { throw KeyVaultError.noKeys }
   func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture {
+    throw KeyVaultError.noKeys
+  }
+  func look(_ ref: KeyRef, reason: String) async throws -> any KeptLook {
     throw KeyVaultError.noKeys
   }
   func carry(from: KeyRef, to: KeyRef) throws { throw KeyVaultError.noKeys }

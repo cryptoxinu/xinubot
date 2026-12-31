@@ -783,7 +783,8 @@ test('source.unknown: what a run wrote goes out only while its cause is known to
   car.add('rental');
   await lab.tell('registered:places');
   assert.deepEqual([last(), cards(), deliveries()], [['failed', 'not_known'], ['superseded'], 0]);
-  assert.deepEqual([lab.pushes.sent, lab.stored('car').failures], [[], 1]);
+  const pushed = () => lab.pushes.sent.map(({ kind }) => kind);
+  assert.deepEqual([pushed(), lab.stored('car').failures], [['automation_failed'], 1]);
   assert.equal(lab.notices('automation_failed').length, 1);
   assert.match(lab.notices('automation_failed').join(), /“On car” has run, but .* was not sent\./);
 
@@ -792,12 +793,12 @@ test('source.unknown: what a run wrote goes out only while its cause is known to
   car.holds = (keys) => ({ keys });
   await lab.pass(2 * HOUR, 5 * MINUTE);
   assert.deepEqual([lab.runs().length, cards(), deliveries()], [1, ['superseded'], 0]);
-  assert.deepEqual([lab.pushes.sent, lab.notices('automation_failed').length], [[], 1]);
+  assert.deepEqual([pushed(), lab.notices('automation_failed').length], [['automation_failed'], 1]);
 
   // It keeps nothing that comes later waiting.
   car.add('rental:2');
   await lab.tell('registered:places');
-  assert.deepEqual([last()[0], cards(), lab.pushes.sent.length], ['done', ['superseded', 'open'], 1]);
+  assert.deepEqual([last()[0], cards(), lab.pushes.sent.length], ['done', ['superseded', 'open'], 2]);
   assert.equal(lab.stored('car').failures, 0);
 
   // What is known to be gone needs no word.
@@ -824,7 +825,7 @@ test('source.unknown: one cause that nobody can vouch for keeps back what was wr
       ['two', 'coalesced', 'folded'],
     ],
   );
-  assert.deepEqual([lab.runs().length, lab.pushes.sent], [1, []]);
+  assert.deepEqual([lab.runs().length, lab.pushes.sent.map(({ kind }) => kind)], [1, ['automation_failed']]);
   assert.equal(lab.notices('automation_failed').length, 1);
 });
 
@@ -1002,7 +1003,7 @@ test('source.fixtures: an account that needs a sign-in or is paused holds it, an
   }
 });
 
-test('watch.failures: the third is told, the tenth holds it, it asks less and less often, and no network is no failure', async (t) => {
+test('watch.failures: the third is told once, it asks less often and goes on by itself, and says when it works again', async (t) => {
   const mail = new Feed();
   const lab = await triggersLab(t, { 'message:mail': mail });
   await lab.make(watches('mail', byMail));
@@ -1014,17 +1015,26 @@ test('watch.failures: the third is told, the tenth holds it, it asks less and le
     [3, 1],
     'after 5, 10 and 20',
   );
-  await lab.pass(2 * DAY, 5 * MINUTE);
-  assert.deepEqual([mail.looks.length, lab.stored('mail').holds.map((h) => h.cause)], [10, ['failures']]);
-  assert.equal(lab.notices('automation_failed').length, 1);
+  await lab.pass(DAY, 5 * MINUTE);
+  await lab.b.crash();
+  await lab.pass(DAY, 5 * MINUTE);
+  const { length } = mail.looks;
+  assert.ok(length >= 45 && length <= 55, `${length} looks in two days`);
+  const told = () => ['automation_failed', 'automation_source_well'].map((c) => lab.notices(c).length);
+  assert.deepEqual([lab.stored('mail').holds, told()], [[], [1, 0]]);
   mail.fails = null;
-  lab.b.tx((x) => lab.b.port('holds').end(x, id('mail'), 'failures'));
-  await lab.pass(6 * HOUR, 5 * MINUTE);
+  await lab.pass(65 * MINUTE, 5 * MINUTE);
   assert.deepEqual(
     lab.all('mail').map((o) => o.key),
     ['one'],
-    'nothing is lost',
+    'nothing is lost, and nobody had to do anything',
   );
+  assert.deepEqual(told(), [1, 1]);
+  await lab.pass(HOUR, 5 * MINUTE);
+  assert.deepEqual(told(), [1, 1], 'each is said once');
+  mail.fails = () => new Error('it is out of order');
+  await lab.pass(HOUR, MINUTE);
+  assert.deepEqual(told(), [2, 1], 'and again when it begins anew');
 });
 
 test('watch.place: a pause, a hold and a crash lose nothing, and an answer from before counts no more', async (t) => {
@@ -1171,4 +1181,37 @@ test('watch.state: whatever a source keeps comes back as it was', async (t) => {
   // Switched off with its file, it leaves nothing.
   lab.b.tx((x) => lab.versions.remove(x, id('mail'), { bot: 'primary', by: 'owner', labels: NO_LABELS }));
   assert.equal(lab.b.read((r) => r.prepare('SELECT count(*) AS n FROM watches').get([]))?.['n'], 0);
+});
+
+test('events.one_talk: a message whose source names its conversation has nothing else of the account with it', async (t) => {
+  const [mail, places] = [new Feed(), new Feed()];
+  const lab = await triggersLab(t, { 'message:mail': mail, 'registered:places': places });
+  await lab.make(watches('mail', byMail));
+  await lab.make(watches('mine', placesWith({ account: ACCOUNTS.mail })));
+  const from = (...privateSources: string[]) => ({ ...NO_LABELS, private: true, privateSources });
+  const talk = `${ACCOUNTS.mail}/t-1`;
+  const given = [
+    [talk],
+    // Something beside it, another account whose name begins alike, or nothing said: then it is the whole account.
+    [talk, 'tracker:cars'],
+    [`${ACCOUNTS.mail}0/t-1`],
+    [ACCOUNTS.mail],
+    [],
+  ];
+  for (const [n, sources] of given.entries()) {
+    mail.add(`m${n}`, {}, from(...sources));
+    await lab.tell('message:mail');
+  }
+  const whole = (...more: string[]): string[] => [...more, ACCOUNTS.mail].toSorted();
+  assert.deepEqual(
+    lab.all('mail').map((o) => [o.labels?.untrusted, o.labels?.private, o.labels?.privateSources.toSorted()]),
+    [[talk], whole(talk, 'tracker:cars'), whole(`${ACCOUNTS.mail}0/t-1`), whole(), whole()].map((of) => [
+      ...[true, true],
+      of,
+    ]),
+  );
+  // Only of a message: whatever else is of an account has the account.
+  places.add('one', {}, from(talk));
+  await lab.tell('registered:places');
+  assert.deepEqual(lab.all('mine')[0]?.labels?.privateSources.toSorted(), whole(talk));
 });

@@ -119,6 +119,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     prp_: itself('proposalId'),
     sty_: ofRun('SELECT run_id FROM style_events WHERE id = ?'),
     fpk_: ofThread('SELECT thread_id FROM find_picks WHERE id = ?'),
+    fnd_: ofThread('SELECT c.thread_id FROM finds f JOIN cards c ON c.id = f.card_id WHERE f.id = ?'),
+    // The Mac shares its selection only with the owner's devices.
+    'apple:': ({ row, deviceId }) =>
+      !!row("SELECT 1 FROM devices WHERE id=? AND is_owners=1 AND state='enrolled'", deviceId),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
@@ -175,10 +179,16 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'file:': ({ file }, _, ref) => file(ref),
     'home:': ({ home }, _, ref) => home(ref),
     'path:': ({ home }, _, ref) => home(ref),
+    'aim:': belongs('SELECT said FROM aims WHERE n = CAST(? AS INTEGER)', { said: 'messageId' }, 'key'),
     'kpt:': ofRun('SELECT run_id FROM kept_files WHERE id = ?', 'key'),
     dfl_: ofThread('SELECT thread_id FROM doc_files WHERE id = ?'),
     dce_: ofThread('SELECT thread_id FROM doc_edits WHERE id = ?'),
+    doc_: ofThread('SELECT thread_id FROM documents WHERE id = ?'),
+    // A version has the same audience as its document, even when the owner made it.
+    'dvr:': (x, key) => x.other(taken(key).source),
     fjb_: ofThread('SELECT thread_id FROM file_jobs WHERE id = ?'),
+    dpr_: ofThread('SELECT thread_id FROM desk_projects WHERE id = ?'),
+    djb_: ofThread('SELECT thread_id FROM desk_jobs WHERE id = ?'),
     pic_: belongs('SELECT thread_id, run_id FROM picture_refs WHERE id = ?', {
       ...{ thread_id: 'threadId', run_id: 'runId' },
     }),
@@ -201,6 +211,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       ...{ root_run_id: 'runId', thread_id: 'threadId' },
     }),
     trn_: ofRun('SELECT run_id FROM task_runs WHERE id = ?'),
+    ofr_: ofRun('SELECT run_id FROM task_offers WHERE id = ?'),
+    'spc:': ofRun('SELECT run_id FROM site_pace WHERE rowid = ?', 'key'),
     'tgt:': belongs(
       "SELECT message_id FROM taught WHERE message_id || ':' || from_at = ?",
       { message_id: 'messageId' },

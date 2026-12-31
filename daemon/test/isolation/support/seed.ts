@@ -47,9 +47,15 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   doc_edits: { state: 'undone', not_after: 8e15 },
   // One that is still open would be ended at the start.
   file_jobs: { state: 'done', ended_at: 8e15 },
+  desk_jobs: { state: 'over', ended_at: 8e15 },
+  // The confirmed template that it was made of goes with its name and its digest, and a file of the owner with its own.
+  documents: { template: 'lease', template_digest: 'as-it-was', form_sha: 'f'.repeat(64) },
+  doc_versions: { n: 1, finished: 0 },
   made_pictures: { op: 'make', shape: 'wide', state: 'made' },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
+  // One that is over: a find that is open is told as soon as somebody looks.
+  finds: { state: 'ended', kind: 'bill', over_at: 8e15 },
   // One that is over, and nothing of it is looked up at the start.
   calls: { action_id: 'act_00000000000000000000000CLL', state: 'done' },
   call_callbacks: { state: 'proved' },
@@ -82,7 +88,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
 const UNMARKED = [
   ...['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'],
   ...['quantity', 'limit_micro', 'fill_micro', 'cost_micro'].map((c) => `system_orders.${c}`),
-  ...['system_marks.micro', 'health_days.value'],
+  ...['system_marks.micro', 'health_days.value', 'task_offers.points'],
 ];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
 const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state', 'collections'];

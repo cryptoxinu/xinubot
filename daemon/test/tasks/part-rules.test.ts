@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rulesForPart } from '../../src/tasks/note.ts';
+import { NOTE_TOKENS } from '../../src/prompt/built-in-sources.ts';
+import { textTokens } from '../../src/prompt/estimate.ts';
+import { noteOfPart, rulesForPart, rulesToGive } from '../../src/tasks/note.ts';
+import type { TaskJson } from '../../src/tasks/schema/types.ts';
 import { textOf } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
@@ -58,20 +61,31 @@ test('part-rules: a part of taught work has every rule in each of its requests, 
   }
 });
 
-test('part-rules: a rule stands there whole or not at all, and how many are left out is said', () => {
+test('part-rules: none is ever left out, and what has no room for all of them does not go', () => {
   const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
   assert.match(rulesForPart([task]) ?? '', /a part of "Trip search"[^]*\nRule: Never book anything\.?$/);
   assert.equal(rulesForPart([{ ...task, rules: [] }]), null);
   assert.equal(rulesForPart([]), null);
   const [rule] = task.rules;
   assert.ok(rule);
-  const rules = Array.from({ length: 12 }, (_, n) => ({
-    ...rule,
-    ...{ id: `r${n + 1}`, words: `Never write about drawer ${n + 1}${' or what lies in it'.repeat(20)}` },
-  }));
-  const shown = rulesForPart([{ ...task, rules }]) ?? '';
-  const whole = rules.filter((r) => shown.includes(r.words)).length;
-  assert.ok(whole > 0 && whole < 12, shown);
-  assert.equal(shown.split('Rule: ').length - 1, whole, 'none is cut');
-  assert.ok(shown.includes(`${12 - whole} more rules have no room here`), shown);
+  const many = (count: number): TaskJson => ({
+    ...task,
+    rules: Array.from({ length: count }, (_, n) => ({
+      ...rule,
+      ...{ id: `r${n + 1}`, words: `Never write about drawer ${n + 1}${' or what lies in it'.repeat(20)}` },
+    })),
+  });
+  const twelve = many(12);
+  const shown = rulesToGive([task, twelve]) ?? '';
+  assert.ok(textTokens(shown) > NOTE_TOKENS, 'more than the note of a run may be');
+  for (const { words } of [rule, ...twelve.rules]) assert.equal(shown.split(`Rule: ${words}`).length - 1, 1);
+  // The note of the run itself stays beside them.
+  assert.equal(noteOfPart(shown, 'A note.'), `${shown}\nA note.`);
+
+  const refused = (): unknown => rulesToGive([many(60)]);
+  assert.throws(
+    refused,
+    /rules for this work take \d+ tokens and at most 4000 can go along[^]*Do the work yourself/,
+  );
+  assert.equal(rulesForPart([many(60)])?.split('Rule: ').length, 61, 'and there too none is cut');
 });

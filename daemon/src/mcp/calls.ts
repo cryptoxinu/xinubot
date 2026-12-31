@@ -10,6 +10,8 @@ import { XinuError } from '../errors.ts';
 import type { ServerWords } from '../policy/registries.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { NO_END } from '../tools/cards/answer-time.ts';
+import { NeverBegun, requireGoing } from '../tools/limits.ts';
 import { argsText } from '../tools/schema.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } from './client.ts';
@@ -61,8 +63,6 @@ export interface CallParts {
 /** The longest that any effect may take, so that the engine does not end a call which its server may still do. */
 export const LONGEST_MS = 750_000;
 const AGAIN_MS = 2000;
-/** So long a run waits for the owner to sign in. */
-const SIGN_IN_MS = 24 * 60 * 60_000;
 const PUBLISHED_MS = 5 * 60_000;
 const MOST_PUBLISHED = 200;
 /** These answers prove that the server ran nothing (rule 23). */
@@ -164,6 +164,8 @@ export class McpCalls {
         this.#at(s, ctx, async (client, signal) => {
           this.#sameTool(s, offered.name, offered.digest);
           const timeoutMs = s.definition.toolTimeoutSec * 1000;
+          // The server may have needed seconds to come up.
+          if (!reads) requireGoing(ctx);
           isSent = true;
           try {
             return await client.call(offered.name, args, headerValues(offered, args), { signal, timeoutMs });
@@ -179,6 +181,7 @@ export class McpCalls {
       try {
         result = await once();
       } catch (e) {
+        if (e instanceof NeverBegun) throw e;
         this.#report(s, e);
         if (isSignIn(e)) return { ...this.#waits(s), applied: false };
         if (isOther(e)) return { ...this.#afterSignIn(s, 'answer'), isError: true, applied: false };
@@ -366,7 +369,7 @@ export class McpCalls {
       isError: true,
       wait: {
         ...{ needs: 'sign_in', accountId: s.id, binding: s.account.binding },
-        expiresAt: this.#p.clock.now() + SIGN_IN_MS,
+        expiresAt: NO_END,
       },
     };
   }

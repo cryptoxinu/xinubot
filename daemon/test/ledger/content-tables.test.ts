@@ -69,8 +69,9 @@ const GOES: Record<string, Record<string, string>> = {
     find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
-    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was' },
+    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was sent marks' },
   },
+  'the aims of the owner (R-653, their own row in the list of L12)': { aims: 'what before' },
   'the forms on the web (L46a, their own rows in the list of L12)': {
     errands: 'address purpose for_id origin proposed_by plan record outcome reference proof',
     errand_lines: 'label value source',
@@ -80,6 +81,10 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },
+  },
+  'what the bot noticed by itself (L91b, its own rows in the list of L12)': {
+    apple_lists: 'snapshot pending',
+    finds: 'title why quote fields evidence prepared',
   },
   'the systems of a bot (L41a, their own rows in the list of L12)': {
     ...{ systems: 'authority', system_versions: 'manifest files given' },
@@ -91,6 +96,13 @@ const GOES: Record<string, Record<string, string>> = {
     system_orders: 'book intent instrument quantity limit_micro fill_micro cost_micro',
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
+  "work in the bot's own Mac (L60c, its own rows in the list of L12)": {
+    ...{ desk_projects: 'name repository hosts', desk_jobs: 'command left_over' },
+  },
+  'the documents that a bot composes (L51a, their own rows in the list of L12)': {
+    documents: 'title template_body form_body',
+    doc_versions: 'tree fields findings',
+  },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },
@@ -109,6 +121,10 @@ const GOES: Record<string, Record<string, string>> = {
     {
       ...{ taught: 'wish', task_runs: 'plan' },
     },
+  'what the places of a task offered (L89d, in the list of rows of L12)': {
+    task_offers: 'kind fields total points cash link',
+    site_pace: 'origin',
+  },
   'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
     wishes: 'tool operation',
   },

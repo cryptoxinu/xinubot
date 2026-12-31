@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { WorkRows } from '../../src/desk/work-rows.ts';
+import { NONE } from '../../src/tools/labels.ts';
+import { changeFind, insertFind } from '../../src/finders/rows.ts';
+import { cardOf } from '../../src/finders/shown.ts';
 import { digests } from '../../src/memory/tombstones.ts';
 import { blobRef, homeRef, lineRef, pathRef } from '../../src/memory/purge/files.ts';
 import { type RowPlace, rowPlaces } from '../../src/memory/purge/rows.ts';
 import { shownTo, wordsShownTo } from '../../src/memory/purge/shown.ts';
 import { hasRule } from '../../src/memory/purge/whose.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 /*
  * The card of a purge names to a device only what that device is told of elsewhere, and a kind of row of which nobody has
@@ -66,6 +71,25 @@ test('purge.whose: somebody has said of every kind of row for whom it is', () =>
     others.filter((start) => !hasRule(`${start}x`)),
     [],
   );
+});
+
+test('purge.whose: a document and its versions are shown only where its talk is visible', async (t) => {
+  const x = await memoryStart(t);
+  const refs = [x.chat({ privateTo: PHONE }), x.chat()].flatMap((thread, n) => {
+    const doc = id('doc', n);
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO documents (id, thread_id, run_id, bot, space, kind, title, style_digest, current, state, created_at)
+         VALUES (?, ?, 'run', 'main', 'work', 'letter', 'A letter', 'd', 1, 'draft', 0)`,
+      ).run([doc, thread]);
+      tx.prepare(
+        `INSERT INTO doc_versions (doc_id, n, made_by, format, finished, labels, tree, fields, findings, created_at)
+         VALUES (?, 1, 'owner', 'pdf', 0, '{}', '[]', '[]', '[]', 0)`,
+      ).run([doc]);
+    });
+    return [doc, `dvr:${doc}:1`];
+  });
+  assert.deepEqual(both(x, refs), [refs, refs.slice(2)]);
 });
 
 test('purge.whose: a kind that nobody knows is named to no device, whether a talk is private or not', async (t) => {
@@ -156,6 +180,64 @@ test('purge.whose: the card itself says it so', async (t) => {
   assert.doesNotMatch(tablet, /The cabin/);
 });
 
+test('purge.whose: a travel offer and a site visit belong to the device of the private run', async (t) => {
+  const x = await memoryStart(t);
+  const talk = x.chat({ privateTo: DEVICE });
+  await x.tell(talk, 'Find a train to Verona.');
+  const offer = id('ofr', 1);
+  const visit = x.tx((tx) => {
+    const run = tx.prepare('SELECT id FROM runs WHERE thread_id = ?').get([talk]);
+    assert.ok(run);
+    const runId = String(run['id']);
+    tx.prepare(
+      `INSERT INTO task_offers (id, run_id, source, seen_at, kind, fields, code, fresh_until, created_at)
+       VALUES (?, ?, 'train', 1, 'train', '{}', 'unknown', 2, 1)`,
+    ).run([offer, runId]);
+    const site = tx
+      .prepare(
+        `INSERT INTO site_pace (person, origin, run_id, last_at, day, count, created_at)
+       VALUES ('owner', 'https://rondo.example', ?, 1, '2026-01-01', 1, 1) RETURNING rowid`,
+      )
+      .get([runId]);
+    assert.ok(site);
+    return `spc:${String(site['rowid'])}`;
+  });
+  const refs = [offer, visit];
+  assert.deepEqual(seenBy(x, DEVICE, refs), refs);
+  assert.deepEqual(seenBy(x, TABLET, refs), []);
+});
+
+test('purge.whose: projects and jobs in the bot’s Mac are shown only where their talk is visible', async (t) => {
+  const x = await memoryStart(t);
+  const work = new WorkRows(() => x.store);
+  const refs = (n: number): string[] => [id('dpr', n), id('djb', n)];
+  for (const [n, threadId] of [x.chat({ privateTo: PHONE }), x.chat()].entries()) {
+    const common = {
+      threadId,
+      runId: id('run', n),
+      bot: 'primary',
+      space: 'work',
+      labels: NONE,
+      createdAt: 5,
+    };
+    const projectId = id('dpr', n);
+    work.open({ ...common, id: projectId, name: 'clock', repository: null, hosts: [] });
+    work.add({
+      ...common,
+      id: id('djb', n),
+      projectId,
+      kind: 'command',
+      command: 'date',
+      attempt: 1,
+      canRetry: false,
+      untilAt: 10,
+      way: null,
+    });
+  }
+  const all = [...refs(0), ...refs(1)];
+  assert.deepEqual(both(x, all), [all, refs(1)]);
+});
+
 test('purge.whose: pictures that a private talk had or made are named on its own device alone', async (t) => {
   const x = await memoryStart(t);
   const own = x.chat({ privateTo: PHONE });
@@ -208,4 +290,42 @@ test('purge.whose: a file of an automation of a private talk is named on its own
     ['aut:primary/shop', 'wat:primary/shop/one', 'aut:primary/tide'],
     ['aut:primary/tide'],
   ]);
+});
+
+test('purge.whose: a find follows its card, and a row of Today has no private talk', async (t) => {
+  const x = await memoryStart(t);
+  const threadId = x.chat({ privateTo: PHONE });
+  const [privateFind, row] = [id('fnd', 1), id('fnd', 2)] as const;
+  x.tx((tx) => {
+    const labels = { spaces: ['work'], private: true, untrusted: true, privateSources: [] };
+    for (const key of [privateFind, row]) {
+      const f = insertFind(
+        tx,
+        {
+          kind: 'bill',
+          space: 'work',
+          key,
+          alike: 'power.example',
+          title: 'Power bill',
+          why: 'Due tomorrow.',
+          showsAt: 1,
+          endsAt: 100,
+          fields: {},
+          from: [],
+          labels,
+        },
+        { id: key, now: 1 },
+      );
+      if (key === row) continue;
+      const cardId = tx.putCard({
+        kind: 'find',
+        threadId,
+        createdBy: 'engine',
+        labels,
+        body: cardOf(f, { draft: false, remind: false, hold: false }),
+      });
+      changeFind(tx, key, { cardId });
+    }
+  });
+  assert.deepEqual(both(x, [privateFind, row]), [[privateFind, row], [row]]);
 });

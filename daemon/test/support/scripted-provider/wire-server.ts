@@ -685,7 +685,10 @@ export async function wireServer(
     ...{ requests, close, catalogue: 'ok', headers: {} },
     calls: () =>
       requests.filter(
-        (r) => r.method === 'POST' && (o.script.script.judge === true || !r.body.includes('</answer>')),
+        (r) =>
+          r.method === 'POST' &&
+          (o.script.script.judge === true || !r.body.includes('</answer>')) &&
+          (o.script.script.sorts === true || !r.body.includes('</mails>')),
       ),
     baseUrl: (wire) => `http://127.0.0.1:${port}${BASE[wire]}`,
   };

@@ -15,6 +15,9 @@ test('no_sandbox.waits: a script that finds the sandbox off keeps its turn, and 
   await lab.pass(DAY);
   await lab.pass(3 * MINUTE, MINUTE);
   assert.ok(lab.scripts.seen.length > 1, 'it is tried again by itself');
+  // Without a shorter window this check still matters until the next morning.
+  await lab.pass(14 * HOUR, 10 * MINUTE);
+  assert.deepEqual(lab.notices('automation_failed'), []);
   assert.deepEqual([lab.states(), lab.stored().failures], [['due'], 0]);
 
   lab.scripts.answer = () => ({ result: 'report', text: 'The shop is open.' });
@@ -23,10 +26,10 @@ test('no_sandbox.waits: a script that finds the sandbox off keeps its turn, and 
   assert.match(lab.told('text')[0] ?? '', /The shop is open/);
 });
 
-test('no_sandbox.over: when it is too late for a morning the owner is told once, and the next time begins anew', async (t) => {
+test('no_sandbox.over: after the chosen twelve hours the owner is told once, and the next time begins anew', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = off;
-  await lab.make(automation());
+  await lab.make(automation({ trigger: { kind: 'cron', expr: '0 9 * * *', tz: 'owner', window: 12 * 60 } }));
   await lab.pass(DAY);
   await lab.pass(11 * HOUR, 10 * MINUTE);
   assert.deepEqual([lab.states(), lab.notices('automation_failed')], [['due'], []]);

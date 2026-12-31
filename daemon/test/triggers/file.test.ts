@@ -9,6 +9,7 @@ import { type Folder, layered } from '../../src/tools/paths/folders.ts';
 import { rest } from '../support/engine-start.ts';
 import { HOUR, MINUTE, id, tells } from '../support/scheduler-lab.ts';
 import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
+import { hostOfFiles } from '../support/mac-disk.ts';
 import { triggersLab, watches } from '../support/triggers-lab.ts';
 
 const at = (relPath = ''): Trigger => ({ kind: 'file', path: { folderId: 'fol_1', relPath } });
@@ -251,7 +252,64 @@ test('file.places: why the sheet of a tracker has a source of its own', async (t
   await x.pass(HOUR, MINUTE);
   assert.match(
     x.notices().join(' '),
-    /could not look at what starts it/,
+    /cannot look at what starts it/,
     'a closed folder is a look that fails',
   );
+});
+
+test('file.host: watch without daemon disk access, wait during an outage and resume without a new signature', async (t) => {
+  const folder: Folder = {
+    id: 'fld_H123456789ABCDEFGHJKMNPQRS',
+    hostChoice: 'fld_0123456789ABCDEFGHJKMNPQRS',
+    path: join(tempRoot(t), 'only-on-host'),
+    access: 'read',
+    space: 'personal',
+    label: 'Taxes',
+  };
+  let online = true;
+  let current = true;
+  let added = false;
+  const helper = hostOfFiles({
+    'files.stat': () => ({ kind: 'folder', modifiedAt: 1, size: 0 }),
+    'files.list': ({ offset = 0, limit = 1000 }) => {
+      const count = added ? 5001 : 5000;
+      const entries = Array.from({ length: Math.min(limit, count - offset) }, (_, i) => ({
+        path: String(offset + i) + '.pdf',
+        size: added && offset + i === 4999 ? 3 : 2,
+        kind: 'file',
+        modifiedAt: 1,
+      }));
+      return { entries, truncated: offset + entries.length < count };
+    },
+  });
+  const x = await triggersLab(
+    t,
+    {},
+    {
+      wire(h) {
+        h.provide('folders', {
+          list: () => (current ? [folder] : []),
+          isAway: () => !current,
+          layers: () => layered([{ folder, counts: current }], folder.space),
+          refresh: () => {
+            current = online;
+            return Promise.resolve();
+          },
+        } as never);
+        h.provide('fileParts', { host: () => helper } as never);
+      },
+    },
+  );
+  await x.make(watches('taxes', { kind: 'file', path: { folderId: folder.id, relPath: '' } }));
+  await x.pass(6 * MINUTE, MINUTE);
+  online = false;
+  await x.pass(65 * MINUTE, MINUTE);
+  assert.deepEqual(x.stored('taxes').holds, []);
+  assert.equal(x.notices('automation_source').length, 1);
+  added = true;
+  online = true;
+  await x.pass(16 * MINUTE, 1000);
+  assert.deepEqual(x.stored('taxes').holds, []);
+  assert.equal(x.notices('automation_source').filter((n) => n.includes('5,000')).length, 1);
+  assert.equal(x.scripts.seen.filter((j) => j.input.automation === 'taxes').length, 1);
 });

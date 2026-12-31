@@ -28,6 +28,10 @@ final class ComposerState {
   private(set) var edits = 0
   private(set) var other: UnsentText?
   var problem: String?
+  /// The owner put away the question for their face, and nothing was sent. It is no fault, and there are ways on.
+  private var interrupted: (edits: Int, newThread: Bool)?
+  var wasNotOpened: Bool { interrupted?.edits == edits }
+  var retriesInNewThread: Bool { wasNotOpened && interrupted?.newThread == true }
   /// The next message is a question beside the work of the talk. What works there does not read it and goes on.
   var isBeside = false {
     didSet {
@@ -204,6 +208,7 @@ final class ComposerState {
 
   private func changed() {
     problem = nil
+    interrupted = nil
     if text.isEmpty { isSpoken = false }
     guard isHydrated else { return }
     let unsent = typed
@@ -279,7 +284,7 @@ final class ComposerState {
   var holdsSend: Bool { typed.hasWords || attaching > 0 }
 
   /// The blocks of what is typed, or nil when there is nothing.
-  private func blocks() -> [MessageBlock]? {
+  func blocks() -> [MessageBlock]? {
     guard canSend else { return nil }
     let (typed, typedSpans) = Composition.trimmed(text, ranges)
     let (words, spans) = Composition.addressed(typed, typedSpans, to: about)
@@ -307,9 +312,24 @@ final class ComposerState {
     text = ""
   }
 
-  /// Whether it is kept to be sent.
+  // MARK: The open app
+
+  /// Whether the message may leave now. It asks for the face or the finger only where there is a lock that has closed.
+  func isOpen(for blocks: [MessageBlock], pin: PinPresenter?, newThread: Bool = false) async -> Bool
+  {
+    let before = edits
+    do { try await workspace.ready(for: blocks, pin: pin) } catch {
+      interrupted = (before, newThread)
+      return false
+    }
+    return true
+  }
+
+  /// A new talk checks before it is made. "Send without it" also passes that check, for this tap alone.
   @discardableResult
-  func send(to thread: ThreadId? = nil) async -> Bool {
+  func send(to thread: ThreadId? = nil, checked: Bool = false, pin: PinPresenter? = nil) async
+    -> Bool
+  {
     let (seen, task, beside) = (typed, about, isBeside)
     await hydrate()
     // Words or files from before came into the field just now. The owner has not seen them with these.
@@ -317,6 +337,11 @@ final class ComposerState {
     guard kept == seen, about == task, isBeside == beside, let blocks = blocks() else {
       return false
     }
+    // Before the field is emptied: the words of somebody who does not want to be looked at now stay where they are.
+    if !checked, await !isOpen(for: blocks, pin: pin) { return false }
+    // A second tap waited for the same look, and the first one has sent it.
+    guard typed == seen, about == task, isBeside == beside else { return false }
+    interrupted = nil
     let (note, spoken) = (leftOut, isSpoken)
     let aside = beside && thread == nil
     about = nil

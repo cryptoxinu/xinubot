@@ -51,7 +51,7 @@ export const xGuide: SetupGuide = {
     },
     {
       kind: 'open',
-      say: 'You see your console. Buy some credit under “Billing”; 5 dollars last about a month. A spending limit can be set there too.',
+      say: 'You see your console. Buy credit and set a spending limit under “Billing”. If a browser post is uncertain, checking ten posts per account can cost up to 5 cents times the number of accounts checked, or 15 cents total for three at the standard price.',
     },
     {
       kind: 'open',

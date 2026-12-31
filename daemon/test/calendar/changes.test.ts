@@ -96,12 +96,18 @@ both('calendar.stale_version, a change elsewhere is a conflict, before the yes a
   const late = await x.tool(w, 'update', { ...old, changes: { title: 'Preview' } });
   assert.match(textOf(late), /was changed since it was read/);
 
-  for (const elsewhere of [
+  for (const [n, elsewhere] of [
     { start: at('17:00'), end: at('18:00') },
     { guests: guests(DANA, 'x@else.example') },
-  ]) {
+  ].entries()) {
     const c = await x.tool(w, 'delete', await named(x, w, 'Review'));
     assert.ok(asks(c), textOf(c));
+    // The second card says why the owner is asked again, and what is different.
+    assert.equal(rulesOf(x, c).includes('late.changed'), n > 0);
+    assert.match(
+      (x.actionOf(c).facts.changed ?? []).join(' '),
+      n > 0 ? /Before: .*15:00.*Now: .*17:00/ : /^$/,
+    );
     book.change(book.shown(e), elsewhere);
     const said = await x.answer(w, c);
     assert.match(textOf(said), /was changed since it was read.*Nothing was changed/);
@@ -181,6 +187,20 @@ both('calendar.undo, a change is taken back once, and never over what was writte
   await x.undo();
   assert.equal(book.entries.find((one) => one.title === 'Gym')?.gone, true);
   await w.end();
+});
+
+both('calendar.undo, the old version does not confirm a delayed undo', async (x) => {
+  const event = x.book(sam).put({ title: 'Dentist', start: at('10:15') });
+  const w = await x.atWork();
+  await x.tool(w, 'update', { ...(await named(x, w, 'Dentist')), changes: { title: 'Doctor' } });
+  await w.end();
+  x.calendars.acceptsNext = 'later';
+  await x.undo();
+  assert.equal(event.title, 'Doctor');
+  const text = x.cards('notice').at(-1)?.body['text'];
+  assert.ok(typeof text === 'string');
+  assert.match(text, /can’t confirm whether Undo worked/);
+  assert.equal(x.calendars.writes().length, 2);
 });
 
 both('calendar.undo, a press goes on after the service was away and after a crash', async (x) => {
@@ -269,15 +289,12 @@ both(
           const w = await x.atWork({ mode, attended, ...(attended === 0 ? { source: 'automation' } : {}) });
           const c = await x.tool(w, op, await args(w));
           const which = `${op} ${mode} ${attended === 1 ? 'attended' : 'alone'}: ${textOf(c)}`;
-          if (op === 'respond' && attended === 0)
-            assert.match(textOf(c), /only while the owner is there/, which);
-          else {
-            assert.ok(asks(c), which);
-            assert.ok(
-              rulesOf(x, c).includes(op === 'respond' ? 'floor.answers_invitation' : 'floor.invitation'),
-              which,
-            );
-          }
+          // Also in a routine: nothing is refused, and the question waits for the owner.
+          assert.ok(asks(c), which);
+          assert.ok(
+            rulesOf(x, c).includes(op === 'respond' ? 'floor.answers_invitation' : 'floor.invitation'),
+            which,
+          );
           await w.end();
         }
     assert.deepEqual([x.calendars.writes().length, book.mails.length], [0, 0]);
@@ -296,17 +313,13 @@ test('calendar.floors, a floor that throws asks, too', async (t) => {
 });
 
 both('calendar.standing, a permission for exactly these people covers the next invitation', async (x) => {
-  let w = await x.atWork();
+  const w = await x.atWork();
   const invite = (title: string, ...attendees: string[]) =>
     x.tool(w, 'create', { title, start: { at: `${DAY}T17:00` }, attendees });
   const first = await invite('One', DANA);
   assert.ok(asks(first));
   assert.ok(x.actionOf(first).decision.choices.includes('always'), 'the card offers "From now on"');
   await x.answer(w, first, 'always');
-  // In this chat the answer of the calendar is something private, and "From now on" does not cover that (R-023).
-  assert.ok(asks(await invite('Too soon', DANA)));
-  await w.end();
-  w = await x.atWork();
   assert.equal(factsOf(await invite('Two', DANA))['done'], 'create');
   assert.ok(asks(await invite('Three', DANA, 'lee@firm.example')));
   await w.end();

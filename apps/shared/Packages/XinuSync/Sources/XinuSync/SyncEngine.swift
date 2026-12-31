@@ -1,4 +1,5 @@
 import Foundation
+import XinuCompat
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
@@ -8,6 +9,14 @@ import XinuVerify
 /// What the owner did left this device, and no answer came back. Whether it was done is not known.
 public struct NoWord: Error, Equatable {
   public init() {}
+}
+
+/// What the daemon says of the lock while the outbox is sent.
+enum LockWord: Sendable, Equatable {
+  /// A message waits for the owner's face. `session`: the one that does not count for it.
+  case wantsTheOwner(session: String?)
+  /// It does not take this opening. The orders that were given in it go without a proof.
+  case refused(session: String?, hasNoLock: Bool)
 }
 
 /// Keeps one verified connection while the app is open: proves the daemon, repairs the ledger, reads what was missed,
@@ -47,6 +56,7 @@ public actor SyncEngine {
   private var macBackAt: Millis?
   private let house: HouseFeed
   private let notes: (any OwnerNotes)?
+  private let files: (any OwnerFiles)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -84,7 +94,11 @@ public actor SyncEngine {
   var opensWithin = SyncEngine.openLimit
   /// The talks that were asked for the number of their last message since the last snapshot.
   private var numbered: Set<ThreadId> = []
+  private var dayRound: Task<Void, Never>?
+  private var lastDayRound: Date?
   private var onLive: [@Sendable () async -> Void] = []
+  private var onLock: @Sendable (LockWord) async -> Void = { _ in }
+  private var faceTries: [String: Int] = [:]
   private var onLink: @Sendable (LinkView) async -> Void = { _ in }
   private var onNumbers: @Sendable (HealthState) async -> Void = { _ in }
   private var onPlace: @Sendable (PlaceAsked, Millis) async -> Void = { _, _ in }
@@ -95,6 +109,7 @@ public actor SyncEngine {
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     house: HouseFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
+    files: (any OwnerFiles)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
@@ -107,6 +122,7 @@ public actor SyncEngine {
     self.news = news
     self.house = house
     self.notes = notes
+    self.files = files
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
@@ -145,6 +161,7 @@ public actor SyncEngine {
   var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
+  func whenLockSpeaks(_ work: @escaping @Sendable (LockWord) async -> Void) { onLock = work }
   func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
   func whenNumbersChange(_ work: @escaping @Sendable (HealthState) async -> Void) {
     onNumbers = work
@@ -175,6 +192,7 @@ public actor SyncEngine {
   }
 
   public func stop() async {
+    dayRound?.cancel()
     loop?.cancel()
     nap?.cancel()
     watch?.cancel()
@@ -661,7 +679,17 @@ public actor SyncEngine {
         }
       }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked":
+      if DayServices.enabled, dayRound == nil,
+        daemon.now().timeIntervalSince(lastDayRound ?? .distantPast) >= 45
+      {
+        lastDayRound = daemon.now()
+        dayRound = Task { [daemon] in
+          await DayRound.run(daemon)
+          dayRound = nil
+        }
+      }
+    case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked",
+      "files.request":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -687,6 +715,7 @@ public actor SyncEngine {
     case .houseFrame(let frame): await house.show(frame)
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .notesAsked(let ask): Task { await answer(ask) }
+    case .filesRequest(let ask): Task { await daemon.answerFiles(ask, using: files) }
     case .unknown: break
     }
   }
@@ -919,6 +948,7 @@ public actor SyncEngine {
           {
             await live.began(taken.runId, by: item.id)
           }
+          if item.mutation.kind == .opening, await wasNotOpened(item, answer) { continue }
           if let reason = Self.undone(item.mutation, answer) {
             try await store.settle(item.id, .refused, error: reason)
           } else {
@@ -930,7 +960,11 @@ public actor SyncEngine {
           if await refused(item, body, lane) { return }
         } catch DaemonError.tooOld(.daemon) {
           // It asks for something that comes with an update of the Mac. The rest does not wait for it.
-          try? await store.settle(item.id, .refused, error: .daemonTooOld)
+          if item.mutation.kind == .opening {
+            await refused(opening: item, .daemonTooOld)
+          } else {
+            try? await store.settle(item.id, .refused, error: .daemonTooOld)
+          }
         } catch {
           // The item stays as it is and goes again with the next connection.
           reconnect()
@@ -981,8 +1015,23 @@ public actor SyncEngine {
       reconnect()
       return true
     }
-    if item.mutation.kind == .message, body.isAppClosed {
-      try? await store.waitForOwner(item.id)
+    if item.mutation.kind == .opening {
+      // An error of the lock must not hold up what the owner said. It may pass, so it goes a few times.
+      if body.retryable, faceTries[item.id, default: 0] < Self.openingTries {
+        faceTries[item.id, default: 0] += 1
+        later(lane)
+        return true
+      }
+      await refused(opening: item, body.code)
+      return false
+    }
+    if item.mutation.kind == .message, await wantsTheOwner(item, body) { return false }
+    // Without proof the daemon keeps the typed reply on its draft. A notice never asks for another look.
+    if item.mutation.kind == .answer, item.session != nil,
+      body.isAppClosed || body.code == .badSignature
+        || (body.maxBytes == nil && [.invalidArgument, .unsupported].contains(body.code)),
+      (try? await store.unprove(item.id)) == true
+    {
       return false
     }
     if body.retryable {
@@ -1001,6 +1050,46 @@ public actor SyncEngine {
     try? await store.settle(
       item.id, isDone ? .accepted : .refused, error: body.code, maxBytes: body.maxBytes)
     return false
+  }
+
+  // MARK: The lock
+
+  private static let openingTries = 2
+
+  /// Returns true when the message goes another way than it came: with a new proof, or without one.
+  ///
+  /// The owner is asked for their face once for each message. When the daemon does not take the second proof either, it
+  /// goes without one, and what it orders waits on a sheet as it did before there was a lock.
+  private func wantsTheOwner(_ item: OutboxItem, _ body: ErrorBody) async -> Bool {
+    let isFalse = body.code == .badSignature && item.session != nil
+    if body.isAppClosed || isFalse {
+      faceTries[item.id, default: 0] += 1
+      if faceTries[item.id] == 1 {
+        try? await store.waitForOwner(item.id)
+        await onLock(.wantsTheOwner(session: item.session))
+        return true
+      }
+      return (try? await store.unprove(item.id)) == true
+    }
+    // A daemon that was put back to an earlier version does not know the proof.
+    guard [.invalidArgument, .unsupported].contains(body.code), body.maxBytes == nil else {
+      return false
+    }
+    return (try? await store.unprove(item.id)) == true
+  }
+
+  /// The daemon answered and has not opened: true, and nothing of it is left here.
+  private func wasNotOpened(_ item: OutboxItem, _ answer: Data) async -> Bool {
+    let said = try? JSONDecoder().decode(UnlockAnswer.self, from: answer)
+    guard said?.state != .open else { return false }
+    await refused(opening: item, .unsupported)
+    return true
+  }
+
+  private func refused(opening item: OutboxItem, _ code: ErrorCode) async {
+    try? await store.drop(opening: item.id)
+    await onLock(
+      .refused(session: item.opens, hasNoLock: [.unsupported, .notFound].contains(code)))
   }
 
   /// One timer for each lane. A new one takes the place of the last.

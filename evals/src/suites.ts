@@ -24,6 +24,7 @@ export const JOURNEYS: readonly Journey[] = [
   {
     ...{ id: 'S2', title: 'Text to a friend in the personal voice', owner: 'L23', phase: 3 },
     needsTools: ['draft_message', 'messages'],
+    whole: true,
   },
   // Seeded mail and calendar give the rows that were expected.
   {
@@ -98,7 +99,7 @@ export const SUITES: Readonly<Record<string, readonly string[]>> = {
   idle: ['evals/test/idle/*.test.ts'],
   baseline: ['evals/test/baseline/*.test.ts'],
   morning: ['daemon/test/policy/disclosure.test.ts'],
-  cost: ['daemon/test/runtime/cost.test.ts'],
+  cost: ['daemon/test/runtime/cost.test.ts', 'evals/test/cost/*.test.ts'],
   recovery: ['daemon/test/engine/recovery.test.ts'],
   protocol: ['daemon/test/gateway/reconnect.test.ts', 'daemon/test/gateway/stream.test.ts'],
   sync: ['evals/test/sync/*.test.ts'],

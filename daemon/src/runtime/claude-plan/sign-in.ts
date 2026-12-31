@@ -25,7 +25,7 @@ const MOST_TEXT = 64 * 1024;
 /** Where the vendor lets people in. A page of anybody else is not handed on. */
 const VENDOR = ['claude.ai', 'claude.com', 'anthropic.com'];
 /** What the page shows: two parts with a # between them, and nothing that could be a second line for the program. */
-const CODE = /^[!-"$-~]{4,2000}#[!-"$-~]{4,2000}$/;
+export const CODE = /^[!-"$-~]{4,2000}#[!-"$-~]{4,2000}$/;
 
 /** Who is signed in, as far as the program says. */
 export interface Who {
@@ -211,10 +211,7 @@ export class ClaudeSignIn {
     await this.#launch(file, profile, ['auth', 'status'], QUICK_MS, (part, from) => {
       if (from === 'out') text = (text + part).slice(-MOST_TEXT);
     }).ended;
-    const said = objectIn(text);
-    if (said === null) throw new XinuError('tool_failed', 'its program did not say who is signed in');
-    if (said['loggedIn'] !== true || said['authMethod'] !== 'claude.ai') return null;
-    return typeof said['email'] === 'string' ? { email: said['email'] } : {};
+    return whoIn(text);
   }
 
   /** Runs the program for one sign-in. Whoever takes that sign-in away ends it first. */
@@ -262,13 +259,20 @@ export class ClaudeSignIn {
 }
 
 /** The first address in what the program said, once all of it is there. */
-function pageIn(text: string): URL | null {
+export function pageIn(text: string): URL | null {
   const [, found] = /(https:\/\/\S+)\s/.exec(text) ?? [];
   return found !== undefined && URL.canParse(found) ? new URL(found) : null;
 }
-const isVendors = ({ hostname, username, port }: URL): boolean =>
+export const isVendors = ({ hostname, username, port }: URL): boolean =>
   username === '' && port === '' && VENDOR.some((v) => hostname === v || hostname.endsWith(`.${v}`));
 
+/** Null: nobody, or somebody who does not come with a plan. It throws when the program said something else. */
+export function whoIn(text: string): Who | null {
+  const said = objectIn(text);
+  if (said === null) throw new XinuError('tool_failed', 'its program did not say who is signed in');
+  if (said['loggedIn'] !== true || said['authMethod'] !== 'claude.ai') return null;
+  return typeof said['email'] === 'string' ? { email: said['email'] } : {};
+}
 function objectIn(text: string): Record<string, Json> | null {
   try {
     const value = JSON.parse(text) as Json;

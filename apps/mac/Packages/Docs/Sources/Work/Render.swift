@@ -7,6 +7,8 @@ import PDFKit
 
 /// No picture of a page has more dots, and the daemon believes no other.
 let mostDots = 40_000_000
+/// What all pictures of one step may take on the disk. The daemon asks for a few pages at a time, and those need far less.
+let mostOfStep = 2_000_000_000
 
 func opened(_ file: URL) throws -> PDFDocument {
   guard let data = try? Data(contentsOf: file, options: .mappedIfSafe),
@@ -76,7 +78,8 @@ func packed(_ context: CGContext) throws -> Data {
   return try (Data(out) as NSData).compressed(using: .zlib) as Data
 }
 
-private func written(_ context: CGContext, to place: URL) throws {
+/// Gives how many bytes it takes.
+func written(_ context: CGContext, to place: URL) throws -> Int {
   let data = NSMutableData()
   guard let image = context.makeImage(),
     let target = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)
@@ -84,6 +87,7 @@ private func written(_ context: CGContext, to place: URL) throws {
   CGImageDestinationAddImage(target, image, nil)
   guard CGImageDestinationFinalize(target) else { throw DocsEnd.broken }
   try data.write(to: place)
+  return data.length
 }
 
 /// `p-<n>.png` or `p-<n>.raw` for each page that was asked for, and `sizes.json`.
@@ -91,6 +95,7 @@ func render(_ step: Step) throws {
   let files = try step.ask.files.indices.map { try opened(step.file($0)) }
   let (edge, dpi) = (step.ask.edge, step.ask.dpi ?? 72)
   var sizes: [[Int]] = []
+  var bytes = 0
   for (n, one) in (step.ask.pages ?? []).enumerated() {
     try autoreleasepool {
       guard files.indices.contains(one.file), let page = files[one.file].page(at: one.page - 1)
@@ -100,10 +105,13 @@ func render(_ step: Step) throws {
       }
       let place = step.out.appending(path: "p-\(n + 1)")
       if step.ask.form == .png {
-        try written(context, to: place.appendingPathExtension("png"))
+        bytes += try written(context, to: place.appendingPathExtension("png"))
       } else {
-        try packed(context).write(to: place.appendingPathExtension("raw"))
+        let dots = try packed(context)
+        try dots.write(to: place.appendingPathExtension("raw"))
+        bytes += dots.count
       }
+      guard bytes <= mostOfStep else { throw DocsEnd.tooLarge }
       sizes.append([context.width, context.height])
       try step.ready()
     }

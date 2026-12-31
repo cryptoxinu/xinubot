@@ -2,6 +2,7 @@ import AppIntents
 import BackgroundTasks
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuFeatures
 import XinuLink
 import XinuPlatform
@@ -54,6 +55,7 @@ struct XinuPhoneApp: App {
       .environment(\.hasWidgets, SharedFolder.standard != nil)
       .environment(\.attachmentSources, .phone)
       .environment(\.talkGear, .phone)
+      .modifier(PlaceChoice(isOpen: phone.isOpen))
   }
 
   private var scanner: CodeScanner {
@@ -64,6 +66,26 @@ struct XinuPhoneApp: App {
       }
     #endif
     return CodeScanner { CodeCamera(found: $0) }
+  }
+}
+
+private struct PlaceChoice: ViewModifier {
+  let isOpen: Bool
+  @Bindable var phone = PhoneBoundaries.shared
+  func body(content: Content) -> some View {
+    content.alert(
+      "Where is " + (phone.asking ?? "this place") + "?",
+      isPresented: Binding(get: { isOpen && phone.asking != nil }, set: { _ in })
+    ) {
+      TextField("Address", text: $phone.address)
+      Button("Set reminder") { Task { await phone.confirm() } }
+      Button("Later", role: .cancel) { phone.later() }
+    } message: {
+      Text(
+        phone.retry
+          ? "I couldn’t set this place. Check the address and allow location and notifications."
+          : "Apple Maps will look up this address. Your phone will alert you here.")
+    }
   }
 }
 
@@ -125,6 +147,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    if DayServices.enabled { PhoneBoundaries.shared.resume() }
     desk.open()
     // The system starts the app when its owner leaves or comes home, and tells it only when this listens.
     client.home?.open()

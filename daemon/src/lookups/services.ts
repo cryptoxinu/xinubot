@@ -1,8 +1,8 @@
 import { identityOfOpen } from '../connections/open-services.ts';
 import type { ConnectionDescriptor } from '../connections/types.ts';
 
-/** The public services that a bot asks for the weather and for places (R-590), each with a switch under Connections. */
-export type Service = 'weather' | 'places';
+/** The public services that a bot asks for the weather, places and rates (R-590), each with a switch under Connections. */
+export type Service = 'weather' | 'places' | 'rates';
 
 /** Their rows in `accounts` are sites without an address of a login: nobody signed in there. */
 export const OPEN_KIND = 'site';
@@ -36,6 +36,15 @@ export const SERVICES: Readonly<Record<Service, Words>> = {
     credit: '© OpenStreetMap contributors',
     creditUrl: 'https://www.openstreetmap.org/copyright',
   },
+  rates: {
+    ...{ name: 'Daily exchange rate', asks: 'Europe’s central bank', origin: 'https://www.ecb.europa.eu' },
+    aliases: ['currency', 'exchange rates', 'ecb'],
+    reads: ['the exchange rates of the day'],
+    note: 'Europe’s central bank (ECB), free and without an account. It gives everybody the same list of the day, and never hears your amounts, your currencies or your name.',
+    credit: 'the European Central Bank',
+    creditUrl:
+      'https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html',
+  },
 };
 
 const descriptorFor = (id: Service): ConnectionDescriptor => {
@@ -59,4 +68,5 @@ const descriptorFor = (id: Service): ConnectionDescriptor => {
 export const openDescriptors = (): ConnectionDescriptor[] => [
   descriptorFor('weather'),
   descriptorFor('places'),
+  descriptorFor('rates'),
 ];

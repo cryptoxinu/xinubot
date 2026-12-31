@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Browser } from '../../browser/service.ts';
+import type { NamedAccount } from '../../browser/new-site.ts';
 import type { Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { SignInFailure, SignInResult } from '../../browser/types.ts';
@@ -107,12 +108,15 @@ export function signInTool(p: SignInParts): Tool {
       return answer({ ok: true, how: 'owner' }, open);
     }
     if (open !== undefined) await browser.drop(open);
+    await browser.doorOver(account, signal);
     const tab = await browser.take({ runId, space, as: { account }, signingIn: true }, { signal });
     try {
       if (await browser.isSignedIn(tab, site, signal))
         return answer({ ok: true, how: 'already_signed_in' }, tab);
       // Code sends a login once in a run, whatever the bot asks for (L18, rule 27). After that it is the owner's own turn.
       const tried = `${runId} ${account}`;
+      // From here on nobody counts as signed in there, also when a way of code comes before the owner's hand.
+      if (p.tiers().length > 0) browser.sites.begins(account);
       const isOut = sent.has(tried) || isSent(p.outcome({ run: runId, account }));
       for (const t of isOut ? [] : p.tiers()) {
         const r = await t.run({
@@ -137,7 +141,7 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'The owner signs in to a site by hand: `account` of its connection, or `site` as https://name. Gives a `tab`.',
+      'The owner signs in by hand: `account`, or `site` as https://name (`another`: one more). Gives a `tab`.',
     load: 'always',
     operations: {
       sign_in: {
@@ -146,10 +150,12 @@ export function signInTool(p: SignInParts): Tool {
           properties: {
             account: { type: 'string', maxLength: 64 },
             site: { type: 'string', maxLength: 300 },
+            another: { type: 'boolean' },
           },
           ...{ additionalProperties: false },
         },
         effect: (args, ctx) => (wayFor(args, ctx)?.asks === true ? 'external_effect' : 'internal_write'),
+        deletes: false,
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
       },
     },
@@ -180,10 +186,12 @@ export function signInTool(p: SignInParts): Tool {
           { notYet: 'sites' },
         );
       const { space, runId } = ctx;
-      const { account: given, site } = asked(args);
-      const account = given ?? browser.ensureSite(space, site, { runId });
-      if (account === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
-      return signIn(browser.siteFor(account, { runId, space, signingIn: true }), ctx);
+      const { account: given, site, another } = asked(args);
+      const chosen =
+        given === null ? browser.chooseSite(space, site, { runId, another }) : { account: given };
+      if (chosen === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
+      if ('which' in chosen) return severalAt(chosen.which);
+      return signIn(browser.siteFor(chosen.account, { runId, space, signingIn: true }), ctx);
     },
     async resume(_op, _args, _ctx, end) {
       const h = held.get(end.stepId);
@@ -217,15 +225,24 @@ export function signInTool(p: SignInParts): Tool {
     },
   };
 }
+/** Only the owner can say which one. The names are those that they gave, and all are of this bot. */
+const severalAt = (accounts: readonly NamedAccount[]): ToolResult => ({
+  ...{ content: [{ type: 'text', text: JSON.stringify({ ...ASK_WHICH, accounts }) }], origin: 'system' },
+  ...{ labels: NONE, isError: true, applied: false },
+});
 /** One of the two. Of an address only its site counts. */
-function asked(args: unknown): { account: string | null; site: string } {
-  const { account, site } = args as { account?: string; site?: string };
+function asked(args: unknown): { account: string | null; site: string; another: boolean } {
+  const { account, site, another = false } = args as { account?: string; site?: string; another?: boolean };
   if ((account === undefined) === (site === undefined))
     throw new XinuError('invalid_argument', 'give either account or site');
-  return { account: account ?? null, site: URL.parse(site ?? '')?.origin ?? '' };
+  return { account: account ?? null, site: URL.parse(site ?? '')?.origin ?? '', another };
 }
 const UNNAMED =
   'the owner has not named this site and keeps no login for it: ask them for its address, or whether you should sign in there';
+const ASK_WHICH = {
+  ...{ ok: false, reason: 'needs_owner' },
+  note: 'the owner has several accounts there: ask them once in the chat which one, by these names, then call again with `account`',
+};
 const LOST = 'the browser ended while the owner was signing in: ask once more';
 const NO_TAB = 'the owner is signed in, and the page is closed: open the site with its account';
 const SENT =

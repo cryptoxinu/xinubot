@@ -31,7 +31,7 @@ import {
   textPart,
   userEntry,
 } from './history.ts';
-import { linkedInput } from './linked-input.ts';
+import { linkedInput, newsWords } from './linked-input.ts';
 import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
 
@@ -119,6 +119,21 @@ function whoDeclined(r: Reader, runId: string): string {
     : ` ${[...new Set(names)].join(' and ')} turned it down, and nobody else was asked.`;
 }
 
+/** What came of a message that a card sent. It names the draft, so that nobody writes the same one again to be sure. */
+const SENT: Readonly<Record<string, string>> = {
+  confirmed: 'has gone out. Do not write or send it again.',
+  failed: 'did not go out.',
+  unconfirmed:
+    'may have gone out: nobody knows yet, and it is being looked up. Do not write or send it again.',
+};
+function sentOf(r: Reader, i: { actionId: string; state: string }): string | null {
+  const draft = r.prepare('SELECT id FROM drafts WHERE action_id = ?').get([i.actionId])?.['id'];
+  const came = SENT[i.state];
+  return draft === undefined || came === undefined
+    ? null
+    : `: the message of the draft ${String(draft)} ${came}`;
+}
+
 function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {
   if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true && !isGivenAway(r, i)) return null;
   if (i.kind === 'child')
@@ -127,7 +142,7 @@ function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | 
     const [a] = actionsWhere(r, 'id = ?', [i.actionId]);
     if (a === undefined) return null;
     const what = `an earlier action (${a.tool}.${a.operation})`;
-    if (sentByEngine(a)) return `: ${what} is now ${i.state}.`;
+    if (sentByEngine(a)) return sentOf(r, i) ?? `: ${what} is now ${i.state}.`;
     // Its call has said that it is being looked up, so here is what that call would say now.
     const said = standing(r, a).content.map((b) => (b.type === 'text' ? b.text : ''));
     return `: ${what}, of which its result was not known yet, is over: ${said.join(' ')}.`;
@@ -194,7 +209,8 @@ export function unread(
   by: ResumedBy | undefined,
 ): Unread[] {
   const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
-    const given = linkedInput()?.news(r, i) ?? null;
+    const own = newsWords(i.kind);
+    const given = (own === undefined ? linkedInput()?.news(r, i) : own(r, i)) ?? null;
     if (given !== null) return [{ id: JSON.stringify(i), parts: given }];
     if (i.kind === 'handed_back')
       return i.back === undefined
@@ -416,15 +432,19 @@ function ownVoice(row: Record<string, unknown>): string[] {
   const texts = blocksOf(row).flatMap((b) => (b.type === 'text' ? [withoutStrange(b)] : []));
   return texts.length === 0 ? [] : [texts.join('\n').trim()];
 }
-/** The same of each message that this run has read, oldest first. */
-export const ownVoiceIn = (r: Reader, runId: string): { id: string; text: string; deviceId: string }[] =>
+/** The same of each message that this run has read, or just the messages named, oldest first. */
+export const ownVoiceIn = (
+  r: Reader,
+  from: string | { messageIds: readonly string[] },
+): { id: string; text: string; deviceId: string }[] =>
   r
     .prepare(
       `SELECT m.id AS message, m.role, m.blocks, m.origin, d.kind, d.id FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id = ? AND d.id IN (SELECT id FROM devices WHERE ${IN_HAND})
+       WHERE ${typeof from === 'string' ? 'm.run_id = ?' : 'm.id IN (SELECT value FROM json_each(?))'}
+         AND d.id IN (SELECT id FROM devices WHERE ${IN_HAND})
          AND m.id NOT IN (${HIDDEN}) AND ${FROM_OWNER} ORDER BY m.n`,
     )
-    .all([runId])
+    .all([typeof from === 'string' ? from : JSON.stringify(from.messageIds)])
     .flatMap((row) =>
       ownVoice(row).map((text) => ({ id: String(row['message']), text, deviceId: String(row['id']) })),
     );

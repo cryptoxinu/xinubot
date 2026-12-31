@@ -25,6 +25,8 @@ public enum OwnerQuestion: Sendable, Equatable {
   /// The bot's own Mac (L60, rules 2 and 14).
   case makeMac
   case resetMac
+  /// Only back to the copy of before the code of others last ran there (L60c).
+  case rewindMac
   case deleteMac
 }
 

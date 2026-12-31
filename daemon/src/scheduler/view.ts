@@ -6,6 +6,8 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
+import { actsView } from './acts.ts';
+import { actsOf } from './performed-acts.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
 import { dayWords, hadItsDay } from './daily-cap.ts';
@@ -13,6 +15,7 @@ import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
 import { mindsOf } from './minds.ts';
 import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
+import { timesOf } from './registries.ts';
 import { REFUSED, judge } from './right.ts';
 import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
 import { hooksOf } from './triggers/hooks.ts';
@@ -59,6 +62,7 @@ export function viewOf(
     waiting !== null &&
     versions.lacks(r, s, waiting.sheet.automation as unknown as Automation)?.signs === true;
   const hooks = hooksOf(r, s);
+  const acts = a === null ? [] : actsView(r, s, a);
   const models = mindsOf(p, r, shown, { bot: s.bot, mandateId: a === null ? null : s.mandateId });
   return {
     ...(models === null ? {} : { models }),
@@ -78,6 +82,7 @@ export function viewOf(
     ...(isOnItsCard ? { proposal: waiting.proposalId } : {}),
     ...again,
     ...(hooks.length === 0 ? {} : { hooks }),
+    ...(acts.length === 0 ? {} : { acts }),
   };
 }
 const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {
@@ -100,7 +105,7 @@ const whenOf = (r: Reader, a: Automation, owner: string): string => {
 /** What is due waits for its turn, and is the first of them. */
 function nextOf(p: Parts, s: Stored, a: Automation, owner: string): number[] {
   if (!isTimed(a.trigger) || s.nextDueAt === null) return [];
-  return [s.nextDueAt, ...nextTimes(a.trigger, owner, Math.max(s.nextDueAt, p.clock.now()), 2)];
+  return [s.nextDueAt, ...nextTimes(timesOf(a, a.trigger), owner, Math.max(s.nextDueAt, p.clock.now()), 2)];
 }
 /** The sheet that starts it again, when only a signature does. */
 function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored, lacks: boolean): Partial<AutomationView> {
@@ -124,12 +129,14 @@ function lastOf(r: Reader, s: Stored): { last?: AutomationLast } {
     (x) =>
       `${x.ref.model} answered in the place of ${x.wanted.model}${x.why === undefined ? '' : `, which ${reasonOf(x.why)}`}.`,
   );
+  const did = o.runId === undefined ? [] : actsOf(r, o.runId);
   return {
     last: {
       ...{ at: o.endedAt ?? o.startedAt ?? o.dueAt, state: o.state },
       ...(o.reason === undefined ? {} : { reason: o.reason }),
       ...(o.runId === undefined ? {} : { runId: o.runId }),
       ...(standIns.length === 0 ? {} : { standIns }),
+      ...(did.length === 0 ? {} : { did }),
     },
   };
 }

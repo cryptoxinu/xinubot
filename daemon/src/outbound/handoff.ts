@@ -15,6 +15,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { Row, Store, Tx } from '../store/index.ts';
 import type { Change, Drafts } from '../voices/drafts.ts';
+import { byOwnersHand } from '../voices/owner-acts.ts';
 import type { DraftAnswer } from '../voices/ports.ts';
 import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
@@ -164,7 +165,10 @@ export class HandoffBook implements Handoffs {
     // Before the copies that a yes can name: past what may stand there already no yes leads.
     way.begin?.(t, { id, d, target, text, textDigest: keys.textDigest });
     const named = Array.isArray(answer['despite']) ? answer['despite'] : [];
-    const send = { ...keys, send: target, bare: keys.textDigest, intentId: d.intentId, actionId: null };
+    const send = {
+      ...{ ...keys, send: target, bare: keys.textDigest, intentId: d.intentId, actionId: null },
+      writtenAt: d.editedAt,
+    };
     const copies = earlierCopies(t, send, now);
     if (copies.length !== named.length || copies.some(({ id }) => !named.includes(id)))
       throw new XinuError('duplicate_unresolved', 'an earlier copy may have gone', {
@@ -173,7 +177,7 @@ export class HandoffBook implements Handoffs {
         ) as unknown as Json,
       });
     this.#put(t, { id, d, keys, deviceId: c.deviceId, at: now });
-    const context = { ...without(d.context, 'notSent', 'copies'), touched: true as const };
+    const context = byOwnersHand(t, without(d.context, 'notSent', 'copies'));
     drafts().save(t, { ...d, context, state: 'handed_off', actionId: null, editedAt: now });
     return { stays: { ref: 'handoff', id } };
   };
@@ -197,7 +201,8 @@ export class HandoffBook implements Handoffs {
       if (g.state !== 'open' || g.draftId !== d.id || g.rev !== d.rev || d.state !== 'handed_off')
         throw new XinuError('conflict', 'that hand-off is over', { state: g.state });
       this.#close(t, g, to);
-      if (to === 'not_sent') this.#o.drafts().save(t, { ...d, state: 'open' });
+      if (to === 'not_sent')
+        this.#o.drafts().save(t, { ...d, context: byOwnersHand(t, d.context), state: 'open' });
       else this.#went(t, d, g, { how: 'owner_reported', deviceId: c.deviceId });
       return 'stays';
     };

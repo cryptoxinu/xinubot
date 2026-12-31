@@ -77,6 +77,11 @@
         }
       // Talks at every place where one can stand, and one with questions beside its work.
       case "shelf": await shelf()
+      // The day on one screen: a full one, and one on which nothing needs the owner.
+      case "day": await day()
+      case "still":
+        await quiet()
+        await daemon.change(today: DemoToday(now: now).still)
       // The Mac came back from a backup, and nobody has read what that changed.
       case "back":
         await quiet()
@@ -89,6 +94,9 @@
       case "plug_ins.update":
         await quiet()
         await daemon.turn { $0.plugIns.all = [FakePlugIns.leanedOn] }
+      case "plug_ins.programs":
+        await quiet()
+        await daemon.turn { $0.plugIns.all = [FakePlugIns.withPrograms] }
       case "plug_ins.none": await quiet()
       // The Mac packs a space at once.
       case "export":

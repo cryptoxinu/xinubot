@@ -4,7 +4,7 @@ import { k40 } from './tasks/errands.ts';
 import { MANIFEST, TASKS } from './tasks/manifest.ts';
 import type { DrawnTask } from './tasks/task.ts';
 
-const reserved = new Set(['K33', 'K36', 'K37', 'K38', 'K43', 'K51', 'K52']);
+const reserved = new Set(['K33', 'K36', 'K37', 'K38', 'K43']);
 export interface Part {
   id: string;
   turns: number;

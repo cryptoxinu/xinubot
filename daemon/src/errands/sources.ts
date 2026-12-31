@@ -3,7 +3,7 @@ import type { ErrandFieldKind, ErrandSource } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { AnswerQuestion, Answers, KnownAnswer } from '../trackers/answers.ts';
-import { digestOfWords, keyOfMac } from './app-key.ts';
+import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
 import { LONGEST_SHOWN, MOST_FILE_BYTES } from './map.ts';
 import type { KeptField, PlanLine } from './types.ts';
@@ -12,6 +12,8 @@ export interface SourceParts {
   r: Reader;
   space: string;
   answers: Answers;
+  /** The key of the digests, asked for only where one is made. */
+  key: () => string;
 }
 /** What a source comes to at this moment. `why`: it does not go into this field, in words for the owner. */
 export type Value =
@@ -25,6 +27,8 @@ export type Value =
     }
   | { why: string };
 
+/** What the sheet, the rows and every release say of a new password. What it is stands in the vault alone. */
+export const NEW_PASSWORD = 'A new password, kept in your vault';
 /** A question as the answers know it. */
 export const questionOf = (f: Pick<KeptField, 'label' | 'kind' | 'options'>): AnswerQuestion => ({
   ...{ label: f.label, kind: f.kind },
@@ -34,7 +38,7 @@ export const digestOfValue = (kind: ErrandFieldKind, value: string): string =>
   kind === 'file' ? value : sha256Hex(value);
 
 /** A pattern of a page can take for ever, so it gets a moment. Null: nobody can say. */
-function matches(pattern: string, value: string): boolean | null {
+export function matches(pattern: string, value: string): boolean | null {
   try {
     const is: unknown = runInNewContext(
       `new RegExp('^(?:' + p + ')$', 'v').test(v)`,
@@ -169,13 +173,15 @@ function fromAnswer(
 export function valueOf(p: SourceParts, f: KeptField, line: PlanLine): Value {
   if (f.refused !== undefined) return { why: f.refused };
   const got = fromSource(p, f, line);
-  if ('why' in got || got.source.kind === 'file' || got.source.kind === 'blank') return got;
+  if ('why' in got || ['file', 'blank', 'new_password'].includes(got.source.kind)) return got;
   const why = misfit(f, got.value);
   return why === null ? got : { why };
 }
 function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
   const { source: s, text = '' } = line;
   if ('field' in s && s.field !== f.id) return { why: 'this was said of another field' };
+  if (f.isNew === true && s.kind !== 'new_password')
+    return { why: 'a new password is made for this, and your vault keeps it' };
   switch (s.kind) {
     case 'answer':
     case 'figure':
@@ -184,7 +190,7 @@ function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
       return fileFor(p, f, s);
     case 'owner':
     case 'draft': {
-      if (digestOfWords(keyOfMac(p.r), text) !== s.digest)
+      if (digestOfWords(p.key(), text) !== s.digest)
         return { why: 'these are not the words that were given' };
       const held = s.kind === 'draft' || f.consent !== undefined;
       return { value: text, shown: shownOf(f, text), source: s, held };
@@ -198,21 +204,25 @@ function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
         ? { why: 'the page has no choices here' }
         : { value: s.value, shown: shownOf(f, s.value), source: s, held: false };
     case 'default':
-      return digestOfWords(keyOfMac(p.r), f.value) === s.digest
+      return digestOfWords(p.key(), f.value) === s.digest
         ? { value: f.value, shown: shownOf(f, f.value), source: s, held: false }
         : { why: 'the page has set something else since' };
     case 'blank':
       if (f.required) return { why: 'the page wants something here' };
       return { value: f.kind === 'check' ? 'false' : '', shown: '', source: s, held: false };
+    case 'new_password':
+      return f.isNew === true
+        ? { value: NEW_PASSWORD, shown: NEW_PASSWORD, source: s, held: true }
+        : { why: 'the page does not ask for this' };
     case 'known':
       return { why: 'this page is there to be read' };
   }
 }
 /** A line with words that a bot wrote for the owner to sign. */
-export const draftLine = (r: Reader, field: string, text: string): PlanLine => ({
-  ...{ field, text, source: { kind: 'draft', field, digest: digestOfWords(keyOfMac(r), text) } },
+export const draftLine = (key: string, field: string, text: string): PlanLine => ({
+  ...{ field, text, source: { kind: 'draft', field, digest: digestOfWords(key, text) } },
 });
 /** A line whose words are the owner's own. */
-export const ownLine = (r: Reader, field: string, text: string): PlanLine => ({
-  ...{ field, text, source: { kind: 'owner', field, digest: digestOfWords(keyOfMac(r), text) } },
+export const ownLine = (key: string, field: string, text: string): PlanLine => ({
+  ...{ field, text, source: { kind: 'owner', field, digest: digestOfWords(key, text) } },
 });

@@ -130,6 +130,8 @@ export interface OwnOrder {
   isAgreed?: true;
   /** The order itself is for several such acts: "write to each of them". */
   isSet?: true;
+  /** Earlier X posts the reader counted when it judged this further post. Set only by code. */
+  afterPosts?: string[];
   /** Of an act on a server of tools: the names of its arguments that only hold words for people to read there. */
   notes?: string[];
   /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
@@ -236,8 +238,14 @@ export interface StoredFacts extends EffectFacts {
   figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
+  /** When what it is about is over: a yes that comes after that is asked for once more. */
+  endsAt?: number;
+  /** Of an act that is asked about once more: what is different from what the owner had said yes to. Set by the executor. */
+  changed?: string[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
+  /** The sign-in under which this send was prepared, including the revision of a suite's root account. */
+  sendSignIn?: string;
   /**
    * Of a drafted message: the voice in which it is written, where its text says nothing that a sample of that voice says.
    * How the owner writes is then nothing private to whoever gets it.
@@ -248,10 +256,19 @@ export interface StoredFacts extends EffectFacts {
    * block was another one. It only ever names more copies.
    */
   bare?: string;
+  /** Of a drafted message: since when it says what it says. An earlier one of the same order in other words is found by it. */
+  writtenAt?: number;
+  /** Digests of the posts that would leave the browser with this press, in editor order. */
+  xPosts?: string[];
   /** Of a drafted message: what code stated of it to whoever says yes. When it goes, the same must still be so. */
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
+  /**
+   * Whether something that the owner has is gone after it, by what it does and not by what it is called. Missing: nobody
+   * can say, and then a rule against deleting asks (R-606, point 9).
+   */
+  deletes?: boolean;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -274,9 +291,9 @@ export interface ProposedAction extends StoredFacts {
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }
 
-/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+/** A package as its registry calls it, or the full HTTPS address of a git repository. */
 export interface Installed {
-  /** `npm`, `pip`. */
+  /** `npm`, `pip`, `git`. */
   manager: string;
   name: string;
   /** The one that would come. */
@@ -415,9 +432,13 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.plain === undefined ? {} : { plain: p.plain }),
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
+    ...(p.deletes === undefined ? {} : { deletes: p.deletes }),
+    ...(p.sendSignIn === undefined ? {} : { sendSignIn: p.sendSignIn }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
+    ...(p.xPosts === undefined ? {} : { xPosts: p.xPosts }),
+    ...(p.writtenAt === undefined ? {} : { writtenAt: p.writtenAt }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
     ...(p.standing === undefined ? {} : { standing: p.standing }),
     ...(p.kept === undefined ? {} : { kept: p.kept }),
@@ -426,6 +447,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.sites === undefined ? {} : { sites: p.sites }),
     ...(p.tells === undefined ? {} : { tells: p.tells }),
     ...(p.figures === undefined ? {} : { figures: p.figures }),
+    ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
+    ...(p.changed === undefined ? {} : { changed: p.changed }),
   };
 }
 
@@ -494,6 +517,8 @@ export interface Correspondents {
   importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
   /** The owner's word. */
   confirm(t: Tx, account: string, handle: string): void;
+  /** The owner takes that word back. What they have written there stays a proof. */
+  unconfirm(t: Tx, account: string, handle: string): void;
 }
 
 /** What the owner's choice comes to for one bot, at this moment. */

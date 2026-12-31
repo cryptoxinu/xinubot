@@ -10,7 +10,7 @@ export function cardFile(store: Store, ctx: ToolContext, a: Record<string, strin
   const sha256 = a['sha256'] ?? '';
   if (!name || fileName(name) !== name || /["\r\n]/.test(name))
     throw new XinuError('invalid_argument', 'Choose a plain file name.');
-  const [file] = store.readTx((r) => filesHere(r, [{ name, sha256 }], ctx.threadId));
+  const [file] = store.readTx((r) => filesHere(r, [{ name, sha256 }], ctx));
   if (file?.size === undefined || file.size > 10 * 1024 * 1024)
     throw new XinuError('invalid_argument', 'Choose a file up to 10 MiB.');
   return { name, sha256, size: file.size };

@@ -128,6 +128,20 @@ test('packages.npm: which version comes', async (t) => {
   await assert.rejects(comes('npm', ['left@^9']), /has no left \^9/);
 });
 
+for (const manager of ['npm', 'pip'] as const)
+  test(`packages.dates: ${manager} checks the publication time of dependencies before offering them`, async (t) => {
+    const { from, comes } = await lab(t);
+    from.npm('app', { '1.0.0': { says: { dependencies: { low: '1.0.0' } } } });
+    from.pip('app', { '1.0.0': { needs: ['low==1.0.0'] } });
+    for (const published of ['', 'unknown', '2025-02-30T09:00:00Z', '2100-01-01T00:00:00Z']) {
+      from[manager]('low', { '1.0.0': { published } });
+      await assert.rejects(comes(manager, ['app']), /low/, published);
+    }
+    from[manager]('low', { '1.0.0': { published: '2025-02-28T09:00:00.123456Z' } });
+    const all = await comes(manager, ['app']);
+    assert.equal(all.packages.find((p) => p.name === 'low')?.published, '2025-02-28');
+  });
+
 test('packages.npm: nothing comes from an address that a package names', async (t) => {
   const { from, web, comes } = await lab(t);
   for (const [i, spec] of [

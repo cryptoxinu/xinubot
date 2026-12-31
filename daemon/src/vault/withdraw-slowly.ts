@@ -77,7 +77,7 @@ export class Slowly {
 
     const change = (t: Tx, of: readonly string[], what: (rows: Rows) => void): void => {
       const w = { threads: of, actions: job.actions, waits };
-      const rows = new Rows(t, w, { said: job.said, since: words.since }, reach);
+      const rows = new Rows(t, w, { said: job.said, since: words.since, blobs: this.#p.blobs() }, reach);
       what(rows);
       job.reworded = [...new Set([...job.reworded, ...rows.reworded])];
     };
@@ -120,7 +120,7 @@ export class Slowly {
     const { space, threadId, tombstone, threads } = job;
     return {
       ...{ t, blobs: this.#p.blobs(), clock: this.#p.clock(), indexer: this.#p.indexer() },
-      ...{ space, threadId, tombstone, threads },
+      ...{ space, threadId, tombstone, threads, seqs: job.seqs, reworded: job.reworded },
     };
   }
 

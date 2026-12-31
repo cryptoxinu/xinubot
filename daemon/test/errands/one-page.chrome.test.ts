@@ -83,20 +83,6 @@ test('walk.box_empty: without the tick the last press waits for a yes of its own
   assert.equal(sentTo(d, '/apply/sent').length, 1);
 });
 
-test(
-  'instruction.proposed: a form that the owner did not name is not opened before they say so',
-  skip,
-  async (t) => {
-    const d = await errandDay(t, (bot) => [bot.open(`${SITE}/apply`), bot.ask(), says('Your turn.')]);
-    assert.equal(await d.ask(await d.thread(), 'Find me a job'), 'needs_owner', why(d));
-    assert.equal(d.card().step, 'proposed');
-    assert.equal(d.web.hits('/apply'), 0);
-    await d.answers({ kind: 'start' });
-    await d.comes('the sheet', () => d.card().step === 'sheet');
-    assert.ok(d.web.hits('/apply') >= 1);
-  },
-);
-
 for (const [name, state, count] of [
   ['quiet', 'unconfirmed', 1],
   ['login', 'unconfirmed', 1],
@@ -159,11 +145,10 @@ test(
       says('The last press is yours.'),
     ]);
     const thread = await d.thread();
-    await d.ask(thread, `Fill in ${SITE}/unclear for me`);
-    await d.fills(ANSWERS, true);
-    const run = d.run();
-    await d.signs();
-    assert.equal(await d.ends(run), 'succeeded', why(d));
+    // Nobody has said what it does, so there is no sheet to sign, and without one nothing is typed or pressed.
+    assert.equal(await d.ask(thread, `Fill in ${SITE}/unclear for me`), 'succeeded', why(d));
+    assert.match(why(d), /nobody knows which button sends page 1/);
+    assert.deepEqual([d.rows('SELECT 1 FROM errands WHERE record IS NOT NULL'), d.releases()], [[], []]);
     assert.equal(d.web.hits('/unclear/sent'), 0);
     assert.equal(await d.ask(thread, `Fill in ${SITE}/order for me`), 'succeeded', why(d));
     assert.equal(d.errand()['state'], 'handed_over', why(d));

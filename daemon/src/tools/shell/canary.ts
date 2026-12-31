@@ -116,7 +116,9 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
   } finally {
     sleeper.kill('SIGKILL');
     server?.close();
-    rmSync(folder, { recursive: true, force: true });
+    // By the note in it a later look finds what could not be ended.
+    if (sandbox.isAlive(folder)) sandbox.leave(folder);
+    else rmSync(folder, { recursive: true, force: true });
   }
 }
 

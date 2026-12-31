@@ -213,6 +213,7 @@ struct RoutineFacts: View {
       }
       if let last = view.last {
         Text(verbatim: RoutineWords.last(last, now: now))
+        ForEach(last.did ?? [], id: \.self) { Text(MarkedText.attributed($0)) }
         ForEach(last.standIns ?? [], id: \.self) { Text(MarkedText.attributed($0)) }
       }
       if let waitsFor = view.waitsFor {
@@ -226,6 +227,30 @@ struct RoutineFacts: View {
     }
     .font(Letters.small).foregroundStyle(Tint.text2)
     .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+/// What it does to others each time, as the owner ordered it, and the way to take that back.
+struct RoutineActs: View {
+  let view: AutomationView
+  let model: RoutinesModel
+
+  var body: some View {
+    if let acts = view.acts, !acts.isEmpty {
+      VStack(alignment: .leading, spacing: Space.xs) {
+        ForEach(RoutineWords.acts(acts), id: \.self) { line in
+          Text(verbatim: line).font(Letters.second)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        if acts.contains(where: { !$0.asks }) {
+          WordButton("\(RoutineWords.askFirst)", .ink, id: "routine.ask") {
+            Task { await model.askFirst(view) }
+          }
+          .disabled(!model.canAct || model.busy != nil)
+        }
+      }
+      .accessibilityElement(children: .contain).accessibilityIdentifier("routine.acts")
+    }
   }
 }
 

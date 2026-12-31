@@ -1,6 +1,6 @@
 import type { CanSend, ErrorCode, JsonObject, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import type { Action } from '../engine/types.ts';
+import type { Action, Unsure } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
@@ -9,6 +9,8 @@ import type { Draft } from '../voices/types.ts';
 
 /** The step for which something is asked of a service. */
 export interface ByRun {
+  /** The owner typed this on a question card. A paid check belongs after Undo. */
+  typedAnswer?: boolean;
   runId: string;
   stepId: string;
 }
@@ -21,6 +23,10 @@ export interface Outgoing {
   /** The action itself, once there is one. */
   actionId: string | null;
 }
+/** The same before anything is asked, with when its text was written. */
+export interface Written extends Omit<Outgoing, 'actionId'> {
+  writtenAt: number;
+}
 /** What a channel does with a message that may go. A connector registers one for its kind of account, in `wire`. */
 export interface Sender {
   /**
@@ -31,9 +37,9 @@ export interface Sender {
   send(a: Action, key: string, authority: SignedAuthority | null, signal: AbortSignal): Promise<Receipt>;
   /**
    * What the service knows of this very action: by its key, or by a record that our own side made while it sent. A message
-   * that merely says the same is null (R-131).
+   * that merely says the same is null (R-131). `not_delivered`: the service says that it did not go and will not.
    */
-  readBack?(a: Action): Promise<Receipt | null>;
+  readBack?(a: Action): Promise<Receipt | Unsure | 'not_delivered' | null>;
   /** Throws when the owner has switched off since that it leaves. Read in the transaction that lets it go. */
   mayLeave?(r: Reader, a: Pick<Action, 'account'>): void;
   /**
@@ -41,6 +47,11 @@ export interface Sender {
    * it is prepared, and again in the transaction that lets it go. No yes of the owner reaches past it.
    */
   mayGo?(r: Reader, m: Outgoing): void;
+  /**
+   * An earlier message of the same order may have gone, in other words. Looks at the service for it, and throws
+   * `duplicate_unresolved` with `stands` where it is. Asked before the rules are, and it never throws because nobody can tell.
+   */
+  lookFirst?(m: Written, by: ByRun): Promise<void>;
   /** Proof by our own record that nothing of this very action has left. */
   leftNothing?(a: Action): Promise<boolean>;
   /** Why the service did not take it, for the card of the draft that is open again. */
@@ -65,6 +76,8 @@ export interface Sender {
    * whose work a service that costs money is asked.
    */
   canSend?(target: SendTarget, text?: Uint8Array, by?: ByRun): Promise<CanSend>;
+  /** The owner may sign now. The card shows what must happen before delivery can start. */
+  waitsFor?(target: SendTarget): Promise<'host_locked' | null>;
   /** The target as it is now: a chat with who is in it. Without it, it is what the draft says. */
   liveTarget?(target: SendTarget, by?: ByRun): Promise<SendTarget>;
 }

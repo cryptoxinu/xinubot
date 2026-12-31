@@ -1,9 +1,9 @@
-import type { SendTarget } from '@xinu/proto';
+import type { CanSend, SendTarget } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { findRow, rootOf, signInOf, stateOf } from '../connections/rows.ts';
+import { findRow, mustBeSignIn, rootOf, rowOf, signInOf, stateOf } from '../connections/rows.ts';
 import { type Account, mayPass } from '../connections/types.ts';
-import type { Reader } from '../engine/rows.ts';
-import { type Action, EffectNotApplied, type EffectSpec } from '../engine/types.ts';
+import { type Reader, readAction } from '../engine/rows.ts';
+import { type Action, EffectNotApplied, type EffectSpec, NotNow } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
 import { seriesOf } from '../policy/series.ts';
@@ -79,34 +79,59 @@ function whyNotReady(r: Reader, a: Account): XinuError | null {
     : new XinuError('needs_sign_in', 'this account needs you to sign in again');
 }
 
+// A binding survives signing in again. A send prepared before the revision was kept needs a new approval too.
+function preparedUnder(r: Reader, a: Action): Account {
+  const row = rowOf(r, a.account ?? '');
+  mustBeSignIn(r, row, a.facts.sendSignIn ?? '');
+  return row;
+}
+
 /** The one way in which a message leaves for somebody else, and the only call of a `Sender.send` (R-105). */
 export function sendEffect(o: {
   store: () => Store;
   drafts: () => Drafts;
   policy: () => Pick<Policy, 'authority'>;
 }): EffectSpec {
+  /** The card says it once, and until the message goes. */
+  const sayWaits = (a: Action, canSend: CanSend): void =>
+    o.store().tx((t) => {
+      const d = draftOfAction(t, o.drafts(), a.id);
+      if (readAction(t, a.id).state !== 'approved' || d.context.canSend === canSend) return;
+      o.drafts().save(t, { ...d, context: { ...d.context, canSend } });
+    });
   const kindOf = (a: Action): AccountKind => o.store().readTx((r) => accountRow(r, a.account ?? '').kind);
   return {
     ...SEND,
     ...{ timeoutMs: TIMEOUT_MS, by: 'engine', send: true },
+    // Messages keeps a text that it cannot send yet, for as long as the Mac has no network.
+    comesLate: ({ target }) => target['channel'] === 'text',
     async precheck(a) {
       const { kind, why } = o.store().readTx((r) => {
         mustBeAsShown(r, o.drafts(), draftOfAction(r, o.drafts(), a.id), a);
-        return accountRow(r, a.account ?? '');
+        const row = preparedUnder(r, a);
+        return { kind: row.kind, why: whyNotReady(r, row) };
       });
       if (why !== null) throw why;
       const ways = waysOf(kind);
       const target = a.target as unknown as SendTarget;
-      const by = { runId: a.runId, stepId: a.stepId };
+      const by = {
+        runId: a.runId,
+        stepId: a.stepId,
+        typedAnswer: a.authorisedBy?.startsWith('answer:') === true,
+      };
       const can = ways === null ? 'unsupported' : ((await ways.canSend?.(target, undefined, by)) ?? 'ok');
       const refusal = refusalOf(can);
       if (refusal !== null) throw refusal;
       const live = (await ways?.liveTarget?.(target, by)) ?? target;
       if (!sameJson(live, a.target))
         throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
+      const waits = (await ways?.waitsFor?.(target)) ?? null;
+      if (waits === null) return;
+      sayWaits(a, waits);
+      throw new NotNow(waits, 'this goes once the Mac can send it');
     },
     still(r, a) {
-      const sender = senderOf(accountRow(r, a.account ?? '').kind);
+      const sender = senderOf(preparedUnder(r, a).kind);
       sender?.mayLeave?.(r, a);
       sender?.mayGo?.(r, {
         ...{ account: a.account ?? '', target: a.target as unknown as SendTarget, actionId: a.id },
@@ -114,7 +139,14 @@ export function sendEffect(o: {
       });
     },
     async run(a, key, signal, payload) {
-      const sender = senderOf(kindOf(a));
+      // A change after the dispatch transaction is still a known non-send until the connector takes over.
+      let kind: AccountKind;
+      try {
+        kind = o.store().readTx((r) => preparedUnder(r, a).kind);
+      } catch (e) {
+        throw Object.assign(new EffectNotApplied('the sign-in could not be confirmed'), { cause: e });
+      }
+      const sender = senderOf(kind);
       if (sender === null) throw new EffectNotApplied('nobody can send there');
       holdBytes(a, payload);
       return sender.send(a, key, o.policy().authority(a.id), signal);
@@ -125,6 +157,8 @@ export function sendEffect(o: {
       const found = await sender?.readBack?.(a);
       // That a service does not show it is no proof that it did not take it.
       if (found === undefined || found === null) return 'unknown';
+      if (found === 'not_delivered') return 'not_applied';
+      if ('state' in found) return found;
       // By what the service calls it the owner can open it and take it back, as if the first answer had come.
       return { state: 'applied', ref: found.ref };
     },

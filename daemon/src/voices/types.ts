@@ -1,4 +1,5 @@
 import type { ByHand, CanSend, Json, JsonObject, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { OrderAnswer } from '../policy/types.ts';
 
 /** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
 export type Channel = string;
@@ -206,6 +207,10 @@ export interface Excerpt {
   origin: Origin;
   labels: Labels;
   conversation: string;
+  /** When a room is addressed by id, the service's current set of readers. */
+  audienceDigest?: string;
+  /** This message is only for a reply the owner can check themselves. */
+  unprovedSender?: true;
   subject?: string;
   newest: { id: string; own: boolean; at: number; text: string };
   /** The addresses of whoever takes part in it, but for the owner. */
@@ -216,6 +221,8 @@ export interface Excerpt {
   shown?: JsonObject;
   /** What the others have written since the owner last did, the newest last. */
   unanswered: Unanswered[];
+  /** How the newest message of somebody else is answered: there, and to exactly those who are in it. Absent: there is none. */
+  answer?: { ref: ThreadRef; people: { handle: string; kind: 'to' | 'cc' }[] };
 }
 export interface Unanswered {
   id: string;
@@ -259,6 +266,9 @@ export interface Was {
   to?: string;
 }
 
+/** The owner has ordered an act in words of their own. */
+type Ordered = Extract<OrderAnswer, { answer: 'ordered' }>;
+
 /** Where the question who writes stands. */
 export interface AskedIn {
   thread: ThreadRef;
@@ -272,6 +282,8 @@ export interface OwnAnswer {
   /** The owner typed these words in an open app. */
   proved?: true;
   card: string;
+  /** The sender, author and version shown on a public question. */
+  post?: string;
   /** The question, and the conversation in which it stands. */
   asked: string;
   place: string;
@@ -285,6 +297,8 @@ export interface OwnAnswer {
 /** `drafts.context`: what a draft must know to be resolved again. */
 export interface DraftContext {
   recipients: Recipient[];
+  /** Only amounts offered in the signed purpose or in the owner's replies. Empty means none. */
+  offeredAmounts?: string[];
   thread?: ThreadRef;
   /** What the card shows of that thread (`Excerpt.shown`). */
   shown?: JsonObject;
@@ -304,9 +318,9 @@ export interface DraftContext {
   answersTo?: string[];
   /** Addresses that only a text from outside gave: the owner has not named them, and nobody they know has them. */
   outside?: string[];
-  /** The voice in which it is written, where code found nothing in the text that a sample of that voice says. */
+  /** The current text carries nothing from the samples of this writing call. Earlier sources still count. */
   freeOf?: string;
-  /** Some text of this draft had something of the samples, or nobody has looked: a bot may know it from here. */
+  /** The draft quoted a sample, inherited its label, or was never checked. */
   quoted?: true;
   /** Facts that the model said it was missing (R-125). */
   missing: string[];
@@ -326,8 +340,20 @@ export interface DraftContext {
   untouched: boolean;
   /** The words that were asked for, with which it is written again in another voice. */
   ask: { brief: string; points: string[]; verbatim: string[]; subject?: string };
-  /** The owner has done something with it on its card since a bot wrote it: another text by a bot ends that. */
+  /** The owner has done something with it on its card. No other text by a bot ends that. */
   touched?: true;
+  /** The number of the last event when the owner did something with it, or stopped the run that wrote it (rule 32). */
+  acted?: number;
+  /** For an old discard, only requests after the upgrade count, even when the discard event survives. */
+  heldThrough?: number;
+  /** The same of when it was written to be looked at: the call said so, or the owner had. */
+  shownAtEvent?: number;
+  /** The newest message there was the owner's own already, so this would be a second one. */
+  afterOwn?: true;
+  /** The figures that `claim_open` is about, each as it stands in the text (R-125). */
+  openFigures?: string[];
+  /** The owner's order for the send that is under way. What they did before it holds nothing back. */
+  ordered?: Ordered;
   /** The owner asked for it to look at it: no rule and no permission sends it, whoever writes it again (rule 38). */
   seeFirst?: true;
   /** The owner has said who this is, and the text is still in the voice before. */

@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { OLD_SOURCE } from '../../connections/registry.ts';
 import { runsOfOrder } from '../../engine/again.ts';
 import { type Reader, atReset } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -81,7 +82,10 @@ export function didIn(r: Reader, blobs: Blobs, threadId: string, runId: string):
   const accounts = new Set<string>();
   for (const s of steps) {
     const { privateSources } = JSON.parse(String(s['labels'])) as Labels;
-    for (const x of privateSources) if (x.startsWith('acc_')) accounts.add(x.split('/')[0] ?? x);
+    for (const x of privateSources) {
+      const [id = ''] = x.replace(OLD_SOURCE, '').split('/');
+      if (id.startsWith('acc_')) accounts.add(id);
+    }
     for (const origin of readIn(blobs, s)) {
       const key = siteKey(origin);
       if (!places.has(key)) places.set(key, origin);
@@ -224,7 +228,7 @@ export function madeFromRun(
 ): Made {
   const { said } = did;
   const whole = said.map((s) => ({ messageId: s.messageId, start: 0, end: s.words.length }));
-  const { task, notSure } = madeOf(p, said, { ...o, whole });
+  const { task, notSure, missed } = madeOf(p, said, { ...o, whole });
   const open: Doubted[] = [...notSure];
   const isRead = (s: TaskSource, x: string): boolean =>
     s.origin === undefined ? isCalled(x, s.label) : isAt({ host: hostOf(x) }, s.origin);
@@ -282,6 +286,7 @@ export function madeFromRun(
       ...{ exact, rules, result, madeBy, taughtAt },
     },
     notSure: open,
+    missed,
   };
 }
 const isPlainStep = (text: string): boolean => actsNamed(text).length === 0 && !text.includes('[vault: ');

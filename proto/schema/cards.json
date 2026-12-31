@@ -28,7 +28,11 @@
         "errand",
         "files",
         "screen_help",
-        "call"
+        "call",
+        "redact_review",
+        "file_handoff",
+        "document",
+        "find"
       ]
     },
     "CardState": {
@@ -121,7 +125,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["handle"],
-      "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
+      "properties": {
+        "handle": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": {
+          "description": "How this one gets a mail. Left out where it is told in another way, or where there is one kind alone.",
+          "type": "string",
+          "enum": ["to", "cc", "bcc"]
+        }
+      }
     },
     "EarlierCopy": {
       "description": "An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.",
@@ -428,6 +440,11 @@
         "blob": { "$ref": "common.json#/$defs/Sha256" },
         "name": { "type": "string" },
         "preview": { "type": "string" },
+        "note": {
+          "description": "What has to be known of the file, by code: that it is a draft whose layout was not kept.",
+          "type": "string",
+          "maxLength": 200
+        },
         "lost": { "type": "boolean", "description": "As in AttachmentBlock." }
       }
     },
@@ -809,6 +826,7 @@
         "look_again",
         "not_there",
         "not_done",
+        "i_know_them",
         "read_codes"
       ]
     },
@@ -834,7 +852,7 @@
       }
     },
     "SecretFormCard": {
-      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.",
+      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did.",
       "type": "object",
       "additionalProperties": false,
       "required": ["itemKind", "fields", "why"],
@@ -848,7 +866,9 @@
         "why": { "type": "string" },
         "bot": { "type": "string" },
         "outside": { "type": "boolean" },
-        "saved": { "$ref": "entities.json#/$defs/VaultChip" }
+        "saved": { "$ref": "entities.json#/$defs/VaultChip" },
+        "once": { "type": "string", "maxLength": 40 },
+        "given": { "type": "boolean" }
       }
     },
     "NoticeOther": {
@@ -1165,6 +1185,55 @@
         "taintSource": { "type": "string" }
       }
     },
+    "FindCard": {
+      "description": "Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "kind", "title", "why", "from", "prepared", "choices", "more"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "kind": { "$ref": "common.json#/$defs/NoticedKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "why": {
+          "description": "One sentence that code wrote: why the owner sees this.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "quote": {
+          "description": "The sentence it came from, as it was written.",
+          "type": "string",
+          "maxLength": 240
+        },
+        "lines": {
+          "description": "Of a meeting: what to know before it starts.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 128
+        },
+        "clock": { "$ref": "common.json#/$defs/Millis" },
+        "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
+        "prepared": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
+          "maxItems": 127
+        },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 2
+        },
+        "extra": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 127
+        },
+        "more": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },
+          "maxItems": 4
+        }
+      }
+    },
     "ScreenHelpCard": {
       "description": "A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back.",
       "type": "object",
@@ -1174,6 +1243,120 @@
         "computer": { "$ref": "common.json#/$defs/ComputerId" },
         "question": { "type": "string", "maxLength": 200 },
         "at": { "$ref": "common.json#/$defs/LeaseId" }
+      }
+    },
+    "RedactPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "picture"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "picture": { "description": "A stored picture of the page.", "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "RedactPlace": {
+      "description": "by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "area", "by"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "area": { "$ref": "common.json#/$defs/PageArea" },
+        "by": { "type": "string", "enum": ["text", "picture", "owner"] }
+      }
+    },
+    "RedactReviewCard": {
+      "description": "Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "name", "digest", "pages", "places"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "name": { "type": "string", "maxLength": 300 },
+        "digest": { "description": "Of the file and the list.", "$ref": "common.json#/$defs/Sha256" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/RedactPage" }, "maxItems": 100 },
+        "places": { "type": "array", "items": { "$ref": "#/$defs/RedactPlace" }, "maxItems": 500 },
+        "look": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 100 },
+        "answer": { "type": "string", "enum": ["all"] }
+      }
+    },
+    "FileHandoffCard": {
+      "description": "A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it; `none` when nobody could look at all of it. failed: the checks that it did not pass or, with `none`, those that could not be made.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "blob", "name", "wanted", "opens"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string", "maxLength": 300 },
+        "wanted": { "type": "string", "maxLength": 300 },
+        "why": { "type": "string", "maxLength": 400 },
+        "app": { "type": "string", "enum": ["acrobat", "office"] },
+        "opens": { "type": "boolean" },
+        "returned": { "$ref": "#/$defs/ReturnedFile" },
+        "checked": { "type": "string", "enum": ["passed", "failed", "none"] },
+        "failed": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 20 }
+      }
+    },
+    "ReturnedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "name"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "detail"],
+      "properties": {
+        "check": { "type": "string", "maxLength": 40 },
+        "page": { "type": "integer", "minimum": 1 },
+        "detail": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentField": {
+      "description": "A value that code took from its source. from: the source in words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value", "from"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "value": { "type": "string", "maxLength": 500 },
+        "from": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentCard": {
+      "description": "One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docId", "version", "title", "finished", "pages", "findings", "fields"],
+      "properties": {
+        "docId": { "$ref": "common.json#/$defs/DocId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "maxLength": 200 },
+        "finished": { "type": "boolean" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "format": {
+          "description": "The ending of the file. Left out: pdf.",
+          "type": "string",
+          "enum": ["pdf", "docx", "pptx"]
+        },
+        "note": {
+          "description": "What the owner has to know of it beside the findings, as that its pages were not looked at.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "comparedWith": {
+          "description": "The owner gave this file back. The version that was given out, which it was held against: the findings are what else is not as it was.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "pages": { "type": "array", "items": { "$ref": "common.json#/$defs/Sha256" }, "maxItems": 6 },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/DocumentFinding" }, "maxItems": 50 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/DocumentField" }, "maxItems": 100 }
       }
     },
     "ViewCard": {
@@ -1276,6 +1459,16 @@
         "field": { "type": "string", "maxLength": 40 }
       }
     },
+    "ErrandFromNewPassword": {
+      "description": "The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field"],
+      "properties": {
+        "kind": { "const": "new_password" },
+        "field": { "type": "string", "maxLength": 40 }
+      }
+    },
     "ErrandFromOption": {
       "description": "value: of the option, not its text. bot: a bot chose it.",
       "type": "object",
@@ -1324,6 +1517,7 @@
         { "$ref": "#/$defs/ErrandFromOwner" },
         { "$ref": "#/$defs/ErrandFromDraft" },
         { "$ref": "#/$defs/ErrandFromTerms" },
+        { "$ref": "#/$defs/ErrandFromNewPassword" },
         { "$ref": "#/$defs/ErrandFromOption" },
         { "$ref": "#/$defs/ErrandFromDefault" },
         { "$ref": "#/$defs/ErrandFromBlank" },
@@ -1372,7 +1566,7 @@
       ]
     },
     "ErrandInstruction": {
-      "description": "Written before any page was read. message or card: where the owner named the address.",
+      "description": "Written before any page was read. message or card: where the owner ordered it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["errandId", "site", "address", "purpose", "device", "at"],
@@ -1495,13 +1689,26 @@
       }
     },
     "ErrandCarries": {
-      "description": "to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.",
+      "description": "to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page.",
       "type": "object",
       "additionalProperties": false,
       "required": ["to", "names"],
       "properties": {
         "to": { "type": "array", "items": { "type": "string", "maxLength": 2100 }, "maxItems": 40 },
-        "names": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 }
+        "names": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 },
+        "buttons": { "type": "array", "items": { "$ref": "#/$defs/ErrandButton" }, "maxItems": 20 }
+      }
+    },
+    "ErrandButton": {
+      "description": "The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "label"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "maxLength": 500 },
+        "to": { "type": "string", "maxLength": 2100 },
+        "sends": { "type": "string", "maxLength": 200 }
       }
     },
     "ErrandMoney": {
@@ -1983,12 +2190,16 @@
       "required": ["label", "state", "found"],
       "properties": {
         "label": { "type": "string", "maxLength": 300 },
+        "mac": { "$ref": "common.json#/$defs/DeviceId" },
+        "seenAt": { "$ref": "common.json#/$defs/Millis" },
+        "waiting": { "type": "boolean" },
         "state": {
           "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
           "type": "string",
           "enum": [
             "searched",
             "offline",
+            "not_allowed_yet",
             "no_permission",
             "needs_sign_in",
             "not_covered",
@@ -2025,8 +2236,17 @@
           "type": "string",
           "maxLength": 300
         },
-        "recipients": { "type": "array", "items": { "$ref": "#/$defs/RecipientName" }, "maxItems": 10 },
-        "more": { "description": "How many others it goes to.", "type": "integer", "minimum": 0 }
+        "recipients": {
+          "description": "Each with its kind: first those it goes to, then the copies, then the hidden ones.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RecipientName" },
+          "maxItems": 100
+        },
+        "more": {
+          "description": "How many others it goes to. None of them is a hidden one while fewer than 100 are hidden.",
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "FilesCard": {
@@ -2088,6 +2308,10 @@
     "errand": { "$ref": "#/$defs/ErrandCard" },
     "files": { "$ref": "#/$defs/FilesCard" },
     "screen_help": { "$ref": "#/$defs/ScreenHelpCard" },
-    "call": { "$ref": "#/$defs/CallCard" }
+    "call": { "$ref": "#/$defs/CallCard" },
+    "redact_review": { "$ref": "#/$defs/RedactReviewCard" },
+    "file_handoff": { "$ref": "#/$defs/FileHandoffCard" },
+    "document": { "$ref": "#/$defs/DocumentCard" },
+    "find": { "$ref": "#/$defs/FindCard" }
   }
 }

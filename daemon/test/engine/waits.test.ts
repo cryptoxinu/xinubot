@@ -8,7 +8,8 @@ import {
   setAutomationGate,
 } from '../../src/engine/module.ts';
 import { onSheetDue } from '../../src/engine/registry.ts';
-import { PLAN_BUSY, beginPlanWait } from '../../src/engine/plan-busy.ts';
+import { PLAN_BUSY, beginPlanWait, beginShareWait } from '../../src/engine/plan-busy.ts';
+import { refOf } from '../../src/tools/outcome.ts';
 import {
   type EngineTest,
   allRuns,
@@ -153,6 +154,36 @@ test('wait.paths', async (t) => {
     assert.deepEqual(resumedBy(x), [null, 'answer']);
     assert.equal(x.run(w.run.id).state, 'succeeded');
   });
+  for (const state of ['resolved', 'expired'] as const)
+    await t.test(`the first of several cards that is ${state}, of whichever kind`, async (t) => {
+      const x = await engineStart(t);
+      const w = await atWork(x);
+      const about = {
+        threadId: w.run.threadId,
+        runId: w.run.id,
+        createdBy: 'engine',
+        labels: NO_LABELS,
+      } as const;
+      const [signIn = '', check = ''] = x.tx((tx) => [
+        tx.putCard({
+          ...about,
+          kind: 'sign_in',
+          body: { accountId: `acc_${'1'.repeat(26)}`, reason: 'expired' },
+        }),
+        tx.putCard({
+          ...{ ...about, kind: 'challenge' },
+          body: { leaseId: `lse_${'1'.repeat(26)}`, site: 'rondo.example', reason: 'check', pinnedUntil: 9 },
+        }),
+      ]);
+      const ref = refOf('stp_1', { needs: 'sign_in', cards: [signIn, check], expiresAt: 0 });
+      await w.end(waitFor(x, 'sign_in', ref));
+      await rest();
+      assert.equal(x.run(w.run.id).state, 'needs_owner');
+      x.tx((tx) => tx.updateCard(check, state === 'resolved' ? { state, resolvedBy: null } : { state }));
+      await rest();
+      assert.deepEqual(resumedBy(x), [null, 'answer']);
+      assert.equal(x.run(w.run.id).state, 'succeeded');
+    });
   for (const down of [false, true])
     await t.test(
       `a child that ends while its parent waits${down ? ' and the daemon is down' : ''}`,
@@ -436,6 +467,24 @@ test('wait.expiry_between: a time that is over between two looks at the clock st
   await x.clock.advance(1);
   await rest();
   assert.deepEqual(resumedBy(x), [null, 'expired']);
+  assert.equal(x.run(w.run.id).state, 'succeeded');
+});
+
+test('plan_busy.leg: a long run waits for its share, then resumes once on the plan lane', async (t) => {
+  const plan: RunPlan = { mode: 'ask', model: 'main', lane: 'native', budgetMicro: 100, inLegs: true };
+  const x = await engineStart(t, { wire: (h) => h.provide('planner', { plan: () => plan }) });
+  const w = await atWork(x, () => queueRun(x, { thread: x.thread() }));
+  const now = x.clock.now();
+  const mark = { runId: w.run.id, account: x.account, now, opensAt: now + HOUR };
+  w.ctx.commit((tx) => beginShareWait(tx, mark));
+  const parked = await w.end(waitFor(x, 'limit', PLAN_BUSY));
+  assert.equal(parked.waitRef, PLAN_BUSY);
+  x.e.workers.lookAgain(w.run.id);
+  assert.equal(x.run(w.run.id).waitRef, PLAN_BUSY);
+  await x.clock.advance(HOUR);
+  await rest();
+  assert.deepEqual(resumedBy(x), [null, 'limit']);
+  assert.equal(x.run(w.run.id).lane, 'runtime');
   assert.equal(x.run(w.run.id).state, 'succeeded');
 });
 

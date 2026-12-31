@@ -5,6 +5,8 @@ import type { Tx } from '../store/index.ts';
 
 /** How the owner has set the lock of their apps. */
 export interface LockSettings {
+  /** The revision shown on the sheet that the owner signs. */
+  rev: number;
   /** Off: the apps open as before, and each act asks for its own signature. */
   isOn: boolean;
   /** So long without use, then the app closes. Only the app counts it. */
@@ -29,6 +31,7 @@ export type OrderProof = `session:${string}` | `held:${string}` | `closed:${Requ
 
 /** The owner's sessions (R-703). */
 export interface OwnerSessions {
+  isOn(r: Reader): boolean;
   /** Whether work that goes on alone rests now, because no app is open and the owner chose that. */
   isPaused(r: Reader, run: Run): boolean;
   /** The owner is told that something rested, once until they open an app. */

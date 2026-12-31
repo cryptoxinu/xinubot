@@ -149,7 +149,7 @@ const LINK_ROLES = new Set(['link', 'menuitem', 'tab']);
 
 /**
  * What an act on a control is, by code alone (rule 20). The first case that fits wins. `write` and `unclassified` are
- * effects outside; `order`, `sign` and `password_change` are the owner's alone.
+ * effects outside, a new account among them; `order`, `sign` and `password_change` are the owner's alone.
  */
 export function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule | null): Classed {
   const presses = isPress(a, f);
@@ -161,8 +161,7 @@ export function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule |
     if (presses) {
       const money = ofMoney(words, f, link);
       if (money !== null) return money;
-      if (!link && changesPassword(words, f))
-        return is('password_change', 'it makes an account or a password');
+      if (!link && changesPassword(words, f)) return is('password_change', 'it changes a password');
     }
   }
   if (a.kind === 'scroll' || (a.kind === 'key' && isMoveKey(a.key) && !adjusts(a, f)) || a.kind === 'hover')
@@ -308,8 +307,8 @@ function isPlannedSearch(f: ControlFacts, form: FormOfControl): boolean {
 
 function changesPassword(words: readonly string[], f: ControlFacts): boolean {
   const passwords = f.form?.passwordFields ?? 0;
-  // Two fields for a password: one of them is a new one.
-  return isPasswordChange(words) || (isJoin(words) && passwords > 0) || (f.submits && passwords > 1);
+  // Two fields for a password: one of them is a new one. A word of joining says that it is that of a new account.
+  return isPasswordChange(words) || (f.submits && passwords > 1 && !isJoin(words));
 }
 
 /** The words of the control, and for the Enter key those of what it would press. Null when nobody can read them. */

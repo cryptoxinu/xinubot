@@ -44,6 +44,8 @@ public typealias TaskId = String
 
 public typealias TaskRunId = String
 
+public typealias OfferId = String
+
 public typealias ErrandId = String
 
 public typealias WishId = String
@@ -256,7 +258,218 @@ public typealias DocEditId = String
 
 public typealias FileJobId = String
 
+public typealias DeskProjectId = String
+
+public typealias DeskJobId = String
+
+public typealias DocId = String
+
+/// A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.
+public struct PageArea: Codable, Sendable, Equatable {
+  public var left: Double
+  public var top: Double
+  public var right: Double
+  public var bottom: Double
+
+  public init(left: Double, top: Double, right: Double, bottom: Double) {
+    self.left = left
+    self.top = top
+    self.right = right
+    self.bottom = bottom
+  }
+}
+
 public typealias FindId = String
+
+public typealias NoticedId = String
+
+/// What the bot notices by itself (R-432).
+public enum NoticedKind: OpenEnum {
+  case promise
+  case waitsForYou
+  case noAnswer
+  case bill
+  case renewal
+  case delivery
+  case birthday
+  case expiry
+  case conflict
+  case meeting
+  case change
+  case `repeat`
+  case prepare
+  case travel
+  case unknown(String)
+
+  public static let known: [Self] = [.promise, .waitsForYou, .noAnswer, .bill, .renewal, .delivery, .birthday, .expiry, .conflict, .meeting, .change, .`repeat`, .prepare, .travel]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "promise": self = .promise
+    case "waits_for_you": self = .waitsForYou
+    case "no_answer": self = .noAnswer
+    case "bill": self = .bill
+    case "renewal": self = .renewal
+    case "delivery": self = .delivery
+    case "birthday": self = .birthday
+    case "expiry": self = .expiry
+    case "conflict": self = .conflict
+    case "meeting": self = .meeting
+    case "change": self = .change
+    case "repeat": self = .`repeat`
+    case "prepare": self = .prepare
+    case "travel": self = .travel
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .promise: "promise"
+    case .waitsForYou: "waits_for_you"
+    case .noAnswer: "no_answer"
+    case .bill: "bill"
+    case .renewal: "renewal"
+    case .delivery: "delivery"
+    case .birthday: "birthday"
+    case .expiry: "expiry"
+    case .conflict: "conflict"
+    case .meeting: "meeting"
+    case .change: "change"
+    case .`repeat`: "repeat"
+    case .prepare: "prepare"
+    case .travel: "travel"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes.
+public enum NoticedAct: OpenEnum {
+  case draft
+  case remind
+  case hold
+  case done
+  case unknown(String)
+
+  public static let known: [Self] = [.draft, .remind, .hold, .done]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "draft": self = .draft
+    case "remind": self = .remind
+    case "hold": self = .hold
+    case "done": self = .done
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .draft: "draft"
+    case .remind: "remind"
+    case .hold: "hold"
+    case .done: "done"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct NoticedChoice: Codable, Sendable, Equatable {
+  public var line: Int?
+  public var act: NoticedAct
+  public var label: String
+
+  public init(line: Int? = nil, act: NoticedAct, label: String) {
+    self.line = line
+    self.act = act
+    self.label = label
+  }
+}
+
+public struct NoticedSource: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var label: String
+  public var accountId: AccountId?
+  public var threadId: String?
+  public var messageId: String?
+  public var url: String?
+
+  public init(kind: Kind, label: String, accountId: AccountId? = nil, threadId: String? = nil, messageId: String? = nil, url: String? = nil) {
+    self.kind = kind
+    self.label = label
+    self.accountId = accountId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case mail
+    case event
+    case reminder
+    case unknown(String)
+
+    public static let known: [Self] = [.mail, .event, .reminder]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "mail": self = .mail
+      case "event": self = .event
+      case "reminder": self = .reminder
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .mail: "mail"
+      case .event: "event"
+      case .reminder: "reminder"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct NoticedPrepared: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var text: String
+  public var threadId: ThreadId?
+
+  public init(kind: Kind, text: String, threadId: ThreadId? = nil) {
+    self.kind = kind
+    self.text = text
+    self.threadId = threadId
+  }
+
+  public enum Kind: OpenEnum {
+    case reminder
+    case draft
+    case hold
+    case unknown(String)
+
+    public static let known: [Self] = [.reminder, .draft, .hold]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "reminder": self = .reminder
+      case "draft": self = .draft
+      case "hold": self = .hold
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .reminder: "reminder"
+      case .draft: "draft"
+      case .hold: "hold"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
 
 public typealias RoomId = String
 

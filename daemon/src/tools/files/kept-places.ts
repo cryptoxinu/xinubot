@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { folded } from '../paths/sensitive.ts';
 import { isIn } from '../paths/guard.ts';
 import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
 import type { Row, State, Why } from './kept-words.ts';
@@ -140,7 +141,10 @@ export async function placeState(
 ): Promise<Extract<State, 'written' | 'crossed'> | null> {
   if (row.kind === 'trash') return (await isNotTrashed(row, o)) ? null : 'written';
   const at = row.kind === 'move' ? (row.movedTo ?? row.path) : row.path;
-  if (row.kind === 'move' && isSameEntry(row.path, at)) return hasName(at) ? 'written' : null;
+  if (row.kind === 'move' && isSameEntry(row.path, at)) {
+    if (!(await sameOriginal(row, at))) return 'crossed';
+    return hasName(at) ? 'written' : null;
+  }
   if (row.kind === 'move') finishMove(row.path, at);
   if (!isThere(at)) return row.kind === 'move' && !isThere(row.path) ? 'crossed' : null;
   if (row.kind === 'move' && isThere(row.path)) return 'crossed';
@@ -167,6 +171,13 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
   }
   if (row.kind === 'trash' && row.temporary !== null) await dropBeside(row.temporary, o);
   const from = row.kind === 'move' ? (row.movedTo ?? row.path) : copyOf(o.kept, row);
+  if (
+    row.kind === 'move' &&
+    (isSameEntry(row.path, from) || folded(from) === folded(row.path)) &&
+    isThere(from) &&
+    !(await sameOriginal(row, from))
+  )
+    return left('edited');
   if (row.kind === 'move' && isSameEntry(row.path, from)) {
     if (!hasName(row.path)) await moveTo(from, row.path);
     return done;
@@ -196,6 +207,12 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
 }
 
 /** By what it is, for the owner can have changed it since, and by what is in it, for a copy of it does as well. */
+const sameOriginal = async (row: Row, at: string): Promise<boolean> =>
+  row.thingId !== null &&
+  thingAt(at) === row.thingId &&
+  (await isSameTree(at, row.newDigest)) &&
+  thingAt(at) === row.thingId;
+
 const isWhatMoved = async (row: Row, at: string): Promise<boolean> =>
   row.thingId === null || isThing(at, row.thingId) || (await isSameTree(at, row.newDigest));
 

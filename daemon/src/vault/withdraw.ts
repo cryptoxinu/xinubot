@@ -255,11 +255,11 @@ export class Withdrawals {
     this.files.dropLeft(t, w.left, w.from);
     for (const { id } of w.actions) this.files.blank(t, id, held);
     const said = [...(o.source === null ? [] : [o.source]), ...o.others];
-    const { seqs, reworded } = new Rows(t, w, { said, since: o.since }, reach).change();
+    const { seqs, reworded } = new Rows(t, w, { said, since: o.since, blobs: blobs() }, reach).change();
     forgetSearches(t, stands.searches);
     const { space, threadId } = o;
     const parts = { t, blobs: blobs(), clock: clock(), space, threadId, tombstone, threads: w.threads };
-    rewriteSpace({ ...parts, indexer: indexer() }, stands.rows, reach);
+    rewriteSpace({ ...parts, indexer: indexer(), seqs, reworded }, stands.rows, reach);
     if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
     return { seqs, reworded, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
   }

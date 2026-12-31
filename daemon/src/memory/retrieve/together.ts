@@ -2,9 +2,10 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import { ownerZone } from '../../engine/zone.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { dayIn } from '../dates.ts';
-import { NONE_VALUE, factOf } from '../ledger.ts';
+import { NONE_VALUE, factOf, inDoubt } from '../ledger.ts';
 import { placeIn } from '../pass/evidence.ts';
 import { ownWords, sentencesOf } from '../pass/own-words.ts';
+import { duringPause } from '../pauses.ts';
 import { spoken } from '../predicates.ts';
 import { type Tie, lineOf, tiesOf } from '../rivals.ts';
 import { masked } from '../secrets.ts';
@@ -20,6 +21,8 @@ interface Group {
   ids: ReadonlySet<string>;
   ties: Tie[];
   questions: Question[];
+  /** Those that hold again only because what had ended them was forgotten. */
+  doubted: ReadonlySet<string>;
 }
 type Where = Pick<RecallQuery['ctx'], 'bot' | 'space'>;
 /** One thing that was said, with the moment. What waits for an answer is no row yet. */
@@ -53,12 +56,37 @@ export function together(r: Reader, q: Asking, items: readonly RecallItem[], now
     q.asOf === undefined,
   );
   const done = new Set<Group>();
-  return items.flatMap((i): RecallItem[] => {
+  const joined = items.flatMap((i): RecallItem[] => {
     const group = shown.includes(i) ? groups.find((g) => g.ids.has(i.ref)) : undefined;
     if (group === undefined) return [i];
     if (done.has(group)) return [];
     done.add(group);
     return asOne(r, q, group, { hits: shown.filter((x) => group.ids.has(x.ref)), first: i, now });
+  });
+  if (
+    !joined.some(
+      (i) =>
+        i.predicate?.startsWith('medication/') ||
+        i.unsettled?.sides.some((s) => s.predicate?.startsWith('medication/')),
+    )
+  )
+    return joined;
+  const at = q.asOf ?? now;
+  const today = dayIn(at, ownerZone(r));
+  return joined.map((item) => {
+    if (item.heldBy !== undefined) return item;
+    const shown = (side: Pick<Side, 'ref' | 'value' | 'predicate'>) =>
+      (side.predicate ?? item.predicate)?.startsWith('medication/') === true
+        ? duringPause(r, side.ref, side.value, today, at)
+        : side.value;
+    const doubt = item.unsettled;
+    return {
+      ...item,
+      value: shown(item),
+      ...(doubt === undefined
+        ? {}
+        : { unsettled: { ...doubt, sides: doubt.sides.map((s) => ({ ...s, value: shown(s) })) } }),
+    };
   });
 }
 
@@ -76,8 +104,9 @@ function groupsOf(r: Reader, refs: readonly string[], isNow: boolean): Group[] {
     .map((ids) => ({
       ...{ ids, ties: tiesOf(r, [...ids]) },
       questions: questions.filter((x) => rowsOf(x).some((f) => ids.has(f.id))),
+      doubted: inDoubt(r, [...ids]),
     }))
-    .filter((g) => g.ties.length + g.questions.length > 0);
+    .filter((g) => g.ties.length + g.questions.length + g.doubted.size > 0);
 }
 
 function asOne(
@@ -161,7 +190,7 @@ function asOne(
       .map(({ f }): Labels => labelled(f.labels, f.space, f.sensitive))
       .reduce(unionLabels, item.labels),
     sensitivity: others.some((x) => x.f.sensitive) ? 'sensitive' : item.sensitivity,
-    ...(last !== undefined || all.length > 1 || told === undefined
+    ...(last !== undefined || all.length > 1 || told === undefined || g.doubted.has(told.ref)
       ? {
           unsettled: {
             ...(last === undefined

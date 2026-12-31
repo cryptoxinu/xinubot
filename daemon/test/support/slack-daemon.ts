@@ -48,7 +48,10 @@ export interface SlackDaemon {
   /** The owner signs a setting of this account. */
   sign(of: 'starts_work' | { in: string }, value: Json): Promise<void>;
   /** The bot drafts an answer to this message, or a new post without one. */
-  draft(conversation: string, thread?: { ts: string; threadTs?: string }): Promise<Shown>;
+  draft(
+    conversation: string,
+    thread?: { ts: string; threadTs?: string; conversation?: string },
+  ): Promise<Shown>;
   cards(): Shown[];
   now(s: Shown): Shown;
   /** One tap on "Send", and the time for Undo is over. */
@@ -106,6 +109,7 @@ export async function slackDaemon(
   o: {
     space?: string;
     isConnected?: false;
+    answersAlone?: true;
     /** What the model says, by what it was asked alone. Where it has nothing to say, `next` does. */
     answers?: (seen: Seen) => Turn | undefined;
     /** What the writer of drafts writes, when it is not `WROTE`. */
@@ -121,7 +125,12 @@ export async function slackDaemon(
     /^BRIEF /m.test(textOf(seen))
       ? says(JSON.stringify({ text: o.writes?.() ?? WROTE, missing: [] }))
       : (o.answers?.(seen) ?? besideIt(seen) ?? next.shift() ?? says('Done.'));
-  const d = await wholeDaemon(t, answers, { web, rules: mayConnect, spaces: ['personal', 'work'] });
+  const d = await wholeDaemon(t, answers, {
+    ...(o.answersAlone === undefined ? {} : { answersAlone: o.answersAlone }),
+    web,
+    rules: mayConnect,
+    spaces: ['personal', 'work'],
+  });
   const there = new FakeSlack(web, auth, () => d.host.clock.now());
   acorn(there, sam);
   for (const name of ['connections', 'slack', 'outbound', 'voices', 'scheduler', 'triggers'])
@@ -150,7 +159,7 @@ export async function slackDaemon(
     },
     async draft(conversation, thread) {
       const ref = thread && {
-        ...{ channel: 'slack', account, conversation, ts: thread.ts },
+        ...{ channel: 'slack', account, conversation: thread.conversation ?? conversation, ts: thread.ts },
         threadTs: thread.threadTs ?? thread.ts,
       };
       next.push(

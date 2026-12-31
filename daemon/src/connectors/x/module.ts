@@ -3,6 +3,7 @@ import { othersFirst } from '../../clock.ts';
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
 import type { Account } from '../../connections/types.ts';
 import { onActionState } from '../../engine/registry.ts';
+import { XinuError } from '../../errors.ts';
 import { mountTransient, onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerHandoff } from '../../outbound/handoff.ts';
@@ -26,8 +27,9 @@ import { Claims } from './claims.ts';
 import { xDescriptor, xGuide } from './descriptor.ts';
 import { XDrafting } from './drafting.ts';
 import { xHandoff } from './hand-off.ts';
-import { X, XConnector } from './index.ts';
+import { X, XConnector, xAccounts } from './index.ts';
 import { MUST_LOOK_THERE, askInBrowser, askToLook, lookedInBrowser, lookedRoute } from './looked.ts';
+import { LostPosts } from './lost.ts';
 import { Meter } from './meter.ts';
 import { acceptDeletion, noteXPrices } from './prices.ts';
 import { xSamples } from './sampler.ts';
@@ -50,14 +52,13 @@ export function xModule(o: {
   ca?: string;
 }): DaemonModule {
   let claims: Claims | null = null;
+  let lost: LostPosts | undefined;
   let unsubscribe: (() => void) | undefined;
   return {
     name: X,
     core: false,
-    requires: [
-      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
-      ...(['budget', 'prices', 'labels'] as const),
-    ],
+    requires: ['policy', 'toolRegistry', 'redactor', 'budget', 'labels'],
+    wants: ['connections', 'guardedDialer', 'prices'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -71,17 +72,34 @@ export function xModule(o: {
           });
       };
       const http = new Http({
-        ...{ dialer: () => h.port('guardedDialer'), clock },
+        clock,
+        dialer: () => {
+          const dialer = h.optional('guardedDialer');
+          if (dialer === null) throw new XinuError('unsupported', 'X needs web access, which is off now.');
+          return dialer;
+        },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
-      const meter = new Meter({ prices: () => h.port('prices'), budget: () => h.port('budget') });
+      const meter = new Meter({
+        prices: () => {
+          const prices = h.optional('prices');
+          if (prices === null) throw new XinuError('price_unknown', 'The prices for X are unavailable.');
+          return prices;
+        },
+        budget: () => h.port('budget'),
+      });
       const book = new Claims(clock);
       claims = book;
       const api = new XApi({
         ...{ http, clock, meter },
         remember: (histories) => store().tx((t) => book.remember(t, histories)),
       });
-      const connections = () => h.port('connections');
+      const connections = () => {
+        const service = h.optional('connections');
+        if (service === null)
+          throw new XinuError('unsupported', 'X cannot use your connected accounts right now.');
+        return service;
+      };
       const connector = new XConnector({ clock, store, connections, api });
       registerGuide(xGuide);
       // A sign-in is no part of any work, so it counts with the last talk of the owner's in that space.
@@ -97,9 +115,12 @@ export function xModule(o: {
       const seen = new SeenPosts(clock);
       const about = { clock, store, x: connector, seen, claims: book, mask };
       const drafting = new XDrafting(about);
-      const sender = new XSender({ ...about, drafting, meter, log, blobs: () => h.port('blobs') });
+      const blobs = () => h.port('blobs');
+      const states = () => h.port('actionStates');
+      lost = new LostPosts({ ...about, blobs, states, log, meter });
+      const sender = new XSender({ ...about, drafting, lost, meter, log, blobs });
       const drafts = () => h.port('drafts');
-      const card = xCardPart({ claims: book, sender, blobs: () => h.port('blobs') });
+      const card = xCardPart({ claims: book, sender, blobs });
       registerSender(X, sender);
       registerThreadSource(X, drafting);
       registerTargetBuilder(X, drafting);
@@ -109,7 +130,7 @@ export function xModule(o: {
         X,
         xHandoff({
           ...{ store, claims: book, seen, drafts, card, drafting },
-          states: () => h.port('actionStates'),
+          states,
           later: (work) => {
             later('x.redraw', work);
           },
@@ -131,7 +152,8 @@ export function xModule(o: {
           sender.follow(t, a, from);
       });
       const gate = xPressGate({
-        ...{ store, claims: book },
+        ...{ clock, store, claims: book, lost },
+        accounts: (r, space) => xAccounts(r, space).map((a) => a.id),
         // What throws takes everything of its transaction back, so the card is made in one of its own.
         mustLook: () => {
           later('x.must_look', () => {
@@ -186,6 +208,7 @@ export function xModule(o: {
     },
     stop() {
       unsubscribe?.();
+      lost?.stop();
       return Promise.resolve();
     },
   };
