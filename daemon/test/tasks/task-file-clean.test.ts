@@ -54,7 +54,8 @@ const TASK: TaskJson = {
   result: { form: 'comparison', fields: ['price'] },
   ...{ madeBy: 'owner', taughtAt: '2026-01-02T03:04:05.000Z' },
 };
-const PRIVATE = /canary|4711|2026-01-02|tsk-7/i;
+/** The whole id of the task: the file has one of its own, a digest, which can begin with the same digit. */
+const PRIVATE = /canary|4711|2026-01-02|tsk-7{26}/i;
 
 async function day(t: TestContext, turns: Turn[], task: TaskJson | null = TASK) {
   const d = await wholeDaemon(t, turns);

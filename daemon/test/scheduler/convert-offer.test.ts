@@ -336,8 +336,9 @@ test('trial.stale: one that waits in the queue is ended and not begun when its r
 test('trial.stale: one that is at work ends when its routine becomes another', async (t) => {
   const { lab, set, trials, made } = await ripe(t, untilStopped, ['schedule.list']);
   set('offer_after', null);
-  // In small steps, for a trial at work has a limit to its time.
-  for (let i = 0; i < 60 && trials().length === 0; i++) await lab.pass(HOUR / 2);
+  // It begins early in the morning and has a quarter of an hour, so from the night on the steps are smaller than that.
+  await lab.pass(17 * HOUR);
+  for (let i = 0; i < 60 && trials().length === 0; i++) await lab.pass(HOUR / 12);
   const id = String(trials()[0]?.['id']);
   const now = () => {
     const { state, stateReason } = lab.b.read((r) => readRun(r, id));

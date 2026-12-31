@@ -306,8 +306,10 @@ test('in force: the rules of the task as it was hold beside those of today, and 
 test('in force: a yes to a site is for the words of that rule, and not for a later one that is called the same', async (t) => {
   const asks = (words: string): TaskJson => taskWith([words, { kind: 'ask_site', origin: KESTREL }]);
   const first = asks('Never use Kestrel for trains.');
-  // For a run that goes by the task as it was, and for one that goes by the task of today.
-  for (const d of [await goesOn(t, taskWith(), first), await day(t, first)]) {
+  // For a run that goes by the task as it was, and for one that goes by the task of today. One day after the other, for
+  // the rules are those of the day that began last.
+  for (const begins of [() => goesOn(t, taskWith(), first), () => day(t, first)]) {
+    const d = await begins();
     const { action } = await d.p.propose(d.w.ctx, look(KESTREL));
     d.p.decide(action?.id ?? '', 'once');
     assert.equal(await answer(d, look(KESTREL, '/other')), 'allow');
