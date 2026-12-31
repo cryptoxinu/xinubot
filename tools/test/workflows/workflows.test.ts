@@ -299,7 +299,7 @@ const rulesOf = (file: string, source: string): string[] =>
   checkWorkflow(`.github/workflows/${file}`, source).map((f) => f.rule);
 
 /** What `mac` wants to hear of the daemon's tests before it is green. */
-const DAEMON_PARTS = '1/8 2/8 3/8 4/8 5/8 6/8 7/8 8/8';
+const DAEMON_PARTS = '1/10 2/10 3/10 4/10 5/10 6/10 7/10 8/10 9/10 10/10';
 
 test('workflows.table: what is allowed passes', () => {
   for (const [name, file, parts] of good) assert.deepEqual(rulesOf(file, flow(parts)), [], name);
@@ -621,12 +621,12 @@ test(
     };
     assert.deepEqual(jobs.static.outputs, { passed: '${{ steps.passed.outputs.passed }}' });
     assert.equal(said(last(jobs.static), {}).output, 'passed=yes\n');
-    const twelve = Array.from({ length: 12 }, (_, i) => `part_${String(i + 1)}`);
+    const fourteen = Array.from({ length: 14 }, (_, i) => `part_${String(i + 1)}`);
     assert.deepEqual(
       jobs.test.outputs,
-      Object.fromEntries(twelve.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+      Object.fromEntries(fourteen.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
     );
-    assert.equal(said(last(jobs.test), { PART: '12/12' }).output, 'part_12=12/12\n');
+    assert.equal(said(last(jobs.test), { PART: '14/14' }).output, 'part_14=14/14\n');
 
     assert.deepEqual(jobs.linux.needs, ['changes', 'static', 'test']);
     assert.deepEqual(jobs.linux.outputs, { passed: '${{ steps.count.outputs.passed }}' });
@@ -634,15 +634,15 @@ test(
     assert.equal(count?.id, 'count');
     assert.deepEqual(count.env, {
       STATIC: '${{ needs.static.outputs.passed }}',
-      TESTS: twelve.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
+      TESTS: fourteen.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
     });
     const passed = (STATIC: string, parts: readonly string[]): boolean => {
-      const TESTS = twelve.map((_, i) => parts[i] ?? '').join(' ');
+      const TESTS = fourteen.map((_, i) => parts[i] ?? '').join(' ');
       const { status, output } = said(count.run ?? '', { STATIC, TESTS });
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const many of [10, 12]) {
+    for (const many of [12, 14]) {
       const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
       assert.equal(passed('yes', parts), true, `all ${String(many)}`);
       assert.equal(passed('', parts), false, 'static is red');
@@ -1034,7 +1034,7 @@ test(
     const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [12, 10],
+      [14, 12],
     );
     const files = selectTests(ROOT, {});
     for (const list of [...lists, partsOf('ci.yml') as string[]]) {

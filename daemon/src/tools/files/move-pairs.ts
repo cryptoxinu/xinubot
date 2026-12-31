@@ -10,7 +10,7 @@ import { isTrash } from '../../policy/trash.ts';
 import { isIn } from '../paths/guard.ts';
 import { folded } from '../paths/sensitive.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
-import { type FileParts, facts, isUnopened } from './parts.ts';
+import { type FileParts, facts, isUnopened, pathsOf } from './parts.ts';
 import { type MoveArgs, folderIdsOf, makeMove, planMove, targetOfMove } from './relocate.ts';
 import { treeDigest } from './tree.ts';
 import { hasName, isSameEntry } from './move.ts';
@@ -83,6 +83,7 @@ export async function planPairs(p: FileParts, args: Pairs, ctx: ToolContext) {
   const deletes = planned.some(({ to }) => to.inWorkspace === undefined && isTrash(to.real));
   return {
     target,
+    judged: pathsOf(paths),
     plain,
     starts,
     deletes,

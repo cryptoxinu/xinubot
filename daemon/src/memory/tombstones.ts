@@ -63,6 +63,11 @@ export function digests(r: Reader): (text: string) => string {
   const key = digestKey(r);
   return (text) => createHmac('sha256', key).update(plain(text)).digest('hex');
 }
+/** The same of what is a digest already, which `plain` leaves as it is. For whoever asks it millions of times. */
+export function digestsOfDigests(r: Reader): (digest: string) => string {
+  const key = digestKey(r);
+  return (digest) => createHmac('sha256', key).update(digest).digest('hex');
+}
 export const keyText = (k: Key): string => [k.scope, k.subject, k.predicate].join('\n');
 
 /** For a condition in the statement of every search: what is named here is not found. */

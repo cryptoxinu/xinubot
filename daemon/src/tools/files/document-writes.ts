@@ -9,7 +9,8 @@ import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { folderSubjects } from './files-write.ts';
 import type { Seen } from './kept.ts';
 import { addressesIn, cut, inLines, listed, onCard } from './card-words.ts';
-import { type FileParts, bytes, facts, isUnopened, provably } from './parts.ts';
+import { ofGuarded } from './guarded.ts';
+import { type FileParts, bytes, facts, isUnopened, pathsOf, provably, readable } from './parts.ts';
 
 /** One operation of a tool that changes a document or makes one. */
 export interface WriteOperation {
@@ -33,6 +34,34 @@ export async function writeFacts(
   ask: EditAsk,
   ctx: ToolContext,
 ): Promise<ActionFacts> {
+  const at = 'to' in ask ? readable(p.files, ask.to, ctx.runId) : null;
+  if (!('to' in ask) || at?.zone !== 'guarded') return plannedFacts(p, ask, ctx);
+  const says = (path: string): string =>
+    [
+      `Make a new file: ${path}`,
+      ...(ask.op === 'make' ? contentOf(ask.file) : []),
+      ...(ask.op === 'pages' ? pagesOf(ask) : []),
+      ...(ask.op === 'fill'
+        ? [`From ${nameIn(ask.path)}`, ...Object.entries(ask.fields).map(([k, v]) => `${k}: ${String(v)}`)]
+        : []),
+      ...(ask.op === 'given' ? ask.says : []),
+      ...('signs' in ask && ask.signs === true ? [SIGNS] : []),
+    ].join('\n');
+  const none = { risks: [], account: null, machine: 'host', subject: null };
+  return ofGuarded(
+    at,
+    {
+      ...{ path: ask.to, text: says(ask.to), sheet: says(at.real), isWritten: true },
+      facts: { ...none, reach: 'own' as const, asksEachTime: true as const },
+    },
+    () => plannedFacts(p, ask, ctx),
+  );
+}
+async function plannedFacts(
+  p: { files: FileParts; editor: DocumentEditor },
+  ask: EditAsk,
+  ctx: ToolContext,
+): Promise<ActionFacts> {
   const plan = await p.editor.plan(ask, ctx);
   const { at, old, tag, keeps, starts } = plan;
   const isUnasked = p.editor.isSignedUnasked(ask, ctx);
@@ -46,7 +75,7 @@ export async function writeFacts(
   };
   return {
     ...{ risks: [], account: null, machine: 'host', target, subject: folderSubjects(target)[0] ?? null },
-    payload: bytes(wordsOf(plan, ask, keeps)),
+    ...{ paths: pathsOf([at]), payload: bytes(wordsOf(plan, ask, keeps)) },
     // A file that hands its values on or loads something reaches more than the owner as soon as somebody opens it.
     ...(at.inWorkspace !== undefined || reachesOut(plan.told) ? {} : { reach: 'own' as const }),
     ...(isUnopened(at) ? { asksEachTime: true as const } : {}),
@@ -79,7 +108,7 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
     ...inLines(lines, count),
     ...(ask.op === 'make' ? ['', ...contentOf(ask.file)] : []),
     ...(ask.op === 'pages' ? pagesOf(ask) : []),
-    ...('signs' in ask && ask.signs === true ? ['', 'It signs this for you.'] : []),
+    ...('signs' in ask && ask.signs === true ? ['', SIGNS] : []),
     ...(ask.op === 'given' ? ask.says : []),
   ];
   const warnings = [
@@ -96,6 +125,7 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       : [];
   return onCard({ head: first, what, warnings, end });
 }
+const SIGNS = 'It signs this for you.';
 const pagesOf = ({ path, keep, add }: Extract<EditAsk, { op: 'pages' }>): string[] => [
   `Pages ${keep ?? 'all'} of ${nameIn(path)}`,
   ...(add === undefined ? [] : [`Pages ${add.pages} of ${nameIn(add.path)}`]),

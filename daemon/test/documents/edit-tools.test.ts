@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Change } from '../../src/documents/work.ts';
@@ -247,6 +247,48 @@ test('create: new files go into a folder of the owner without a question, are re
   // Undo of new files moves them to the Trash.
   await x.undo();
   assert.deepEqual(x.names(), []);
+});
+
+test('create.guarded: whether a guarded folder has such a file already is told to nobody before they have signed', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/.ssh/there.xlsx', PRICES);
+  const heard = new Set<string>();
+  for (const [name, isThere] of [
+    ['.ssh/new.xlsx', false],
+    ['.ssh/there.xlsx', true],
+    ['.ssh/there.xlsx/in.xlsx', true],
+  ] as const) {
+    const w = await x.p.atWork();
+    const c = await x.call(w, 'sheet', {
+      ...{ op: 'create', path: x.path(name), kind: 'xlsx' },
+      sheets: [{ name: 'Data', columns: [{ name: 'Item', type: 'text' }], rows: [['Tea']] }],
+    });
+    assert.equal(c.wait?.needs, 'approval', `${name}: ${words(c)}`);
+    heard.add(JSON.stringify([c.content, c.isError, c.code ?? null]));
+    const sheet = JSON.stringify(x.p.card(x.actionOf(c).id).body);
+    assert.equal(sheet.includes('As it stands this cannot be done'), isThere, name);
+    await x.answer(w, c, 'deny');
+    await w.end();
+  }
+  assert.equal(heard.size, 1, [...heard].join('\n'));
+});
+
+test('create.unlistable: a new file in a guarded folder that nobody may list brings the sheet all the same', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/Shut.app/.ssh/a.txt', 'a');
+  const w = await x.p.atWork();
+  chmodSync(x.path('Shut.app'), 0o300);
+  try {
+    const c = await x.call(w, 'sheet', {
+      ...{ op: 'create', path: x.path('Shut.app/.ssh/new.xlsx'), kind: 'xlsx' },
+      sheets: [{ name: 'Data', columns: [{ name: 'Item', type: 'text' }], rows: [['Tea']] }],
+    });
+    assert.equal(c.wait?.needs, 'approval', `the shut folder: ${words(c)}`);
+    await x.answer(w, c, 'deny');
+  } finally {
+    chmodSync(x.path('Shut.app'), 0o700);
+  }
+  await w.end();
 });
 
 test('create.csv: a unit or a total that a CSV cannot hold is refused, and nothing is written', async (t) => {

@@ -265,13 +265,28 @@ export interface StoredFacts extends EffectFacts {
    * can say, and then a rule against deleting asks (R-606, point 9).
    */
   deletes?: boolean;
+  /** Of a file tool: every path in its target, as the guard of the file tools has judged it. */
+  paths?: JudgedPath[];
+  /** Of something guarded: its target in the words of the call, which is all that the order reader is ever told of it. */
+  asCalled?: JsonObject;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
+}
+
+/** A path as it stands on the disk, and whether the guard of the file tools opens it for one signed act alone. */
+export interface JudgedPath {
+  path: string;
+  isGuarded: boolean;
 }
 
 export interface ProposedAction extends StoredFacts {
   /** Static screen content for the order reader alone. It is not stored with the action. */
   windowText?: string;
+  /**
+   * Of something guarded: what the order reader is given in place of target and payload, which show what stands there and
+   * where a link leads. It is out of the call alone. The target of it is kept as `asCalled`, the rest is not stored.
+   */
+  forReader?: { target: JsonObject; text: string; startsByItself: boolean };
   runId: string;
   stepId: string;
   actionId?: string;
@@ -318,6 +333,8 @@ export interface Decision {
   own?: OwnOrder;
   /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
   isOrdered?: true;
+  /** Of a guarded act that asks: their order for it was read, so the bot may hear what stands there before they sign. */
+  hasOrder?: true;
   /**
    * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
    * closed (`asker`). They are asked which one in the chat, and on no card.
@@ -424,6 +441,7 @@ export class RefusedNow extends XinuError {
  * comes with the decision, from the reader, and never from the tool.
  */
 export function storedFacts(p: ProposedAction): StoredFacts {
+  const asCalled = p.forReader?.target ?? p.asCalled;
   return {
     ...{ subject: p.subject, risks: p.risks, effect: p.effect },
     ...(p.address === undefined ? {} : { address: p.address }),
@@ -463,6 +481,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.figures === undefined ? {} : { figures: p.figures }),
     ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
     ...(p.changed === undefined ? {} : { changed: p.changed }),
+    ...(p.paths === undefined ? {} : { paths: p.paths }),
+    ...(asCalled === undefined ? {} : { asCalled }),
   };
 }
 
