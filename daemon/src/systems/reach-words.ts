@@ -17,7 +17,7 @@ function useWords({ name, origin, operation, credential }: Use): string {
   const key =
     credential === undefined
       ? 'with no key'
-      : `with “${plain(credential.secret)}” ${placeWords(credential.place)}. You type that key once it is in force, and it goes nowhere else`;
+      : `with “${plain(credential.label)}” ${placeWords(credential.place)}. You type that key once it is in force, and it goes nowhere else`;
   return `${what} (${plain(name)}), ${key}`;
 }
 const folderName = (r: Reader, id: string): string => {

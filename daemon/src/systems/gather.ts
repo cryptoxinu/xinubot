@@ -92,7 +92,7 @@ function trackersOf(
     for (const collection of names) {
       const all: JsonObject[] = [];
       let after: string | undefined;
-      let total = 0;
+      let total: number;
       do {
         const got: ReturnType<Trackers['rows']> = trackers.rows(r, {
           ...{ space, collection, bot, limit: ROWS_AT_ONCE },

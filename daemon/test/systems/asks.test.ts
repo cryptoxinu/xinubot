@@ -16,11 +16,11 @@ const ORIGIN = 'https://api.example.com';
 const KEY = 'k-3141/5926+5358=';
 const RATES: Use = {
   ...{ name: 'rates', origin: ORIGIN, operation: { method: 'GET', pathPrefix: '/v1' } },
-  credential: { secret: 'Example key', place: { header: 'Authorization', prefix: 'Bearer ' } },
+  credential: { label: 'Example key', place: { header: 'Authorization', prefix: 'Bearer ' } },
 };
 const SEARCH: Use = {
   ...{ name: 'search', origin: ORIGIN, operation: { method: 'POST', path: '/v1/search', kind: 'query' } },
-  credential: { secret: 'Example key', place: { query: 'api_key' } },
+  credential: { label: 'Example key', place: { query: 'api_key' } },
 };
 const reasonOf = async (work: () => unknown): Promise<string> => {
   try {

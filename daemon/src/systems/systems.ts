@@ -292,13 +292,9 @@ export class Systems {
     const v = this.#ownVersion(t, s, s.previousDigest, by);
     const right = this.#rightAgain(t, s, v);
     if (right === null)
-      throw new XinuError(
-        'conflict',
-        'the version before reaches something that needs your signature again',
-        {
-          reason: 'needs_signature',
-        },
-      );
+      throw new XinuError('conflict', 'the version before reaches things that need your signature again', {
+        reason: 'needs_signature',
+      });
     return this.install(t, v, right, by, { isOn: false });
   }
   remove(t: Tx, id: SystemId, by: By): Stored {
@@ -324,7 +320,7 @@ export class Systems {
     if (right === null)
       throw new XinuError(
         'conflict',
-        'it reaches something that needs your signature again: ask your bot to put it to work, and you get it to sign',
+        'it reaches things that need your signature again: ask your bot to put it to work, and you get them to sign',
         { reason: 'needs_signature' },
       );
     this.#move(t, s, 'stopped');

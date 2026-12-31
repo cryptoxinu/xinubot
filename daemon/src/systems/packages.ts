@@ -92,8 +92,10 @@ export async function resolvePackages(
     ...(calledAs === undefined ? {} : { calledAs }),
   }));
   all.sort((a, b) => ((a.at[0] ?? '') < (b.at[0] ?? '') ? -1 : 1));
-  return `${JSON.stringify(all, null, 1)}\n`;
+  return packagesText(all);
 }
+/** The one form of `packages.json`. The vault knows it by this form (`vault/file-text.ts`). */
+export const packagesText = (all: readonly Pinned[]): string => `${JSON.stringify(all, null, 1)}\n`;
 /** Whether what stands there is what these wishes gave, so that another look at the source would tell nothing new. */
 export function answersTo(text: string | undefined, wishes: readonly string[]): boolean {
   const at = new Map(pinnedIn(text).flatMap((p) => p.at.map((x) => [x, `${p.name}@${p.version}`] as const)));

@@ -60,7 +60,7 @@ const rows = JSON.parse(readFileSync(input.inputs['https://example.com/prices.js
     "name": "prices",
     "origin": "https://api.example.com",
     "operation": { "method": "GET", "pathPrefix": "/v1/" },
-    "credential": { "secret": "Example key", "place": { "header": "Authorization", "prefix": "Bearer " } }
+    "credential": { "label": "Example key", "place": { "header": "Authorization", "prefix": "Bearer " } }
   }
 ]
 ```
@@ -75,7 +75,7 @@ if (!a.ok) throw new Error(`the site answered ${a.status}`);
 const quote = a.json();
 ```
 
-- A POST is `{"method": "POST", "path": "/v1/search", "kind": "query"}` for a question alone, never for something that changes the site. Its `body` has at most 16 KB. `place` may also be `{"query": "api_key"}`. Leave `credential` out where no key is needed.
+- A POST is `{"method": "POST", "path": "/v1/search", "kind": "query"}` for a question alone, never for something that changes the site. Its `body` has at most 16 KB. `place` may also be `{"query": "api_key"}`. `label` is the name of the key that the owner reads above the field, and never the key. Leave `credential` out where no key is needed.
 - An answer has `status`, `ok`, `type`, `file`, `text()`, `json()` and `bytes()`. The step is started again from its beginning with the answers, at most 20 times: ask everything at once that does not hang on another answer, and do it before anything else. At most 2,000 questions, 20 MB an answer and 200 MB a run.
 - Only that site and that path are asked. `try` asks no site: it runs on answers that you write down in `tests/<step>.given.json`: `{"answers": [{"use": "prices", "path": "/v1/quote?symbol=AAA", "gives": {"status": 200, "text": "{…}"}}]}`, with `body` and `type` for a POST. Take their form from the documents of the site and say to the owner that the first real run is the proof.
 

@@ -15,7 +15,7 @@ async function lab(t: TestContext, ended: (tx: Tx) => void = () => undefined) {
     t,
     { 'message:slack': feed },
     {
-      wire(h) {
+      wire() {
         const run = (): Promise<JobOutput> => {
           did.push('run');
           return Promise.resolve({
@@ -51,7 +51,7 @@ test('wake.kept: what the job did is kept first, and then one run is asked with 
 
 test('wake.held: a run that is held back before it begins is asked for again, and the job does nothing twice', async (t) => {
   let isHeld = false;
-  const stops = { hold: (_: Tx): void => undefined };
+  const stops: { hold: (tx: Tx) => void } = { hold: () => undefined };
   const { x, did, come, kept } = await lab(t, (tx) => {
     if (!isHeld) stops.hold(tx);
     isHeld = true;

@@ -42,10 +42,8 @@ const cardsOf = (r: Reader, { cards }: Item) =>
 export function feedLabels(r: Reader, id: SystemId, feed: string): Labels {
   return itemsOf(r, id, feed)
     .flatMap((x) => cardsOf(r, x))
-    .reduce((all, c) => unionLabels(all, JSON.parse(String(c['labels'])) as Labels), {
-      ...NONE,
-      untrusted: true,
-    });
+    .map((c) => JSON.parse(String(c['labels'])) as Labels)
+    .reduce(unionLabels, { ...NONE, untrusted: true });
 }
 
 /** The results of a routine as files. The newest come first when there is no room for all. */

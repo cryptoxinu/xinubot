@@ -33,6 +33,10 @@ test('system.manifest: what no build has yet is refused by its name, and never l
       why(() => draftOf(pull(), { runtime })),
       /^unsupported .*not_built/,
     );
+  assert.match(
+    why(() => draftOf(pull(), { runtime: { language: 'ruby' } })),
+    /^invalid_argument .*is "js"/,
+  );
   const [step = {}] = pull().manifest['steps'] as JsonObject[];
   const withStep = (more: JsonObject): string =>
     why(() => draftOf(pull(), { steps: [{ ...step, ...more }] }));

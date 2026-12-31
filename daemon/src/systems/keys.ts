@@ -19,7 +19,7 @@ const account = ({ bot, slug }: SystemId): string => `sys:${bot}/${slug}`;
  * another site finds none there, and the owner is asked for one (rule 19).
  */
 export const keyName = (id: SystemId, { origin, credential }: Use): string =>
-  `system.${sha256Hex(canonicalJson([id.bot, id.slug, origin, { ...credential } as never])).slice(0, 40)}`;
+  `system.${sha256Hex(canonicalJson([id.bot, id.slug, origin, { ...credential }])).slice(0, 40)}`;
 const mark = (name: string): string => `key:${name}`;
 const GIVEN = 'given';
 
@@ -79,7 +79,7 @@ export class SystemKeys {
       const was = markOf(t, s, name);
       if (was === GIVEN || (was !== null && isOpen(t, was))) continue;
       const host = new URL(use.origin).hostname;
-      const why = `“${system.name}” asks ${host} for data and needs: ${use.credential.secret}.`;
+      const why = `“${system.name}” asks ${host} for data and needs: ${use.credential.label}.`;
       const card = t.putCard({
         ...{ kind: 'secret_form', threadId, createdBy: 'bot', labels: s.labels },
         body: {

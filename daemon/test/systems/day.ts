@@ -172,7 +172,7 @@ export async function counter(
 /** The bot tries it and puts its sheet up. */
 export const builds = (s: Sample): Turn[] => [
   tries(s),
-  system('propose', { slug: String(s.manifest['slug']) }),
+  system('propose', { slug: s.manifest['slug'] ?? null }),
   says('It runs.'),
 ];
 /** The owner signs the one sheet that the bot puts up, and the run goes on to its end. Gives what stood on it. */

@@ -15,7 +15,7 @@ import { byHand } from './samples.ts';
 const USE = {
   ...{ name: 'rates', origin: 'https://api.example.com' },
   operation: { method: 'GET', pathPrefix: '/v1' },
-  credential: { secret: 'Example key', place: { header: 'X-Api-Key' } },
+  credential: { label: 'Example key', place: { header: 'X-Api-Key' } },
 };
 const JUDGE = {
   ...{ prompt: 'Say whether it matters.', tools: ['tracker.query'] },
@@ -48,10 +48,12 @@ test('manifest.uses: a line names one site, one way of asking and one place for 
     [{ operation: { method: 'DELETE', path: '/v1' } }, /a request is GET, or POST/],
     [{ operation: { method: 'POST', path: '/v1' } }, /uses\.operation/],
     [{ operation: { method: 'GET', pathPrefix: '/v1/../x' } }, /as the site reads it/],
-    [{ credential: { secret: 'k', place: { header: 'Host' } } }, /a key goes to/],
-    [{ credential: { secret: 'k', place: { header: 'Cookie' } } }, /a key goes to/],
-    [{ credential: { secret: 'k', place: { header: 'X-Key', prefix: 'a\r\nb: c' } } }, /a key goes to/],
-    [{ credential: { secret: 'k', place: { header: 'X-Key', query: 'k' } } }, /a key goes to/],
+    [{ operation: { method: 'constructor', path: '/v1' } }, /a request is GET, or POST/],
+    [{ credential: { ...USE.credential, label: 'a1'.repeat(10) } }, /names the key and never holds it/],
+    [{ credential: { label: 'k', place: { header: 'Host' } } }, /a key goes to/],
+    [{ credential: { label: 'k', place: { header: 'Cookie' } } }, /a key goes to/],
+    [{ credential: { label: 'k', place: { header: 'X-Key', prefix: 'a\r\nb: c' } } }, /a key goes to/],
+    [{ credential: { label: 'k', place: { header: 'X-Key', query: 'k' } } }, /a key goes to/],
   ];
   for (const [more, what] of wrong) assert.match(uses(more), what, JSON.stringify(more));
   assert.match(
@@ -178,7 +180,7 @@ test('keys.name: the key of one line is not that of another site, place, system 
     keyName({ ...id, slug: 'two' }, use),
     keyName({ ...id, bot: 'chef' }, use),
     keyName(id, { ...use, origin: 'https://example.net' }),
-    keyName(id, { ...use, credential: { secret: 'Example key', place: { query: 'k' } } }),
+    keyName(id, { ...use, credential: { label: 'Example key', place: { query: 'k' } } }),
   ];
   assert.equal(new Set(names).size, names.length);
   assert.ok(names.every((x) => /^system\.[0-9a-f]{40}$/.test(x)));

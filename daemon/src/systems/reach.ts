@@ -4,7 +4,7 @@ import type { Reader } from '../engine/rows.ts';
 import { accessCovers } from '../policy/access.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import { type Draft, type Judge, PACKAGES, type Start, type Use, isStart } from './manifest.ts';
-import type { Right } from './rows.ts';
+import type { Right, Stored } from './rows.ts';
 
 /** What a system may do beside reading whole addresses. All of it stands on the sheet that the owner signs. */
 export interface Reach {

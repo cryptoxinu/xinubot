@@ -35,8 +35,11 @@ export interface Use {
   /** `https://api.example.com`, and nothing behind it. */
   origin: string;
   operation: { method: 'GET'; pathPrefix: string } | { method: 'POST'; path: string; kind: 'query' };
-  /** `secret`: what the owner reads above the field in which they type it. */
-  credential?: { secret: string; place: KeyPlace };
+  /**
+   * `label`: what the owner reads above the field in which they type the key. It is not called "secret", as the redactor
+   * takes out whatever stands under such a name.
+   */
+  credential?: { label: string; place: KeyPlace };
 }
 /** One run of a model, only when the code of the step asks for it. */
 export interface Judge {
@@ -138,7 +141,10 @@ const USE = only(
       description: '{method:"GET", pathPrefix:"/v1/"} | {method:"POST", path:"/v1/search", kind:"query"}',
     },
     credential: only({
-      secret: text(40, 'What the owner reads above the field for the key, as "Example key"'),
+      label: text(
+        40,
+        'What the owner reads above the field for the key, as "Example key". Never the key itself',
+      ),
       place: {
         type: 'object',
         description: '{header:"Authorization", prefix:"Bearer "} | {query:"api_key"}',
@@ -193,7 +199,7 @@ export const SYSTEM: JSONSchema = only(
     purpose: text(200, 'What it is for, in one sentence'),
     runtime: only(
       {
-        language: { type: 'string', enum: ['js'] },
+        language: text(20, '"js"'),
         packages: several(text(230, 'Of npm, with its exact version: "simple-statistics@7.8.8"'), 20),
       },
       'packages',
@@ -235,15 +241,20 @@ const isEmpty = (v: Json | undefined): boolean =>
 const MAY_BE_EMPTY: ReadonlySet<string> = new Set(['uses', 'feeds', 'reads', 'writes', 'pages']);
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Reads a manifest as a bot, a file or a row gives it. */
-export function readSystem(v: unknown): System {
-  if (!isObject(v)) return refuse('the manifest is no object', 'manifest');
-  const { runtime } = v;
-  if (isObject(runtime) && (runtime['language'] === 'python' || runtime['language'] === 'sh'))
+/** Said here and not by the schema of the tool, so that the bot hears why and what to write instead. */
+function requireLanguage(runtime: Json | undefined): void {
+  const language = isObject(runtime) ? runtime['language'] : undefined;
+  if (language === 'python' || language === 'sh')
     throw notBuilt(
       'steps in another language than JavaScript, as their clock cannot be held still',
       'runtime',
     );
+  if (typeof language === 'string' && language !== 'js') refuse('the language of a step is "js"', 'runtime');
+}
+/** Reads a manifest as a bot, a file or a row gives it. */
+export function readSystem(v: unknown): System {
+  if (!isObject(v)) return refuse('the manifest is no object', 'manifest');
+  requireLanguage(v['runtime']);
   // What is empty asks for nothing, and is the same as nothing.
   const known = Object.fromEntries(
     Object.entries(v).filter(([k, x]) => !(MAY_BE_EMPTY.has(k) && isEmpty(x))),
@@ -282,7 +293,7 @@ function checkStep(x: Step, s: System): void {
         'steps.trigger',
       );
     if ('feed' in trigger && !(s.feeds ?? []).some((f) => f === trigger['feed']))
-      refuse(`"feeds" does not name ${String(trigger['feed'])}`, 'steps.trigger');
+      refuse(`"feeds" does not name ${JSON.stringify(trigger['feed'] ?? null)}`, 'steps.trigger');
   } else if (trigger['kind'] === 'message' || trigger['kind'] === 'file') {
     const fault = triggerFault(trigger);
     if (fault !== null) refuse(`what starts ${x.name}: ${fault}`, 'steps.trigger');
@@ -312,6 +323,8 @@ export const hearsOthers = (s: Pick<System, 'inputs' | 'uses' | 'feeds' | 'steps
 /** Headers that say how a request goes, and not who asks. */
 const NOT_FOR_KEYS =
   /^(?:host|connection|content-.*|transfer-encoding|accept-encoding|cookie|te|upgrade|proxy-.*)$/i;
+/** One long word with a digit in it. The label stands on the sheet, in the file and in the chat. */
+const LOOKS_LIKE_A_KEY = /(?=\S*\d)\S{16,}/;
 function checkUses({ uses = [] }: System): void {
   if (new Set(uses.map((u) => u.name)).size < uses.length)
     refuse('two lines of use have the same name', 'uses.name');
@@ -320,7 +333,9 @@ function checkUses({ uses = [] }: System): void {
     if (URL.parse(origin)?.origin !== origin || !origin.startsWith('https://'))
       refuse(`${origin} is no origin such as https://api.example.com`, 'uses.origin');
     const operation = u.operation as unknown as JsonObject;
-    const shape = OPERATIONS[String(operation['method'])];
+    const { method } = operation;
+    const shape =
+      typeof method === 'string' && Object.hasOwn(OPERATIONS, method) ? OPERATIONS[method] : undefined;
     const fault =
       shape === undefined ? 'a request is GET, or POST for a question' : argsFault(shape, operation);
     if (fault !== null) refuse(`${name}: ${fault}`, 'uses.operation');
@@ -330,7 +345,10 @@ function checkUses({ uses = [] }: System): void {
         `${name}: write the path as the site reads it, without "." and ".." and with what is not plain encoded`,
         'uses.operation',
       );
-    if (credential !== undefined) checkPlace(name, credential.place);
+    if (credential === undefined) continue;
+    if (LOOKS_LIKE_A_KEY.test(credential.label))
+      refuse(`${name}: "label" names the key and never holds it, as "Example key"`, 'uses.credential.label');
+    checkPlace(name, credential.place);
   }
 }
 function checkPlace(name: string, place: KeyPlace): void {

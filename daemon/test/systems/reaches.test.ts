@@ -8,7 +8,6 @@ import { choose, turnOn } from '../support/choice.ts';
 import type { FixtureWeb } from '../support/fixture-web.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { PIPELINE } from '../trackers/support/lab.ts';
 import {
@@ -53,7 +52,7 @@ gives({ result: 'report', asOf: date, text: 'The rate is ' + value + '. ' + note
         uses: [
           {
             ...{ name: 'rates', origin: `https://${HOST}`, operation: { method: 'GET', pathPrefix: '/v1' } },
-            credential: { secret: 'Example key', place: { header: 'Authorization', prefix: 'Bearer ' } },
+            credential: { label: 'Example key', place: { header: 'Authorization', prefix: 'Bearer ' } },
           },
         ],
       },
@@ -241,31 +240,53 @@ test('trackers.journey: with full access no sheet is asked for, and without it n
   assert.deepEqual([reasons(y).at(-1), await firms(d, 'todo')], ['access', ['Birch']]);
 });
 
-test('trackers.signed: the sheet names each tracker, and one of another bot is not there for it', async (t) => {
+test('trackers.signed: the sheet names each tracker, and into one of another bot it writes nothing', async (t) => {
   const strange = PIPELINE.replace('writers: [primary]', 'writers: [chef]');
   const y = await systemDay(t, [
     tries(counts('pipeline', 'locked')),
-    tries(counts('secret', 'pipeline')),
-    tries(counts('none', 'pipeline')),
     ...builds(counts('pipeline', 'pipeline')),
   ]);
   const { d } = y;
   for (const part of ['bots', 'trackers']) assert.equal(await d.host.need(part), 'ready');
   tracker(d, 'pipeline');
   tracker(d, 'locked', strange);
-  tracker(d, 'secret', `${strange}private: true\n`);
   await addFirms(d);
   const sheet = await signed(y, await d.thread());
-  const [locked = '', secret = '', none = ''] = answers(y, 1);
+  const [locked = ''] = answers(y, 1);
   assert.match(locked, /only chef may change it/);
-  const words = (x: string): string => x.replaceAll(/secret|none/g, '…');
-  assert.match(secret, /no such tracker/);
-  assert.equal(words(secret), words(none), 'a private one sounds as one that nobody has made');
   assert.match(sheet, /reads your tracker “pipeline”/);
   assert.match(sheet, /writes rows into your tracker “pipeline”/);
   await y.start('counter', 'count');
   await y.kept(1);
   assert.deepEqual(reasons(y), ['report'], y.failed());
+});
+
+test('trackers.private: a private one of another bot is not there for a system, and sounds as one that nobody has made', async (t) => {
+  const making = {
+    ...{ slug: 'ada', name: 'Ada', soul: 'Ada counts.\n', spaces: ['personal'] },
+    ...{ tools: ['system', 'tracker'], reason: 'You asked for one that counts' },
+  };
+  const args = { op: 'call', name: 'bot_admin', operation: 'create', args: making };
+  const y = await systemDay(t, [
+    ...[calls({ name: 'tool_call', args }), says('Ada is there.')],
+    ...[tries(counts('open', 'open')), tries(counts('secret', 'open')), tries(counts('none', 'open'))],
+    says('One of them I can read.'),
+  ]);
+  const { d } = y;
+  for (const part of ['bots', 'trackers']) assert.equal(await d.host.need(part), 'ready');
+  tracker(d, 'open', PIPELINE.replace('writers: [primary]', 'writers: [ada]'));
+  tracker(d, 'secret', `${PIPELINE}private: true\n`);
+  assert.equal(await d.ask(await d.thread(), 'Make me one that counts.'), 'needs_owner', y.back());
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', y.back());
+  const { thread } = await d.phone.change('POST', '/threads', { bot: 'ada', space: 'personal' });
+  assert.equal(await d.ask((thread as { id: string }).id, 'Count the meetings.'), 'succeeded', y.back());
+  const [open = '', secret = '', none = ''] = answers(y, 3);
+  assert.match(open, /kept as a draft/, 'it may read what is open to it');
+  assert.match(secret, /no such tracker/);
+  const words = (x: string): string =>
+    x.replaceAll(/secret|none/g, '…').replaceAll(/"tool_use_id":"[^"]*"/g, '');
+  assert.equal(words(secret), words(none));
+  d.script.check();
 });
 
 const CARD = calls({

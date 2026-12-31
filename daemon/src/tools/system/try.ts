@@ -357,7 +357,7 @@ async function givenIn(
   draft: Draft,
   step: Step,
   ctx: ToolContext,
-): Promise<Gathered & Pick<OneRun, 'answers'>> {
+): Promise<Gathered & Required<Pick<OneRun, 'answers'>>> {
   const { system } = draft;
   const { store, blobs } = p.systems.p;
   const recorded = givenFor(draft, step);
@@ -380,7 +380,7 @@ function keepUntried(
   o: SystemId & Pick<Version, 'draft' | 'digest' | 'given' | 'labels'>,
   { step }: TryArgs,
   ctx: ToolContext,
-): Promise<ToolResult> {
+): ToolResult {
   const { systems } = p;
   const { clock } = systems.p;
   if (step !== undefined)

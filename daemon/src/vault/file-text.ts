@@ -98,6 +98,41 @@ function inTables(text: string): Found[] {
   return [...recognise(rest), ...lines].sort((a, b) => a.start - b.start);
 }
 
+/** Reads each line of a part by itself, where what stands in one says nothing of the next. */
+const byLine = (part: string, at = 0): Found[] =>
+  [...part.matchAll(/^.+$/gm)].flatMap((line) =>
+    recognise(line[0]).map((f) => ({
+      ...f,
+      ...{ start: at + line.index + f.start, end: at + line.index + f.end },
+    })),
+  );
+
+/**
+ * A system that asks a site says how its key is called and where it goes, and never holds it: "Example key" beside the
+ * header "X-Api-Key" is no key with its value. So these lines are read one by one, and all the rest as a whole.
+ */
+const SYSTEM = /^bots\/[^/]+\/systems\/[^/]+\/system\.json$/;
+const CREDENTIAL_PART = /(?<=\n)( +)"credential": \{\n[\s\S]*?\n\1\}/g;
+function inSystem(text: string): Found[] {
+  const parts = [...text.matchAll(CREDENTIAL_PART)];
+  const rest = text.replace(CREDENTIAL_PART, (part) => part.replace(/[^\n]/g, ' '));
+  return [...recognise(rest), ...parts.flatMap((p) => byLine(p[0], p.index))].sort(
+    (a, b) => a.start - b.start,
+  );
+}
+
+/**
+ * The packages of a system, as code writes them down. The digest of a file that everybody can fetch opens nothing, though
+ * it reads like a password, and the name of a package says nothing of the day it came out. Only the digests of a file in
+ * this very form are left out; another file is read like any other.
+ */
+const PINNED = /^bots\/[^/]+\/systems\/[^/]+\/packages\.json$/;
+const PINNED_FORM =
+  /^\[\n(?: \{\n(?: {2}"(?:name|version|integrity|published|calledAs)": "[^"\\\n]*",?\n| {2}"at": \[\n(?: {3}"[^"\\\n]*",?\n)+ {2}\],?\n)+ \},?\n)+\]\n$/;
+const DIGEST = /^ {2}"integrity": "sha512-[A-Za-z\d+/]{86}==",?$/gm;
+const inPinned = (text: string): Found[] =>
+  PINNED_FORM.test(text) ? byLine(text.replace(DIGEST, (m) => ' '.repeat(m.length))) : recognise(text);
+
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
   before: string | null,
@@ -125,6 +160,8 @@ export const readingOf =
   (text: string): Found[] => {
     if (TRACKER.test(path)) return inTracker(text);
     if (CONNECTOR.test(path)) return inConnector(text);
+    if (SYSTEM.test(path)) return inSystem(text);
+    if (PINNED.test(path)) return inPinned(text);
     if (WORDS.test(path)) return wordValues(text).map((f) => ({ ...f }));
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;
