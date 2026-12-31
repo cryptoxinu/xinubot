@@ -197,9 +197,13 @@ test('dictated.held: an announcement counts as one while the vault holds any par
     '[Translate] my next message into [French].',
     'Translate my next [message] into French.',
     '[Translate] the following into French.',
+    'Thanks! [Translate my next message into French].',
   ])
     assert.equal(announcedIn(of(words), ['one']), 'sure', words);
-  for (const words of ['My hulu one is [marigold].', 'The gate code is [4471], and the shed has [5512].'])
+  for (const words of [
+    ...['My hulu one is [marigold].', 'The gate code is [4471], and the shed has [5512].'],
+    'Find hotels in Porto under 120 euros. [Leave out these hotels: amber birch coral].',
+  ])
     assert.equal(announcedIn(of(words), ['one']), null, words);
   // Once it is read, what stays in the vault is a value and announces nothing.
   assert.equal(announcedIn(of('[marigold].'), []), null);

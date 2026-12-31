@@ -1,11 +1,12 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import { ownWords } from '../../memory/pass/own-words.ts';
+import { ownWords, sentencesOf } from '../../memory/pass/own-words.ts';
 import { heldIn } from '../../vault/items.ts';
 import { isSecretField } from '../../vault/kinds.ts';
 import { recognise } from '../../vault/recognise.ts';
 import { announcesText } from '../route/dictated.ts';
+import { isSmallTalk } from '../route/sure.ts';
 import { DOUBTFUL } from './voice.ts';
 
 /** An item of the vault that stands in the owner's words in the place of its value. */
@@ -148,12 +149,29 @@ function mayAnnounce(words: string, held: readonly KeptItem[]): boolean {
   return HELD_OF_IT.some((x) => mayAnnounce(words.slice(0, last.start) + x + words.slice(last.end), rest));
 }
 /**
+ * The held items that can be of an announcement. One that is a whole sentence can be where nothing else is said. Beside
+ * other sentences no word speaks for it: "Find hotels in Porto. [the names to leave out]" is work.
+ */
+function mayBeOfOne({ words, items }: Said, held: readonly string[]): KeptItem[] {
+  const open = items.filter((i) => held.includes(i.item));
+  const left = open.reduce(
+    (w, { start, end }) => w.slice(0, start) + ' '.repeat(end - start) + w.slice(end),
+    words,
+  );
+  const speaking = sentencesOf(words).filter(
+    (s) => /\p{L}/u.test(left.slice(s.start, s.end)) && !isSmallTalk(s.text),
+  );
+  return speaking.length === 0
+    ? open
+    : open.filter((i) => speaking.some((s) => s.start < i.end && i.start < s.end));
+}
+/**
  * Whether a message announces that the next one is a text for somebody else. What the vault holds back of it is not known
  * yet, so where it may have said just that, it did. `held`: the items that nobody has read.
  */
 export function announcedIn(said: Said, held: readonly string[]): 'sure' | 'maybe' | null {
   if (said.hasMore === true) return null;
-  const open = said.items.filter((i) => held.includes(i.item)).sort((a, b) => b.start - a.start);
+  const open = mayBeOfOne(said, held).sort((a, b) => b.start - a.start);
   if (open.length > 0 && mayAnnounce(said.words, open.slice(-MOST_FILLED))) return 'sure';
   return announcesText(said.words);
 }
