@@ -52,6 +52,8 @@ import XinuWrist
 
   @Test func whatIsSaidOnTheWristStandsInTheTalk() async throws {
     let (demo, workspace) = try await opened()
+    // The list is read before the connection is live, and until then the phone only keeps what it is told.
+    try #require(await workspace.isLive(within: .seconds(10), while: { true }))
     let desk = desk(demo, Wrist())
     let bot = try #require(try await workspace.glances().first { $0.talk != nil })
     let thread = try #require(bot.talk?.thread)
