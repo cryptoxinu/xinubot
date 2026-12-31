@@ -114,6 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          exec >/dev/null 2>&1
           work="$RUNNER_TEMP/signing"
           mkdir -p "$work"
           printf %s "$CERTIFICATE" | base64 -d > "$work/certificate.p12"
@@ -152,7 +153,7 @@ jobs:
           # Empty for a build of main, which has no version of its own.
           export XINU_VERSION="$VERSION"
           XINU_BUILD="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
-            apps/ios/Tools/archive.sh app-store-connect "$RUNNER_TEMP/out" | tee -a "$GITHUB_STEP_SUMMARY"
+            apps/ios/Tools/archive.sh app-store-connect "$RUNNER_TEMP/out" >/dev/null 2>&1
       - name: Upload
         env:
           STORE_KEY: ${{ secrets.XINU_STORE_KEY }}
@@ -176,6 +177,7 @@ jobs:
       - name: Remove the keychain
         if: always()
         run: |
+          exec >/dev/null 2>&1
           work="$RUNNER_TEMP/signing"
           if [ -f "$work/before" ]; then
             before=()
@@ -184,4 +186,4 @@ jobs:
           fi
           security delete-keychain "$work/testflight.keychain-db" 2>/dev/null || true
           rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/xinu-*.mobileprovision
-          rm -rf "$work" apps/ios/Config/Identity.local.xcconfig
+          rm -rf "$work" "$RUNNER_TEMP/out" apps/ios/Config/Identity.local.xcconfig

@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { EMPTY, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
-import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
-import { DONE, EVENTS, LATER, type Said, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
+import { UNDONE, UNMADE, routesOf, saidWhileMade, saidWithPlan, typesOf } from './more.ts';
+import { DONE, EVENTS, LATER, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
 
@@ -46,9 +46,9 @@ test('kept.every_table: a part fills it, or there is a reason', async (t) => {
 });
 
 test('kept.said: every answer that an app reads is there for the app of another release', async (t) => {
-  let saidThen: Said[] = [];
+  const saidThen = await saidWithPlan(t);
   const today = await makeInstallation(t, '0.0.1', async (w) => {
-    saidThen = await saidWhileMade(w);
+    saidThen.push(...(await saidWhileMade(w)));
   });
   const { w } = await openInstallation(t, today);
   const said = [...(await whatIsSaid(w)), ...saidThen];

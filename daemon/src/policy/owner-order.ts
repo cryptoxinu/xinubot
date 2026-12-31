@@ -9,6 +9,7 @@ import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
 import { audienceNow } from './audience.ts';
+import { previousPosts } from './duplicates.ts';
 import { takesPrivate } from './disclosure.ts';
 import { isNamedByOwner, siteKey } from './named-sites.ts';
 import { type Case, handleOf, recipientsOf, sameJson, sendTargetOf } from './case.ts';
@@ -172,9 +173,14 @@ const isInPlace = (k: KeptUse | undefined): boolean =>
   k !== undefined && k.isFilled && k.isOnly && k.at !== '' && k.at === k.savedFor;
 
 /** Whether an order can answer this rule at all. Some only where code has stated what it needs to hold them. */
-export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
+export function isAnswered(c: Case, asking: Asking, earlier: readonly string[] = []): boolean {
+  const { a } = c;
   const { step, ruleId } = asking;
   if (step === 4) {
+    if (ruleId === 'dup.recent') {
+      const prior = previousPosts(c, earlier);
+      return prior.length > 0 && (a.own === undefined || sameJson(prior, a.own.afterPosts ?? []));
+    }
     if (ruleId.startsWith('dup.')) return false;
     const reason = reasonOf(asking);
     if (reason === 'credential_release') return isInPlace(a.kept);
@@ -300,6 +306,13 @@ export function answerOf(c: Case): OrderAnswer {
   if (pays !== undefined && !isPaid(c, own, words)) return NOT;
   const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)), agreed);
   if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
+  if (
+    own.afterPosts !== undefined &&
+    (own.isSet !== true ||
+      c.a.intentId !== `msg:${own.message}` ||
+      !sameJson(previousPosts(c, own.afterPosts), own.afterPosts))
+  )
+    return NOT;
   if (hasRefused(c, own.message) || wasDone(c, own.message)) return NOT;
   const figures = (c.a.figures ?? []).filter((x) => own.figures?.includes(x) === true);
   return { answer: 'ordered', message: own.message, ...(figures.length === 0 ? {} : { figures }) };
@@ -523,15 +536,16 @@ function wasDone(c: Case, message: string): boolean {
   if (!isOnce) return false;
   return c.t
     .prepare(
-      `SELECT target, payload_blob, facts FROM actions INDEXED BY actions_by_order
+      `SELECT id, target, payload_blob, facts FROM actions INDEXED BY actions_by_order
        WHERE facts ->> '$.own.message' = ?2 AND facts ->> '$.own.message' IS NOT NULL AND id <> ?3 AND tool = ?4 AND operation = ?5
          AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
-       UNION ALL SELECT target, payload_blob, facts FROM actions
+       UNION ALL SELECT id, target, payload_blob, facts FROM actions
        WHERE ${OF_WORK} AND facts ->> '$.doneFor' = ?2 AND id <> ?3 AND tool = ?4 AND operation = ?5
          AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')`,
     )
     .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation])
     .some((x) => {
+      if (a.own?.afterPosts?.includes(String(x['id'])) === true) return false;
       const { own, pays, recipients = [] } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
       if (c.sends) {
         const target = JSON.parse(String(x['target'])) as JsonObject;

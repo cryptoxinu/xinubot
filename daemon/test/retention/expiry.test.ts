@@ -20,6 +20,7 @@ import { retentionModule } from '../../src/retention/module.ts';
 import { type StoredCall, readJson } from '../../src/tools/stored.ts';
 import { DAY_MS } from '../../src/retention/night.ts';
 import { dataDir } from '../../src/store/datadir.ts';
+import { takeTurn } from '../../src/tasks/sites/pace.ts';
 import { allowed, atWork, rest } from '../support/engine-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -129,6 +130,23 @@ async function talk(x: LoopTest): Promise<{ thread: string; run: string }> {
   await x.clock.advance(1_000);
   return { thread, run };
 }
+
+test('retention.pace: the nightly job forgets a site after a week and keeps a recent visit', async (t) => {
+  const x = await lab(t);
+  const { run } = await talk(x);
+  const recent = 'https://kestrel.example';
+  const visit = (origin: string, daysAgo: number) =>
+    x.tx((tx) => takeTurn(tx, origin, { runId: run, now: x.clock.now() - daysAgo * DAY_MS, entry: null }));
+  assert.equal(visit('https://rondo.example', 8), null);
+  assert.equal(visit(recent, 6), null);
+  assert.equal(count(x, 'site_pace'), 2);
+  await night(x);
+  assert.deepEqual(
+    rows(x, 'SELECT origin FROM site_pace'),
+    [{ origin: recent }],
+    'only the recent visit stays',
+  );
+});
 
 test('retention.runs: with a clock at 8, 31 and 400 days the detail of a run goes, its totals and the messages stay (ST-186)', async (t) => {
   const x = await lab(t);

@@ -6,10 +6,8 @@ import { serveAt } from '../gateway/link.ts';
 import type { Channel } from '../house/ports.ts';
 
 /**
- * One program that Xinu Host starts for the daemon, at a time. A program in Node cannot be handed an open socket over its
- * channel, so the way goes round: the daemon listens at a socket of its own for this one start, Xinu Host connects there,
- * says the word that it was given, and starts the program with that connection as its channel. From then on Xinu Host is no
- * longer in between.
+ * The daemon listens at a socket of its own for one start. Xinu Host connects there, says the word it was given
+ * and starts the program with that connection. The daemon and the program then speak directly on this channel.
  */
 export class Handed {
   readonly #door: string;

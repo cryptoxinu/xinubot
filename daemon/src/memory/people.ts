@@ -1,4 +1,5 @@
 import type { EntityOther, Labels, Origin } from '@xinu/proto';
+import { isSourceOf } from '../connections/registry.ts';
 import { type Handle, partOf } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -861,7 +862,7 @@ function beforeCard(x: Original, origin: Origin, account: string | undefined): O
  * stranger before a book named them is one again when no book does, and is known by nobody's word.
  */
 function leftOf(x: Original, accounts: readonly string[]): Original | null {
-  const isGone = (source: string): boolean => accounts.some((account) => source.startsWith(account));
+  const isGone = (source: string): boolean => accounts.some((account) => isSourceOf(source, account));
   const cardNames = Object.fromEntries(
     Object.entries(x.cardNames).filter(([account]) => !accounts.includes(account)),
   );
@@ -914,7 +915,7 @@ export function letGoOfPeople(t: Tx, accounts: readonly string[]): void {
     // Also in those of whom nothing is left.
     for (const row of t.prepare(`${SELECT} AND instr(labels, ?) > 0`).all([account])) {
       const labels = labelsIn(row);
-      const privateSources = labels.privateSources.filter((s) => !accounts.some((x) => s.startsWith(x)));
+      const privateSources = labels.privateSources.filter((s) => !accounts.some((x) => isSourceOf(s, x)));
       t.prepare('UPDATE entities SET labels = ? WHERE id = ?').run([
         ...[JSON.stringify({ ...labels, privateSources }), String(row['id'])],
       ]);

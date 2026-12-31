@@ -167,7 +167,7 @@ export class ByNear implements NearWay {
     this.#needWanted(one);
     if (w.found !== 'here')
       throw w.found === 'none' ? silent() : this.#refused(thing, words.isTwice(nameOf(one)));
-    // The profile of `xinu-near` lets out IPv4 alone: with IPv6 two spellings of this Mac's own address get through it.
+    // Xinu Host connects to numeric IPv4 devices only.
     if (w.address.includes(':')) throw this.#refused(thing, words.needsIPv4(nameOf(one)));
     const place = placeOf(w.address);
     // Whoever has its address and its name gets its key. So with a key a new address waits for a yes.
@@ -216,7 +216,11 @@ export class ByNear implements NearWay {
         return 'go';
       });
     };
-    const aim: Aim = { port, home, until, last, signal: q.signal };
+    const fresh = (): Last => {
+      if (clock.elapsed() - at > FRESH_MS) return 'again';
+      return hasKey(one) && this.#o.read((r) => needsYes(r, of, place)) ? 'again' : 'go';
+    };
+    const aim: Aim = { port, home, until, last, fresh, signal: q.signal };
     if (q.checks !== undefined) {
       if (hasKey(one) || q.soap === undefined || q.checks.some((c) => c.question.soap === undefined))
         throw new ConnectionError('not_supported');

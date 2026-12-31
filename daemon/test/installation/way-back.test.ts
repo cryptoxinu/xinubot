@@ -11,6 +11,7 @@ import { UpdateFiles } from '../../src/update/journal.ts';
 import { snapshotNote } from '../../src/update/snapshot.ts';
 import { signs } from '../support/hosted.ts';
 import { until } from '../support/model-lab.ts';
+import { hostedOffer } from '../support/updating.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -33,12 +34,13 @@ async function agreed(t: TestContext) {
   mkdirSync(disk);
   const bundle = await deriveBundle(randomBytes(32));
   const backup = { root: disk, key: JSON.stringify(bundle) };
-  const d = await wholeDaemon(t, [answer, answer], { hosted: { operatorName: HOST }, backup });
+  const { options, offer, release } = await hostedOffer(t);
+  const d = await wholeDaemon(t, [answer, answer], { ...options, hosted: { operatorName: HOST }, backup });
   const thread = await d.thread();
   await d.ask(thread, 'this came before');
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: bundle.fingerprint });
   await until('the first set', () => d.host.port('backupService').state() === 'ok', 120_000);
-  const release = { kind: 'release' as const, version: NEXT, commit: 'b'.repeat(40), digest: 'a'.repeat(64) };
+  await offer(d);
   await d.phone.change('POST', '/installation/ready', { authority: signs(d.phone, release) });
   await until('it is ready', () => d.host.store.readTx((r) => readyIn(r)?.state) === 'ready', 120_000);
   await d.ask(thread, 'this came after');

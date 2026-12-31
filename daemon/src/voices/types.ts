@@ -282,6 +282,8 @@ export interface OwnAnswer {
   /** The owner typed these words in an open app. */
   proved?: true;
   card: string;
+  /** The sender, author and version shown on a public question. */
+  post?: string;
   /** The question, and the conversation in which it stands. */
   asked: string;
   place: string;

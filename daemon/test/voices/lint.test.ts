@@ -84,6 +84,16 @@ test('lint.features: a first message has the forms of the card, and a reply thos
   );
 });
 
+test('lint.routine: copying the last report into the brief does not excuse copying it into the draft', () => {
+  const text = 'The report says every lamp was sold this week.';
+  const last = { earlier: [text], sources: { brief: text } };
+  assert.deepEqual(rules(text, { ...last, isRoutine: true }), ['LN-10']);
+  assert.deepEqual(rules(text, last), [], 'the owner can supply the sentence');
+  assert.deepEqual(rules(text, { ...last, isRoutine: true, sources: { verbatim: [text] } }), []);
+  const fresh = text.replace('lamp', 'chair');
+  assert.deepEqual(rules(fresh, { ...last, isRoutine: true, sources: { brief: fresh } }), []);
+});
+
 test('lint.sources: what no source says, and what belongs to an earlier message, is found', () => {
   const old = exemplar('We met Rosalind at the old harbour and paid 7,310 for the boat that afternoon.');
   const facts = {

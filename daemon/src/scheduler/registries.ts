@@ -258,6 +258,14 @@ export function isTold(r: Reader, { gate }: Pick<Automation, 'gate'>, runId: str
   const parts = gate !== undefined && 'builtin' in gate ? gates.get(gate.builtin) : undefined;
   return parts?.isTold?.(r, runId, state) ?? true;
 }
+/** The same of a run that is not over: only a check that can prove it says so. */
+export const hasShown = (
+  r: Reader,
+  { gate }: Pick<Automation, 'gate'>,
+  runId: string,
+  state: Json,
+): boolean =>
+  gate !== undefined && 'builtin' in gate && gates.get(gate.builtin)?.isTold?.(r, runId, state) === true;
 export const jobOf = (name: string): Job => jobs.get(name) ?? notBuilt(`there is no job "${name}"`, 'job');
 export const jobNames = (): string[] => jobs.keys();
 export const findJob = (name: string): Job | null => jobs.get(name) ?? null;

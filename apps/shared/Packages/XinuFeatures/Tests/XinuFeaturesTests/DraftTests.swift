@@ -502,6 +502,16 @@ import XinuSync
         == "This draft has changed. Look at it once more, and then send it.")
   }
 
+  @Test func aFirstPostThatStandsIsSaidAndASecondTapSends() {
+    let body = ErrorBody(
+      code: .duplicateUnresolved, message: "it stands", retryable: false,
+      details: ["stands": .string("https://x.com/sam/status/12")])
+    #expect(
+      DraftSend.problem(DaemonError.refused(body))
+        == "The first post of this order is on X already, so this one was not sent. Tap Send again to post this one as well."
+    )
+  }
+
   @Test func aCopyThatMayHaveGoneIsSaidOnTheButton() {
     let copy = EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)
     let words = { (body: CardRecord.Body) in

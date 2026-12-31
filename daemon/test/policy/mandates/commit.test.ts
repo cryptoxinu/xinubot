@@ -184,7 +184,7 @@ test('mandate.commit: whatever is not what was shown writes nothing', async (t) 
     ['another bot', lab.sign(offer, { sheet: { bot: 'writer' } })],
     ['another space', lab.sign(offer, { sheet: { space: 'personal' } })],
     ['a later end', lab.sign(offer, { sheet: { notAfter: offer.sheet.notAfter + 1 } })],
-    ['more days away', lab.sign(offer, { sheet: { awayDays: 4 } })],
+    ['more days away', lab.sign(offer, { sheet: { awayDays: offer.sheet.awayDays + 1 } })],
     ['more money', lab.sign(offer, { sheet: { balance: { modelDayMicro: 5_000_001, modelMonthMicro: 1 } } })],
     ['a higher version', lab.sign(offer, { sheet: { version: 2 } })],
     ['a wider term', lab.sign(offer, { term: { covers: ['first_contact'] } })],

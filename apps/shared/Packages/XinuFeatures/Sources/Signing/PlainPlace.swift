@@ -2,12 +2,15 @@ import Foundation
 
 /// A place as people name it. What gets signed keeps its whole address or path under "Technical details".
 enum PlainPlace {
-  /// "shop.example". Only what is usual goes: a port, a sign-in before the name or a site without a lock stays in sight.
+  /// "shop.example". Only what is usual goes: a port, a sign-in before the name or a site without a lock stays in sight,
+  /// and so does every sign of a page below the site.
   static func site(_ address: String) -> String {
     let secure = "https://"
     guard address.hasPrefix(secure) else { return address }
     let bare = address.dropFirst(secure.count)
-    return String(bare.hasSuffix("/") ? bare.dropLast() : bare)
+    let isWholeSite =
+      bare.firstIndex { "/?#".contains($0) } == bare.indices.last && bare.hasSuffix("/")
+    return String(isWholeSite ? bare.dropLast() : bare)
   }
 
   /// "Documents › Taxes", as the Finder shows it. The home folder of whoever uses the Mac is not named.

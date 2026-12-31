@@ -6,6 +6,7 @@ import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { drawCard } from './card.ts';
 import { end, isLapsed, layOut, set, sourcesIn, wake } from './flow.ts';
+import { withButton } from './pages.ts';
 import type { ErrandParts } from './parts.ts';
 import { fieldsOf } from './sheet.ts';
 import { fileIn, ownLine, valueOf } from './sources.ts';
@@ -14,6 +15,7 @@ import { change, readErrand } from './store.ts';
 import { wordOf } from './tab.ts';
 import type { Errand, KeptField, PlanLine } from './types.ts';
 import { OVER } from './types.ts';
+import { undecided } from './verify.ts';
 
 const wrong = (why: string): never => {
   throw new XinuError('invalid_argument', why);
@@ -23,11 +25,11 @@ const late = (why: string): never => {
 };
 
 /** What the owner has put into one field with their own hand. */
-function lineOf(t: Tx, e: Errand, f: KeptField, v: ErrandValue): PlanLine {
+function lineOf(key: string, t: Tx, e: Errand, f: KeptField, v: ErrandValue): PlanLine {
   const given = [v.text, v.options, v.on, v.file, v.blank].filter((x) => x !== undefined).length;
   if (given !== 1) return wrong('give one value for each field');
   if (v.blank !== undefined) return { field: f.id, source: { kind: 'blank', field: f.id } };
-  if (v.on !== undefined) return ownLine(t, f.id, v.on ? 'true' : 'false');
+  if (v.on !== undefined) return ownLine(key, f.id, v.on ? 'true' : 'false');
   if (v.options !== undefined) {
     const [value, ...more] = v.options;
     if (value === undefined || more.length > 0) return wrong('choose one of them');
@@ -39,7 +41,7 @@ function lineOf(t: Tx, e: Errand, f: KeptField, v: ErrandValue): PlanLine {
     const name = nameOfFile(t, e.threadId, v.file);
     return { field: f.id, source: { kind: 'file', name, sha256: v.file, bytes: file.bytes } };
   }
-  return ownLine(t, f.id, v.text ?? '');
+  return ownLine(key, f.id, v.text ?? '');
 }
 
 function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
@@ -47,12 +49,19 @@ function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
   if (e.state !== 'waiting_owner' || (e.step !== 'sheet' && e.step !== 'more'))
     late('there is no open sheet to change');
   if (a.rev !== e.rev) late('the sheet has changed since: look at it once more');
+  if (!p.key.isThere) {
+    // It is read at the start of the daemon. Where that went wrong, the next answer finds it.
+    p.key.load().catch((error: unknown) => {
+      p.log().error('errands.key', error);
+    });
+    late('the key of the forms is not read yet: try again in a moment');
+  }
   const parts = sourcesIn(p, t, e);
   const fields = new Map(fieldsOf(e.plan).map((x) => [x.field.id, x.field]));
   const lines = new Map(e.plan.lines.map((l) => [l.field, l]));
   for (const v of a.values) {
     const f = fields.get(v.field) ?? wrong('there is no such field on this sheet');
-    const line = lineOf(t, e, f, v);
+    const line = lineOf(p.key.now(), t, e, f, v);
     const got = valueOf(parts, f, line);
     if ('why' in got) wrong(`${f.label}: ${got.why}`);
     lines.set(f.id, line);
@@ -79,13 +88,16 @@ function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
 function classify(p: ErrandParts, t: Tx, e: Errand, a: Extract<ErrandAnswer, { kind: 'class' }>): void {
   const { unclear, ...plan } = e.plan;
   if (e.step !== 'class' || unclear?.ref !== a.ref) return late('nobody asks about this control any more');
-  const { page, fields } = unclear;
+  const { page, fields, button } = unclear;
   const word = wordOf(unclear.label);
   const is = a.is === 'sends' ? ('final' as const) : ('step' as const);
   const others = plan.classed.filter((c) => c.page !== page || c.word !== word);
   const classed = [...others, { word, page, fields, is }];
-  const isSigned = e.signedRev !== undefined && e.signedRev === e.rev;
-  wake(p, t, set(p, t, e, isSigned ? 'running' : 'planning', 'working', { plan: { ...plan, classed } }));
+  // Where none was chosen yet, it is the one that is pressed there. It stands on no sheet, so the owner signs one with it.
+  const isPressed = undecided(plan).some((x) => x.page === page);
+  const next = withButton({ ...plan, classed }, page, { ...button, class: is }, { isPressed });
+  const isSigned = !isPressed && e.signedRev !== undefined && e.signedRev === e.rev;
+  wake(p, t, set(p, t, e, isSigned ? 'running' : 'planning', 'working', { plan: next }));
 }
 
 /** Approves for the next form what the owner has typed on this one. */

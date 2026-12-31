@@ -20,8 +20,12 @@ import XinuSync
     let stage: Stage
     let following: Task<Void, Never>
 
+    func rows(_ part: TodayPart.Name) -> [TodayRow] {
+      model.today?.parts.first { $0.name == part }?.rows ?? []
+    }
+
     func row(_ part: TodayPart.Name, _ place: Int = 0) throws -> TodayRow {
-      let rows = model.today?.parts.first { $0.name == part }?.rows ?? []
+      let rows = rows(part)
       return try #require(rows.indices.contains(place) ? rows[place] : nil)
     }
 
@@ -173,12 +177,12 @@ import XinuSync
     #expect(row.actions.map { TodayWords.name($0, of: row) } == ["Draft it", "Done"])
     await desk.model.act(.draft, on: row, desk.stage)
     try await eventually("it stands with what is ready") {
-      (try? desk.row(.prepared).title) == row.title
+      desk.rows(.prepared).first?.title == row.title
     }
     #expect(desk.model.mark(try desk.row(.prepared))?.isOver != true, "it can still be answered")
     let undo = try #require(desk.stage.done?.undo)
     try await desk.workspace.queue(undo)
-    try await eventually("it asks again") { (try? desk.row(.people).title) == row.title }
+    try await eventually("it asks again") { desk.rows(.people).first?.title == row.title }
     let said = await desk.demo.daemon.noticed
     #expect(said.map(\.state) == [.yes, .undo] && said.first?.act == .draft)
   }

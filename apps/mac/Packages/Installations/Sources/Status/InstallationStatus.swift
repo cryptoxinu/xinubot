@@ -36,6 +36,9 @@ public struct InstallationStatus: Codable, Sendable, Equatable {
   public var startedAt: Int
   public var carriedAt: Int?
   public var actsWritten: Int
+  /// Only the report of a checked approval sets this time. A heartbeat cannot extend it.
+  public var proofAt: Int?
+  public var proofCommit: String?
   public var ready: Ready?
   public var retire: Retire?
   public var restoredFrom: String?
@@ -101,6 +104,8 @@ public struct SeenStatus: Sendable, Equatable {
   public var linkId: String?
   public var startedAt: Int?
   public var carriedAt: Int?
+  public var proofAt: Int?
+  public var proofCommit: String?
   public var ready: InstallationStatus.Ready?
   public var retire: InstallationStatus.Retire?
   public var restoredFrom: String?
@@ -150,6 +155,8 @@ public struct SeenStatus: Sendable, Equatable {
       let digest = (ready["digest"] as? String).flatMap(Self.hash)
     {
       self.ready = .init(version: version, digest: digest)
+      proofAt = time("proofAt")
+      proofCommit = text("proofCommit").flatMap { Self.matches($0, "[0-9a-f]{40}") }
     }
     if let retire = all["retire"] as? [String: Any],
       let choice = (retire["choice"] as? String).flatMap(

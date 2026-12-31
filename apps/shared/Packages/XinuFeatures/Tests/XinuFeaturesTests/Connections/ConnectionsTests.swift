@@ -628,37 +628,47 @@ private final class HeldClock: Clock {
     #expect(flow.row?.parts?.map(\.name) == ["Mail"])
   }
 
-  @Test(.timeLimit(.minutes(5))) func aLostAnswerIsAskedForAgain() async throws {
-    let scene = try await ConnectionsScene()
-    // The daemon stored the sign-in and the phone never heard of it.
-    await scene.demo.daemon.turn { $0.lostRoutes = ["/oauth/finish": 100] }
-    // The next look comes once the link is back, which takes as long as it takes.
-    let clock = HeldClock { [workspace = scene.workspace] in
-      while (try? await workspace.connections()) == nil {
-        try await Task.sleep(for: .milliseconds(5))
+  /// Let the daemon save the sign-in, then report the same lost answer the transport gives
+  /// after its retries. Only the clock of the flow decides when accounts can be read again.
+  private func loseAnswer(_ scene: ConnectionsScene, comesBack: Bool) async -> HeldClock {
+    let away = Mutex(false)
+    await scene.demo.daemon.turn { daemon in
+      let answer = daemon.beside
+      daemon.beside = { method, path, body in
+        if path == "/accounts", method == "GET", away.withLock({ $0 }) {
+          throw TransportError.hostSilent
+        }
+        let result = try answer?(method, path, body)
+        if path.hasSuffix("/oauth/finish") {
+          away.withLock { $0 = true }
+          throw NoWord()
+        }
+        return result
       }
     }
+    return HeldClock {
+      if comesBack { away.withLock { $0 = false } }
+    }
+  }
+
+  // The limit counts the wait for the main actor too, which takes minutes while the whole suite begins at once.
+  @Test(.timeLimit(.minutes(20))) func aLostAnswerIsAskedForAgain() async throws {
+    let scene = try await ConnectionsScene()
+    let clock = await loseAnswer(scene, comesBack: true)
     let flow = scene.flow(.service("notes"), clock: clock)
     await flow.connect(to: "personal")
+    #expect(clock.waits == [.milliseconds(500)])
     #expect(scene.demo.connections.turn { $0.rows.first?.words } == .working)
     #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
   }
 
   /// It looks for twenty seconds, and then says that it cannot tell.
-  @Test(.timeLimit(.minutes(5))) func anAnswerThatNeverComesIsNotCalledARefusal() async throws {
+  @Test(.timeLimit(.minutes(20))) func anAnswerThatNeverComesIsNotCalledARefusal() async throws {
     let scene = try await ConnectionsScene()
-    await scene.demo.daemon.turn { $0.lostRoutes = ["/oauth/finish": 100] }
-    let clock = HeldClock()
+    let clock = await loseAnswer(scene, comesBack: false)
     let flow = scene.flow(.service("notes"), clock: clock)
-    async let connecting: Void = flow.connect(to: "personal")
-    try await eventually("the daemon has it") {
-      scene.demo.connections.turn { $0.rows.first?.words == .working }
-    }
-    await scene.demo.daemon.turn {
-      $0.unreachable = .hostSilent
-      $0.cut()
-    }
-    await connecting
+    await flow.connect(to: "personal")
+    #expect(scene.demo.connections.turn { $0.rows.first?.words } == .working)
     #expect(flow.page == .trouble(.init(sentence: Words.notHeard, act: .tryAgain)))
     #expect(clock.waits == Array(repeating: .milliseconds(500), count: 40))
   }

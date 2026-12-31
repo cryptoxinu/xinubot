@@ -120,7 +120,7 @@ export class PauseSwitch implements PauseParts {
     if (isMoved || before.length === 0) setExpectedBack(t, back, now);
     if (before.length === 0) {
       setPaused(t, '1');
-      holdAll(e, t);
+      holdAll(e, t, by === 'update' ? 'restart' : 'pause');
       noteUnchecked(t);
     }
     // In the moment of the commit, as a run that went on would read that Xinu Bot is paused, and say so to the owner.
@@ -153,8 +153,8 @@ export class PauseSwitch implements PauseParts {
     if (left.length === 0) {
       setExpectedBack(t, null, now);
       setPaused(t, '0');
-      // What was approved meanwhile stays held: a resume sends nothing.
-      holdAll(e, t);
+      // Only a machine update keeps the undo clock on work already ordered.
+      holdAll(e, t, before.some((h) => h.by === 'update') ? 'restart' : 'pause');
     }
     this.#say(t, 'resume', by);
   }

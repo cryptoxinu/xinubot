@@ -742,8 +742,8 @@ macOS label does not carry the iOS 27 SDK; lane L00 selects the image and Xcode 
 **Decision.** Nothing wakes a model on a timer to ask whether there is work. Triggers create occurrences with unique
 ids. A watcher is a script whose wake gate decides whether a model runs. Occurrences missed while the host was down are
 coalesced or skipped by a per-automation rule. A firing that arrives during a run is folded into one follow-up
-occurrence, never dropped (R-084). Each automation has a budget and pauses itself when its results go unread. Each cause
-that stops it is a hold of its own, and opening the results ends the hold for unread ones without a signature (R-120).
+occurrence, never dropped (R-084). Each automation has a budget, and goes on when its results go unread (R-707). Each cause
+that stops it is a hold of its own (R-120).
 
 **Spending (amended, R-070, R-071).** Unattended work may use at most 60 percent of the monthly ceiling. The suggested
 limits are 2 dollars a day unattended and 100 a month in total. Each automation has a priority: `low` pauses at 80

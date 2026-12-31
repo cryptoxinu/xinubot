@@ -19,6 +19,8 @@ export interface WatchedPress {
   isHarmless: boolean;
   /** What stands in the fields around the control. */
   fields: readonly string[];
+  /** What each of these fields is called, in the same order. */
+  labels?: readonly string[];
 }
 /**
  * A site on which one press puts something before others that may not go out twice. `before` runs in the last check and
@@ -26,6 +28,10 @@ export interface WatchedPress {
  */
 export interface PressGate {
   watches(host: string): boolean;
+  /** At proposal, before the approval or the order reader sees a press on X. */
+  xPosts?(p: WatchedPress): string[] | undefined;
+  /** Before the page is asked for anything: what only the site can answer. It throws to keep the page from being touched. */
+  look?(p: WatchedPress): Promise<void>;
   before(p: WatchedPress): void;
   /** Whether this press was let through by `before` and waits for its outcome. */
   waits(actionId: string): boolean;

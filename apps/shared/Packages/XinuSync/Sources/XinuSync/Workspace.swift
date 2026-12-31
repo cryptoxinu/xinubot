@@ -328,9 +328,16 @@ public final class Workspace {
         }
       },
       Task { [weak self] in
+        // What an earlier start of the app had set is known here too.
+        var isUnsent: Bool?
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
           guard let self else { return }
+          let waits = items.contains { $0.isOnItsWay }
+          if waits != isUnsent {
+            isUnsent = waits
+            orderNotices { [ownNotices, now] in await ownNotices.unsent(waits, now: now()) }
+          }
           // A message waits until its files are there, and those go by themselves.
           hasOneOnItsWay = items.contains {
             $0.state == .sending || ($0.state == .queued && !$0.files.isEmpty)

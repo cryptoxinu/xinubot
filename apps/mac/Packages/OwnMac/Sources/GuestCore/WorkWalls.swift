@@ -7,6 +7,8 @@ import MacCore
 struct WorkWalls: Sendable {
   let place: WorkPlace
   let project: String
+  /// Where its words go. It holds this file open and lies outside of the project.
+  let output: String
   /// The port of its way out on the loopback. Nil: it has none.
   var way: UInt16?
   var agent: String?
@@ -44,6 +46,8 @@ struct WorkWalls: Sendable {
       "(allow file-read-metadata \(Self.each("path-ancestors", [own, place.programs])))",
       "(allow file-read* file-write* file-link \(Self.each("subpath", [own])))",
       "(allow file-read* \(Self.each("subpath", [place.programs])))",
+      // `cat` and others ask what they write to, and end when they are not told. They still cannot read or open it.
+      "(allow file-read-metadata \(Self.each("literal", [output])))",
       "(deny file-write-flags file-write-acl file-write-setugid file-mknod)",
       "(deny process-exec \(Self.each("literal", Self.never)))",
     ]

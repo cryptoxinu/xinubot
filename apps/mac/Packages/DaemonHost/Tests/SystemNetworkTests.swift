@@ -6,7 +6,8 @@ import XinuProtocol
 @testable import DaemonHost
 
 /// A table as `netstat -rn` prints it, written as the system hands it over. The addresses are invented.
-private struct Table {
+struct TestRouteTable {
+  static let neighbour = "192.168.4.77"
   static let interfaces: [Int: NetworkInterface] = [
     1: .init(name: "lo0", link: nil, own: [own("127.0.0.1", 8), own("::1", 128)]),
     4: .init(
@@ -25,7 +26,7 @@ private struct Table {
     192.168.4.1/32      link#4             UCS   en0
     192.168.4.1         2:0:0:0:0:a1       UHL   en0
     192.168.4.9         2:0:0:0:0:9        UHL   lo0
-    192.168.4.77        link#4             UHL   en0
+    \(neighbour)        link#4             UHL   en0
     224.0.0.0/4         link#4             UmCS  en0
     default             fe80::1%en0        UGc   en0
     default             fe80::%utun4       UGcI  utun4
@@ -131,6 +132,8 @@ private struct Table {
 }
 
 @Suite("house.routes") struct SystemNetworkTests {
+  private typealias Table = TestRouteTable
+
   @Test func aHomeIsItsRouterItsNetworksAndWhatLiesBehindABorderRouter() throws {
     let facts = try #require(try Table.facts(Table.home))
     #expect(facts.proof == .hardware("02:00:00:00:00:a1") && facts.link == .ethernet)

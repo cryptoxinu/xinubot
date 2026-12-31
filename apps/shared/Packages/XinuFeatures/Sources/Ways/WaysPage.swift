@@ -13,12 +13,7 @@ struct WaysPage: View {
   let go: (Place) -> Void
   @State private var model: WaysModel
   @State private var opened: String?
-  @State private var correcting: Correcting?
-
-  private struct Correcting: Identifiable {
-    let way: WayRow
-    var id: String { way.key }
-  }
+  @State private var correcting: WayEditor.Picked?
 
   init(
     workspace: Workspace, roster: RosterModel, stage: Stage, space: Slug,
@@ -50,13 +45,7 @@ struct WaysPage: View {
         if !Task.isCancelled { await model.read() }
       }
     }
-    .sheet(item: $correcting) { one in
-      WaySheet(way: one.way) {
-        try await model.correct(one.way, to: $0)
-        opened = nil
-      }
-      .sheetLook()
-    }
+    .modifier(WayEditor(picked: $correcting, model: model, opened: $opened))
   }
 
   private static let pause: Duration = .seconds(3)
@@ -115,7 +104,7 @@ struct WaysPage: View {
 
   private func perform(_ act: WayAct) async throws {
     switch act {
-    case .correct(let way): correcting = Correcting(way: way)
+    case .correct(let way): correcting = WayEditor.Picked(way: way)
     case .remove(let way):
       try await model.remove(way)
       opened = nil

@@ -48,7 +48,10 @@ const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
 
 /** A routine began this work. What the owner writes in its talk meanwhile joins it. */
 export const isOfRoutine = (r: Reader, run: Run): boolean => readRun(r, run.rootId).automation !== undefined;
-/** The approved prompt alone, frozen when the scheduler queued this run. An old combined message proves no task. */
+/**
+ * The approved prompt alone, frozen when the scheduler queued this run: the second block, before what the routine may do by
+ * itself. An old combined message is one block and proves no task.
+ */
 export function approvedTask(r: Reader, run: Run): Said | null {
   const row = r
     .prepare(
@@ -57,9 +60,8 @@ export function approvedTask(r: Reader, run: Run): Said | null {
     )
     .get([run.rootId]);
   if (row === undefined) return null;
-  const blocks = blocksOf(row);
-  const task = blocks[1];
-  if (blocks.length !== 2 || task?.type !== 'text' || !task.text.trim()) return null;
+  const [, task] = blocksOf(row);
+  if (task?.type !== 'text' || !task.text.trim()) return null;
   return {
     id: String(row['id']),
     text: task.text,

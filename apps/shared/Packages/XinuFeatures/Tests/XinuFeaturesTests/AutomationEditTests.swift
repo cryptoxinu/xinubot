@@ -52,6 +52,19 @@ import XinuSync
     return view
   }
 
+  @Test func costsAndPrioritySayWhichVersionTheyDescribe() throws {
+    let fresh = try #require(Samples.routines().automations.first)
+    #expect(fresh.waiting?.automation["priority"] == .string(fresh.priority))
+    var proposal = fresh
+    proposal.waiting?.automation["priority"] = .string("low")
+    #expect(RoutineWords.cost(proposal).hasSuffix("Low priority."))
+    #expect(RoutineWords.cost(proposal, isEditing: true).hasPrefix("Saved version\n"))
+    let changed = theirs("low")
+    #expect(
+      RoutineWords.cost(changed)
+        == "Approved version\nAbout 21 times a month, at most $1.05. High priority.")
+  }
+
   @Test func savingSendsTheWholeRoutineAndStartsNothing() async throws {
     let (host, stage, model) = try await opened()
     model.draft?.set(stopsAfter: 5)

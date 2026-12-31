@@ -40,6 +40,7 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@sigstore/verify` | 4.1.5 | Apache-2.0 | `daemon/src/update/provenance.ts`: checks certificate, log entry and signature of that proof, offline | yes | L86 | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
+| `acorn` | 8.19.2 | MIT | `daemon/src/views/bundle.ts`: reads the script of a page that a bot made, before it is shown | yes | L90c | 2026-12-28 |
 | `age-encryption` | 0.3.1 | BSD-3-Clause | `daemon/src/backup/seal.ts` and `recovery-key.ts`: every file of a backup is sealed to one X25519 recipient, as a stream. It brings `@noble/ciphers`, `curves`, `hashes` and `post-quantum` (MIT) | yes | L34 | 2026-12-24 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |
 | `csv-parse` | 7.0.3 | MIT | `daemon/src/documents/csv/read.ts`, in the parser process: the quotes and line ends of a CSV. Refused: `papaparse` (more than we need, and it guesses types) | yes | L45a | 2026-12-24 |

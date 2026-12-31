@@ -68,7 +68,7 @@ export function refusalOf(got: Got, now: number, isAnswer: boolean): Error {
   if (got.status === 402 || /problems\/credits|creditsdepleted/.test(words))
     return new XRefused('credits', got.status);
   if (got.status === 429) return new XRefused('wait', got.status, secondsIn(got, now));
-  if (got.status === 404) return new XinuError('not_found', 'there is no such post on X');
+  if (got.status === 404) return new XinuError('not_found', 'this post is not available on X');
   if (got.status !== 403) return new XRefused('refused', got.status);
   if (/duplicate content/.test(words)) return new XRefused('same_text', got.status);
   if (isAnswer && /reply to this conversation is not allowed|not been mentioned/.test(words))

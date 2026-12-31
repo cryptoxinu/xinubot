@@ -849,7 +849,12 @@ export function readForms(): RawWhole[] {
   const strange = trees
     .flatMap((t) => list(t.querySelectorAll('*')))
     .filter((e) => (e.tagName.includes('-') ? isOwn(e) : e.hasAttribute('aria-pressed')))
-    .filter((e) => isSeen(e) && (formOf(e) !== null || e.closest('fieldset, [role=group]') !== null));
+    .filter((e) => {
+      const isInForm = formOf(e) !== null;
+      // A field of the page's own making goes along with its form also where nobody sees it.
+      if (isInForm && e.tagName.includes('-')) return true;
+      return isSeen(e) && (isInForm || e.closest('fieldset, [role=group]') !== null);
+    });
   const buttons = trees
     .flatMap((t) => list(t.querySelectorAll('button, input[type=submit], input[type=image]')))
     .filter((e) => (e.type ?? 'submit') !== 'button' && e.type !== 'reset' && isSeen(e));
@@ -888,6 +893,18 @@ export function readForms(): RawWhole[] {
       },
     ];
   });
+}
+/** Which form of its document this element stands in, named as `readForms` names it. Empty: none. */
+export function formAround(el: unknown): string {
+  let form: Dom | null = null;
+  for (let at: Dom | null = el as Dom; at !== null && form === null; at = at.getRootNode().host ?? null)
+    form = at.closest('form');
+  let place = '';
+  for (let at = form; at !== null; at = at.getRootNode().host ?? null) {
+    const same = at.getRootNode().querySelectorAll?.(at === form ? 'form' : '*') ?? [];
+    place = `/${(Array.prototype.slice.call(same) as Dom[]).indexOf(at)}${place}`;
+  }
+  return place;
 }
 /** The step that a form of several pages says it is at, and what else runs in its document. */
 export function readAround(): {

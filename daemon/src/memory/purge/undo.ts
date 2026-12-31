@@ -35,7 +35,8 @@ export interface Undone {
   /** The ids of a task. */
   ids: string[];
 }
-interface Step {
+/** What one change has made of one file. */
+export interface Step {
   /** As the file was and is. */
   was: string | null;
   is: string | null;
@@ -148,7 +149,7 @@ function wordsOfBot(text: string | null): string[] {
   return [name, role].filter((x) => typeof x === 'string');
 }
 
-class BotUnit implements Undone {
+export class BotUnit implements Undone {
   readonly at: string;
   readonly whole = false;
   readonly ids = [];
@@ -157,6 +158,8 @@ class BotUnit implements Undone {
   readonly #said = new Map<string, string>();
   readonly #put = new Set<string>();
   readonly #remarks = new Set<string>();
+  readonly #madeWith = new Map<string, boolean>();
+  #isMade = false;
   /** What the file held last, and what it says without the changes that go. */
   #last: string | null = null;
   #clean: string | null = null;
@@ -165,9 +168,16 @@ class BotUnit implements Undone {
     [this.at, this.#slug] = [at, slug];
   }
 
+  /** The bot that is there came with these changes, and nobody has made one of this name since. */
+  get isMade(): boolean {
+    return this.#isMade;
+  }
+
   step(sideOf: (path: string) => Step): void {
     const { was, is, theirs, reverts } = sideOf(this.at);
+    if (was === null && is !== null) this.#isMade = theirs || (reverts && this.#madeWith.get(is) === true);
     if (is !== null) {
+      this.#madeWith.set(is, this.#isMade);
       if (theirs) this.#note(was, is);
       const known = reverts ? this.#said.get(is) : undefined;
       this.#clean = known ?? (theirs ? withRightsOf(this.#slug, this.#clean, is) : this.#rebased(was, is));

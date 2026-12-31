@@ -49,6 +49,8 @@ public struct ListRow<Picture: View, End: View>: View {
   private let picture: Picture
   private let end: End
   @Environment(\.dynamicTypeSize) private var textSize
+  /// As tall as a line of the name, so that beside many of them the picture stands at the first.
+  @ScaledMetric(relativeTo: .body) private var firstLine = Size.key
 
   /// `isWhole`: an address stands in the title, so it takes as many lines as it needs. `isBeside`: at the end stands a
   /// sign and no word, which stays beside the name at every size of the letters.
@@ -66,9 +68,10 @@ public struct ListRow<Picture: View, End: View>: View {
   }
 
   public var body: some View {
-    HStack(spacing: Space.card) {
-      picture
-      if isBeside, textSize.isAccessibilitySize {
+    let isLarge = textSize.isAccessibilitySize
+    HStack(alignment: isLarge ? .top : .center, spacing: Space.card) {
+      picture.frame(minHeight: isLarge ? firstLine : nil)
+      if isBeside, isLarge {
         // Only the name makes room for the sign. Long words of the line would break beside it.
         VStack(alignment: .leading, spacing: 0) {
           HStack(alignment: .firstTextBaseline, spacing: Space.card) {

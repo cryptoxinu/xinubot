@@ -18,17 +18,54 @@ const FINAL = list(`
 `);
 /** What somebody sends to a site, as the site calls it. */
 const SENT_THING = list(`
-  application, request, enquiry, inquiry, registration, submission, message, booking, reservation, form, details, information, response, answers, rsvp, entry
-  bewerbung, anfrage, anmeldung, registrierung, nachricht, buchung, reservierung, formular, angaben, einsendung, mitteilung, antrag, antwort
-  candidature, demande, inscription, message, reservation, formulaire, reponse
-  solicitud, inscripcion, mensaje, reserva, formulario, registro, respuesta, candidatura
+  application, request, enquiry, inquiry, registration, submission, message, booking, reservation, form, details, information, response, answers, rsvp, entry, account
+  bewerbung, anfrage, anmeldung, registrierung, nachricht, buchung, reservierung, formular, angaben, einsendung, mitteilung, antrag, antwort, konto, benutzerkonto
+  candidature, demande, inscription, message, reservation, formulaire, reponse, compte
+  solicitud, inscripcion, mensaje, reserva, formulario, registro, respuesta, candidatura, cuenta
 `);
-/** What has become of it. */
+/** What has become of it. `Complete` is no such word: a form that is complete was not sent by that. */
 const HAS_IT = list(`
-  received, submitted, sent, confirmed, complete, completed, successful, successfully
-  erhalten, eingegangen, gesendet, abgeschickt, ubermittelt, eingereicht, bestatigt, erfolgreich
-  recu, recue, envoye, envoyee, confirme, confirmee, enregistre, enregistree, transmis, transmise
-  recibido, recibida, enviado, enviada, confirmado, confirmada, registrada, completado, completada
+  received, submitted, sent, confirmed, registered, recorded, created
+  erhalten, eingegangen, gesendet, abgeschickt, ubermittelt, eingereicht, bestatigt, registriert, erstellt, angelegt
+  recu, recue, envoye, envoyee, confirme, confirmee, enregistre, enregistree, transmis, transmise, cree, creee
+  recibido, recibida, enviado, enviada, confirmado, confirmada, registrado, registrada, creado, creada
+`);
+/** Whose it is, before the thing. */
+const WHOSE = list(`
+  your, the, ihr, ihre, ihren, ihres, ihrer, deine, dein, deinen, die, das, den
+  votre, vos, la, le, su, sus, tu, el
+`);
+/** It is so, or was done. What stands between that and the word for what was done only says how. */
+const IS_SO = list(`
+  is, are, was, were, has been, have been, s been, has now been, have now been
+  ist, sind, wurde, wurden, ist bei uns, sind bei uns
+  est, sont, a ete, ont ete, a bien ete, ont bien ete, est bien, a ete bien
+  es, ha sido, han sido, fue, fueron, esta
+`);
+const HOW = list(`
+  now, already, successfully, safely, just, erfolgreich, bereits, soeben, hiermit, bien, deja, correctamente, con exito, avec succes
+`);
+/** The site says of itself that it has it. The thing stands right behind that, and in German before the last word. */
+const WE_HAVE = list(`
+  we have received, we ve received, we received, we have now received, we have successfully received, we have got, we ve got
+  nous avons recu, nous avons bien recu, hemos recibido, hemos recibido correctamente
+  se ha recibido, se ha enviado, se ha enviado correctamente, se ha registrado
+`);
+const WE_HAVE_GERMAN = list(`wir haben`);
+const GERMAN_ENDS = list(`erhalten, bekommen`);
+/** Behind the thing: what it is for. "Your application for this job has been received". */
+const FOR = list(`
+  for, to, as, at, with, from, of, number, on, about, fur, als, bei, zu, zur, zum, nummer, nr, vom, von, uber
+  pour, en, de, du, au, chez, avec, para, a, con, numero
+`);
+/** Behind such a word another sentence begins, whose end says nothing of the thing. */
+const ELSE = list(
+  `and, or, but, that, which, who, und, oder, aber, sondern, et, ou, mais, qui, que, y, o, pero`,
+);
+/** Behind what was done: it is so only under a condition. */
+const ONLY_IF = list(`
+  if, when, once, after, unless, until, only, before, wenn, sobald, falls, nachdem, erst, nur
+  si, quand, lorsque, des que, apres, seulement, cuando, una vez, despues, solo
 `);
 /** Of what has not happened yet, or only might. */
 const NOT_SURE = list(`
@@ -38,18 +75,35 @@ const NOT_SURE = list(`
   cuando, sera, seran, no, debe, deben, por favor, antes, puede, una vez
 `);
 const THANKS = list(`
-  thank you for, thanks for, vielen dank fur, danke fur, merci pour, merci de votre, gracias por
+  thank you for, thanks for, vielen dank fur, danke fur, merci pour, merci de, gracias por
 `);
-/** What somebody is thanked for that is a word of doing. */
+/** What somebody is thanked for that is a word of doing. It stands right behind the thanks. */
 const DONE = list(`
   applying, registering, contacting, subscribing, joining, booking, signing up, getting in touch, reaching out
 `);
-/** Whole sentences of a site that has it, whatever it calls what it got. */
-const RECEIPT = list(`
-  successfully submitted, submitted successfully, successfully sent, sent successfully, you are registered, you re registered, you have been registered, you are signed up, you re signed up, you are on the list, you re on the list, you re on the waitlist, you are on the waitlist
-  erfolgreich gesendet, erfolgreich ubermittelt, erfolgreich eingereicht, sie sind angemeldet, sie sind registriert, eingangsbestatigung
-  vous etes inscrit, vous etes inscrite, envoye avec succes
-  enviado correctamente, enviada correctamente, enviado con exito, enviada con exito, esta registrado, esta registrada
+/** Behind what was sent: the site has sent something itself, such as a code or a message with a link. */
+const TO_YOU = list(`to you, to your, an sie, an ihre, an dich, an deine, a vous, a votre, a su, a tu`);
+/** Of the person: they are on a list now. It begins its sentence, for of a name or an address the same words mean a no. */
+const YOU_ARE = list(`
+  you are registered, you re registered, you are now registered, you have been registered, you are signed up, you re signed up, you are on the list, you re on the list, you re on the waitlist, you are on the waitlist
+  sie sind registriert, sie sind jetzt registriert, vous etes inscrit, vous etes inscrite
+`);
+/** What can stand before that. */
+const GREETING = list(`
+  thank you, thanks, congratulations, great, success, vielen dank, danke, gluckwunsch, merci, felicitations, gracias, felicidades
+`);
+/** A line that says this and nothing else, whatever the site calls what it got. */
+const ALONE = list(`
+  successfully submitted, submitted successfully, successfully sent, sent successfully, successfully received
+  erfolgreich gesendet, erfolgreich ubermittelt, erfolgreich eingereicht, eingangsbestatigung
+  envoye avec succes, enviado correctamente, enviada correctamente, enviado con exito, enviada con exito
+`);
+/** Somebody is told to do it, so it is not done. The thing stands behind it: "Complete your application". */
+const DO_IT = list(`
+  complete, finish, submit, send, continue, continue with, confirm, verify, finalize, finalise, resume, start
+  schliessen sie, beenden sie, senden sie, vervollstandigen sie, bestatigen sie, reichen sie, setzen sie
+  completez, terminez, finalisez, envoyez, soumettez, confirmez, validez, completer, terminer, finaliser, envoyer, soumettre, confirmer, valider
+  completa, complete, termine, termina, envie, envia, confirme, confirma, finalice, finaliza, completar, terminar, enviar, confirmar, finalizar
 `);
 /** What stands on a page that has it and says no: a thank you there proves nothing. */
 const NOT_YET = list(`
@@ -61,6 +115,16 @@ const NOT_YET = list(`
   expire, expiree, refuse, refusee, ferme, fermee, n est plus, indisponible, recommencer, pourvu, invalide, bloque, bloquee
   no se ha enviado, no ha sido*, no se pudo*, un error*, intentalo de nuevo, intentelo de nuevo, fallo, incompleto, incompleta
   caducado, caducada, denegado, denegada, rechazado, rechazada, cerrado, cerrada, ya no, no disponible, agotado, cubierta, bloqueado
+`);
+/**
+ * On a page that comes after another one: the one before was not taken. The list above is for the end of a form, and too
+ * wide here, for a page that asks to look at everything "before you submit" is a good next page.
+ */
+const WENT_WRONG = list(`
+  something went wrong, went wrong, error occurred, error has occurred, please try again, try again later, could not be saved, could not be sent, could not be processed, not been saved, session expired, session has expired, timed out
+  fehler aufgetreten, schiefgelaufen, schief gegangen, bitte versuchen sie*, erneut versuchen, nicht gespeichert, sitzung abgelaufen, sitzung ist abgelaufen
+  une erreur*, veuillez reessayer, reessayez, session a expire, session expiree
+  un error*, ha ocurrido un*, intentalo de nuevo, intentelo de nuevo, sesion ha caducado, sesion ha expirado, sesion caducada
 `);
 /** A box that agrees to something. */
 const TERMS = list(`
@@ -108,34 +172,87 @@ export const isNoChoice = (text: string): boolean => {
 export const wantsAccount = says(WANTS_ACCOUNT);
 /** Words that something is missing or went wrong. Beside them no word of receipt counts. */
 export const saysFailed = says(NOT_YET);
+export const saysWentWrong = says(WENT_WRONG);
 
 type Words = readonly string[];
-/** Where one of these stands in the sentence, by its first word. */
-const placesOf = (phrases: readonly Words[], words: Words): number[] =>
-  words.flatMap((_, i) => (phrases.some((p) => at(p, words, i)) ? [i] : []));
-/** So many words can stand between a thing and what became of it: "your application for this job has been received". */
-const NEAR = 6;
-/** So many between the thanks and what they are for: "thank you for your job application". */
-const NEXT = 3;
+/** How many words of the sentence one of these takes from here on, the longest first. Zero: none stands here. */
+const takes = (phrases: readonly Words[], words: Words, from: number): number =>
+  Math.max(0, ...phrases.filter((p) => at(p, words, from)).map((p) => p.length));
+/**
+ * Behind the thing that was sent, when it stands here with whose it is and at most one word of its own: "your job
+ * application". Null: it does not. A message that is nobody's is often one that the site has sent.
+ */
+function afterThing(words: Words, from: number): number | null {
+  const whose = takes(WHOSE, words, from);
+  if (whose === 0) return null;
+  for (const i of [from + whose, from + whose + 1]) {
+    const n = takes(SENT_THING, words, i);
+    if (n > 0) return i + n;
+  }
+  return null;
+}
+/** So many words can say what it was for: "your application for this job at Larkwing has been received". */
+const LONGEST_FOR = 8;
+
+/** "Your application for this job has been received": what was sent, and right behind it that it is there. */
+function saysItIsThere(words: Words, from: number): boolean {
+  // "Application received" begins its sentence with the thing itself.
+  const bare = from === 0 ? takes(SENT_THING, words, 0) : 0;
+  const thing = bare > 0 ? bare : afterThing(words, from);
+  if (thing === null) return false;
+  let i = thing;
+  if (takes(FOR, words, i) > 0)
+    while (i < words.length && i - thing <= LONGEST_FOR && takes(IS_SO, words, i) === 0) i += 1;
+  const between = words.slice(thing, i);
+  if (holds(ELSE, between) || holds(NOT_SURE, between)) return false;
+  const so = takes(IS_SO, words, i);
+  i += so;
+  while (takes(HOW, words, i) > 0) i += takes(HOW, words, i);
+  const has = takes(HAS_IT, words, i);
+  if (has === 0) return false;
+  i += has;
+  // Without "is" it is a line of its own. In a longer one it can be "an application received after May".
+  if (so === 0) return from === 0 && i + takes(HOW, words, i) === words.length;
+  return takes(ONLY_IF, words, i) === 0 && takes(TO_YOU, words, i) === 0;
+}
+/** "Thank you for your application", and not for a visit or for an interest in one. */
+const thanksForIt = (words: Words, i: number): boolean => {
+  const n = takes(THANKS, words, i);
+  return n > 0 && (takes(DONE, words, i + n) > 0 || afterThing(words, i + n) !== null);
+};
+const saysTheyHaveIt = (words: Words, i: number): boolean => {
+  const n = takes(WE_HAVE, words, i);
+  if (n > 0) return afterThing(words, i + n) !== null;
+  const german = takes(WE_HAVE_GERMAN, words, i);
+  const thing = german === 0 ? null : afterThing(words, i + german);
+  return thing !== null && [0, 1, 2].some((k) => takes(GERMAN_ENDS, words, thing + k) > 0);
+};
+/** One sentence of a site that has what was sent to it. Only these ways to say it count, and nothing that comes near them. */
 function isReceipt(words: Words): boolean {
-  // They thank for what they have, and never for a visit or for an interest.
-  const isThanks = THANKS.some((p) =>
-    placesOf([p], words).some((i) => {
-      const from = i + p.length;
-      return placesOf([...SENT_THING, ...DONE], words).some((k) => k >= from && k < from + NEXT);
-    }),
-  );
-  if (isThanks) return true;
-  const isSure = (upTo: number): boolean => placesOf(NOT_SURE, words.slice(0, upTo)).length === 0;
-  if (placesOf(RECEIPT, words).some(isSure)) return true;
-  const things = placesOf(SENT_THING, words);
-  return placesOf(HAS_IT, words).some(
-    (i) => isSure(Math.max(i, ...things)) && things.some((k) => Math.abs(k - i) <= NEAR),
+  if (isWhole(ALONE, words)) return true;
+  const greeted = takes(GREETING, words, 0);
+  if (takes(YOU_ARE, words, 0) > 0 || (greeted > 0 && takes(YOU_ARE, words, greeted) > 0)) return true;
+  return words.some(
+    (_, i) =>
+      (thanksForIt(words, i) || saysTheyHaveIt(words, i) || saysItIsThere(words, i)) &&
+      !holds(NOT_SURE, words.slice(0, i)),
   );
 }
+const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+|\n+/);
 /** The site says in one sentence that what was sent to it is there. Words of failure anywhere beside it take that back. */
 export const saysReceived = (text: string): boolean =>
-  !saysFailed(text) && text.split(/[.!?\n]+/).some((s) => isReceipt(plainWords(s) ?? []));
+  !saysFailed(text) &&
+  // Whoever asks does not say it.
+  sentencesOf(text).some((s) => !s.trim().endsWith('?') && isReceipt(plainWords(s) ?? []));
+/** The page tells somebody to send it, to go on with it or to end it, so it is not there yet. */
+export const saysToDo = (text: string): boolean =>
+  sentencesOf(text).some((s) => {
+    const words = plainWords(s) ?? [];
+    return words.some((_, i) => {
+      const n = takes(DO_IT, words, i);
+      return n > 0 && (words[i + n] === 'it' || afterThing(words, i + n) !== null);
+    });
+  });
 
 /**
  * What follows a word for a number of a case: letters and digits, with at least three digits. A word without any is passed

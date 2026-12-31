@@ -67,7 +67,7 @@ test('mandate.away: the days of the sheet, and not three', async (t) => {
 test('mandate.away: a command line is no sign of the owner, and one act that is held back is one', async (t) => {
   const lab = await withSilence(t);
   const { p } = lab;
-  const w = await lab.bound(await lab.made());
+  const w = await lab.bound(await lab.made({ awayDays: 3 }));
   const script = p.device('a script');
   p.clock.set(4 * DAY);
   p.tx((x) => {
@@ -96,7 +96,7 @@ test('mandate.away: a command line is no sign of the owner, and one act that is 
 test('mandate.away: a sheet that is signed, lessened or stopped is a sign of the owner', async (t) => {
   const lab = await withSilence(t);
   const { p } = lab;
-  const [id, other] = [await lab.made(), await lab.made({ purpose: 'Another.' })];
+  const [id, other] = [await lab.made({ awayDays: 3 }), await lab.made({ purpose: 'Another.' })];
   const w = await lab.bound(id);
   const isBack = async (act: () => Promise<unknown>): Promise<string[]> => {
     p.clock.set(4 * DAY);

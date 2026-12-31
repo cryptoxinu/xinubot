@@ -137,6 +137,7 @@ import XinuVerify
     let sources: [ErrandSource] = [
       .owner(ErrandFromOwner(field: "f1", digest: "")),
       .draft(ErrandFromDraft(field: "f1", digest: "")), .terms(ErrandFromTerms(field: "f1")),
+      .newPassword(ErrandFromNewPassword(field: "f1")),
       .option(ErrandFromOption(field: "f1", value: "a")),
       .option(ErrandFromOption(field: "f1", value: "a", bot: true)),
     ]

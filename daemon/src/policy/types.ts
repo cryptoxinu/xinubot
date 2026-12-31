@@ -130,6 +130,8 @@ export interface OwnOrder {
   isAgreed?: true;
   /** The order itself is for several such acts: "write to each of them". */
   isSet?: true;
+  /** Earlier X posts the reader counted when it judged this further post. Set only by code. */
+  afterPosts?: string[];
   /** Of an act on a server of tools: the names of its arguments that only hold words for people to read there. */
   notes?: string[];
   /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
@@ -236,6 +238,10 @@ export interface StoredFacts extends EffectFacts {
   figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
+  /** When what it is about is over: a yes that comes after that is asked for once more. */
+  endsAt?: number;
+  /** Of an act that is asked about once more: what is different from what the owner had said yes to. Set by the executor. */
+  changed?: string[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
   /** The sign-in under which this send was prepared, including the revision of a suite's root account. */
@@ -250,6 +256,10 @@ export interface StoredFacts extends EffectFacts {
    * block was another one. It only ever names more copies.
    */
   bare?: string;
+  /** Of a drafted message: since when it says what it says. An earlier one of the same order in other words is found by it. */
+  writtenAt?: number;
+  /** Digests of the posts that would leave the browser with this press, in editor order. */
+  xPosts?: string[];
   /** Of a drafted message: what code stated of it to whoever says yes. When it goes, the same must still be so. */
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
@@ -440,6 +450,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
+    ...(p.xPosts === undefined ? {} : { xPosts: p.xPosts }),
+    ...(p.writtenAt === undefined ? {} : { writtenAt: p.writtenAt }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
     ...(p.standing === undefined ? {} : { standing: p.standing }),
     ...(p.kept === undefined ? {} : { kept: p.kept }),
@@ -448,6 +460,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.sites === undefined ? {} : { sites: p.sites }),
     ...(p.tells === undefined ? {} : { tells: p.tells }),
     ...(p.figures === undefined ? {} : { figures: p.figures }),
+    ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
+    ...(p.changed === undefined ? {} : { changed: p.changed }),
   };
 }
 

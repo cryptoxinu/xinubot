@@ -7,7 +7,9 @@ import type { BlobStore, Tx } from '../../store/index.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { MAX_ARCHIVE, openArchive } from './archive.ts';
 import { settleArchives, withPickAgain } from './archives.ts';
-import { type Counted, asCounted, countedIn, keysIn } from './chats/counted.ts';
+import { sayAlso } from './brought.ts';
+import { namesOf } from './chats/begins.ts';
+import { type Counted, asCounted, chatsOf as chatsIn, countedIn } from './chats/counted.ts';
 import { wasRemovedSince } from './chats/gone.ts';
 import { forgetNames, withoutGone } from './chats/names.ts';
 import { forgetInput } from './handed.ts';
@@ -103,6 +105,12 @@ function forgetFolder(t: Tx, blobs: Pick<BlobStore, 'dropNow'>, importId: string
   for (const { id } of lists) forgetInput(t, blobs, String(id));
 }
 
+/** What stands in its row by now. */
+const reportIn = (r: Reader, importId: string): ImportReport =>
+  JSON.parse(
+    String(r.prepare('SELECT report FROM imports WHERE id = ?').get([importId])?.['report']),
+  ) as ImportReport;
+
 /** Takes the secrets out of a pasted text. */
 const apart = (o: FolderParts, { space, dryRun: isDry }: FolderInput, text: string) =>
   takeApart(
@@ -190,7 +198,8 @@ export const folderImporter = (o: FolderParts): Importer => ({
       // Of a conversation that was removed while this one read, nobody knew yet that it stands in this archive too.
       hasNoArchive:
         archive !== undefined &&
-        (isArchiveGone(r, importId) || wasRemovedSince(r, keysIn(made.counted ?? NONE), importId)),
+        (isArchiveGone(r, importId) ||
+          wasRemovedSince(r, () => chatsIn(made.counted ?? NONE).flatMap((c) => namesOf(r, c)), importId)),
     }));
     // A value that was taken back has ended it. What is written holds that no more, and what this run remembers may.
     if (wasCutOff) made = { items: told.written(), partial: true };
@@ -204,10 +213,20 @@ export const folderImporter = (o: FolderParts): Importer => ({
     if (!wasPurged && (!wasCutOff || hasAsked(items)))
       job.report(asJson(report), hasFailed === true ? 'failed' : 'ready', {
         also(t) {
-          if (isTold) putReport(t, o.blobs(), report);
-          if (conversations && !rest.partial) forgetFolder(t, o.blobs(), importId);
+          // Taking back the import that asked for them first does not take away what this one says too.
+          if (!dryRun)
+            sayAlso(
+              t,
+              importId,
+              items.flatMap((i) => i.proposalId ?? []),
+              o.clock.now(),
+            );
+          // Once the list asks for a fresh pick, no retry can use the uploaded archive.
+          if (conversations && (!rest.partial || (archive !== undefined && rest.chats?.needsFolder)))
+            forgetFolder(t, o.blobs(), importId);
           // One of them may have been removed while this was read.
-          if (conversations) forgetNames(t, o.blobs());
+          forgetNames(t, o.blobs());
+          if (isTold) putReport(t, o.blobs(), reportIn(t, importId));
         },
         ...(comesAgain ? { keepsInput: (t: Tx) => asCounted(withoutGone(t, counted)) } : {}),
       });

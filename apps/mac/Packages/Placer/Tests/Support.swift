@@ -87,6 +87,19 @@ final class StubStarter: Starting {
   var count: Int { starts.withLock { $0.count } }
 }
 
+/// The clock of one start of the program of root. After the next start no time passes for the one before, as macOS runs
+/// only one.
+private struct ClockOfOneStart: HostClock {
+  let clock: TestClock
+  let isOver: @Sendable () -> Bool
+  func now() -> Date { clock.now() }
+  func sinceStart() -> SinceStart { clock.sinceStart() }
+  func sleep(seconds: Double) async throws {
+    try await clock.sleep(seconds: seconds)
+    if isOver() { throw CancellationError() }
+  }
+}
+
 /// One installation: its app, and what root keeps for it.
 final class Site: Sendable {
   let scratch: Scratch
@@ -112,6 +125,8 @@ final class Site: Sendable {
   let unflushed = Mutex<String?>(nil)
   /// How often still the journal cannot be read.
   let unread = Mutex(0)
+  /// How often the program of root was started for each folder.
+  private let started = Mutex<[URL: Int]>([:])
   /// Which start of the Mac it is.
   let boot = Mutex("one")
 
@@ -166,8 +181,13 @@ final class Site: Sendable {
       }
       if fails { throw POSIXError(.EIO) }
     }
+    let start = started.withLock { started in
+      started[at, default: 0] += 1
+      return started[at]
+    }
+    let itsClock = ClockOfOneStart(clock: clock) { [self] in started.withLock { $0[at] != start } }
     var parts = Placer.Parts(
-      files: files, journal: journal, check: check, starter: starter, clock: clock, version: "7")
+      files: files, journal: journal, check: check, starter: starter, clock: itsClock, version: "7")
     parts.boot = { [self] in boot.withLock { $0 } }
     parts.reached = { [self] step in
       if takesShots { try takeShot(step) }

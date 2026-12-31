@@ -20,6 +20,7 @@ export const ID_PREFIXES = [
     'pic',
     'och',
     'exp',
+    'ofr',
     'fnd',
   ] as const),
   ...(['mpc'] as const),

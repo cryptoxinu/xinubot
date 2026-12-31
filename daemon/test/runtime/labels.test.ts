@@ -348,7 +348,7 @@ test('provider.whole_context: when the one that may see it fails, no other is as
   const { x, talk } = await lab(t);
   x.allow('personal', 'other', { main: 'primary' }, { dataClasses: ['public'] });
   const run = await talk('read it', read, failing);
-  assert.equal(x.run(run).state, 'failed');
+  assert.deepEqual([x.run(run).state, x.run(run).waitRef], ['needs_owner', 'provider']);
   assert.ok(seenBy(x, 0).every((s) => s === 'fake/main'));
 });
 
