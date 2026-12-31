@@ -502,6 +502,38 @@ test('folder.hardlink: only the same file and the child of this launch qualify',
   assert.deepEqual(s.ended, []);
 });
 
+test('folder.renamed: a Chrome that was seen before its program got a second name stays ours, and is ended', async (t) => {
+  const { clock, s, proc, folder, records } = mac(t);
+  const trusted = join(records, 'Chrome');
+  const alternate = join(await fs.realpath(records), 'other', 'Chrome');
+  await fs.mkdir(join(records, 'other'));
+  await fs.writeFile(trusted, 'one');
+  const f = folder();
+  f.begins(never(), pinExecutable(trusted), marker);
+  const main = { ...proc(71, process.pid), executable: trusted };
+  s.ps = [main];
+  assert.deepEqual(await f.processes(), [main]);
+  await fs.link(trusted, alternate);
+  const renamed = { ...main, executable: alternate };
+  // Another start, another account and another file under that name are still somebody else.
+  for (const change of [{ startedMicros: 43 }, { uid: -1 }, { executable: import.meta.filename }]) {
+    s.ps = [{ ...renamed, ...change }];
+    assert.deepEqual(await f.processes(), []);
+  }
+  await fs.rename(alternate, `${alternate}.kept`);
+  await fs.writeFile(alternate, 'one');
+  s.ps = [renamed];
+  assert.deepEqual(await f.processes(), []);
+  await fs.rename(`${alternate}.kept`, alternate);
+  // A helper that is first seen after that comes with it.
+  const helper = proc(72, 1, 71);
+  s.ps = [renamed, helper];
+  assert.deepEqual(await f.processes(), [renamed, helper]);
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended, f.occupied], ['gone', [71, 72], false]);
+});
+
 test('folder.hardlink: missing files, symbolic links and replacements give no ownership', async (t) => {
   const { s, proc, folder, records } = mac(t);
   const trusted = join(records, 'Chrome');
