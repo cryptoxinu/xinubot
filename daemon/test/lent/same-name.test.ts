@@ -72,7 +72,7 @@ test('lent.asked_step: what a rule asks about says which Mac it is for, and goes
   assert.equal(approved.target['nodeId'], SECOND);
   assert.equal(Buffer.from(approved.payload).toString(), `${inMac(NAME)}open`);
 
-  const open = (): Promise<ToolResult> => tool.run('open', args, { ...ctx, approved } as ToolContext);
+  const open = (): Promise<ToolResult> => tool.run('open', args, { ...ctx, approved });
   assert.equal(await open(), DONE);
   assert.deepEqual(opened, ['open']);
   loan = at(FIRST);
