@@ -1,3 +1,4 @@
+import CoreGraphics
 import DaemonHost
 import Foundation
 import GuestCore
@@ -17,8 +18,8 @@ private let notes = InsideProgram(id: "dev.example.notes", name: "Lake Notes", i
 private struct OneProgram: DeskSystem, LentPlaces {
   func front() -> String? { notes.id }
   func isSecret() -> Bool { false }
-  func running() -> [RunningProgram] { [] }
-  func quit(_ programs: [RunningProgram]) -> Bool { true }
+  func running() -> [GuestCore.RunningProgram] { [] }
+  func quit(_ programs: [GuestCore.RunningProgram]) -> Bool { true }
   func canType() -> Bool { true }
   func type(_ letter: Character) {}
   func sight() throws(DeskFault) -> InsideSight {
