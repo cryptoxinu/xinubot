@@ -137,15 +137,29 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
     };
   });
 }
-/** The words that stand around what the vault has. */
-const besideItems = ({ words, items }: Said): string =>
-  items.reduceRight((left, i) => left.slice(0, i.start) + left.slice(i.end), words);
+/** What the vault can hold of "Translate my next message into French.": all of it, or words that it held before. */
+const HELD_OF_IT = ['translate my next message', 'my next message', 'translate my', 'translate', 'message'];
+/** So many held places are filled in. An announcement is short and has no more. */
+const MOST_FILLED = 3;
+/** Whether the words around what the vault holds back can be those of an announcement. */
+function mayAnnounce(words: string, held: readonly KeptItem[]): boolean {
+  const [last, ...rest] = held;
+  if (last === undefined) return announcesText(words) === 'sure';
+  return HELD_OF_IT.some((x) => mayAnnounce(words.slice(0, last.start) + x + words.slice(last.end), rest));
+}
+/**
+ * Whether a message announces that the next one is a text for somebody else. What the vault holds back of it is not known
+ * yet, so where it may have said just that, it did. `held`: the items that nobody has read.
+ */
+export function announcedIn(said: Said, held: readonly string[]): 'sure' | 'maybe' | null {
+  if (said.hasMore === true) return null;
+  const open = said.items.filter((i) => held.includes(i.item)).sort((a, b) => b.start - a.start);
+  if (open.length > 0 && mayAnnounce(said.words, open.slice(-MOST_FILLED))) return 'sure';
+  return announcesText(said.words);
+}
 /** So long after it, a message is no longer the text that the one before it spoke of. */
 const NEXT_MS = 60 * 60_000;
-/**
- * "Translate my next message into French.": then this one is that text. Nothing of it is taken away for that. What the
- * vault holds back of the message before is not known yet, and it may have said just that.
- */
+/** "Translate my next message into French.": then this one is that text. Nothing of it is taken away for that. */
 function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number }): 'sure' | 'maybe' | null {
   const before = r
     .prepare(
@@ -156,10 +170,5 @@ function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number
     .get([threadId, m.n, m.at - NEXT_MS]);
   if (before === undefined) return null;
   const said = saidIn(String(before['id']), JSON.parse(String(before['blocks'])) as MessageBlock[]);
-  if (said.hasMore === true) return null;
-  if (said.items.length > 0 && !/\p{L}/u.test(besideItems(said))) {
-    const held = heldIn(r, { messageId: said.messageId });
-    if (said.items.some((i) => held.includes(i.item))) return 'sure';
-  }
-  return announcesText(said.words);
+  return announcedIn(said, said.items.length === 0 ? [] : heldIn(r, { messageId: said.messageId }));
 }

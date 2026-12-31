@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { holdsForGood } from '../../src/tasks/route/dictated.ts';
 import { readMessage } from '../../src/tasks/route/read.ts';
+import { type Said, announcedIn } from '../../src/tasks/teach/said.ts';
 import { type Decides, askedToDecide, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
 const WINE: JsonObject = proposal({
@@ -178,4 +179,28 @@ test('dictated.not_lost: the whole daemon keeps a teaching with a colon, and not
     assert.ok(seen.includes(words), `nobody read: ${words}`);
     assert.deepEqual([rules(), d.question(thread)], [before, null], words);
   }
+});
+
+test('dictated.held: an announcement counts as one while the vault holds any part of it (ST-240)', () => {
+  /** `[...]` marks what the vault has. */
+  const of = (marked: string): Said => {
+    const words = marked.replace(/\[[^\]]*\]/gu, '[vault: not read yet]');
+    const items = [...words.matchAll(/\[[^\]]*\]/gu)].map((m) => ({
+      ...{ start: m.index, end: m.index + m[0].length },
+      ...{ item: 'one', title: 'not read yet' },
+    }));
+    return { messageId: 'msg_1', words, items, masked: [] };
+  };
+  for (const words of [
+    'Translate my next message into French.',
+    '[Translate my next message into French].',
+    '[Translate] my next message into [French].',
+    'Translate my next [message] into French.',
+    '[Translate] the following into French.',
+  ])
+    assert.equal(announcedIn(of(words), ['one']), 'sure', words);
+  for (const words of ['My hulu one is [marigold].', 'The gate code is [4471], and the shed has [5512].'])
+    assert.equal(announcedIn(of(words), ['one']), null, words);
+  // Once it is read, what stays in the vault is a value and announces nothing.
+  assert.equal(announcedIn(of('[marigold].'), []), null);
 });

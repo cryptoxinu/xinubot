@@ -714,6 +714,10 @@ function notKept(e: XinuError): string {
 }
 const SO_MANY = `I could not keep that: this bot has ${MAX_OWN} skills already. Forget one that you no longer need first.`;
 
+/** "Keep the answers short": more than one answer is how the bot is to be, and no work for now. */
+const OF_ITS_ANSWERS =
+  /(?<!\p{L})(?:answers|replies|responses|your (?:tone|style|wording|language|voice|messages|sentences))(?!\p{L})/u;
+
 /** What the model means in one message. What code was sure of stays as code read it. */
 function meantIn(
   s: Said,
@@ -765,13 +769,15 @@ function meantIn(
     };
   };
   // A call that does not say what the words are leaves code with its guess, and an errand reads like a rule of the task
-  // that was spoken of last. So it is one only when the words hold for good or open with the name of the task.
+  // that was spoken of last, or like one of the bot: "Call the garage and ask if the van is done." So it is one only when
+  // the words hold for good, open with the name of the task or speak of the bot's own answers.
   const mayBeErrand = (x: Placed): boolean =>
     as === undefined &&
     !x.sure &&
     x.act === undefined &&
     x.gives === undefined &&
-    x.home === 'task_rule' &&
+    (x.home === 'task_rule' ||
+      (x.home === 'bot_rule' && !OF_ITS_ANSWERS.test(spokenPlainly(s.words.slice(x.start, x.end))))) &&
     !holdsForGood(s.words.slice(x.start, x.end)) &&
     addressedTo(s.words, tasks) === null;
   const asked = (x: Placed): Placed => (mayBeErrand(x) ? { ...x, asks: true } : x);

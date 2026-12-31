@@ -80,6 +80,7 @@ test('a page cannot make the tool take a rule away, nor make one of what was sai
     ['Keep the answer short.', { as: 'remove_task', task: 'van-hire' }],
     ['Call the garage and ask if the van is done.', {}],
     ['Call the garage and ask if the van is done.', { task: 'van-hire' }],
+    ['Text Mara in German that the van is done.', {}],
     ['Call the garage and ask if the van is done.', { as: 'rename_task', task: 'van-hire' }],
     ['Cancel the van hire.', { as: 'remove_task', task: 'van-hire' }],
   ] as const) {
