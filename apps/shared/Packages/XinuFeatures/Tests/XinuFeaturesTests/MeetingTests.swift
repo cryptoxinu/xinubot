@@ -145,7 +145,8 @@ private final class Bureau {
       await bureau.desk.answer(MeetingAsked(askId: "c", what: .stop, meetingId: id))
         == MeetingSaid(askId: "c", meetingId: id))
     #expect(!bureau.source.isOn)
-    try await eventually("it is over") { bureau.desk.now == nil }
+    // Until the bots have the last of it, this Mac still knows the meeting and says once more that it has ended.
+    try await eventually("it is over") { bureau.desk.now == nil && bureau.spool.all().isEmpty }
     #expect(
       await bureau.desk.answer(MeetingAsked(askId: "d", what: .stop, meetingId: id))
         == MeetingSaid(askId: "d", reason: MeetingSaid.Reason.none))
