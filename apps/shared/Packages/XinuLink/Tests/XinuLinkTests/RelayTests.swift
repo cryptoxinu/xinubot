@@ -27,11 +27,11 @@ struct RelayTests {
 
   private func way(
     to host: Host, _ choice: LinkChoice = .auto, relays: [LinkRelay] = [own, free],
-    others: [String] = [], factor: Int = 10
+    others: [String] = [], factor: Int = 10, whole: Set<Duration> = []
   ) -> LinkTransport {
     LinkTransport(
       to: LinkPlace(id: host.place.id, relays: relays), secret: phone, carrier: net, choice: choice,
-      others: others, network: Network(), clock: FastClock(factor: factor))
+      others: others, network: Network(), clock: FastClock(factor: factor, whole: whole))
   }
 
   /// As the app does it: again until it is through.
@@ -45,10 +45,10 @@ struct RelayTests {
   func freeFirst() async throws {
     let host = try await host()
     defer { host.end() }
-    let first = way(to: host)
+    let first = way(to: host, whole: FastClock.requests)
     try await ask(first)
     #expect(first.state == .free && net.dialled == ["free"])
-    try await Task.sleep(for: LinkLine.second / 5)
+    try await Task.sleep(for: LinkLine.second + .milliseconds(500))
     #expect(net.dialled == ["free"], "ours was not needed")
 
     net.change { $0.silentRelays = ["free"] }
@@ -96,7 +96,7 @@ struct RelayTests {
   func losesLarge() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host, factor: 20)
+    let way = way(to: host, factor: 20, whole: FastClock.requests)
     try await ask(way)
     #expect(way.way == .free)
     net.change { $0.losesLarge = ["free"] }
@@ -114,12 +114,26 @@ struct RelayTests {
   func givenUp() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host, factor: 20)
+    let way = way(to: host, factor: 20, whole: FastClock.answers)
     try await ask(way)
     #expect(way.way == .free)
     await #expect(throws: (any Error).self) { try await way.send(request("GET", "/never")) }
     try await eventually("over ours") { way.way == .own }
     try await ask(way)
+  }
+
+  @Test(
+    "link.sick: what is asked after a silent request does not go over the line that died under it")
+  func diedUnder() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 20, whole: FastClock.answers)
+    try await ask(way)
+    net.deaden()
+    await #expect(throws: TransportError.hostSilent) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
   }
 
   @Test("link.sick: after a loss a relay that takes the call and passes nothing on is not taken")
@@ -167,11 +181,143 @@ struct RelayTests {
     }
   }
 
+  @Test("a busy daemon keeps the verified line alive and the waiting request goes through")
+  func greetingLimit() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 2, whole: FastClock.answers)
+    defer { way.close() }
+    let key = host.gateway.greeting.publicKey
+    way.pinDaemon(key)
+    try await checkLinkGreeting(pinned: key) { try await way.send($0) }
+    host.gateway.greetingLimited.withLock { $0 = true }
+    way.woke()
+    way.rested()
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(host.gateway.seen.requests == ["POST /v1/hello", "POST /v1/hello", "GET /bytes/1"])
+    #expect(way.way == .free && net.dialled == ["free"])
+  }
+
+  @Test(
+    "a busy daemon's refusal needs an earlier proof under the current pin",
+    arguments: [false, true])
+  func greetingLimitWithoutProof(changedPin: Bool) async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    let key = host.gateway.greeting.publicKey
+    way.pinDaemon(key)
+    if changedPin {
+      try await checkLinkGreeting(pinned: key) { try await way.send($0) }
+      way.pinDaemon(FakeDaemon().publicKey)
+    } else {
+      try await ask(way)
+    }
+    host.gateway.greetingLimited.withLock { $0 = true }
+    way.woke()
+    way.rested()
+    await #expect(throws: TransportError.unreachable) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+  }
+
+  @Test("a busy daemon's unsigned refusal cannot prove a replacement")
+  func greetingLimitAfterLoss() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    let key = host.gateway.greeting.publicKey
+    way.pinDaemon(key)
+    try await checkLinkGreeting(pinned: key) { try await way.send($0) }
+    host.gateway.greetingLimited.withLock { $0 = true }
+    net.cut("free")
+    try await eventually("the old line is gone") { way.way == .none }
+    await #expect(throws: TransportError.unreachable) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+    #expect(way.way == .none)
+    #expect(!host.gateway.seen.requests.contains("GET /bytes/1"))
+  }
+
+  @Test("a successful HTTP response without a signed greeting cannot prove a replacement")
+  func unsignedGreeting() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    try await ask(way)
+    host.gateway.unsigned.withLock { $0 = true }
+    net.cut("free")
+    try await eventually("the old line is gone") { way.way == .none }
+    await #expect(throws: (any Error).self) { try await way.send(request("GET", "/bytes/1")) }
+    #expect(way.way == .none)
+  }
+
+  @Test("a replacement must answer with the paired daemon key")
+  func anotherDaemon() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    try await ask(way)
+    way.pinDaemon(FakeDaemon().publicKey)
+    net.cut("free")
+    try await eventually("the old line is gone") { way.way == .none }
+    await #expect(throws: (any Error).self) { try await way.send(request("GET", "/bytes/1")) }
+    #expect(way.way == .none)
+  }
+
+  @Test("a pending preference change cannot delay the foreground deadline")
+  func preferenceDuringLoss() async throws {
+    let host = try await host()
+    defer { host.end() }
+    net.change { $0.deadRelays = ["free"] }
+    let way = way(to: host, factor: 2)
+    defer { way.close() }
+    try await ask(way)
+    #expect(way.way == .own)
+    net.change {
+      $0.deadRelays = []
+      $0.silentRelays = ["free"]
+    }
+    let count = net.dials.count
+    way.woke()
+    try await eventually("preference dial and current check") {
+      net.dials.count > count && host.gateway.seen.requests.contains { $0.hasSuffix("/v1/hello") }
+    }
+    _ = try await way.send(request("GET", "/bytes/1"))
+    let start = ContinuousClock.now
+    net.change { $0.silentRelays = ["own"] }
+    try await eventually("free answers before the deadline", within: .seconds(5) / 2) {
+      way.way == .free
+    }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(start.duration(to: .now) < .seconds(5) / 2)
+  }
+
+  @Test("link.dead_in_front: a line that dies right after a look is left within five seconds")
+  func deadInFront() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 2)
+    try await ask(way)
+    way.woke()
+    func looks() -> Int { host.gateway.seen.requests.count { $0 == "POST /v1/hello" } }
+    let before = looks()
+    try await eventually("a look") { looks() > before }
+    let start = ContinuousClock.now
+    net.change { $0.silentRelays = ["free"] }
+    try await eventually("over ours") { way.way == .own }
+    #expect(start.duration(to: .now) < .seconds(5) / 2)
+  }
+
   @Test("a relay that is gone from under a connection is left, and a direct connection goes on")
   func relayGone() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host)
+    let way = way(to: host, whole: FastClock.requests)
     try await ask(way)
     net.change {
       $0.isDirect = true
@@ -241,7 +387,8 @@ struct RelayTests {
   func follow() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host)
+    // Ours takes no call at first, and is called again once the limit of that has passed.
+    let way = way(to: host, whole: FastClock.requests.subtracting([LinkLimits.dial]))
     try await ask(way)
     let own = LinkPlan(choice: .own, relays: [Self.own, Self.free])
     net.change { $0.silentRelays = ["own"] }
@@ -266,7 +413,7 @@ struct RelayTests {
   func apart() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host)
+    let way = way(to: host, whole: FastClock.requests)
     try await ask(way)
     let plan = try #require(LinkPlan(choice: .auto, relays: [Self.own, Self.free]).only(.own))
     let trial = way.apart(plan)
@@ -282,7 +429,10 @@ struct RelayTests {
   func moved() async throws {
     let host = try await host(on: [LinkRelay(kind: .free, url: "third")])
     defer { host.end() }
-    let way = way(to: host, relays: [Self.free], others: ["free", "second", "third"], factor: 50)
+    // Each relay without the host costs the whole limit of a call, and the call that finds it has no longer.
+    let way = way(
+      to: host, relays: [Self.free], others: ["free", "second", "third"], factor: 5,
+      whole: FastClock.answers.subtracting([LinkLimits.dial]))
     try await ask(way)
     #expect(way.way == .free)
     #expect(net.dialled.count == 3 && net.dialled.count { $0 == "free" } == 1)

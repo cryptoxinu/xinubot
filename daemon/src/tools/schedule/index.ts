@@ -158,7 +158,7 @@ const SAID: JsonObject = {
     ...['bare', 'words'],
   ),
   description:
-    'Whenever the owner named the time. Code compares it with their words. The hour is as they said it',
+    'Whenever the owner named the time. Code compares it with their words. The hour as they said it',
 };
 const refuse = (what: string, field: string): never => {
   throw new XinuError('invalid_argument', what, { field });
@@ -843,7 +843,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
             at: text(40, 'Local date and time, 2027-01-19T09:00, or 20m from now. With every: 09:00'),
             every: text(
               200,
-              'day, weekday, week, month, year, cron, or a rule such as FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9',
+              'day, weekday, week, month, year, cron, or a rule: FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9',
             ),
             tz: text(64, 'IANA zone, only when the owner names a place'),
             until: text(40, 'Last day of what repeats'),
@@ -865,11 +865,11 @@ export function scheduleTool(p: ScheduleParts): Tool {
             wait: {
               ...WAIT,
               description:
-                'Instead of at: the first message from/to an exact email address, arriving at or leaving an address, an event, trip segment, find, file, or forecast in a town. Weather from/to: epoch milliseconds.',
+                'Instead of at: the first message from/to an exact email address, arriving at or leaving an address, an event, trip segment, find, file, or forecast in a town. Weather from/to: epoch ms.',
             },
             doneWhen: { ...CONDITION, description: 'Done by itself once this holds' },
             unless: { ...CONDITION, description: 'Does not come while this holds' },
-            last: text(40, 'Not after this, as 2027-01-19T18:00'),
+            last: text(40, 'Not after this, 2027-01-19T18:00'),
             alarmWords: {
               type: 'string',
               minLength: 1,
@@ -878,7 +878,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
             alarm: {
               type: 'boolean',
               description:
-                'A real alarm on their iPhone, also in silent mode, when they want one or accept your offer',
+                'A real alarm on their iPhone, also when silent, if they want one or accept your offer',
             },
           },
           'text',

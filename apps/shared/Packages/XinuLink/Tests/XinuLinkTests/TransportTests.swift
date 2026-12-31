@@ -208,7 +208,7 @@ struct TransportTests {
     let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: source) }
     try Data(count: 1000).write(to: source)
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     await #expect(throws: TransportError.hostSilent) {
       try await way.send(
         WireRequest(method: "POST", path: "/sum", headers: [:], body: .file(source, size: 2000)))
@@ -401,7 +401,7 @@ struct TransportTests {
     way.woke()
     _ = try await way.send(request("GET", "/bytes/1"))
     #expect(net.dials.count == 1, "it answered, so it is used again")
-    #expect(host.gateway.seen.requests.contains("GET /v1/hello"))
+    #expect(host.gateway.seen.requests.contains("POST /v1/hello"))
 
     // The system ended it while the app slept, and no word of that arrives.
     net.deaden()
@@ -421,9 +421,9 @@ struct TransportTests {
   func rests() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     _ = try await way.send(request("GET", "/bytes/1"))
-    let asked = { host.gateway.seen.requests.count { $0 == "GET /v1/hello" } }
+    let asked = { host.gateway.seen.requests.count { $0 == "POST /v1/hello" } }
     way.woke()
     try await eventually("it is asked again and again") { asked() >= 3 }
     way.rested()
@@ -439,16 +439,18 @@ struct TransportTests {
   func late() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock(factor: 10))
+    let way = host.phone(phone, clock: FastClock(factor: 4, whole: FastClock.requests))
     _ = try await way.send(request("GET", "/bytes/1"))
-    // There and back takes more than the second that it has, and less than three.
-    net.change { $0.delay = .milliseconds(70) }
+    // There and back takes more than the second that it has, and less than three. It is three or four pieces.
+    net.change { $0.delay = LinkLine.question / 4 / 2 }
     let file = Server.bytes(24 * LinkLimits.piece)
     let upload = Task { try await way.send(request("POST", "/sum", file)) }
     try await eventually("it is under way") {
       host.gateway.seen.requests.contains("POST /sum")
     }
+    // One question, at the opening. Each later look would ask so slow a line again, and dial again beside it.
     way.woke()
+    way.rested()
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
     #expect(net.dials.count == 2)
     #expect(try await String(decoding: upload.value.body, as: UTF8.self) == sha256Hex(file))
@@ -460,7 +462,9 @@ struct TransportTests {
   func onlyOne() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    // That nobody else answers is known when the limit of a call has passed.
+    let whole = FastClock.answers.subtracting([LinkLimits.dial])
+    let way = host.phone(phone, clock: FastClock(factor: 5, whole: whole))
     _ = try await way.send(request("GET", "/bytes/1"))
     net.change { $0.stalls = true }
     way.woke()
@@ -482,7 +486,7 @@ struct TransportTests {
     network.change()
     #expect(await changes.next() == .open)
     _ = try await way.send(request("GET", "/bytes/1"))
-    #expect(host.gateway.seen.requests.filter { $0 == "GET /v1/hello" }.count == 1)
+    #expect(host.gateway.seen.requests.filter { $0 == "POST /v1/hello" }.count == 1)
   }
 
   @Test("a connection that ended between two requests is made anew without a word to anybody")
@@ -518,7 +522,7 @@ struct TransportTests {
   func silence() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     await #expect(throws: TransportError.hostSilent) {
       try await way.send(request("GET", "/never"))
     }
@@ -532,13 +536,66 @@ struct TransportTests {
   func deadLine() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
     net.deaden()
     await #expect(throws: TransportError.hostSilent) {
       try await way.send(request("POST", "/sum", Server.bytes(1_000_000)))
     }
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.dials.count == 2)
+  }
+
+  @Test("link.sick: an answer from before a silence does not prove the line that was silent since")
+  func answeredBefore() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let (patience, question) = (Once<Bool>(), Once<Bool>())
+    let clock = FastClock(
+      whole: FastClock.answers,
+      held: [
+        LinkTransport.patience / 10: patience, LinkLine.question: question,
+        LinkLine.silence: question,
+      ])
+    let way = host.phone(phone, clock: clock)
+    defer { way.close() }
+    let greetings = { host.gateway.seen.requests.count { $0 == "POST /v1/hello" } }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    host.gateway.greetings.withLock { $0 = 0 }
+    defer { host.gateway.greetings.withLock { $0 = nil } }
+
+    // The request waits, so the line is asked whether it lives. That answer is held until the request was given up.
+    let silent = Task { try await way.send(request("GET", "/never")) }
+    try await eventually("the line is asked") { greetings() == 1 }
+    patience.set(true)
+    await #expect(throws: TransportError.hostSilent) { try await silent.value }
+    host.gateway.greetings.withLock { $0 = 1 }
+    try await eventually("it is asked again") { greetings() == 2 }
+
+    // Now it is dead, and what comes next goes over another one.
+    net.deaden()
+    host.gateway.greetings.withLock { $0 = nil }
+    question.set(true)
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.dials.count == 2)
+  }
+
+  @Test("link.busy: a daemon that is busy for a moment is greeted again on the new line")
+  func busyForAMoment() async throws {
+    let host = try await host()
+    defer { host.end() }
+    // The time that a new line has to prove itself does not pass here, so that the test may take its own.
+    let clock = FastClock(whole: FastClock.answers, held: [LinkLine.silence: Once<Bool>()])
+    let way = host.phone(phone, clock: clock)
+    defer { way.close() }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    host.gateway.greetingLimited.withLock { $0 = true }
+    net.cut()
+    let answer = Task { try await way.send(request("GET", "/bytes/1")) }
+    try await eventually("the new line was refused") { host.gateway.refused.withLock { $0 } > 0 }
+    #expect(host.gateway.seen.requests.count { $0 == "GET /bytes/1" } == 1, "no proof yet")
+    host.gateway.greetingLimited.withLock { $0 = false }
+    #expect(try await answer.value.status == 200)
     #expect(net.dials.count == 2)
   }
 

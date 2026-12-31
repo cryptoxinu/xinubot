@@ -879,7 +879,7 @@
           lostRoutes[route, default: 0] -= 1
           throw TransportError.hostSilent
         }
-        return try signed(200, body, nonce, isGenuine)
+        return try signed(200, body, nonce, isGenuine, rest: request.headers["Range"])
       } catch let error as Refusal {
         return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
@@ -948,13 +948,16 @@
     }
 
     private func signed(
-      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool
+      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool, rest range: String? = nil
     ) throws -> WireAnswer {
       let genuine = isGenuine && (status == 200 || refusalsAreSigned)
+      // The rest of a file is signed for as the whole.
+      let from = range.flatMap { Int($0.dropFirst("bytes=".count).dropLast()) }
+      let status = from == nil ? status : 206
       let text = Wire.answer(nonce: nonce, status: status, bodyDigest: sha256Hex(body))
       return WireAnswer(
         status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, pair)] : [:],
-        body: body)
+        body: from.map { Data(body.dropFirst($0)) } ?? body)
     }
 
     func refusal(_ code: ErrorCode, _ details: JSONObject? = nil) -> Refusal {

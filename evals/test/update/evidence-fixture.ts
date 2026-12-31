@@ -91,7 +91,7 @@ export const evidenceOf = (o: About): Record<string, Body> => ({
   },
   'schema-version': { schemaVersion: o.schemaVersion },
   dependencies: { packages: o.packages },
-  faults: { audit: { advisories: {} }, relay: [] },
+  faults: { audit: { advisories: {} }, makers: { iroh: [], noq: [], 'iroh-ffi': [] } },
   leaks: { apps: perApp((app) => ({ files: o.files(app), findings: 0 })) },
   logs: {
     logs: Object.fromEntries(

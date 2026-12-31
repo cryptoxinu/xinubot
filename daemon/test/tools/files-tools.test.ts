@@ -665,10 +665,13 @@ test('files: what cannot be read says so, and which way is left', async (t) => {
   await x.placed(w, 'pic.png', PIXEL);
   await x.placed(w, 'long.txt', `${'x'.repeat(200)}\n`.repeat(1000));
 
-  for (const path of ['bill.pdf', 'note.m4a']) {
+  // The part that listens is not in this lab.
+  for (const [path, kind] of [
+    ['bill.pdf', 'not_built'],
+    ['note.m4a', 'needs_you'],
+  ] as const) {
     const c = await x.call(w, 'files', { op: 'read', path });
-    assert.equal(c.code, 'unsupported');
-    assert.equal(c.unsupported?.kind, 'not_built');
+    assert.deepEqual([c.code, c.unsupported?.kind], ['unsupported', kind], path);
   }
   refusedWith(await x.call(w, 'files', { op: 'read', path: 'blob.bin' }), 'invalid_argument', /no text/);
   refusedWith(await alone(x, 'files', { op: 'read', path: 'gone.txt' }), 'not_found', /nothing at/);

@@ -63,7 +63,7 @@ public actor LinkKeeper {
   }
 
   private enum Build {
-    case unknown, with, without, blocked
+    case unknown, with, without
     /// The program gave no answer yet, or a file of the app was changed. It is asked again.
     case silent
   }
@@ -105,7 +105,9 @@ public actor LinkKeeper {
   private var trials: [Int: Once<Bool>] = [:]
   private var lastTrial = 0
   /// The end that is under way, and of which process.
-  private var ending: (pid: Int32, task: Task<Void, Never>)?
+  private var ending: (pid: Int32, task: Task<DaemonExit?, Never>)?
+  /// The last one lives on after a KILL, as one can that waits inside the kernel. None is started beside it.
+  private var isStuck = false
 
   public init(_ parts: Parts) {
     self.parts = parts
@@ -132,7 +134,7 @@ public actor LinkKeeper {
     seen.withLock { seen in
       switch seen.build {
       case .with: seen.health
-      case .silent, .blocked: seen.health == .isolated ? .isolated : .blocked
+      case .silent: seen.health == .isolated ? .isolated : .blocked
       case .unknown, .without: nil
       }
     }
@@ -163,7 +165,6 @@ public actor LinkKeeper {
     let build: Build? =
       switch answer?.status {
       case LinkExit.done: .with
-      case LinkExit.blocked: .blocked
       case LinkExit.notBuilt: .without
       default: nil
       }
@@ -376,9 +377,10 @@ public actor LinkKeeper {
     }
   }
 
-  /// Until the program has ended. False when there was none: the Keychain is locked, or a file of the app was changed.
+  /// Until the program has ended, or will not end. False when there was none: the Keychain is locked, a file of the app was
+  /// changed, the last one lives on, or the program was not in its sandbox and did nothing (R-716).
   private func runOnce() async -> Bool {
-    guard parts.isOurs(), let key = try? parts.secrets.linkKey() else { return false }
+    guard !isStuck, parts.isOurs(), let key = try? parts.secrets.linkKey() else { return false }
     forgetOldStarts()
     if !isDown { show(.starting) }
     guard let process = try? launcher.launch() else { return false }
@@ -400,14 +402,24 @@ public actor LinkKeeper {
       if let report = try? JSONDecoder().decode(LinkReport.self, from: line) { take(report) }
     }
     watch.cancel()
-    await quit(process)
+    let exit = await quit(process)
     self.process = nil
     standing = .init()
     for trial in trials.values { trial.set(false) }
     for answer in dials.values { answer.set(false) }
     tell()
+    guard let exit else {
+      isStuck = true
+      // Nobody waits for that: Xinu Host may have to end first. The record stays until then, so that Stop finds it.
+      Task {
+        _ = await process.ended()
+        if let record { parts.run.settle(record, parts.table) }
+        self.isStuck = false
+      }
+      return false
+    }
     if let record { parts.run.settle(record, parts.table) }
-    return true
+    return exit.code != LinkExit.blocked
   }
 
   /// One that hangs still has its process and its channel, and nobody gets through. Its end brings the next start.
@@ -469,13 +481,14 @@ public actor LinkKeeper {
     process.channel.send(line)
   }
 
-  /// Whoever asks second waits for the same end, so that no signal goes out twice.
-  private func quit(_ process: any RunningDaemon) async {
+  /// Whoever asks second waits for the same end, so that no signal goes out twice. Nil when it lives on.
+  @discardableResult
+  private func quit(_ process: any RunningDaemon) async -> DaemonExit? {
     if let ending, ending.pid == process.pid { return await ending.task.value }
     let clock = parts.clock
     // Also when whoever asks for the end was cancelled: the end itself goes on.
     let task = Task { await process.end(within: Self.orderly, clock) }
     ending = (process.pid, task)
-    await task.value
+    return await task.value
   }
 }

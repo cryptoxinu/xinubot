@@ -12,12 +12,26 @@ import XinuSync
 
 /// Time passes so many times faster, so that no test waits for a limit of seconds.
 struct FastClock: Clock {
+  /// What the work itself has to be faster than. A busy machine does it no faster than ever, so a test in which nothing
+  /// may be dialled for that reason gives it the whole time, and shortens only the limits that it wants to see pass.
+  /// This one is for a first call and an ordinary request: neither asks for another line.
+  static let requests: Set<Duration> = [LinkLimits.dial, LinkLine.second, LinkTransport.doubt]
+  /// And this one for a line that is asked whether it lives.
+  static let answers = requests.union([LinkLine.question, LinkLine.silence])
+  private static let start = ContinuousClock.now
+
   var factor = 20
-  var now: ContinuousClock.Instant { .now }
+  /// These limits last as long as in the app.
+  var whole: Set<Duration> = []
+  /// These begin to pass only when the test says so. Until then they stand still, however slow the machine is.
+  var held: [Duration: Once<Bool>] = [:]
+  /// It stands still, so that a deadline says exactly which limit was asked for.
+  var now: ContinuousClock.Instant { Self.start }
   var minimumResolution: Duration { .nanoseconds(1) }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
-    let rest = ContinuousClock.now.duration(to: deadline)
-    try await Task.sleep(for: rest / factor)
+    let limit = Self.start.duration(to: deadline)
+    if let begins = held[limit] { _ = await begins.wait() }
+    try await Task.sleep(for: whole.contains(limit) ? limit : limit / factor)
   }
 }
 
@@ -65,6 +79,13 @@ final class Server: Sendable {
   let path: String
   /// The parts of files stand still at the door.
   let holdsParts = Mutex(false)
+  let unsigned = Mutex(false)
+  let greetingLimited = Mutex(false)
+  /// So many greetings were refused for that.
+  let refused = Mutex(0)
+  /// So many greetings may still go in, and the others stand at the door. Nil: all of them.
+  let greetings = Mutex<Int?>(nil)
+  let greeting = FakeDaemon()
   private let daemon: (any Transport)?
   private let listener: SocketListener
   private let state = Mutex(Seen())
@@ -128,7 +149,21 @@ final class Server: Sendable {
       try await caller.write(body)
       try await caller.finish()
     }
-    if let daemon {
+    while target[1] == "/v1/hello", !letsGreetingIn() {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    if target[1] == "/v1/hello", greetingLimited.withLock({ $0 }) {
+      while got.count < length { try await more() }
+      refused.withLock { $0 += 1 }
+      let refusal =
+        #"{"code":"timeout","message":"too many at once","retryable":true,"details":{"perSecond":20}}"#
+      return try await answer("429 Too Many Requests", Data(refusal.utf8))
+    }
+    if target[1] == "/v1/hello", unsigned.withLock({ $0 }) {
+      while got.count < length { try await more() }
+      return try await answer("200 OK", Data("{}".utf8))
+    }
+    if let daemon = daemon ?? (target[1] == "/v1/hello" ? greeting.transport : nil) {
       while target[1].hasSuffix("/blobs/parts"), holdsParts.withLock({ $0 }) {
         try await Task.sleep(for: .milliseconds(5))
       }
@@ -174,6 +209,15 @@ final class Server: Sendable {
     case let path where path.hasPrefix("/bytes/"):
       try await answer("200 OK", Self.bytes(Int(path.dropFirst(7))!), "X-Mark: a: b\r\n")
     default: try await answer("404 Not Found", Data())
+    }
+  }
+
+  private func letsGreetingIn() -> Bool {
+    greetings.withLock { left in
+      guard let count = left else { return true }
+      guard count > 0 else { return false }
+      left = count - 1
+      return true
     }
   }
 
