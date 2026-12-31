@@ -59,7 +59,7 @@ async function lab(t: TestContext): Promise<Lab> {
   const d = await wholeDaemon(t, answers, {
     swap: (m) => (m.name === 'voices' ? withChannels(m) : m),
     spaces: ['personal', 'work'],
-    without: ['mail', 'slack'],
+    without: ['mail', 'slack', 'apple-messages'],
   });
   for (const part of ['bots', 'voices', 'trackers'])
     assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));

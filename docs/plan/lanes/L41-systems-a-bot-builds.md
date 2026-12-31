@@ -183,7 +183,7 @@ type Health = { state: 'ok' | 'late' | 'failing' | 'held' | 'paused' | 'stopped'
 
 **Routes.** `GET /systems`; `GET /systems/{bot}/{slug}`; `POST /systems/{bot}/{slug}/state` with `pause`, `resume`,
 `stop`, `rollback`, `remove` or `restore`, device only; `POST /systems/{bot}/{slug}/steps/{step}/run`. L41b:
-`GET /systems/{bot}/{slug}/pages/{page}` and `POST .../pages/{page}/submit`. Event `system.changed`.
+`GET /systems/{bot}/{slug}/pages/{page}`; what is entered on a page goes by `POST /views/{id}/act`. Event `system.changed`.
 
 **Tables.** `systems` (`bot`, `slug`, `space`, `version`, `digest`, `previous_digest?`, `state`, `mandate_id?`,
 `labels`, `disk_bytes`, `health`, `removed_at?`). `system_orders` (`bot`, `slug`, `intent`, `digest`, `instrument`,
@@ -278,7 +278,7 @@ section 13.20; R-401), checked by L90a's `checkView` with the system's bot and s
 | Rule | |
 |---|---|
 | 37 | **A page is data, and the data is a view of the kit.** A step writes a `View`; `checkView` of L90a checks it and works out its counts, sums and cuts (R-405, R-406), and the apps draw it with `XinuKit`. No HTML, no web view, no script, no picture from an address, no link that opens by itself; every string is plain text. A step has no repair turn: what code can mend it mends, and any other fault refuses the whole result (rule 14), so a faulty page never replaces a good one. |
-| 38 | **One typed bridge.** A page's data comes only from `GET .../pages/{page}`, with the digest of the version that wrote it. A form or a button posts `{page, form, step, digest, values}`; code accepts it only when the step declares that form as its trigger and the digest is the version in force, and starts one occurrence with the key `p:<client op id>`. A form shown by an older version is refused and the page is drawn again. In the words of section 27 this is the tap `step` (R-414); `local` taps need no host, and a page of a system has no `ask` unless the step is marked as a judgement. |
+| 38 | **One typed bridge.** A page's data comes only from `GET .../pages/{page}`, with the digest of the version that wrote it. A form or a button posts to `/views/{id}/act` with the action, the digest and the values, as every tap of a view does; there is no second way in. Code accepts it only when the step declares that form as its trigger and the digest is the version in force, and starts one occurrence with the key `p:<client op id>`. A form shown by an older version is refused and the page is drawn again. In the words of section 27 this is the tap `step` (R-414); `local` taps need no host, and a page of a system has no `ask` unless the step is marked as a judgement. |
 | 39 | **What the owner types is data.** Values are typed by the field kinds, handed to the step as `form`, and never placed where a model reads them as the owner's instruction. |
 | 40 | **A button cannot do more than its step.** `confirm` asks in the app first. |
 | 41 | **Where pages live.** The screen "Systems" lists each system with its health, its pages, Pause, Roll back and Remove, on both apps from the shared packages. A page shows `asOf`, the time it was written, and above its first block that its system is not `ok` when it is not. A page can be kept like any view (R-417): pinned to its bot, on Home, in a window. |

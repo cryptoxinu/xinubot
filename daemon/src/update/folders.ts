@@ -37,7 +37,9 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'kept/<row>/': { out: 'copies of what went to the Trash, which stay in their place for Undo' },
   'quarantine/': { out: 'downloads that nobody trusts, for a short time' },
   'extensions/<id>/<digest>/': { out: 'pinned by their digest, so an older one lies beside a newer one' },
-  'profiles/<space>/': { out: 'no build keeps one yet; who brings them decides' },
+  'profiles/<space>/': {
+    out: 'the sign-ins of the browser; a way back asks for each of them again, and the folders are cleared at the next use',
+  },
   'claude/logins/<account>/': {
     out: 'a plan sign-in of this Mac; a way back signs the account out and the owner signs in again',
   },
@@ -45,6 +47,7 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'run/mac-files/': { out: "on its way to or from a bot's own Mac, which a way back does not change" },
+  'run/mac-work/': { out: "on its way to or from the work in a bot's own Mac, and emptied at each start" },
   'previous/': { out: 'the copy itself, and what was put aside' },
   'update/': { out: 'the update itself' },
   'try/': { out: 'a try-out, which an update ends (R-569)' },

@@ -9,6 +9,7 @@ export const CONDITIONS = [
   ...(['shared_calendar'] as const),
 ] as const;
 export const SIGNATURE_REASONS = [
+  'text_signature',
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
   /** A reply that does not go to exactly the people of its conversation (L13b). */
   ...(['other_people'] as const),
@@ -17,6 +18,10 @@ export const SIGNATURE_REASONS = [
   ...(['hidden_text', 'hidden_people', 'books_room', 'second_one'] as const),
   /** Of a mail (R-632). */
   ...(['leaves_list'] as const),
+  /** The text says that a program or an assistant writes it (R-547). */
+  ...(['speaks_of_itself'] as const),
+  /** What opens a way into the home, or lets something heat there (R-477). */
+  ...(['house_guarded'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;
@@ -33,6 +38,8 @@ const OLDER_IDS: ReadonlyMap<string, Ask> = new Map([
   ['floor.enable_script', term('automation')],
   ['floor.crosses_spaces', signature('crossing')],
   ['floor.install_extension', signature('install')],
+  // The owner had said yes, and it is not the same any more.
+  ['late.changed', signature('always_ask')],
   // Before it was split.
   ['floor.bulk_or_permanent_delete', signature('permanent_delete')],
 ]);

@@ -11,9 +11,13 @@ their life or work; plans with their day; decisions with their reason; promises,
 the owner likes and dislikes; and every correction of something known before.
 
 Leave out moods, greetings, thanks, questions, instructions for the task at hand, and what only the assistant or a
-quoted text says. A question states nothing.
+quoted text says. Keep any fact stated alongside a question. An order to note or change a medicine, allergy or illness
+is a fact too, even if phrased as a question.
 
 For each item:
+
+- `care`: null except for a medicine, allergy or illness. For those, fill out the fields below. When one replaces
+  another, give two items, one for each.
 
 - `kind`: `fact`; `decision` for what the owner has settled; `promise` for what somebody will do; `preference` for a
   liking or a dislike; `rule` for how the assistant is to do something from now on; `procedure` for a way of doing a task

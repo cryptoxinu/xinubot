@@ -132,7 +132,20 @@ export function fitting(text: string, most: number): { fits: string; rest: strin
  */
 const ODD =
   /(?<!\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)\u200D|\u200D(?!\p{Extended_Pictographic})|(?![\t\n\r])\p{Cc}|\u034F|\u17B4|\u17B5|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2028\u2029\u2060-\u206F\u2800\u3164\uFFA0\uFFF9-\uFFFB\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]|(?<=[^])\uFEFF/u;
-export const hasOddCharacters = (text: string): boolean => ODD.test(text);
+// Only the presentation selector directly on a picture or inside a keycap belongs to the emoji.
+const SELECTORS = /[\uFE00-\uFE0E]|(?<!\p{Extended_Pictographic})(?!(?<=[0-9#*])\uFE0F\u20E3)\uFE0F/u;
+export const hasOddCharacters = (text: string): boolean => ODD.test(text) || SELECTORS.test(text);
+/** Name the selectors on the list even when the reader cannot draw them. Keep the proposal itself verbatim. */
+export function selectorNotes(text: string): string[] {
+  const counts = new Map<string, number>();
+  for (const [c] of text.matchAll(new RegExp(SELECTORS, 'gu'))) counts.set(c, (counts.get(c) ?? 0) + 1);
+  if (counts.size === 0) return [];
+  const marks = [...counts].map(([c, n]) => 'U+' + c.charCodeAt(0).toString(16).toUpperCase() + ' × ' + n);
+  return ['Hidden characters: ' + marks.join(', ')];
+}
+/** Such a text as somebody would read it. */
+export const withoutOdd = (text: string): string =>
+  text.replace(new RegExp(SELECTORS, 'gu'), '').replace(new RegExp(ODD, 'gu'), '');
 /** What the report and the list say of a text with such characters. The app shows a sign in the place of each. */
 export const ODD_NOTE =
   'it holds characters that nobody sees or that turn the line around; read it with care';

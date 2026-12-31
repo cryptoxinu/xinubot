@@ -510,6 +510,8 @@
     "off": ["kill", "cut", "deactivate", "disable"],
     "lock": ["lock", "locking", "lock up"],
     "unlock": ["unlock", "unlocking"],
+    "arm": ["arm", "arming"],
+    "disarm": ["disarm", "disarming"],
     "open": ["open", "opening"],
     "close": ["close", "closing"],
     "shut": ["shut", "shutting"],

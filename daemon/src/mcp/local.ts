@@ -1,14 +1,17 @@
 import { mkdir, realpath, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { JOB_LIMITS, type SandboxRunner, type ServerChild } from '../tools/shell/runner.ts';
+import type { ServersThere } from '../desk/work-servers.ts';
 import type { FolderHold } from '../tools/paths/folders.ts';
 import type { EgressProxy } from '../web/egress/proxy.ts';
 import { McpClient, NotSent, STOPPED } from './client.ts';
 import type { LocalServer } from './config.ts';
+import { hostsThere, needsNode, startThere, surroundings } from './guest-start.ts';
 import { type LaunchParts, prepare } from './launch.ts';
 import { OwnKey } from './own-key.ts';
 import { StdioLine } from './stdio.ts';
@@ -26,6 +29,9 @@ export interface LocalSpec extends Pick<
   'copy' | 'secrets' | 'readRoots' | 'writeRoots' | 'owner'
 > {
   space: string;
+  runId?: string;
+  /** Its connection. */
+  account: string;
   definition: LocalServer;
   /** The folders of the owner that it gets, from now on. It ends when it loses one. */
   hold: () => FolderHold;
@@ -37,6 +43,10 @@ export interface LocalParts {
   /** Until the part of the program that brings the sandbox works or is off: at a start it comes after this one. */
   ready: () => Promise<unknown>;
   proxy: () => EgressProxy;
+  /** Runs what came with a plug-in, in the bot's own Mac. Null: that part is not there or not open. */
+  there: () => ServersThere | null;
+  /** It asked for a place on the web that the owner has not signed. */
+  onRefused: (server: string, host: string) => void;
   /** `workspaces/.connectors/jobs`, where the look for leftovers of a crash clears up too. */
   jobs: string;
   node: string | null;
@@ -92,6 +102,8 @@ export class LocalServers {
   readonly #starting = new Map<string, AbortController>();
   /** On their way down, each until nothing of it is left. */
   readonly #leaving = new Map<Running, string>();
+  readonly #stopping = new Map<string, Promise<void>>();
+  readonly #replacements = new Map<AbortController, string>();
   #isClosed = false;
 
   constructor(p: LocalParts) {
@@ -156,6 +168,12 @@ export class LocalServers {
     work: Promise<void>,
   ): Promise<{ held: Held; isNew: boolean }> {
     for (;;) {
+      const stopping = this.#stopping.get(server);
+      const leaving = this.#exits(server);
+      if (stopping !== undefined || leaving.length > 0) {
+        await this.#waitForExit(server, stopping ?? Promise.all(leaving), signal);
+        continue;
+      }
       const key = keyNow();
       const known = this.#running.get(server);
       if (known?.key === key) {
@@ -170,12 +188,15 @@ export class LocalServers {
         await untilAborted(Promise.all(known.works), signal);
         continue;
       }
-      const before = known === undefined ? undefined : this.stop(server, 'other_key');
+      if (known !== undefined) {
+        await this.#waitForExit(server, this.stop(server, 'other_key'), signal);
+        continue;
+      }
       // It has the place from now on, so that nobody starts another one meanwhile.
       const up = Promise.withResolvers<Running>();
       const held: Held = { ...{ key, binding, isTried, up: up.promise }, works: new Set([work]) };
       this.#running.set(server, held);
-      up.resolve(this.#start(server, spec, held, before));
+      up.resolve(this.#start(server, spec, held));
       up.promise.catch(() => this.#drop(server, held));
       return { held, isNew: true };
     }
@@ -184,17 +205,32 @@ export class LocalServers {
     if (this.#running.get(server) === held) this.#running.delete(server);
   }
 
-  /** `before`: the end of the one whose place it takes. */
-  async #start(
-    server: string,
-    spec: () => Promise<LocalSpec>,
-    held: Held,
-    before?: Promise<void>,
-  ): Promise<Running> {
+  #exits(server: string): Promise<void>[] {
+    return [...this.#leaving].filter(([, of]) => of === server).map(([x]) => x.gone);
+  }
+  /** Only this caller times out. The server keeps its place until its end is confirmed. */
+  async #waitForExit(server: string, end: Promise<unknown>, signal: AbortSignal): Promise<void> {
+    // A second Stop also cancels anyone who asked to start between the two stops.
+    const waiting = new AbortController();
+    this.#replacements.set(waiting, server);
+    try {
+      const exit = untilAborted(end, AbortSignal.any([signal, waiting.signal]));
+      await withDeadline(
+        this.#p.clock,
+        WAIT_MS,
+        exit,
+        () => new NotSent('lease_limit', 'The previous server is still stopping. Try again in a moment.'),
+      );
+    } finally {
+      this.#replacements.delete(waiting);
+      waiting.abort();
+    }
+  }
+
+  async #start(server: string, spec: () => Promise<LocalSpec>, held: Held): Promise<Running> {
     const end = new AbortController();
     this.#starting.set(server, end);
     try {
-      await before;
       return await this.#launch(server, spec, held, end);
     } finally {
       if (this.#starting.get(server) === end) this.#starting.delete(server);
@@ -220,11 +256,16 @@ export class LocalServers {
     let credential: string | null = null;
     let child: ServerChild | null = null;
     let folders: FolderHold | null = null;
-    const clear = async (): Promise<void> => {
+    let cleared: Promise<void> | null = null;
+    const clear = (): Promise<void> => (cleared ??= clearOnce());
+    const clearOnce = async (): Promise<void> => {
       folders?.release();
       if (credential !== null) this.#p.proxy().revoke(credential);
       credential = null;
-      if (this.#p.sandbox()?.isAlive(folder) !== true)
+      const sandbox = this.#p.sandbox();
+      // The note in the folder is how a later look finds what could not be ended. It then takes the folder away.
+      if (sandbox?.isAlive(folder) === true) sandbox.leave(folder);
+      else
         await rm(folder, { recursive: true, force: true }).catch((e: unknown) => log.error('mcp.clear', e));
       leave();
     };
@@ -232,29 +273,34 @@ export class LocalServers {
       const s = await spec();
       folders = s.hold();
       folders.signal.addEventListener('abort', () => void this.stop(server, 'folder_closed'), { once: true });
-      await untilAborted(this.#p.ready(), end.signal);
-      const sandbox = this.#p.sandbox();
-      if (sandbox === null || !(await sandbox.available()))
-        throw new NotSent('sandbox_unavailable', 'there is no sandbox on this Mac to run the server in');
-      await mkdir(folder, { recursive: true, mode: 0o700 });
-      const { node, developer } = this.#p;
-      // The rules of the sandbox know a file by its real path alone, and the data folder can lie behind a link.
-      folder = await realpath(folder);
-      const owner = { ...s.owner, data: await realpath(s.owner.data).catch(() => s.owner.data) };
-      const launch = prepare({ ...s, copy: await realpath(s.copy), owner, folder, node, developer });
-      const { networkHosts, startupTimeoutSec } = s.definition;
-      const proxy =
-        networkHosts.length === 0
-          ? undefined
-          : await this.#p.proxy().issue({ client: 'child', space: s.space, allowedHosts: networkHosts });
-      credential = proxy?.id ?? null;
-      child = await sandbox.serve(
-        {
-          ...{ ...launch, folder, limits: { ...JOB_LIMITS, timeoutMs: Infinity } },
-          ...(proxy === undefined ? {} : { proxy }),
-        },
-        end.signal,
-      );
+      const { startupTimeoutSec, plugIn } = s.definition;
+      const here = async (): Promise<ServerChild> => {
+        await untilAborted(this.#p.ready(), end.signal);
+        const sandbox = this.#p.sandbox();
+        if (sandbox === null || !(await sandbox.available()))
+          throw new NotSent('sandbox_unavailable', 'there is no sandbox on this Mac to run the server in');
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+        const { node, developer } = this.#p;
+        // The rules of the sandbox know a file by its real path alone, and the data folder can lie behind a link.
+        folder = await realpath(folder);
+        const owner = { ...s.owner, data: await realpath(s.owner.data).catch(() => s.owner.data) };
+        const launch = prepare({ ...s, copy: await realpath(s.copy), owner, folder, node, developer });
+        const { networkHosts } = s.definition;
+        const proxy =
+          networkHosts.length === 0
+            ? undefined
+            : await this.#p.proxy().issue({ client: 'child', space: s.space, allowedHosts: networkHosts });
+        credential = proxy?.id ?? null;
+        return sandbox.serve(
+          {
+            ...{ ...launch, folder, limits: { ...JOB_LIMITS, timeoutMs: Infinity } },
+            ...(proxy === undefined ? {} : { proxy }),
+          },
+          end.signal,
+        );
+      };
+      // What came with a plug-in never runs on this Mac, whatever becomes of the other one.
+      child = await (plugIn === undefined ? here() : this.#there(server, s, held.isTried, end.signal));
       const line = new StdioLine(child, clock, new OwnKey(s.secrets));
       line.onNotice = (method) => {
         if (method === 'notifications/tools/list_changed') this.#p.onChanged(server);
@@ -282,11 +328,34 @@ export class LocalServers {
       await clear();
       if (end.signal.aborted) throw new NotSent('tool_failed', 'the server was stopped', STOPPED);
       // What this Mac or the owner has to change is no failure of the server.
-      const own = e instanceof XinuError && OURS.has(e.code);
+      const own = e instanceof XinuError && (e instanceof NotThere || OURS.has(e.code));
       if (!own) this.#failed(server);
       if (own) throw e instanceof NotSent ? e : new NotSent(e.code, e.message, e.details);
       log.error('mcp.start', e, { server });
       throw new NotSent('tool_failed', 'the server did not start', { reason: 'server_unreachable' });
+    }
+  }
+
+  async #there(server: string, s: LocalSpec, isNew: boolean, signal: AbortSignal): Promise<ServerChild> {
+    const there = this.#p.there();
+    if (there === null)
+      throw new NotSent('unsupported', "this runs only in the bot's own Mac, which is not there", {
+        reason: 'not_supported',
+      });
+    const { definition: d, account, space, copy, secrets } = s;
+    const ask = {
+      ...{ account, space, copy, isNew, hosts: hostsThere(d), argv: startThere(d), needsNode: needsNode(d) },
+      ...(s.runId === undefined ? {} : { runId: s.runId }),
+      first: new TextEncoder().encode(surroundings({ ...d.env, ...secrets })),
+      refused: (host: string) => this.#p.onRefused(server, host),
+    };
+    try {
+      return await there.serve(ask, signal);
+    } catch (e) {
+      // Before its first word nothing says anything against the server: that Mac was not there, or not free.
+      if (!(e instanceof XinuError)) throw e;
+      const reason = e.code === 'unsupported' ? 'not_supported' : 'server_unreachable';
+      throw new NotThere(e.code, e.message, { reason });
     }
   }
 
@@ -366,7 +435,15 @@ export class LocalServers {
   }
 
   /** Ends it with everything it has started. Whatever it was asked ends first. */
-  async stop(server: string, reason: string): Promise<void> {
+  stop(server: string, reason: string): Promise<void> {
+    for (const [waiting, name] of this.#replacements) if (name === server) waiting.abort();
+    const known = this.#stopping.get(server);
+    if (known !== undefined) return known;
+    const end = this.#stop(server, reason).finally(() => this.#stopping.delete(server));
+    this.#stopping.set(server, end);
+    return end;
+  }
+  async #stop(server: string, reason: string): Promise<void> {
     this.#starting.get(server)?.abort();
     await this.#running.get(server)?.up.catch(() => undefined);
     const r = this.#up.get(server);
@@ -375,7 +452,7 @@ export class LocalServers {
       this.#p.audit(server, 'stop', { reason });
       await r.child.kill();
     }
-    await Promise.all([...this.#leaving].filter(([, of]) => of === server).map(([x]) => x.gone));
+    await Promise.all(this.#exits(server));
   }
   /** The owner has looked at it: it may be tried again at once. */
   forgive(server: string): void {
@@ -390,6 +467,8 @@ export class LocalServers {
     );
   }
 }
+/** The bot's own Mac was not there for it. */
+class NotThere extends NotSent {}
 /** Refusals that say nothing against the server. */
 const OURS = new Set([
   'sandbox_unavailable',

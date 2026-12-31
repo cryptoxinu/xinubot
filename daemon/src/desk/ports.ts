@@ -52,6 +52,8 @@ export interface MachineStatus {
   isResting?: boolean;
   /** What its helper last read inside, each minute while it is awake. */
   inside?: MacInside;
+  /** Another installation on this host is at work, so it goes. */
+  hostInUse?: boolean;
 }
 /** How it stands with memory and disk inside the guest (R-586, point 16). */
 export interface MacInside {
@@ -63,7 +65,14 @@ export interface MacInside {
 /** The namespace `vm` of Xinu Host. Every call answers at once; how far things are says `status`. */
 export interface MacMachine {
   facts(space: string): Promise<MacFacts>;
-  start(o: { space: string; attempt: number; size: MacSize; proxy: MacCredential }): Promise<void>;
+  /** `copyFirst`: the copy `before_run` is taken anew before it begins, and when it cannot be nothing begins. */
+  start(o: {
+    space: string;
+    attempt: number;
+    size: MacSize;
+    proxy: MacCredential;
+    copyFirst: boolean;
+  }): Promise<void>;
   /** Asks the guest to shut down, or ends it by force. */
   stop(attempt: number, force: boolean): Promise<void>;
   /** The way out and the input are closed and the guest stands still when this answers. Then it shuts down. */

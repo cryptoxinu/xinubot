@@ -127,6 +127,7 @@ import XinuSync
     #expect(DraftNotes.note(.otherLanguage, in: body) == nil)
     #expect(DraftNotes.words(.otherLanguage) == "I cannot check the style in this language")
     #expect(DraftNotes.words(NoGrant.language) != DraftNotes.words(NoGrant.unknown("x")))
+    #expect(DraftNotes.words(NoGrant.public) != DraftNotes.words(NoGrant.unknown("x")))
   }
 
   @Test func whatTheOwnerTypesOutlivesARewrite() {
@@ -499,6 +500,16 @@ import XinuSync
     #expect(
       problem(["rev": .integer(4)])
         == "This draft has changed. Look at it once more, and then send it.")
+  }
+
+  @Test func aFirstPostThatStandsIsSaidAndASecondTapSends() {
+    let body = ErrorBody(
+      code: .duplicateUnresolved, message: "it stands", retryable: false,
+      details: ["stands": .string("https://x.com/sam/status/12")])
+    #expect(
+      DraftSend.problem(DaemonError.refused(body))
+        == "The first post of this order is on X already, so this one was not sent. Tap Send again to post this one as well."
+    )
   }
 
   @Test func aCopyThatMayHaveGoneIsSaidOnTheButton() {

@@ -300,7 +300,7 @@ public final class VaultDesk {
   }
 
   /// Opens an item under one gesture. Before the vault is set up the same gesture signs that first.
-  private func opened<T: Sendable>(
+  func opened<T: Sendable>(
     _ item: VaultItem, _ use: GestureUse, takesEarlier: Bool = false, former: String? = nil,
     reason: String,
     _ work: @escaping @Sendable (OwnerKey, VaultEnvelopeAnswer, any OwnerGesture) throws -> T
@@ -547,6 +547,16 @@ public final class VaultDesk {
       new.kind == old.kind, new.space == old.space, VaultWish(of: new) == expected
     else { return }
     try await choose(VaultWish(of: old), for: new, reason: reason)
+  }
+
+  /// Where a program that waits for the owner wants them to sign in. Nil: at no page that may be opened.
+  public func page(for form: CardId) async throws -> URL? {
+    let answer: SecretOnceAnswer = try await get("/secrets/once/\(form)")
+    return URL(string: answer.page).flatMap { $0.scheme == "https" ? $0 : nil }
+  }
+  /// What that page showed. It goes to that program at once or not at all, and into no vault.
+  public func hand(_ code: String, to form: CardId) async throws {
+    _ = try await post("/secrets/once/\(form)", ["value": .string(code)], as: JSONValue.self)
   }
 
   /// A message with something that was typed under the lock. The thread gets its stand-in.

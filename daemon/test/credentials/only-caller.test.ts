@@ -9,10 +9,23 @@ const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
   .map((name) => ({ name, text: readFileSync(join(SRC, name), 'utf8') }));
 const naming = (word: string): string[] => files.filter((f) => f.text.includes(word)).map((f) => f.name);
 
-void test('import.only_caller: one file takes a login out of the helper, and one module has the dark tab', () => {
+void test('import.only_caller: only the expected modules handle a login or use the dark tab', () => {
   assert.ok(files.length > 100);
   assert.deepEqual(naming('cred.release_for_fill'), ['credentials/sign-ins.ts']);
   assert.deepEqual(naming("'cred.").toSorted(), ['credentials/sign-ins.ts']);
-  assert.deepEqual(naming("port('signInBrowser')"), ['credentials/module.ts']);
-  assert.deepEqual(naming('new Fill('), ['credentials/module.ts']);
+  // The lookup of a task hands a sign-in to the owner in the same browser: it neither ends the dark nor says that one worked.
+  const both = ['credentials/module.ts', 'vault/use/module.ts'];
+  assert.deepEqual(
+    naming("port('signInBrowser')").toSorted(),
+    [...both, 'tasks/lookup/module.ts'].toSorted(),
+  );
+  for (const word of ['.lighten(', 'challenges.signedIn(', 'challenges.onEnd('])
+    assert.deepEqual(
+      naming(word).filter((f) => f.startsWith('tasks/')),
+      [],
+      word,
+    );
+  assert.deepEqual(naming('new Fill(').toSorted(), both);
+  assert.deepEqual(naming("'vault.release'"), ['vault/use/ask-host.ts']);
+  assert.deepEqual(naming("'vault.code'"), ['vault/use/sign-in.ts']);
 });

@@ -1,12 +1,14 @@
 import { type Automation, type TimeTrigger, followsOwner } from './automation.ts';
 import { cronAfter, hasFixedHours, wallAt } from './cron.ts';
+import { timesOf } from './registries.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** A firing that is late by no more than this came on time: the timer sleeps for a minute at most. */
 const ON_TIME_MS = 2 * MINUTE;
-const LONGEST_WINDOW_MS = 12 * HOUR;
+/** A morning card of yesterday is of no use at night. */
+const BRIEF_WINDOW_MS = 12 * HOUR;
 const ONCE_WINDOW_MS = DAY;
 /** Rule 51. */
 export const REMINDER_LATE_MS = 30 * DAY;
@@ -84,17 +86,18 @@ export interface Missed {
   next: Firing | null;
 }
 
-/** How late the newest may be. `after`: the firing that follows it. */
+/** How late the newest may be. `after`: the firing that follows it, up to which it is made up for (R-707). */
 function windowOf(a: Automation, newest: Firing, after: Firing | null): number {
   if (a.job?.runner === 'reminder') return a.trigger.kind === 'once' ? REMINDER_LATE_MS : Infinity;
   if (a.trigger.kind === 'once') return ONCE_WINDOW_MS;
   if (a.trigger.kind === 'cron' && a.trigger.window !== undefined) return a.trigger.window * MINUTE;
-  return Math.min(LONGEST_WINDOW_MS, after === null ? Infinity : after.at - newest.at);
+  const gap = after === null ? Infinity : after.at - newest.at;
+  return a.brief === true ? Math.min(BRIEF_WINDOW_MS, gap) : gap;
 }
 
 /** What becomes of every firing up to now: at most one is run (rule 13). */
 export function decide(a: Automation, first: Firing, owner: string, now: number): Missed {
-  const t = a.trigger as TimeTrigger;
+  const t = timesOf(a, a.trigger as TimeTrigger);
   const due: Firing[] = [first];
   let next: Firing | null = null;
   // After a very long time only what may still count is gone through.
@@ -122,7 +125,9 @@ export const tooLate = (a: Automation, dueAt: number, owner: string, now: number
   if (a.trigger.kind !== 'cron' && a.trigger.kind !== 'once') return false;
   if (a.missed === 'skip') return false;
   const firing = { at: dueAt, key: `t:${dueAt}`, zone: owner };
-  return now - dueAt > Math.max(ON_TIME_MS, windowOf(a, firing, nextFiring(a.trigger, owner, dueAt)));
+  return (
+    now - dueAt > Math.max(ON_TIME_MS, windowOf(a, firing, nextFiring(timesOf(a, a.trigger), owner, dueAt)))
+  );
 };
 /** The next times, for a sheet. */
 export function nextTimes(t: TimeTrigger, owner: string, now: number, count = 3): number[] {

@@ -10,13 +10,20 @@
     public private(set) var asked: [JSONValue] = []
     /// What the next import finds. Nil: a list of plug-ins.
     public var next: ExtensionShown? = Self.garden
-    /// Why the next import finds nothing.
+    /// Why the next import finds nothing, and what the daemon names with it.
     public var fails: String?
+    public var fault: (code: String, field: String?, reason: String?)?
+    /// The versions that a link fits, each with the folder that is left of it then.
+    public var meanings: [(version: String, subdir: String?)] = []
     /// What is no plug-in itself but a list of them, as an archive can be.
     public var isList = false
+    /// Why no server of one becomes a connection.
+    public var refuses: String?
     /// It takes until this is taken back.
     public var isSlow = false
-    public private(set) var stopped = false
+    /// The names of the imports that were ended, and whether the last one was.
+    private var stops: Set<String> = []
+    public var stopped: Bool { stops.contains("imp_plug_\(asked.count)") }
     /// Those that were signed, removed or refused, in order.
     public private(set) var ended: [String] = []
 
@@ -46,6 +53,24 @@
       "skipped":[{"path":"photos.zip","reason":"an archive in it is not unpacked"}]}
       """)
 
+    /// The same one, installed on a daemon whose bots have a Mac of their own.
+    public static var withPrograms: ExtensionShown {
+      var one = garden
+      (one.state, one.proposalId) = (.installed, nil)
+      one.items = one.items.map { item in
+        switch item {
+        case .script(var script):
+          script.unsupported = nil
+          return .script(script)
+        case .localServer(var server):
+          server.unsupported = nil
+          return .localServer(server)
+        default: return item
+        }
+      }
+      return one
+    }
+
     /// The same one, installed, with a new version that waits.
     public static var withUpdate: ExtensionShown {
       var one = garden
@@ -65,6 +90,13 @@
         {"what":"changed","path":"skills/sowing/SKILL.md"},{"what":"new","path":"skills/weeding/SKILL.md"},
         {"what":"gone","path":"skills/slugs/SKILL.md"},{"what":"gone","path":"hooks/hooks.json"}]}
         """)
+      return one
+    }
+    /// The same one, which a routine has used and whose server is connected.
+    public static var leanedOn: ExtensionShown {
+      var one = withUpdate
+      one.routines = ["Water the beds"]
+      one.connections = [ExtensionConnection(id: "acc_seeds", name: "Seeds")]
       return one
     }
     /// Its files on the Mac are other ones now.
@@ -128,10 +160,9 @@
 
     fileprivate mutating func begin(_ source: JSONValue) -> String {
       asked.append(source)
-      stopped = false
       return "imp_plug_\(asked.count)"
     }
-    fileprivate mutating func stop() { stopped = true }
+    fileprivate mutating func stop(_ id: String) { stops.insert(id) }
 
     /// What has become of the last import.
     fileprivate mutating func now(_ id: String) throws -> ImportAnswer {
@@ -143,12 +174,32 @@
         return try JSONDecoder().decode(ImportAnswer.self, from: JSONEncoder().encode(all))
       }
       func failed(_ why: String) throws -> ImportAnswer {
-        try answer("failed", .object(["message": .string(why)]))
+        var report: JSONObject = ["message": .string(why)]
+        if let fault {
+          var details: JSONObject = [:]
+          details["field"] = fault.field.map(JSONValue.string)
+          details["reason"] = fault.reason.map(JSONValue.string)
+          report["error"] = .string(fault.code)
+          report["details"] = .object(details)
+        }
+        return try answer("failed", .object(report))
       }
-      if stopped { return try failed("the import was stopped") }
+      if stops.contains(id) { return try failed("the import was stopped") }
       if isSlow { return try answer("reading", .object([:])) }
       if let fails { return try failed(fails) }
       let (kind, entry) = Self.said(asked.last)
+      if kind == "link", !meanings.isEmpty {
+        let all = meanings.map { one in
+          var source: JSONObject = [
+            "kind": .string("git"), "url": .string("https://github.com/example/garden"),
+            "version": .string(one.version),
+          ]
+          source["subdir"] = one.subdir.map(JSONValue.string)
+          return JSONValue.object(source)
+        }
+        return try answer("ready", .object(["meanings": .array(all)]))
+      }
+      if isList, kind == "link" { return try answer("ready", Self.listOnTheWeb) }
       if isList, kind != "catalogue" {
         return try failed("this folder holds no plug-in and no skill")
       }
@@ -184,6 +235,14 @@
       "text":"The list does not say which commit it means, so nobody could say what would come."}]}}
       """)
 
+    private static let listOnTheWeb: JSONValue = made(
+      """
+      {"catalogue":{"name":"Example Gardens","entries":[
+      {"name":"Garden Helper","description":"What to sow","version":"1.0.0","state":"can_import",
+      "text":"Its files are in this list.","source":{"kind":"catalogue","entry":"Garden Helper",
+      "in":{"kind":"git","url":"https://github.com/example/garden","commit":"\(digit("c", 40))"}}}]}}
+      """)
+
     /// The yes or the no of the owner.
     fileprivate mutating func resolve(_ id: ProposalId, accepts: Bool) {
       guard let at = all.firstIndex(where: { $0.proposalId == id }) else { return }
@@ -208,6 +267,34 @@
       )
       (all[at].source, all[at].git, all[at].files) = (update.source, update.git, update.files)
     }
+    /// A server of it becomes a connection. Nil: this names none of these.
+    public mutating func add(_ fields: JSONObject, as account: AccountId) -> AccountAnswer? {
+      guard case .object(let given)? = fields["definition"],
+        case .object(let named)? = given["plugIn"], case .string(let space)? = fields["space"],
+        case .string(let id)? = named["id"], case .string(let name)? = named["server"],
+        let at = all.firstIndex(where: { $0.id == id && $0.state == .installed })
+      else { return nil }
+      var hosts: [String] = []
+      if case .array(let more)? = given["hosts"] {
+        hosts = more.compactMap { if case .string(let host) = $0 { host } else { nil } }
+      }
+      var isHere = false
+      all[at].items = all[at].items.map { item in
+        guard case .localServer(var server) = item, server.name == name else { return item }
+        server.added = ExtensionServerAdded(
+          accountId: account, space: space, older: false,
+          hosts: Set(server.hosts + hosts).sorted(), refused: [])
+        isHere = true
+        return .localServer(server)
+      }
+      guard isHere else { return nil }
+      return AccountAnswer(accounts: [
+        ConnectionView(
+          id: account, service: "mcp.address", space: space, label: name, rev: 1,
+          words: .notFinished, paused: false, next: .key, deadlines: [], bots: [],
+          can: ConnectionCan(reads: [], asks: []))
+      ])
+    }
     fileprivate mutating func remove(_ id: String) -> Bool {
       guard all.contains(where: { $0.id == id }) else { return false }
       all.removeAll { $0.id == id }
@@ -217,6 +304,14 @@
   }
 
   extension FakeDaemon {
+    /// Asked before any stand-in answers, for the one of the connections would take the server of a plug-in too.
+    func checkPlugIn(_ method: String, _ path: String, _ fields: JSONObject) throws {
+      guard let why = plugIns.refuses, method == "POST", path == "/accounts",
+        case .object(let definition)? = fields["definition"], definition["plugIn"] != nil
+      else { return }
+      throw Refusal(.notFound, why)
+    }
+
     /// Nil: it is about something else.
     func answerPlugIns(_ method: String, _ words: [String], _ fields: JSONObject) throws -> Data? {
       switch (method, words[0], words.count) {
@@ -225,6 +320,8 @@
       case ("DELETE", "extensions", 2):
         guard plugIns.remove(words[1]) else { throw refusal(.notFound) }
         return try json(["id": words[1]])
+      case ("POST", "accounts", 1):
+        return try plugIns.add(fields, as: "acc_plug_in").map { try json($0) }
       case ("POST", "imports", 1) where fields["kind"] == .string("extension"):
         guard case .object(let input)? = fields["input"], let source = input["source"] else {
           throw refusal(.invalidArgument)
@@ -233,7 +330,7 @@
       case ("GET", "imports", 2) where words[1].hasPrefix("imp_plug_"):
         return try json(plugIns.now(words[1]))
       case ("POST", "imports", 3) where words[1].hasPrefix("imp_plug_"):
-        plugIns.stop()
+        plugIns.stop(words[1])
         return try json(ImportStarted(importId: words[1]))
       default: return nil
       }

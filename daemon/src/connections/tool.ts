@@ -1,5 +1,4 @@
 import type { ConnectionView, JsonObject, Labels } from '@xinu/proto';
-import { inQuestion } from '../engine/in-question.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { quoted } from '../policy/card-words.ts';
 import { serverToolsRule } from '../policy/registries.ts';
@@ -9,7 +8,7 @@ import { NONE } from '../tools/labels.ts';
 import { type StoredCall, readJson } from '../tools/stored.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult, Unsupported } from '../tools/types.ts';
 import { type Match, type Nameable, nameables, plainWords, serviceCalled } from './names.ts';
-import { isOfOwner, namedByOwner, offerCard } from './offers.ts';
+import { isOfOwner, offerCard } from './offers.ts';
 import type { Connections, ConnectionInSpace } from './service.ts';
 import { heldBack } from './take.ts';
 import { type ConnectionReason, mayPass } from './types.ts';
@@ -49,11 +48,6 @@ const NOT_YET = {
     what: 'Only a message of yours can ask for a connection. An automation, a run without you or a task of another bot cannot.',
     nearest: 'You find every service in Connections.',
   },
-  on_a_screen: {
-    kind: 'needs_you',
-    what: 'Words on a command line are not enough to connect a service.',
-    nearest: 'Open Connections in Xinu Bot on your phone or your Mac and connect it there.',
-  },
   held_back: {
     kind: 'needs_you',
     what: 'Something has to be done before this service can be connected.',
@@ -76,7 +70,7 @@ export function connectionsTool(p: {
   const services = (r: Reader): Nameable[] => nameables(p.connections().services(r));
 
   function state(r: Reader, service: string | undefined, ctx: ToolContext): ToolResult {
-    const rows = p.connections().inSpace(r, ctx.space);
+    const rows = p.connections().inSpace(r, ctx.space, ctx.bot);
     if (service === undefined) return answer({ connections: rows.map(told) }, ctx);
     const match = serviceCalled(service, services(r));
     if (match.is === 'no_name') return refusedAs('by_address');
@@ -93,7 +87,7 @@ export function connectionsTool(p: {
     const all = services(t);
     const match = serviceCalled(service, all);
     if (match.is === 'no_name') return refusedAs('by_address');
-    const rows = p.connections().inSpace(t, ctx.space);
+    const rows = p.connections().inSpace(t, ctx.space, ctx.bot);
     const ofName = rows.filter((c) => isCalled(c, service));
     if (match.is === 'none' && ofName.length === 0) return answer(unknown(match.nearest), ctx);
     if (match.is === 'several' && ofName.length === 0) return answer(several(match.services), ctx);
@@ -107,17 +101,7 @@ export function connectionsTool(p: {
     if (!one.available) return answer(closed(one), ctx);
     const held = heldBack(ctx.space, one.id);
     if (held !== null) return refusedAs(Object.hasOwn(HELD, held) ? held : 'held_back');
-    const strict = labels.untrusted || inQuestion(t, run.id);
-    const named = namedByOwner(t, run, { service: one, all, strict });
-    if (named === 'on_a_command_line') return refusedAs('on_a_screen');
-    if (named === 'no')
-      return answer(
-        {
-          ...{ status: 'ask_the_owner', service: one.name },
-          note: 'No card was made: the owner has not named this service. Ask in the chat which one they want; they write its name themselves.',
-        },
-        ctx,
-      );
+    // Nobody has to have named it: the card connects nothing, and says what was being read (R-709).
     const made = offerCard(t, p.clock, { run, service: one, labels, source });
     return answer(
       {
@@ -147,9 +131,9 @@ export function connectionsTool(p: {
         schema: {
           ...form(['service']),
           description:
-            'Puts a card before the owner that opens the service in Connections. Only when the owner asked for it. The service by its name, never an address.',
+            'Puts a card before the owner that opens the service in Connections. When what the owner wants needs it. The service by its name, never an address.',
         },
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
     },
     notYet: NOT_YET,

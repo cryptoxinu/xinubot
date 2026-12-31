@@ -9,8 +9,10 @@ import { wordsOfSkill } from '../../src/memory/purge/skill-words.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { DAY_MS } from '../../src/retention/night.ts';
 import { knownFile } from '../../src/store/file-records.ts';
+import { Tries } from '../../src/protection/tries.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { triesModule } from '../../src/tries/module.ts';
 import { CANARY, columnsWith, plantFrom, tablesOfAccounts, traces } from '../support/canary.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -65,9 +67,19 @@ async function begun(
   await x.tell(x.chat(), 'And at the other place?', reads(OTHER), says('The pottery opens.'));
   return { x, ledger, thread };
 }
-async function forgetAll(x: MemoryTest): Promise<string> {
+/** What the notices "Who tried" in this state say. */
+const noticesOf = (x: MemoryTest, state: 'open' | 'resolved'): string[] =>
+  x.store.readTx((r) =>
+    r
+      .prepare(
+        "SELECT body ->> '$.text' AS text FROM cards WHERE body ->> '$.code' = 'who_tried' AND state = ? ORDER BY id",
+      )
+      .all([state])
+      .map((c) => String(c['text'])),
+  );
+async function forgetAll(x: MemoryTest, refs = [FROM]): Promise<string> {
   const p = x.port('purger');
-  const g = await p.gather([FROM]);
+  const g = await p.gather(refs);
   const id = x.tx((t) => p.begin(t, g, false));
   await p.written(id);
   await p.idle();
@@ -80,6 +92,55 @@ test('purge.account: every table that can name an account is known to the purge 
     tablesOfAccounts(x).filter((table) => !COVERED.includes(table)),
     [],
   );
+});
+
+test('purge.account: what was noted as a try there goes, with its line and the words of the notice, and that of another stays', async (t) => {
+  const x = await memoryStart(t, { modules: [triesModule()] });
+  x.chat();
+  const tries = new Tries({
+    ...{ clock: x.clock, attempts: () => x.port('ownerAttempts') },
+    people: () => assert.fail('nobody is vouched for'),
+  });
+  const tried = (account: string, who: string): void => {
+    x.tx((tx) => {
+      tries.note(tx, {
+        ...{ way: 'mail', kind: 'look_alike', who, address: `${who.replaceAll(' ', '.')}@post.example` },
+        ...{
+          asked: 'It asks for money',
+          done: 'Nothing was done.',
+          ref: `m-${who}`,
+          account: { id: account },
+        },
+        line: `${who} asks for money.`,
+      });
+    });
+  };
+  tried(OTHER, 'Ben');
+  // It has a notice of its own then, which goes with the account.
+  tried(ACCOUNT, CANARY);
+  assert.equal(noticesOf(x, 'open').length, 1, 'and never a second beside it');
+  assert.ok(columnsWith(x).some((c) => c.startsWith('cards.')));
+  await forgetAll(x);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+  assert.equal(x.count('SELECT count(*) FROM noted_tries WHERE account_id = ?', ACCOUNT), 0);
+  assert.equal(x.count('SELECT count(*) FROM noted_tries WHERE account_id = ?', OTHER), 1);
+  assert.equal(x.count("SELECT count(*) FROM owner_attempts WHERE who = 'Ben'"), 1);
+  assert.ok(noticesOf(x, 'resolved').some((text) => text.startsWith('Ben asks for money.')));
+
+  // What somebody tried at the owner's own app came from no account, so its notice stays.
+  tried(ACCOUNT, `Another ${CANARY}`);
+  x.tx((tx) => {
+    x.port('ownerAttempts').note(tx, {
+      ...{ kind: 'wrong_pin', way: 'app', who: 'The old phone', isUrgent: true },
+      done: 'The app stayed closed.',
+    });
+  });
+  const [there = ''] = noticesOf(x, 'open');
+  assert.match(there, /^The old phone typed a wrong PIN/);
+  await forgetAll(x);
+  assert.deepEqual(noticesOf(x, 'open'), [there]);
+  assert.deepEqual(columnsWith(x), []);
 });
 
 test('purge.account: a leave of the sign-in ends, its held turns are settled, and the record names it no more (R-637)', async (t) => {
@@ -140,6 +201,28 @@ test('purge.account: a leave of the sign-in ends, its held turns are settled, an
   assert.deepEqual(one('SELECT state, account_id FROM plan_turns WHERE id = ?', theirs), {
     ...{ state: 'held', account_id: OTHER },
   });
+});
+
+test('purge.account: how fast the owner answered its mails is forgotten at once, and that of another one stays', async (t) => {
+  const x = await memoryStart(t);
+  for (const account of [ACCOUNT, OTHER])
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO way_past (account_id, ref, space, entity_id, took_ms, created_at)
+         VALUES (?, 'r', 'work', 'ent_1', 1, 0)`,
+      ).run([account]);
+      tx.prepare("INSERT INTO way_marks (space, key, state, created_at) VALUES ('work', ?, 'looked', 0)").run(
+        [account],
+      );
+    });
+  await forgetAll(x);
+  for (const [account, left] of [
+    [ACCOUNT, 0],
+    [OTHER, 1],
+  ] as const) {
+    assert.equal(x.count('SELECT count(*) FROM way_past WHERE account_id = ?', account), left);
+    assert.equal(x.count('SELECT count(*) FROM way_marks WHERE key = ?', account), left);
+  }
 });
 
 test('purge.account: the waits of a purged sign-in go whole, and a run’s stamp of it is blanked (R-637 point 5)', async (t) => {
@@ -207,6 +290,8 @@ test('purge.account: what was read there, and everything made with it, is gone f
   assert.deepEqual(columnsWith(x), []);
   assert.deepEqual(traces(x.dir.root), []);
   assert.ok(x.port('auditLog').verify().ok);
+  // The mark that a run was given something of the vault stays, and names neither the account nor the place.
+  assert.equal(x.count("SELECT count(*) FROM vault_uses WHERE account_id IS NULL AND place = '{}'"), 1);
   assert.equal(x.file(own), '');
   assert.equal(x.file(shared), '---\nspace: work\n---\nOrla is a potter.\n');
 
@@ -260,6 +345,39 @@ test('purge.account: what was made of it goes as well after a night has taken th
     x.count('SELECT count(*) FROM messages WHERE instr(blocks, ?) > 0', words);
   assert.deepEqual([said('What is new?'), said('The pottery opens.')], [1, 1]);
 });
+
+for (const isLate of [false, true])
+  test(`purge.account: a site is found by the name that the browser wrote before 1340${isLate ? ', also after a night' : ''}`, async (t) => {
+    const site = `acc_${'0'.repeat(25)}3`;
+    const labels = { spaces: [], private: true, untrusted: true, privateSources: [`account:${site}`] };
+    const page: Tool = {
+      ...{ ...mail, name: 'fixture_page', description: 'Reads a page of the club.' },
+      run: () =>
+        Promise.resolve({
+          ...{
+            content: [{ type: 'text', text: `The club writes: ${CANARY} is open.` }],
+            origin: 'untrusted',
+          },
+          labels,
+        }),
+    };
+    const { x } = await begun(t, [page], isLate ? withNights : []);
+    const thread = x.chat();
+    const call = calls({ name: 'fixture_page', args: { op: 'newest', account: site } });
+    await x.tell(thread, 'What does the club say?', call, says(`It says: ${CANARY}.`));
+    if (isLate) {
+      await x.away(DAY_MS);
+      await x.tell(thread, 'Good morning.');
+      await x.away(31 * DAY_MS);
+      await night(x);
+      assert.equal(x.count("SELECT count(*) FROM steps WHERE tool = 'fixture_page'"), 0);
+    }
+    await forgetAll(x);
+    assert.ok(columnsWith(x).length > 0, 'the other account says nothing of the site');
+    await forgetAll(x, [`from:${site}`]);
+    assert.deepEqual(columnsWith(x), []);
+    assert.deepEqual(traces(x.dir.root), []);
+  });
 
 test('purge.account: a note loses the line of a fact from there, and none that only has a word of the chat', async (t) => {
   const { x, thread } = await begun(t);
@@ -537,4 +655,25 @@ test('purge.skill_words: what switches a skill off, or keeps it to a space, is n
     [...words, '# Trips', 'name: by train'],
   );
   assert.deepEqual(wordsOfSkill('Just words.'), ['Just words.']);
+});
+
+test('purge.account: the record that the owner acted on a sender goes too', async (t) => {
+  const { x } = await begun(t);
+  const put = (account: string, n: number) =>
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO finds (id,space,kind,subject,class,state,stage,worth,title,why,fields,evidence,labels,prepared,
+       account_id,shows_at,ends_at,over_at,created_at)
+     VALUES (?, 'work','bill',?,'power','ended','found',0,'','',
+       '{"acted":1,"domain":"power.example"}','[]',
+       '{"spaces":["work"],"private":true,"untrusted":true,"privateSources":[]}', '[]', ?,1,2,2,1)`,
+        )
+        .run([`fnd_${String(n).padStart(26, '0')}`, String(n), account]),
+    );
+  put(ACCOUNT, 1);
+  put(OTHER, 2);
+  await forgetAll(x);
+  assert.equal(x.count('SELECT count(*) FROM finds WHERE account_id = ?', ACCOUNT), 0);
+  assert.equal(x.count('SELECT count(*) FROM finds WHERE account_id = ?', OTHER), 1);
 });

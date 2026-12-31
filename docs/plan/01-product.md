@@ -913,7 +913,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 30 | Built-in document editor | Skip | Ordinary files are enough | Files in a workspace |
 | 31 | Library of skills, notes and files | Should | Helps browsing once content grows | A view over the home folder and blobs |
 | 32 | Tasks with status | Must | Long work must be visible from the phone | `tasks`, runs, `progress` card |
-| 33 | Owned outcomes with success criteria | Later | Trackers and automations come first | A tracker plus an automation |
+| 33 | Owned outcomes with success criteria | Should | "20 books this year" is a sentence, and what it needs is counted already | An aim with a number on a tracker: one card, and a word when it falls behind or is reached (R-653) |
 | 34 | Inbox of things that need the owner | Must | One place to act | Inbox |
 | 35 | Search and command palette | Should | Bots can search from day one; app search follows | `session_search`, full-text index |
 | 36 | Separate chat window | Must | A thread or the inbox opens in a window of its own in the Mac app | L35b |
@@ -943,7 +943,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 50 | Shell and files on the owner's Mac | Must | Core agent work | Sandboxed workspace; no open host shell by default |
 | 51 | Desktop control of Mac apps | Must | Owner ask; the locked host needs a node, so it comes first in Phase 6, with the node it runs on | `computer` tool on a second Mac paired as a node |
 | 52 | Guided macOS permissions | Must | Texting and calendar fail without them; Phase 2 | The window "Permissions" in Xinu Host: one row and one button for each, in a fixed order, with a check (R-196) |
-| 53 | Approval modes | Must | Base of owner control | `read_only`, `ask`, and `run_everything`, which the apps call "Full access" (R-163); `auto_review` is row X29 |
+| 53 | Approval modes | Must | Base of owner control | `read_only`, `ask`, and `run_everything`, which the apps call "Full access" (R-163); the second look is row X29 |
 | 54 | Allow and always-ask rules | Must | Owner ask, with block added | Per-thing rules, `rules.yaml` |
 | 55 | Scoped and timed grants | Must | Avoids repeated questions | Just this once, this task, from now on, never. "From now on" adds a term to the bot's mandate; a standing permission exists only there (R-153) |
 | 56 | Approve from the phone | Must | The owner is often away from the host | Approval push with Face ID |
@@ -965,7 +965,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 66 | A Slack or Teams app per bot | Skip | Serves other people; the owner's Slack is row 65 | None |
 | 67 | Text the bot at its own number | Skip | The iPhone app replaces it | iPhone app |
 | 68 | Message sync through a paired phone | Skip | The host reads Messages directly | `apple.*` Messages |
-| 69 | Bot e-mail address | Later | Forwarded mail can trigger work later | Mail filter on a dedicated mailbox |
+| 69 | Bot e-mail address | Later | The owner makes a mailbox, connects it like any other and signs which bot it belongs to and from which addresses only they write. The bot reads a mail from there and says in the chat what it could do with it; no mail is an order, and mail from anywhere else starts nothing | `mail:<account id>:of_bot`, automation `own-post` (R-676) |
 | 70 | Vault: logins, cards, identity papers, bank details, codes, keys, notes | Must | Owner ask: the bot keeps anything the owner gives it, encrypted, and saves it without being told. Phase 2 for keeping and showing, Phase 4 for using and for paying with a card | One item model (R-310); a chip in chat with no question (R-311); "Always", "Ask me" or "Never" for each item, every item at "Ask me" (R-316); a value shown on the owner's device after Face ID (R-320); the checkout gate (R-324). The reference product's masked form and camera scan have their counterparts in L81 and L84 |
 | 71 | Secret entry the model never sees | Must | Connections need keys from the first day | Keychain storage; secure form outside the chat (Arch 15) |
 
@@ -1048,7 +1048,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | X27 | Undo after Send | Must | A wrong send is noticed in the first seconds | 10 seconds, or 0 to 30; `delete_own` for a Slack message that a bot posted |
 | X28 | Put a bot away | Should | A roster that grows needs a drawer; Phase 2 | An archived bot: out of roster and prefix, automations off, memory kept, no signature |
 | X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
-| X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
+| X29 | A model that reviews actions (`second_look`) | Built, off | It is a brake and no gate: it can make a question of what the rules would let go to others, and can allow nothing. The owner switches it on | `daemon/src/policy/second-look.ts` (R-676) |
 | X31 | Freedom inside a balance | Must | An assistant that asks all day is not used. The owner decides once how much a bot may do | Full access as one signed choice at set-up; a mandate for each larger piece of work, with terms, reach, a balance, a report and an end; Stop and Shrink in one tap; lane L42, Phase 2 (D45) |
 | X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet with one currency and one limit on loss; trading on paper first; one order once; instant stop; lane L43 (D46, R-169) |
 | X33 | Systems a bot builds | Must | The owner asks for things that must keep working; a model call each day is neither cheap nor testable | Code with tests and its own data, as jobs that sleep; health in one line; repair inside the sheet; lane L41a in Phase 3, pages and forms in L41b (D47) |
@@ -1078,7 +1078,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | X82 | Tiles: on, off, a level, a colour, a temperature | Must | "See the icons to turn things on and off", on both apps, at the speed of a switch | Rooms on the iPhone and the Mac, drawn by the app from one answer; a tap sets and a hold opens the part; every value says where it comes from and how old it is; a device that does not answer says since when, and the line above the rooms names it. The daemon's part is lane L92a and Rooms is lane L92i, both Phase 2 (R-469 to R-474) |
 | X83 | The house in the chat | Must | Conversation first: "turn everything off but the hall" is one sentence | A grammar in code reads the common sentences with 0 model requests; names as he says them; a card with what was done and "Undo". Lanes L92a and L92i (R-470, R-475) |
 | X84 | Automations of the house, made by talking | Must | An automation costs no model request | One model request to make a rule, none to run it; the sentence is written by code; "would have run" against his own week; history and "why did the light go on?" answered from the log. Lane L92b, Phase 3, on the scheduler of L19 (R-479 to R-484) |
-| X85 | Locks, garage doors and alarms behind his signature | Must | A house that a mail could open is worse than no smart home | Three classes of acts set by code; a guarded act needs his signature from his device; his own tap asks his face at once; "Always", "Ask me" or "Never" for each such part; a run that has read text from outside can neither move one nor ask to, and gets a refusal with no card. Lane L92c, Phase 3 (R-476 to R-478) |
+| X85 | Locks, garage doors and alarms behind his signature | Must | A house that a mail could open is worse than no smart home | Three classes of acts set by code; a guarded act needs his signature from his device; his own tap asks his face at once; "Always", "Ask me" or "Never" for each such part; his own order counts whatever else was read beside it, and a text from outside that asks for it gets a refusal with no card (R-709). Lane L92c, Phase 3 (R-476 to R-478) |
 | X86 | Help for a device with no direct route | Must | A device without a direct route is still wanted | The bot reads the maker's own documents, names the way that exists, leads him through it, with a maker's account and its key on the secure form, and tests by reading first; a connector described as data, and one the bot builds where that is not enough. Lanes L92d, Phase 3, and L92h, Phase 4 (R-467, R-468) |
 | X87 | The house outside the app | Should | A lamp should not need the app opened | A widget, a control for Control Centre and the lock screen, Siri and Shortcuts. Lane L92e, Phase 5 (R-474, point 8) |
 | X88 | A new device paired from the phone | Should | Until then a new Matter device is added to Apple Home or its maker's app first | The iPhone gives the device its network and hands it to the host. Lane L92f, Phase 5, only on a yes of spike E26 (R-466) |
@@ -1210,7 +1210,7 @@ meant to hurt somebody or is plainly a crime against somebody. It says so in one
   the owner is asked.
 - A search index of the owner's files, a crawl of their folders, or a file opened before the owner picked it.
 - Calling back a mail or a text once the undo time has passed.
-- A model that approves or reviews actions (row X29).
+- A model that approves actions. One that can only make a question of them is row X29.
 - Phone calls to private people, calls without a signature for that one call (R-643), and bots that join meetings.
 - A bot that chats with other people on its own. Other people receive only what the owner approved, or what a choice
   or a term the owner signed allows.
@@ -1245,7 +1245,7 @@ A default holds until the owner of an installation chooses otherwise. Other file
 | 5 | Which model providers may receive Work content | Only providers the owner has a direct account with and has marked for Work. Never fail over Work content to an unmarked provider. |
 | 6 | Which past messages may be used to build voices | Sent messages from the last 12 months, sampled on the host after the owner has set the audience of the people they write to most. Eight accepted examples a voice are enough. |
 | 7 | Quiet hours and the daily notification cap | 22:00 to 07:00 local time and 8 a day. Approvals the owner is waiting for and travel reminders are exempt. |
-| 8 | How long an approval stays valid | 60 minutes for sends and writes, 5 minutes for a credential. For a draft the clock starts when the owner taps Send. An open draft is kept for 7 days after its last edit and can be reopened after that. |
+| 8 | How long an approval stays valid | 60 minutes for a draft, from the tap on Send; 5 minutes for a credential, and then one tap asks anew. What a run asks for waits until the owner answers (R-707). An open draft is kept for 7 days after its last edit and can be reopened after that. |
 | 9 | Password storage, and what else the bot may keep | What the owner gives it, card numbers included, is saved by itself, encrypted, with "Always", "Ask me" or "Never" for each item (R-310 to R-329). |
 | 10 | Where desktop control runs first | A second Mac, paired as a node, because the host is normally locked. The virtual machine waits until a task has failed without it. |
 | 11 | How much live voice chat matters | Dictation until Phase 5, then push-to-talk. Decide on hands-free chat after that. |

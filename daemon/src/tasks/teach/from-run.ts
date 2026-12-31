@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { OLD_SOURCE } from '../../connections/registry.ts';
 import { runsOfOrder } from '../../engine/again.ts';
 import { type Reader, atReset } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -7,6 +8,7 @@ import type { Day } from '../../memory/dates.ts';
 import { siteKey } from '../../policy/named-sites.ts';
 import type { BlobStore } from '../../store/index.ts';
 import { BROWSER_TOOL } from '../../tools/browser/browser-tool.ts';
+import { HEALTH_RUN } from '../../tools/labels.ts';
 import type { StoredCall } from '../../tools/stored.ts';
 import { FETCH_TOOL } from '../../tools/web/fetch-tool.ts';
 import { citedIn } from '../../web/results.ts';
@@ -80,7 +82,10 @@ export function didIn(r: Reader, blobs: Blobs, threadId: string, runId: string):
   const accounts = new Set<string>();
   for (const s of steps) {
     const { privateSources } = JSON.parse(String(s['labels'])) as Labels;
-    for (const x of privateSources) if (x.startsWith('acc_')) accounts.add(x.split('/')[0] ?? x);
+    for (const x of privateSources) {
+      const [id = ''] = x.replace(OLD_SOURCE, '').split('/');
+      if (id.startsWith('acc_')) accounts.add(id);
+    }
     for (const origin of readIn(blobs, s)) {
       const key = siteKey(origin);
       if (!places.has(key)) places.set(key, origin);
@@ -112,7 +117,7 @@ export function didBefore(r: Reader, blobs: Blobs, threadId: string, messageId: 
   const runs = r
     .prepare(
       `SELECT x.id FROM runs x WHERE x.thread_id = ?1 AND x.source = 'owner' AND x.parent_id IS NULL
-         AND x.automation IS NULL AND x.state = 'succeeded'
+         AND x.automation IS NULL AND x.state = 'succeeded' AND NOT ${HEALTH_RUN('x.id')}
          AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = x.id AND m.n > ${atReset('?1')}
            AND m.n < (SELECT n FROM messages WHERE id = ?2))
          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = ?2 AND m.run_id = x.id)
@@ -223,7 +228,7 @@ export function madeFromRun(
 ): Made {
   const { said } = did;
   const whole = said.map((s) => ({ messageId: s.messageId, start: 0, end: s.words.length }));
-  const { task, notSure } = madeOf(p, said, { ...o, whole });
+  const { task, notSure, missed } = madeOf(p, said, { ...o, whole });
   const open: Doubted[] = [...notSure];
   const isRead = (s: TaskSource, x: string): boolean =>
     s.origin === undefined ? isCalled(x, s.label) : isAt({ host: hostOf(x) }, s.origin);
@@ -281,6 +286,7 @@ export function madeFromRun(
       ...{ exact, rules, result, madeBy, taughtAt },
     },
     notSure: open,
+    missed,
   };
 }
 const isPlainStep = (text: string): boolean => actsNamed(text).length === 0 && !text.includes('[vault: ');

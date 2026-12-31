@@ -1,3 +1,4 @@
+import { WORK } from '../../desk/work-open.ts';
 import type { ExtensionDifference, Json } from '@xinu/proto';
 import { diffOf } from '../../bots/git/lines.ts';
 import { visible } from '../../policy/odd-characters.ts';
@@ -80,11 +81,41 @@ const placeOf = ({ url, commit, version, subdir }: GitAt): string =>
     ...(version === undefined ? [] : [`which was called ${version} when it was fetched`]),
     ...(subdir === undefined ? [] : [`the folder ${quoted(subdir)}`]),
   ].join(', ');
-/** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
+const READ: Readonly<Record<string, string>> = {
+  mail: 'in a mail',
+  event: 'in an entry of a calendar',
+  slack: 'in a message in Slack',
+  telegram: 'in a message in Telegram',
+  message: 'in a text that you pasted or passed on',
+  file: 'in a file',
+};
+/**
+ * Who named the link, for the sheet. `from`: as the record of addresses says it, `near` for a page beside one that the
+ * owner named, and null when nothing that was read held it. `bot`: its name.
+ */
+export function linkWords(from: string | null, bot: string): string {
+  if (from === 'owner') return 'You named this link.';
+  if (from === 'near') return `You named another page there, and ${bot} chose this link.`;
+  if (from === null)
+    return `You did not name this link. ${bot} did, and nothing that it has read here holds it.`;
+  const where =
+    from === 'search'
+      ? 'in a search of the web'
+      : /^https?:/.test(from)
+        ? `on ${from}`
+        : (READ[from.split(':', 1)[0] ?? ''] ?? 'in something that it has read');
+  return `${bot} found this link ${where}. You did not name it.`;
+}
+
+/**
+ * What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. `named`: who named
+ * its link, when a bot brought it.
+ */
 export function installText(
   r: TrustReport,
   why: 'install' | 'update' | 'back' | 'again',
   whole: string,
+  named = '',
 ): string {
   const name = outsideName(r.name);
   const title = {
@@ -122,6 +153,7 @@ export function installText(
     title,
     `Its name here: ${r.id}`,
     `Its digest: ${r.digest}`,
+    ...(named === '' ? [] : [named]),
     ...(r.version === undefined ? [] : [`Its version, as it says: ${r.version}`]),
     ...(r.author === undefined ? [] : [`Its author, as it says: ${r.author}`]),
     FROM[r.source.kind],
@@ -136,8 +168,18 @@ export function installText(
       ? ['Skills that are the same as before stay as they are. New and changed ones are off.']
       : []),
     ...list('Skills that you can turn on afterwards:', of('skill')),
-    ...list('Programs of its skills. They do not run before Xinu Bot has containers:', of('script')),
-    ...list('Programs with tools. They do not run before Xinu Bot has containers:', of('local_server')),
+    ...list(
+      WORK.open
+        ? "Programs of its skills. They run in the bot's own Mac alone, once you turn the skill on:"
+        : 'Programs of its skills. They do not run before the bot has a Mac of its own:',
+      of('script'),
+    ),
+    ...list(
+      WORK.open
+        ? "Programs with tools. Each runs in the bot's own Mac alone, once you add its tools by a signature of its own:"
+        : 'Programs with tools. They do not run yet:',
+      of('local_server'),
+    ),
     ...list('Servers on the web. This connects none of them:', of('remote_server')),
     ...list(
       'Values that you would fill in. Nothing asks for them yet:',

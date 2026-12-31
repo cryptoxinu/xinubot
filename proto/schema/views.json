@@ -1049,6 +1049,7 @@
         "id": { "$ref": "#/$defs/ViewActionId" },
         "label": { "type": "string", "maxLength": 40 },
         "role": { "type": "string", "enum": ["main", "soft", "quiet"] },
+        "confirm": { "description": "The app asks before it does it.", "type": "boolean" },
         "does": { "$ref": "#/$defs/Does" }
       }
     },
@@ -1092,6 +1093,73 @@
         "text": { "type": "string", "maxLength": 600 }
       }
     },
+    "PageScript": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 524288 }
+      }
+    },
+    "PageField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "kind"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 40 },
+        "label": { "type": "string", "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["text", "number", "date"] },
+        "max": { "type": "integer", "minimum": 1, "maximum": 4096 }
+      }
+    },
+    "PageLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "url"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 40 },
+        "label": { "type": "string", "maxLength": 80 },
+        "url": { "type": "string", "maxLength": 2048 }
+      }
+    },
+    "FreeBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "digest"],
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/PageScript" }, "maxItems": 8 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/PageField" }, "maxItems": 8 },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/PageLink" }, "maxItems": 8 },
+        "digest": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "FreeCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": { "type": "string", "enum": ["get", "set", "act", "size", "field", "link"] },
+        "name": { "type": "string", "maxLength": 40 },
+        "values": { "x-json": true, "type": "object" },
+        "height": { "type": "integer", "minimum": 80, "maximum": 2000 }
+      }
+    },
+    "SketchItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label", "x", "y"],
+      "properties": {
+        "id": { "$ref": "#/$defs/BlockId" },
+        "kind": { "type": "string", "enum": ["box", "circle", "formula", "picture", "bar"] },
+        "label": { "type": "string", "maxLength": 160 },
+        "x": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "y": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "size": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "picture": { "$ref": "common.json#/$defs/Sha256" },
+        "to": { "$ref": "#/$defs/BlockId" }
+      }
+    },
     "View": {
       "description": "What a bot shows: typed data that the apps draw (R-401).",
       "type": "object",
@@ -1120,7 +1188,9 @@
           "description": "Set by code when the owner wants it simpler: a page shows what the card shows, and the rest behind one pill.",
           "type": "boolean"
         },
-        "fixed": { "type": "array", "items": { "$ref": "#/$defs/FixedNote" }, "maxItems": 8 }
+        "fixed": { "type": "array", "items": { "$ref": "#/$defs/FixedNote" }, "maxItems": 8 },
+        "free": { "$ref": "#/$defs/FreeBundle" },
+        "sketch": { "type": "array", "items": { "$ref": "#/$defs/SketchItem" }, "maxItems": 40 }
       }
     }
   }

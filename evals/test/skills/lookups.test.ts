@@ -24,7 +24,9 @@ test('lookups.live_set: a model that looks for the tool passes, and it is told o
   const { report, calls } = await ask(t, looks);
   assert.equal(passed(report), true, table([report]));
   assert.deepEqual([report.asked, report.meant, report.none], [18, 12, 6]);
-  assert.ok(calls.every((c) => c.body.includes('For the weather, opening hours or a place near by')));
+  assert.ok(
+    calls.every((c) => c.body.includes('For weather, hours and nearby places look here before web_search')),
+  );
 });
 
 test('lookups.live_set: a web search in the place of the tool fails, and so does the tool for everything', async (t) => {

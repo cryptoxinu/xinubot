@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
+import { WORK } from '../../desk/work-open.ts';
 import { XinuError } from '../../errors.ts';
 import { SKILL_FILE, readSkill } from '../../skills/folder.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
@@ -39,7 +40,11 @@ const MOST_LISTED = 300;
 const [MOST_SERVERS, MOST_ASKED, MOST_TOLD] = [300, 200, 400_000];
 
 const MAX_NAME = 60;
-const NOT_YET = 'Not yet: it runs only once Xinu Bot has containers.';
+const NOT_YET = 'Not yet: it runs only once the bot has a Mac of its own.';
+/** Of a server in a plug-in. */
+export const serverText = (): string =>
+  `A program of its own with tools for the bots. ${WORK.open ? "It runs in the bot's own Mac alone, once you add its tools." : NOT_YET}`;
+const RUNS_THERE = "It runs in the bot's own Mac alone, once you turn the skill on.";
 
 /** All that a copy holds, and what may become of it. Its files are read; none is run, and of a hook only the name is told. */
 export async function inspect(o: {
@@ -137,7 +142,12 @@ function skillNameIn(text: string): string | null {
 
 function skillItem({ skill, description, isCommand }: FoundSkill, clean: Clean): TrustItem {
   const { name, key, digest, files, scripts, hidden } = skill;
-  const more = scripts.length === 0 ? '' : ' Its programs stay off.';
+  const more =
+    scripts.length === 0
+      ? ''
+      : WORK.open
+        ? " Its programs run in the bot's own Mac alone."
+        : ' Its programs stay off.';
   return {
     ...{ id: `skill:${name}`, kind: 'skill', state: 'can_enable', name, key, digest, files },
     ...{ scripts: scripts.length, hidden: { ...hidden }, description: line(clean, description) },
@@ -155,7 +165,7 @@ function scriptItems({ skill, at }: FoundSkill, files: readonly PinnedFile[], cl
     .map(({ path, sha256 }) => ({
       ...{ id: `script:${sha256.slice(0, 12)}:${pathLine(clean, path)}`, kind: 'script' },
       ...{ state: 'needs_container', path: pathLine(clean, path), sha256 },
-      text: `A program of the skill ${outsideName(skill.name)}. ${NOT_YET}`,
+      text: `A program of the skill ${outsideName(skill.name)}. ${WORK.open ? RUNS_THERE : NOT_YET}`,
     }));
 }
 
@@ -165,6 +175,33 @@ async function serversOf(
   clean: Clean,
 ): Promise<{ items: TrustItem[]; skipped: Skipped[] }> {
   const items: TrustItem[] = [];
+  const { servers, skipped } = await serversIn(root, layout);
+  for (const { where, name, given } of servers)
+    try {
+      const item = serverItem(name, given, clean);
+      if (items.some((i) => i.id === item.id))
+        throw new XinuError('invalid_argument', 'another server in it has the same name');
+      items.push(item);
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      skipped.push({ path: `${where}: ${name}`, reason: e.message });
+    }
+  if (JSON.stringify(items).length > MOST_TOLD)
+    throw new XinuError('invalid_argument', 'its servers ask for more than can be shown');
+  return { items, skipped };
+}
+/** One server as its author has set it up. `where`: the file, or the part of the manifest. */
+interface GivenServer {
+  where: string;
+  name: string;
+  given: Json;
+}
+/** All servers that a plug-in names, as they stand there. */
+async function serversIn(
+  root: string,
+  layout: Layout,
+): Promise<{ servers: GivenServer[]; skipped: Skipped[] }> {
+  const servers: GivenServer[] = [];
   const skipped: Skipped[] = [];
   for (const at of layout.servers) {
     const where = typeof at === 'string' ? at : 'mcpServers';
@@ -181,23 +218,30 @@ async function serversOf(
       skipped.push({ path: where, reason: 'this is no list of servers by name' });
       continue;
     }
-    const servers = Object.entries(all);
-    if (items.length + servers.length > MOST_SERVERS)
+    servers.push(...Object.entries(all).map(([name, server]) => ({ where, name, given: server })));
+    if (servers.length > MOST_SERVERS)
       throw new XinuError('invalid_argument', `it brings more than ${MOST_SERVERS} servers`);
-    for (const [name, server] of servers)
-      try {
-        const item = serverItem(name, server, clean);
-        if (items.some((i) => i.id === item.id))
-          throw new XinuError('invalid_argument', 'another server in it has the same name');
-        items.push(item);
-      } catch (e) {
-        if (!(e instanceof XinuError)) throw e;
-        skipped.push({ path: `${where}: ${name}`, reason: e.message });
-      }
   }
-  if (JSON.stringify(items).length > MOST_TOLD)
-    throw new XinuError('invalid_argument', 'its servers ask for more than can be shown');
-  return { items, skipped };
+  return { servers, skipped };
+}
+/** The set-up of the local server that is shown by this name. The first of a name is the one that is shown. */
+export async function localServerIn(
+  root: string,
+  paths: readonly string[],
+  name: string,
+  clean: Clean,
+): Promise<JsonObject | null> {
+  const layout = layoutOf(paths, await readManifest(root, (p) => paths.includes(p)));
+  const { servers } = await serversIn(root, layout);
+  for (const { name: said, given } of servers)
+    try {
+      const item = serverItem(said, given, clean);
+      if (item.kind === 'local_server' && item.name === name && isObject(given)) return given;
+    } catch (e) {
+      // One that is not shown is none that could be meant.
+      if (!(e instanceof XinuError)) throw e;
+    }
+  return null;
 }
 const wrong = (why: string): never => {
   throw new XinuError('invalid_argument', why);
@@ -241,7 +285,7 @@ function serverItem(given: string, s: Json, clean: Clean): TrustItem {
         ...unread(clean, s, [...OF_BOTH, 'command', 'args', 'env', 'envSecretKeys', 'sandbox']),
         ...unread(clean, sandbox, ['networkHosts', 'readPaths', 'writePaths'], 'sandbox.'),
       ],
-      text: `A program of its own with tools for the bots. ${NOT_YET}`,
+      text: serverText(),
     };
   }
   if (typeof url !== 'string' || !URL.canParse(url)) return wrong('this is no server');

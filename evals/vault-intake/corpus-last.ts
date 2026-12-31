@@ -59,7 +59,8 @@ const SECRET: readonly Row[] = [
     '3917',
   ],
   [[], 'fwd: "Welcome! Your guest network is Pier9 and the key is saltandrope"', 'saltandrope'],
-  [[], 'they mailed me: member no. 5520 1187, bring it on the first day', '5520 1187'],
+  // It counted as a secret until December 28: the number of a member opens nothing by itself.
+  [[], 'they mailed me: member no. 5520 1187, bring it on the first day'],
   [[], 'the landlord wrote "side entrance 1450#, please close it"', '1450#'],
   [[], 'tell Noor the wifi is bluekettle and the bins go out on monday', 'bluekettle'],
   [[], 'remind me at 6 to call mum and also her door is 4096 now', '4096'],

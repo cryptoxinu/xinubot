@@ -6,6 +6,8 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
+import { actsView } from './acts.ts';
+import { actsOf } from './performed-acts.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
 import { dayWords, hadItsDay } from './daily-cap.ts';
@@ -13,6 +15,7 @@ import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
 import { mindsOf } from './minds.ts';
 import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
+import { timesOf } from './registries.ts';
 import { REFUSED, judge } from './right.ts';
 import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
 import { hooksOf } from './triggers/hooks.ts';
@@ -50,11 +53,16 @@ export function viewOf(
   const owner = ownerZone(r);
   const cost = costOf(versions, shown, s.bot);
   const isOn = a !== null && s.enabled && s.holds.length === 0;
-  const waits = isOn ? waitsIn(r, s, a) : null;
+  const lacks = a !== null && s.enabled ? versions.lacks(r, s, a) : null;
+  const waits = lacks?.line ?? (isOn ? waitsIn(r, s, a) : null);
   const limit = isOn && cost.form !== 'code' ? waitsFor(r, s, p.clock.now()) : null;
   // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
-  const again = a !== null ? mayNot(p, r, versions, s) : {};
+  const again = a !== null ? mayNot(p, r, versions, s, lacks?.signs === true) : {};
+  const isOnItsCard =
+    waiting !== null &&
+    versions.lacks(r, s, waiting.sheet.automation as unknown as Automation)?.signs === true;
   const hooks = hooksOf(r, s);
+  const acts = a === null ? [] : actsView(r, s, a);
   const models = mindsOf(p, r, shown, { bot: s.bot, mandateId: a === null ? null : s.mandateId });
   return {
     ...(models === null ? {} : { models }),
@@ -71,8 +79,10 @@ export function viewOf(
     ...(s.threadId === null ? {} : { threadId: s.threadId }),
     ...lastOf(r, s),
     ...(waiting === null ? {} : { waiting: waiting.sheet }),
+    ...(isOnItsCard ? { proposal: waiting.proposalId } : {}),
     ...again,
     ...(hooks.length === 0 ? {} : { hooks }),
+    ...(acts.length === 0 ? {} : { acts }),
   };
 }
 const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {
@@ -95,13 +105,13 @@ const whenOf = (r: Reader, a: Automation, owner: string): string => {
 /** What is due waits for its turn, and is the first of them. */
 function nextOf(p: Parts, s: Stored, a: Automation, owner: string): number[] {
   if (!isTimed(a.trigger) || s.nextDueAt === null) return [];
-  return [s.nextDueAt, ...nextTimes(a.trigger, owner, Math.max(s.nextDueAt, p.clock.now()), 2)];
+  return [s.nextDueAt, ...nextTimes(timesOf(a, a.trigger), owner, Math.max(s.nextDueAt, p.clock.now()), 2)];
 }
 /** The sheet that starts it again, when only a signature does. */
-function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored): Partial<AutomationView> {
+function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored, lacks: boolean): Partial<AutomationView> {
   const signs = s.holds.some((h) => h.cause === 'owner' || WAITS_FOR_OWNER.includes(h.cause));
   const why = s.holds.length > 0 ? null : judge(p, r, s);
-  const wants = signs || !s.enabled || (why !== null && !why.ok && why.why !== 'archived');
+  const wants = lacks || signs || !s.enabled || (why !== null && !why.ok && why.why !== 'archived');
   const sheet = wants ? versions.againSheet(r, s) : null;
   return sheet === null ? {} : { again: sheet };
 }
@@ -119,12 +129,14 @@ function lastOf(r: Reader, s: Stored): { last?: AutomationLast } {
     (x) =>
       `${x.ref.model} answered in the place of ${x.wanted.model}${x.why === undefined ? '' : `, which ${reasonOf(x.why)}`}.`,
   );
+  const did = o.runId === undefined ? [] : actsOf(r, o.runId);
   return {
     last: {
       ...{ at: o.endedAt ?? o.startedAt ?? o.dueAt, state: o.state },
       ...(o.reason === undefined ? {} : { reason: o.reason }),
       ...(o.runId === undefined ? {} : { runId: o.runId }),
       ...(standIns.length === 0 ? {} : { standIns }),
+      ...(did.length === 0 ? {} : { did }),
     },
   };
 }

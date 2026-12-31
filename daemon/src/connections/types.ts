@@ -1,4 +1,4 @@
-import type { ConnectionChoice, Json, JsonObject } from '@xinu/proto';
+import type { ConnectionChoice, Json, JsonObject, SitePage } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { TokenAddress } from './oauth.ts';
@@ -205,6 +205,8 @@ export interface ConnectionDescriptor {
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
   /** During sign-in, the identity just read with these credentials. A later check asks for a fresh proof. */
   proof(a: Account, c: Credentials, identity?: Identity | null): Promise<Proved>;
+  /** Skip the background check while the service has asked this account to wait. */
+  deferQuiet?(account: string): boolean;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   /**
    * For a service whose questions belong to the moment in which they began, such as one that is reached in one network
@@ -227,6 +229,13 @@ export interface ConnectionDescriptor {
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
+  /**
+   * What it keeps on this Mac is of this row alone, also when another one is the same person by now, and it may be there
+   * before the row ever worked. So `forget` is called for each row that goes.
+   */
+  keepsApart?: true;
+  /** Of one where the owner signs in on its own page: opens that, or gives the one that waits (change 1340). */
+  page?: { open(a: Account): Promise<PageOpened>; now(a: Account): PageOpened | null };
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
   choices?(
@@ -331,8 +340,19 @@ export interface SetupGuide {
   steps: SetupStep[];
   /** Tries the values that were entered at the service. Null: they are good. Else one sentence that says what is wrong. */
   check?(entered: Readonly<Record<string, string>>, at: TokenAddress): Promise<string | null>;
+  /**
+   * The service turns a sign-in away on a page of its own, which leads nowhere, so nobody here would hear of it. So the
+   * values are tried before each sign-in, too.
+   */
+  triesFirst?: true;
 }
 
+/** The page to sign in at waits for the owner, with its card. */
+export interface PageOpened {
+  card: string;
+  site: SitePage;
+  until: number;
+}
 export interface OAuthStart {
   url: string;
   state: string;
@@ -341,6 +361,7 @@ export interface OAuthStart {
 }
 export type SignInAnswer =
   | { status: 'connected'; proof?: Proof }
+  | ({ status: 'on_page' } & PageOpened)
   | {
       status: 'pending_identity';
       choiceId: string;

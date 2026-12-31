@@ -1,4 +1,5 @@
 #if DEBUG
+  import CryptoKit
   import Foundation
   import XinuProtocol
   import XinuSigning
@@ -91,6 +92,8 @@
     public var notByYou: [NotByYou] = []
     /// What each device has at work.
     public var work: [DeviceId: [DeviceWork]] = [:]
+    /// Those that were removed as lost.
+    public var lost: Set<DeviceId> = []
     /// How many things in the vault can be seen on it alone.
     public var onlyThere: [DeviceId: Int] = [:]
     /// Otherwise the device that asks is not told how many.
@@ -149,6 +152,10 @@
     }
 
     public var auditPage = 200
+    public var sent: [SentItem] = []
+    public var replacedAfterFirstPart: Data?
+    public var sharedFiles:
+      [String: (space: Slug, folder: FolderId, version: String, bytes: Data)] = [:]
 
     public mutating func note(_ kind: String, _ body: JSONObject = [:], at: Millis? = nil) {
       let (n, before) = (audit.count + 1, audit.last?.hash ?? "")
@@ -226,6 +233,28 @@
         }.filter { part in !settings.faults.contains { $0.component == part.component } }
         return try json(
           HealthAnswer(components: settings.faults + fine, dates: settings.dates))
+      case ["folders"]:
+        if let file = query("file") {
+          guard let entry = settings.sharedFiles[file], entry.space == query("space"),
+            entry.folder == query("folderId"), entry.version == query("version"),
+            let offset = query("offset").flatMap(Int.init), (0...entry.bytes.count).contains(offset)
+          else { throw refusal(.notFound) }
+          let data = offset == 0 ? entry.bytes : (settings.replacedAfterFirstPart ?? entry.bytes)
+          let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+          return try json(
+            FolderFilesPage(
+              files: [], chunk: data.dropFirst(offset).prefix(2).base64EncodedString(),
+              sha256: digest))
+        }
+        return try json(FolderFilesPage(files: [], choices: []))
+      case ["errands"] where query("sent") == "all":
+        let found = settings.sent.filter { item in
+          item.at < (query("before").flatMap(Int.init) ?? Int.max)
+            && (query("q").map { item.what.contains($0) } ?? true)
+        }
+        let page = found.prefix(settings.auditPage)
+        return try json(
+          ErrandsAnswer(errands: [], sent: Array(page), more: found.count > page.count))
       case ["audit", "head"]:
         return try json(
           AuditHead(n: settings.audit.last?.n ?? 0, hash: settings.audit.last?.hash ?? ""))
@@ -275,7 +304,6 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
-        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         guard case .resume(let body) = try owner(fields, [.resume], device) else {
@@ -294,7 +322,6 @@
         settings.isPaused = false
         settings.host.restart.state = .none
         settings.host.restart.expectedBackAt = nil
-        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("host", "leave"):
         guard

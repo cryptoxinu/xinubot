@@ -20,6 +20,11 @@ const tableIn = async (x: Lab): Promise<string> => {
   return sheet?.tables[0]?.id ?? assert.fail('no table');
 };
 const orders = (x: Lab): unknown[] => x.s.column('A');
+/** What the last change said of itself before it was judged: whether something is gone after it. */
+const deletes = (x: Lab): unknown => {
+  const [row] = x.p.read((r) => r.prepare('SELECT facts FROM actions ORDER BY rowid DESC').all([]));
+  return (JSON.parse(String(row?.['facts'])) as JsonObject)['deletes'];
+};
 const TOTAL: Typed[] = ['Total', null, { v: '=SUM(C2:C4)' as string, as: { type: 'NUMBER' } }, null, null];
 
 test('online.rows: thirty rows go in as one batch behind the last one, and what others add meanwhile stays', async (t) => {
@@ -65,10 +70,12 @@ test('online.rows: a sum that nothing names reads new rows, and rows that have g
   // Nobody waits here for the next minute, in which the account may ask its service again.
   x.waits = () => undefined;
   const more = done(await x.edit(x.w, x.source, { op: 'append', table, rows: [order(1), order(2)] }));
+  assert.equal(deletes(x), false);
   assert.deepEqual([more['state'], x.s.at('C7')], ['done', '=SUM(C2:C6)'], JSON.stringify(more));
   done(await x.undo(x.w, more));
   assert.deepEqual([orders(x).length, x.s.at('C5')], [5, '=SUM(C2:C4)']);
   const gone = await allowed(x, await x.edit(x.w, x.source, structure('delete_rows', '4')));
+  assert.equal(deletes(x), true, 'a rule against deleting holds this back');
   assert.equal(x.s.at('C4'), '=SUM(C2:C3)');
   const back = done(await x.undo(x.w, gone));
   assert.equal(back['state'], 'done', JSON.stringify(back));

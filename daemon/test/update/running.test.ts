@@ -16,10 +16,35 @@ import { tempRoot } from '../support/temp-store.ts';
 import { type Updating, isGood, metaOf, takesPhone, updating } from '../support/updating.ts';
 import { postTool, rested, says } from '../support/used-daemon.ts';
 import { type WholeDaemon, inTwoHalves } from '../support/whole-daemon.ts';
+import { fileWork } from './file-work.ts';
 
 const POST: Turn = {
   events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'one' } } }, { stop: 'tool_calls' }],
 };
+
+test('file hold: an update waits for a running file up to the same two minutes as for a run', async (t) => {
+  const u = await updating(t, []);
+  const { d } = u;
+  // Finish startup recovery before the clock jump can make it take this job for an abandoned one.
+  assert.equal(await d.host.need('file-jobs'), 'ready');
+  await fileWork(d);
+  let backed = false;
+  let pausedAt = -1;
+  watchFaults((point) => {
+    if (point === 'after_update_backed_up') backed = true;
+    if (point === 'before_update_paused') pausedAt = d.host.clock.elapsed();
+  });
+  t.after(() => watchFaults(null));
+  await u.sign();
+  await until('the backup ends', () => backed);
+  const start = d.host.clock.elapsed();
+  await d.waited(60_000);
+  const halfway = { pausedAt, state: d.rows('SELECT state FROM file_jobs')[0]?.['state'] };
+  await d.waited(61_000);
+  await u.asksToInstall();
+  assert.deepEqual(halfway, { pausedAt: -1, state: 'running' });
+  assert.ok(pausedAt - start >= 120_000);
+});
 
 test('an update lets the run that is at work say its last word, and then it pauses', async (t) => {
   const modelClock = new FakeClock();
@@ -37,8 +62,9 @@ test('an update lets the run that is at work say its last word, and then it paus
   assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
 });
 
-test('a run that does not end is stopped after two minutes, and what the owner wrote stays', async (t) => {
-  const u = await updating(t, [inTwoHalves('The first ', 'and the last word.')], {
+test('a long run parks across installation and the same run finishes once', async (t) => {
+  const turns = [inTwoHalves('The first ', 'and the last word.'), says('I finished the job.')];
+  const u = await updating(t, turns, {
     modelClock: new FakeClock(),
   });
   const { d } = u;
@@ -48,10 +74,19 @@ test('a run that does not end is stopped after two minutes, and what the owner w
   await until('verified', () => u.asked.includes('verify'));
   d.later(121_000);
   await u.asksToInstall();
-  assert.equal(await d.settled(runId as string), 'cancelled');
+  assert.deepEqual(
+    d
+      .rows('SELECT state, lease_owner FROM runs WHERE id = ?', runId as string)
+      .map((r) => [r['state'], r['lease_owner']]),
+    [['running', 'parked']],
+  );
   const n = await u.asNew();
   await isGood(n);
   assert.equal(metaOf(n, 'paused'), '0');
+  const state = await n.settled(runId as string);
+  assert.deepEqual([state, d.script.seen.length, n.script.seen.length], ['succeeded', 1, 1]);
+  const replies = n.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId as string);
+  assert.equal(replies.filter((r) => String(r['blocks']).includes('I finished the job.')).length, 1);
   assert.match(String(n.rows("SELECT blocks FROM messages WHERE role = 'owner'")[0]?.['blocks']), /Say it\./);
 });
 
@@ -76,7 +111,6 @@ test('a signature that comes before a paused start has seen to what was left is 
 
 test('R-542: what waits for the yes of the owner waits over the update, and goes on with it on the new build', async (t) => {
   const post = postTool();
-  // The account of the model leads to the same place on both builds.
   const u = await updating(t, [POST, says('It is sent.')], { tools: [post] });
   const { d } = u;
   const { runId } = await d.phone.send(await d.thread(), 'Tell them.');
@@ -92,6 +126,8 @@ test('R-542: what waits for the yes of the owner waits over the update, and goes
   assert.equal(await n.approve(), runId);
   assert.equal(await n.settled(runId as string, 'needs_owner'), 'succeeded');
   assert.equal(post.ran.length, 1);
+  assert.deepEqual([d.script.seen.length, n.script.seen.length], [1, 1]);
+  n.script.check();
 });
 
 test('R-542: the bots go on during the backup, and stand still only for the copy and the change', async (t) => {
@@ -364,3 +400,24 @@ test('R-542: after a way back only the owner lets the bots go on, and no later u
   await resumed(n);
   assert.equal(metaOf(n, 'paused'), '0');
 });
+
+for (const [status, after, install] of [
+  [404, 1, false],
+  [401, 1, false],
+  [503, 1, true],
+  [503, 120_000, false],
+] as const)
+  test(`the last proof answers ${status} after ${after}ms`, async (t) => {
+    const u = await updating(t, []);
+    t.after(() => watchFaults(null));
+    watchFaults((at) => {
+      if (at !== 'after_update_copied') return;
+      u.shelf.proofStatus(u.entry.version, status);
+      u.d.later(after);
+    });
+    await u.sign();
+    if (install) return u.asksToInstall();
+    await until('the old build continues', () => u.state() === 'refused' && metaOf(u.d, 'paused') === '0');
+    assert.equal((await u.status()).state?.reason, status === 404 ? 'withdrawn' : 'not_reached');
+    assert.ok(!u.asked.some((a) => a.startsWith('install')));
+  });

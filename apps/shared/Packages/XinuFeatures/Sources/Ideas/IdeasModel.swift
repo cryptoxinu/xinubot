@@ -36,7 +36,7 @@ final class IdeasModel {
 
     /// The first blank as the Mac reads it.
     @MainActor func at(_ kind: ReadyWhen.Kind, zone: TimeZone = .current) -> String {
-      let local = ReminderScreen.local(date, in: zone)
+      let local = ReminderEdit.local(date, in: zone)
       return switch kind {
       case .date: String(local.prefix(10))
       case .choice: choice

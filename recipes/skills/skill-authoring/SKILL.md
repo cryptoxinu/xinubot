@@ -1,9 +1,9 @@
 ---
 name: skill-authoring
-description: Teaching yourself a task that comes again.
+description: Teaching yourself, or improving a skill.
 metadata:
   xinu-when: 'make a skill of this; teach yourself this; remember how this is done; improve a skill; do it this way every time from now on; save these steps so that you can repeat them; I show you once how I want it'
-  xinu-not-for: 'teach me a language; which skills are needed; remember a fact or an errand; put it on my list'
+  xinu-not-for: 'teach me a language; read a book or manual and work like it; which skills are needed; remember a fact or an errand; put it on my list'
 ---
 
 # Writing a skill
@@ -22,8 +22,9 @@ If a call answers `unsupported`, say in one sentence that it cannot be kept yet,
 
 ## Does it deserve one?
 
-Yes, when the same task came at least twice, or the owner says "whenever", "always" or "from now on", and there are
-choices in it that you would have to ask about again: which places, in what order, what to leave out, how to show it.
+Yes, when the owner asks for one, when the same task came at least twice, or the owner says "whenever", "always" or
+"from now on", and there are choices in it that you would have to ask about again: which places, in what order, what to
+leave out, how to show it.
 
 No, when it happens once, when it is one fact (that is for memory), when it is a rule for everything you do, or when
 your usual way already gave the result.

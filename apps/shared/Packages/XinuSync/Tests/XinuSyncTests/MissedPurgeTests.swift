@@ -31,11 +31,13 @@ import XinuVerify
     let workspace = try await opened(daemon)
     let before = workspace.news.library.purges
     let jumps = workspace.news.jumps
+    let generation = try await workspace.store.link().purgeGeneration
     await workspace.pauseSync()
     await miss(.purge, daemon)
     await workspace.resumeSync()
     try await eventually("told") { workspace.news.jumps == jumps + 1 }
     #expect(workspace.news.library.purges == before + 1)
+    #expect(try await workspace.store.link().purgeGeneration == generation + 1)
     #expect(!workspace.news.isUnsure)
     await workspace.close()
   }

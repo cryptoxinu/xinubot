@@ -9,6 +9,7 @@
 import { join } from 'node:path';
 import { ownerZone } from '../../engine/zone.ts';
 import type { DaemonModule, Host } from '../../host.ts';
+import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
@@ -26,7 +27,6 @@ import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane } from '../runtimes.ts';
-import type { AgentRuntime } from '../types.ts';
 import bundled from './codex-pins.json' with { type: 'json' };
 import { sandboxed } from './process.ts';
 import type { ProgramParts, StartProgram } from './program.ts';
@@ -76,7 +76,12 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       // so the two never disagree and a queued message cannot flap the wait.
       const queuedOwnerOn = (account: string, exceptRunId: string): boolean =>
         h.store.readTx((r) => planQueuedBusyIn(r, h, account, exceptRunId));
-      planLeaves = new PlanLeaves({ store: () => h.store, clock, queuedBusy: queuedOwnerOn });
+      planLeaves = new PlanLeaves({
+        store: () => h.store,
+        clock,
+        queuedBusy: queuedOwnerOn,
+        isHosted: () => isHosted(h),
+      });
       const files = new Installer({
         ...{ name: 'codex_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:codex-install'),
@@ -103,6 +108,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
         });
       const program: ProgramParts = { start, clock, log: h.log, version: pins.programVersion };
       const holds = planHolds({
+        wake: () => h.optional('signals')?.limitChanged(),
         ...{ breakers: new Breakers(store, clock), store, clock, runtime: 'codex' },
       });
       const logins: PlanLogins = new PlanLogins({
@@ -135,7 +141,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       );
       const trains = signedTrains(store);
 
-      const make = (ref: ModelRef): AgentRuntime => {
+      const make = (ref: ModelRef): ClaudePlanRuntime => {
         const reader = new PictureReader({
           ...{ clock, log: () => h.log, contexts, labels: h.port('labels') },
           redactor: () => h.port('redactor'),
@@ -205,6 +211,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       );
       registerPlanLane('codex', {
         make,
+        notice: (ref, turn) => make(ref).notice(ref, turn),
         ready: () => isReady,
         billingSafe: (account) => billing(account).planOnly,
         planLimited: (profile) => {
@@ -233,6 +240,8 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
           where:
             'It is a switch with that name in the settings of ChatGPT, among the controls for your data. The same place holds for its website and its app. Only you can see it, so your word counts.',
         },
+        unasked:
+          'OpenAI advises a key for work that runs by itself, and describes a plan only for private use. It could limit your ChatGPT account.',
       });
     },
     async work(h, t) {

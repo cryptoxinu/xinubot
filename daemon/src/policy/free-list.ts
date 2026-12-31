@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { requiresProof } from './closed-app.ts';
 import type { Case } from './case.ts';
 import { changesCalendar, isOfFew } from './calendar-limits.ts';
 import { mcpServer } from './settings.ts';
@@ -42,12 +43,17 @@ const keepsPlain = (a: ProposedAction): boolean => a.keepsEarlier === true && a.
 const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['mail.label', { item: 'label' }],
   ['mail.archive', { item: 'archive' }],
+  ['mail.save_draft', { item: 'draft', holds: comesBack }],
+  ['things.add', { item: 'todo', holds: comesBack }],
+  ['bear.add', { item: 'note', holds: comesBack }],
+  ['bear.change', { item: 'note', holds: comesBack }],
   ['calendar.create', EVENT],
   ['calendar.update', EVENT],
   ['calendar.delete', EVENT],
   ['reminders.create', { item: 'reminder' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
+  ['files_write.move', { item: 'file', holds: (a) => Array.isArray(a.target['pairs']) && keepsInFolder(a) }],
   ...['sheet.create', 'doc.create', 'doc.pdf'].map((operation): [string, Item] => [
     operation,
     { item: 'file', holds: keepsInFolder },
@@ -66,6 +72,8 @@ const WITH_ACCESS: ReadonlySet<string> = new Set([
   ...['mail.trash', 'files_write.move', 'files_write.trash'],
   // Of a command only an install is an effect outside. It says so of packages pinned by digest and out for a week.
   'shell.run',
+  // The bot's own Mac holds nothing of the owner's. A repository of others states its risk, and asks whatever was signed.
+  ...['own_mac.open', 'own_mac.run', 'own_mac.give', 'own_mac.skill', 'own_mac.agent'],
 ]);
 
 /** For the test that holds the rows against what is registered. */
@@ -85,9 +93,17 @@ export const claimsOwn = (a: Call): boolean =>
 export const readsStore = (a: Call): boolean =>
   claimsOwn(a) || (changesCalendar(a) && a.effect !== 'read' && a.effect !== 'internal_write');
 
+/**
+ * What the owner ordered at home, in the words of this run or on a standing signature (R-709). The tool of the house says
+ * so from their own words, for a run that they attend, and states a risk for what still needs a signature.
+ */
+const isOrderedAtHome = ({ a, run, external }: Case): boolean =>
+  external && run.attended && a.tool === 'house' && a.target['ordered'] === true && a.risks.length === 0;
+
 /** The rule that lets this effect go unasked at step 5, or null. Steps 1 to 4 come first and win. */
 export function freeRule(c: Case): string | null {
   const { a } = c;
+  if (isOrderedAtHome(c) && !requiresProof(c.t)) return 'free.home';
   const row = rowOf(a);
   if (row === undefined || !c.external || c.sends || !claimsOwn(a)) return null;
   if (a.store?.access !== 'only_owner' || a.risks.length > 0 || c.recipients.length > 0) return null;
@@ -101,3 +117,6 @@ export function sharedRule({ a }: Case): 'store.shared' | 'store.unknown' | null
   if (a.store?.access === 'only_owner') return null;
   return a.store?.access === 'shared' ? 'store.shared' : 'store.unknown';
 }
+
+/** It reaches somebody or changes something outside, and is not one of the owner's own small things (R-155). */
+export const hasWeight = (c: Case): boolean => c.external && c.a.effect !== 'read' && freeRule(c) === null;

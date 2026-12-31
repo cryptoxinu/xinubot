@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { askToGoOn, lastAtWork, laneAfterBreak } from '../../src/engine/after-break.ts';
+import { oldBreakCard } from '../support/asked.ts';
 import type { Run, RunOutcome } from '../../src/engine/types.ts';
 import { type EngineTest, atWork, engineStart, rest } from '../support/engine-start.ts';
 import { enrol, newSigner } from '../support/signer.ts';
@@ -13,11 +13,11 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** The engine with a planner that gives each run to a plan. */
-const planned = (t: TestContext): Promise<EngineTest> =>
+const planned = (t: TestContext, lane: Run['lane'] = 'runtime'): Promise<EngineTest> =>
   engineStart(t, {
     wire: (h) =>
       h.provide('planner', {
-        plan: () => ({ mode: 'ask', model: 'fake/main', lane: 'runtime', budgetMicro: 1_000_000 }),
+        plan: () => ({ mode: 'ask', model: 'fake/main', lane, budgetMicro: 1_000_000 }),
       }),
   });
 /** The daemon is off for so long, as if its Mac slept. */
@@ -33,20 +33,27 @@ const waits = (x: EngineTest, ms: number): RunOutcome => ({
   ...{ state: 'needs_owner', needs: 'question', ref: 'stp_1', until: x.clock.now() + ms },
 });
 
-test('after_break.crash: after a short time off the plan goes on, after a long one it does not', async (t) => {
-  for (const [ms, lane] of [
-    [5 * MINUTE, 'runtime'],
-    [3 * HOUR, 'native'],
-  ] as const) {
+test('after_break.provider: after hours without its provider the same run goes on with the plan', async (t) => {
+  const x = await planned(t);
+  const w = await atWork(x);
+  await w.end({ state: 'needs_owner', needs: 'limit', ref: 'provider', until: x.clock.now() + 3 * HOUR });
+  await x.clock.advance(3 * HOUR + MINUTE);
+  await rest();
+  assert.deepEqual(lanes(x), ['runtime', 'runtime']);
+  assert.equal(x.worker.seen[1]?.run.id, w.run.id);
+});
+
+test('after_break.crash: the plan goes on after a short or a long interruption', async (t) => {
+  for (const ms of [5 * MINUTE, 3 * HOUR]) {
     const x = await planned(t);
     x.worker.usual = untilStopped;
     const w = await atWork(x);
     await off(x, ms);
-    assert.deepEqual(lanes(x), ['runtime', lane]);
+    assert.deepEqual(lanes(x), ['runtime', 'runtime']);
     assert.equal(x.worker.seen[1]?.run.id, w.run.id, 'the same run');
-    // A second crash right after it does not make a short break of a long one.
+    // Even a second crash leaves the choice in place.
     await off(x, MINUTE);
-    assert.deepEqual(lanes(x), ['runtime', lane, lane]);
+    assert.deepEqual(lanes(x), ['runtime', 'runtime', 'runtime']);
   }
 });
 
@@ -61,38 +68,36 @@ test('after_break.long_work: however long a run works, a short break stays a sho
   assert.deepEqual(lanes(x), ['runtime', 'runtime']);
 });
 
-test('after_break.unread: a message that lay unread for hours does not go to a plan', async (t) => {
-  for (const [ms, lane] of [
-    [MINUTE, 'runtime'],
-    [3 * HOUR, 'native'],
-  ] as const) {
+test('after_break.unread: a message that lay unread for hours still goes to its plan', async (t) => {
+  for (const ms of [MINUTE, 3 * HOUR]) {
     const x = await planned(t);
     x.e.stopping = true;
     x.e.queue.close();
     x.say(x.thread(), 'Are you there?');
     await off(x, ms);
-    assert.deepEqual(lanes(x), [lane]);
+    assert.deepEqual(lanes(x), ['runtime']);
   }
 });
 
-test('after_break.unattended: work that nobody attends has no break of the owner, for it has a plan by their leave alone', async (t) => {
+test('after_break.unattended: the plan chosen for a routine survives an interruption', async (t) => {
   const x = await planned(t);
-  const { run } = await atWork(x);
-  const lane = (of: Partial<Run>): string =>
-    x.store.readTx((r) =>
-      laneAfterBreak(r, { ...run, ...of }, { lane: 'runtime', now: x.clock.now() + 3 * HOUR }),
-    );
-  assert.equal(lane({}), 'native');
-  assert.equal(lane({ source: 'automation', attended: false, automation: 'shop' }), 'runtime');
+  const w = await atWork(x);
+  x.tx((tx) =>
+    tx
+      .prepare("UPDATE runs SET source = 'automation', attended = 0, automation = 'shop' WHERE id = ?")
+      .run([w.run.id]),
+  );
+  await off(x, 3 * HOUR);
+  assert.deepEqual(lanes(x), ['runtime', 'runtime']);
 });
 
-test('after_break.wait: only the owner brings a plan back after a long wait', async (t) => {
+test('after_break.wait: the plan goes on after a wait, with or without a new word', async (t) => {
   await t.test('its time ran out', async (t) => {
     const x = await planned(t);
     const w = await atWork(x);
     await w.end(waits(x, HOUR));
     await x.clock.advance(HOUR + MINUTE);
-    assert.deepEqual(lanes(x), ['runtime', 'native']);
+    assert.deepEqual(lanes(x), ['runtime', 'runtime']);
   });
   await t.test('its time ran out soon', async (t) => {
     const x = await planned(t);
@@ -112,7 +117,7 @@ test('after_break.wait: only the owner brings a plan back after a long wait', as
   });
 });
 
-test('after_break.children: the work of a child is no break, and a long break of the child is one', async (t) => {
+test('after_break.children: a gap in a child’s steps does not take the plan from the parent', async (t) => {
   const x = await planned(t);
   const w = await atWork(x);
   const began = x.clock.now();
@@ -135,27 +140,26 @@ test('after_break.children: the work of a child is no break, and a long break of
        VALUES (?, ?, ?, ?, 'primary', 'work', 'bot', 'ask', 0, 'running', '', 'native', 0, 0, 0, 'spawn', ?)`,
     ).run([child, w.run.id, w.run.id, x.childThread(tx, w.run.threadId), began]);
   });
-  const last = (): number => (x.store.readTx((r) => lastAtWork(r, w.run)) - began) / MINUTE;
-  assert.equal(last(), 0);
   step(1, 1, 90);
   step(2, 95, 200);
-  assert.equal(last(), 200, 'hours of work without a break');
   step(3, 400, 401);
-  assert.equal(last(), 200, 'what came after hours of nothing does not count');
-  // Of one that a crash broke off it is known only when it began.
   step(4, 210, 390, 'interrupted');
-  assert.equal(last(), 210);
-  await w.end();
+  await off(x, 8 * HOUR);
+  const parent = x.worker.seen.filter((c) => c.run.id === w.run.id);
+  assert.deepEqual(
+    parent.map((c) => c.run.lane),
+    ['runtime', 'runtime'],
+  );
 });
 
-test('after_break.asked: one card asks whether to go on, and the plan goes on only at a yes', async (t) => {
+test('after_break.asked: answers on old cards, including Stop, still count', async (t) => {
   /** A run that came back after hours, with nothing but a plan to go on with. */
   const asked = async (t: TestContext) => {
-    const x = await planned(t);
+    const x = await planned(t, 'native');
     x.worker.usual = (ctx) => {
       if (ctx.run.lane === 'runtime') return readAndEnd(ctx);
       let ref = '';
-      ctx.commit((tx) => void (ref = askToGoOn(tx, ctx.run, 'at 14:10')));
+      ctx.commit((tx) => void (ref = oldBreakCard(tx, ctx.run)));
       return { state: 'needs_owner', needs: 'question', ref, until: null };
     };
     x.e.stopping = true;
@@ -216,11 +220,33 @@ test('after_break.asked: one card asks whether to go on, and the plan goes on on
     assert.deepEqual(lanes(x), ['native', 'runtime']);
   });
   await t.test('the daemon is off while the card waits', async (t) => {
-    const { x, run, card, says } = await asked(t);
+    const { x, run, card } = await asked(t);
     await off(x, 3 * HOUR);
-    assert.equal(card().state, 'open');
-    await says('Go on');
+    assert.equal(card().state, 'superseded');
     assert.equal(x.run(run).state, 'succeeded');
+  });
+  await t.test('a word on another such card of the run', async (t) => {
+    const { x, run, card } = await asked(t);
+    const { id } = card();
+    const body = { prompt: 'x', options: ['Go on', 'Stop'], allowFreeText: false };
+    const answers = async (cardId: string, answer: string): Promise<void> => {
+      x.tx((tx) =>
+        tx.updateCard(cardId, { ...{ state: 'resolved', resolvedBy: DEVICE }, body: { ...body, answer } }),
+      );
+      x.e.notify(x.run(run).threadId);
+      await rest();
+    };
+    const other = x.tx((tx) =>
+      tx.putCard({
+        ...{ kind: 'question', threadId: x.run(run).threadId, runId: run, createdBy: 'engine', body },
+        labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+      }),
+    );
+    await answers(other, 'Stop');
+    assert.equal(x.run(run).state, 'needs_owner', 'it is no answer to the card that the run waits for');
+    await answers(id, 'Go on');
+    assert.equal(x.run(run).state, 'succeeded');
+    assert.deepEqual(lanes(x), ['native', 'runtime']);
   });
   await t.test('a yes of a device that is not the owner’s', async (t) => {
     const { x, run } = await asked(t);

@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
-import { missing, testTargets, workspace } from '../../src/shared-tests.ts';
+import { missing, sharedPart, testTargets, workspace } from '../../src/shared-tests.ts';
 import { NO_LANE_FILE, scratchDir } from '../helpers.ts';
 
 /** A tree with these packages, each with the text of its `Package.swift`. */
@@ -32,6 +32,22 @@ test('shared: the scheme holds every folder of tests of every shared package', (
       new RegExp(`skipped="NO"[^\\n]*BlueprintIdentifier="${target}"[^\\n]*"container:Packages/${name}"`),
     );
   }
+});
+
+test('shared: each platform runs every target once and builds the server tests on the Mac', () => {
+  const targets = [...testTargets(ROOT), { package: 'Next', name: 'NextTests' }];
+  for (const place of ['mac', 'phone']) {
+    const core = sharedPart(targets, place);
+    const views = sharedPart(targets, place + '_views');
+    assert.deepEqual([...core, ...views].map((t) => t.name).sort(), targets.map((t) => t.name).sort());
+    assert.ok(core.some((t) => t.name === 'XinuSyncTests'));
+    assert.ok(core.some((t) => t.name === 'NextTests'));
+    assert.ok(views.some((t) => t.package === 'XinuFeatures'));
+    assert.ok(core.some((t) => t.package === 'XinuKit'));
+  }
+  assert.deepEqual(sharedPart(targets, undefined), targets);
+  assert.throws(() => sharedPart(targets, 'other'), /unknown/);
+  assert.throws(() => sharedPart([], 'phone'), /empty/);
 });
 
 test('shared: a package without tests, or with one that cannot be read, stops the check', (t) => {
@@ -73,6 +89,14 @@ test(
         /xcodebuild test [\s\S]*-scheme All[\s\S]*shared-tests\.ts ran "\S+"\n?$/,
         file,
       );
+      if (file === 'mac.yml') {
+        assert.match(steps[all]?.run ?? '', /export SHARED_PART="\$PLACE"/);
+        assert.match(steps[all]?.run ?? '', /\[\[ \$PLACE == mac\* \]\]/);
+        assert.match(
+          steps[all]?.run ?? '',
+          /\*_views \]\] \|\| export TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1/,
+        );
+      }
       const server = steps[all + 1];
       assert.match(
         server?.run ?? '',

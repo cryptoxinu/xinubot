@@ -2,15 +2,22 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../types.ts';
 import type { RawWhole } from './in-page.ts';
 
+/** A form of a document, by its place there. */
+export interface PlaceOf {
+  origin: string;
+  place: string;
+}
 /** One form of one document of the page. */
 export interface WholeAt extends RawWhole {
   origin: string;
   /** Its document is of another site than the page. */
   isForeign: boolean;
+  /** The forms around the frame that it stands in. */
+  within: readonly PlaceOf[];
 }
 export interface Chosen {
   /** Whether a field or a control of this document and this place belongs to what is sent. */
-  has(origin: string, place: string): boolean;
+  has: (origin: string, place: string) => boolean;
   parts: WholeAt[];
   doubt?: NonNullable<FormFacts['doubt']>;
 }
@@ -18,7 +25,8 @@ export interface Chosen {
 /**
  * The one form of a page that somebody fills in: the one that asks the most. What stands outside of any form belongs to it,
  * for a script can send it along. A search and a form for a newsletter beside it are other matters, and nothing of them is
- * read or pressed. With two that ask as much nobody can say which one is meant.
+ * read or pressed. With two that ask as much nobody can say which one is meant. A form in a frame that stands inside this
+ * one is a part of what a person fills in here, though its button does not send it: nobody can say what becomes of it.
  */
 export function chosenOf(all: readonly WholeAt[]): Chosen {
   const real = all.filter((w) => !w.isSearch);
@@ -30,13 +38,20 @@ export function chosenOf(all: readonly WholeAt[]): Chosen {
   const forms = first.some((w) => w.place !== '') ? first.filter((w) => w.place !== '') : first;
   const [one] = forms;
   if (one === undefined) return { has: () => true, parts: [] };
-  const isOf = (origin: string, place: string): boolean =>
-    place === '' || (origin === one.origin && place === one.place);
-  const parts = all.filter((w) => isOf(w.origin, w.place));
+  const isSame = (a: PlaceOf, b: PlaceOf): boolean => a.origin === b.origin && a.place === b.place;
+  const isIn = (a: WholeAt, b: WholeAt): boolean =>
+    b.place !== '' && a.shown + a.unread > 0 && a.within.some((x) => isSame(x, b));
+  const inside = all.filter((w) => w.place !== '' && !isSame(w, one) && (isIn(w, one) || isIn(one, w)));
+  const parts = all.filter((w) => w.place === '' || isSame(w, one) || inside.includes(w));
   const isElsewhere = parts.some((w) => w.isForeign && (w === one || w.shown > 0));
   return {
-    ...{ has: isOf, parts },
-    ...(forms.length > 1 ? { doubt: 'two_forms' } : isElsewhere ? { doubt: 'other_site' } : {}),
+    has: (origin, place) => place === '' || parts.some((w) => isSame(w, { origin, place })),
+    parts,
+    ...(isElsewhere && forms.length === 1
+      ? { doubt: 'other_site' }
+      : forms.length > 1 || inside.length > 0
+        ? { doubt: 'two_forms' }
+        : {}),
   };
 }
 

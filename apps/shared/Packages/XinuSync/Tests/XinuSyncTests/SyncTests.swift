@@ -62,6 +62,33 @@ import XinuVerify
     await workspace.close()
   }
 
+  @Test func thePhoneHearsOfEachConnectionOnceAlsoAfterASnapshot() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    await daemon.turn { $0.holds = "/hello" }
+    await device.client.start()
+    let workspace = try opened(device.client)
+    var connections = 0
+    workspace.onLive = { connections += 1 }
+    await daemon.letGo()
+    try await eventually("the first connection") { connections == 1 && workspace.link.isLive }
+
+    // Another visit replaces the listener. It must not register a second engine callback.
+    var later = 0
+    workspace.onLive = { later += 1 }
+    for expected in 1...2 {
+      try await workspace.store.askForSnapshot()
+      await daemon.cut(TransportError.closed(4409))
+      try await eventually("the next connection") { later >= expected }
+      #expect(later == expected)
+      #expect(connections == 1)
+      #expect(workspace.link == .live)
+      #expect(await daemon.openings == expected + 1)
+    }
+    await workspace.close()
+    #expect(workspace.onLive == nil)
+  }
+
   @Test func aCursorThatIsTooOldReadsASnapshot() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
@@ -262,6 +289,28 @@ import XinuVerify
     await daemon.turn { $0.broken = nil }
     await workspace.retry()
     try await eventually("live again") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  /// An order that reaches the Mac when it no longer counts as said in the open app is neither refused nor lost (R-703).
+  @Test func aMessageThatNeedsTheOwnersFaceGoesAfterIt() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    let route = "/threads/\(thread)/messages"
+    let closed = ErrorBody(
+      code: .needsApproval, message: "", retryable: false,
+      details: ["reason": .string("app_closed")])
+    await daemon.turn { $0.refusals = [route: closed] }
+    try await workspace.say("send Anna the times")
+    try await eventually("it waits") {
+      try await workspace.store.outbox().map(\.waitsForOwner) == [true]
+    }
+    await daemon.turn { $0.refusals = [:] }
+    try await workspace.store.ownerIsHere()
+    await workspace.engine.flush()
+    try await eventually("it arrives") { try await workspace.texts() == ["send Anna the times"] }
+    #expect(await daemon.messages.count == 1)
     await workspace.close()
   }
 
@@ -486,6 +535,26 @@ import XinuVerify
     await workspace.resumeSync()
     try await eventually("live") { workspace.link.isLive }
     #expect(await read() == before + 1)
+    await workspace.close()
+  }
+
+  /// Whoever has given up on a word hears no answer to it. The connection that others use goes on.
+  @Test func aWordThatWasGivenUpClosesNoConnection() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn {
+      $0.holds = "/pause"
+      $0.lostRoutes = ["/pause": .max]
+    }
+    let before = await daemon.openings
+    let engine = workspace.engine
+    let word = Task { try await engine.now(Mutation(kind: .other, route: "POST /pause")) }
+    try await eventually("it is on its way") { await daemon.seen.contains { $0.path == "/pause" } }
+    word.cancel()
+    await daemon.letGo()
+    await #expect(throws: NoWord()) { try await word.value }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(await daemon.openings == before)
     await workspace.close()
   }
 
@@ -984,15 +1053,22 @@ import XinuVerify
   @Test func aViewThatWasOnItsWayIsAskedForAgain() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
-    let workspace = try await Device(daemon, id: "dev_1").open()
     let id = "vw_01JZ0000000000000000000001"
+    let path = "/views/\(id)"
+    let reads = { await daemon.seen.count { $0.method == "GET" && $0.path == path } }
     let titled = { @Sendable (title: String) in KitView(id: id, rev: 1, title: title, blocks: []) }
+    // Set the hold before opening to prove that the initial GET /views can still finish.
     await daemon.turn {
       $0.show(titled("before"), card: "crd_1", in: thread)
-      $0.holdsAnswer = "/views"
+      $0.holdsAnswer = path
     }
+    let workspace = try await Device(daemon, id: "dev_1").open()
     let asked = Task { try await workspace.view(id, rev: nil, in: thread) }
-    try await eventually("the answer waits") { await daemon.waiting == 1 }
+    try await eventually("only the view answer waits") {
+      guard await daemon.waiting == 1 else { return false }
+      return try await workspace.store.keptViews() != nil
+    }
+    #expect(await reads() == 1)
     await daemon.turn {
       $0.show(titled("after"), card: "crd_1", in: thread)
       $0.append(
@@ -1004,6 +1080,7 @@ import XinuVerify
     try await eventually("told") { try await workspace.store.link().ledgerN == 1 }
     await daemon.letGo()
     #expect(try await asked.value.view.title == "after")
+    #expect(await reads() == 2)
     #expect(try await workspace.store.view(id)?.view.title == "after")
     await workspace.close()
   }
@@ -1017,7 +1094,8 @@ import XinuVerify
       n: 1, tombstoneId: "tmb_1", refs: ["msg_gone"], seqs: [], proof: Proof(keyId: "k", sig: "s"))
     await daemon.append(.purgeApplied(purge), in: nil)
     try await eventually("kept") { try await workspace.store.ledger().count == 1 }
-    #expect(device.notifier.state.withLock { $0.withdrawn } == ["msg_gone"])
+    // Its notice went before the ledger was kept. The app's own notice about unsent messages may be among them.
+    #expect(device.notifier.state.withLock { $0.withdrawn.contains("msg_gone") })
     try await eventually("the vault is read") { workspace.secrets.content.isRead }
     // What the first connection still had on its way can come later than this.
     let before = await daemon.greetings

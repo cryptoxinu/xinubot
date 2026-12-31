@@ -8,11 +8,13 @@ import type { Clock } from '../../ports.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import type { Protection } from '../../protection/module.ts';
 import type { Store } from '../../store/index.ts';
 import { partBehind } from '../shared/account-work.ts';
 import { bookingFile } from '../shared/booking-files.ts';
 import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
+import { botOf, givenAt, isFromNamed } from './bots-own.ts';
 import { type InDoubt, tellMissed } from './gaps.ts';
 import { type MailConnector, notedFrom, ownOf, reasonIn } from './index.ts';
 import { SEEN_MS, type Why, judged, listedFrom, markOf, namesOf, short } from './news.ts';
@@ -78,6 +80,8 @@ export interface MailSourceParts {
   clock: Clock;
   store: () => Store;
   mail: MailConnector;
+  /** Null while that part is off. */
+  protection?: () => Protection | null;
 }
 
 /** The row of mail behind the account that a trigger names, which may be the whole connection that it is a part of. */
@@ -85,7 +89,7 @@ export const mailBehind = (r: Reader, id: string): Account | null => partBehind(
 /** Under which switching on by the owner new mail starts work here now, by a short name, and since when. Null: it starts none. */
 function activationIn(r: Reader, { trigger }: Watch<ByMessage>): { name: string; since: number } | null {
   const a = mailBehind(r, trigger.account);
-  const now = a === null ? null : activationOf(r, a.id, 'starts_work');
+  const now = a === null ? null : (givenAt(r, a.id) ?? activationOf(r, a.id, 'starts_work'));
   return now === null ? null : { name: short(now.id), since: now.at };
 }
 /** Whose mail is read, under which sign-in, and by which switching on. */
@@ -122,11 +126,16 @@ export class MailSource implements TriggerSource<ByMessage> {
     const known = state as unknown as Armed | State | null;
     return known === null || 'position' in known || known.isOff === true ? null : 0;
   }
-  check(r: Reader, { trigger, space }: Watch<ByMessage>): void {
+  check(r: Reader, { bot, trigger, space }: Watch<ByMessage>): void {
     const a = mailBehind(r, trigger.account);
     if (a === null || a.space !== space)
       throw new XinuError('invalid_argument', 'this connection has no mail', { field: 'trigger.account' });
     filterOf(trigger.filter, 'trigger.filter');
+    const owner = botOf(r, a.id);
+    if (owner !== null && owner !== bot)
+      throw new XinuError('invalid_argument', 'this mailbox is the own address of another bot', {
+        field: 'trigger.account',
+      });
   }
   mustBeAllowed(r: Reader, w: Watch<ByMessage>): void {
     if (activationIn(r, w) === null)
@@ -215,12 +224,26 @@ export class MailSource implements TriggerSource<ByMessage> {
       mustBeSignIn(r, a, signIn);
       // It was switched off while the service was asked, and maybe on again.
       if (activationIn(r, w)?.name !== activation) return null;
-      return all
-        .filter(({ verdict: { is } }) => is === 'news' || is === 'in_doubt')
-        .map(({ m, verdict }) => ({ m, verdict, item: this.#itemOf(r, a, activation, m) }))
-        .filter(({ m, item }) => matches(filter, item.facts, isFromSelf(a, m)));
+      const isOfBot = botOf(r, a.id) !== null;
+      return (
+        all
+          .filter(({ verdict: { is } }) => is === 'news' || is === 'in_doubt')
+          .filter(({ m }) => !isOfBot || isFromNamed(r, a.id, m))
+          .map(({ m, verdict }) => ({ m, verdict, item: this.#itemOf(r, a, activation, m) }))
+          .filter(({ m, item }) => matches(filter, item.facts, isFromSelf(a, m)))
+          // Whoever was blocked starts nothing, whatever a filter says.
+          .filter(
+            ({ m }) => this.#p.protection?.()?.isBlocked(r, 'mail', m.from?.handle.value ?? '') !== true,
+          )
+      );
     });
     if (found === null) return { firings: [], state: armedOf(known.armed) };
+    // Also of a mail that starts nothing here: the owner hears of it before they read it.
+    const came = all.filter(({ verdict: { is } }) => is === 'news').map(({ m }) => m);
+    this.#p.protection?.()?.mails(
+      a,
+      came.map((w) => ({ w, m: this.#p.mail.message(a, w) })),
+    );
     const firings = found.flatMap(({ verdict, item }) => (verdict.is === 'news' ? [firingOf(a, item)] : []));
     const doubtful = found.flatMap(({ m, verdict }) =>
       verdict.is === 'in_doubt' ? [doubtOf(m, verdict.why)] : [],

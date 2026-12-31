@@ -65,6 +65,8 @@ export interface Composed {
 /** Port `brief`, for whoever shows the same thing at another time. It sends nothing and changes nothing. */
 export interface Brief {
   compose(): Promise<Composed>;
+  /** Whether it comes within the hour, so that what is found meanwhile waits for it. */
+  isNear(r: Reader): boolean;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -93,8 +95,10 @@ export function registerBriefGate(p: Parts): void {
 export async function askSections(p: Parts, spaces: readonly string[] = SPACES): Promise<Sections> {
   const now = p.clock.now();
   const since = p.store().readTx((r) => {
-    // Only one is switched on.
-    const s = automationsWhere(r, 'enabled = 1').find((x) => inForce(p, r, x)?.brief === true);
+    // Only one that every device sees is switched on.
+    const s = automationsWhere(r, 'enabled = 1').find(
+      (x) => isShared(r, x) && inForce(p, r, x)?.brief === true,
+    );
     return s === undefined ? now - DAY_MS : lastOf(r, s, now);
   });
   const all: Sections = { found: [], missing: [] };
@@ -289,6 +293,8 @@ export function composeBrief(
   const items: DigestItem[] = [];
   const gaps: DigestCard['range']['gaps'] = [];
   const takes: string[] = [];
+  // One in a private talk takes nothing away from the other devices.
+  const isForAll = morning === null || isShared(r, morning.s);
   let labels = NONE;
   let leftOut = 0;
   const add = (found: readonly DigestItem[], of: Labels, card?: Gathered['card']): void => {
@@ -303,7 +309,7 @@ export function composeBrief(
       labels = unionLabels(labels, of);
     items.push(...fits);
     // One that did not fit whole stays where it is.
-    if (card !== undefined && fits.length === found.length) takes.push(card.id);
+    if (card !== undefined && fits.length === found.length && isForAll) takes.push(card.id);
   };
   if (morning !== null)
     for (const card of cardsBy(r, own))

@@ -7,6 +7,10 @@ import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
 import { withAmount } from '../predicates.ts';
+import { isOtherThing } from './matter.ts';
+import { CARE_KINDS } from './care.ts';
+import { readAgain } from './care-read.ts';
+import { carryOut, perform, settleCare } from './care-rows.ts';
 import { holdsSecret } from '../secrets.ts';
 import type { Stems } from '../retrieve/stems.ts';
 import type { Audience, Fact, NewFact, Reader } from '../types.ts';
@@ -17,19 +21,19 @@ import {
   REPLACE,
   type Result,
   type Said,
-  apply,
-  finish,
-  isInstead,
   question,
+  finish,
   settled,
 } from './apply.ts';
 import { type AskParts, type PassItem, piecesOf, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
-import { UNANSWERED } from '../retrieve/unsettled.ts';
+import { UNANSWERED, overIn } from '../retrieve/unsettled.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
+import { whyMoot } from './moot.ts';
 import { choicesOf, justKept, near, pointedAt, recalled, shownTo, speaksOf } from './pointed.ts';
 import { heard } from '../retrieve/together.ts';
+import { type AnswerSink, type CardAnswer, isWithin } from './on-cards.ts';
 import { askWhatEnds, settledBy, toSettle } from './settle.ts';
 import { asTheOwnerSaid, giveWay, sentencesKept } from './provisional.ts';
 import {
@@ -70,6 +74,7 @@ export interface Sinks {
   /** The places in a message that have their home elsewhere already: memory keeps nothing of them (R-374). */
   elsewhere: ((r: Reader, messageId: string) => { start: number; end: number }[]) | null;
   ownerWords: ((t: Tx, m: OwnerWords) => void) | null;
+  answers: AnswerSink | null;
   /** Promises that were just kept, of the owner or of the bot. */
   promises: ((t: Tx, g: Group, promises: Fact[]) => void) | null;
 }
@@ -88,6 +93,8 @@ export interface CaptureParts {
     reason: string,
     where: { threadId: string; messageId: string },
   ) => Promise<unknown>;
+  /** A card is answered and the first step of forgetting is recorded in the same transaction. */
+  forgetIn: (t: Tx, ...args: Parameters<CaptureParts['forget']>) => void;
   /** Writes a preference on pages that a bot begins with, as the owner has just wanted. */
   note: (t: Tx, fact: Fact, pages: string[], deviceId: string) => void;
   /** The reason why no model reads, for the health of the module; null when one does. */
@@ -198,14 +205,14 @@ export class Capture {
       (read.items ?? []).map((i) => (i.about === 'work' ? { ...i, about: 'person' as const } : i)),
       turn,
     ).decisions.filter((d) => d.do !== 'teach');
-    const found = await this.#settle(group, turn, made, 'turn', o.run?.id);
+    const found = await this.#review(group, turn, made, 'turn', o.run?.id);
     const whole = [first, ...others].map((s): Phrase => ({
       ...{ class: 'fact', sentence: s, about: [s], rest: s.text, said: '' },
     }));
     const asItStands = byCode({ ...turn, phrases: whole }, (s) => stems.predicates(s));
     return (t) => {
-      const kept = apply(t, ledger, group, found).results;
-      return kept.length > 0 ? kept : apply(t, ledger, group, asItStands).results;
+      const kept = carryOut(t, ledger, group, found).results;
+      return kept.length > 0 ? kept : carryOut(t, ledger, group, asItStands).results;
     };
   }
 
@@ -260,18 +267,24 @@ export class Capture {
     const { store, ledger, stems } = this.#p;
     const turn = store().readTx((r) => this.#turn(r, group));
     const nothing = isAcknowledgement(turn.words) || turn.words.trim() === '';
-    const read = nothing ? { items: [] } : await this.#ask(group, turn, 'turn');
+    const onCards = nothing ? [] : this.#onCards(group);
+    const read = nothing
+      ? { items: [], everyday: new Set<string>() }
+      : await this.#ask(group, { ...turn, onCards }, 'turn');
     const { decisions: made, dropped } =
       read.items !== null
         ? decide(read.items, turn)
         : { decisions: byCode(turn, (s) => stems.predicates(s)), dropped: 0 };
-    const decisions = await this.#settle(group, turn, made, 'turn');
+    const decisions = await this.#review(group, turn, made, 'turn');
     const results = store().tx((t) => {
       // Another start, or the turn that was held, may have been faster, and the owner may have had it removed.
       if (!standsAsRead(t, 'first', group, turn.previous)) return null;
-      const mine = decisions.filter((d) => d.do !== 'keep' || !this.#isElsewhere(t, group, d));
+      if (read.items !== null) this.#p.sinks.answers?.read(t, onCards, read.everyday);
+      const mine = decisions.filter(
+        (d) => (d.do !== 'keep' && d.do !== 'care') || !this.#isElsewhere(t, group, d),
+      );
       const steered = decisions.some((d) => d.do === 'forget' || d.do === 'audience');
-      const done = apply(t, ledger, group, mine);
+      const done = carryOut(t, ledger, group, mine);
       for (const m of messages) {
         const kept = done.results.filter((x) => x.messageId === m.id);
         ledger.audit(t, {
@@ -294,14 +307,21 @@ export class Capture {
     return results;
   }
 
+  /** What they answered on cards of this talk in their own words, and nobody has read yet. */
+  #onCards(g: Group): CardAnswer[] {
+    const due = this.#p.store().readTx((r) => this.#p.sinks.answers?.due(r, g.threadId) ?? []);
+    return due.filter((a) => isWithin(a.labels, g.labels));
+  }
+
   async #ask(
     g: Group,
-    turn: Turn & { heard?: string },
+    turn: Turn & { heard?: string; onCards?: readonly CardAnswer[] },
     what: 'turn' | 'session',
     runId = g.messages.at(-1)?.runId ?? '',
   ): ReturnType<typeof readTurn> {
     const last = g.messages.at(-1);
     const items: PassItem[] = [];
+    let everyday: ReadonlySet<string> = new Set();
     // Long words go in several requests, so that nothing counts as read that no model was sent.
     for (const [n, words] of piecesOf(turn.heard ?? turn.words).entries()) {
       const read = await readTurn(
@@ -311,6 +331,7 @@ export class Capture {
           ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
           ...{ previous: n === 0 ? turn.previous : '', words, shown: turn.shown },
           isEnd: what === 'session',
+          ...(n === 0 && turn.onCards !== undefined ? { onCards: turn.onCards } : {}),
         },
         this.#stop.signal,
       ).catch((e: unknown): { items: null; why: string } => {
@@ -322,14 +343,80 @@ export class Capture {
       this.#p.unread(read.items === null ? read.why : null);
       if (read.items === null) return read;
       items.push(...read.items);
+      if (n === 0) everyday = read.everyday;
     }
-    return { items };
+    return { items, everyday };
   }
 
   /**
-   * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. Where
-   * outside text was read, the owner is asked on a card and no model is.
+   * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. The
+   * model is shown those words and the rows, and nothing of what else was read in the talk.
    */
+  async #review(
+    g: Group,
+    turn: Turn & { heard?: string },
+    decisions: Decision[],
+    what: 'turn' | 'session',
+    runId = g.messages.at(-1)?.runId ?? '',
+  ): Promise<Decision[]> {
+    const [settled, second] = await Promise.all([
+      this.#settle(g, turn, decisions, what, runId),
+      this.#second(g, decisions, what, runId),
+    ]);
+    return settled.map((d) => {
+      if (d.do !== 'care') return d;
+      const read = second.get(d.from?.message ?? g.messages.at(-1)?.id ?? '');
+      return read === undefined ? d : { ...d, second: read };
+    });
+  }
+
+  /** Read each message once in isolation. The first model's guesses never enter this request. */
+  async #second(g: Group, decisions: readonly Decision[], what: string, runId: string) {
+    const { store, ledger } = this.#p;
+    const ids = new Set(
+      decisions.flatMap((d) => (d.do === 'care' ? [d.from?.message ?? g.messages.at(-1)?.id] : [])),
+    );
+    const results = new Map<string, NonNullable<Extract<Decision, { do: 'care' }>['second']>>();
+    for (const m of g.messages) {
+      if (!ids.has(m.id)) continue;
+      const { previous, shown } = store().readTx((r) => ({
+        previous: m.runId === '' ? '' : (lastOfBot(r, g.threadId, m.id)?.text ?? '').slice(-2000),
+        shown: shownTo(
+          r,
+          g,
+          CARE_KINDS.flatMap((kind) => ledger.ofKind(r, g, kind)),
+        )
+          .filter((f) => f.source !== m.id)
+          .slice(0, SHOWN),
+      }));
+      const parts = piecesOf(m.words);
+      const said =
+        parts.length !== 1
+          ? null
+          : await readAgain(
+              this.#p.ask,
+              {
+                runId,
+                key: `care:${what}:${m.id}`,
+                labels: g.labels,
+                bot: g.bot,
+                space: g.space,
+                threadId: g.threadId,
+                previous,
+                shown,
+                words: m.words,
+              },
+              this.#stop.signal,
+            ).catch((e: unknown) => {
+              this.#p.log().error('memory.care', e, { thread: g.threadId });
+              return null;
+            });
+      this.#stop.signal.throwIfAborted();
+      results.set(m.id, { said, previous });
+    }
+    return results;
+  }
+
   async #settle(
     g: Group,
     turn: Turn & { heard?: string },
@@ -338,7 +425,7 @@ export class Capture {
     runId = g.messages.at(-1)?.runId ?? '',
   ): Promise<Decision[]> {
     const { store, ledger } = this.#p;
-    const rows = g.labels.untrusted ? [] : toSettle(decisions, turn.shown);
+    const rows = toSettle(decisions, turn.shown);
     if (rows.length === 0) return decisions;
     const notes = store().readTx((r) =>
       rows.map((row) => ({
@@ -556,94 +643,112 @@ export class Capture {
   /** The owner has answered one of the cards of this part. */
   async answered(cardId: string): Promise<void> {
     const { store, ledger } = this.#p;
-    let threadId = '';
-    /** In whose words the owner asked for what is forgotten. */
-    let messageId = '';
-    const refs = store().tx((t): string[] => {
-      const card = t
-        .prepare(
-          // That of a device in question waits like what it writes (R-541).
-          `SELECT body, thread_id, resolved_by FROM cards c WHERE id = ? AND state = 'resolved'
+    await Promise.try(() =>
+      store().tx((t): void => {
+        const card = t
+          .prepare(
+            // That of a device in question waits like what it writes (R-541).
+            `SELECT body, thread_id, resolved_by FROM cards c WHERE id = ? AND state = 'resolved'
              AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = c.resolved_by AND d.is_owners = 0)`,
-        )
-        .get([cardId]);
-      const asked = t
-        .prepare(`SELECT after FROM memory_audit a WHERE ${UNANSWERED} AND target = ?`)
-        .get([cardId]);
-      if (card === undefined || asked === undefined) return [];
-      threadId = String(card['thread_id']);
-      const thread = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
-      const g = { threadId, bot: String(thread?.['bot']) };
-      const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
-      const p = JSON.parse(String(asked['after'])) as Pending;
-      // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
-      if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return [];
-      ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
-      if (p.do === 'replace') {
-        if (answer !== REPLACE) return [];
-        const kept = ledger.write(t, p.fact);
-        t.append({
-          ...{ type: 'memory.kept', threadId },
-          payload: { threadId, messageId: p.messageId, refs: [kept.id] },
-        });
-        return [];
-      }
-      if (p.do === 'sheet') {
-        const fact = ledger.read(t, p.ref);
-        const pages = p.options[answer] ?? [];
-        if (fact !== null && fact.validTo === null && !ledger.isHidden(t, fact.id) && pages.length > 0)
-          this.#p.note(t, fact, pages, String(card['resolved_by']));
-        return [];
-      }
-      if (p.do === 'over') {
-        const at = this.#p.clock.now();
-        for (const id of p.options[answer] ?? []) {
-          const row = ledger.read(t, id);
-          if (row?.validTo !== null) continue;
-          settled(t, ledger, g, row, finish(t, ledger, row, { id: p.messageId, runId: '', at }));
+          )
+          .get([cardId]);
+        const asked = t
+          .prepare(`SELECT after FROM memory_audit a WHERE ${UNANSWERED} AND target = ?`)
+          .get([cardId]);
+        if (card === undefined || asked === undefined) return;
+        const threadId = String(card['thread_id']);
+        const thread = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
+        const g = { threadId, bot: String(thread?.['bot']) };
+        const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
+        const p = JSON.parse(String(asked['after'])) as Pending;
+        // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
+        if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return;
+        const isMoot = whyMoot(t, cardId, answer) !== null;
+        ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
+        // The owner has read why with their answer (`gateway/asked.ts`).
+        if (isMoot) return;
+        if (p.do === 'replace') {
+          if (answer !== REPLACE) return;
+          const kept = ledger.write(t, p.fact);
+          t.append({
+            ...{ type: 'memory.kept', threadId },
+            payload: { threadId, messageId: p.messageId, refs: [kept.id] },
+          });
+          return;
         }
-        return [];
-      }
-      const ref = p.options[answer];
-      if (p.do === 'amend') {
-        const [row, beside] = [ref === undefined ? null : ledger.read(t, ref), ledger.read(t, p.beside)];
-        // The owner keeps both.
-        if (ref === undefined) for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
-        if (row === null || beside === null) return [];
-        // Another thing in the place of the first: it has a row already, and the first is over.
-        if (answer === p.over || isInstead(row, p.fact)) {
-          ledger.end(t, row.id, beside.id);
-          ledger.tie(t, row.id, beside.id);
-          if (ledger.read(t, row.id)?.supersededBy === beside.id)
-            settled(t, ledger, g, row, beside.id, p.fact);
-          return [];
+        if (p.do === 'sheet') {
+          const fact = ledger.read(t, p.ref);
+          const pages = p.options[answer] ?? [];
+          if (fact !== null && fact.validTo === null && !ledger.isHidden(t, fact.id) && pages.length > 0)
+            this.#p.note(t, fact, pages, String(card['resolved_by']));
+          return;
         }
-        const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
-        ledger.tie(t, row.id, kept.id);
-        // What stands beside it may say just that already.
-        ledger.end(t, beside.id, kept.id);
-        // One about somebody else is not replaced by it, and over all the same.
-        if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
-          finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
-        if (ledger.read(t, row.id)?.supersededBy === kept.id)
-          settled(t, ledger, g, row, kept.id, p.fact, beside);
-        t.append({
-          ...{ type: 'memory.kept', threadId },
-          payload: { threadId, messageId: p.messageId, refs: [kept.id] },
+        if (p.do === 'care') {
+          const chosen = Object.hasOwn(p.options, answer) ? p.options[answer] : undefined;
+          if (chosen === undefined) {
+            for (const id of overIn(p)) ledger.untie(t, id, p.beside);
+            return;
+          }
+          const m = { id: p.messageId, runId: '', at: this.#p.clock.now() };
+          const refs = chosen.map((a) => {
+            const id = perform(t, ledger, g, a, m, true);
+            if (id === null) throw new XinuError('conflict', 'What I know has changed since.');
+            return id;
+          });
+          settleCare(t, ledger, threadId, p, chosen, refs);
+          t.append({ type: 'memory.kept', threadId, payload: { threadId, messageId: p.messageId, refs } });
+          return;
+        }
+        if (p.do === 'over') {
+          const at = this.#p.clock.now();
+          for (const id of p.options[answer] ?? []) {
+            const row = ledger.read(t, id);
+            if (row?.validTo !== null) continue;
+            settled(t, ledger, g, row, finish(t, ledger, row, { id: p.messageId, runId: '', at }));
+          }
+          return;
+        }
+        const ref = p.options[answer];
+        if (p.do === 'amend') {
+          const [row, beside] = [ref === undefined ? null : ledger.read(t, ref), ledger.read(t, p.beside)];
+          // The owner keeps both.
+          if (ref === undefined) for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
+          if (row === null || beside === null) return;
+          // Another thing in the place of the first: it has a row already, and the first is over.
+          if (
+            answer === p.over ||
+            withAmount(row.value, p.fact.value) === null ||
+            isOtherThing(p.fact, row)
+          ) {
+            ledger.end(t, row.id, beside.id);
+            ledger.tie(t, row.id, beside.id);
+            if (ledger.read(t, row.id)?.supersededBy === beside.id) settled(t, ledger, g, row, beside.id);
+            return;
+          }
+          const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
+          ledger.tie(t, row.id, kept.id);
+          // What stands beside it may say just that already.
+          ledger.end(t, beside.id, kept.id);
+          // One about somebody else is not replaced by it, and over all the same.
+          if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
+            finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
+          if (ledger.read(t, row.id)?.supersededBy === kept.id) settled(t, ledger, g, row, kept.id);
+          t.append({
+            ...{ type: 'memory.kept', threadId },
+            payload: { threadId, messageId: p.messageId, refs: [kept.id] },
+          });
+          return;
+        }
+        if (ref === undefined) return;
+        const messageId = p.messageId;
+        if (p.do === 'forget') return this.#p.forgetIn(t, [ref], SAID_SO, { threadId, messageId });
+        this.#told(t, ref, p.to, {
+          space: String(thread?.['space']),
+          id: p.messageId,
+          at: this.#p.clock.now(),
         });
-        return [];
-      }
-      if (ref === undefined) return [];
-      messageId = p.messageId;
-      if (p.do === 'forget') return [ref];
-      this.#told(t, ref, p.to, {
-        space: String(thread?.['space']),
-        id: p.messageId,
-        at: this.#p.clock.now(),
-      });
-      return [];
-    });
-    if (refs.length > 0) await this.#p.forget(refs, SAID_SO, { threadId, messageId });
+      }),
+    );
   }
   /** Answers that came while nobody listened. */
   async redoAnswers(): Promise<void> {
@@ -690,15 +795,19 @@ export class Capture {
   }: NonNullable<ReturnType<typeof sessionDue>>): Promise<Result[] | 'no_model' | 'changed'> {
     const { store, ledger } = this.#p;
     const turn = store().readTx((r) => this.#turn(r, group));
-    const read = await this.#ask(group, { ...turn, previous: promisesOf(said) }, 'session');
+    const onCards = this.#onCards(group);
+    const read = await this.#ask(group, { ...turn, onCards, previous: promisesOf(said) }, 'session');
     if (read.items === null) return 'no_model';
     const { decisions: made, dropped } = decide(read.items, { ...turn, previous: said });
-    const decisions = await this.#settle(group, turn, made, 'session');
+    const decisions = await this.#review(group, turn, made, 'session');
     return store().tx((t) => {
       if (!standsAsRead(t, 'second', group, said)) return 'changed';
+      this.#p.sinks.answers?.read(t, onCards, read.everyday);
       const kept = sentencesKept(t, ledger, turn);
-      const mine = decisions.filter((d) => d.do !== 'keep' || !this.#isElsewhere(t, group, d));
-      const done = apply(t, ledger, group, asTheOwnerSaid(mine, kept, group.space));
+      const mine = decisions.filter(
+        (d) => (d.do !== 'keep' && d.do !== 'care') || !this.#isElsewhere(t, group, d),
+      );
+      const done = carryOut(t, ledger, group, asTheOwnerSaid(mine, kept, group.space));
       giveWay(t, ledger, turn, kept, done.placed);
       t.prepare(
         'DELETE FROM memory_due WHERE read = 1 AND message_id IN (SELECT value FROM json_each(?))',
@@ -734,7 +843,6 @@ const isAsideAlone = (words: string, phrases: readonly Phrase[]): boolean =>
 
 const SAID_SO = 'the owner said so';
 
-/** The new amount in the row that the owner chose. */
 const amended = (row: Fact, f: NewFact): NewFact => ({
   ...f,
   ...{ kind: row.kind, scope: row.scope, space: row.space, subject: row.subject, predicate: row.predicate },

@@ -9,12 +9,14 @@ import { noteWrongClock } from '../engine/wrong-clock.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { Contexts } from '../runtime/context.ts';
-import type { EventRow, OwnerStateRow, Tx } from '../store/index.ts';
+import { type EventRow, type OwnerStateRow, type Tx, openOf } from '../store/index.ts';
 import { type Automation, type AutomationId, isTimed, nameOf } from './automation.ts';
 import { WAIT_MS, askSections, isGathering } from './brief.ts';
+import { NEWER, isAtWork, isBusy, overtakenAsks } from './beside.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
 import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
+import { restsUntil, tellLate } from './goes-on.ts';
 import { type StoredHolds, inForce, isOfAccount } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
 import {
@@ -23,6 +25,7 @@ import {
   begin,
   foldedIn,
   giveBack,
+  handOn,
   markKnown,
   move,
   setNext,
@@ -33,7 +36,17 @@ import {
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
-import { awayOf, findJob, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
+import { OUTDATED, outdatedAsks, tellOutdated, tellQuestions } from './questions.ts';
+import {
+  type Over,
+  awayOf,
+  findJob,
+  isByHand,
+  isImmediate,
+  isKept,
+  isOnTime,
+  timesOf,
+} from './registries.ts';
 import { isExtra } from './reminder-form.ts';
 import { type Refusal, isBotThere, judge } from './right.ts';
 import {
@@ -47,7 +60,7 @@ import {
   readOccurrence,
 } from './rows.ts';
 import type { RunLog } from './run-log.ts';
-import { type Ended, endedRuns, isWithoutTools } from './runs.ts';
+import { type Ended, endedRuns, isWithoutTools, keepAsked } from './runs.ts';
 import type { Versions } from './versions.ts';
 import { LIMITS } from './view.ts';
 import { type WorkParts, type WorkResult, doWork } from './works.ts';
@@ -79,6 +92,7 @@ const WAKES_IT = new Set([
 export interface SchedulerParts extends WorkParts {
   probe: () => HostProbe;
   notify: (threadId: string) => void;
+  cancel: (runId: string, by: string) => void;
   firstCost: () => FirstCost | null;
   runLog: Pick<RunLog, 'open' | 'more' | 'close'>;
   /** This Mac has no network now. */
@@ -89,9 +103,11 @@ interface AtWork {
   isScript: boolean;
   ended: PromiseWithResolvers<void>;
 }
-/** A firing of which nobody could say whether it still holds. Since when stands in its row. */
+/** A firing of which nobody could say whether it still holds, or whose code has no sandbox. Since when stands in its row. */
 interface Unknown {
   until: number;
+  /** What the owner is told who starts it by hand meanwhile. */
+  why: string;
   times: number;
   /** Retiring a firing can leave the same head row, even with a different key. */
   keys: readonly string[];
@@ -153,6 +169,16 @@ export class Scheduler {
     await Promise.all([...this.#work.values()].map((w) => w.ended.promise));
     await this.#p.runLog.close();
   }
+  /** Of these nothing waits or works any more: a script ends with this commit, and what it finds is not looked at. */
+  drop(t: Tx, those: readonly AutomationId[], reason: string): void {
+    const open = those.flatMap(({ bot, slug }) =>
+      occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'due'", [bot, slug]),
+    );
+    for (const o of open) move(this.#p, t, o.id, 'skipped', { reason });
+    openOf(t).afterCommit.push(() => {
+      for (const o of open) this.#work.get(o.id)?.abort.abort();
+    });
+  }
   /** What is at work here ends without a word, and begins again later. */
   #stopWork(): void {
     for (const w of this.#work.values()) w.abort.abort();
@@ -169,7 +195,7 @@ export class Scheduler {
     if (found.ids.length + found.cards.length > 0)
       queueMicrotask(() => {
         try {
-          store.tx((t) => opened(this.#p, t, this.#holds, found));
+          store.tx((t) => opened(this.#p, t, found));
         } catch (e) {
           this.#p.log().error('scheduler.opened', e);
         }
@@ -216,6 +242,13 @@ export class Scheduler {
     this.#wakeAt = null;
     if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
     store.tx((t) => noteWrongClock(t, now));
+    const triggerOf = (r: Reader) => (id: AutomationId) => inForce(this.#p, r, id)?.trigger;
+    for (const runId of store.readTx((r) => overtakenAsks(r, triggerOf(r)))) this.#p.cancel(runId, NEWER);
+    for (const o of store.readTx((r) => outdatedAsks(this.#p, r))) {
+      store.tx((t) => tellOutdated(t, o));
+      for (const runId of o.runs) this.#p.cancel(runId, OUTDATED);
+    }
+    store.tx((t) => tellQuestions(this.#p, t));
     for (const e of store.readTx(endedRuns)) {
       // Without what others know of it the run is over all the same.
       const more = await this.#askedFor(e).catch((error: unknown): Asked => {
@@ -339,7 +372,7 @@ export class Scheduler {
     }
     if (s.zone !== null && s.zone !== owner) {
       const waits = { at: s.nextDueAt, key: s.nextKey ?? `t:${s.nextDueAt}` };
-      setNext(t, id, a, moved(a.trigger, waits, owner, now));
+      setNext(t, id, a, moved(timesOf(a, a.trigger), waits, owner, now));
       s = { ...s, ...findAutomation(t, id) };
     }
     if (s.nextDueAt === null || s.nextDueAt > now) return;
@@ -347,7 +380,8 @@ export class Scheduler {
     if (s.holds.length > 0 || !isBotThere(this.#p, t, s)) return;
     if (a.expiresAt !== undefined && a.expiresAt <= now) return this.#versions.disable(t, id, 'expired');
     const { nextDueAt: dueAt } = s;
-    if (advance(this.#p, t, s, a, owner) && isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
+    if (!advance(this.#p, t, s, a, owner)) tellLate(this.#p, t, this.#holds, s, a);
+    else if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
   }
 
   // -- What may start
@@ -358,9 +392,7 @@ export class Scheduler {
       r
         .prepare(
           `SELECT o.*, min(o.due_at) FROM occurrences o
-           WHERE o.state = 'due' AND o.started_at IS NULL AND o.due_at <= ? AND NOT EXISTS (
-             SELECT 1 FROM occurrences b WHERE b.bot = o.bot AND b.automation = o.automation
-               AND (b.state = 'running' OR (b.state = 'due' AND b.started_at IS NOT NULL)))
+           WHERE o.state = 'due' AND o.started_at IS NULL AND o.due_at <= ? AND NOT ${isBusy('o')}
            GROUP BY o.bot, o.automation ORDER BY o.due_at, o.id`,
         )
         .all([this.#p.clock.now()])
@@ -455,7 +487,7 @@ export class Scheduler {
       return stale.length < all.length ? this.#look(t, occurrence) : { go: false, why: CHANGED_SINCE };
     }
     const j = judge(this.#p, t, s, { isExtra: all.some((x) => isExtra(x.key)) });
-    if (!j.ok) return this.#mayNot(t, s, o, j.why, j.digest);
+    if (!j.ok) return this.#mayNot(t, s, all, j.why, j.digest);
     const { a } = j;
     // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.
     if (isClosedSpace(a.delivery.space))
@@ -468,14 +500,18 @@ export class Scheduler {
         why: 'What starts it is switched off here. It waits until that is back.',
       };
     }
+    const isManual = all.some((x) => isByHand(x.key));
+    // Nobody is asked whether a time still holds, so what has waited for that here had no sandbox.
+    if (!isManual && a.trigger.kind === 'cron' && handOn(t, s, all)) {
+      this.#unknown.delete(o.id);
+      return skip('missed');
+    }
     const unknown = this.#unknown.get(o.id);
     if (unknown !== undefined) {
       if (all.length !== unknown.keys.length || all.some((x, i) => x.key !== unknown.keys[i]))
         this.#unknown.delete(o.id);
-      else if (now < unknown.until)
-        return { go: false, again: unknown.until, why: 'Its check gave no answer. It is asked again soon.' };
+      else if (now < unknown.until) return { go: false, again: unknown.until, why: unknown.why };
     }
-    const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
       if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS) return skip('missed');
@@ -489,10 +525,17 @@ export class Scheduler {
     if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) {
       // One that a restart had cut off may have left something open.
       if (this.#cutOff(t, { s, a, all }, 'missed')) return { go: false };
+      if (a.trigger.kind === 'cron' && all.some((x) => x.unknownSince !== undefined)) {
+        this.#outcomes.withoutSandbox(t, { s, a, all });
+        return { go: false };
+      }
       const gone = skip('missed');
       if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
       return gone;
     }
+    const rests = isManual || isOnTime(a) || isImmediate(a.trigger) ? 0 : restsUntil(t, s);
+    if (now < rests)
+      return { go: false, again: rests, why: 'It failed many times in a row, so it is tried less often.' };
     if (a.brief === true && now < dueAt + WAIT_MS && isGathering(this.#p, t, dueAt))
       return {
         go: false,
@@ -554,10 +597,16 @@ export class Scheduler {
     return at(last.dueAt).add({ days: 1 }).epochMilliseconds > dueAt;
   }
 
-  #mayNot(t: Tx, s: Stored, o: Occurrence, why: Refusal, digest?: string): Verdict {
-    // What fired it is kept until the hold ends, or its bot is back (rule 14).
-    if (why === 'held' || why === 'archived') return { go: false };
-    move(this.#p, t, o.id, 'skipped', { reason: why });
+  #mayNot(t: Tx, s: Stored, all: readonly Occurrence[], why: Refusal, digest?: string): Verdict {
+    const [o] = all;
+    if (o === undefined) return { go: false };
+    const waits = why === 'held' || why === 'archived';
+    // Of one that a restart had cut off the owner hears now what may stand open, however long this lasts.
+    const a = inForce(this.#p, t, s);
+    const isTold = a !== null && this.#cutOff(t, { s, a, all }, waits ? 'held' : 'refused');
+    // What fired any other is kept until the hold ends, or its bot is back (rule 14).
+    if (waits) return { go: false };
+    if (!isTold) move(this.#p, t, o.id, 'skipped', { reason: why });
     this.#outcomes.refused(t, s, why, digest);
     return { go: false };
   }
@@ -570,7 +619,9 @@ export class Scheduler {
     // Judged again: the look at the host took its time.
     const f = store.tx((t) => {
       const v = this.#look(t, occurrence);
-      return v.go && begin(this.#p, t, occurrence) ? v.f : null;
+      if (!v.go) return null;
+      keepAsked(this.#p, t, v.f.s, v.f.a);
+      return begin(this.#p, t, occurrence) ? v.f : null;
     });
     FAULT: fault('after_occ_start');
     if (f === null) return;
@@ -602,23 +653,41 @@ export class Scheduler {
     return { now, awakeSince: this.#since, isOffline: this.#p.isOffline() };
   }
 
-  /** Nobody could say whether it holds. It keeps its place, so what comes meanwhile is one with it. */
-  #notKnown(f: Fired, occurrence: string): void {
+  /** Nobody could say whether it holds, or its code has no sandbox. It keeps its place, so what comes meanwhile is one with it. */
+  #notYet(f: Fired, occurrence: string, noSandbox: boolean): void {
     const tried = this.#tried();
     const waits = this.#p.store().tx((t) => {
       if (readOccurrence(t, occurrence).state !== 'due') return false;
       const s = findAutomation(t, f.s);
-      // Of one that somebody stopped meanwhile nothing is told.
+      // One that a restart had cut off does not wait a day with a door that may stand open.
+      if (this.#cutOff(t, { ...f, s: s ?? f.s }, 'not_known')) return false;
       const isOn = s?.enabled === true && s.holds.length === 0;
-      if (isOn && !this.#outcomes.notKnown(t, { ...f, s }, tried)) return false;
+      if (isOn) {
+        const now = { ...f, s };
+        const isWaiting = noSandbox
+          ? this.#outcomes.noSandbox(t, now, tried)
+          : this.#outcomes.notKnown(t, now, tried);
+        if (!isWaiting) return false;
+      }
       giveBack(t, occurrence);
       return true;
     });
-    if (!waits) return void this.#unknown.delete(occurrence);
+    if (!waits) {
+      this.#unknown.delete(occurrence);
+      // A model may have it now.
+      const threadId = this.#p
+        .store()
+        .readTx((r) =>
+          readOccurrence(r, occurrence).state === 'running' ? findAutomation(r, f.s)?.threadId : null,
+        );
+      if (threadId != null) this.#p.notify(threadId);
+      return;
+    }
     // Less and less often.
     const { times } = this.#unknown.get(occurrence) ?? { times: 0 };
     const until = tried.now + Math.min(MINUTE * 2 ** times, LONGEST_UNKNOWN_MS);
-    this.#unknown.set(occurrence, { until, times: times + 1, keys: f.all.map((o) => o.key) });
+    const why = noSandbox ? NO_SANDBOX : NO_ANSWER;
+    this.#unknown.set(occurrence, { until, why, times: times + 1, keys: f.all.map((o) => o.key) });
   }
 
   async #do(f: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
@@ -638,7 +707,7 @@ export class Scheduler {
         // After a pause nobody may be there who goes on with it, so what may stand open is told now.
         if (!signal.aborted || !isPaused(t) || !this.#cutOff(t, f, 'held')) giveBack(t, occurrence);
       });
-    if (found.is === 'unknown') return this.#notKnown(f, occurrence);
+    if (found.is === 'unknown') return this.#notYet(f, occurrence, 'noSandbox' in found);
     this.#unknown.delete(occurrence);
     const tried = this.#tried();
     FAULT: fault('before_occ_answer');
@@ -650,6 +719,7 @@ export class Scheduler {
         const over = s === null ? 'removed' : s.enabled ? 'held' : 'disabled';
         if (found.is === 'job' && found.toldIfStopped === true)
           return this.#outcomes.found(t, { ...f, s: s ?? f.s }, { ...found, over }, tried);
+        if (this.#cutOff(t, { ...f, s: s ?? f.s }, over, found.later)) return null;
         if (s?.enabled === true && s.holds.every((h) => isOfAccount(h.cause)) && hasNews(found))
           return this.#outcomes.heldMeanwhile(t, { ...f, s }, found, tried);
         // A hold after the work began must not replay it. Only the keys it left out still wait.
@@ -658,6 +728,9 @@ export class Scheduler {
         return null;
       }
       const now = { ...f, s };
+      // It had asked for something before a restart, or before it broke, and has no word of its own on that.
+      if (found.is === 'gone' && this.#cutOff(t, now, 'changed', found.later)) return null;
+      if (found.is === 'failed' && this.#cutOff(t, now, 'failed', found.later)) return null;
       const runId =
         found.is === 'failed'
           ? this.#outcomes.failed(t, now, reasonOf(found.error), tried, found)
@@ -668,12 +741,15 @@ export class Scheduler {
     if (threadId !== null) this.#p.notify(threadId);
   }
 
-  /** What had begun and does not go on leaves word of what is not safe because of that. False: there is nothing to say. */
-  #cutOff(t: Tx, f: Fired, over: 'held' | 'missed'): boolean {
+  /**
+   * What had begun and does not go on leaves word of what is not safe because of that. False: there is nothing to say.
+   * `later`: the keys that wait for themselves.
+   */
+  #cutOff(t: Tx, f: Fired, over: Over, later: readonly string[] = []): boolean {
     const [o] = f.all;
     const left = o === undefined ? null : (findJob(f.a.job?.runner ?? '')?.cutOff?.(t, o) ?? null);
     if (left === null) return false;
-    this.#outcomes.found(t, f, { is: 'job', ...left, toldIfStopped: true, over }, this.#tried());
+    this.#outcomes.found(t, f, { is: 'job', ...left, toldIfStopped: true, over, later }, this.#tried());
     return true;
   }
 
@@ -704,13 +780,6 @@ export class Scheduler {
 /** Code may wait a little for a quieter Mac (rule 59). */
 const mayWaitForRoom = (a: Automation): boolean =>
   (a.prompt === undefined || a.gate !== undefined) && !isOnTime(a) && !isImmediate(a.trigger);
-/** One of them has begun, and the next waits until it has ended. */
-const isAtWork = (r: Reader, { bot, slug }: AutomationId): boolean =>
-  occurrencesWhere(
-    r,
-    "bot = ? AND automation = ? AND (state = 'running' OR (state = 'due' AND started_at IS NOT NULL))",
-    [bot, slug],
-  ).length > 0;
 const limitWords = (limit: LimitName | 'clock'): string =>
   `It waits for ${limit === 'clock' ? '' : 'room under '}${LIMITS[limit]}.`;
 
@@ -720,6 +789,8 @@ function hasBegun(r: Reader, o: Occurrence): boolean {
   if (run !== null) return run.generation > 0;
   return o.startedAt !== undefined && o.state !== 'skipped';
 }
+const NO_ANSWER = 'Its check gave no answer. It is asked again soon.';
+const NO_SANDBOX = 'The sandbox for its code is off for now. It is tried again soon.';
 /** Something that the owner is to hear of, or that a model is to look at. */
 const hasNews = (found: WorkResult): found is Extract<WorkResult, { is: 'gate' | 'job' }> =>
   found.is === 'gate'

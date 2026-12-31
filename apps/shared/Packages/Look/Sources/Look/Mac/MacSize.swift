@@ -10,6 +10,10 @@ extension Size {
     public static let smallestWindow = CGSize(width: 900, height: 600)
     /// The sheet with the things of the house that are connected.
     public static let connected = CGSize(width: 520, height: 440)
+    /// The sheet that says what Today may read. It grows with what is in it.
+    public static var dayChoices: CGSize {
+      CGSize(width: Compat.grown(440), height: Compat.grown(470))
+    }
     /// The window with the keys of the app.
     public static var keys: CGSize {
       CGSize(width: Compat.grown(460), height: Compat.grown(560))
@@ -63,7 +67,7 @@ extension Size {
     public static var sentence: CGFloat { Compat.grown(42) }
     static var waitingDot: CGFloat { Compat.grown(6) }
     /// The widest that the words under a big avatar get.
-    static var hero: CGFloat { Compat.grown(420) }
+    public static var hero: CGFloat { Compat.grown(420) }
     static var itemTop: CGFloat { Compat.grown(34) }
     public static var sum: CGFloat { Compat.grown(82) }
     /// The black of taking over: above the picture, beside it, and below what stands under it.

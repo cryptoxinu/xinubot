@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DaemonModule } from '../../host.ts';
 import { onSpaceOpened } from '../../engine/registry.ts';
 import { PORT } from '../../gateway/loopback.ts';
+import { registerNewsJob } from '../../news/job.ts';
 import type { DataDir } from '../../store/datadir.ts';
 import { hasNoNetwork } from '../network.ts';
 import { registerTrigger } from '../registries.ts';
@@ -45,7 +46,16 @@ export function triggersModule(o: {
       before = () => Promise.all([h.need('bots'), h.need('scheduler')]);
       const store = () => h.store;
       const roster = () => h.port('roster');
-      const mine = new Watcher(h.clock, { host: () => h.port('triggerHost'), fire: () => h.port('fire') });
+      const places = new OwnPlaces({
+        folders: () => h.optional('folders'),
+        host: () => h.optional('fileParts')?.host?.() ?? h.port('helper'),
+        dataRoot: o.dir.root,
+      });
+      const mine = new Watcher(h.clock, {
+        refresh: () => places.refresh(),
+        host: () => h.port('triggerHost'),
+        fire: () => h.port('fire'),
+      });
       watcher = mine;
       const parts = watchedParts({ store, newArming: randomUUID, now: () => h.clock.now() });
       for (const kind of WATCHED)
@@ -54,16 +64,14 @@ export function triggersModule(o: {
       registerTrigger('webhook', { ...parts, firedBy: 'others', immediate: true, keeps: true });
       registerTriggerSource('time', timeSource({ store, clock: h.clock }));
       registerTriggerSource('bot', botSource({ store, roster }));
-      const places = new OwnPlaces({ folders: () => h.optional('folders'), dataRoot: o.dir.root });
       files = new FileSource(
         { store, clock: h.clock, places, tell: () => mine.changed('file') },
         o.watchFolder,
       );
       registerTriggerSource('file', files);
-      const events = eventSource({
-        ...{ store, clock: h.clock, places, fetchPage: () => h.optional('fetchPage') },
-        isOffline: o.isOffline ?? hasNoNetwork,
-      });
+      const web = { fetchPage: () => h.optional('fetchPage'), isOffline: o.isOffline ?? hasNoNetwork };
+      const events = eventSource({ store, clock: h.clock, places, ...web });
+      registerNewsJob({ store, ...web });
       registerTriggerSource('event:web', events);
       registerTriggerSource('event:file', events);
       const hooks = new Hooks({

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { healthPlace } from '../../src/health-days/purge.ts';
 import { tryModule } from '../../src/try/module.ts';
 import { voicesModule } from '../../src/voices/module.ts';
 import { CANARY, columnsWith, inventory, plant, traces } from '../support/canary.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { filePlaces } from '../support/file-places.ts';
 import { crashAt } from '../support/race.ts';
+import { enrol, newSigner } from '../support/signer.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 const POINTS = [
   ...['purge_after_record', 'purge_after_ledger', 'purge_after_places', 'purge_before_rows_commit'],
@@ -14,7 +17,8 @@ const POINTS = [
 /** The owner names the fact, and ticks every other place that the card shows. */
 async function purge(x: MemoryTest, fact: string): Promise<string> {
   const p = x.port('purger');
-  const { places } = await p.card([fact], '');
+  const { places } = await p.card([fact], DEVICE);
+  assert.ok(places.some((i) => i.ref === 'apple:' + DEVICE));
   const g = await p.gather([fact, ...places.map((i) => i.ref)]);
   assert.deepEqual(g.elsewhere, [], 'nothing is left over');
   return x.tx((t) => p.begin(t, g, false));
@@ -22,6 +26,8 @@ async function purge(x: MemoryTest, fact: string): Promise<string> {
 async function begun(t: TestContext): Promise<{ x: MemoryTest; fact: string }> {
   const x = await memoryStart(t, { extend: filePlaces });
   await x.tell(x.chat(), 'Good morning.');
+  // The selected Apple lists are visible only on an enrolled device of the owner.
+  x.tx((tx) => enrol(tx, newSigner(DEVICE), { at: x.clock.now() }));
   const fact = plant(x);
   const planted = traces(x.dir.root);
   for (const where of ['xinu.db', 'xinu.db-wal', 'home/', 'blobs/', 'logs/', '/objects/'])
@@ -35,7 +41,12 @@ async function begun(t: TestContext): Promise<{ x: MemoryTest; fact: string }> {
 test('purge.inventory: every place that holds content has somebody who purges it', async (t) => {
   // With the modules that bring a place of their own.
   const x = await memoryStart(t, {
-    extend: filePlaces,
+    extend(h) {
+      filePlaces(h);
+      h.extend('purger', (p) => {
+        p.place(healthPlace(() => h.store));
+      });
+    },
     modules: (dir) => [voicesModule(), tryModule({ dir, version: () => '1.0.0' })],
   });
   const known = new Set(x.port('purger').names());

@@ -1,5 +1,4 @@
 import type {
-  ApprovalBody,
   CardAnswerRequest,
   CardNotifyAnswer,
   CardRecord,
@@ -17,10 +16,11 @@ import { type RouteInput, mount } from '../../routes.ts';
 import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { isBlind, spaceOf } from '../accept.ts';
-import { actOnAnswer } from '../asked.ts';
+import { WHO_WRITES, actOnAnswer, askedAs } from '../asked.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
+import { ownerPressed } from '../owner-act.ts';
 import type { Parts } from '../parts.ts';
 import {
   type AnswerRef,
@@ -91,13 +91,14 @@ function answerQuestion(t: Tx, card: CardRecord, answer: Json, c: CallContext): 
   const own = words !== '' && card.body.allowFreeText ? (text as string) : undefined;
   const said = chosen ?? own;
   if (said === undefined || said.length > 100_000) return wrongForm();
-  actOnAnswer(t, card, said, c);
+  if (actOnAnswer(t, card, said, c) === 'superseded') return 'stays';
   return { final: { ...card.body, answer: said } };
 }
 
 /** Notices also accept a plain acknowledgement unless the owner must decide an uncertain outcome. */
 function noticeAction(card: CardRecord, answer: Json) {
-  if (card.kind !== 'notice' || !isObject(answer) || Object.keys(answer).length !== 1) return undefined;
+  if (card.kind !== 'notice' || !isObject(answer)) return undefined;
+  if (Object.keys(answer).filter((key) => key !== 'about').length !== 1) return undefined;
   const { text } = answer;
   const said = typeof text === 'string' ? text.trim() : answer['action'];
   const { code, actions } = card.body;
@@ -113,6 +114,10 @@ function answerNotice(
   c: CallContext,
 ): 'final' | 'stays' {
   const action = noticeAction(card, answer);
+  // What the button is about goes along with the tap: a notice that several share can be about another one by now.
+  const about = isObject(answer) ? answer['about'] : undefined;
+  if (card.kind === 'notice' && about !== undefined && about !== card.body.opens?.id && action !== 'ack')
+    throw new XinuError('conflict', 'something else has come since. Look again');
   if (card.kind !== 'notice' || action === undefined) return wrongForm();
   if (card.body.device !== undefined && action !== 'not_me') newcomers.vouches(t, card.body.device, c);
   if (action === 'ack' || action === 'keep') return 'final';
@@ -120,6 +125,7 @@ function answerNotice(
   const does = noticeActs.get(card.body.code);
   if (does === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
   const became = does.act(t, card, action, c) ?? 'final';
+  if (action === 'undo') ownerPressed(t, { kind: 'undo', ref: card.id, deviceId: c.deviceId });
   return card.state === 'open' ? became : 'stays';
 }
 
@@ -209,7 +215,17 @@ export function mountCards(p: Parts): void {
         if (before !== undefined) refuseSettled({ ...card, resolvedBy: before.by, resolvedAt: before.at });
       }
       p.devices.ownerActed(t, c.deviceId);
-      const outcome = fn(t, card, answer, c);
+      const proof =
+        card.kind === 'question' && askedAs(t, card.id) === WHO_WRITES && body.session !== undefined
+          ? h().optional('ownerSessions')?.proofOf(t, {
+              deviceId: c.deviceId,
+              op: body.clientOpId,
+              threadId: card.id,
+              words: body.answer,
+              session: body.session,
+            })
+          : null;
+      const outcome = fn(t, card, answer, proof?.startsWith('session:') ? { ...c, provedAnswer: true } : c);
       const settles = typeof outcome === 'object' && 'settles' in outcome;
       const isFinal =
         outcome === 'final' ||
@@ -293,20 +309,22 @@ export function mountCards(p: Parts): void {
       const port = h().optional('decision');
       if (port === null) throw new XinuError('unsupported', 'nothing can be decided yet');
       p.devices.ownerActed(t, c.deviceId);
-      const { decision, authority, grant, selection } = body;
+      const { decision, authority, grant, selection, vaultWrap } = body;
       const d = { deviceId: c.deviceId, actionId };
       let decided;
       if (decision === 'deny') decided = port.deny(t, d);
       else {
         if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
-        const signed: ApprovalBody = parseSignedBody(authority.body, ['approval']);
-        if (signed.actionId !== actionId || signed.decision !== decision) {
+        const signed = parseSignedBody(authority.body, ['approval', 'approval_series']);
+        const about = signed.kind === 'approval' ? signed.actionId : signed.members[0]?.actionId;
+        if (about !== actionId || signed.decision !== decision) {
           throw new XinuError('approval_mismatch', 'another decision was signed');
         }
         decided = port.decide(t, {
           ...{ ...d, decision, authority },
           ...(grant === undefined ? {} : { grant }),
           ...(selection === undefined ? {} : { selection }),
+          ...(vaultWrap === undefined ? {} : { vaultWrap }),
         });
       }
       const { undoUntil } = decided;

@@ -58,6 +58,8 @@ public struct RosterContent: Sendable, Equatable {
   public var rosterRev = 0
   /// Open cards that need an answer, the oldest first.
   public var waiting: [CardRecord] = []
+  /// Open approvals whose own run is still waiting for approval, even if the talk shows another run.
+  public var pendingApprovals: Set<CardId> = []
   /// Cards of the same kinds that were answered or ran out, the newest first.
   public var earlier: [CardRecord] = []
   /// Those that nobody answered in time, the newest first. One that is asked again leaves them.
@@ -210,6 +212,18 @@ extension Store {
         db, "SELECT opened(json) FROM cards WHERE state = 'open' AND \(waits) ORDER BY id"
       )
       .filter { (card: CardRecord) in shown.contains(card.threadId) }
+      for card in content.waiting {
+        guard case .approval(let approval) = card.body, let run = card.runId else { continue }
+        // Snapshots include open cards but no action history. A later decision can precede the card update.
+        let pending = try Bool.fetchOne(
+          db,
+          sql: """
+            SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND thread_id = ?
+              AND state = 'needs_owner' AND needs = 'approval')
+              AND NOT EXISTS (SELECT 1 FROM actions WHERE id = ? AND state != 'proposed')
+            """, arguments: [run, card.threadId, approval.actionId])
+        if pending == true { content.pendingApprovals.insert(card.id) }
+      }
       content.earlier = try rows(
         db,
         """
@@ -229,12 +243,18 @@ extension Store {
   }
 
   /// The newest messages of a thread. A cache that goes from one page to the next keeps a long thread from being
-  /// decoded again with every change.
+  /// decoded again with every change. With a `start`, new messages make the page longer and take none away at its
+  /// beginning, also when the talk was not looked at for a while.
   public func observeThread(
     _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [],
-    cache: ThreadCache = ThreadCache()
+    cache: ThreadCache = ThreadCache(), from start: PageStart? = nil
   ) -> AsyncStream<ThreadContent> {
-    stream { try content(id, limit: limit, card: card, notes: notes, $0, cache) }
+    stream {
+      let limit = max(limit, try start?.reach(in: id, $0) ?? 0)
+      let page = try content(id, limit: limit, card: card, notes: notes, $0, cache)
+      start?.keep(page.all.first)
+      return page
+    }
   }
 
   /// Nil when the card is gone.
@@ -260,6 +280,19 @@ extension Store {
           SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND state IN ('queued', 'running', 'needs_owner'))
             AND NOT EXISTS (SELECT 1 FROM actions WHERE id = ? AND state NOT IN ('proposed', 'approved'))
           """, arguments: [run, action]) ?? false
+    }
+  }
+
+  /// Those of these runs that are over. One that this device does not know is not among them.
+  public func overRuns(among ids: Set<RunId>) async throws -> Set<RunId> {
+    try await db.read { db in
+      try Set(
+        RunId.fetchAll(
+          db,
+          sql: """
+            SELECT id FROM runs WHERE id IN (SELECT value FROM json_each(?))
+              AND state NOT IN ('queued', 'running', 'needs_owner')
+            """, arguments: [encoded(ids.sorted())]))
     }
   }
 
@@ -475,6 +508,38 @@ public final class ThreadCache: Sendable {
   }
 }
 
+/// The message with which a page of a talk begins, from one look at the store to the next.
+/// Whoever shows the talk has it.
+public final class PageStart: Sendable {
+  private let first = Mutex<MessageRecord?>(nil)
+
+  public init() {}
+
+  fileprivate func keep(_ message: MessageRecord?) { first.withLock { $0 = message } }
+
+  /// How many messages there are from it on, also when it was said in a thread that this one goes on from.
+  fileprivate func reach(in id: ThreadId, _ db: Database) throws -> Int {
+    guard let first = first.withLock({ $0 }) else { return 0 }
+    var seen: Set<ThreadId> = []
+    var (thread, end, count) = (id, String?.none, 0)
+    while seen.insert(thread).inserted {
+      let isLast = thread == first.threadId
+      count +=
+        try Int.fetchOne(
+          db,
+          sql: """
+            SELECT count(*) FROM messages
+            WHERE thread_id = ?1 AND position >= ?2 AND (?3 IS NULL OR position <= ?3)
+            """, arguments: [thread, isLast ? position(first.id) : "", end]) ?? 0
+      let records: [ThreadRecord] = try rows(
+        db, "SELECT opened(json) FROM threads WHERE id = ?", [thread])
+      guard !isLast, let from = records.first?.forkedFrom else { break }
+      (thread, end) = (from.threadId, position(from.messageId))
+    }
+    return count
+  }
+}
+
 private func content(
   _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [], _ db: Database,
   _ cache: ThreadCache = ThreadCache()
@@ -490,6 +555,8 @@ private func content(
   } else {
     content.isKnown = try Bool.fetchOne(db, sql: "SELECT needs_snapshot FROM link") == false
   }
+  // One more than the page is asked for, and whoever wants all of them names the largest number there is.
+  let limit = min(limit, .max - 1)
   let messages: [MessageRecord] = try rows(
     """
     SELECT id, opened(json) AS json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?

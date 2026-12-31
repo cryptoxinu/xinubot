@@ -26,6 +26,29 @@ final class ImportUITests: DemoCase {
     picture("import-kept")
   }
 
+  /// From the list, and from the page of what is known when the card is long gone. Nothing goes before the signature.
+  func testAnImportIsTakenBackFromItsList() {
+    openList()
+    tap("import.take_back")
+    see("purge.goes")
+    picture("import-take-back")
+    tap("purge.close")
+    isGone("purge.close")
+  }
+
+  func testAnImportIsTakenBackFromThePageOfWhatIsKnown() {
+    start("scene.import", ["XINU_FACTS": "0", "XINU_OPEN": "memory"])
+    see("memory")
+    goDown(to: "memory.import.take_back")
+    picture("import-in-memory")
+    tap("memory.import.take_back")
+    see("purge.goes")
+    tap("purge.close")
+    isGone("purge.close")
+    tap("memory.import")
+    see("import.keep")
+  }
+
   func testLargest() {
     app.launchArguments = Self.largestText
     start("scene.import", ["XINU_FACTS": "0", "XINU_OPEN": "poppy"])

@@ -131,6 +131,11 @@ export async function notesDesk(t: TestContext): Promise<NotesDesk> {
   const web = await startFixtureWeb(t);
   const next: Turn[] = [];
   const d = await wholeDaemon(t, () => next.shift() ?? says('Done.'), { web, rules: mayConnect });
+  return withMac(t, d, next);
+}
+
+/** Use the same signed Mac with another whole-daemon fixture, such as mail and its drafts. */
+export async function withMac(t: TestContext, d: WholeDaemon, next: Turn[]): Promise<NotesDesk> {
   for (const name of ['connections', 'apple-notes'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   let n = 0;

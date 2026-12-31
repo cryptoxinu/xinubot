@@ -2,9 +2,9 @@ import type { CardKind, Needs } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
 import { GO_ON, goOnEnd, isAskedToGoOn } from './after-break.ts';
 import type { Engine } from './engine.ts';
-import { begunBy } from './links.ts';
-import { PLAN_BUSY, planBusyEnd } from './plan-busy.ts';
-import { ACTIVE, isActive } from './rows.ts';
+import { begunBy, sharesWork } from './links.ts';
+import { PLAN_BUSY, PLAN_QUOTA, planBusyEnd } from './plan-busy.ts';
+import { ACTIVE, CARDS_OF, isActive } from './rows.ts';
 import { storedInputs } from './run-states.ts';
 import type { ResumedBy, Run } from './types.ts';
 
@@ -23,7 +23,7 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // While the owner has the computer nothing else counts: not a message, not a card, not a time.
   if (w.needs === 'owner_takeover')
     return storedInputs(t, run.id).some((i) => i.kind === 'handed_back' && i.past !== true) ? 'answer' : null;
-  if (isAskedToGoOn(t, w)) return goOnEnd(t, run);
+  if (isAskedToGoOn(t, w)) return goOnEnd(t, run, w.ref);
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
     .get([run.threadId]);
@@ -32,8 +32,17 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // and the deadline hands it to its chain, never to `out_of_budget` — so it returns `limit` (resume), never `expired`.
   // It reads "the sign-in is free" by the same queued-owner check the runtime gate began the wait with (the port), so a
   // still-queued owner message holds the wait rather than flapping it; absent the port, only the row-level owner check.
+  if (w.needs === 'limit' && w.ref === PLAN_QUOTA)
+    return w.until === null ||
+      w.until <= e.clock.now() ||
+      e.h.optional('planQuotaReady')?.(t, run.id) === true
+      ? 'limit'
+      : null;
   if (w.needs === 'limit' && w.ref === PLAN_BUSY)
-    return planBusyEnd(t, run, e.clock.now(), e.h.optional('planBusyQueued') ?? undefined);
+    return planBusyEnd(t, run, e.clock.now(), {
+      queued: e.h.optional('planBusyQueued') ?? undefined,
+      usedUp: e.h.optional('planShareUsed') ?? undefined,
+    });
   return (
     answered(e, t, run, w.needs, w.ref) ?? (w.until !== null && w.until <= e.clock.now() ? 'expired' : null)
   );
@@ -68,16 +77,37 @@ function answered(
       return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
     }
     case 'sign_in':
-      return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
-    // A bot that asked for the owner at its computer goes on when it was given back (L54).
     case 'question':
-      return cardAnswer(t, run, ['question', 'files', 'screen_help', 'secret_form']);
     case 'challenge':
-      return cardAnswer(t, run, [needs]);
     case 'unlock':
-      return cardAnswer(t, run, ['notice']);
+      if (ref.startsWith('acc_')) return signedIn(t, ref);
+      // A lookup resumes at whichever of its places was settled first, even if that card expired.
+      if ((needs === 'sign_in' || needs === 'challenge') && ref.startsWith('crd_') && ref.includes(' '))
+        return ref.split(' ').some((id) => answerOn(t, run, id, false) !== null) ? 'answer' : null;
+      return ref.startsWith('crd_')
+        ? answerOn(t, run, ref, needs === 'question')
+        : cardAnswer(t, run, CARDS_OF[needs]);
   }
 }
+
+/** A wait names its card, and what the owner said on another one of this run is no answer to it. */
+function answerOn(t: Pick<Tx, 'prepare'>, run: Run, cardId: string, question: boolean): ResumedBy | null {
+  const row = t.prepare('SELECT state, run_id, kind, created_by FROM cards WHERE id = ?').get([cardId]);
+  if (row === undefined || row['state'] === 'open') return null;
+  if (
+    row['run_id'] !== run.id &&
+    !(
+      question &&
+      row['kind'] === 'question' &&
+      row['created_by'] === 'bot' &&
+      sharesWork(t, run, String(row['run_id']))
+    )
+  )
+    return null;
+  return ended(row['state']);
+}
+const ended = (state: unknown): ResumedBy =>
+  ['resolved', 'dismissed'].includes(String(state)) ? 'answer' : 'expired';
 
 /**
  * One that waits for an account goes on when that works again, whichever card or device brought it back. An account that
@@ -111,9 +141,9 @@ function draftEnd(t: Pick<Tx, 'prepare'>, run: Run, draftId: string): ResumedBy 
 }
 
 /**
- * A card of this run that somebody settled since the run last looked. By `seq` and not by the thread (`+`), so that the age
- * of the thread does not matter. A card with found files counts only when the run asked for one of
- * them, and the one that asks whether to go on is no part of it.
+ * For a wait from before they named their cards: a card of this run that somebody settled since the run last looked. By
+ * `seq` and not by the thread (`+`), so that the age of the thread does not matter. A card with found files counts only
+ * when the run asked for one of them, and the one that asks whether to go on is no part of it.
  */
 function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]): ResumedBy | null {
   const row = t
@@ -123,11 +153,11 @@ function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]
          AND json_extract(payload, '$.card.kind') IN (SELECT value FROM json_each(?))
          AND json_extract(payload, '$.card.state') <> 'open'
          AND (json_extract(payload, '$.card.kind') <> 'files' OR json_extract(payload, '$.card.body.waits') IS 1)
+         AND (json_extract(payload, '$.card.kind') <> 'file_handoff' OR json_extract(payload, '$.card.body.checked') IS NULL)
          AND NOT (json_extract(payload, '$.card.createdBy') = 'engine'
            AND ifnull(json_extract(payload, '$.card.body.options[0]'), '') = '${GO_ON}')
        ORDER BY seq DESC LIMIT 1`,
     )
     .get([run.threadId, run.inputSeq, run.id, JSON.stringify(kinds)]);
-  if (row === undefined) return null;
-  return ['resolved', 'dismissed'].includes(String(row['state'])) ? 'answer' : 'expired';
+  return row === undefined ? null : ended(row['state']);
 }

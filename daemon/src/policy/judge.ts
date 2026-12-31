@@ -1,6 +1,8 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
+import { WHILE_CLOSED, isWhileClosed } from './closed-app.ts';
+import { hasWeight } from './free-list.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -16,17 +18,22 @@ import { type Errand, errandOf } from './errand.ts';
 import {
   type AccessAnswer,
   accessOf,
+  goesUnopened,
   isMet,
   isUnaskedPicture,
   leavesOwner,
   movesRows,
+  runsBrought,
   startsByItself,
 } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
+import { takesPrivate } from './disclosure.ts';
+import { answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
+import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
-import type { Decision } from './types.ts';
+import type { Decision, OwnOrder } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
 export const MAX_SHOWN_BYTES = 64 * 1024;
@@ -55,32 +62,125 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
  * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
  * order of the owner would let it go.
  */
-export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
+export function judge(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
+): Judged {
+  const found = judgeAlone(c, o);
+  const isTheirs = o.grant === undefined && c.a.own !== undefined && isByMandate(c, found.decision);
+  const alone = isTheirs && answerOf(c).answer === 'ordered' ? withoutTerm(c, o, found) : found;
+  const isLimited = isAtLinkLimit(alone.decision);
+  const judged = isLimited ? judgeAlone(c, { ...o, mayOpenMore: true }) : alone;
+  const { answer } = judged.decision;
+  const asking = judged.log.filter((l) => l.answer === 'ask');
+  if (answer === 'block' || (answer === 'allow' && !isLimited)) return alone;
+  if (!asking.every((x) => isAnswered(c, x, judged.decision.earlier))) return alone;
+  const { own } = c.a;
+  // A vault offer needs the owner's card, including the whole address. No automatic signature on it.
+  if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
+  if (o.asIfInSession === true) return asOrdered(c, judged, null);
+  const isAgain = isSignedAgain(c);
+  if (own !== undefined && answerOf(c).answer === 'ordered')
+    return isAgain ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
+  if (isAgain || asking.some((x) => x.ruleId === 'dup.recent')) return alone;
+  const standing = isLimited ? null : standingOrderOf(c, asking);
+  return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
+}
+
+/** As without the term that lets it go, where the order of the owner answers all that asks then. */
+function withoutTerm(c: Case, o: Parameters<typeof judge>[1], found: Judged): Judged {
+  const bare = judgeAlone(c, { ...o, grant: null });
+  const asking = bare.log.filter((l) => l.answer === 'ask');
+  return bare.decision.answer === 'ask' && asking.every((x) => isAnswered(c, x)) ? bare : found;
+}
+
+/** It still asks, and its card says that the app in front of the owner signs it without showing it. */
+const signedByApp = (c: Case, alone: Judged, own: OwnOrder): Judged => ({
+  ...alone,
+  decision: { ...alone.decision, isOrdered: true, own: { ...own, sentTo: peopleOf(c).sort() } },
+});
+
+/** The owner has ordered it in their open app, now or with the routine, so what would have asked them is answered (R-703). */
+function asOrdered(
+  c: Case,
+  judged: Judged,
+  own: OwnOrder | null,
+  ruleId: 'order.session' | 'order.routine' = 'order.session',
+): Judged {
+  const { store, audience } = judged.decision;
+  const rule = { step: 7, ruleId } as const;
+  return {
+    decision: {
+      ...{
+        answer: 'allow',
+        floor: false,
+        rules: [rule],
+        covers: [],
+        earlier: judged.decision.earlier,
+        choices: [],
+      },
+      ...(store === undefined ? {} : { store }),
+      ...(audience === undefined ? {} : { audience }),
+      ...(own === null
+        ? {}
+        : {
+            own: {
+              ...own,
+              sentTo: peopleOf(c).sort(),
+              ...(takesPrivate(c) ? { tookPrivate: true as const } : {}),
+            },
+          }),
+    },
+    log: [...judged.log.filter((l) => l.answer !== 'ask'), { ...rule, answer: 'allow' }],
+    limited: null,
+    outward: judged.outward,
+  };
+}
+
+/** So many links of one source or work open by themselves. "Open every link in it" is an order of the owner for more. */
+const LINK_LIMITS: ReadonlySet<string> = new Set(['tight.learned_source', 'tight.learned_run']);
+export const isAtLinkLimit = ({ answer, rules }: Judged['decision']): boolean =>
+  answer === 'block' && rules.some((r) => LINK_LIMITS.has(r.ruleId));
+
+function judgeAlone(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; mayOpenMore?: true },
+): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const heard = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const isClosed = isWhileClosed(c);
+  const doubt = heard ?? (isClosed && hasWeight(c) ? WHILE_CLOSED : null);
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
-  const access = doubt === null && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const errand = errandOf(c);
-  const before = tightenersOf(c, access);
-  const tight = errand === null ? before : tightenersOf(c, access, errand);
+  const access =
+    doubt === null && !isClosed && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
+  const errand = isClosed ? null : errandOf(c);
+  const before = tightenersOf(c, access, null, o.mayOpenMore);
+  const tight = errand === null ? before : tightenersOf(c, access, errand, o.mayOpenMore);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
-  if (tight.address !== 'none' && tight.address !== 'logged')
-    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
-  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
-
   const floor = floorOf(c, access);
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
+  // The owner signs the one act that something of the vault goes into, with the whole address on the card. No word given
+  // before answers that, so what the model wrote into the address is asked about there.
+  const isSigned = asking.some((r) => r.ruleId === 'floor.credential_release');
+  if (tight.address !== 'none' && tight.address !== 'logged' && tight.address !== 'place' && !isSigned)
+    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
+  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
+
   const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
   if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
     ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
+    // The owner reads on each card of such work why nobody could know it for theirs.
+    ...(isClosed && asking.length > 0 && doubt !== WHILE_CLOSED
+      ? [{ step: 5 as const, ruleId: WHILE_CLOSED, answer: 'ask' as const }]
+      : []),
   ];
 
   const asks = asksOf(asking);
@@ -88,13 +188,15 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const mayBeTold = tight.disclosure === 'ask' || tight.carries;
-  const told = mayBeTold && !onFloor && doubt === null && coversDisclosureTo(c);
+  // R-696: a standing permission to disclose does not include the owner's answers. Their current order still counts.
+  const ownerWords = mayBeTold && c.a.labels.privateSources.some((s) => /^memory:.*:owner$/.test(s));
+  const told = mayBeTold && !ownerWords && !onFloor && doubt === null && coversDisclosureTo(c);
   const isHeldBack =
     !told &&
     tight.disclosure !== 'ask' &&
     tight.carries &&
     !onFloor &&
-    isPromised(c, { ...start, tainted: tight.untrusted, conditions });
+    (ownerWords || isPromised(c, { ...start, tainted: tight.untrusted, conditions }));
   const order = isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null;
   const isAsTold = isHeldBack && (o.asIfOrdered === true || order !== null);
   const need: Need = {
@@ -102,15 +204,23 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     disclosure: !told && (tight.disclosure === 'ask' || (isHeldBack && !isAsTold)),
     conditions,
   };
-  // What runs by itself, reaches others through a file, takes rows out online, is a picture that nobody ordered, or cannot
-  // be undone with full access, is asked for each time: no word given before answers it.
+  // What runs by itself, runs what others wrote, reaches others through a file, takes rows out online, is a picture that
+  // nobody ordered, or cannot be undone with full access, is asked for each time: no word given before answers it.
   const isEachTime =
     startsByItself(c) ||
     leavesOwner(c) ||
     movesRows(c) ||
+    goesUnopened(c) ||
+    runsBrought(c) ||
     isUnaskedPicture(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
-  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
+  const uncovered =
+    tight.typed === 'ask' ||
+    tight.control ||
+    tight.place ||
+    doubt !== null ||
+    isEachTime ||
+    (ownerWords && need.disclosure);
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
@@ -125,10 +235,11 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
   };
   const step7: [string, boolean, boolean][] = [
     ['tight.untrusted', left.tainted, false],
-    ['tight.address', false, tight.address === 'logged'],
+    ['tight.address', false, tight.address !== 'none'],
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
+    ['tight.place', tight.place, false],
     ['order.owner', false, isAsTold],
   ];
   for (const [ruleId, asks, noted] of step7)
@@ -156,7 +267,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
       ...choicesFor(c, allowed, {
         ...{ onFloor, uncovered, conditions, stopped, taskFirst },
-        isErrand: errand !== null,
+        ...{ isErrand: errand !== null, isPlace: tight.place },
       }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
       ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
@@ -193,6 +304,8 @@ interface Asked {
   taskFirst: boolean;
   /** It only looks something up on a site: one card for the site, for this task, for good, or not. */
   isErrand: boolean;
+  /** It holds what lies around the owner, and is answered alone: no yes or no to it stands for another one. */
+  isPlace: boolean;
 }
 function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choices' | 'limitedBy'> {
   if (allowed) return { choices: [] };
@@ -224,7 +337,7 @@ function startOfErrand(
  */
 function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
   if (shownText(c.a.payload) === null) return ['deny'];
-  if (o.onFloor) return ['once', 'deny'];
+  if (o.onFloor || o.isPlace) return ['once', 'deny'];
   // Another term, or one for this task, would stand under the same limit. Only its own number can be changed.
   if (o.stopped !== null) {
     const { grant, limit, alone } = o.stopped;

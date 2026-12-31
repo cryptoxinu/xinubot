@@ -144,8 +144,9 @@ test('run.transition_table', async (t) => {
   x.tx((tx) => tx.prepare("UPDATE runs SET state = 'running', generation = 3 WHERE id = ?").run([id]));
   const old = { ...x.run(id), generation: 2 };
   assert.throws(() => x.tx((tx) => moveRun(tx, old, 'succeeded')), codeIs('conflict'));
-  // `try/strip.ts` ends what was at work in the copy for a try-out, before anything has begun on it.
-  const writers = ['engine/run-states.ts', 'try/strip.ts'];
+  // `try/strip.ts` ends what was at work in the copy for a try-out, before anything has begun on it. `runtime/noticing.ts`
+  // writes the row of a look at the day and ends it in the same transaction, so nothing ever works on it.
+  const writers = ['engine/run-states.ts', 'runtime/noticing.ts', 'try/strip.ts'];
   assert.deepEqual(filesWith(/UPDATE runs SET (\$\{|state =)/), writers);
 });
 

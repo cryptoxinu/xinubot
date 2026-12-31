@@ -10,6 +10,7 @@ import { planSignInOf } from '../models/profiles.ts';
 import type { PlanRuntime } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { forgetSignIn } from '../installation/payer.ts';
 import { forgetAccount, lastAccount, loginEnded } from './claude-plan/billing.ts';
 import { endPlanLeavesIn } from './plan-leaves.ts';
 
@@ -45,7 +46,10 @@ export interface PlanLoginParts {
 
 /** For whoever still wants to work with a sign-in that is gone. Its form hands the message on to the next model. */
 export const signedOut = (): XinuError =>
-  new XinuError('provider_quota', 'you signed out of this plan, so it stopped here', { ownText: true });
+  new XinuError('provider_auth', 'You signed out of this plan, so the work stopped here.', {
+    ownText: true,
+    reason: 'plan_signed_out',
+  });
 
 /** Since when a sign-in is on its way out. The note goes with the last of what is kept of it. */
 const leavingKey = (account: string): string => `${LEAVING}${account}`;
@@ -207,7 +211,10 @@ export class PlanLogins {
     store().tx((t) => {
       const had = drop?.(t, account) ?? false;
       if (isThere(t, account)) loginEnded(t, account, { had, now: clock.now() });
-      else forgetAccount(t, account);
+      else {
+        forgetAccount(t, account);
+        forgetSignIn(t, account);
+      }
       // The sign-in is gone, so any leave that ran unattended work on it ends (R-637 point 10). Only the startup sweep —
       // the owner not present — tells him; his own sign-out in the app is already answered on the sheet, so it is silent.
       endPlanLeavesIn(t, {

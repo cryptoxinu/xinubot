@@ -50,7 +50,7 @@ test('LN-29 (other→plan): the plan lane reads a native-produced finished tool 
     userEntry(textPart('owner', 'Look it up.', NONE, [{ start: 0, end: 'Look it up.'.length }])),
     {
       role: 'assistant',
-      parts: [part('bot', { type: 'tool_call', id: 'c1', name: 'lookup', args: {} }, NONE)],
+      parts: [part('bot', { type: 'tool_call', id: 'c1', name: 'finder', args: {} }, NONE)],
     },
     userEntry(resultPart('c1', { content: [{ type: 'text', text: 'the answer is 42' }], labels: NONE })),
   ];
@@ -66,10 +66,10 @@ test('LN-29 (other→plan): the plan lane reads a native-produced finished tool 
 // Case 1 of the audit: a tool answers in a plan turn that ends well; the next message's plan turn meets a limit and the
 // same run goes on with the next model, whose request must hold the finished call's real result, not "not started".
 test('LN-29: a switch to the next model reads the plan turn’s finished tool as done', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const lookup = fakeTool('finder', { find: { does: () => words('the answer is 42') } });
   const d = await planDaemon(
     t,
-    [callsTool('lookup', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]), planLimit],
+    [callsTool('finder', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]), planLimit],
     {
       force: false,
       tools: [lookup],
@@ -105,11 +105,11 @@ test('LN-29: a switch to the next model reads the plan turn’s finished tool as
 // Case 2 of the audit: with a plain plan turn between, the older call must still carry its result (a request with a call
 // and no result is refused by the vendors' rules), so the next model reads it as done.
 test('LN-29: a plain plan turn between the tool and the switch keeps the call’s result', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const lookup = fakeTool('finder', { find: { does: () => words('the answer is 42') } });
   const d = await planDaemon(
     t,
     [
-      callsTool('lookup', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]),
+      callsTool('finder', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]),
       answers('A plain turn.'),
       planLimit,
     ],
@@ -182,9 +182,9 @@ test('LN-29: an approved send with a limit right behind it is not asked for a se
 // Case 4 of the audit: with no switch at all, a died child (or a limit after a tool ran) must not lose the result — the
 // plan lane's own next child is handed over the finished tool, not told nothing of it.
 test('LN-29: a died child’s finished tool is handed over to the plan lane’s next child', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const lookup = fakeTool('finder', { find: { does: () => words('the answer is 42') } });
   const diesAfterTool: Step = async (opts: TransportOptions) => {
-    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'lookup');
+    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'finder');
     if (def === undefined) throw new Error('the child was given no tool lookup');
     await def.handler({ operation: 'find', args: { text: 'q' } });
     return 'eof'; // the child dies mid-turn, after the tool ran but before it could answer
@@ -200,7 +200,7 @@ test('LN-29: a died child’s finished tool is handed over to the plan lane’s 
   assert.equal(d.probe.sessions.length, 2, 'each message opened its own fresh child session');
   const handover = handoverOf(d.probe.sessions[1] as ProbeSession);
   assert.match(handover, /used a tool/, 'the next child is told the tool ran, though the turn before failed');
-  assert.match(handover, /lookup/, 'and which tool it was');
+  assert.match(handover, /finder/, 'and which tool it was');
 });
 
 // LN-6, first half: with only a plan and no other model, a limit must not lose the limit and its reset. The owner reads
@@ -247,8 +247,8 @@ test('LN-6: with another model, the switch line names the limit and its reset, n
 // restarted on another model: the run ends, the next model is never asked. Removing the guard (worker.ts) goes red —
 // the run would silently continue on the other model after the side effect.
 test('LN-32: a limit after a tool ran this turn ends the run, it does not restart on the next model', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('done') } });
-  const toolThenLimit = callsTool('lookup', 'find', { text: 'q' }, limitFrames());
+  const lookup = fakeTool('finder', { find: { does: () => words('done') } });
+  const toolThenLimit = callsTool('finder', 'find', { text: 'q' }, limitFrames());
   const d = await planDaemon(t, [toolThenLimit], {
     force: false,
     tools: [lookup],

@@ -64,7 +64,9 @@ export class FixturePlace implements FileSource {
     this.calls.push(`check ${ref}`);
     await this.meanwhile();
     const f = this.files.get(ref);
-    return f === undefined ? 'gone' : { version: f.version, size: f.size ?? f.bytes.length };
+    if (f === undefined) return 'gone';
+    const { version, name, at: changedAt, bytes, size = bytes.length } = f;
+    return { version, size, name, changedAt };
   }
   async fetch(ref: string, { expected }: Fetching): Promise<{ blob: string; labels: Labels }> {
     this.calls.push(`fetch ${ref}`);
@@ -104,6 +106,8 @@ export interface FindTest {
   chat(o?: Parameters<MemoryTest['chat']>[0]): Promise<string>;
   use(threadId: string, op: 'search' | 'hand_over', args: JsonObject): Promise<Told>;
   finds(threadId: string, words: string[], more?: JsonObject): Promise<Told>;
+  /** What a tool is given in the last run of a chat. */
+  ctxOf(threadId: string): ToolContext;
   /** The end of the wait of the last call. */
   resumes(threadId: string, by: 'answer' | 'expired' | 'owner_message'): Promise<Told>;
   cards(threadId: string): Shown[];
@@ -166,7 +170,7 @@ export async function findStart(t: TestContext, o: { modules?: DaemonModule[] } 
   const use: FindTest['use'] = async (threadId, op, args) =>
     told(await tool().run(op, args, ctxOf(threadId)));
   return {
-    ...{ x, place, use },
+    ...{ x, place, use, ctxOf },
     async chat(about) {
       const id = x.chat(about);
       await x.tell(id, 'Find it.');
@@ -174,8 +178,14 @@ export async function findStart(t: TestContext, o: { modules?: DaemonModule[] } 
     },
     finds: (threadId, words, more = {}) => use(threadId, 'search', { query: { words }, ...more }),
     async resumes(threadId, by) {
-      const wait = { needs: 'question', expiresAt: 0 } as const;
-      const end = { stepId: 'stp_1', by, wait };
+      const last = "SELECT id FROM cards WHERE thread_id = ? AND kind = 'files' ORDER BY rowid DESC LIMIT 1";
+      const card = String(x.store.readTx((r) => r.prepare(last).get([threadId]))?.['id']);
+      const end = {
+        stepId: 'stp_1',
+        by,
+        wait: { needs: 'question', card, expiresAt: 0 },
+        asked: [card],
+      } as const;
       return told(
         (await tool().resume?.('search', {}, ctxOf(threadId), end)) ?? assert.fail('it cannot go on'),
       );

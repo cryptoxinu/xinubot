@@ -10,18 +10,7 @@ const NEXT = 'made';
 /** Pages of one file or several in the order given (rule 15), by the page code of the documents. */
 export async function pages(job: JobWork<'pdf.pages'>): Promise<Made> {
   const { take, signed } = job.options;
-  const counts: number[] = [];
-  for (const input of job.inputs) counts.push((await job.texts(input)).length);
-  const asked: From[] = take.flatMap(({ input, pages: text, rotate }) =>
-    pagesIn(text, counts[input - 1] ?? 0).map((n) => ({
-      ...{ file: job.inputs[input - 1]?.file ?? '', page: n + 1, turn: rotate ?? 0 },
-    })),
-  );
-  if (asked.length > job.maxPages)
-    throw new XinuError(
-      'too_large',
-      `the new file would have ${asked.length} pages, and ${job.maxPages} is the most`,
-    );
+  const asked = await askedOf(job);
   const made = await job.write({
     op: 'take',
     take: take.map(({ input, pages: text, rotate }) => ({
@@ -40,6 +29,25 @@ export async function pages(job: JobWork<'pdf.pages'>): Promise<Made> {
     ],
     notes: made.notes,
   };
+}
+
+/** The pages of the new file in their order, from the request and the sources. */
+export async function askedOf(
+  job: Pick<JobWork<'pdf.pages'>, 'options' | 'inputs' | 'texts' | 'maxPages'>,
+): Promise<From[]> {
+  const counts: number[] = [];
+  for (const input of job.inputs) counts.push((await job.texts(input)).length);
+  const asked = job.options.take.flatMap(({ input, pages: text, rotate }) =>
+    pagesIn(text, counts[input - 1] ?? 0).map((n) => ({
+      ...{ file: job.inputs[input - 1]?.file ?? '', page: n + 1, turn: rotate ?? 0 },
+    })),
+  );
+  if (asked.length > job.maxPages)
+    throw new XinuError(
+      'too_large',
+      `the new file would have ${asked.length} pages, and ${job.maxPages} is the most`,
+    );
+  return asked;
 }
 
 /** What the checker of the documents says of places where a signature has gone. */

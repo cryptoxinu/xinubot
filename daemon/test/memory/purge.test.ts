@@ -26,7 +26,7 @@ import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { crashAt, reasonOf, settled } from '../support/race.ts';
 import { calls, filler, says, textOf } from '../support/loop-lab.ts';
-import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 const HOUR = 60 * 60_000;
@@ -270,11 +270,7 @@ test('purge.settled: the line about a medicine that is over goes with the medici
   ];
   await x.tell(chat, 'I stopped the Quokkatown', says('Good.'));
   await x.wait(1);
-  const [card] = x.openCards('question');
-  assert.ok(card !== undefined);
-  const body = { ...card.body, answer: 'Yes, quokkatown is over' } as never;
-  x.tx((tx) => tx.updateCard(card.id, { state: 'resolved', body, resolvedBy: DEVICE }));
-  await x.wait(1);
+  assert.deepEqual(x.openCards('question'), []);
   const lines = (): string[] =>
     x.store.readTx((r) =>
       r
@@ -676,7 +672,7 @@ test('place.hooks: another part says what goes with a thing, hides its own and d
   const { place, calls } = pictures(() => message);
   x.port('purger').place(place);
   x.port('purger').place({
-    ...{ name: 'logs.text', ids: ['log_'], find: () => Promise.resolve([]), remove: () => Promise.resolve() },
+    ...{ name: 'logs.text', ids: ['mad_'], find: () => Promise.resolve([]), remove: () => Promise.resolve() },
   });
   const older = x.copy();
 
@@ -694,7 +690,7 @@ test('place.hooks: another part says what goes with a thing, hides its own and d
   );
   await memory.unforget(two.tombstoneId);
   assert.deepEqual(calls.hidden.at(-1), [[DERIVED], true]);
-  assert.equal(reasonOf(await settled(() => memory.forget(['log_1'], ''))), 'unsupported');
+  assert.equal(reasonOf(await settled(() => memory.forget(['mad_1'], ''))), 'unsupported');
 
   ledger.before = (e) => {
     if (e.kind === 'purge')

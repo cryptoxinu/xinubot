@@ -195,3 +195,11 @@ export function refuseOrphans(): void {
  */
 export const sourceRef = (accountId: string, inside?: string): string =>
   inside === undefined ? accountId : `${accountId}/${inside}`;
+/** What the browser wrote before an account until change 1340. Such rows stay, and are found all the same. */
+export const OLD_SOURCE = 'account:';
+export const isSourceOf = (source: string, accountId: string): boolean =>
+  source.startsWith(accountId) || source.startsWith(OLD_SOURCE + accountId);
+/** Of an answer that says when the owner is busy and not with what. No calendar has such a name for anything in it. */
+const BUSY = 'free_busy';
+export const busyRef = (accountId: string): string => sourceRef(accountId, BUSY);
+export const isBusyRef = (source: string): boolean => source.split('/').slice(1).join('/') === BUSY;

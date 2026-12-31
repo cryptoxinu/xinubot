@@ -1,8 +1,10 @@
 import type { Json } from '@xinu/proto';
+import { setMeta } from '../../bots/home-log.ts';
 import { othersFirst, withDeadline } from '../../clock.ts';
+import { noteBehind } from '../../engine/behind.ts';
 import { defineFaultPoints, fault } from '../../engine/fault.ts';
 import { isClosedSpace } from '../../engine/registry.ts';
-import { type Reader, isPaused } from '../../engine/rows.ts';
+import { type Reader, isPaused, meta } from '../../engine/rows.ts';
 import { Wakes } from '../../engine/wakes.ts';
 import { XinuError } from '../../errors.ts';
 import type { EventRow, Tx } from '../../store/index.ts';
@@ -27,6 +29,7 @@ import {
   type SourceName,
   type TriggerSource,
   type Watch,
+  findBehindKey,
   findSource,
 } from './port.ts';
 import { type Watched, findWatched, patchWatched, placeOf, placesOf, watching, withoutTime } from './rows.ts';
@@ -43,12 +46,15 @@ const AT_A_TIME = 100;
 const RETRY_MS = 5000;
 /** After a look that failed the next one waits, twice as long each time. */
 const BACK_MS = 5 * MINUTE;
-const LONGEST_BACK_MS = 6 * 60 * MINUTE;
+/** What comes while a source is out of order is found within this time once it works again. */
+const LONGEST_BACK_MS = 60 * MINUTE;
 /** One that is not as the owner allowed it is judged again so often. */
 const REFUSED_MS = 15 * MINUTE;
 const TOLD_AT = 3;
-const HELD_AT = 10;
 const SOURCE_SAYS = 'automation_source';
+const WELL = 'automation_source_well';
+/** Holds the arming whose trouble the owner has been told of, until it works again. */
+const downKey = (w: Watched): string => `source_down:${placeOf(w)}`;
 /** What changes whether, or at what, somebody looks. */
 const WAKES_IT = new Set([
   ...['automation.changed', 'bot.changed', 'mandate.changed', 'device.changed'],
@@ -77,6 +83,7 @@ type Judged =
  */
 export class Watcher {
   readonly #host: () => TriggerHost;
+  readonly #refresh: (() => Promise<void>) | undefined;
   readonly #fire: () => Fire;
   readonly #wakes: Wakes;
   readonly #work = new Map<string, { abort: AbortController; ended: Promise<void> }>();
@@ -90,9 +97,10 @@ export class Watcher {
 
   constructor(
     clock: ConstructorParameters<typeof Wakes>[0],
-    o: { host: () => TriggerHost; fire: () => Fire },
+    o: { host: () => TriggerHost; fire: () => Fire; refresh?: () => Promise<void> },
   ) {
     this.#host = o.host;
+    this.#refresh = o.refresh;
     this.#fire = o.fire;
     this.#wakes = new Wakes(clock, {
       error: (...a) =>
@@ -203,6 +211,8 @@ export class Watcher {
   async #one(row: Watched, signal: AbortSignal): Promise<void> {
     const { p } = this.#host();
     const store = p.store();
+    if (row.source === 'file' || row.source === 'event:file') await this.#refresh?.();
+    if (signal.aborted) return;
     const x = store.readTx((r) => this.#judged(r, row));
     if (x.is !== 'ready') return store.tx((t) => this.#not(t, row, x));
     const { source, w } = x;
@@ -290,9 +300,14 @@ export class Watcher {
     if (x === null) return;
     // Such a line names what its source has read.
     const from = labelsFrom(x.name, x.w, NONE);
-    for (const text of tells) this.#host().holds.tell(t, x.s, SOURCE_SAYS, text, undefined, from);
+    const { holds, p } = this.#host();
+    for (const text of tells) holds.tell(t, x.s, SOURCE_SAYS, text, undefined, from);
     FAULT: fault('amid_watch_move');
-    const now = this.#host().p.clock.now();
+    const now = p.clock.now();
+    const down = meta(t, downKey(row));
+    if (down !== null) setMeta(t, downKey(row), null, now);
+    if (down === row.arming)
+      holds.tell(t, x.s, WELL, `“${x.a.name}” can look at what starts it again, and goes on as before.`);
     patchWatched(t, row, {
       ...{ state, failures: 0 },
       nextAt: more === true ? now : nextLook(x.source, x.w, state, now),
@@ -315,6 +330,9 @@ export class Watcher {
       const runs = typeof byRun === 'function' ? byRun(t) : [byRun].flat();
       const isChain = runs.some((run) => leadsBack(t, w, run));
       const over = isChain ? 'chain' : (f.over ?? mayNot?.(t) ?? null);
+      // The key of a file says nothing of the run that wrote it, and what this starts may write into another file.
+      if (runs.length > 0 && findBehindKey(f.key) === null)
+        noteBehind(t, f.key, runs, this.#host().p.clock.now());
       this.#fire()(t, w, {
         ...f,
         ...{ key: `${prefix}${f.key}`, labels: labelsFrom(name, w, f.labels) },
@@ -329,22 +347,31 @@ export class Watcher {
     const now = p.clock.now();
     // Without a network nobody can look, and nothing is wrong with the source.
     if (error instanceof XinuError && error.details?.['reason'] === 'offline') {
+      if (error.details['host'] === true) {
+        if (row.failures === 0)
+          holds.tell(
+            t,
+            s,
+            SOURCE_SAYS,
+            `“${holds.nameOf(t, s) ?? s.slug}” is waiting for Xinu Host. It will keep checking the folder.`,
+          );
+        return patchWatched(t, row, { nextAt: now + BACK_MS, failures: 1 });
+      }
       // A Slack workspace can be unreachable even while the rest of the network works.
       // Let Health show persistent trouble without putting the automation on hold.
       const failures = row.source === 'message:slack' ? Math.min(TOLD_AT, row.failures + 1) : row.failures;
       return patchWatched(t, row, { nextAt: now + BACK_MS, failures });
     }
     const failures = row.failures + 1;
-    const back = Math.min(BACK_MS * 2 ** (failures - 1), LONGEST_BACK_MS);
-    // The owner starts it again with a count that begins anew.
-    patchWatched(t, row, { nextAt: now + back, failures: failures === HELD_AT ? 0 : failures });
-    const name = holds.nameOf(t, s) ?? s.slug;
-    if (failures === TOLD_AT)
-      holds.tell(
-        ...([t, s, 'automation_failed'] as const),
-        `“${name}” could not look at what starts it, ${TOLD_AT} times in a row. It goes on trying.`,
-      );
-    if (failures === HELD_AT) holds.add(t, s, 'failures');
+    // However long it lasts, it goes on by itself (R-707).
+    const back = Math.min(BACK_MS * 2 ** Math.min(failures - 1, 10), LONGEST_BACK_MS);
+    patchWatched(t, row, { nextAt: now + back, failures });
+    if (failures < TOLD_AT || meta(t, downKey(row)) === row.arming) return;
+    setMeta(t, downKey(row), row.arming, now);
+    holds.tell(
+      ...([t, s, 'automation_failed'] as const),
+      `“${holds.nameOf(t, s) ?? s.slug}” cannot look at what starts it. It goes on trying by itself, and you hear when it works again.`,
+    );
   }
 }
 

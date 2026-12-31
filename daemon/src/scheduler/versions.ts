@@ -6,17 +6,27 @@ import {
   audienceOfThreads,
   isSameAudience,
   keepAutomationAudience,
+  mayHear,
   markPriorRuns,
 } from '../engine/automation-visibility.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { originOf } from '../engine/origin.ts';
+import { type Reader, findRun, readAction } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
 import { mcpServer, modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
+import {
+  endStanding,
+  giveSignedStanding,
+  giveStanding,
+  hasStanding,
+  moveStanding,
+} from '../policy/standing-order.ts';
 import type { AutomationDigests } from '../policy/types.ts';
 import { THREAD_OF_PROPOSAL, type Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Tool } from '../tools/types.ts';
+import { checkActs, standingIn } from './acts.ts';
 import {
   type Automation,
   type AutomationId,
@@ -43,12 +53,22 @@ import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
-import { digestFor, isFree, isOurs, isStrangers, isWanted, takesTap } from './right.ts';
-import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
+import { digestFor, isFree, isOurs, isOwnersJob, isStrangers, isWanted, takesTap } from './right.ts';
+import {
+  type Lack,
+  type OffersRefused,
+  causeOf,
+  findJob,
+  gateOf,
+  jobOf,
+  timesOf,
+  triggerOf,
+} from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
   type Authority,
+  DEVICE_REMOVED,
   type Given,
   type Stored,
   announce,
@@ -74,8 +94,12 @@ export interface Asked {
   runId?: string;
   threadId?: string;
   deviceId?: string;
+  /** The action allowed by the order in the open app. */
+  orderedBy?: string;
   provenance?: Provenance;
-  /** Of a reminder: code has read in the owner's own words that they want a real alarm (R-641). */
+  /** Of a reminder: the owner is there and asked for it, so what the bot says of nagging is their wish (R-447). */
+  nagAsked?: true;
+  /** The same for a real alarm, which nothing from outside sets (R-641). */
   alarmAsked?: true;
   /** Set in `own-jobs.ts` alone. */
   isCode?: true;
@@ -93,6 +117,8 @@ export interface Offered {
   title: string;
   why: string;
   line: string;
+  /** What it is about, in the words of the job that offers it, which hears of a no by them. */
+  about?: string;
 }
 export interface Proposed {
   version: number;
@@ -100,6 +126,12 @@ export interface Proposed {
   ref: AutomationRef;
   /** What waits for the owner's signature. */
   proposalId?: string;
+}
+/** One that a signature on a list did not start: it waits for the one on this proposal. */
+export interface Unsigned {
+  bot: string;
+  slug: string;
+  proposalId: string;
 }
 /** Whether whoever asks sees this talk. */
 export type ShowsTalk = (threadId: string) => boolean;
@@ -111,6 +143,13 @@ export type ShowsTalk = (threadId: string) => boolean;
  */
 export type OnAutomationEnded = (t: Tx, id: AutomationId, reason: 'removed' | 'bot_edit') => void;
 
+export interface OwnRoutine {
+  bot: string;
+  slug: string;
+  name: string;
+  threadId: string | null;
+  choice: Pick<Automation, 'model' | 'models' | 'budget' | 'delivery'>;
+}
 export interface Automations {
   propose(t: Tx, a: Automation, from: Asked): Proposed;
   install(t: Tx, id: AutomationId, version: number, why: Authority): void;
@@ -121,8 +160,22 @@ export interface Automations {
   withdraw(t: Tx, proposalId: string): void;
   /** Register a listener for an automation that goes or is re-made under its slug without the owner's word (A2). */
   onEnded(fn: OnAutomationEnded): void;
+  /** Throws, with the field that is wrong, for one that could not be put in force now. */
+  check(r: Reader, a: Automation, from: Asked): void;
+  /**
+   * In the transaction in which the owner has signed what it stands on: code puts it in force under that mandate, and there
+   * is no sheet of its own. What stood there under its name before goes.
+   */
+  begin(t: Tx, a: Automation, from: Asked, under: { mandateId: string; grantId: string }): void;
+  /** It starts nothing any more, and whatever waits is over. */
+  end(t: Tx, id: AutomationId): void;
   /** The version that waits for the owner, if `shows` its talk, or else the one in force. */
   latest(r: Reader, id: AutomationId, shows: ShowsTalk): { a: Automation; version: number } | null;
+  /**
+   * The routines that the owner can let use a plan by themselves (R-718): in force, asking a model, and the owner's own
+   * work, which one that somebody else's mail or call begins is not. Only those whose talks `shows` lets through.
+   */
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[];
   /** The owner changes one thing of that version. */
   edit(
     t: Tx,
@@ -130,6 +183,12 @@ export interface Automations {
     change: (a: Automation) => Automation,
     from: { deviceId: string; shows: ShowsTalk },
   ): Proposed;
+  /**
+   * What starts it is at another account from now on, as the owner has signed elsewhere. The version that they signed goes on
+   * with nothing else changed: switched off it stays off, and what holds it goes on holding it. What still waits for them
+   * waits for the new account. False: there is nothing of theirs that could go on.
+   */
+  moveAccount(t: Tx, id: AutomationId, account: string): boolean;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -163,7 +222,7 @@ const isOwners = (s: Stored, now: Automation | null): boolean =>
   s.provenance !== 'bot' ||
   (s.approvedVersion !== null && s.authority?.by !== 'free') ||
   // No bot turns such a one on, so the owner has.
-  (now !== null && takesTap(now, s.bot));
+  (now !== null && isOwnersJob(now, s.bot));
 /** The holds that a signature on "enable" ends (rule 29), with those that this lane set and nobody else ends. */
 const ENDED_BY_ENABLE = [
   ...['owner', 'budget', 'failures', 'restore', 'mandate', 'check_failed', 'model', 'device', LOOP],
@@ -179,17 +238,38 @@ export class Versions implements Automations, AutomationDigests {
   readonly #p: Parts;
   readonly #proposals: () => Proposals;
   readonly #holds: StoredHolds;
+  readonly #offersRefused: OffersRefused;
   readonly #tools: () => Tool[];
   /** Set while this class writes a file itself. */
   #writing = false;
   /** Listeners for an automation that ends without the owner's word (A2), fired in the ending transaction. */
   readonly #onEnded: OnAutomationEnded[] = [];
 
-  constructor(p: Parts, o: { proposals: () => Proposals; holds: StoredHolds; tools: () => Tool[] }) {
+  constructor(
+    p: Parts,
+    o: {
+      proposals: () => Proposals;
+      holds: StoredHolds;
+      tools: () => Tool[];
+      offersRefused: OffersRefused;
+    },
+  ) {
     this.#p = p;
+    this.#offersRefused = o.offersRefused;
     this.#proposals = o.proposals;
     this.#holds = o.holds;
     this.#tools = o.tools;
+  }
+
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[] {
+    return automationsWhere(r, 'TRUE').flatMap((s) => {
+      const { bot, slug } = s;
+      if (![s.threadId, s.originThread].every((x) => x === null || shows(x))) return [];
+      const a = inForce(this.#p, r, { bot, slug });
+      if (a === null || isOurs(a) || originOf(causeOf(a.trigger)) !== 'owner') return [];
+      const asks = a.prompt !== undefined || a.budget.perDayMicro > 0;
+      return asks ? [{ bot, slug, name: a.name, threadId: s.threadId, choice: a }] : [];
+    });
   }
 
   onEnded(fn: OnAutomationEnded): void {
@@ -239,13 +319,14 @@ export class Versions implements Automations, AutomationDigests {
       throw new XinuError('not_found', 'there is no such bot at work', { bot });
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
-    this.#checkStart(r, a, bot);
+    this.#checkStart(r, a, bot, from);
     const own = toolsOf(r, bot);
     const hasMore = this.#hasMore(r, from);
     const isTheirs = (x: string): boolean =>
       own === null || names(own, ...toolName(x)) || (hasMore && this.#isInside(x));
     const more = a.tools.find((x) => !isTheirs(x));
     if (more !== undefined) refuse(`this bot does not have ${more}`, 'tools');
+    checkActs(a);
     if (!isTimed(a.trigger)) triggerOf(a.trigger.kind).check(a.trigger, { bot, slug: a.slug }, { r, a });
     else if (nextFiring(a.trigger, ownerZone(r), this.#p.clock.now()) === null)
       refuse('that time is over, or never comes', 'trigger');
@@ -253,7 +334,7 @@ export class Versions implements Automations, AutomationDigests {
     if (a.job !== undefined) {
       const job = jobOf(a.job.runner);
       job.check?.(a.job.params, { r, bot, space: a.delivery.space, a });
-      job.mayPropose?.(a.job.params, from.labels);
+      job.mayPropose?.(a.job.params, from, r);
     }
     // A reminder may come at any minute (rule 53).
     if (findJob(a.job?.runner ?? '')?.onTime !== true) requireForm(a, formOf(a, bot, this.#p.taskForm()));
@@ -272,7 +353,12 @@ export class Versions implements Automations, AutomationDigests {
       refuse(`nobody gave the address ${strange} here. Read the page first, or ask for the link`, 'reads');
   }
   /** These can change without changing the approved digest, even while a sheet waits or a job is off. */
-  #startProblem(r: Reader, a: Automation, bot: string): [message: string, field: string] | null {
+  #startProblem(
+    r: Reader,
+    a: Automation,
+    bot: string,
+    { threadId }: Pick<Asked, 'threadId'> = {},
+  ): [message: string, field: string] | null {
     const problem = templateProblem(r, bot, a, this.#tools);
     if (problem === 'receipt_access')
       return ['this bot needs access to mail and permission to save receipts in this space', 'tools'];
@@ -280,13 +366,21 @@ export class Versions implements Automations, AutomationDigests {
       return ['this bot needs access to the required tools and accounts in this space', 'tools'];
     if (a.brief !== true) return null;
     if (primaryOf(r) !== bot) return ['the morning card is the primary bot’s', 'brief'];
+    const own = findAutomation(r, { bot, slug: a.slug });
+    const there =
+      threadId === undefined && own !== null ? audienceOf(r, own) : audienceOfThreads(r, [threadId ?? null]);
+    // One of another talk is not named here, and one whose device is gone never comes again.
     const other = automationsWhere(r, 'enabled = 1').find(
-      (s) => !(s.bot === bot && s.slug === a.slug) && inForce(this.#p, r, s)?.brief === true,
+      (s) =>
+        !(s.bot === bot && s.slug === a.slug) &&
+        isSameAudience(there, audienceOf(r, s)) &&
+        !s.holds.some((h) => h.cause === DEVICE_REMOVED) &&
+        inForce(this.#p, r, s)?.brief === true,
     );
     return other === undefined ? null : [`${nameOf(other)} is the morning card already`, 'brief'];
   }
-  #checkStart(r: Reader, a: Automation, bot: string): void {
-    const problem = this.#startProblem(r, a, bot);
+  #checkStart(r: Reader, a: Automation, bot: string, from: Pick<Asked, 'threadId'> = {}): void {
+    const problem = this.#startProblem(r, a, bot, from);
     if (problem !== null) refuse(...problem);
   }
 
@@ -347,6 +441,18 @@ export class Versions implements Automations, AutomationDigests {
     patchStored(t, id, { originThread: threadId, ...(isTheirs ? {} : { threadId: null }) });
   }
 
+  /** A talk writes over nothing that it may not know of. Whoever makes something new looks for a free place first. */
+  #requireHeard(r: Reader, id: AutomationId, { threadId, isDraft, offer }: Asked): void {
+    // The owner changes a sheet that waits there already, or the daemon offers its own work, in which no talk is named.
+    const isOpen = isDraft === true || offer !== undefined;
+    const s = threadId === undefined || isOpen ? null : findAutomation(r, id);
+    if (s === null || threadId === undefined) return;
+    const [there, its] = [audienceOfThreads(r, [threadId]), audienceOf(r, s)];
+    // Two that are nobody's: its own talk is gone, and code changes it as that talk had.
+    if (there !== its && !mayHear(there, its))
+      throw new XinuError('conflict', 'this short name cannot be used', { field: 'slug' });
+  }
+
   /** A new one that a bot thought of itself (rule 61). */
   readonly #counts = (s: Stored | null, from: Asked): boolean =>
     from.by === 'bot' && (from.provenance ?? 'bot') === 'bot' && (s?.approvedVersion ?? null) === null;
@@ -355,6 +461,7 @@ export class Versions implements Automations, AutomationDigests {
     const a = this.#own(given, from);
     this.check(t, a, from);
     const id = { bot: from.bot, slug: a.slug };
+    this.#requireHeard(t, id, from);
     if (this.free(t, a, from)) return { ...this.put(t, a, from, { by: 'free' }), free: true };
     const s = findAutomation(t, id) ?? this.#newRow(t, a, from);
     const version = s.version + 1;
@@ -377,6 +484,7 @@ export class Versions implements Automations, AutomationDigests {
     const rule = findJob(a.job?.runner ?? '')?.ruleOf?.(t, a, {
       ...{ bot: id.bot, version },
       ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
+      ...(offer === undefined ? {} : { offer: offer.line }),
     });
     const proposalId = this.#proposals().queue(t, {
       ...{ kind: 'automation', target: path, origin: this.#origin(from) },
@@ -421,7 +529,7 @@ export class Versions implements Automations, AutomationDigests {
       ref: this.#ref(r, { bot, slug: a.slug }, version, a, 'signed'),
       automation: a as unknown as AutomationSheet['automation'],
       ...{ cost: this.costLine(a, bot), when: whenWords(a.trigger, owner, r), addresses: addressesOf(a) },
-      next: isTimed(a.trigger) ? nextTimes(a.trigger, owner, this.#p.clock.now()) : [],
+      next: isTimed(a.trigger) ? nextTimes(timesOf(a, a.trigger), owner, this.#p.clock.now()) : [],
       text: '',
     };
   }
@@ -459,7 +567,7 @@ export class Versions implements Automations, AutomationDigests {
     given: Automation,
     from: Asked,
     why: Authority,
-    o: { version?: number; proposalId?: string; turnsOn?: boolean } = {},
+    o: { version?: number; proposalId?: string; turnsOn?: boolean; staysAsItIs?: true } = {},
   ): Proposed {
     const wanted = this.#own(given, from);
     this.#requireOwn(t, wanted, from);
@@ -489,7 +597,14 @@ export class Versions implements Automations, AutomationDigests {
     });
     const ref = this.#ref(t, id, version, a, why.by);
     const isNew = s.approvedVersion === null;
-    const starts = why.by !== 'free' || o.turnsOn === true || (isNew && from.isSave !== true);
+    const isSwitch = o.staysAsItIs !== true;
+    // Only unchanged rights already in force need no new decision. The reader sees every disclosure.
+    const routine = { bot: id.bot, automation: id.slug };
+    const kept =
+      from.orderedBy === undefined
+        ? []
+        : standingIn(a).filter((act) => act.only?.tells === undefined && hasStanding(t, routine, act));
+    const starts = isSwitch && (why.by !== 'free' || o.turnsOn === true || (isNew && from.isSave !== true));
     patchStored(t, id, {
       ...{ fileSha: info.commit, version: Math.max(version, s.version), approvedVersion: version },
       ...{ approvedDigest: ref.digest, authority: why, addresses: [...from.given], labels: from.labels },
@@ -499,9 +614,12 @@ export class Versions implements Automations, AutomationDigests {
       ...(why.by === 'signed' ? { mandateId: null } : {}),
       ...(starts ? { enabled: true, offByBot: false } : {}),
     });
+    if (from.orderedBy !== undefined && why.by === 'signed')
+      giveStanding(t, routine, readAction(t, from.orderedBy), this.#p.clock.now(), kept);
+    else this.#giveRights(t, id, a, why);
     lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
-    if (why.by === 'signed' || o.turnsOn === true) this.#endHolds(t, id);
+    if (isSwitch && (why.by === 'signed' || o.turnsOn === true)) this.#endHolds(t, id);
     this.#holds.endStrange(t, id, a);
     // A bot's own free edit (no signature, no proposal) that replaces an automation already in force is not work the
     // owner signed a leave for: the leave pauses until the owner accepts the new version (A2). The owner's own free
@@ -509,6 +627,49 @@ export class Versions implements Automations, AutomationDigests {
     if (why.by === 'free' && from.by === 'bot' && before !== null) this.#ended(t, id, 'bot_edit');
     announce(t, id);
     return { version, free: why.by === 'free', ref };
+  }
+  /** What it does to others hangs on the owner's key, whether they ordered it in the open app or signed its sheet (R-707). */
+  #giveRights(t: Tx, { bot, slug }: AutomationId, a: Automation, why: Authority): void {
+    const key = why.by === 'signed' ? why.keyId : undefined;
+    const by = { acts: standingIn(a), key };
+    giveSignedStanding(t, { bot, automation: slug }, by, this.#p.clock.now());
+  }
+  /**
+   * Whether this version only comes at another time than the one in force, and costs no more. What the owner allowed is the
+   * same then, so it needs no yes: whoever moves it for them says so, with a way back (R-707).
+   */
+  movesOnly(r: Reader, a: Automation, from: Asked): boolean {
+    const s = findAutomation(r, { bot: from.bot, slug: a.slug });
+    const now = s === null ? null : inForce(this.#p, r, s);
+    if (s === null || now === null || s.authority === null || isOurs(now)) return false;
+    if (from.runId === undefined || findRun(r, from.runId)?.attended !== true) return false;
+    if (a.expiresAt !== now.expiresAt || !saysTheSame(now, a)) return false;
+    // What somebody has changed by hand, or what waits for a signature, is no version to go on from.
+    if (digestFor(r, s.bot, now, s.authority.by) !== s.approvedDigest) return false;
+    if (this.#waiting(r, s).length > 0 || this.opens(r, s, from)) return false;
+    return this.costLine(a, s.bot).monthMicroMax <= this.costLine(now, s.bot).monthMicroMax;
+  }
+  /** Under the right that it has. What holds it, and whose it is, stays as it was. */
+  move(t: Tx, given: Automation, from: Asked): AutomationRef {
+    const id = { bot: from.bot, slug: given.slug };
+    const s = readStored(t, id);
+    const before = inForce(this.#p, t, s);
+    if (before === null || s.authority === null) throw mismatch(id);
+    const a: Automation = { ...given, provenance: before.provenance };
+    const info = this.#write(t, {
+      ...{ verb: 'edit', files: [{ path: fileOf(id), text: automationText(a) }] },
+      ...{ actor: this.#actor(from), origin: this.#origin(from) },
+    });
+    const version = s.version + 1;
+    const ref = this.#ref(t, id, version, a, s.authority.by);
+    patchStored(t, id, {
+      ...{ fileSha: info.commit, version, approvedVersion: version },
+      ...{ approvedDigest: ref.digest, toldDigest: null },
+    });
+    moveStanding(t, { bot: id.bot, automation: id.slug }, s.approvedDigest ?? '', ref.digest);
+    this.#arm(t, id, before, a, false);
+    announce(t, id);
+    return ref;
   }
   readonly #actor = (from: Asked): HomeChange['actor'] =>
     from.by === 'owner' && from.deviceId !== undefined
@@ -532,7 +693,7 @@ export class Versions implements Automations, AutomationDigests {
       if (before !== null && !isTimed(before.trigger))
         triggerOf(before.trigger.kind).disarm(t, readStored(t, id), before.trigger);
       // What fired up to now has its row already, so an old time that is written again does not come twice.
-      setNext(t, id, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
+      setNext(t, id, a, nextFiring(timesOf(a, a.trigger), ownerZone(t), this.#p.clock.now()));
     } else {
       setNext(t, id, a, null);
       triggerOf(a.trigger.kind).arm(t, readStored(t, id), a.trigger, a);
@@ -621,30 +782,59 @@ export class Versions implements Automations, AutomationDigests {
     text: sheetText(sheet, a, ownerZone(r), { r, mode: modeOf(r, sheet.ref.bot) }),
   });
 
-  /** Rule 3: all of a sheet or nothing. The caller has checked the signature. */
+  /** What this version cannot do now, and whether the signature of the owner on its own text would change that. */
+  lacks(r: Reader, id: AutomationId, { job }: Automation): Lack | null {
+    return job === undefined ? null : (findJob(job.runner)?.lacks?.(r, id, job.params) ?? null);
+  }
+  /** A version that waits goes on by the signature on its proposal when it would lack something without that. */
+  #requireOwnText(r: Reader, id: AutomationId, a: Automation, proposalId?: string): void {
+    const lack = this.lacks(r, id, a);
+    if (lack?.signs === true)
+      throw new XinuError('needs_approval', `the owner signs this one on its own card. ${lack.line}`, {
+        reason: 'own_card',
+        ...{ bot: id.bot, slug: id.slug, ...(proposalId === undefined ? {} : { proposalId }) },
+      });
+  }
+  /** The version in force lies before the owner once more, and stays as it is until they have signed it. */
+  #askAgain(t: Tx, s: Stored, a: Automation, deviceId: string): Unsigned {
+    const [open] = this.#waiting(t, s);
+    const threadId = s.originThread ?? s.threadId;
+    const id =
+      open?.id ??
+      this.propose(t, a, {
+        ...{ bot: s.bot, by: 'owner', deviceId, isDraft: true, provenance: a.provenance },
+        ...{ labels: s.labels, given: s.addresses },
+        ...(threadId === null ? {} : { threadId }),
+      }).proposalId;
+    if (id === undefined) throw mismatch(s);
+    return { bot: s.bot, slug: s.slug, proposalId: id };
+  }
+
+  /** Rule 3: all of a sheet or nothing. The caller has checked the signature. What comes back is not on: it waits. */
   enable(
     t: Tx,
     refs: readonly AutomationRef[],
     purpose: 'enable' | 'restore',
     o: { deviceId: string; keyId?: string },
-  ): void {
+  ): Unsigned[] {
     if (new Set(refs.map(nameOf)).size < refs.length) refuse('one automation is named twice', 'items');
-    for (const ref of refs) {
+    return refs.flatMap((ref) => {
       const s = findAutomation(t, ref);
       if (s === null) throw mismatch(ref);
-      if (purpose === 'restore') this.#restore(t, s, ref);
-      else this.#enable(t, s, ref, o);
-    }
+      return (purpose === 'restore' ? this.#restore(t, s, ref, o) : this.#enable(t, s, ref, o)) ?? [];
+    });
   }
-  #restore(t: Tx, s: Stored, ref: AutomationRef): void {
+  #restore(t: Tx, s: Stored, ref: AutomationRef, { deviceId }: { deviceId: string }): Unsigned | null {
     if (s.approvedVersion !== ref.version || s.approvedDigest !== ref.digest || s.authority === null)
       throw mismatch(ref);
     const a = this.#p.files.read(s);
     if (a === null || digestFor(t, s.bot, a, s.authority.by) !== ref.digest) throw mismatch(ref);
     this.#checkStart(t, a, s.bot);
+    if (this.lacks(t, s, a)?.signs === true) return this.#askAgain(t, s, a, deviceId);
     this.#holds.end(t, s, 'restore');
+    return null;
   }
-  #enable(t: Tx, s: Stored, ref: AutomationRef, o: { deviceId: string; keyId?: string }): void {
+  #enable(t: Tx, s: Stored, ref: AutomationRef, o: { deviceId: string; keyId?: string }): Unsigned | null {
     const why: Authority = { by: 'signed', ...(o.keyId === undefined ? {} : { keyId: o.keyId }) };
     const [p] = this.#waiting(t, s);
     const w = p === undefined ? null : waitingOf(p);
@@ -657,7 +847,8 @@ export class Versions implements Automations, AutomationDigests {
       // The signature starts it again and gives it no right: that is what the owner asked for elsewhere.
       if (s.approvedDigest === null || s.authority?.by !== 'free') throw mismatch(ref);
       this.#endHolds(t, s);
-      return this.enableAgain(t, s, s.approvedDigest);
+      this.enableAgain(t, s, s.approvedDigest);
+      return null;
     }
     const from: Asked = {
       ...{ bot: s.bot, by: 'owner', deviceId: o.deviceId, provenance: a.provenance },
@@ -667,8 +858,11 @@ export class Versions implements Automations, AutomationDigests {
       ...(isWaiting ? askedIn(w) : {}),
     };
     this.check(t, a, from);
+    if (isWaiting) this.#requireOwnText(t, s, a, p.id);
+    else if (this.lacks(t, s, a)?.signs === true) return this.#askAgain(t, s, a, o.deviceId);
     this.put(t, a, from, why, { version: ref.version, ...(isWaiting ? { proposalId: p.id } : {}) });
     if (isWaiting) this.#proposals().accepted(t, p.id, o.deviceId);
+    return null;
   }
 
   install(t: Tx, id: AutomationId, version: number, why: Authority): void {
@@ -686,8 +880,18 @@ export class Versions implements Automations, AutomationDigests {
       ...askedIn(w),
     };
     this.check(t, a, from);
+    this.#requireOwnText(t, id, a, p.id);
     this.put(t, a, from, why, { version, proposalId: p.id });
     this.#proposals().lapse(t, p.id);
+  }
+
+  begin(t: Tx, a: Automation, from: Asked, under: { mandateId: string; grantId: string }): void {
+    this.check(t, a, from);
+    for (const old of this.#waiting(t, { bot: from.bot, slug: a.slug })) this.#proposals().lapse(t, old.id);
+    this.put(t, a, from, { by: 'mandate', ...under }, { turnsOn: true });
+  }
+  end(t: Tx, id: AutomationId): void {
+    if (findAutomation(t, id) !== null) this.disable(t, id, 'over');
   }
 
   /** Starts the version in force again, with a new answer to why it may run. */
@@ -698,6 +902,7 @@ export class Versions implements Automations, AutomationDigests {
       ...{ bot: s.bot, by: 'bot', labels: s.labels, given: s.addresses, provenance: a.provenance },
     };
     this.check(t, a, from);
+    this.#requireOwnText(t, s, a);
     this.put(t, a, from, why, { version: s.approvedVersion ?? s.version });
   }
 
@@ -719,10 +924,13 @@ export class Versions implements Automations, AutomationDigests {
     if (found !== null) {
       const { p, w } = found;
       const a = textIn(p);
-      return this.propose(t, change(a), {
+      const next = change(a);
+      return this.propose(t, next, {
         ...{ bot: id.bot, by: 'owner', deviceId, isDraft: true, provenance: a.provenance },
         ...{ labels: w.labels, given: w.given },
         ...(w.threadId === undefined ? {} : { threadId: w.threadId }),
+        // One for which full access stands in is offered as it is. Changed by hand it takes a signature.
+        ...(w.offer === undefined || !takesTap(next, id.bot) ? {} : { offer: w.offer }),
       });
     }
     const a = inForce(this.#p, t, id);
@@ -742,6 +950,35 @@ export class Versions implements Automations, AutomationDigests {
     });
   }
 
+  moveAccount(t: Tx, id: AutomationId, account: string): boolean {
+    const moved = (a: Automation): Automation | null =>
+      a.trigger.kind === 'message' ? { ...a, trigger: { ...a.trigger, account } } : null;
+    const waits = this.#shown(t, id, () => true);
+    const wanted = waits === null ? null : moved(textIn(waits.p));
+    const s = findAutomation(t, id);
+    const a = s === null ? null : inForce(this.#p, t, id);
+    const next = a === null ? null : moved(a);
+    // Only what is still as they signed it: anything else gets a sheet of its own.
+    const isSigned =
+      s?.authority?.by === 'signed' && a !== null && digestFor(t, s.bot, a, 'signed') === s.approvedDigest;
+    if (s !== null && s.authority !== null && next !== null && isSigned) {
+      const from: Asked = {
+        ...{ bot: s.bot, by: 'owner', labels: s.labels, given: s.addresses, provenance: next.provenance },
+      };
+      this.check(t, next, from);
+      this.put(t, next, from, s.authority, { staysAsItIs: true });
+    }
+    if (waits !== null && wanted !== null) {
+      const { labels, given, offer } = waits.w;
+      this.propose(t, wanted, {
+        ...{ bot: id.bot, by: 'bot', isDraft: true, labels, given, provenance: wanted.provenance },
+        ...askedIn(waits.w),
+        ...(offer === undefined ? {} : { offer }),
+      });
+    }
+    return isSigned || wanted !== null;
+  }
+
   /**
    * Whether the owner takes it without a signature: a tap is enough for it, or full access covers an offer of ours, of the
    * weekly look back alone.
@@ -749,7 +986,7 @@ export class Versions implements Automations, AutomationDigests {
   isCovered(r: Reader, p: Pick<Proposal, 'change' | 'target'>): boolean {
     const w = waitingOf(p);
     const bot = PATH.exec(p.target)?.[1];
-    if (w !== null && w.offer === undefined && bot !== undefined && takesTap(textIn(p), bot)) return true;
+    if (w !== null && bot !== undefined && takesTap(textIn(p), bot)) return true;
     return (
       w?.offer !== undefined &&
       w.slug === LEARN_LOOP &&
@@ -764,6 +1001,14 @@ export class Versions implements Automations, AutomationDigests {
     return w?.offer === undefined || bot === undefined ? null : { bot, slug: w.slug };
   }
 
+  /** The owner said no to it. The job that had offered it does not do so again. */
+  refused(t: Tx, p: Pick<Proposal, 'change'>): void {
+    const about = waitingOf(p)?.offer?.about;
+    if (about === undefined) return;
+    const runner = textIn(p).job?.runner ?? '';
+    this.#offersRefused[runner]?.(t, about, this.#p.clock.now());
+  }
+
   /** The owner took one on its card. The signature is on the text that the card shows, and that is all of the sheet. */
   accept(t: Tx, p: Proposal, o: Accepted): Taken | null {
     const w = waitingOf(p);
@@ -776,7 +1021,7 @@ export class Versions implements Automations, AutomationDigests {
       ...askedIn(w),
     };
     this.check(t, a, from);
-    const isTap = o.authority === undefined && w.offer === undefined && takesTap(a, bot);
+    const isTap = o.authority === undefined && takesTap(a, bot);
     if (!isTap && this.#ref(t, { bot, slug: w.slug }, w.version, a, 'signed').digest !== w.digest)
       throw new XinuError('conflict', 'the bot or a connection has changed since this was shown', {
         reason: 'changed_since',
@@ -788,11 +1033,20 @@ export class Versions implements Automations, AutomationDigests {
     this.put(t, a, from, isTap ? { by: 'free' } : why, {
       ...{ version: w.version, proposalId: p.id, turnsOn: isTap },
     });
+    if (a.job !== undefined && o.authority !== undefined)
+      findJob(a.job.runner)?.signed?.(t, { bot, slug: w.slug }, a.job.params, {
+        ...{ authority: o.authority, sheet: p.diff },
+      });
     return { commit: readStored(t, { bot, slug: w.slug }).fileSha };
   }
 
   // -- What needs no signature
 
+  /** The owner takes back what it could do to others without a question. */
+  askFirst(t: Tx, id: AutomationId): void {
+    endStanding(t, { bot: id.bot, automation: id.slug }, this.#p.clock.now());
+    announce(t, id);
+  }
   disable(t: Tx, id: AutomationId, reason = 'disabled', offByBot = false): void {
     const s = readStored(t, id);
     if (!s.enabled) {
@@ -815,7 +1069,7 @@ export class Versions implements Automations, AutomationDigests {
     patchStored(t, id, { enabled: true, offByBot: false });
     announce(t, id);
   }
-  /** Undoes a new version that needed nobody's yes: only while it is still in force. */
+  /** Undoes a new version that needed nobody's yes, or another time: only while it is still in force. */
   putBack(t: Tx, id: AutomationId, o: { digest: string; before: string; deviceId: string }): void {
     if (readStored(t, id).approvedDigest !== o.digest)
       throw new XinuError('conflict', 'it has changed since');
@@ -825,7 +1079,9 @@ export class Versions implements Automations, AutomationDigests {
       given: addressesOf(a).map((url) => ({ url, from: 'owner' })),
     };
     this.#checkStart(t, a, id.bot);
-    this.put(t, a, from, { by: 'free' });
+    const now = inForce(this.#p, t, id);
+    if (now !== null && saysTheSame(now, a)) this.move(t, a, from);
+    else this.put(t, a, from, { by: 'free' });
   }
   /** Takes it away with its file. What it did stays. */
   remove(t: Tx, id: AutomationId, from: Pick<Asked, 'bot' | 'by' | 'deviceId' | 'runId' | 'labels'>): void {
@@ -897,6 +1153,7 @@ export class Versions implements Automations, AutomationDigests {
           ...{ priority: a.priority, space: a.delivery.space },
           ...{ perRunMicro: a.budget.perRunMicro, perDayMicro: a.budget.perDayMicro },
         });
+        this.#giveRights(t, id, a, why);
         this.#arm(t, id, null, a, true);
       } else {
         this.#edited(t, id, info);
@@ -933,12 +1190,13 @@ export class Versions implements Automations, AutomationDigests {
 
   /**
    * After a purge of the owner's: one whose file is gone goes with it. One of whose file words are missing, so that nobody
-   * can read it, is over, and nobody is asked about a change that the owner made.
+   * can read it, is over, and nobody is asked about a change that the owner made. One that only waits for a yes has had no
+   * file yet; one that came over switched off has one, though nobody has approved it.
    */
   purged(t: Tx): void {
     const view = this.#p.home().view(t);
     if (view === null) return;
-    for (const s of automationsWhere(t, 'approved_version IS NOT NULL')) {
+    for (const s of automationsWhere(t, "file_sha <> ''")) {
       const text = view.read(fileOf(s));
       if (text === null) this.#drop(t, s);
       else if (s.enabled && !isReadable(text)) this.disable(t, s, 'purged');
@@ -965,6 +1223,7 @@ export class Versions implements Automations, AutomationDigests {
       const s = readStored(t, ref);
       if (s.approvedVersion !== ref.version) throw mismatch(ref);
       patchStored(t, ref, { approvedDigest: ref.digest, toldDigest: null });
+      moveStanding(t, { bot: s.bot, automation: s.slug }, s.approvedDigest ?? '', ref.digest);
       announce(t, ref);
     }
   }

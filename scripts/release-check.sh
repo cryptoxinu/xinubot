@@ -14,5 +14,7 @@ if [ "$(node --version 2>/dev/null || true)" != "$wanted" ]; then
   echo "release-check: this needs Node $wanted" >&2
   exit 2
 fi
+# A failure can include text from a signed file. The result code is enough for a public run.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then exec >/dev/null 2>&1; fi
 # It needs no login, so it gets none.
 exec env -u GH_TOKEN -u GITHUB_TOKEN node "$root/evals/update/release-evidence.ts" "$@"

@@ -5,7 +5,7 @@ import type { Browser } from '../../src/browser/service.ts';
 import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import { words } from '../support/core-tools.ts';
-import { rest } from '../support/engine-start.ts';
+import { rest, until } from '../support/engine-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { SPACE, webLab } from '../support/web-lab.ts';
 
@@ -56,6 +56,72 @@ test('walk.held: the owner gets a tab whose page fails while it is handed over',
   assert.deepEqual([asked, o.hold], [1, 'owner']);
   await held.release();
   assert.equal(o.hold, null);
+});
+
+test('walk.held: whoever takes a tab during the last look before a press stops the press', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  let [looks, presses] = [0, 0];
+  Object.assign(o.page ?? assert.fail(), {
+    letGo: () => Promise.resolve(),
+    judgedNow: () => Promise.resolve({ class: 'write' }),
+    act: async (...[, , , again]: [string, object, string[], () => Promise<void>]) => {
+      await again();
+      presses += 1;
+    },
+  });
+  const holding = Promise.withResolvers<void>();
+  const check = (): Promise<void> => {
+    looks += 1;
+    // Once the pointer is there somebody takes the tab. It is theirs when this act is over.
+    if (looks === 2) void x.browser.hold(o.id, 'owner_sign_in').then(() => holding.resolve());
+    return Promise.resolve();
+  };
+  const press = x.browser.press(
+    x.tabs.view(o),
+    'snp',
+    { kind: 'click', ref: 'e1' },
+    { check, sends: true, signal },
+  );
+  await assert.rejects(press, codeIs('lease_limit'));
+  assert.deepEqual([looks, presses], [2, 0]);
+  await holding.promise;
+  assert.equal(o.hold, 'owner_sign_in');
+});
+
+test('lifecycle.closing: a run waits for its own closing tab, but never for one it still holds', async (t) => {
+  const x = await lab(t);
+  const first = await x.lease(false);
+  const runId = x.w.run.id;
+  const take = () => x.browser.take({ runId, space: SPACE, as: 'public' });
+  // Without the advertising list there is just one place.
+  await assert.rejects(take(), codeIs('lease_limit'));
+  const gate = Promise.withResolvers<void>();
+  Object.assign(first.page?.page ?? assert.fail(), { close: () => gate.promise });
+  const closing = x.browser.drop(first);
+  let ended = false;
+  const next = take().then(
+    (tab) => {
+      ended = true;
+      return tab;
+    },
+    (error: unknown) => {
+      ended = true;
+      return error;
+    },
+  );
+  try {
+    await until('the next tab is requested', () => ended || x.browser.line(runId) !== null);
+    assert.equal(ended, false, 'the request must wait for the close');
+    assert.deepEqual(x.tabs.line.ofRun(runId), [first.id]);
+  } finally {
+    gate.resolve();
+    await closing;
+  }
+  const tab = await next;
+  assert.equal(tab, x.tabs.ofRun(runId)[0]);
+  assert.equal(x.rows(), 1);
+  await x.w.end();
 });
 
 test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, and the next one gets its place', async (t) => {
@@ -115,6 +181,28 @@ test('lifecycle.awake: a check that waits for the owner keeps no computer awake,
   await x.w.end();
 });
 
+test('lifecycle.solved: what the owner solved stays for the run until it has looked at it, and then it is a tab like others', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  let isSolved = false;
+  const snapshot = () => Promise.resolve(isSolved ? {} : { challenge: { kind: 'wall', solved: false } });
+  Object.assign(o.page ?? {}, { snapshot, isUnsolved: () => Promise.resolve(!isSolved) });
+  const { cardId } = await x.browser.byOwner(o);
+  isSolved = true;
+  await x.pass(5_000);
+  assert.equal(x.browser.challenges.endOf(cardId), 'solved');
+  // Past the two-minute idle time, within the run's own deadline.
+  await x.pass(10 * MINUTE);
+  assert.equal(x.p.run(x.w.run.id).state, 'running');
+  assert.equal(o.pin?.why, 'solved', 'the solved tab must remain pinned while the run is busy');
+  assert.equal(x.tabs.get(o.id), o);
+  await x.browser.isStillUnsolved(o);
+  assert.equal(o.pin, null);
+  await x.pass(2 * MINUTE);
+  assert.throws(() => x.tabs.get(o.id), codeIs('not_found'));
+  await x.w.end();
+});
+
 test('lifecycle.idle: a tab that is taken before the module had its turn keeps its lease, and closes with it', async (t) => {
   const x = await lab(t);
   const o = await x.browser.take({ runId: x.w.run.id, space: SPACE, as: 'public' });
@@ -130,7 +218,8 @@ test('restart.lost_challenge: after a restart a press is told as one that may ha
   const x = await lab(t);
   const tool = x.tools().find((y) => y.name === 'browser');
   const told = async (op: string): Promise<string> => {
-    const end = { stepId: 'stp_gone', by: 'answer', wait: { needs: 'challenge', expiresAt: 0 } } as const;
+    const wait = { needs: 'challenge', card: 'crd_gone', expiresAt: 0 } as const;
+    const end = { stepId: 'stp_gone', by: 'answer', wait, asked: ['crd_gone'] } as const;
     return words((await tool?.resume?.(op, {}, {} as never, end)) ?? { content: [] });
   };
   assert.match(await told('act'), /^challenge_lost: .*may have been made.*do not press it again/);

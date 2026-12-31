@@ -37,19 +37,24 @@ final class HostModel {
   @ObservationIgnored let exports: ExportFlow
   /// The bot's own Mac.
   @ObservationIgnored let mac: OwnMacModel
+  @ObservationIgnored private let login: LoginStart
+  /// It belongs to another person than this computer.
+  var isHosted: Bool { core.service.installation.isHosted }
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   /// Ends the app and has it started anew. Set by the part that knows how the app ends.
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
   init(
-    core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel
+    core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel,
+    login: LoginStart
   ) {
     self.core = core
     self.watch = watch
     self.backup = backup
     self.exports = exports
     self.mac = mac
+    self.login = login
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
@@ -74,10 +79,9 @@ final class HostModel {
   func refresh() async {
     await looks.run { [self] in
       let view = await core.look()
-      let login = await Task.detached {
-        SMAppService.agent(plistName: HostConfig.agentFile).status
-      }.value
+      let login = await Task.detached { [login] in await login.status() }.value
       await show(view, login)
+      await core.followHost(view.state)
       await followBackup()
     }
   }
@@ -88,7 +92,19 @@ final class HostModel {
     await backup.follow(isPaused: isPaused)
   }
 
+  private func warnBeforeExpiry() {
+    let defaults = UserDefaults.standard
+    let expiry = defaults.double(forKey: "privateUpdatesExpire")
+    let today = Calendar.current.startOfDay(for: .now).timeIntervalSince1970
+    guard expiry > 0, defaults.double(forKey: "privateUpdatesWarned") < today,
+      let warning = UpdateReader.warning(until: Date(timeIntervalSince1970: expiry))
+    else { return }
+    defaults.set(today, forKey: "privateUpdatesWarned")
+    tell(warning)
+  }
+
   private func show(_ view: HostView, _ login: SMAppService.Status) {
+    if view.state == .serving { warnBeforeExpiry() }
     state = view.state
     // Only a fresh answer counts; the last one says nothing about now.
     isPaused = view.state == .serving && view.status?.paused == true

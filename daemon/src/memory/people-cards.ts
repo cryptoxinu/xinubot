@@ -19,6 +19,8 @@ export interface Holder {
   isStranger: boolean;
   /** The owner has said who they are, so no address is added unasked. */
   isConfirmed: boolean;
+  /** The owner gave them this name themself. */
+  isGiven: boolean;
 }
 
 /** An address or a number stands where nobody has given a name yet. */
@@ -37,11 +39,13 @@ export const addressesOn = (card: ContactCard): Handle[] =>
   ].filter((h, i, all) => all.findIndex((x) => isSame(x, h)) === i);
 
 /** Two names of which one says all of the other: "Nora", "Nora Lind", "Lind, Nora". */
-function canBeOne(a: string, b: string): boolean {
+export function canBeOne(a: string, b: string): boolean {
   const [x, y] = [wordsIn(a), wordsIn(b)];
   if (x.length === 0 || y.length === 0) return false;
   return x.every((w) => y.includes(w)) || y.every((w) => x.includes(w));
 }
+/** The same words, in whichever order: "Nora Lind" and "Lind, Nora". */
+export const nameKey = (name: string): string => [...new Set(wordsIn(name))].sort().join(' ');
 /** Whether the name by which somebody is known stands against nothing: nobody has given it whom the owner knows. */
 const isUnnamed = (h: Holder): boolean => h.isStranger || isAddress(h.name.trim());
 

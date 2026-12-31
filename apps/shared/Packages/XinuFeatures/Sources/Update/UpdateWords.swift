@@ -76,6 +76,49 @@ struct UpdateLook: Equatable {
     return resting(status, at: time)
   }
 
+  /// On the computer of another person: the owner agrees to a version, and that person puts it in place. Neither the
+  /// quiet hour nor the way back is the owner's there.
+  func hosted(by host: String, _ status: UpdateStatus?, _ ready: InstallationReady?) -> UpdateLook {
+    guard let status, !isBusy else { return self }
+    var look = self
+    (look.later, look.other, look.added) = (nil, nil, nil)
+    if status.state?.state == .trial { return look }
+    guard let offer = status.available else {
+      look.step = nil
+      return look
+    }
+    look.title = "Version \(offer.version) is available"
+    look.notes = offer.notes.isEmpty ? nil : offer.notes
+    look.text =
+      "Your bot runs \(status.current.version). Once you agree, a backup is made, and then \(host) puts the new version in place."
+    (look.tone, look.step) = (.quiet, .install(offer))
+    guard let ready, ready.version == offer.version else { return look }
+    switch ready.state {
+    case .saving:
+      look.title = "Version \(offer.version) is being prepared"
+      look.text = "A backup is made first. That takes a few minutes."
+      (look.isBusy, look.step) = (true, nil)
+    case .ready:
+      if ready.reason == "not_reached" {
+        look.title = "Waiting for a connection"
+        look.text = "Your approval is saved. Your bot will check the update again in a minute."
+        (look.tone, look.step) = (.quiet, nil)
+        return look
+      }
+      look.title = "Version \(offer.version) can come"
+      look.text = "You agreed, and the backup is made. \(host) puts it in place next."
+      (look.tone, look.step) = (.good, nil)
+    case .failed:
+      look.tone = .warn
+      look.text = [
+        "It could not be prepared.", ready.reason.map(Self.reason),
+        "Nothing has changed. You can agree once more.",
+      ].compactMap(\.self).joined(separator: " ")
+    case .unknown: break
+    }
+    return look
+  }
+
   private static func added(_ previous: UpdatePrevious, at time: Date) -> String? {
     guard let from = previous.dataFrom else { return nil }
     let since = Words.moment(Date(millis: from), now: time)
@@ -134,7 +177,7 @@ struct UpdateLook: Equatable {
         title: "Update this app",
         text: isPhone
           ? "Xinu Bot on your Mac is newer than this app understands. Install the newest version of the app. \(rest)"
-          : "Xinu Bot on your bot’s computer is newer than this app understands. Download the newest version of the app and put it in place. \(rest)",
+          : "Xinu Bot on your bot’s computer is newer than this app understands. Sign in to get the approved Mac app from its draft, or ask the person who set it up. \(rest)",
         tone: .warn, step: isPhone ? nil : releases.map(Step.release))
     case .daemon:
       return UpdateLook(
@@ -263,7 +306,7 @@ struct UpdateLook: Equatable {
       look.tone = .warn
     case .noSource:
       look.text =
-        "This build of Xinu Bot does not know where its releases lie, so it looks for none."
+        "Private updates could not be checked. On the Mac, open Xinu Host, then Setup and Private Updates."
       look.tone = .warn
     default: break
     }
@@ -300,6 +343,7 @@ struct UpdateLook: Equatable {
   static func reason(_ code: String) -> String {
     switch code {
     case "not_reached": "The place where releases lie could not be reached."
+    case "withdrawn": "This build is no longer available. Your current version is still running."
     case "no_release": "What lies there is no release of Xinu Bot."
     case "wrong_digest": "The download was not the build that you signed for."
     case "no_provenance":

@@ -41,6 +41,11 @@ enum VaultWords {
   static let notInTryOut =
     "A try-out has no vault. This can be filled in only in your real Xinu Bot."
 
+  static func onceSteps(_ company: String) -> String {
+    "Sign in on the page that opens. It then shows a code. Paste it here: it goes only to the program of \(company) in your bot’s own Mac. It is not kept, and no bot sees it."
+  }
+  static let onceGiven = "You have signed in. The sign-in stays in your bot’s own Mac."
+
   // MARK: An item
 
   static func kind(_ kind: VaultKind) -> String {
@@ -64,6 +69,8 @@ enum VaultWords {
   static func field(_ name: String) -> String {
     switch name {
     case "password": "Password"
+    // The end of the password was in doubt, and this is the other reading of it.
+    case "longer": "Password, longer reading"
     // With a hyphen that does not break.
     case "seed": "Sign\u{2011}in code"
     case "recovery", "codes": "Recovery codes"
@@ -275,8 +282,17 @@ enum VaultWords {
     case .site(let site): address(site.origin)
     case .person(let person): person.handle
     case .service(let service): address(service.origin)
-    case .command(let command): command.prefix.joined(separator: " ")
+    case .command(let command): self.command(command)
     }
+  }
+
+  /// With where it starts and how many folders it may read, for "Always" holds for these alone.
+  private static func command(_ place: CommandPlace) -> String {
+    let folders = place.folders?.count ?? 0
+    return [
+      place.prefix.joined(separator: " "), place.cwd.map { "in \($0)" },
+      folders == 0 ? nil : "with \(folders) \(folders == 1 ? "folder" : "folders")",
+    ].compactMap(\.self).joined(separator: " ")
   }
 
   private static func address(_ origin: String) -> String {
@@ -390,7 +406,14 @@ enum VaultWords {
   // MARK: What bots did
 
   static func use(_ item: VaultItem, now: Date) -> String {
-    guard let last = item.lastUse else { return "No bot has used this." }
+    guard let last = item.lastUse else {
+      // Where it was is not said here: another device has the talk, or it was purged.
+      return switch item.uses {
+      case 0: "No bot has used this."
+      case 1: "Used once."
+      default: "Used \(item.uses) times."
+      }
+    }
     let when = VaultWords.when(last.at, now: now)
     return item.uses == 1
       ? "Used once, at \(last.place) \(when)."
@@ -406,6 +429,7 @@ enum VaultWords {
     return switch use.end {
     case .notPaid: "Not paid"
     case .failed: "Did not work"
+    case .notKnown: "Not known"
     case .pending: amount.map { "\($0), pending" } ?? "Pending"
     case .done, .unknown: amount ?? "Done"
     }

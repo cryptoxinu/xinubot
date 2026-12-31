@@ -10,8 +10,9 @@ import { Ledger } from '../../live/models/ledger.ts';
 import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
 import { keptSetLoad } from '../../live/skills/set.ts';
+import { sharesOf } from '../../live/skills/share.ts';
 import { MEANINGS } from '../../src/tasks/meanings.ts';
-import { LIVE, capOf, estimate, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
+import { LIVE, capOf, estimate, ownerLoad, planOf, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
 
 async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
   const clock = new FakeClock();
@@ -94,16 +95,27 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
     'task-routes',
     'tasks',
     'told',
+    'told-owner',
     'vault',
   ]);
   const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
   assert.ok(vault.reduce((n, e) => n + (e.dollars ?? 0), 0) < 5, 'inside the highest cap');
-  // The kept set, at each provider alone, and at the two whose keys the owner has.
+  // The kept set now costs more than the cap at the first two together. Each must fit in one run of its own.
   const kept = estimate(await keptSetLoad());
-  const [first, second] = kept.map((e) => e.dollars ?? 9);
-  assert.ok((first ?? 9) > 1 && (first ?? 9) + (second ?? 9) < 5, JSON.stringify(kept));
+  const pair = kept.slice(0, 2);
+  assert.ok((pair[0]?.dollars ?? 0) > 1);
+  assert.throws(() => sharesOf(5, pair), /nothing was sent/);
+  const plan = planOf('skills-set', 5, kept);
+  assert.equal(plan.length, kept.length * 2);
+  for (const [i, { provider, dollars }] of kept.entries()) {
+    if (i < 2 || dollars !== null) assert.ok((dollars ?? 9) <= 5 * 0.8, JSON.stringify(kept));
+    assert.ok(plan[2 * i + 1]?.endsWith(`-f cap_dollars=5 -f only=${provider}`), plan.join('\n'));
+  }
   // The orders of L42e, and the cheap model that judges them.
   const [told] = estimate(toldLoad());
   assert.ok((told?.dollars ?? 9) > 0.5 && (told?.dollars ?? 9) < 5, String(told?.dollars));
+  // The days of one owner end under the highest cap too, which they would not beside the orders of L42e.
+  const [owner] = estimate(ownerLoad());
+  assert.ok((owner?.dollars ?? 9) > 1 && (owner?.dollars ?? 9) < 5, String(owner?.dollars));
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
 });

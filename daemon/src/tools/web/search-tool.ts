@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { sourceRef } from '../../connections/registry.ts';
 import { audienceOfRun } from '../../engine/automation-visibility.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
@@ -13,6 +14,7 @@ import type { AddressRecord } from '../../web/address-record.ts';
 import { type Checked, MAX_QUERY, checkQuery, wordsOf } from '../../web/query-check.ts';
 import { FROM_WEB, webResult } from '../../web/results.ts';
 import type { Answer, Freshness, Ladder, SearchOpts, SearchResult, Try, XPost } from '../../web/types.ts';
+import { OWNER_PLACE } from '../labels.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 
 interface SearchArgs {
@@ -29,7 +31,7 @@ export interface SearchParts {
   store: () => Store;
   redactor: () => Redactor;
   labels: () => LabelStore;
-  addresses: Pick<AddressRecord, 'handles'>;
+  addresses: Pick<AddressRecord, 'handles' | 'tellsPlace'>;
   ladder: Ladder;
   searches: Searches;
   citations: Citations;
@@ -145,16 +147,21 @@ export function searchTool(p: SearchParts): Tool {
       }
       refuseLocalOnly(p.store(), p.labels(), ctx);
       if (await p.searches.deniedIn(ctx.runId, wordsOf(args.query), ctx.stepId))
-        throw new XinuError('policy_blocked', 'this question was refused before, so it is not asked again');
+        throw new XinuError(
+          'policy_blocked',
+          'the owner said no to this question, so it is not asked again. Go on with what you have',
+        );
       const { sent, x } = await leaving(op, args, ctx);
       const places = p.listed(ctx.space, op === 'x_search' ? 'x' : 'web');
       const names = places.map((s) => s.name).join(', ');
       const [first] = places;
+      const isAround = p.labels().read(ctx.threadId).labels.privateSources.includes(OWNER_PLACE);
       return {
         ...{ ...none, payload: new TextEncoder().encode([`Search for: ${sent}`, ...limitsOf(x)].join('\n')) },
         subject: first === undefined ? null : { kind: 'site', origin: first.origin },
         target: { query: sent, providers: places.map((s) => s.name), ...x },
         sink: { kind: 'listed_search', names, query: sent },
+        ...(isAround ? { tellsPlace: await p.addresses.tellsPlace(ctx.threadId, sent) } : {}),
       };
     },
 
@@ -211,7 +218,7 @@ export function searchTool(p: SearchParts): Tool {
         ...(isWayless(answer) ? { noRoute: kind } : {}),
         ...(account === undefined
           ? {}
-          : { labels: { ...FROM_WEB, private: true, privateSources: [`account:${account}`] } }),
+          : { labels: { ...FROM_WEB, private: true, privateSources: [sourceRef(account)] } }),
       };
     },
   };

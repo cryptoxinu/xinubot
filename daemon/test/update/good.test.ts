@@ -31,10 +31,10 @@ test('update.good: one signature on the phone, and the new build runs as the old
     mac.calls.map((c) => c.method),
     ['order', 'verify', 'install'],
   );
-  // The request for the list names nobody.
+  // The request uses only the private reader.
   const [asked] = shelf.web.asked;
   assert.deepEqual(Object.keys(asked?.headers ?? {}).sort(), [
-    ...['accept', 'accept-encoding', 'connection', 'host', 'user-agent'],
+    ...['accept', 'accept-encoding', 'authorization', 'cache-control', 'connection', 'host', 'user-agent'],
   ]);
   await mac.down();
   // macOS took one grant away with the new build: that is said, and the update stays.

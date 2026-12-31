@@ -165,6 +165,17 @@ test('trips.places: details fill in a location, and a new terminal or return des
   assert.equal(x.segment('car').startPlace, 'Porto Airport');
 });
 
+test('trips.languages: one town in two languages is one trip, and its name moves nothing', async (t) => {
+  const x = await tripsLab(t);
+  x.mail([flight()], AIR);
+  const bed = hotel({ startPlace: 'Casa Verde, Rua Augusta 12, 1100-053 Lissabon' });
+  const { trips, proposals } = x.mail([bed], HOTEL);
+  assert.deepEqual([trips, proposals, x.questions()], [['Lisbon, May 2027'], [], []]);
+  const before = x.segment('flight');
+  const again = x.mail([flight({ startPlace: 'Nueva York (JFK)', endPlace: 'Lissabon (LIS)' })], AIR);
+  assert.deepEqual([again.trips, x.segment('flight')], [[], before]);
+});
+
 test('trips.listed: a name on the list of the owner changes a booking as the one behind it does, and a mailbox for anybody never', async (t) => {
   const x = await tripsLab(t);
   const template = shippedTemplates().find((s) => s.slug === 'trips') ?? assert.fail();

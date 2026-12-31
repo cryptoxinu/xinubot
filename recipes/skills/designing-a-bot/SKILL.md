@@ -1,6 +1,6 @@
 ---
 name: designing-a-bot
-description: Making a new bot for one job with the owner.
+description: Making a new bot with the owner.
 metadata:
   xinu-when: 'make a new bot; build a bot; set up an assistant that does one job; I need a separate helper for one subject; an agent of its own for this'
   xinu-not-for: 'are you a bot; what can you do; stop the bot; what a bot did or knows'
@@ -13,8 +13,8 @@ The result is a bot with one job, few tools and clear limits, that the owner has
 ## 1. Is there one already?
 
 Look at the bots of this space, which stand in your prompt. When one is near, read it with `bot_admin.export` and look at
-its text. If a sentence more would do, use `bot_admin.propose_edit` on that bot and stop here. Two bots with nearly the
-same job are worse than one.
+its text. If a sentence more would do and they did not ask for a new one, use `bot_admin.propose_edit` on that bot and
+stop here. If they did, make the new one and name the other in a line.
 
 ## 2. Before you ask
 
@@ -36,6 +36,13 @@ question. When nothing is open, ask nothing and go to 3.
 Ask with `ask` in the same call: one question, its `fields`, and your suggestions as `options`. Fill in the answer the
 same way. What they have said is not asked again, and after six questions there are no more. A question about anything
 else goes through `ask_owner`. When they want the bot no more, give `drop`.
+
+## An old bot of theirs
+
+When they want a bot that they had elsewhere, they paste its text or attach it as a file. Call `bot_admin.bring_over`: it
+makes a draft of each with the words as they were. Ask nothing first. Go on with 4, and change its words only when they
+want that. What it names and does not have here, such as an app or a routine, you say below the card in one line. Its
+memories come over on the page Import, and not through you.
 
 ## 3. Draft
 

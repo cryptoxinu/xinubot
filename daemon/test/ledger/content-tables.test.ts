@@ -10,7 +10,7 @@ import store from '@xinu/proto/store.json' with { type: 'json' };
 const GOES: Record<string, Record<string, string>> = {
   'the rows of memory (L12)': {
     ...{ facts: 'subject predicate value reason search_terms', chunks: 'path heading text' },
-    ...{ entities: 'name handles card_names', contacts_sent: 'handle', recall_log: 'query items' },
+    ...{ entities: 'name handles card_names own_record', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
     ...{ import_parts: 'report', imported_chats: 'text' },
@@ -56,6 +56,7 @@ const GOES: Record<string, Record<string, string>> = {
       vault_takes: 'said',
     },
     ...{ vault_versions: 'envelope host_wrap blob hint plain next_owner', vault_files: 'path stand_in kept' },
+    vault_uses: 'place',
   },
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
@@ -68,8 +69,9 @@ const GOES: Record<string, Record<string, string>> = {
     find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
-    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was' },
+    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was sent marks' },
   },
+  'the aims of the owner (R-653, their own row in the list of L12)': { aims: 'what before' },
   'the forms on the web (L46a, their own rows in the list of L12)': {
     errands: 'address purpose for_id origin proposed_by plan record outcome reference proof',
     errand_lines: 'label value source',
@@ -80,18 +82,34 @@ const GOES: Record<string, Record<string, string>> = {
   'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },
   },
+  'what the bot noticed by itself (L91b, its own rows in the list of L12)': {
+    apple_lists: 'snapshot pending',
+    finds: 'title why quote fields evidence prepared',
+  },
   'the systems of a bot (L41a, their own rows in the list of L12)': {
     ...{ systems: 'authority', system_versions: 'manifest files given' },
-    ...{ system_runs: 'as_of because rows log', system_marks: 'instrument micro' },
-    system_orders: 'intent instrument quantity limit_micro fill_micro cost_micro',
+    ...{
+      system_runs: 'as_of because rows log',
+      system_marks: 'book instrument micro',
+      system_pages: 'view as_of',
+    },
+    system_orders: 'book intent instrument quantity limit_micro fill_micro cost_micro',
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
+  "work in the bot's own Mac (L60c, its own rows in the list of L12)": {
+    ...{ desk_projects: 'name repository hosts', desk_jobs: 'command left_over' },
+  },
+  'the documents that a bot composes (L51a, their own rows in the list of L12)': {
+    documents: 'title template_body form_body',
+    doc_versions: 'tree fields findings',
+  },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },
     ...{ house_names: 'alias', house_seen: 'key', house_state: 'value' },
     ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
   },
+  'the numbers of Apple Health (L25e, their own row in the list of L12)': { health_days: 'value' },
   // The digest goes from the counts of the day too, which stay.
   'the pictures that were read (L48b, its own rows in the list of L12)': {
     ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
@@ -103,8 +121,16 @@ const GOES: Record<string, Record<string, string>> = {
     {
       ...{ taught: 'wish', task_runs: 'plan' },
     },
+  'what the places of a task offered (L89d, in the list of rows of L12)': {
+    task_offers: 'kind fields total points cash link',
+    site_pace: 'origin',
+  },
   'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
     wishes: 'tool operation',
+  },
+  'who tried (R-704, in the list of rows of L12)': { owner_attempts: 'who address asked' },
+  'with the people whom it is for, or its account (R-707, in the list of rows of L12)': {
+    standing_orders: 'people only_this',
   },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {

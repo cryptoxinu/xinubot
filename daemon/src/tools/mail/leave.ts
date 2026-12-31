@@ -146,9 +146,12 @@ export async function leaveFacts(p: MailToolParts, a: LeaveArgs, ctx: ToolContex
   const found = await look(p, a.ref, ctx);
   if (found === null) throw new CannotDo('no_safe_way');
   const { account, target } = found;
+  const { listName, sender } = target;
   return {
     ...{ subject: { kind: 'account', account: account.id }, risks: [], account: account.id, machine: 'host' },
     target: { ...target },
+    // What the owner leaves is the mailing, and not their own mailbox.
+    sites: { name: listName.trim() || domainOf(sender), others: [] },
     payload: new TextEncoder().encode(cardText(p, found, ctx.stepId)),
   };
 }
@@ -188,7 +191,11 @@ export async function leaveList(p: MailToolParts, ctx: ToolContext): Promise<Too
       },
     ],
     ...{ origin: 'system', labels: ownWords(ctx, seen) },
-    receipt: { level: 'submitted', ref: { host: seen.host, status }, at: ctx.clock.now() },
+    // No look can show it: whether mail of the list still comes is seen in weeks.
+    receipt: {
+      ...{ level: 'submitted', at: ctx.clock.now() },
+      ref: { host: seen.host, status, outcome: 'asked' },
+    },
   };
 }
 

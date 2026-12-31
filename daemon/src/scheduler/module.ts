@@ -4,6 +4,7 @@ import type { Labels } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { isHosted } from '../installation/payer.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -19,8 +20,8 @@ import { wireSchedule } from '../tools/schedule/wire.ts';
 import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { AlarmDesk } from './alarms.ts';
-import { type AutomationId, accountsOf } from './automation.ts';
-import { morningCard, tellHeld, workBehind } from './attention.ts';
+import { type AutomationId, accountsOf, isTimed } from './automation.ts';
+import { isMorningNear, morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
 import {
   type StartReply,
@@ -35,6 +36,8 @@ import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
+import { endOldHolds } from './goes-on.ts';
+import { recoverAsks, replacedWork } from './questions.ts';
 import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
@@ -58,9 +61,10 @@ import type { Parts } from './parts.ts';
 import { type Disk, registerDiskRoom } from './ready/free-disk.ts';
 import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
+import { Signals, canWatch } from '../reminders/signals.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
-import { awayOf, isImmediate } from './registries.ts';
+import { type OffersRefused, awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
@@ -99,6 +103,7 @@ export interface SchedulerOptions {
   /** Only a test gives it: scripts that no sandbox runs. */
   scripts?: Scripts;
   disk?: Disk;
+  offersRefused?: OffersRefused;
   isOffline?: () => boolean;
 }
 
@@ -138,7 +143,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
-        ...{ proposals: () => h.port('proposals'), holds, tools },
+        ...{ proposals: () => h.port('proposals'), holds, tools, offersRefused: o.offersRefused ?? {} },
       });
       const outcomes = new Outcomes(p, { holds, versions, tools });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
@@ -146,6 +151,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('alarms', alarms);
       const reminders = new Reminders(p, {
         ...{ versions, holds, pulse, alarms },
+        canWatch: (r, space, c) => canWatch(h, r, space, c),
         rows: () => h.optional('reminderRows'),
         seen: (t, s, text, other) => h.optional('reminderWords')?.tellDone(t, s, text, other),
       });
@@ -189,6 +195,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerReminderJob(reminders, () => h.optional('reminderChecks'));
       const disk = o.disk ?? (() => roomAt(o.dir.root));
       registerDiskRoom(disk);
+      const signals = new Signals(h, reminders, o.dir.root);
+      registerSystemJob('reminders.signals', 'every@1m', () => signals.look());
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
       // One that was too far ahead to be set comes near.
       registerSystemJob('alarms.look', 'daily@04:50', () =>
@@ -207,6 +215,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         refused(t, given) {
           const id = versions.offerOf(given);
           if (id !== null) h.optional('offerRefused')?.(t, id);
+          versions.refused(t, given);
         },
         isCovered: (r, given) => versions.isCovered(r, given),
       });
@@ -228,6 +237,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       );
       registerBriefGate(p);
       h.provide('brief', {
+        isNear: (r) => isMorningNear(p, r),
         async compose() {
           const sections = await askSections(p);
           return read((r) => {
@@ -253,7 +263,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
         const a = inForce(p, t, id);
-        const alone = a !== null && isImmediate(a.trigger);
+        const alone = f.alone === true || (a !== null && isImmediate(a.trigger));
         const how = fire(p, t, id, f, { alone, inGroup: a?.trigger.kind === 'group' });
         // It looks after this transaction, and finds nothing when that is rolled back.
         if (alone) scheduler?.startNow(id);
@@ -312,16 +322,27 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
       });
       // A restore ends devices while nothing of this runs.
+      const atLeft = (t: Tx): void =>
+        pauseLeft(t, {
+          ...{ holds, now: p.clock.now(), engine: () => h.port('engine') },
+          drop: (tx, those, reason) => scheduler?.drop(tx, those, reason),
+        });
       lookAtLeft = () =>
         h.store.tx((t) => {
           compareMandates(t, p, holds);
-          pauseLeft(t, holds, p.clock.now());
+          endOldHolds(t, holds, (s) => inForce(p, t, s)?.name ?? s.slug);
+          recoverAsks(p, t);
+          atLeft(t);
         });
       h.extend('devices', (d) => {
-        d.onRevoked((t, _, { approvalOnly }) => {
-          if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
+        d.onRevoked((t, _, { approvalOnly, isDisowned = false }) => {
+          if (!approvalOnly && !isDisowned) atLeft(t);
         });
-        d.onDisowned((t, gone) => takeBackAutomations(t, { holds, cancel }, gone));
+        d.onDisowned((t, gone) => {
+          const lines = takeBackAutomations(t, { holds, cancel }, gone);
+          atLeft(t);
+          return lines;
+        });
       });
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
@@ -340,6 +361,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
         takesBack: (t, run) => takesBack(p, t, run),
+        replaced: (r, run) => replacedWork(p, r, run),
       });
     },
     async work(_, attempt) {
@@ -379,7 +401,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
       folder: join(o.dir.root, 'workspaces', '.automations'),
       developer: developerTools(),
     });
-  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
+  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock, isHosted: () => isHosted(h) });
   return {
     runLog: new RunLog({ store: () => h.store, clock: h.clock }, join(o.dir.root, 'logs', 'automations')),
     ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
@@ -391,6 +413,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
+    cancel: (runId, by) => h.port('engine').cancel(runId, by),
     firstCost: () => h.optional('firstCost'),
     isOffline: o.isOffline ?? hasNoNetwork,
   };
@@ -447,6 +470,7 @@ function workOf(
   const o = occurrenceId === undefined ? [] : foldedIn(r, readOccurrence(r, occurrenceId));
   return {
     ...{ tools: a.tools, perRunMicro: a.budget.perRunMicro, model: a.model, models: a.models ?? [] },
+    ...(isTimed(a.trigger) ? {} : { isEvent: true }),
     labels: labelsOfAll(o, s.labels),
   };
 }

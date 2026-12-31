@@ -213,8 +213,16 @@ test('unsign.word.none: a letter that speaks of signatures and names is signed b
 test('unsign.word.owner: no change writes over a signature or puts one back', async () => {
   const old = letter('Signature: Ana Example');
   const with_ = (find: string, replace: string): Change => text({ edits: [{ find, replace }] });
-  await refused(changed(old, with_('Ana Example', 'Ben Example')), /only the owner does/, 'needs_app');
-  await refused(changed(old, with_(RENT, '/s/ Ana Example')), /only the owner does/, 'needs_app');
+  await refused(
+    changed(old, with_('Ana Example', 'Ben Example')),
+    /Take the signature out first/,
+    'needs_app',
+  );
+  await refused(
+    changed(old, with_(RENT, '/s/ Ana Example')),
+    /when the owner tells you to sign/,
+    'needs_app',
+  );
 });
 
 type Rows = SheetMade['rows'];
@@ -327,7 +335,7 @@ test('unsign.sheet.none: tables with such names hold data, and a blank form is s
 
 test('unsign.sheet.owner: no change sets the cell of a signature', async () => {
   const old = oneSheet([...PRICES, ['Signature', 'Ana Example']]);
-  await refused(changed(old, cells('take_out', 'B5')), /only the owner does/, 'needs_app');
+  await refused(changed(old, cells('take_out', 'B5')), /Take the signature out first/, 'needs_app');
 });
 
 test('signs.word: no change makes a name stand as a signature in a form that nobody has signed', async (t) => {

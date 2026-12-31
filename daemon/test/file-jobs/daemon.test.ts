@@ -1,19 +1,12 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
-import { documentsModule } from '../../src/documents/module.ts';
+import { test } from 'node:test';
 import { openPdf } from '../../src/documents/pdf/read.ts';
 import type { JobParts } from '../../src/file-jobs/job.ts';
 import { pages } from '../../src/file-jobs/kinds/pages.ts';
-import { fileJobsModule } from '../../src/file-jobs/module.ts';
-import { PlainRunner } from '../documents/support/runner.ts';
-import { calls, seen, then, watch } from '../documents/support/talk.ts';
-import { ON_MAC } from '../support/sandbox-lab.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
-import { typed } from '../support/temp-store.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { Desk } from './support/desk.ts';
+import { calls, seen, then } from '../documents/support/talk.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { textPdf } from './support/pdfs.ts';
+import { says, sent, started } from './support/whole.ts';
 
 const ASKED = 'Take pages 3 to 9 of both, in one file.';
 const both = async (): Promise<[Buffer, Buffer]> => {
@@ -21,7 +14,6 @@ const both = async (): Promise<[Buffer, Buffer]> => {
     Array.from({ length: 10 }, (_, i) => `${name}, sheet ${i + 1} of the heron survey`);
   return [await textPdf(words('North')), await textPdf(words('South'))];
 };
-const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 /** As a model asks for it: with the paths that the message names. */
 const takes = then((all) => {
   const paths = ['north', 'south'].map(
@@ -40,52 +32,11 @@ const takes = then((all) => {
   });
 });
 
-/** The daemon as `modules.ts` starts it, with a stand-in of Xinu Host at the other end of the channel. */
-async function started(
-  t: TestContext,
-  turns: Turn[],
-  o: { kinds?: JobParts['kinds']; without?: string[]; root?: string } = {},
-): Promise<WholeDaemon> {
-  const desk = new Desk();
-  const session = { loggedIn: true, onConsole: true, locked: false, displayOn: true };
-  const d = await wholeDaemon(t, turns, {
-    ...(o.root === undefined ? {} : { root: o.root }),
-    ...(o.without === undefined ? {} : { without: o.without }),
-    fixtures: { ...desk.fixtures, 'system.session_state': session },
-    swap: (m, folder) => {
-      desk.root = folder;
-      if (m.name === 'documents' && ON_MAC.skip)
-        return documentsModule({ folder, sandbox: new PlainRunner() });
-      // The routes are for the macOS of the host, and this test also runs where there is none.
-      if (m.name === 'file-jobs')
-        return fileJobsModule({
-          folder,
-          version: '27.3.0',
-          ...(o.kinds === undefined ? {} : { kinds: o.kinds }),
-        });
-      return m;
-    },
-  });
-  watch(d.script);
-  return d;
-}
 /** The owner sends both files with one message from the phone. Gives its run when that has ended. */
 async function sends(d: WholeDaemon, files: readonly Buffer[]): Promise<string> {
-  const blocks: JsonObject[] = [];
-  for (const [i, bytes] of files.entries()) {
-    const kept = await d.phone.raw('POST', '/blobs', new Uint8Array(bytes), {
-      headers: { 'content-type': 'application/octet-stream' },
-    });
-    blocks.push({
-      ...{ type: 'attachment', blob: (kept.body as { sha256: string }).sha256, size: bytes.length },
-      ...{ name: ['north.pdf', 'south.pdf'][i] ?? '', mediaType: 'application/pdf', inputKind: 'attached' },
-    });
-  }
-  const { runId } = await d.phone.change('POST', `/threads/${await d.thread()}/messages`, {
-    blocks: [...typed(ASKED), ...blocks] as unknown as Json,
-  });
-  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
-  return runId as string;
+  const runId = await sent(d, ASKED, files, ['north.pdf', 'south.pdf']);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
+  return runId;
 }
 const cards = (d: WholeDaemon): { blob: string; name: string }[] =>
   d

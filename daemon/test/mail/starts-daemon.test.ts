@@ -46,8 +46,7 @@ async function desk(t: TestContext): Promise<Desk> {
   return {
     ...{ ...x, app, next },
     async make(a) {
-      const made = await app.put(a);
-      if (!made.free) await app.enable(made.ref);
+      await app.on(a);
     },
     states: (slug) =>
       d.rows('SELECT state FROM occurrences WHERE automation = ? ORDER BY id', slug).map((o) => o['state']),
@@ -267,6 +266,33 @@ test('gather.morning: what waits is found by code, the card is held against the 
   const kept = JSON.stringify(d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/post'"));
   assert.doesNotMatch(kept, /The key|The rent|Where is it/);
   assert.deepEqual(mails.writes(), []);
+});
+
+test('gather.asks: a gather that stops at a question has told nothing, so the next one finds the same mail again', async (t) => {
+  const x = await desk(t);
+  const { d, mails, next } = x;
+  const at = d.host.clock.now() - 60 * MINUTE;
+  mails.box(sam).put({ id: 'key-1', thread: 'key', at, subject: 'The key', text: 'Where is it?' });
+  await x.connect('google', sam);
+  await x.make(gather());
+  next.push(call('ask_owner', { op: 'ask', prompt: 'Are the mails of the shop to be in it?' }));
+  await x.app.run('post');
+  const waits = () => d.rows("SELECT id FROM runs WHERE state = 'needs_owner'");
+  await until('it asks', () => waits().length === 1);
+  const asked = d.script.seen.length;
+
+  next.push(digest(item('mail-1', { title: 'The key' })), says('Done.'));
+  await x.app.run('post');
+  await until('the next one is over', () => x.states('post')[1] === 'done').catch(() =>
+    assert.fail(`${JSON.stringify(x.states('post'))}\n${d.lines.slice(-8).join('')}`),
+  );
+  assert.match(textOf(d.script.seen[asked] ?? assert.fail()), /mail-1.*The key/);
+  assert.equal(waits().length, 1, 'and the question stands');
+
+  // Now it is told, whatever becomes of the question.
+  await x.app.run('post');
+  await until('nothing is new', () => x.states('post')[2] === 'gated_out');
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 1);
 });
 
 test('daemon.mail_morning: what waited in the morning is answered with one mail, and the next morning is quiet', async (t) => {

@@ -10,7 +10,8 @@
   },
   "scripts": {
     "postinstall": "node tools/src/fetch-tools.ts",
-    "lint": "node --max-old-space-size=12288 node_modules/eslint/bin/eslint.js . && prettier --check \"**/*.{ts,js}\"",
+    "lint:part": "node --max-old-space-size=12288 node_modules/eslint/bin/eslint.js",
+    "lint": "pnpm lint:part daemon/src && pnpm lint:part daemon --ignore-pattern 'daemon/src/**' && pnpm lint:part . --ignore-pattern 'daemon/**' && prettier --check \"**/*.{ts,js}\"",
     "format": "prettier --write \"**/*.{ts,js}\"",
     "typecheck": "pnpm -r typecheck",
     "test": "node tools/src/run-tests.ts",
@@ -21,6 +22,7 @@
     "check:licences": "node tools/src/licences.ts",
     "check:secrets": "node tools/src/secrets.ts",
     "check:leaks": "node tools/src/leaks.ts",
+    "check:clean": "node tools/src/clean-check.ts",
     "check:workflows": "node tools/src/workflows.ts",
     "check:seams": "node tools/check-seams.ts",
     "check:parity": "node tools/check-parity.ts",

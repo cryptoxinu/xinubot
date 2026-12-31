@@ -40,6 +40,8 @@ export interface FoundEvent {
   attendees: Attendee[];
   /** False: the service holds more of them than it says, or none may be read. */
   attendeesKnown: boolean;
+  /** An omitted empty list can describe a solo event, but cannot prove that a guest was removed. */
+  attendeesAbsent?: true;
   /** Rooms and things that are booked with it. They are nobody, and whoever keeps them hears of a change. */
   rooms: string[];
   myResponse?: Response | 'none';
@@ -131,7 +133,18 @@ export interface Answered {
   event: FoundEvent;
   /** Where it lies now, when it was moved at that very moment. */
   movedTo?: FoundEvent;
+  /** Whether the service has shown the answer in the event. Else it has only taken it. */
+  isSeen: boolean;
 }
+/** What came of a deletion. */
+export interface Removed {
+  /** The version of what is left of it, for `restore`. Null: nobody can say which of them is that of this deletion. */
+  left: string | null;
+  /** Whether the service has said or shown that it is gone. Else it has only taken the request. */
+  isSeen: boolean;
+}
+/** `202`: it was taken, and is not done yet. Every other yes to a deletion says that it is done. */
+export const ACCEPTED = 202;
 export interface Listed {
   events: FoundEvent[];
   /** False: there are more than anybody here reads, or some that nobody can read. */
@@ -185,8 +198,7 @@ export interface CalendarBackend {
     since?: number,
   ): Promise<FoundEvent>;
   update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string): Promise<Wrote>;
-  /** The version of what is left of it, for `restore`. Null: nobody can say which of them is that of this deletion. */
-  remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string | null>;
+  remove(c: Credentials, cal: CalendarInfo, at: At): Promise<Removed>;
   /** Throws `unsupported` for what this service cannot keep, before anybody is asked. `e`: the event that is changed. */
   check(d: EventChanges, e: FoundEvent | null, start: EventTime): void;
   /** Answers the invitation as it was looked at. One that was moved since is a conflict, and nobody hears anything. */

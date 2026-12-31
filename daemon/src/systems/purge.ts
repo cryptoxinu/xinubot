@@ -1,5 +1,7 @@
+import type { View } from '@xinu/proto';
 import type { RowPlace } from '../memory/purge/rows.ts';
 import { IS_CHECKPOINT } from '../store/purge.ts';
+import { filesOf } from '../views/pictures.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 const VERSION = "'svs:' || v.bot || '/' || v.slug || '/' || v.digest";
@@ -10,6 +12,22 @@ const GONE = `SELECT v.bot, v.slug, v.digest FROM system_versions v
 /** What it kept goes with it. The rows of `systems` and the files follow in the same moment (`Systems.settle`). */
 const withVersion = (table: string, ref: string): string =>
   `SELECT ${ref} AS ref FROM ${table} x JOIN (${GONE}) g ON g.bot = x.bot AND g.slug = x.slug AND g.digest = x.digest`;
+/** The revisions of views that show a page of such a version, in whatever talk they stand. */
+export const PAGES_SHOWN = `SELECT 'vwr:' || w.view_id || ':' || w.rev AS ref
+  FROM view_revs w JOIN views o ON o.id = w.view_id, json_each(w.body, '$.sources') s
+  WHERE json_extract(w.body, '$.ready') = 'system'
+    AND (o.bot, s.value ->> '$.query.system', s.value ->> '$.query.digest') IN (${GONE})`;
+
+/**
+ * Of a book on paper all of it goes when a version is gone that had a part in it: what is left would be a sum with a hole,
+ * and it would still say what was bought before.
+ */
+const wholeBook = (table: string, ref: string): string =>
+  `SELECT ${ref} AS ref FROM ${table} x WHERE EXISTS (
+     SELECT 1 FROM (${GONE}) g JOIN (
+       SELECT bot, slug, book, digest FROM system_orders UNION SELECT bot, slug, book, digest FROM system_marks) b
+     ON b.bot = g.bot AND b.slug = g.slug AND b.digest = g.digest
+     WHERE b.bot = x.bot AND b.slug = x.slug AND b.book = x.book)`;
 
 /** What a purge takes out of the systems, also while their module is off. */
 export const systemRows: RowPlace[] = [
@@ -40,16 +58,28 @@ export const systemRows: RowPlace[] = [
     remove: 'DELETE FROM system_runs WHERE occurrence_id = :key',
   },
   {
-    name: 'system_orders.intent system_orders.instrument system_orders.quantity system_orders.limit_micro system_orders.fill_micro system_orders.cost_micro',
+    ...{ name: 'system_pages.view system_pages.as_of', table: 'system_pages', kind: 'record', ids: 'spg:' },
+    key: "x.bot || '/' || x.slug || '/' || x.digest || '/' || x.page",
+    ...{ at: 'x.created_at', title: "'A page of a system'" },
+    goes: withVersion('system_pages', "'spg:' || x.bot || '/' || x.slug || '/' || x.digest || '/' || x.page"),
+    within: (row) => filesOf(JSON.parse(String(row['view'])) as View),
+    remove: "DELETE FROM system_pages WHERE bot || '/' || slug || '/' || digest || '/' || page = :key",
+  },
+  {
+    name: 'system_orders.book system_orders.intent system_orders.instrument system_orders.quantity system_orders.limit_micro system_orders.fill_micro system_orders.cost_micro',
     ...{ table: 'system_orders', kind: 'record', ids: 'sor:', at: 'x.created_at' },
-    ...{ key: 'x.rowid', title: "'An order on paper'" },
-    goes: withVersion('system_orders', "'sor:' || x.rowid"),
+    ...{ key: 'x.rowid', title: "'An order with play money'" },
+    goes: wholeBook('system_orders', "'sor:' || x.rowid"),
     remove: 'DELETE FROM system_orders WHERE rowid = :key',
   },
   {
-    ...{ name: 'system_marks.instrument system_marks.micro', table: 'system_marks', kind: 'record' },
+    ...{
+      name: 'system_marks.book system_marks.instrument system_marks.micro',
+      table: 'system_marks',
+      kind: 'record',
+    },
     ...{ ids: 'smk:', key: 'x.rowid', at: 'x.created_at', title: "'A price that a system kept'" },
-    goes: withVersion('system_marks', "'smk:' || x.rowid"),
+    goes: wholeBook('system_marks', "'smk:' || x.rowid"),
     remove: 'DELETE FROM system_marks WHERE rowid = :key',
   },
 ];

@@ -37,7 +37,13 @@ test('recipe.starters: each is whole, inside every cap and switched off', (t) =>
   }
   // What a bot promises and does not name here is refused and not asked for: writing a file of the owner, say.
   assert.deepEqual(Object.fromEntries(starters().map((slug) => [slug, starter(slug).tools])), {
-    'bot-designer': ['bot_admin.create', 'bot_admin.design', 'bot_admin.propose_edit', 'bot_admin.read'],
+    'bot-designer': [
+      'bot_admin.bring_over',
+      'bot_admin.create',
+      'bot_admin.design',
+      'bot_admin.propose_edit',
+      'bot_admin.read',
+    ],
     'chief-of-staff': ['calendar', 'draft_message', 'files_write', 'reminders', 'schedule'],
     fundraising: ['calendar', 'draft_message', 'files_write', 'mail'],
     'life-admin': ['browser', 'calendar', 'draft_message', 'files_write', 'mail', 'reminders'],

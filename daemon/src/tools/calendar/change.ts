@@ -305,6 +305,12 @@ interface Look {
   seen: AimSeen;
 }
 
+/** A text of the event that goes, with none in its place. */
+const empties = ({ before, after }: Aim): boolean =>
+  (['title', 'location', 'notes'] as const).some(
+    (k) => after?.[k]?.trim() === '' && (before?.[k] ?? '').trim() !== '',
+  );
+
 export interface Planned {
   aim: Aim;
   facts: ActionFacts;
@@ -326,16 +332,30 @@ export class Planner {
     const isOwn =
       aim.told.length === 0 && aim.rooms.length === 0 && !aim.hidesPeople && aim.act !== 'respond';
     const target = aim as unknown as JsonObject;
+    const isNew = new Set(invitedAnew(aim).map(handleOf));
+    const endsAt = this.#endOf(aim);
     return {
       ...{ subject: subjectsOf(target)[0] ?? null, account: a.id, machine: 'host', target },
       risks: this.#isForGood(aim, a) ? ['permanent_delete'] : [],
       reach: isOwn ? 'own' : 'others',
+      deletes: aim.act === 'delete' || (aim.act === 'update' && empties(aim)),
       keepsEarlier: isOwn && aim.canUndo,
+      ...(endsAt === null ? {} : { endsAt }),
       ...(aim.told.length === 0
         ? {}
-        : { recipients: aim.told.map(({ account: by, handle }) => ({ account: by, handle })) }),
+        : {
+            recipients: aim.told.map(({ account: by, handle }) => ({ account: by, handle })),
+            threadPeople: aim.told.flatMap(({ handle }) => (isNew.has(handleOf(handle)) ? [] : [handle])),
+          }),
       payload: new TextEncoder().encode(cardText(aim, a.label, this.#p.calendar.zone())),
     };
+  }
+
+  /** Of a single event that is made, moved or answered. A series has times to come. */
+  #endOf({ act, before, after }: Aim): number | null {
+    const end = after?.end ?? before?.end;
+    const repeats = (after?.recurrence ?? before?.recurrence ?? '') !== '';
+    return act === 'delete' || end === undefined || repeats ? null : utcOf(end, this.#p.calendar.zone());
   }
 
   #isForGood(aim: Aim, a: Account): boolean {
@@ -597,9 +617,6 @@ export class Planner {
   }
 
   async #respond(args: RespondArgs, a: Account, ctx: ToolContext): Promise<Aim> {
-    // Nobody could have asked for it, and text of an invitation is no request (rule 10).
-    if (!ctx.attended)
-      throw new XinuError('policy_blocked', 'an invitation is answered only while the owner is there');
     const { found, aimed, scope, seen } = await this.#look(args, a, ctx);
     this.#mayTouch(found, 'answer');
     if (aimed.isMine || aimed.myResponse === undefined)

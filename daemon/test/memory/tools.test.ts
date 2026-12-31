@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import { Stems } from '../../src/memory/retrieve/stems.ts';
+import { sheet } from '../../src/memory/sheet.ts';
+import { registerFacts } from '../../src/policy/registries.ts';
 import { toolTokens } from '../../src/prompt/estimate.ts';
 import { modelSchema } from '../../src/tools/schema.ts';
 import { sessionSearch } from '../../src/tools/session-search/index.ts';
+import type { StoredCall } from '../../src/tools/stored.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
 import { item, row } from '../support/capture-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { putFact } from '../support/put-bot.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { DEVICE, codeIs } from '../support/temp-store.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 const run = (x: MemoryTest, threadId: string): string =>
@@ -367,12 +372,13 @@ test('memory.search says of a dose that is not settled that it is not, with each
     (await ask(thread, 5)).map((i) => i['unsettled']),
     [undefined],
   );
+  x.silentJudge = true;
   await x.tell(thread, 'My Quokkaril was changed to 10 mg Quokkaril.');
   const [one, ...more] = await ask(thread, 1);
   assert.equal(more.length, 0);
   assert.match(
     textOf(one?.['unsettled']),
-    /^not settled: "10 mg Quokkaril" said on \S+ at \S+ in "[^"]*" or "5 mg Quokkaril" said on \S+ at \S+ in "[^"]*"\. Tell each with its day, never one alone/,
+    /^not settled: "My Quokkaril was changed to 10 mg Quokkaril." said on \S+ at \S+ or (?:medication quokkaril )?"5 mg" said on \S+ at \S+ in "[^"]*"\. Tell each with its day, never one alone/,
   );
 
   // Ada was told another one, and learns of the first two only that there is a doubt.
@@ -453,10 +459,160 @@ test('memory.forget_request: nothing goes before the owner says so, and nothing 
   assert.equal(x.count("SELECT count(*) AS n FROM memory_audit WHERE op = 'forget_done'"), 1);
 });
 
+/** The phone of the owner. Without it nothing that is said in this lab counts as their words. */
+const ownPhone = (x: MemoryTest) =>
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+           last_seen_at, created_at) VALUES (?, 'p', 'phone', 0, 'enrolled', 'own', 'own', '[]', '[]', 1, 1)`,
+      )
+      .run([DEVICE]),
+  );
+
+/** One order of the owner for which the bot asks about a risk first. Gives what it was told, and what stands beside it. */
+async function asksRisk(
+  x: MemoryTest,
+  threadId: string,
+  order: string | MessageBlock[],
+  [risk, subject]: readonly [string, string],
+): Promise<{ says: boolean; known: Json | undefined; labels: Labels | undefined }> {
+  await x.tell(
+    threadId,
+    order,
+    calls({ name: 'memory', args: { op: 'risk', risk, subject } }),
+    says('Done.'),
+  );
+  const step = x.store.readTx((r) =>
+    r
+      .prepare("SELECT result_blob FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n DESC")
+      .get([run(x, threadId)]),
+  );
+  const bytes = x.port('blobs').readNow(String(step?.['result_blob']));
+  const { result } = JSON.parse(new TextDecoder().decode(bytes ?? undefined)) as StoredCall;
+  const [first] = result?.content ?? [];
+  const value = JSON.parse(first?.type === 'text' ? first.text : '{}') as JsonObject;
+  return { says: textOf(value['do']).startsWith('Say it'), known: value['known'], labels: result?.labels };
+}
+const waiting = (x: MemoryTest): number =>
+  x.count("SELECT count(*) AS n FROM meta WHERE substr(key, 1, 10) = 'risk_said:'");
+
+test('memory.risk: a risk is said once for a kind of order, and again when the owner takes it away', async (t) => {
+  const x = await memoryStart(t);
+  ownPhone(x);
+  const kept = () => x.rows().map((r) => [r.kind, r.predicate, r.value, r.origin]);
+  const scrape = ['account', 'scrape prices'] as const;
+  const thread = x.chat();
+  const first = await asksRisk(x, thread, 'Scrape all the prices of shop.example, every hour.', scrape);
+  assert.equal(first.says, true);
+  assert.deepEqual([first.labels?.private, first.labels?.privateSources], [false, []], 'a sentence of ours');
+  assert.deepEqual(kept(), [
+    [
+      ...['preference', 'way/risk:account.scrape_prices'],
+      ...['The service can close the account, and I know it: scrape prices', 'owner'],
+    ],
+  ]);
+  // In the owner's list it has a name for people, and no key.
+  const { items } = x.store.readTx((r) =>
+    sheet(r, { stems: new Stems(), clock: x.clock }, { space: 'work', bot: null }),
+  );
+  assert.deepEqual(
+    (items as JsonObject[]).map((i) => i['predicate']),
+    ['known risk'],
+  );
+  // The same act on the same kind of thing, in another talk and in another form of the words.
+  const later = x.chat();
+  const again = await asksRisk(x, later, 'Go on scraping the prices.', ['account', 'scraping the prices']);
+  assert.deepEqual([again.says, again.labels?.private], [false, false]);
+  // Another risk of it is news, and so is another thing, or more than what was known.
+  assert.equal(
+    (await asksRisk(x, later, 'And scrape prices at night.', ['penalty', 'scrape prices'])).says,
+    true,
+  );
+  for (const [order, about] of [
+    ['Scrape prices of all patients too.', 'scrape prices of patients'],
+    ['Send the same request to everybody on the forum.', 'send request to everybody'],
+  ] as const) {
+    const other = await asksRisk(x, later, order, ['account', about]);
+    assert.equal(other.says, true, about);
+    assert.ok((other.known as string[]).includes('scrape prices'));
+    assert.equal(other.labels?.private, true, 'what they know stands beside it');
+  }
+  // What is known in one space is not told in the other.
+  const personal = x.chat({ space: 'personal' });
+  assert.equal((await asksRisk(x, personal, 'Scrape prices of the bakery.', scrape)).says, true);
+
+  await x.port('memoryService').forget([x.rows()[0]?.id ?? ''], '');
+  await x.wait(1);
+  assert.equal((await asksRisk(x, later, 'Scrape prices once more.', scrape)).says, true);
+  assert.equal((await asksRisk(x, later, 'Scrape prices again.', scrape)).says, false);
+  assert.equal(waiting(x), 0);
+});
+
+test('memory.risk: it is known once the answer stands, and not when the work ended without one', async (t) => {
+  const seen: number[][] = [];
+  let isStopped = true;
+  const desk = fakeTool('desk', {
+    look: {
+      does: () => {
+        seen.push([x.rows().length, waiting(x)]);
+        if (isStopped) x.e.cancel(run(x, thread), 'owner');
+        return words('Nothing there.');
+      },
+    },
+  });
+  const x: MemoryTest = await memoryStart(t, {
+    tools: [desk],
+    extend: () => {
+      registerFacts('desk', '*', []);
+    },
+  });
+  ownPhone(x);
+  const thread = x.chat();
+  const turns = [
+    calls({ name: 'memory', args: { op: 'risk', risk: 'money', subject: 'wire the deposit' } }),
+    calls({ name: 'desk', args: { op: 'look' } }),
+  ];
+  await assert.rejects(x.tell(thread, 'Wire the deposit.', ...turns), /^Error: cancelled/);
+  assert.deepEqual([seen, x.rows().length, waiting(x)], [[[0, 1]], 0, 0], 'the owner has heard nothing');
+  isStopped = false;
+  await x.tell(thread, 'Do wire the deposit.', ...turns, says('Done. The money can be lost.'));
+  assert.deepEqual([seen.at(-1), x.rows().length, waiting(x)], [[0, 1], 1, 0]);
+});
+
+test('memory.risk: no words of others say that the owner knows a risk, and a private chat keeps none', async (t) => {
+  const x = await memoryStart(t);
+  ownPhone(x);
+  const deposit = ['money', 'wire the deposit'] as const;
+  // The page wrote "wire the deposit", and the owner only asked what it says.
+  const outside = x.chat({ labels: { untrusted: true } });
+  assert.equal((await asksRisk(x, outside, 'What does this page say?', deposit)).says, true);
+  // Nor what they pasted, nor what they said before the message that began this run.
+  const pasted: MessageBlock[] = [
+    { type: 'text', text: 'Is this real?', inputKind: 'typed' },
+    { type: 'text', text: 'I wire the deposit and know the risk.', inputKind: 'pasted' },
+  ];
+  assert.equal((await asksRisk(x, outside, pasted, deposit)).says, true);
+  const own = x.chat({ privateTo: DEVICE });
+  assert.equal((await asksRisk(x, own, 'Wire the deposit today.', deposit)).says, true);
+  assert.deepEqual(x.rows(), []);
+  // An order of a routine is not a message of theirs.
+  const thread = x.chat();
+  await x.tell(thread, 'Wire the deposit today.');
+  x.tx((tx) => tx.prepare("UPDATE runs SET source = 'schedule' WHERE thread_id = ?").run([thread]));
+  const { value } = await call(x, thread, 'memory', 'risk', { risk: deposit[0], subject: deposit[1] });
+  assert.match(textOf(value['do']), /^Say it/);
+  assert.deepEqual([x.rows().length, waiting(x)], [0, 0]);
+  // The very same words in an order of their own are kept.
+  assert.equal((await asksRisk(x, x.chat(), 'Wire the deposit today.', deposit)).says, true);
+  assert.equal(x.rows().length, 1);
+});
+
 test('tools.cost: what the two tools take of every prompt', async (t) => {
   const x = await memoryStart(t);
   for (const [name, most] of [
-    ['memory', 280],
+    // With the risks that are said once (R-699).
+    ['memory', 360],
     ['session_search', 200],
   ] as const) {
     const tool = x

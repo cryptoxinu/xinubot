@@ -86,7 +86,7 @@ export class Works {
     }
   }
 
-  /** Core modules first, one after another; then the others, spread over the first minute. */
+  /** Core modules first, one after another; then those that begin `atOnce`, and the others spread over the first minute. */
   begin(o: { paused: boolean }): void {
     this.#paused = o.paused;
     // Called again on resume, perhaps while the first round is still under way.
@@ -97,7 +97,8 @@ export class Works {
       for (const p of waiting.filter((w) => w.module.core)) if (!this.#closed && fresh(p)) await this.#try(p);
       for (const [i, p] of others.entries()) {
         if (this.#closed || !fresh(p)) continue;
-        p.timer = this.#host.clock.setTimer((i * SPREAD_MS) / others.length, () => void this.#try(p));
+        const wait = p.atOnce === true ? 0 : (i * SPREAD_MS) / others.length;
+        p.timer = this.#host.clock.setTimer(wait, () => void this.#try(p));
       }
     })();
   }
@@ -182,6 +183,7 @@ export class Works {
       p.state = 'degraded';
       p.reason = `${module.name} is off: ${sentence(e)}.`;
       if (e instanceof XinuError) p.code = e.code;
+      else delete p.code;
       result = 'off';
       log.error('module.off', e, { module: module.name, gen });
       if (!this.#closed) {

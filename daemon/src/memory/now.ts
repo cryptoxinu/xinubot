@@ -1,5 +1,5 @@
 import type { Day } from './dates.ts';
-import { NONE_VALUE, SAID_OF, factOf } from './ledger.ts';
+import { NONE_VALUE, SAID_OF, factOf, inDoubt } from './ledger.ts';
 import { shownKey, spoken } from './predicates.ts';
 import { unanswered } from './retrieve/unsettled.ts';
 import { lineOf, tiesOf } from './rivals.ts';
@@ -10,7 +10,10 @@ import type { Fact, Reader } from './types.ts';
 export interface Standing {
   /** The newest of what was said of it and holds already. */
   f: Fact;
-  /** Something else was said of it too, and nobody has settled which of the two holds. */
+  /**
+   * Something else was said of it too, and nobody has settled which of the two holds, or it is back only because what
+   * had ended it was forgotten.
+   */
   isOpen: boolean;
 }
 
@@ -48,8 +51,10 @@ export function standingOf(
     const first = sides.find(({ f }) => !isSaidOf(f) && fits(f));
     if (first === undefined) return [];
     const isOther = ({ f }: Side): boolean => plain(f.value) !== plain(first.f.value);
-    return [{ ...first, isOpen: sides.some(isOther) || unanswered(r, line).length > 0 }];
+    const isBack = inDoubt(r, [first.f.id]).size > 0;
+    return [{ ...first, isOpen: isBack || sides.some(isOther) || unanswered(r, line).length > 0 }];
   });
+  // Keep the recorded value for comparisons. Recall and the owner's sheet show any pause separately.
   return found.sort(newest).map(({ f, isOpen }) => ({ f, isOpen }));
 }
 
@@ -70,3 +75,10 @@ const sidesOf = (r: Reader, ids: readonly string[]): Side[] =>
     .all([JSON.stringify(ids)])
     .map((x) => ({ f: factOf(x), said: Number(x['said'] ?? x['created_at']) }))
     .sort(newest);
+
+/** May a reader use this particular row without mentioning a doubt? A later or hidden side cannot stand in for it. */
+export function isSettled(r: Reader, row: Pick<Fact, 'subject' | 'predicate' | 'id'>, today: Day): boolean {
+  const { subject, predicate: key, id } = row;
+  const [here] = standingOf(r, { subject, key, today, fits: (f) => f.id === id });
+  return here !== undefined && !here.isOpen;
+}

@@ -29,6 +29,7 @@ import { perDayOf, usedToday } from './counts.ts';
 import { type Draft, closeDraft, draftsWhere, openDraft, settleCard } from './drafts.ts';
 import { finite } from './draw.ts';
 import { dropTold, readAllGroups, readGroupsOf } from './groups.ts';
+import { isFirstLookDue, lookAtTerms, lookWhose } from './first-look.ts';
 import { type FromNowOn, fromNowOn } from './from-now-on.ts';
 import type { MandateParts } from './parts.ts';
 import { type Proposer, propose } from './propose.ts';
@@ -303,6 +304,8 @@ export class StoredMandates implements Mandates, OfMandates {
    */
   upkeep(t: Tx): void {
     const now = this.#p.clock.now();
+    lookWhose(t);
+    lookAtTerms(this.#p, t);
     noteWrongClock(t, now);
     dropTold(t);
     if (isSetBack(t, now)) return;
@@ -333,6 +336,14 @@ export class StoredMandates implements Mandates, OfMandates {
   }
   refresh(t: Tx): void {
     refresh(this.#p, t);
+  }
+  /** After the update that keeps for whom a mandate is. The rest is done when the bots are there. */
+  firstLook(t: Tx): void {
+    lookWhose(t);
+  }
+  /** Whether that waits for the bots still. */
+  isLooking(r: Reader): boolean {
+    return isFirstLookDue(r);
   }
   withdraw(t: Tx, pendingId: string): void {
     this.#lapse(t, draftsWhere(t, "state = 'open' AND id = ?", [pendingId]));
@@ -425,7 +436,7 @@ export class StoredMandates implements Mandates, OfMandates {
   }
   purgeRow(t: Tx, what: 'mandate' | 'term' | 'draft', id: string, tombstoneId: string): void {
     if (what === 'mandate') purgeRow(this.#purging(t), t, id, tombstoneId);
-    else if (what === 'term') purgeTerm(this.#p, t, id);
+    else if (what === 'term') purgeTerm(this.#purging(t), t, id);
     else purgeDraft(t, id);
   }
   #purging(t: Tx): Purging {

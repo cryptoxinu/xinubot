@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Json } from '@xinu/proto';
 import { WHY, automation, every } from '../support/automations.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { registerGate, registerTrigger } from '../../src/scheduler/registries.ts';
+import { forRunOf } from '../../src/scheduler/runs.ts';
 import { registerSpaceGate, spaceOpened } from '../../src/engine/registry.ts';
 import { rest } from '../support/engine-start.ts';
 import {
@@ -16,6 +18,7 @@ import {
   schedulerLab,
   tells,
 } from '../support/scheduler-lab.ts';
+import { type Script, untilStopped } from '../support/scripted-worker.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 const report = (text: string) => ({ result: 'report', text });
@@ -156,6 +159,38 @@ test('gate.told: what a check of ours has found is saved with the card that tell
   );
 });
 
+test('gate.for_run: what a check of ours leaves for its run is there until the run is over, also after a crash', async (t) => {
+  const big = 'x'.repeat(1_100_000);
+  let forRun: Json = { words: 'What Dana wrote.' };
+  const lab = await schedulerLab(t, {
+    wire: () => registerGate('finds', () => Promise.resolve({ wake: true, context: 'Words.', forRun })),
+  });
+  const kept = () =>
+    lab.b.read((r) => r.prepare("SELECT position FROM cursors WHERE stream GLOB 'for_run:*'").all([])).length;
+  const read: unknown[] = [];
+  const reads: Script = async (ctx) => {
+    read.push(lab.b.read((r) => forRunOf(r, ctx.run)));
+    return tells()(ctx);
+  };
+  await lab.make(
+    automation({
+      ...{ prompt: 'Say what is new.', gate: { builtin: 'finds', params: {} }, trigger: every('0 * * * *') },
+    }),
+  );
+  lab.b.worker.next.push(untilStopped);
+  await lab.pass(HOUR);
+  assert.equal(kept(), 1);
+  lab.b.worker.next.push(reads);
+  await lab.b.crash();
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([read, lab.states(), kept()], [[{ words: 'What Dana wrote.' }], ['done'], 0]);
+
+  forRun = big;
+  lab.b.worker.next.push(reads);
+  await lab.pass(HOUR);
+  assert.deepEqual([read.at(-1), lab.states(), kept()], [null, ['done', 'done'], 0], 'too much is not kept');
+});
+
 test('prompt.daily: a prompt alone runs once a day, by hand or by the clock', async (t) => {
   const lab = await schedulerLab(t);
   await lab.make(automation({ prompt: 'Write about the day.', why: WHY, trigger: every('0 10 * * *') }));
@@ -201,7 +236,7 @@ test('fold.during_run', async (t) => {
 
 test('holds.pairs: nothing starts while any one stands', async (t) => {
   const lab = await schedulerLab(t);
-  const causes = ['owner', 'budget', 'restore', 'unread', 'failures', 'account:acc_1'];
+  const causes = ['owner', 'restore', 'mandate', 'device', 'account:acc_1'];
   await lab.make(automation({ trigger: every('*/5 * * * *') }));
   const holds = () => lab.b.port('holds');
   for (const a of causes)
@@ -276,45 +311,42 @@ test('digest.change_stops: a change on the disk stops it with one notice, and th
   assert.equal(lab.scripts.seen.length, 1);
 });
 
-test('counters.apart: the third failure tells, the tenth holds, and a success begins anew', async (t) => {
+test('counters.apart: the first failure tells and the next ones do not, the tenth makes it seldom, and a success begins anew', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => Promise.reject(new Error('no'));
   await lab.make(automation({ trigger: every('*/5 * * * *') }));
   await lab.pass(15 * MINUTE, 5 * MINUTE);
-  assert.deepEqual([lab.stored().failures, lab.notices('automation_failed').length], [3, 1]);
+  const told = () => [lab.stored().failures, lab.notices('automation_failed').length];
+  assert.deepEqual(told(), [3, 1]);
   lab.scripts.answer = () => ({ result: 'nothing' });
   await lab.pass(5 * MINUTE);
   assert.equal(lab.stored().failures, 0);
   lab.scripts.answer = () => Promise.reject(new Error('no'));
-  await lab.pass(50 * MINUTE, 5 * MINUTE);
-  assert.deepEqual(
-    lab.stored().holds.map((h) => h.cause),
-    ['failures'],
-  );
+  await lab.pass(5 * MINUTE);
+  assert.deepEqual(told(), [1, 2], 'at once, and not only when it has failed for days');
+  await lab.pass(45 * MINUTE, 5 * MINUTE);
+  assert.deepEqual([lab.stored().holds, told()], [[], [10, 3]]);
   const { length } = lab.scripts.seen;
-  await lab.pass(HOUR, 5 * MINUTE);
+  await lab.pass(55 * MINUTE, 5 * MINUTE);
   assert.equal(lab.scripts.seen.length, length);
+  await lab.pass(10 * MINUTE, 5 * MINUTE);
+  assert.equal(lab.scripts.seen.length, length + 1);
   assert.deepEqual([lab.stored().unread, lab.stored().budgetHits], [0, 0]);
 });
 
-test('unread.three: three reports that nobody opened, and opening one lets it go on', async (t) => {
+test('unread.count: reports that nobody opened are counted, and opening one ends the count', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => report('Again.');
   await lab.make(automation({ trigger: every('0 * * * *') }));
   await lab.pass(5 * HOUR, HOUR);
-  assert.equal(lab.told('text').length, 3);
-  assert.deepEqual(
-    lab.stored().holds.map((h) => h.cause),
-    ['unread'],
-  );
+  assert.equal(lab.told('text').length, 5);
+  assert.deepEqual([lab.stored().unread, lab.stored().holds], [5, []]);
   const { threadId } = lab.stored();
   lab.b.tx((x) =>
     x.putState({ key: `read:${threadId ?? ''}`, value: { seq: 1_000 }, deviceId: lab.b.phone.deviceId }),
   );
   await rest();
-  assert.deepEqual(lab.stored().holds, []);
-  assert.equal(lab.told('text').length, 4, 'what was missed meanwhile runs once');
-  assert.equal(lab.stored().unread, 1);
+  assert.equal(lab.stored().unread, 0);
 });
 
 test('jobs.busy_host', async (t) => {

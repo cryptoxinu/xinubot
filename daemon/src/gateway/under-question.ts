@@ -15,7 +15,12 @@ import type { RouteInput } from '../routes.ts';
 export type Way = 'back' | 'own' | 'named' | 'refused' | 'kept';
 
 /** These come before a device is known, or from a service. */
-type Unpaired = 'POST /pair/complete' | 'POST /hello' | 'POST /pair/successor' | 'POST /hooks/{hook}';
+type Unpaired =
+  | 'POST /pair/complete'
+  | 'POST /hello'
+  | 'POST /pair/successor'
+  | 'POST /recovery/proof'
+  | 'POST /hooks/{hook}';
 /** What only reads is a GET. */
 export type Changing = Exclude<RouteId, `GET ${string}` | Unpaired>;
 
@@ -52,6 +57,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.
   'POST /actions/{id}/decision': 'named',
   'POST /actions/{id}/resolve': 'refused',
+  'POST /accounts/{id}/x-looked': 'refused',
   'POST /grants/{id}/revoke': 'named',
   // Nothing of it could be put back: to open a folder again takes the owner's signature.
   'POST /folders/{id}/close': 'refused',
@@ -95,6 +101,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // which device it was, as what is done there goes on after the answer.
   'POST /models/automatic': 'kept',
   'POST /models/allow': 'refused',
+  'PUT /models/leaves': 'refused',
+  'POST /models/leaves/less': 'refused',
   'POST /models/doors/{id}': 'refused',
   'POST /models/sign-ins/{id}': 'refused',
   'DELETE /models/sign-ins/{id}': 'refused',
@@ -112,6 +120,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
+  'POST /vault/items/{id}/edge': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',
@@ -123,6 +132,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/rekey': 'refused',
   'POST /vault/show': 'refused',
   'POST /secrets/vault': 'refused',
+  'POST /secrets/once/{id}': 'refused',
   // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
   'POST /trackers/{space}/{slug}/records': 'refused',
   'POST /records/{id}/undo': 'refused',
@@ -131,13 +141,24 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
   'POST /devices/{id}/revoke': 'own',
   'POST /devices/{id}/stop': 'own',
+  // A device in question is not the owner's yet: it opens nothing, and says of nobody else's try what it was.
+  'POST /lock/unlock': 'refused',
+  'POST /lock/settings': 'refused',
+  'POST /lock/pin': 'refused',
+  'POST /lock/face-failed': 'own',
+  'POST /lock/requests/{id}': 'refused',
+  'POST /lock/attempts/{id}/block': 'refused',
+  'POST /lock/attempts/{id}/known': 'refused',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
+  'POST /push/unfollow': 'own',
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
+  'POST /today/device': 'refused',
   'POST /notes/answers': 'own',
+  'POST /files/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
@@ -159,8 +180,14 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /secrets/stage/{stageId}/{field}': 'refused',
   'DELETE /secrets/stage/{stageId}': 'refused',
   'POST /accounts/{id}/fill': 'refused',
+  'POST /accounts/{id}/code-source': 'refused',
+  'DELETE /accounts/{id}/code-source': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
+  // A bot reads the numbers later, and a day replaces the one that was there. To switch them on again takes a signature.
+  'POST /health-days': 'refused',
+  'PUT /health-days/kinds': 'refused',
+  'POST /health-days/off': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -168,6 +195,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/pair': 'refused',
   'DELETE /house/devices/{id}': 'refused',
   'POST /house/scenes': 'refused',
+  // What a camera sees is for the owner's eyes. That a view has closed is said by whoever had it open.
+  'POST /house/look': 'refused',
+  'POST /house/look/{id}/open': 'refused',
+  'DELETE /house/look/{id}': 'own',
+  'POST /house/act/signed': 'refused',
+  'POST /house/parts/{id}/choice': 'refused',
+  'POST /house/parts/{id}/camera': 'refused',
   // Who is home, what a rule says and a try of it are the owner's own.
   'POST /house/presence': 'refused',
   'PATCH /house/rules/{bot}/{slug}': 'refused',
@@ -177,15 +211,24 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PATCH /house/parts/{id}': 'refused',
   'PATCH /house/rooms/{id}': 'refused',
   'PATCH /house/groups/{id}': 'refused',
+  'DELETE /house/groups/{id}': 'refused',
   'PATCH /house/candidates/{id}': 'refused',
   // The way to this Mac for every device, and what it costs. How it stands can be read.
   'PUT /link/choice': 'refused',
   'PUT /link/relay': 'refused',
   'POST /link/more': 'refused',
+  // Where the owner's phone is, is not for a device that may be somebody else's.
+  'PUT /owner-place': 'refused',
+  'DELETE /owner-place': 'refused',
   // It takes all of a space along.
   'POST /exports': 'refused',
   'POST /exports/{id}/saved': 'refused',
   'DELETE /exports/{id}': 'refused',
+  // On whose computer all of this runs, and whether the owner leaves it.
+  'POST /installation/notice': 'refused',
+  'POST /installation/ready': 'refused',
+  'POST /installation/retire': 'refused',
+  'POST /backup/relay/carried': 'refused',
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
@@ -211,6 +254,12 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.
   'POST /attention/less': 'refused',
+  // It puts a thing away for good, or makes a reminder or a draft of it.
+  'POST /finds/{id}/state': 'refused',
+  // Off, the owner would hear of nothing any more that the bot finds.
+  'POST /finds/noticing': 'refused',
+  // What the owner says of how they decide holds for every bot.
+  'POST /ways': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.
   'POST /update/start': 'refused',
   'POST /update/back': 'refused',
@@ -225,14 +274,20 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
   'POST /wiki/{space}/pages': 'refused',
+  'POST /wiki/{space}/offer': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
 };
 
-/** What a device is told only when it is the owner's (R-564). Every other route that only reads waits for nothing. */
+/**
+ * What a device is told only when it is the owner's (R-564), as the page where they sign in to a plan of theirs (R-729).
+ * Every other route that only reads waits for nothing.
+ */
 const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>([
-  'GET /restore',
+  ...(['GET /restore', 'GET /secrets/once/{id}'] as const),
   ...(['GET /exports', 'GET /exports/preview', 'GET /exports/{id}', 'GET /exports/{id}/file'] as const),
+  // All of the owner's data, sealed as it is.
+  ...(['GET /backup/relay', 'GET /backup/relay/{name}'] as const),
 ]);
 
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */

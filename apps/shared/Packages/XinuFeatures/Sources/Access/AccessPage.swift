@@ -125,10 +125,11 @@ struct AccessContent: View {
     guard access.rules != nil else {
       return Text(access.isOutOfReach ? "Not known right now" : "One moment")
     }
-    if let face {
-      if waits { return Text("\(face.name) only looks things up") }
-      if isUnchosen { return Text("What may \(face.name) do?") }
-      return isFull ? Text("\(face.name) works without asking") : Text("\(face.name) asks first")
+    if let bot {
+      let name = face?.name ?? Words.space(bot)
+      if waits { return Text("\(name) only looks things up") }
+      if isUnchosen { return Text("What may \(name) do?") }
+      return isFull ? Text("\(name) works without asking") : Text("\(name) asks first")
     }
     if isFull { return Text("Bots work without asking") }
     return isUnchosen ? Text("What may bots do?") : Text("Bots ask first")

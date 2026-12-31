@@ -31,9 +31,12 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
     'com.apple.security.app-sandbox': true,
     'com.apple.security.application-groups': [`${team}.${prefix}`],
     'com.apple.security.device.audio-input': true,
+    // The Mac app uses read-only security-scoped bookmarks to reopen folders the owner picked.
+    'com.apple.security.files.bookmarks.app-scope': true,
     'com.apple.security.files.user-selected.read-write': true,
     'com.apple.security.network.client': true,
     'com.apple.security.network.server': true,
+    'com.apple.security.personal-information.calendars': true,
     'keychain-access-groups': [`${team}.${prefix}.client`],
   }),
 };
@@ -71,11 +74,13 @@ export const PROGRAMS: Readonly<Record<App, Readonly<Record<string, Program>>>> 
     'Contents/MacOS/Xinu Host': { id: 'host', rights: 'XinuHost.entitlements' },
     'Contents/MacOS/xinu-docs': plain('docs'),
     'Contents/MacOS/xinu-guest': plain('guest'),
+    'Contents/MacOS/xinu-install': plain('install'),
     'Contents/MacOS/xinu-link': plain('link'),
     'Contents/MacOS/xinu-media': plain('media'),
     'Contents/MacOS/xinu-place': plain('place'),
     'Contents/MacOS/xinu-stop': plain('stop'),
     'Contents/MacOS/xinu-vm': { id: 'vm', rights: 'VM.entitlements' },
+    'Contents/MacOS/xinu-warden': plain('warden'),
     [`${DAEMON}/xinud`]: { id: 'daemon', rights: 'Daemon.entitlements' },
     [`${DAEMON}/embedder/${EMBEDDER_PROGRAM}`]: plain('embedder'),
     ...Object.fromEntries(
@@ -98,7 +103,11 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
     'NSNetworkVolumesUsageDescription',
     'NSRemovableVolumesUsageDescription',
   ],
-  client: ['NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
+  client: [
+    'NSLocalNetworkUsageDescription',
+    'NSMicrophoneUsageDescription',
+    'NSRemindersFullAccessUsageDescription',
+  ],
 };
 
 /** Each set of permission texts that an app may have. */

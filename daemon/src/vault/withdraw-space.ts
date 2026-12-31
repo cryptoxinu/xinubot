@@ -7,10 +7,11 @@ import { idMaker } from '../ids.ts';
 import { SHOWS_SECRET } from '../pictures/warning.ts';
 import { purgeDraft } from '../policy/mandates/purge.ts';
 import type { RedactKind } from '../ports.ts';
-import { type Swap, swapped } from '../redact/withheld.ts';
+import { type Swap, findsOf, isSaid, swapped } from '../redact/withheld.ts';
 import type { Row } from '../store/index.ts';
 import type { Reach } from './reach.ts';
 import { endLink, forgetLink } from '../sheet-links/purge.ts';
+import { cleanVersion } from '../systems/cleaned.ts';
 import { changeRecord, changeRevision, forgetDigests } from './withdraw-records.ts';
 import { type SignedKind, tellStays } from './withdraw-signed.ts';
 import {
@@ -27,6 +28,7 @@ import {
 import { OF_CALLS } from './withdraw-calls.ts';
 import { OF_ERRANDS } from './withdraw-errands.ts';
 import { OF_HOUSE } from './withdraw-house.ts';
+import { OF_LOCK } from './withdraw-lock.ts';
 import { isObject, isSame, parsed } from './withdraw-values.ts';
 
 /*
@@ -114,6 +116,30 @@ function changeNote(p: Parts, x: Row, swaps: readonly Swap[]): void {
   }
 }
 
+/**
+ * What was saved goes on without the words. What it takes to put an event back as it was goes whole: a tap on Undo says
+ * then that this cannot be taken back any more.
+ */
+function changeSaved({ t }: Changing, x: Row, swaps: readonly Swap[]): void {
+  const n = Number(x['n']);
+  const isOfConnection =
+    t.prepare('SELECT 1 AS n FROM accounts WHERE id = ?').get([String(x['account_id'])]) !== undefined;
+  if (isOfConnection) t.prepare('DELETE FROM cursors WHERE rowid = ?').run([n]);
+  else
+    t.prepare('UPDATE cursors SET position = ? WHERE rowid = ?').run([
+      ...[inSaved(String(x['position']), swaps), n],
+    ]);
+}
+function inSaved(saved: string, swaps: readonly Swap[]): string {
+  let value: Json;
+  try {
+    value = parsed(saved);
+  } catch {
+    return swapped(saved, swaps);
+  }
+  return JSON.stringify(swapped(value, swaps, { whole: 'all', numbers: true }));
+}
+
 /** What a connection is called loses it. What it is made with stays, as nothing would be reached without. */
 function changeAccount({ t, stays }: Changing, x: Row, swaps: readonly Swap[]): void {
   const [label, config] = [String(x['label']), parsed(x['config']) as JsonObject];
@@ -176,12 +202,15 @@ export const OF_SPACE = {
     ...{ space: 'k.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => void rewrite(t, 'wiki_lines', x, ['text'], swaps),
   },
-  // What it takes to put an event back as it was. Without it a tap on Undo says that this cannot be taken back any more.
   cursors: {
-    ...{ columns: ['position'], space: 'k.space', at: 'x.created_at' },
-    from: `cursors x JOIN accounts k ON k.id = x.account_id
-           JOIN cards c ON c.id = substr(x.stream, 6) AND x.stream LIKE 'card:%' JOIN threads th ON th.id = c.thread_id`,
-    change: ({ t }, x) => void t.prepare('DELETE FROM cursors WHERE rowid = ?').run([Number(x['n'])]),
+    ...{ columns: ['position'], space: 'ifnull(k.space, ifnull(a.space, th.space))', at: LATEST },
+    // What an automation or a step has saved for its next time, and what the button of a card needs. Where a connection
+    // goes on from is neither.
+    from: `cursors x LEFT JOIN accounts k ON k.id = x.account_id AND x.stream LIKE 'card:%'
+           LEFT JOIN automations a ON x.account_id = 'aut:' || a.bot || '/' || a.slug
+           LEFT JOIN cards c ON x.stream LIKE 'card:%' AND c.id = substr(x.stream, 6)
+           LEFT JOIN threads th ON th.id = c.thread_id`,
+    change: changeSaved,
   },
   watches: {
     ...{ columns: ['state'], space: 'k.space', at: 'x.created_at' },
@@ -219,19 +248,54 @@ export const OF_SPACE = {
            LEFT JOIN threads th ON th.id = r.thread_id`,
     ...{ space: 'k.space', at: 'x.at', change: changeRevision },
   },
+  aims: {
+    ...{ columns: ['what', 'before'], from: `aims x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x, swaps) => void rewrite(t, 'aims', x, ['what', 'before'], swaps),
+  },
+  apple_lists: {
+    columns: ['snapshot', 'pending'],
+    ...{ from: `apple_lists x ${NO_TALK}`, space: "'personal'", at: 'x.created_at' },
+    change({ t, threadId }, x, swaps) {
+      rewrite(t, 'apple_lists', x, ['snapshot'], swaps);
+      // Never send a stand-in to Apple in place of the edit the owner ordered.
+      const finds = findsOf(swaps);
+      const pending = parsed(x['pending']) as Json[];
+      const keep = pending.filter((edit) => !isSaid(JSON.stringify(edit), finds));
+      if (keep.length === pending.length) return;
+      t.prepare('UPDATE apple_lists SET pending = ? WHERE rowid = ?').run([
+        JSON.stringify(keep),
+        Number(x['n']),
+      ]);
+      putNotice(t, {
+        code: 'vault_apple_edit',
+        threadId,
+        text: 'I removed queued changes to Apple Reminders that contained a value now in your vault. Check the list on your Mac before asking again.',
+      });
+    },
+  },
+  // It is read out of a mail, which still has it, and is not made once more.
+  finds: {
+    columns: ['title', 'why', 'quote', 'fields', 'evidence', 'prepared'],
+    ...{ from: `finds x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x) => void t.prepare('DELETE FROM finds WHERE rowid = ?').run([Number(x['n'])]),
+  },
   sheet_base: {
-    ...{ columns: ['key', 'data', 'was'], from: `sheet_base x ${NO_TALK}`, space: 'x.space' },
+    ...{
+      columns: ['key', 'data', 'was', 'sent', 'marks'],
+      from: `sheet_base x ${NO_TALK}`,
+      space: 'x.space',
+    },
     ...{ at: 'x.created_at', change: endsLink },
   },
   sheet_links: {
     ...{ columns: ['rel_path', 'place', 'columns'], from: `sheet_links x ${NO_TALK}`, space: 'x.space' },
     ...{ at: 'x.created_at', change: ({ t }, x) => forgetLink(t, x) },
   },
-  // Code with such a value in it does not run on: the system ends with that version.
+  // Code with such a value in it does not run on: the system waits for the owner, who is told.
   system_versions: {
     ...{ columns: ['manifest', 'files', 'given'], from: `system_versions x ${NO_TALK}`, space: 'x.space' },
     at: 'x.created_at',
-    change: ({ t }, x) => void t.prepare('DELETE FROM system_versions WHERE rowid = ?').run([Number(x['n'])]),
+    change: ({ t }, x, swaps) => cleanVersion(t, x, (v) => swapped(v, swaps, { whole: 'all' })),
   },
   system_runs: {
     ...{ columns: ['as_of', 'because', 'rows', 'log'], from: `system_runs x ${NO_TALK}`, space: 'x.space' },
@@ -239,17 +303,35 @@ export const OF_SPACE = {
     change: ({ t }, x, swaps) =>
       void rewrite(t, 'system_runs', x, ['as_of', 'because', 'rows', 'log'], swaps),
   },
+  system_pages: {
+    ...{
+      columns: ['view', 'as_of'],
+      from: `system_pages x ${NO_TALK}`,
+      space: 'x.space',
+      at: 'x.created_at',
+    },
+    change: ({ t }, x, swaps) => void rewrite(t, 'system_pages', x, ['view', 'as_of'], swaps),
+  },
   entities: {
-    columns: ['name', 'handles', 'card_names'],
+    columns: ['name', 'handles', 'card_names', 'own_record'],
     ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => {
       rewrite(t, 'entities', x, ['name', 'card_names'], swaps);
       // Nobody is reached at a stand-in.
-      const handles = (parsed(x['handles']) as Json[]).filter((h) =>
-        isSame(swapped(h, swaps, { whole: 'all' }), h),
-      );
-      t.prepare('UPDATE entities SET handles = ? WHERE rowid = ?').run([
-        ...[JSON.stringify(handles), Number(x['n'])],
+      const reached = (all: Json): Json[] =>
+        (all as Json[]).filter((h) => isSame(swapped(h, swaps, { whole: 'all' }), h));
+      const own = typeof x['own_record'] === 'string' ? (parsed(x['own_record']) as JsonObject) : null;
+      const ownNow =
+        own === null
+          ? null
+          : {
+              ...swapped(own, swaps, { whole: 'all' }),
+              ...{ name: swapped(own['name'] ?? '', swaps), handles: reached(own['handles'] ?? []) },
+            };
+      t.prepare('UPDATE entities SET handles = ?, own_record = ? WHERE rowid = ?').run([
+        JSON.stringify(reached(parsed(x['handles']))),
+        ownNow === null ? null : JSON.stringify(ownNow),
+        Number(x['n']),
       ]);
     },
   },
@@ -366,6 +448,7 @@ export const OF_SPACE = {
   ...OF_HOUSE,
   ...OF_ERRANDS,
   ...OF_CALLS,
+  ...OF_LOCK,
   grants: {
     ...{ columns: ['subject', 'body', 'errand'], from: `grants x ${NO_TALK}`, space: 'x.space' },
     ...signed('permission'),
@@ -388,27 +471,33 @@ export const OF_SPACE = {
   },
 } as const satisfies Record<string, OfSpace>;
 
+/** One row that was found, as it is now. */
+export function changeFound(p: Changing, { table, n }: Found, reach: Reach): void {
+  const of: OfSpace = OF_SPACE[table];
+  const x = p.t
+    .prepare(
+      `SELECT x.*, x.rowid AS n, th.id AS of_thread, ${of.at} AS of_time FROM ${of.from}
+       WHERE x.rowid = ? AND ${of.space} = ?`,
+    )
+    .get([n, p.space]);
+  if (x === undefined) return;
+  const thread = typeof x['of_thread'] === 'string' ? x['of_thread'] : null;
+  of.change(p, x, reach.at(thread, Number(x['of_time'])));
+}
 /** The rows that were found, as they are now. */
 export function rewriteSpace(parts: Parts, found: readonly Found[], reach: Reach): void {
   const p: Changing = { ...parts, stays: [], least: reach.least(null), chats: new Set() };
-  for (const { table, n } of found) {
-    const of: OfSpace = OF_SPACE[table];
-    const x = p.t
-      .prepare(
-        `SELECT x.*, x.rowid AS n, th.id AS of_thread, ${of.at} AS of_time FROM ${of.from}
-         WHERE x.rowid = ? AND ${of.space} = ?`,
-      )
-      .get([n, p.space]);
-    if (x === undefined) continue;
-    const thread = typeof x['of_thread'] === 'string' ? x['of_thread'] : null;
-    of.change(p, x, reach.at(thread, Number(x['of_time'])));
-  }
+  for (const one of found) changeFound(p, one, reach);
   // An entry can join several messages or split one. Rebuild once from the visible rows after all edits.
   // With memory off, discard the old entries. Opening the conversation will index it again.
   for (const chat of p.chats) {
     if (p.indexer === null) dropFromIndex(p.t, [chat]);
     else if (isIndexed(p.t, chat)) indexAgain(p.t, p.indexer, chat);
   }
+  endSpace(p);
+}
+/** What goes along once, whatever was found. */
+export function endSpace(p: Parts & Pick<Changing, 'stays'>): void {
   // Pages and answers of a search are asked for again. To look through all of them would take longer.
   for (const { blob } of p.t.prepare('DELETE FROM cache WHERE space = ? RETURNING blob').all([p.space]))
     p.blobs.dropNow(p.t, String(blob));

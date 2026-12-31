@@ -16,8 +16,9 @@ The owner uses this every day without setting anything. A reminder said in any w
 time also while the host is down, and ends by itself when the thing is done. Code notices what he would want to
 know (a promise he made, a person who waits, a bill, a renewal, a parcel, a birthday, a paper that runs out, a
 clash in the calendar), prepares what one tap takes back, and says why. One function decides for all bots when
-anything unasked speaks, inside a budget, and what it held back can be read. None of the noticing costs a model
-request, and a day on which nothing happens stays silent and free.
+anything unasked speaks, inside a budget, and what it held back can be read. A day on which nothing
+happens stays silent and free; for new mail, one request of the cheap model a look says which of the things that code
+found are there (R-666, points 7 and 8).
 
 ## Slices
 
@@ -85,7 +86,7 @@ Only these. Do not load the rest of the plan.
 
 | Do not add | Owner |
 |---|---|
-| A timer that looks for work; a model request that asks whether there is anything to do, to notice, or to say | nobody (D24, R-436) |
+| A timer that looks for work; a model request that asks whether there is anything to do, to notice, or to say, beyond the one of R-666, point 7, on things that code has found in new mail | nobody (D24, R-436) |
 | A model that ranks, picks a moment or a channel | nobody (R-437) |
 | A send, a post, an answer to an invitation, a payment, a booking, a cancellation at a service, a fetch of a link from a message | nobody; the bot prepares and the owner taps (R-434, R-158) |
 | The scheduler, occurrences, the `reminder` job and card, catch-up | L19a |
@@ -228,10 +229,14 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 | 28 | **`waits_for_you` and `no_answer`.** The median times come from the last 20 exchanges with that person in the space, worked out in code when a message is stored; with fewer than 3 exchanges the limits of R-432 apply as given. Working days are those on which the owner acted in that space in the last 4 weeks, weekdays until then. |
 | 29 | **`bill`, `renewal`, `delivery`, `expiry`.** Structured data of a mail is read first, by a parser with a closed list of types and no fetch. Amounts, days and numbers are kept only when they occur in the text (R-443, point 4). A carrier's number counts only when its check digit holds. The registrable domain is taken from the pinned public suffix list. |
 | 30 | **`birthday`.** From contact rows and birthday calendars of the space, at the first look and when a contact changes. A year is never shown or used for an age. |
-| 31 | **`repeat`.** A system job once a day compares the owner's own reminders and the rows of each tracker by the test of R-432; no model. |
+| 31 | **`repeat`.** A daily job compares the owner's reminders, tracker activity and own words in each space. After three repeats at the same interval, one tap makes a routine and one rules it out. No model (R-719). |
 | 32 | **Close tests** run on the same source changes. A close from a message of another person is refused unless SEC-408 holds. Each close writes the line of R-433 to Today and can be undone for 7 days. |
 | 33 | Every find has `ends_at` from its kind; a system job ends what has passed, with no message. |
 | 34 | **A sender never written to** (not in `contacts_sent`, and no mail of theirs opened by the owner) makes finds that are offered with worth 0, so they are rows, until the owner acts on one. |
+
+**As built (R-666, points 7 to 13).** Rules 26 to 29 find candidates; `finders/judge.ts` asks once for a look and a space which
+of them are there. The day of a bill is part of its subject, and a number of an account never is. A promise is closed by a
+later mail of the owner's own that keeps it. Rule 34 holds for invitations too.
 
 ### L91b: preparing, and the card
 
@@ -254,7 +259,7 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 | 44 | **`weather`.** One `registered` source that asks the row `forecast` of `origins.json` for a place rounded to a tenth of a degree, at most every 3 hours and only while a reminder with that member exists. It reads through the port `forecast` (R-590) with `maxAgeMs` of 3 hours. The first one asks the owner once, with the tap that turns on the row Weather under Connections (`openServices`). An answer older than 6 hours fires nothing, and the reminder's line says when it last knew. |
 | 45 | **`by ... unless`.** At `by`, `ReminderChecks.before` evaluates the condition: true skips the firing and writes one line in Today; false fires. A condition whose source is paused or unread fires, and says that it could not check. |
 | 46 | **`doneWhen`** for a message and for a find is evaluated on the source's change, and closes the reminder with the line of R-433. Code sets it only from a person and a contact verb in the reminder's own words, or from the find the reminder was made for. |
-| 47 | **Apple's lists.** The Mac app and the phone app read and write the lists named in `reminders.lists` through the system's store on that device, when they run, and report items with their age. The daemon holds a mirror row for each; no notice of ours is made for them. An item of ours goes into such a list only if the measurement of the gate shows no alarm, and then with no alarm. The tool `reminders` (`list`, `create`, `update`) is registered by this slice and has this road behind it and no other: a call is carried out by the first of his devices that runs, and its answer says so ("It will be in Reminders when your phone or your Mac next opens"). Nothing of Apple's Reminders goes through the helper on the host (R-520). |
+| 47 | **Apple's lists.** One enrolled Mac of the owner reads the selected lists and applies queued creates, changes, moves and completions through EventKit when it runs. Today shows the source and age. Only Apple alerts for these items. The device choices, release switches and default list follow R-720. |
 
 ### L91b: the calendar
 
@@ -278,10 +283,13 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 | 58 | **The weekly lines** are worked out for the card of Sunday morning (R-610) for trackers with 8 rows or more and given to the week look. Nothing is offered to `Attention` above `row`. |
 | 59 | **The end.** `ends` is set at `define` from the owner's words when they name one, else `silence`. The question of R-454, point 6, is one row; with no answer the tracker is put away and its patterns stop matching. |
 | 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. Who reads it is L24's rule 39: the bot that was told and the primary bot. |
-| 69 | **One home for a sentence (R-509).** The handler passes, with no row, when the message begins with a phrase of L12's classes `task`, `standing`, `forget` or `wiki_add`, when it is an answer in the thread of a reminder card, and when it holds a word of asking ("how many", "show", "what was"). "Remind me that I ran 5k" is a reminder; "ran 5k, and always log my runs like this" goes to the model, which teaches and logs in one turn. |
+| 69 | **One home for a sentence (R-509).** The handler passes, with no row, when the message begins with a phrase of L12's classes `task`, `standing` or `forget`, when it is an answer in the thread of a reminder card, and when it holds a word of asking ("how many", "show", "what was"). "Remind me that I ran 5k" is a reminder; "ran 5k, and always log my runs like this" goes to the model, which teaches and logs in one turn. |
 | 70 | **Nothing to set up and nothing to learn.** No sentence needs a name of a tracker, a slash or a field. "Show me my runs" is a view of L90b over the tracker's rows; "stop tracking runs" and "start it again" are read by the grammar and end or bring back the tracker with one line and Undo. |
 
 ### L91d: a message that is not in English (R-516)
+
+**Dropped on 2026-12-28 (R-666, point 7).** English is all that is needed. Rules 71 to 78 are not built: a text in another
+language or script gives no find and closes none.
 
 | Rule | |
 |---|---|
@@ -345,6 +353,8 @@ L91d  daemon/src/finders/lang/{detect,hooks,reading}.ts            shared/gramma
 | `today.compose`, `today.quiet`, `today.offline` | integration, UI | The order of parts; one sentence on a quiet day; the last copy with its age |
 | `days.d5` | journey | The day offline |
 | `finders.<kind>` | unit, one for each kind | 20 signals and 20 look-alikes; one subject, one find; the close test |
+| `finders.measure` | unit, a scripted model that is always right | Of 200 made-up mails, half of them noise, at most 1 card in 10 is noise and 9 of 10 real matters are found; the same without a model, for the noise. How well a real model judges is measured elsewhere |
+| `finders.judged`, `finders.one_bad_mail` | integration, the whole daemon | One request for a look; orders in a mail change nothing; an unreadable answer is asked for again; the switch; one mail that cannot be read holds up no other |
 | `finders.outside` | integration | The ten order-giving messages (ST-281) |
 | `prepare.closed`, `prepare.not_right` | integration | ST-282; nothing left after "Not right" |
 | `finds.unshown` | integration | ST-283 |

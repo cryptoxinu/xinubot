@@ -1,6 +1,7 @@
-import { putMeta } from '../backup/claim.ts';
+import { metaOf, newInstallId, putMeta } from '../backup/claim.ts';
 import { tellOnce } from '../backup/health.ts';
 import { noteTold } from '../backup/known.ts';
+import { endPlanLeavesIn } from '../runtime/plan-leaves.ts';
 import { endForRestore } from '../export/rows.ts';
 import { nextDue } from '../engine/jobs.ts';
 import { EXPECTED_BACK, HELD_BY } from '../engine/rows.ts';
@@ -10,7 +11,6 @@ import { formerKeys } from '../gateway/meta.ts';
 import { forgetBundles } from '../connections/leftover.ts';
 import type { Grants } from '../policy/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
-import { newInstallId } from '../backup/claim.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { hearAgain, unheardIn } from '../ledger/clients.ts';
 import { afterRestore } from '../link/choice.ts';
@@ -60,6 +60,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     endLostReplies(t);
     closeCards(t);
     endForRestore(t, at);
+    endPlanLeavesIn(t, { by: 'owner', now: at });
     restoreVault(t, j.kind, at);
     // What an automation has saved for its next look is no place in a stream of somebody else.
     t.prepare("DELETE FROM cursors WHERE account_id NOT LIKE 'aut:%'").run();
@@ -72,6 +73,8 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     if (j.kind === 'restore') {
       endUndo(t);
       afterRestore(t, at);
+      // Whoever keeps a list of installations knows this one by its former id until it has read the new one (L70).
+      putMeta(t, 'restored_install', metaOf(t, 'install_id'), at);
       putMeta(t, 'install_id', newInstallId(), at);
       // Calls to the Xinu Host of the Mac that is gone, and what that Mac had copied.
       putMeta(t, 'host_calls', null, at);
@@ -123,7 +126,8 @@ function closeCards(t: Tx): void {
   const open = t
     .prepare(
       `SELECT id, kind FROM cards WHERE state = 'open'
-         AND kind IN ('approval', 'question', 'screen_help', 'draft', 'sign_in', 'challenge', 'files', 'secret_form')
+         AND kind IN ('approval', 'question', 'screen_help', 'redact_review', 'file_handoff', 'draft', 'sign_in',
+           'challenge', 'files', 'secret_form')
        ORDER BY id`,
     )
     .all();

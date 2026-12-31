@@ -20,14 +20,17 @@ const STEPS = ['store', 'serve', 'work'];
 /** What Xinu Host gives a daemon that runs as a process of its own on this folder. */
 async function hostOf(folder: string) {
   const { seed, mac } = readBeside(folder);
-  const { identity, backup } = await secretsOf(seed);
+  const { identity, backup, forms } = await secretsOf(seed);
   const data = join(folder, 'data');
   return {
     data,
     helper: {
       ...{ fixtures: {}, appVersion: NOW, memory: HostMemory.from(mac.memory) },
       vault: vaultOf(seed, mac.vault),
-      secrets: { ...mac.secrets, 'daemon.identity': identity, 'backup.key': backup },
+      secrets: {
+        ...mac.secrets,
+        ...{ 'daemon.identity': identity, 'backup.key': backup, 'errands.key': forms },
+      },
       backup: { root: join(folder, 'disk'), data },
     },
   };

@@ -7,6 +7,7 @@ import { registerSender } from '../../outbound/senders.ts';
 import { registerFacts, registerFloor, registerSubjectRule, signature } from '../../policy/index.ts';
 import { itemsInForce } from '../../policy/signed-items.ts';
 import { TELEGRAM_KEYS, setupIn } from '../../policy/telegram-items.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { registerDigestGaps } from '../../tools/cards/digest.ts';
@@ -37,6 +38,11 @@ import { TELEGRAM_TOOL, linksIn, telegramTool } from './tool.ts';
 import { telegramTargets, telegramThreads } from './voices.ts';
 
 const DAY = 24 * 60 * 60_000;
+declare module '../../host.ts' {
+  interface PortMap {
+    telegram: { connector: TelegramConnector };
+  }
+}
 
 /**
  * The owner's private Telegram chats, through a bot of their own that they connect to their account. Without a connected
@@ -64,7 +70,7 @@ export function telegramModule(o: {
       'revocationLedger',
       'signals',
     ],
-    wants: ['connections', 'guardedDialer'],
+    wants: ['connections', 'guardedDialer', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -110,15 +116,23 @@ export function telegramModule(o: {
         store,
         backends: { bot: new BotBackend({ clock, store, client, work, log }) },
       });
+      h.provide('telegram', { connector: telegram });
       const tool = telegramTool({
         ...{ store, telegram, mask },
         room: () => h.port('quotas').assertRoom('files'),
+        protection: () => h.optional('protection'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(TELEGRAM_TOOL, '*', []);
       registerLinks(TELEGRAM_TOOL, linksIn, { opens: false });
       registerAccountTool(TELEGRAM, TELEGRAM_TOOL);
-      registerTriggerSource('message:telegram', new TelegramSource({ store, telegram }));
+      registerTriggerSource(
+        'message:telegram',
+        new TelegramSource({
+          ...{ store, telegram, mask },
+          protection: () => h.optional('protection'),
+        }),
+      );
       registerDigestGaps(telegramGaps(store));
 
       const out = new TelegramSender({ clock, store, telegram, mask });

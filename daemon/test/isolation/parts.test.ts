@@ -42,6 +42,14 @@ test('isolation.marks: every form of a mark is found, in every coat it may wear,
   assert.ok(count(halves(A)[0], A) > 0, 'one half alone counts');
 });
 
+test('isolation.marks: none is taken for the number of an account, which the vault would take out of a file', () => {
+  const all = Array.from({ length: 2000 }, () => halves(newMark('A'))).flat();
+  assert.deepEqual(
+    all.filter((half) => /^[a-z]{2}\d{2}/.test(half)),
+    [],
+  );
+});
+
 /** Gives one file another name, and its old one back, as fast as it can. */
 const RENAMES = `
 const { renameSync } = require('node:fs');
@@ -277,9 +285,11 @@ test('isolation.coverage: what bears no mark is the salt and numbers, and each o
   );
   assert.deepEqual(left, [
     'audit_log.salt',
+    'task_offers.points',
     ...['quantity', 'limit_micro', 'fill_micro', 'cost_micro'].map((c) => `system_orders.${c}`),
     'system_marks.micro',
     ...['house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'],
+    'health_days.value',
   ]);
   const open = Object.entries(ROUTES).flatMap(([id, r]) => (r.auth === 'none' ? [id] : []));
   assert.deepEqual(open.sort(), Object.keys(OPEN).sort());

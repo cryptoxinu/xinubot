@@ -35,6 +35,12 @@ export interface Operation {
    * or writes in here, else `others`. What a single call reaches is stated by `Tool.facts`.
    */
   reach?: 'own' | 'others';
+  /**
+   * Whether something that the owner has is gone after a call: a file, a row, a cell that is emptied, a text that nothing
+   * takes the place of. What only the bot itself has does not count. `by_call`: `Tool.facts` states it of each call. Every
+   * operation that is no `read` says it (`pnpm check:manifest`), for a rule against deleting goes by this and by no name.
+   */
+  deletes?: boolean | 'by_call';
   /** `per_result`: each result states its labels. One that does not gets both flags. */
   labels: DataFlags | 'per_result';
   /** May run in the turn before a compaction. */
@@ -95,6 +101,10 @@ export interface Tool {
    * its session is over; the payload of an action that a card showed stays, as it is what the owner approved.
    */
   forgets?: readonly string[];
+  /** Fields of the target that each look makes anew: they say nothing of what the owner is asked about. */
+  varies?: readonly string[];
+  /** The field of the target that says which thing it is. A second card for the same thing says what is different. */
+  knownBy?: string;
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /**
@@ -125,6 +135,8 @@ export interface WaitEnd {
   by: Exclude<ResumedBy, 'crash'>;
   /** What it waited for, as the tool said it. */
   wait: ToolWait;
+  /** Every card that this call has waited for, the one of `wait` as the last. An answer on any other card is not for it. */
+  asked: readonly string[];
 }
 
 export interface ToolContext {
@@ -144,6 +156,8 @@ export interface ToolContext {
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;
+  /** Only set when policy judged the call as taking something away. */
+  judgedDeletion?: true;
   /** The id of the action, in an external effect only. */
   key?: string;
   /**
@@ -159,14 +173,29 @@ export interface ToolContext {
   commit(fn: (t: Tx) => ToolResult): ToolResult;
 }
 
+/** What an answer on a card ends. */
+type OnCard = 'question' | 'challenge' | 'unlock';
 export type ToolWait =
-  /** `shown`: a digest of what a question was about, for a tool that acts on the answer only while that still holds. */
-  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; shown?: string; expiresAt: number }
+  | { needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in'>; expiresAt: number }
+  /**
+   * `card`: the one whose answer ends it, and no other card of the run does. `shown`: a digest of what a question was
+   * about, for a tool that acts on the answer only while that still holds.
+   */
+  | { needs: OnCard; card: string; shown?: string; expiresAt: number }
+  | { needs: 'sign_in'; card: string; accountId?: never; expiresAt: number }
+  /** A lookup can wait on several places at once. Any one of their cards ends this wait. */
+  | {
+      needs: 'sign_in' | 'challenge';
+      cards: readonly string[];
+      card?: never;
+      accountId?: never;
+      expiresAt: number;
+    }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.
    */
-  | { needs: 'sign_in'; accountId?: string; binding?: number; expiresAt: number }
+  | { needs: 'sign_in'; card?: never; accountId: string; binding?: number; expiresAt: number }
   | { needs: 'draft_review'; draftId: string; expiresAt: number };
 
 export interface ToolResult {
@@ -209,7 +238,10 @@ export interface ToolResult {
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  /** `also`: what the content of the card brings with it, beside what the conversation has read. */
+  /**
+   * `also`: what the content of the card brings with it, beside what the conversation has read. A call that goes on once
+   * more after a crash gets the card that it had made there, when that says the same.
+   */
   create(kind: CardKind, body: CardBody, also?: Labels): string;
   /** `elsewhere`: the caller has seen to it that a card of another conversation is this bot's to change. */
   update(id: string, body: CardBody, also?: Labels, o?: { elsewhere: boolean }): void;

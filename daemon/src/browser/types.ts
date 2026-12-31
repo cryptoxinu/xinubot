@@ -1,6 +1,7 @@
 import type { Labels } from '@xinu/proto';
 
 import type { BrowserAct, ControlClass, MoneyLines, PaymentFacts, SiteRule } from './classify.ts';
+import type { SiteChoice } from './new-site.ts';
 import type { RefusalSeen } from './page/refusals.ts';
 
 export type { BrowserAct, ControlClass, SiteRule };
@@ -100,6 +101,8 @@ export interface FormField {
   accept?: string[];
   /** What the page had set. Empty for a secret. */
   value: string;
+  /** Of a secret, which is told to nobody: something stands in it. */
+  isFilled?: true;
   /** Of a round button: its group, and what that is called. */
   group?: string;
   legend?: string;
@@ -129,8 +132,8 @@ export interface FormFacts {
   /** How and to which address each button that sends one sends its form. */
   sendsAt: string[];
   /**
-   * What the page sends along by fields that nobody was ever to see, and what its buttons add. `digest`: of the value.
-   * `text`: the value, when it is short enough to be compared with what the owner has signed.
+   * What the page sends along by fields that nobody was ever to see. `digest`: of the value. `text`: the value, when it is
+   * short enough to be compared with what the owner has signed. What a button adds stands beside that button.
    */
   along: { name: string; digest: string; text?: string }[];
   /** Why nobody can say what is sent, or whether it can be watched: it is the owner's. */
@@ -147,7 +150,15 @@ export interface FormFacts {
   /** Origins of the other scripts that are loaded in those documents. */
   scripts: string[];
   fields: FormField[];
-  controls: { ref: string; name: string; class: ControlClass; submits: boolean }[];
+  /** `to`: how and to which address this one sends its form. `sends`: what it adds itself, and only when it is the one pressed. */
+  controls: {
+    ref: string;
+    name: string;
+    class: ControlClass;
+    submits: boolean;
+    to?: string;
+    sends?: { name: string; digest: string; text?: string };
+  }[];
   payment: PaymentFacts;
   /** What stands there about money. */
   money: MoneyLines;
@@ -167,6 +178,8 @@ export interface FormFacts {
   pressed: 'nothing' | 'held' | 'seen' | 'unsure';
   /** The answer to the very request that took the form along. */
   lastRequest?: { status: number; method: string };
+  /** The form went to one address more than once, with something else in it each time. */
+  isRepeated?: true;
   /** Whoever the page wanted to send it to, and was not let. */
   strayed?: string;
   /** The same as origins, for a sheet that names them. Empty: it was to go through another window. */
@@ -199,10 +212,11 @@ export type SignInFailure =
   | 'to_confirm'
   | 'not_kept_yet';
 export type SignInResult =
-  { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };
+  | { ok: true; how: 'already_signed_in' | 'owner' | 'vault' | 'broker' }
+  | { ok: false; reason: SignInFailure };
 export type HoldReason = 'fill' | 'owner_sign_in' | 'owner';
-/** `owner`: the owner has taken the browser over. */
-export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand' | 'owner';
+/** `owner`: the owner has taken the browser over. `solved`: they did their part there, and the run has not looked since. */
+export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand' | 'owner' | 'solved';
 export type ChallengeEnd = 'solved' | 'lost' | 'expired';
 
 /** The page of a tab at one moment, for whoever has the owner's word for exactly one act on it. */
@@ -218,6 +232,11 @@ export interface Press {
   to?: readonly string[];
   /** This act is to send the form. With `to` and without this, nothing that it does may send one. */
   sends?: true;
+  /**
+   * The owner has signed that an account is made here. Only then a new password may be typed, which the field has to hold
+   * as it was given, and the button beside it may be pressed.
+   */
+  makesAccount?: true;
   /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.
@@ -257,9 +276,11 @@ export interface BrowserService {
   text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
   line(runId: string): { place: number; since: number } | null;
   /**
-   * The connection of a site, made where there is none, for a run whose owner wrote an address of it or keeps a login
-   * for it (R-498). Null: neither holds. It is never signed in by this.
+   * The account that this run signs in with at a site (R-498): the one that its bot may use, one of several by what the owner
+   * said, or a new one where they named the site or keep a login for it. `another`: they want one beside those that
+   * there are. `which`: only the owner can say it. Null: there is none for this bot, and nothing lets it make one. It is
+   * never signed in by this.
    */
-  ensureSite(space: string, origin: string, by: { runId: string }): string | null;
+  chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice;
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
 }

@@ -45,6 +45,8 @@ export const FILES = [
   ['daemon/src/memory/retrieve', 'care.yaml'],
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
+  ['daemon/src/memory/pass', 'care.md'],
+  ['daemon/src/memory/pass', 'care-fields.md'],
   ['daemon/src/memory/pass', 'settle.md'],
   ['daemon/src/tasks/teach', 'teach-prompt.md'],
   ['daemon/src/skills/learn', 'challenge-prompt.md'],
@@ -58,6 +60,7 @@ export const FILES = [
   ['.', 'recipes/skills'],
   ['.', 'recipes/trackers'],
   ['.', 'recipes/voices'],
+  ['.', 'recipes/wiki'],
 ] as const;
 
 /** What each release told the owner. The page of the updates shows it, also of one that they have skipped. */

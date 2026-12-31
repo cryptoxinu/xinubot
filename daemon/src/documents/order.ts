@@ -9,8 +9,8 @@ import type { Store } from '../store/index.ts';
  * model; that they wrote or said something themselves for this very run is looked up here, so that no automation, no other
  * bot, no pasted text and no file can stand in for them. A program can write as a `cli` device (SH-5).
  */
-export function requireOwner(store: Store, runId: string): void {
-  const isOrdered = store.readTx((r) =>
+export const isOrdered = (store: Store, runId: string): boolean =>
+  store.readTx((r) =>
     r
       .prepare(
         `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
@@ -23,7 +23,8 @@ export function requireOwner(store: Store, runId: string): void {
         ),
       ),
   );
-  if (!isOrdered)
+export function requireOwner(store: Store, runId: string): void {
+  if (!isOrdered(store, runId))
     throw new XinuError(
       'conflict',
       '`signed` counts only when the owner asks for this change in a message of their own, and there is none here. If the file is signed, leave it as it is and tell the owner; else call again without `signed`',

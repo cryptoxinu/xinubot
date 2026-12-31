@@ -7,6 +7,7 @@ import type { Turn } from '../support/scripted-provider/script.ts';
 import { until } from '../support/model-lab.ts';
 import { ITS_ID, THREE, leftToAutomatic, threeModels } from '../support/three-models.ts';
 import { cards, sign } from '../support/two-models.ts';
+import { upkept } from '../support/upkeep.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import {
   FIRST,
@@ -201,6 +202,20 @@ test('second.offer: beside a question it buys nothing, and a tap on the card ask
   await settled(d);
   assert.equal((await viewIn(d, id)).title, 'Second opinion');
   assert.deepEqual(offers(d), []);
+  d.script.check();
+});
+
+test('second.offer: the card stands for hours after its run, and a tap on it still asks', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST), by('plain-1', SECOND), compares()]);
+  const id = await d.thread();
+  await d.ask(id, `${QUESTION} ${WISH}.`);
+  await until('the card', () => offers(d).length === 1);
+  await upkept(d, 5 * 60 * 60_000);
+  assert.equal(offers(d).length, 1);
+  await d.phone.answer(offers(d)[0] ?? '', { option: 'Ask another model' });
+  await held(d);
+  await settled(d);
+  assert.deepEqual(over(d), ['Plain 1 has given a second opinion.']);
   d.script.check();
 });
 

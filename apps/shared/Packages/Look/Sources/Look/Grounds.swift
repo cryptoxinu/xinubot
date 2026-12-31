@@ -16,6 +16,8 @@ public enum Ground: Sendable {
   case warning
   /// Beside the chat of the Mac.
   case panel
+  /// Behind the one that is picked of a few that stand side by side.
+  case picked
 
   public var corner: CGFloat {
     switch self {
@@ -27,6 +29,7 @@ public enum Ground: Sendable {
     case .field, .marked: Corner.screen
     case .warning: Corner.warning
     case .panel: Corner.panel
+    case .picked: Corner.shapeCell
     }
   }
 
@@ -38,6 +41,7 @@ public enum Ground: Sendable {
     case .tile, .tileSmall, .attached, .field: Tint.fillSoft
     case .warning: Tint.dangerSoft
     case .panel: Tint.side
+    case .picked: Tint.fill
     }
   }
 }
@@ -96,7 +100,8 @@ private struct FloatingLook: ViewModifier {
       content.lifted(.float, in: kind.shape)
         .overlay {
           if contrast == .increased {
-            kind.shape.strokeBorder(Tint.hairline, lineWidth: Size.line * 2)
+            kind.shape.strokeBorder(
+              Tint.hairline, style: StrokeStyle(lineWidth: Size.line * 2, lineJoin: .round))
           }
         }
     } else {
@@ -120,7 +125,12 @@ extension View {
 
   /// A line around what floats, while a file is held over it.
   public func outlined(_ kind: Floating, _ isOutlined: Bool) -> some View {
-    overlay { if isOutlined { kind.shape.strokeBorder(Tint.ink, lineWidth: Space.hair) } }
+    overlay {
+      if isOutlined {
+        kind.shape.strokeBorder(
+          Tint.ink, style: StrokeStyle(lineWidth: Space.hair, lineJoin: .round))
+      }
+    }
   }
 
   /// A field to write in, inside a card or a sheet.

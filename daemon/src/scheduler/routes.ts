@@ -170,7 +170,8 @@ export function mountScheduler(o: RouteParts): void {
   mount<RouteInput<AutomationStateRequest>, Json>('POST /automations/{bot}/{slug}/state', {
     handle(t, { params, body }, c) {
       const s = seenBy(t, body, named(t, params, c));
-      if (body.state === 'pause') holds.add(t, s, 'owner');
+      if (body.state === 'ask_first') versions.askFirst(t, s);
+      else if (body.state === 'pause') holds.add(t, s, 'owner');
       else versions.disable(t, s, 'disabled');
       return ok({ bot: s.bot, slug: s.slug, state: body.state });
     },
@@ -195,9 +196,12 @@ export function mountScheduler(o: RouteParts): void {
       if (items.length === 0)
         throw new XinuError('invalid_argument', 'nothing was named', { field: 'items' });
       const { keyId } = body.authority;
-      versions.enable(t, items, purpose, { deviceId: c.deviceId, keyId });
+      const waits = versions.enable(t, items, purpose, { deviceId: c.deviceId, keyId });
       ownerActed(t, c.deviceId, p.clock.now());
-      return ok({ enabled: items.map(({ bot, slug, version }) => ({ bot, slug, version })) });
+      const enabled = items
+        .filter((x) => !waits.some((w) => w.bot === x.bot && w.slug === x.slug))
+        .map(({ bot, slug, version }) => ({ bot, slug, version }));
+      return ok({ enabled, ...(waits.length === 0 ? {} : { waits: waits.map((w) => ({ ...w })) }) });
     },
     after,
   });
@@ -285,6 +289,7 @@ export function mountScheduler(o: RouteParts): void {
         // Another phone sounds it as an alarm, and has said so.
         but: alarmed(t, c.deviceId),
       });
+      o.held.given(t, c.deviceId, seq, firings);
       return ok({ seq, firings });
     },
   });
@@ -302,7 +307,11 @@ export function mountScheduler(o: RouteParts): void {
 
   mount<RouteInput, AlarmsAnswer>('GET /alarms', {
     handle: (t, _, c) =>
-      ok({ ...alarms.settings(), phones: alarms.phones(t), alarms: alarms.views(t, c.deviceId) }),
+      ok({
+        ...alarms.settings(t, c.deviceId),
+        phones: alarms.phones(t),
+        alarms: alarms.views(t, c.deviceId),
+      }),
   });
 
   mount<RouteInput<AlarmSettingsRequest>, AlarmSettings>('POST /alarms', {

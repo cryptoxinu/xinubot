@@ -125,10 +125,10 @@ number than all before it. There is no way down: the way back is the copy that e
 4. `pnpm codegen`: makes the code for all parts anew. Check: `pnpm codegen:check`.
 5. `daemon/src/backup/set.ts`: whether the backup takes it, and why not. Check: `set.allowlist`.
 6. `daemon/src/export/what.ts`: how the export finds its space or why it stays out. Check: `export.tables`.
-7. `daemon/test/ledger/content-tables.test.ts`: who removes its content when the owner wants something forgotten.
-   Check: `purge.content_tables`.
+7. `daemon/test/ledger/content-tables.test.ts`: who removes its content. Check: `purge.content_tables`.
 8. `daemon/src/memory/purge/rows.ts`: how it is found and removed then. Check: `purge.inventory`.
-9. `daemon/test/kept/empty.ts`: why it is empty in a kept installation. Better: fill it in one of
+9. `daemon/src/memory/purge/whose.ts`: which devices may be told of it before it goes. Check: `purge.whose`.
+10. `daemon/test/kept/empty.ts`: why it is empty in a kept installation. Better: fill it in one of
    `daemon/test/kept/parts/`, and leave this step out. Check: `kept.every_table`.
 
 A new file or folder in the data folder needs a line in `daemon/src/backup/set.ts` and `daemon/src/export/what.ts`, and one in
@@ -181,18 +181,17 @@ Run `pnpm release` with the owner's GitHub login. Each run takes one step and re
 2. GitHub saves sample data for this build under `releases/`. It opens data from **every earlier release** with the new
    build and tries the actions a user would take. Any data loss stops the release.
 3. The owner approves the tag and the signed Mac and phone apps in GitHub.
-4. **The release stays a draft until the offer.** No Mac gets it before then.
-5. The owner can try the build on a copy of their bots before tapping "Update". The Mac makes a backup and rolls back automatically if the new build fails to start.
+4. **The release stays a draft.** After approval, run `pnpm release` again to copy it privately. See `docs/operations/private-updates.md`.
+5. In Updates the owner taps to install now or tonight. The Mac makes a backup and keeps the previous build.
 
 | To do | Command |
 |---|---|
 | Only look where it stands | `pnpm release state` |
 | Repair what is out, with commits that are on `main` already | `pnpm release repair <commit>...` |
-| Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
+| Offer the version before again, or clear the offer if there is none. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
 | Let go of a version that nobody was offered, and go on with a new number: a build cannot be saved, the trials by hand found a fault, or `main` was faster | `pnpm release anew` |
 
-"Published, not proven" means that the version is public and nobody has seen that a Mac gets it. Start the failed job again as
-the command says, or take the version back. Nothing else begins before that.
+If the private offer cannot be confirmed, check `pnpm release state` before trying again. A withdrawal changes the offer for other Macs. It leaves installed copies alone.
 
 A repair cannot hold a table, a change between the parts, a right, or a bot. Make a usual release for those.
 `docs/operations/set-up-once.md` says how a Mac gets its first one.

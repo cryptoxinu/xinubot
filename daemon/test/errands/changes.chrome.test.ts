@@ -173,25 +173,34 @@ test(
   },
 );
 
-test('controls.class: "Continue" sends once the owner has said that it does', skip, async (t) => {
-  const d = await errandDay(t, (bot) => [
-    ...[bot.open(`${SITE}/unclear`), bot.ask(), bot.fill()],
-    bot.does('ask', (x) => ({
-      control: x.page().map.controls.find((c) => c.label === 'Continue')?.ref ?? '',
-    })),
-    ...[bot.fill(), bot.press('submit', 'Continue'), says('It is sent.')],
-  ]);
-  await d.ask(await d.thread(), `Apply at ${SITE}/unclear for me`);
-  await d.fills(ANSWERS, true);
-  const run = d.run();
-  await d.signs();
-  await d.comes('the question about the button', () => d.card().step === 'class');
-  const { unclear } = d.card();
-  assert.equal(unclear?.label, 'Continue');
-  await d.answers({ kind: 'class', ref: unclear.ref, is: 'sends' });
-  assert.equal(await d.ends(run), 'succeeded', d.story());
-  assert.deepEqual([posts(d), d.errand()['state']], [['/unclear/sent'], 'accepted'], d.story());
-});
+test(
+  'controls.class: "Continue" is asked about before the sheet, and sends once the owner has said that it does',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => [
+      // Before anybody knows what it does there is no sheet to sign.
+      ...[bot.open(`${SITE}/unclear`), bot.ask()],
+      bot.does('ask', (x) => ({
+        control: x.page().map.controls.find((c) => c.label === 'Continue')?.ref ?? '',
+      })),
+      ...[bot.ask(), bot.fill(), bot.press('submit', 'Continue'), says('It is sent.')],
+    ]);
+    assert.equal(await d.ask(await d.thread(), `Apply at ${SITE}/unclear for me`), 'needs_owner', d.story());
+    const { unclear, step, record } = d.card();
+    assert.deepEqual([step, unclear?.label, record], ['class', 'Continue', undefined], d.story());
+    assert.match(d.story(), /nobody knows which button sends page 1/);
+    const run = d.run();
+    await d.answers({ kind: 'class', ref: unclear?.ref ?? '', is: 'sends' });
+    await d.comes('the sheet', () => d.card().step === 'sheet');
+    assert.deepEqual(d.card().record?.carries?.buttons, [
+      { page: 1, label: 'Continue', to: `POST ${SITE}/unclear/sent` },
+    ]);
+    await d.fills(ANSWERS, true);
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    assert.deepEqual([posts(d), d.errand()['state']], [['/unclear/sent'], 'accepted'], d.story());
+  },
+);
 
 test(
   'sources.draft: words of the bot stand on the sheet as its own, never as those of the owner',

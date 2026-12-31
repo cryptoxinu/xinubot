@@ -12,7 +12,7 @@ export function sendCardTool(): Tool {
   const operations = [...all].map(([op, kind]): [string, Operation] => [
     op,
     {
-      ...{ schema: kind.schema, effect: kind.effect ?? 'internal_write' },
+      ...{ schema: kind.schema, effect: kind.effect ?? 'internal_write', deletes: false },
       labels: { readsPrivate: false, returnsUntrusted: false },
       ...('notYet' in kind ? { notYet: op } : {}),
     },
@@ -20,7 +20,7 @@ export function sendCardTool(): Tool {
   return {
     name: 'send_card',
     description: [
-      'Show a card here. A cardId updates a progress card.',
+      'Show here. cardId updates progress.',
       ...[...all.values()].flatMap((k) => k.says ?? []),
     ].join(' '),
     load: 'always',

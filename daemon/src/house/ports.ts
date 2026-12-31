@@ -1,7 +1,7 @@
+import type { NearConnectParams, NearConnected } from '@xinu/proto';
 import type { Duplex } from 'node:stream';
 import type { Ability, Value } from './model.ts';
 import type { Candidate, Described, PairProof, Paired, Reach, State } from '@xinu/proto/house';
-import type { SignedAuthority } from '@xinu/proto';
 
 // The house reaches the world through these three alone (rule 104). Each has a fake for a test and a loopback form for
 // the simulated house (`fakes/house`); the real ones are L92j's.
@@ -36,12 +36,17 @@ export interface HelperPort {
 }
 export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
 /** What else Xinu Host starts: `xinu-near`, one process for each device at home that a connector of a bot speaks to (R-631). */
+export interface NearChannel extends Channel {
+  /** Absent on simulated channels. Only the daemon may ask for a connection for this start. */
+  connect?: (target: Omit<NearConnectParams, 'slot' | 'word'>) => Promise<NearConnected['state']>;
+  finish?: (id: number) => Promise<void>;
+}
 export interface NearSide {
   /**
    * Ends what ran in this place first. The process reaches this port and no other. `mark`: the network for which it is
    * asked. In another one it does not start, and it ends when the server gets into another one.
    */
-  start(slot: number, port: number, mark: string): Promise<Channel>;
+  start(slot: number, port: number, mark: string): Promise<NearChannel>;
   /** Also when nothing runs there. */
   stop(slot: number): Promise<void>;
 }
@@ -73,8 +78,6 @@ export interface SignSource {
   open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
   /** Asks once more: the owner has opened a search. It fails when nothing could be asked. */
   ask(): Promise<void>;
-  /** Asks once more: the owner has opened a search. */
-  ask(): void;
   /**
    * Asks who announces this type, and tells each answer with the address that it came from, also one that was told
    * before. Only an answer that says by itself where the thing is and what it is counts. The answer ends it.
@@ -120,6 +123,8 @@ export interface MatterDialer extends LocalDialer {
   isNear(address: string): boolean;
 }
 
+/** One piece of what a camera sees or hears. Sound has 16 bits a sample, little-endian, one channel, 16,000 a second. */
+export type Piece = { jpeg: Uint8Array } | { sound: Uint8Array };
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
 /** One way to speak to devices (R-461). What a device offers outside `abilities` it drops itself. */
 export interface HouseDriver {
@@ -155,11 +160,20 @@ export interface HouseDriver {
     part: string,
     ability: Ability,
     value: Value,
-    /** `quiet`: a lamp that is off takes the value and stays off. */
-    o: { authority?: SignedAuthority; signal: AbortSignal; quiet?: boolean },
+    /**
+     * `quiet`: a lamp that is off takes the value and stays off. `isSigned`: the owner has signed it, and the program has
+     * checked that. Without it nothing that is `guarded` goes out.
+     */
+    o: { signal: AbortSignal; quiet?: boolean; isSigned?: boolean },
   ): Promise<ActResult>;
   /** Only by rule 21: for "Check again", and for a part that cannot tell. */
   read(part: string, signal: AbortSignal): Promise<State[]>;
+  /**
+   * Shows what a camera sees, by a way that its maker documents, for as long as `signal` lets it. It ends when the camera
+   * stops, and fails when it does not answer. Without `sound` the camera is not asked for any. A driver that has no such
+   * way lacks this, and its cameras lack the ability `camera`.
+   */
+  look?(part: string, o: { sound: boolean; tell: (p: Piece) => void; signal: AbortSignal }): Promise<void>;
   watch(
     tell: (s: State, by?: 'switch' | 'maker') => void,
     reach: (r: Reach) => void,
@@ -169,4 +183,16 @@ export interface HouseDriver {
   /** Resumes what was added before. No device is added again. */
   start(): Promise<void>;
   stop(): Promise<void>;
+}
+
+/** A key of the owner that is in force, as Xinu Host knows it. */
+export interface ApprovalKey {
+  id: string;
+  device: string;
+  pub: string;
+}
+/** The line of Xinu Host. */
+export interface SaidKeys {
+  epoch: number;
+  keys: readonly ApprovalKey[];
 }
