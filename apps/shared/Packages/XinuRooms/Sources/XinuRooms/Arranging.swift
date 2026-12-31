@@ -43,12 +43,15 @@ public final class Arranging {
     return group.kind == .scene ? all.filter { !$0.asItIs.isEmpty } : all
   }
 
-  /// "3 things: Big lamp, Desk lamp and Blind"
+  /// "3 things: Big lamp, Desk lamp and Blind". Each house may have an "Evening", so one of a house elsewhere says so.
   func line(of group: HouseGroup) -> String {
-    let names = parts(of: group).map(\.name)
-    guard !names.isEmpty else { return "Nothing in it is in Rooms any more" }
+    let parts = parts(of: group)
+    let names = parts.map(\.name)
+    guard let first = parts.first else { return "Nothing in it is in Rooms any more" }
     let shown = names.count > 3 ? Array(names.prefix(2)) + ["\(names.count - 2) more"] : names
-    return "\(RoomsModel.things(names.count)): \(HouseWords.list(shown))"
+    let house = parts.allSatisfy { $0.home == first.home } ? rooms.houseName(first.home) : nil
+    let place = house.map { " in “\($0)”" } ?? ""
+    return "\(RoomsModel.things(names.count))\(place): \(HouseWords.list(shown))"
   }
 
   /// Whether a group has something that goes on and off, and may do so without a signature.
@@ -108,28 +111,34 @@ public final class Arranging {
 
   // MARK: Changing them
 
-  /// Saves how it is now as a scene.
-  func save(_ given: String) async -> Bool {
+  /// Saves how it is now in one house as a scene. `home`: in a house elsewhere, and nil in that of the server.
+  func save(_ given: String, in home: DeviceId? = nil) async -> Bool {
     let name = Self.bare(given)
     guard !name.isEmpty else { return false }
-    let isTaken = isTaken(name)
+    let isTaken = isTaken(name, in: home)
+    let place = rooms.houseName(home).map { "in “\($0)”" } ?? "at home"
     return await change { [rooms] in
       do {
-        return try await rooms.host.saveScene(name).words
+        return try await rooms.host.saveScene(name, in: home).words
       } catch HouseError.refused(.conflict) {
         throw Refusal(
           words: isTaken
-            ? "Something else at home is called “\(name)”. Take another name."
+            ? "Something else \(place) is called “\(name)”. Take another name."
             : "There is nothing to save: no light, plug or blind says how it is now.")
       }
     }
   }
 
-  /// Whether a room, a thing or a group has this name. A scene that has it is made anew.
-  private func isTaken(_ name: String) -> Bool {
+  /// Whether a room, a thing or a group of this house has this name. A scene that has it is made anew.
+  private func isTaken(_ name: String, in home: DeviceId?) -> Bool {
     let same = { (other: String) in other.compare(name, options: .caseInsensitive) == .orderedSame }
-    return groups.contains { same($0.name) } || rooms.rooms.contains { same($0.name) }
-      || rooms.rooms.flatMap(\.parts).contains { same($0.name) }
+    let there = rooms.rooms(in: home)
+    let isGroup = groups.contains { group in
+      let has = parts(of: group)
+      return same(group.name) && (has.isEmpty || has.contains { $0.home == home })
+    }
+    return isGroup || there.contains { same($0.name) }
+      || there.flatMap(\.parts).contains { same($0.name) }
   }
 
   func rename(_ group: HouseGroup, to given: String) async -> Bool {

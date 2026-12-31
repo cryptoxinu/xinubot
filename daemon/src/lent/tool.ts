@@ -286,8 +286,12 @@ export function lentTool(p: LentToolParts): Tool {
       const machine = loan?.mac.id ?? 'host';
       if (loan !== null && isStep(op)) {
         const its = await hands.toolFor(loan).facts?.(op, args, ctx);
+        // Also a step that is asked about by a rule alone says which Mac it is for: `run` holds the yes to that.
         if (its !== undefined)
-          return { ...its, payload: Buffer.concat([Buffer.from(inMac(loan.mac.name)), its.payload]) };
+          return {
+            ...{ ...its, target: { ...its.target, nodeId: loan.mac.id } },
+            payload: Buffer.concat([Buffer.from(inMac(loan.mac.name)), its.payload]),
+          };
       }
       const of = op === 'run' ? (args as { command: string }).command : op;
       return {

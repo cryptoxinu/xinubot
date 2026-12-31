@@ -138,9 +138,24 @@ export interface There<T> {
   names: readonly string[];
 }
 /**
+ * Whether a text says of a house that something is in it: "the porch camera at the office". In "look at the office door
+ * camera" that is said of a camera, so the longer names are left out first, but for one that says itself where it is.
+ */
+function saysWhere(text: string, house: string, names: readonly string[]): boolean {
+  const { g } = languageOf('en');
+  const bareOf = (name: string): string => name.replace(new RegExp(`^(?:${any(g.articles)}) (?=.)`, 'u'), '');
+  const bare = bareOf(house);
+  const where = new RegExp(` (?:${any(g.in)}) (?:(?:${any(g.articles)}) )?${RegExp.escape(bare)} `, 'u');
+  const longer = names
+    .filter((n) => ` ${n} `.includes(` ${bare} `) && bareOf(n) !== bare && !where.test(` ${n} `))
+    .toSorted((a, b) => b.length - a.length);
+  return where.test(longer.reduce((left, n) => left.replaceAll(` ${n} `, ' , '), ` ${text} `));
+}
+/**
  * The same for what no sentence is read for in full, as a look, a scene or a door that a bot has chosen. A house that is
- * named comes first. A name within one house goes before it only when it is said whole and says more, as "the office door
- * camera" does, and after it only when what is asked for is not in the house that is named.
+ * named comes first, and always when the text says that it is there: "the office door camera at the office". Without that
+ * a name within one house goes before it when it is said whole and says more, as "the office door camera" does. After it
+ * such a name comes only when what is asked for is not in the house that is named.
  */
 export function thereIn<T>(
   text: string,
@@ -164,7 +179,12 @@ export function thereIn<T>(
       }),
     );
   const named = there.filter((x) => x.house.id === one.house.id);
-  const found = [saysOf(true), named, saysOf(false)].find((x) => x.length > 0) ?? [];
+  const isThere = saysWhere(
+    asWords(text),
+    its,
+    there.flatMap((x) => x.names.map(asWords)),
+  );
+  const found = [isThere ? [] : saysOf(true), named, saysOf(false)].find((x) => x.length > 0) ?? [];
   return { readings: as(found), isNamed: found.length === 1 };
 }
 

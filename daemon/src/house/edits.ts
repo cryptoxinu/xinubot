@@ -15,7 +15,7 @@ import type { Tx } from '../store/index.ts';
 import { nameRoom, roomNamed } from './adopting.ts';
 import { classOf, hasChoice } from './classes.ts';
 import { languageOf } from './commands.ts';
-import { OWN } from './far/where.ts';
+import { OWN, isHomeElsewhere } from './far/where.ts';
 import { asWords } from './grammar.ts';
 import {
   type Ability,
@@ -202,6 +202,17 @@ export class Edits {
       { id, name: nameOf(name), kind: 'group' },
       members.map((part) => ({ part })),
     );
+  }
+
+  /**
+   * All that a scene of one house may be of, for a wish that says only which house. Undefined: there is one house, and it
+   * is all of it.
+   */
+  partsToSave(r: Reader, home: string = OWN): string[] | undefined {
+    if (home !== OWN && !isHomeElsewhere(r, home)) throw new XinuError('not_found', 'no such house');
+    const all = readParts(r);
+    if (home === OWN && all.every((p) => p.home === undefined)) return undefined;
+    return all.filter((p) => (p.home ?? OWN) === home && !p.leaveAlone).map((p) => p.id);
   }
 
   /**

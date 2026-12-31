@@ -258,8 +258,9 @@ export function mountHouse(o: {
     },
   });
   mount<RouteInput<HouseSceneRequest>, HouseSceneAnswer>('POST /house/scenes', {
-    handle(t, { body: { name, parts } }) {
-      const { group, words } = house().edits.saveScene(t, name, parts);
+    handle(t, { body: { name, parts, home } }) {
+      const { edits } = house();
+      const { group, words } = edits.saveScene(t, name, parts ?? edits.partsToSave(t, home));
       if (group === null) throw new XinuError('conflict', words);
       return ok({ group, words });
     },

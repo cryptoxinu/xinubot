@@ -127,12 +127,41 @@ import XinuSync
     #expect(host.places == [SampleHouse.lake, SampleHouse.lake])
   }
 
+  @Test func aSceneIsSavedForTheHouseThatWasChosen() async throws {
+    let (host, rooms) = open { house in
+      let lamps = house.parts.filter { $0.name == "Reading lamp" }
+      house.groups = lamps.enumerated().map { index, lamp in
+        HouseGroup(
+          id: "grp_\(SampleHouse.ulid(800 + index))", name: "Evening", kind: .scene,
+          members: [HouseMember(part: lamp.id)])
+      }
+    }
+    #expect(rooms.houses.map(\.name) == ["Home", "Lake house"])
+    #expect(
+      Set(rooms.arranging.scenes.map { rooms.arranging.line(of: $0) }) == [
+        "1 thing: Reading lamp", "1 thing in “Lake house”: Reading lamp",
+      ])
+    #expect(await rooms.arranging.save("Evening", in: SampleHouse.lake))
+    #expect(await rooms.arranging.save("Evening"))
+    #expect(host.saved == ["Evening", "Evening"])
+    #expect(host.savedIn == [SampleHouse.lake, nil])
+
+    // A name is taken in the house that has it, and in no other.
+    host.arrangeFails = .refused(.conflict)
+    #expect(await rooms.arranging.save("Porch", in: SampleHouse.lake) == false)
+    #expect(
+      rooms.arranging.words
+        == "Something else in “Lake house” is called “Porch”. Take another name.")
+    #expect(await rooms.arranging.save("Porch") == false)
+    #expect(rooms.arranging.words?.hasPrefix("There is nothing to save") == true)
+  }
+
   @Test func oneHouseAloneAsksNothing() {
     let house = SampleHouse.design()
     let host = StandInHouse(house.view)
     let rooms = RoomsModel(host: host)
     rooms.show(house.view)
-    #expect(AddingModel(rooms: rooms).houses.isEmpty)
+    #expect(AddingModel(rooms: rooms).houses.isEmpty && rooms.houses.isEmpty)
     #expect(rooms.elsewhere.isEmpty && rooms.rooms.allSatisfy { $0.home == nil })
   }
 }

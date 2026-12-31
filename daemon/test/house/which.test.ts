@@ -93,6 +93,18 @@ test('house.which: for a look a named house comes first, and a room of its name 
   assert.deepEqual(look('look through the office door camera', { ...both, own: ['Office door camera'] }), [
     'own',
   ]);
+  // Where it is comes before a longer name, also when that is said whole.
+  const door: Has = { own: ['Office door camera'], lake: ['Porch camera'] };
+  assert.deepEqual(look('look at the office door camera', door), ['own']);
+  for (const [words, name] of [
+    ['look at the office door camera at the office', 'Office'],
+    ['at the office, look through the office door camera', 'Office'],
+    ['who is at the front door in the office? Use the office door camera', 'The office'],
+  ] as const)
+    assert.deepEqual(look(words, door, name), ['lake'], words);
+  const inName: Has = { own: ['Camera at the office'], lake: ['Porch camera'] };
+  assert.deepEqual(look('look through the camera at the office', inName), ['lake']);
+  assert.deepEqual(look('look through the camera at the office', { own: ['Camera at the office'] }), ['own']);
   assert.deepEqual(look('look through the porch camera', both), ['own', 'lake']);
   assert.deepEqual(look('the porch camera at home and at the office', both), []);
 });

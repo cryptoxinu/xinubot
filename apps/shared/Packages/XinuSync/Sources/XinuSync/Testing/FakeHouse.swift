@@ -363,10 +363,17 @@
 
     private func saveScene(_ fields: JSONObject) throws -> HouseSceneAnswer {
       guard case .string(let name)? = fields["name"] else { throw refusal(.invalidArgument) }
+      var home: DeviceId?
+      if case .string(let id)? = fields["home"] { home = id }
       let view = house!.view
-      guard !view.rooms.contains(where: { $0.name == name }) else { throw refusal(.conflict) }
-      let old = view.groups.first { $0.name == name }
-      let lights = view.parts.filter { $0.kind == .light && $0.reach == .ok }
+      guard !view.rooms.contains(where: { $0.home == home && $0.name == name }) else {
+        throw refusal(.conflict)
+      }
+      let there = view.parts.filter { $0.home == home }
+      let old = view.groups.first { group in
+        group.name == name && group.members.contains { one in there.contains { $0.id == one.part } }
+      }
+      let lights = there.filter { $0.kind == .light && $0.reach == .ok }
       let group = HouseGroup(
         id: old?.id ?? "grp_\(view.groups.count + 1)", name: name, kind: .scene,
         members: lights.map { part in

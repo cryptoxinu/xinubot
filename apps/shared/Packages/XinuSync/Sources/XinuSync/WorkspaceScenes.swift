@@ -14,9 +14,14 @@ extension Workspace {
       ], times: TapTimes(tapped: .now, fields: ["tTap": .zero, "until": Self.houseEnd]))
   }
 
-  /// Saves the lights, plugs and blinds as they are now. A scene with this name is made anew.
-  public func saveScene(_ name: String) async throws -> HouseSceneAnswer {
-    try await ask("POST /house/scenes", ["name": .string(name)])
+  /// Saves the lights, plugs and blinds of one house as they are now. A scene with this name is made anew there.
+  /// `home`: of that house elsewhere, and nil for the one of the server.
+  public func saveScene(
+    _ name: String, in home: DeviceId? = nil
+  ) async throws -> HouseSceneAnswer {
+    var body: JSONObject = ["name": .string(name)]
+    if let home { body["home"] = .string(home) }
+    return try await ask("POST /house/scenes", body)
   }
 
   /// Both answer with what else that changed, in the server's words.

@@ -159,6 +159,32 @@ test('lent.new_loan: a bot that may do everything still asks for each new loan, 
   assert.deepEqual([mac.lends.length, cards(d).length], [4, 3]);
 });
 
+test('lent.other_loan: a program that is called * is not the whole screen, and a letter makes other work', async (t) => {
+  const star = { app: '*', work: 'Open Report.txt' };
+  const { d, mac } = await lab(t, [
+    () => lends(star),
+    () => lends({ screen: true, work: 'Open Report.txt' }),
+    () => lends({ screen: true, work: 'Open report.txt' }),
+    () => there('stop'),
+    // The very same again: the yes of this run stands.
+    () => lends({ screen: true, work: 'Open  report.txt' }),
+    () => says('It is open.'),
+  ]);
+  mac.guest.programs = [...mac.guest.programs, { id: 'com.example.star', name: '*', running: true }];
+  await letsAct(d);
+  const { runId } = await d.phone.send(await d.thread(), 'Open the report on my laptop.');
+  assert.equal(await d.settled(runId as string), 'needs_owner', tail(d));
+  await d.approve();
+  await until('the whole screen is another sheet', () => cards(d).length === 2);
+  assert.equal(mac.lends.length, 1, 'nothing before the yes');
+  await d.approve();
+  await until('another file is another sheet', () => cards(d).length === 3);
+  assert.equal(mac.lends.length, 2, 'nothing before the yes');
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
+  assert.deepEqual([mac.lends.length, cards(d).length], [4, 3]);
+});
+
 test('lent.wrong_name: a Mac that is not there is said to be none, and the work that goes on stays', async (t) => {
   const { d, mac } = await lab(t, [
     () => lends(),

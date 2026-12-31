@@ -68,10 +68,7 @@ final class AddingModel {
   }
 
   /// The houses to choose from, by name. Empty while there is one alone.
-  var houses: [(home: DeviceId?, name: String)] {
-    let others = rooms?.elsewhere ?? []
-    return others.isEmpty ? [] : [(nil, "Home")] + others.map { ($0.id, $0.name) }
-  }
+  var houses: [(home: DeviceId?, name: String)] { rooms?.houses ?? [] }
   private var elsewhere: HouseElsewhere? { rooms?.elsewhere.first { $0.id == home } }
   /// The network that the owner is asked about is one of the server, so it says nothing of another house.
   var network: HouseNetwork? { home == nil ? rooms?.network : nil }

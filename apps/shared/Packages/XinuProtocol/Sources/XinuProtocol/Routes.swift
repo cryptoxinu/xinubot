@@ -14590,16 +14590,18 @@ public struct HouseRuleTry: Codable, Sendable, Equatable {
   }
 }
 
-/// Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.
+/// Saves the lights, plugs and blinds of one house as they are now, or those of parts. A scene of this name is made anew. home: in that house elsewhere, and without it in the house of the server; parts say it themselves.
 public struct HouseSceneRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var name: String
   public var parts: [PartId]?
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil) {
+  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.parts = parts
+    self.home = home
   }
 }
 

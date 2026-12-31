@@ -18,6 +18,8 @@
       [(group: HouseGroupId, setting: HouseSetting)] = []
     @ObservationIgnored public private(set) var arranged: [(id: String, body: JSONObject)] = []
     @ObservationIgnored public private(set) var saved: [String] = []
+    /// The house of each of them. Nil: that of the server.
+    @ObservationIgnored public private(set) var savedIn: [DeviceId?] = []
     /// So a change of a room, a scene or a group fails.
     @ObservationIgnored public var arrangeFails: HouseError?
     @ObservationIgnored public private(set) var codes: [String?] = []
@@ -156,8 +158,9 @@
           HouseActOutcome(part: $0, result: result, at: SampleHouse.evening + 500)
         })
     }
-    public func saveScene(_ name: String) async throws -> HouseSceneAnswer {
+    public func saveScene(_ name: String, in home: DeviceId?) async throws -> HouseSceneAnswer {
       saved.append(name)
+      savedIn.append(home)
       if let arrangeFails { throw arrangeFails }
       let group = HouseGroup(
         id: "grp_\(SampleHouse.ulid(900 + saved.count))", name: name, kind: .scene, members: [])

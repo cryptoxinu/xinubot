@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { HouseCard, HousePairAnswer, JsonObject, PartId } from '@xinu/proto';
+import type { HouseCard, HousePairAnswer, HouseSceneAnswer, JsonObject, PartId } from '@xinu/proto';
 import { type SimulatedHouse, simulatedHouse } from '../../../fakes/house/index.ts';
 import { writeLog } from '../../src/house/values.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -150,6 +150,47 @@ test('daemon.house_node: a lamp in another house is added, shown there and switc
   const tap = await d.phone.change('POST', '/house/act', { part: far, ability: 'power', value: 'on' });
   assert.equal((tap['outcomes'] as JsonObject[])[0]?.['result'], 'confirmed');
   assert.equal(isOn(there), true);
+});
+
+test('daemon.house_node: a scene is saved for the house that is chosen, also when both have one of its name', async (t) => {
+  const { d, home, lake, laptop } = await twoHouses(t);
+  const { id } = laptop.device;
+  const [here, there] = [await home.lamp('Desk lamp'), await lake.lamp('Shed lamp')];
+  assert.equal((await pair(d, here.code)).state, 'added');
+  await pairThere(d, laptop, there.code);
+  const turns = async (value: boolean): Promise<void> => {
+    for (const lamp of [here, there]) await lamp.set('onOff', { onOff: value });
+    const word = value ? 'on' : 'off';
+    await until(`both are ${word}`, () => now(d).parts.every((p) => p.state[0]?.value === word));
+  };
+  const save = async (inHouse?: string): Promise<string> => {
+    const body: JsonObject = { name: 'Evening', ...(inHouse === undefined ? {} : { home: inHouse }) };
+    const { group } = (await d.phone.change('POST', '/house/scenes', body)) as unknown as HouseSceneAnswer;
+    return group.id;
+  };
+  /** Of each scene its things, and whether each is on in it. */
+  const scenes = (): Record<string, [string, unknown][]> =>
+    Object.fromEntries(
+      now(d).groups.map((g) => [
+        g.id,
+        g.members.map((m) => [m.part, m.set?.find((s) => s.ability === 'power')?.value]),
+      ]),
+    );
+  const [own, far] = [partIn(d, undefined, 'Desk lamp'), partIn(d, id, 'Shed lamp')];
+
+  await turns(true);
+  const atHome = await save();
+  assert.deepEqual(scenes(), { [atHome]: [[own, 'on']] }, 'without a house it is that of the server');
+  const atLake = await save(id);
+  assert.deepEqual(scenes(), { [atHome]: [[own, 'on']], [atLake]: [[far, 'on']] });
+
+  // Each is made anew by itself, and the other one stays as it was.
+  await turns(false);
+  assert.equal(await save(id), atLake);
+  assert.deepEqual(scenes(), { [atHome]: [[own, 'on']], [atLake]: [[far, 'off']] });
+  assert.equal(await save(), atHome);
+  assert.deepEqual(scenes(), { [atHome]: [[own, 'off']], [atLake]: [[far, 'off']] });
+  await assert.rejects(save(d.phone.id), codeIs('not_found'));
 });
 
 test('offline_is_not_host, daemon.house_node: an order waits for a Mac that is away, and is done when it still makes sense', async (t) => {

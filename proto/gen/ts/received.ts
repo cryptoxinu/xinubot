@@ -8055,11 +8055,12 @@ export interface HouseRuleTry {
   version: number;
 }
 
-/** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
+/** Saves the lights, plugs and blinds of one house as they are now, or those of parts. A scene of this name is made anew. home: in that house elsewhere, and without it in the house of the server; parts say it themselves. */
 export interface HouseSceneRequest {
   clientOpId: ClientOpId;
   name: string;
   parts?: PartId[];
+  home?: DeviceId;
 }
 
 export interface HouseSceneAnswer {

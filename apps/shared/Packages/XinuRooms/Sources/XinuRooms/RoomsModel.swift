@@ -150,6 +150,10 @@ public final class RoomsModel {
 
   /// The houses of the owner in which another Mac of theirs stands (R-683).
   public var elsewhere: [HouseElsewhere] { view?.homes ?? [] }
+  /// The houses to choose from, by name. Empty while there is one alone.
+  var houses: [(home: DeviceId?, name: String)] {
+    elsewhere.isEmpty ? [] : [(nil, "Home")] + elsewhere.map { ($0.id, $0.name) }
+  }
 
   func parts(in home: DeviceId?) -> [HousePart] {
     (view?.parts ?? []).filter { $0.home == home }
