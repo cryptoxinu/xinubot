@@ -396,6 +396,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #isRefused = false;
   /** A sign-in error seen on an assistant frame this turn; the terminal is `provider_auth` even with no HTTP status (LN-7). */
   #signInError: string | null = null;
+  /** The model reported that the request itself is wrong. The result after it may name no status. */
+  #isInvalidRequest = false;
   /** The sign-in's heard-generation at this turn's start, so a good answer clears only the card open then (BR8-7). */
   #signInHeardAtStart = 0;
   /** True once the plan limit seen this turn is a bought-credits requirement, told as a limit not a credit error (LN-20). */
@@ -1030,6 +1032,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#openTools = 0;
     this.#isRefused = false;
     this.#signInError = null;
+    this.#isInvalidRequest = false;
     this.#creditsRequired = false;
     this.#withheld = null;
   }
@@ -1648,6 +1651,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // goes silent instead of sending a result, the turn still ends as a limit, not after the long idle deadline.
       this.#rateLimited = true;
       this.#armLimitWait();
+    } else if (err === 'invalid_request') {
+      this.#isInvalidRequest = true;
     }
     // A tool_use block for a name outside Xinu's set is a bypass attempt even though the gate denies it; close now
     // rather than let the session keep working and a later send go through (LN-12).
@@ -1768,7 +1773,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
         );
       }
       const what = `the request failed (${code})`;
-      const isFinal = code === 'provider_error' && isBadRequest(r?.api_error_status ?? null);
+      // A limit of the program's own says `is_error` as well, and has no status.
+      const isOwnLimit = r !== null && r.subtype !== 'success' && !brokeOff(r);
+      const isWrong = this.#isInvalidRequest || isBadRequest(r?.api_error_status ?? null);
+      const isFinal = code === 'provider_error' && (isWrong || isOwnLimit);
       return { type: 'done', reason: 'error', error: isFinal ? finalBody(what) : bodyOf(code, what) };
     }
     if (r?.subtype === 'success') return { type: 'done', reason: 'end' };

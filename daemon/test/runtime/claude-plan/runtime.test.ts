@@ -1562,6 +1562,37 @@ for (const [what, frames, code, isMended] of [
   ['the vendor is full', [resultOk({ is_error: true, api_error_status: 529 })], 'provider_capacity', true],
   ['the request is wrong', [resultOk({ is_error: true, api_error_status: 400 })], 'provider_error', false],
   ['it has used all its turns', [resultOk({ subtype: 'error_max_turns' })], 'provider_error', false],
+  // As the program really sends them: an error, and no status with it.
+  [
+    'it has used all its turns, as an error',
+    [resultOk({ subtype: 'error_max_turns', is_error: true })],
+    'provider_error',
+    false,
+  ],
+  [
+    'it has used all its money, as an error',
+    [resultOk({ subtype: 'error_max_budget_usd', is_error: true })],
+    'provider_error',
+    false,
+  ],
+  [
+    'its answer never had the form, as an error',
+    [resultOk({ subtype: 'error_max_structured_output_retries', is_error: true })],
+    'provider_error',
+    false,
+  ],
+  [
+    'the turn broke off, as an error',
+    [resultOk({ subtype: 'error_during_execution', is_error: true })],
+    'provider_error',
+    true,
+  ],
+  [
+    'the request is wrong, and only the frame before the result says so',
+    [{ type: 'assistant', message: { content: [] }, error: 'invalid_request' }, resultOk({ is_error: true })],
+    'provider_error',
+    false,
+  ],
   ['the answer is empty', [resultOk()], 'provider_error', false],
   [
     'it asks for a tool that is not ours',

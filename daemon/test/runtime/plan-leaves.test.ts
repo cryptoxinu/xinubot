@@ -489,3 +489,26 @@ test('plan-leaves.clock: a day in doubt does not claim its turns were spent', (t
   assert.match(String(message?.['text']), /clock/);
   assert.doesNotMatch(String(message?.['text']), /used its turns/);
 });
+
+test('plan-leaves.would_wait: to ask whether a run would wait begins no wait and tells nobody', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  const asks = { id: run(s, { automation: 'morning' }), attended: false };
+  const left = (): number =>
+    s.store.readTx((r) =>
+      Number(
+        r.prepare('SELECT (SELECT count(*) FROM plan_waits) + (SELECT count(*) FROM cards) AS n').get()?.[
+          'n'
+        ],
+      ),
+    );
+  assert.equal(pl.wouldWait(asks, ['acc']), false, 'no leave covers it');
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 1 });
+  assert.equal(pl.wouldWait(asks, ['acc']), false, 'a turn is left');
+  const turn = { runId: asks.id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false };
+  assert.ok('turn' in pl.reserve(turn));
+  assert.equal(pl.wouldWait(asks, ['acc']), true);
+  assert.equal(left(), 0);
+  assert.ok(pl.waitForPlan(asks, ['acc']));
+  assert.equal(left(), 2, 'the wait itself is written, and the owner is told');
+});

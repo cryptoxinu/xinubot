@@ -104,6 +104,8 @@ export interface WorkerParts extends OpeningParts {
   healthWords?: () => ((r: Pick<Tx, 'prepare'>, run: Run) => string) | null;
   /** No model answers this work of the owner's but a plan that it cannot have now: until when it waits for that (R-718). */
   waitsForPlan?: (run: Run) => { until: number } | null;
+  /** Whether there is such a plan, without beginning the wait. */
+  wouldWaitForPlan?: (run: Run) => boolean;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
 }
@@ -387,12 +389,29 @@ export class Worker implements RunWorker {
         // The same of this turn alone: a limit after either cannot be cleanly restarted. A turn before it has ended and is
         // in the history, so a message that came meanwhile still goes to the next model.
         const activity = { any: false };
+        // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
+        // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
+        // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
+        // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
+        // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
+        // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
+        // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
+        // A leave that gives no turn is no such cause, so what the next model said counts, unless there was none (R-718).
+        const causeOf = (err: ErrorBody): ErrorBody => {
+          const from = o.fellBackFrom;
+          if (from === undefined || hasActed || activity.any || this.#mayNotRead(run, err)) return err;
+          const isSaid =
+            err.code === 'provider_auth' ||
+            err.code === 'out_of_budget' ||
+            (isLeaveRefusal(from) && !NOBODY.has(err.code));
+          return isSaid ? err : from;
+        };
         const end = await this.#show(turn, screen, o.progress, {
           activity,
           isOver: () => o.way !== null && this.#hasNumber(run) && !this.#mayRead(o.way.ref, run),
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
-          asksAgain: (e) => this.#waitsForModel(run, e),
+          asksAgain: (e) => this.#asksAgain(run, causeOf(e)),
         });
         hasActed ||= activity.any;
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
@@ -420,21 +439,7 @@ export class Worker implements RunWorker {
           if (o.fallback && this.#mayNotRead(run, err)) return { fellBack: err };
           if (isTurnedDown(err))
             return this.#turnedDown(ctx, screen, err.details?.['refs'] as unknown as ModelRef[]);
-          // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
-          // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
-          // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
-          // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
-          // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
-          // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
-          // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
-          // A leave that gives no turn is no such cause, so what the next model said counts, unless there was none (R-718).
-          const isSaid =
-            err.code === 'provider_auth' ||
-            err.code === 'out_of_budget' ||
-            (o.fellBackFrom !== undefined && isLeaveRefusal(o.fellBackFrom) && !NOBODY.has(err.code));
-          if (o.fellBackFrom !== undefined && !hasActed && !isSaid && !this.#mayNotRead(run, err))
-            return this.#ended(ctx, screen, o.fellBackFrom);
-          return this.#ended(ctx, screen, err);
+          return this.#ended(ctx, screen, causeOf(err));
         }
         begun = true;
         // A message that came with the last word of the answer still belongs to this run (rule 26).
@@ -580,15 +585,14 @@ export class Worker implements RunWorker {
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     // The owner has let it use a plan, and nothing else can go on in its place: it waits for that one (R-718).
-    if (code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run))
+    if (waitsForReset(run, error))
       return {
         state: 'needs_owner',
         needs: 'limit',
         ref: PLAN_QUOTA,
-        until: quotaRetry(this.#p.clock.now(), details['resetsAt']),
+        until: quotaRetry(this.#p.clock.now(), details?.['resetsAt']),
       };
-    const waits =
-      NOBODY.has(code) && !loginChanged(details?.['reason']) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
+    const waits = hasNobody(error) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
     if (waits !== null) return { state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until: waits.until };
     // The owner of what has only begun is told at once, for they may look at it.
     if (this.#waitsForModel(run, error)) {
@@ -626,6 +630,13 @@ export class Worker implements RunWorker {
   #waitsForModel(run: Run, { code, details, retryable }: ErrorBody): boolean {
     const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
     return isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])));
+  }
+
+  /** Whether `#ended` lets the run wait and answer anew, so that the words of the answer that broke off have to go. */
+  #asksAgain(run: Run, error: ErrorBody): boolean {
+    if (this.#waitsForModel(run, error)) return true;
+    if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return false;
+    return waitsForReset(run, error) || (hasNobody(error) && this.#p.wouldWaitForPlan?.(run) === true);
   }
 
   /** Work in legs that has come so far that its owner may be gone. */
@@ -841,6 +852,11 @@ const isLeaveRefusal = (err: ErrorBody): boolean =>
 const NOBODY: ReadonlySet<string> = new Set([
   ...['provider_not_allowed', 'unsupported', 'provider_auth', 'price_unknown'],
 ]);
+const hasNobody = ({ code, details }: ErrorBody): boolean =>
+  NOBODY.has(code) && !loginChanged(details?.['reason']);
+/** Its plan has reached the limit of the vendor, and it waits for the reset. A turn of the owner's waits for its model. */
+const waitsForReset = (run: Run, { code, details }: ErrorBody): boolean =>
+  code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run);
 
 const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
 const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;

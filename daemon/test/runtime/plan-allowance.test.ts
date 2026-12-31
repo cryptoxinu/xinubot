@@ -26,7 +26,9 @@ import {
   planDaemon,
   planSignIn,
   resultOk,
+  say,
 } from '../support/plan-daemon.ts';
+import { saidIn } from '../support/model-away.ts';
 import { accountId } from '../support/sign-in.ts';
 import { BEHIND, SECOND, main, says, second } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -389,11 +391,11 @@ test('allowance.assignment: a plan can be named before a leave, but never for a 
   ]);
 });
 
-const limited: Step = () =>
-  Promise.resolve<SdkMessage[]>([
-    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR } },
-    resultOk(),
-  ]);
+const limitFrames = (): SdkMessage[] => [
+  { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR } },
+  resultOk(),
+];
+const limited: Step = () => Promise.resolve(limitFrames());
 
 test('allowance.quota_wake: another allowed plan ends a vendor wait at once', async (t) => {
   const { d, account, other, fire } = await twoPlans(t, limited);
@@ -435,6 +437,88 @@ test('allowance.quota: a first vendor limit leaves an ordinary routine waiting f
   await d.waited(2 * HOUR);
   await until('the routine resumes after the limit', () => runsOf(d).at(-1)?.state === QUIET, 20_000);
   assert.equal(sent(d), 2);
+});
+
+/** A part of the work of a routine, in a talk of its own, until it rests. */
+async function part(d: WholeDaemon, of: RunRow): Promise<{ id: string; rests: () => Promise<RunRow> }> {
+  const threadId = await d.thread();
+  const id = d.store.tx((tx) => {
+    const runId = d.host.port('linkedRuns').begin(tx, {
+      ...{ link: 'spawn', from: of.id, stepId: 'stp_of_the_routine', threadId, bot: 'primary' },
+      ...{ space: 'personal', mode: 'ask', attended: false, budgetMicro: 1_000_000, answers: 'call' },
+    });
+    const blocks = [{ type: 'text' as const, text: 'Do the part.' }];
+    tx.putMessage({ role: 'peer', source: 'bot', origin: 'agent', threadId, runId, blocks });
+    return runId;
+  });
+  d.host.port('engine').notify(threadId);
+  const now = (): RunRow => {
+    const [r] = d.rows('SELECT state, wait_ref AS ref FROM runs WHERE id = ?', id);
+    return { id, state: String(r?.['state']), ref: typeof r?.['ref'] === 'string' ? r['ref'] : null };
+  };
+  const rests = async (): Promise<RunRow> => {
+    await until('the part rests', () => isResting(now()), 20_000);
+    return now();
+  };
+  return { id, rests };
+}
+const HALF = 'Here is the st';
+const WHOLE = 'Here is the whole answer.';
+/** Some words, and then what ends the turn. */
+const halfThen =
+  (...frames: SdkMessage[]): Step =>
+  () =>
+    Promise.resolve([say(HALF), ...frames]);
+
+test('allowance.part_quota: a part that waits for the reset keeps no half answer beside the whole one', async (t) => {
+  const { d, account, fire } = await withPlan(t, {}, [
+    answers('Begun.'),
+    halfThen(...limitFrames()),
+    answers(WHOLE),
+  ]);
+  await allow(d, account, 5);
+  const child = await part(d, await fire());
+  const waiting = await child.rests();
+  assert.deepEqual([waiting.state, waiting.ref], ['needs_owner', 'plan_quota'], d.lines.slice(-12).join(''));
+  assert.deepEqual(saidIn(d, child.id), []);
+  await d.waited(2 * HOUR);
+  assert.equal((await child.rests()).state, 'succeeded');
+  assert.deepEqual(saidIn(d, child.id), [WHOLE]);
+});
+
+test('allowance.part_busy: nor does one that waits for the turns of the next day', async (t) => {
+  const { d, account, fire } = await withPlan(t, {}, [
+    answers('Begun.'),
+    halfThen(
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' },
+      resultOk({ is_error: true }),
+    ),
+  ]);
+  await allow(d, account, 2);
+  const child = await part(d, await fire());
+  const waiting = await child.rests();
+  assert.deepEqual([waiting.state, waiting.ref], ['needs_owner', 'plan_busy'], d.lines.slice(-12).join(''));
+  assert.deepEqual(saidIn(d, child.id), []);
+});
+
+test('allowance.part_next: nor when the next model breaks off and the plan is waited for', async (t) => {
+  let asked = 0;
+  const { d, account, fire } = await withPlan(
+    t,
+    {
+      signIns: [BEHIND],
+      native: () =>
+        ++asked === 1
+          ? { expect: { provider: 'other' }, events: [{ text: HALF }, { cut: true }] }
+          : says('other', WHOLE),
+    },
+    [answers('Begun.'), halfThen(...limitFrames()), answers(WHOLE)],
+  );
+  await allow(d, account, 5);
+  const child = await part(d, await fire());
+  if ((await child.rests()).state === 'needs_owner') await d.waited(2 * HOUR);
+  assert.equal((await child.rests()).state, 'succeeded', d.lines.slice(-12).join(''));
+  assert.deepEqual(saidIn(d, child.id), [WHOLE]);
 });
 
 test('allowance.wake: signing another plan wakes work waiting on the first one', async (t) => {
