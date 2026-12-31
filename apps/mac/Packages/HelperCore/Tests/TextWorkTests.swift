@@ -24,7 +24,8 @@ import XinuSigning
       binding: 1, chat: samChat, participants: [sam], group: false, purpose: "Report the score",
       exactSha256: sha256Hex("Two"), perRun: 1, perDay: 2, issuedAt: w.now,
       expiresAt: w.now + 120_000,
-      epoch: 7, deviceId: w.phone.id, timeZone: "America/New_York", exactText: "Two")
+      epoch: 7, deviceId: w.phone.id, timeZone: "America/New_York", exactText: "Two",
+      ownId: "own_1")
   }
   private func sign(_ order: TextWorkOrder) throws -> SignedTextWork {
     let body = try canonicalJson(order)
@@ -120,6 +121,49 @@ import XinuSigning
     body.revision += 1
     _ = try await install(body)
     #expect(await lateCode { try await install(order()) } == .policyBlocked)
+  }
+  @Test func anEditedRoutineHasTheWholeTotalOfItsNewOrder() async throws {
+    var body = order()
+    body.total = 1
+    let first = try await install(body)
+    w.host.clock.advance(30)
+    _ = try await send(first, "a")
+    #expect(await lateCode { try await send(first, "b", run: "two") } == .policyBlocked)
+    body.orderId = "ord_2"
+    body.revision = 2
+    body.workDigest = sha256Hex("edited")
+    let edited = try await install(body)
+    #expect(await lateCode { try await send(first, "b", run: "two") } == .policyBlocked)
+    #expect(await lateCode { try await send(edited, "a", run: "two") } == .conflict)
+    w.host.clock.advance(-10)
+    #expect(await lateCode { try await send(edited, "b", run: "two") } == .policyBlocked)
+    w.host.clock.advance(11)
+    _ = try await send(edited, "b", run: "two")
+    #expect(await lateCode { try await send(edited, "c", run: "three") } == .policyBlocked)
+    #expect(w.app.taken.withLock { $0.count } == 2)
+  }
+  @Test func aRoutineMadeAgainUnderTheSameNameIsAnotherOne() async throws {
+    var body = order()
+    body.total = 1
+    let first = try await install(body)
+    _ = try await send(first, "a")
+    let end = EndTextWork(orderId: "ord_1", all: false)
+    _ = try await desk.handle(.appleMessagesEndOrder, jsonValue(end))
+    body.orderId = "ord_2"
+    #expect(await lateCode { try await install(body) } == .policyBlocked)
+    body.ownId = "own_2"
+    let again = try await install(body)
+    _ = try await send(again, "b", run: "two")
+    #expect(await lateCode { try await send(again, "c", run: "three") } == .policyBlocked)
+    #expect(await lateCode { try await install(order()) } == .policyBlocked)
+    #expect(w.app.taken.withLock { $0.count } == 2)
+  }
+  @Test func aRoutineSaysWhichOneItIs() async throws {
+    var body = order()
+    for id in [nil, ""] {
+      body.ownId = id
+      #expect(await lateCode { try await install(body) } == .approvalMismatch)
+    }
   }
   @Test func lostRenewalReplyLeavesOneBudgetAcrossRestart() async throws {
     var body = order()
@@ -227,6 +271,7 @@ import XinuSigning
     var other = order()
     other.orderId = "ord_2"
     other.workId = "other"
+    other.ownId = "own_2"
     let valid = try await install(other)
     _ = try await send(valid, "c", check: { q in q.orderId == "ord_2" && q.actionId == "c" })
     #expect(w.app.taken.withLock { $0.count } == 1)

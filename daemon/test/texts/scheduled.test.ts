@@ -200,6 +200,11 @@ test('texts.work: an open app creates the routine and signs its exact words. A r
   const [card] = orders;
   assert.ok(card?.ordered);
   assert.equal(card.order.exactText, words);
+  assert.ok(card.order.ownId);
+  assert.equal(
+    d.rows("SELECT own_id FROM automations WHERE slug='morning'")[0]?.['own_id'],
+    card.order.ownId,
+  );
   assert.equal(card.order.exactSha256, sha256Hex(words));
   assert.equal(card.order.destinations?.[0]?.chat, direct.chat);
   assert.equal(card.order.perDay, 1);

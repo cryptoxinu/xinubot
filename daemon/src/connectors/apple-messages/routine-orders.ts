@@ -149,30 +149,27 @@ export async function routines(h: Host, texts: TextConnector): Promise<void> {
         (exact !== undefined && !said.text.includes(exact))
       )
         return notice(false);
-      const made = offer(
-        t,
-        {
-          v: 1,
-          kind: 'text_work',
-          orderId: randomUUID(),
-          scope: 'routine',
-          workId: String(row['slug']),
-          revision: Number(row['approved_version']),
-          workDigest: String(row['approved_digest']),
-          messageId: said.id,
-          purpose: said.text,
-          bot: String(row['bot']),
-          space: String(row['space']),
-          deviceId: said.deviceId,
-          epoch: epochOf(t),
-          ...first,
-          destinations,
-          ...p.limits,
-          ...(exact === undefined ? {} : { exactText: exact, exactSha256: sha256Hex(exact) }),
-          issuedAt: p.issuedAt,
-        },
-        String(row['own_id']),
-      );
+      const made = offer(t, {
+        v: 1,
+        kind: 'text_work',
+        orderId: randomUUID(),
+        scope: 'routine',
+        workId: String(row['slug']),
+        ownId: String(row['own_id']),
+        revision: Number(row['approved_version']),
+        workDigest: String(row['approved_digest']),
+        messageId: said.id,
+        purpose: said.text,
+        bot: String(row['bot']),
+        space: String(row['space']),
+        deviceId: said.deviceId,
+        epoch: epochOf(t),
+        ...first,
+        destinations,
+        ...p.limits,
+        ...(exact === undefined ? {} : { exactText: exact, exactSha256: sha256Hex(exact) }),
+        issuedAt: p.issuedAt,
+      });
       notice(made);
     });
   }

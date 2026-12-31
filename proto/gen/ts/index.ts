@@ -9939,6 +9939,7 @@ export interface TextWorkOrder {
   total?: number;
   exactText?: string;
   schedule?: string;
+  ownId?: string;
 }
 
 export interface SignedTextWork {

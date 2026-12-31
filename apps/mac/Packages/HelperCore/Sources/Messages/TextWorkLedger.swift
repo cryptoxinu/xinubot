@@ -3,7 +3,7 @@ import XinuProtocol
 import XinuSigning
 
 /// Host remembers the signed bytes by digest, never the purpose, words or recipient list.
-/// Quotas survive reinstalling a signature, renewing it and restarting Host.
+/// Quotas survive reinstalling a signature, renewing it and restarting Host. A new revision begins its own.
 struct TextWorkLedger: Codable, Sendable, Equatable {
   private struct Entry: Codable, Sendable, Equatable {
     var revision: Int
@@ -71,6 +71,7 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
       o.scope != .once
         || (o.perDay == o.perRun && (o.total ?? o.perRun) == o.perRun
           && o.revision == 1 && o.workDigest == sha256Hex(o.purpose)),
+      o.scope == .once || o.ownId?.isEmpty == false,
       digest(o.workDigest), o.exactSha256.map(digest) ?? true,
       ![o.orderId, o.workId, o.messageId, o.bot, o.space, o.account, o.chat, o.purpose].contains(
         ""),
@@ -113,8 +114,10 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
     o.destinations ?? [primary(o)]
   }
 
+  /// A routine is counted under its own id: one that is made later under the same name is another one.
   private static func work(_ o: TextWorkOrder) throws -> String {
-    sha256Hex(try canonicalJson([o.scope.rawValue, o.bot, o.space, o.workId]))
+    let id = o.scope == .routine ? o.ownId ?? "" : o.workId
+    return sha256Hex(try canonicalJson([o.scope.rawValue, o.bot, o.space, id]))
   }
 
   static func install(_ signed: SignedTextWork, in state: StateBox, store: TextStore) throws {
@@ -140,15 +143,18 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
               && o.expiresAt > prior.expiresAt && book.ended[prior.id] == nil
               && prior.issuedAt > book.brake)
         else { throw blocked }
-        // The install reply can be lost. Until the daemon uses the renewal, its old
-        // signature can still spend from this very same entry after the live check.
-        if o.revision == prior.revision { next.previousBody = prior.body }
+        // A new revision is a new order with limits of its own. Only the clock goes on.
         next.lastUse = prior.lastUse
-        next.delivered = prior.delivered
-        next.day = prior.day
-        next.today = prior.today
-        next.runs = prior.runs
-        next.actions = prior.actions
+        if o.revision == prior.revision {
+          // The install reply can be lost. Until the daemon uses the renewal, its old
+          // signature can still spend from this very same entry after the live check.
+          next.previousBody = prior.body
+          next.delivered = prior.delivered
+          next.day = prior.day
+          next.today = prior.today
+          next.runs = prior.runs
+          next.actions = prior.actions
+        }
       }
       let now = store.clock.millis()
       book.ended = book.ended.filter { $0.value >= now - longest }

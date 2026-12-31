@@ -639,12 +639,14 @@ export class Versions implements Automations, AutomationDigests {
   }
   /**
    * Whether this version only comes at another time than the one in force, and costs no more. What the owner allowed is the
-   * same then, so it needs no yes: whoever moves it for them says so, with a way back (R-707).
+   * same then, so it needs no yes: whoever moves it for them says so, with a way back (R-707). Of a routine that texts, how
+   * often and until when are counted from its time, so a new time is another order (R-734).
    */
   movesOnly(r: Reader, a: Automation, from: Asked): boolean {
     const s = findAutomation(r, { bot: from.bot, slug: a.slug });
     const now = s === null ? null : inForce(this.#p, r, s);
     if (s === null || now === null || s.authority === null || isOurs(now)) return false;
+    if (now.acts?.some((act) => act.text !== undefined) === true) return false;
     if (from.runId === undefined || findRun(r, from.runId)?.attended !== true) return false;
     if (a.expiresAt !== now.expiresAt || !saysTheSame(now, a)) return false;
     // What somebody has changed by hand, or what waits for a signature, is no version to go on from.

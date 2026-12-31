@@ -11812,7 +11812,8 @@ the daemon, app and Xinu Host until review. An ordinary draft still waits for th
    The purpose is the complete proved message. A group needs its own name in that order and a sent message or
    an initial invitation from the owner in that chat. A group set up by somebody else called like a contact gives no such evidence.
 2. A single order covers one text per named chat within 24 hours of the message. A routine can be signed for up to 180 days.
-   Its last day remains available while the owner considers renewal. A new plan needs another signature.
+   Its last day remains available while the owner considers renewal. A new plan needs another signature. Another time
+   is a new plan, too, since the limits are counted from it: R-707 moves no routine that texts without the owner.
    Each destination is named, with the first repeated as the primary chat. Exact wording and its digest travel
    together. The schedule determines the limits per run and per day in the signed owner zone, and a named
    number of occurrences or days sets a lifetime text count. A duration also ends at the first local midnight
@@ -11825,6 +11826,8 @@ the daemon, app and Xinu Host until review. An ordinary draft still waits for th
    An edit, take-back, end, brake or loss of the signing device stops use. The daemon retries an unconfirmed end.
    Host asks the daemon about the order, dispatched action and occurrence before each handoff. No answer
    stops that order. Host keeps its own counts across renewal and restore and refuses clock rollback.
+   A new revision begins its own counts. A routine is counted under its own id, which the order names, so one made
+   later under the same name is another one.
    Until the daemon confirms a renewal, the unexpired old signature spends from the same counts.
    A signature does not prove what composed words mean or that a clock actually fired.
 4. Each confirmed owner app reads all orders and their signing devices at `GET /text-orders` on

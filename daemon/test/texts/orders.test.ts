@@ -285,6 +285,7 @@ async function expiring(t: TestContext, days: number, total?: number) {
     orderId: 'initial',
     scope: 'routine',
     workId: 'scores',
+    ownId: 'first',
     revision: 1,
     workDigest: sha256Hex('scores'),
     deviceId: x.p.phone.deviceId,
@@ -306,7 +307,7 @@ async function expiring(t: TestContext, days: number, total?: number) {
     expiresAt: now + DAY,
   };
   x.p.tx((t) => {
-    offer(t, order, 'first');
+    offer(t, order);
   });
   await x.sign(order);
   return { x, order, now };

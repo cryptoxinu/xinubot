@@ -94336,7 +94336,7 @@ return errors === 0;
 
 const checkTextWorkCard = validate2177;
 const schema763 = {"type":"object","additionalProperties":false,"required":["ordered","order","state"],"properties":{"ordered":{"type":"boolean"},"order":{"$ref":"#/$defs/TextWorkOrder"},"state":{"type":"string","enum":["pending","active","ending"]},"renewal":{"type":"boolean"}}};
-const schema764 = {"type":"object","additionalProperties":false,"required":["v","kind","orderId","workId","revision","messageId","workDigest","scope","bot","space","account","binding","chat","participants","group","purpose","perRun","perDay","issuedAt","expiresAt","epoch","deviceId"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"text_work"},"orderId":{"type":"string","maxLength":128},"workId":{"type":"string","maxLength":128},"revision":{"type":"integer","minimum":1,"maximum":9007199254740991},"messageId":{"type":"string","maxLength":128},"workDigest":{"type":"string","maxLength":64},"scope":{"type":"string","enum":["once","routine"]},"bot":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},"account":{"type":"string","maxLength":128},"binding":{"type":"integer","minimum":0,"maximum":9007199254740991},"chat":{"type":"string","maxLength":512},"participants":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":500},"group":{"type":"boolean"},"purpose":{"type":"string","maxLength":2048},"exactSha256":{"type":"string","maxLength":64},"perRun":{"type":"integer","minimum":1,"maximum":9007199254740991},"perDay":{"type":"integer","minimum":1,"maximum":9007199254740991},"issuedAt":{"$ref":"#/$defs/Millis"},"expiresAt":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":1,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"destinations":{"type":"array","items":{"$ref":"#/$defs/TextWorkDestination"},"maxItems":100},"timeZone":{"type":"string","maxLength":128},"total":{"type":"integer","minimum":1,"maximum":9007199254740991},"exactText":{"type":"string","maxLength":2048},"schedule":{"type":"string","maxLength":2048}}};
+const schema764 = {"type":"object","additionalProperties":false,"required":["v","kind","orderId","workId","revision","messageId","workDigest","scope","bot","space","account","binding","chat","participants","group","purpose","perRun","perDay","issuedAt","expiresAt","epoch","deviceId"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"text_work"},"orderId":{"type":"string","maxLength":128},"workId":{"type":"string","maxLength":128},"revision":{"type":"integer","minimum":1,"maximum":9007199254740991},"messageId":{"type":"string","maxLength":128},"workDigest":{"type":"string","maxLength":64},"scope":{"type":"string","enum":["once","routine"]},"bot":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},"account":{"type":"string","maxLength":128},"binding":{"type":"integer","minimum":0,"maximum":9007199254740991},"chat":{"type":"string","maxLength":512},"participants":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":500},"group":{"type":"boolean"},"purpose":{"type":"string","maxLength":2048},"exactSha256":{"type":"string","maxLength":64},"perRun":{"type":"integer","minimum":1,"maximum":9007199254740991},"perDay":{"type":"integer","minimum":1,"maximum":9007199254740991},"issuedAt":{"$ref":"#/$defs/Millis"},"expiresAt":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":1,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"destinations":{"type":"array","items":{"$ref":"#/$defs/TextWorkDestination"},"maxItems":100},"timeZone":{"type":"string","maxLength":128},"total":{"type":"integer","minimum":1,"maximum":9007199254740991},"exactText":{"type":"string","maxLength":2048},"schedule":{"type":"string","maxLength":2048},"ownId":{"type":"string","maxLength":128}}};
 const schema765 = {"type":"object","additionalProperties":false,"required":["account","binding","chat","participants","group"],"properties":{"account":{"type":"string","maxLength":128},"binding":{"type":"integer","minimum":0,"maximum":9007199254740991},"chat":{"type":"string","maxLength":512},"participants":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":500},"group":{"type":"boolean"}}};
 
 function validate2181(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -95143,6 +95143,28 @@ var valid0 = _errs57 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.ownId !== undefined){
+let data30 = data.ownId;
+const _errs59 = errors;
+if(errors === _errs59){
+if(typeof data30 === "string"){
+if(data30.length > 128){
+validate2178.errors = [{instancePath:instancePath+"/ownId",schemaPath:"#/properties/ownId/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate2178.errors = [{instancePath:instancePath+"/ownId",schemaPath:"#/properties/ownId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs59 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -193124,6 +193146,28 @@ var valid0 = _errs57 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.ownId !== undefined){
+let data30 = data.ownId;
+const _errs59 = errors;
+if(errors === _errs59){
+if(typeof data30 === "string"){
+if(data30.length > 128){
+validate4455.errors = [{instancePath:instancePath+"/ownId",schemaPath:"#/properties/ownId/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate4455.errors = [{instancePath:instancePath+"/ownId",schemaPath:"#/properties/ownId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs59 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

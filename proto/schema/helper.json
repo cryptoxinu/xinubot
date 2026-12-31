@@ -1263,7 +1263,8 @@
         "timeZone": { "type": "string", "maxLength": 128 },
         "total": { "type": "integer", "minimum": 1 },
         "exactText": { "type": "string", "maxLength": 2048 },
-        "schedule": { "type": "string", "maxLength": 2048 }
+        "schedule": { "type": "string", "maxLength": 2048 },
+        "ownId": { "type": "string", "maxLength": 128 }
       }
     },
     "SignedTextWork": {

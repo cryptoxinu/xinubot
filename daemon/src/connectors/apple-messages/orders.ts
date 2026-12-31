@@ -28,8 +28,10 @@ export function wake(t: Tx, message: string): void {
     t.append({ type: 'thread.updated', threadId: String(row['id']), payload: { thread: threadRecord(row) } });
 }
 
-export function offer(t: Tx, o: TextWorkOrder, ownId: string | null, renewal = false): boolean {
+export function offer(t: Tx, o: TextWorkOrder, renewal = false): boolean {
+  const ownId = o.ownId ?? null;
   if (
+    (o.scope === 'routine') !== (ownId !== null) ||
     !TEXT_WORK.open ||
     !requiresProof(t) ||
     isPaused(t) ||
@@ -154,34 +156,30 @@ export async function resolved(
     )
       return;
     if (exact !== undefined && (!exact || !said.text.includes(exact))) return;
-    offer(
-      t,
-      {
-        v: 1,
-        kind: 'text_work',
-        orderId: randomUUID(),
-        scope: 'once',
-        workId: run.rootId,
-        revision: 1,
-        workDigest: sha256Hex(said.text),
-        messageId: said.id,
-        purpose: said.text,
-        bot: run.bot,
-        space: run.space,
-        deviceId: said.deviceId,
-        epoch: epochOf(t),
-        ...first,
-        destinations,
-        timeZone: ownerZone(t),
-        total: destinations.length,
-        perRun: destinations.length,
-        perDay: destinations.length,
-        issuedAt: said.at,
-        expiresAt: said.at + DAY,
-        ...(exact === undefined ? {} : { exactText: exact, exactSha256: sha256Hex(exact) }),
-      },
-      null,
-    );
+    offer(t, {
+      v: 1,
+      kind: 'text_work',
+      orderId: randomUUID(),
+      scope: 'once',
+      workId: run.rootId,
+      revision: 1,
+      workDigest: sha256Hex(said.text),
+      messageId: said.id,
+      purpose: said.text,
+      bot: run.bot,
+      space: run.space,
+      deviceId: said.deviceId,
+      epoch: epochOf(t),
+      ...first,
+      destinations,
+      timeZone: ownerZone(t),
+      total: destinations.length,
+      perRun: destinations.length,
+      perDay: destinations.length,
+      issuedAt: said.at,
+      expiresAt: said.at + DAY,
+      ...(exact === undefined ? {} : { exactText: exact, exactSha256: sha256Hex(exact) }),
+    });
   });
 }
 
@@ -198,12 +196,7 @@ export function renew(t: Tx, now: number, through: (order: TextWorkOrder) => num
     if (order.expiresAt - order.issuedAt < LIFETIME) continue;
     const expiresAt = Math.min(now + LIFETIME, through(order));
     if (expiresAt <= Math.max(now, order.expiresAt)) continue;
-    const offered = offer(
-      t,
-      { ...order, orderId: randomUUID(), issuedAt: now, expiresAt },
-      String(row['own_id']),
-      true,
-    );
+    const offered = offer(t, { ...order, orderId: randomUUID(), issuedAt: now, expiresAt }, true);
     const ended = order.expiresAt <= now;
     if (offered || ended) renewalNotice(t, String(row['thread_id']), String(row['work']), ended, offered);
   }

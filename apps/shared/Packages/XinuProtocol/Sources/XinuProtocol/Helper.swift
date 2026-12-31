@@ -2272,8 +2272,9 @@ public struct TextWorkOrder: Codable, Sendable, Equatable {
   public var total: Int?
   public var exactText: String?
   public var schedule: String?
+  public var ownId: String?
 
-  public init(orderId: String, workId: String, revision: Int, messageId: String, workDigest: String, scope: Scope, bot: String, space: String, account: String, binding: Int, chat: String, participants: [String], group: Bool, purpose: String, exactSha256: String? = nil, perRun: Int, perDay: Int, issuedAt: Millis, expiresAt: Millis, epoch: Int, deviceId: String, destinations: [TextWorkDestination]? = nil, timeZone: String? = nil, total: Int? = nil, exactText: String? = nil, schedule: String? = nil) {
+  public init(orderId: String, workId: String, revision: Int, messageId: String, workDigest: String, scope: Scope, bot: String, space: String, account: String, binding: Int, chat: String, participants: [String], group: Bool, purpose: String, exactSha256: String? = nil, perRun: Int, perDay: Int, issuedAt: Millis, expiresAt: Millis, epoch: Int, deviceId: String, destinations: [TextWorkDestination]? = nil, timeZone: String? = nil, total: Int? = nil, exactText: String? = nil, schedule: String? = nil, ownId: String? = nil) {
     self.v = 1
     self.kind = "text_work"
     self.orderId = orderId
@@ -2302,10 +2303,11 @@ public struct TextWorkOrder: Codable, Sendable, Equatable {
     self.total = total
     self.exactText = exactText
     self.schedule = schedule
+    self.ownId = ownId
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, orderId, workId, revision, messageId, workDigest, scope, bot, space, account, binding, chat, participants, group, purpose, exactSha256, perRun, perDay, issuedAt, expiresAt, epoch, deviceId, destinations, timeZone, total, exactText, schedule
+    case v, kind, orderId, workId, revision, messageId, workDigest, scope, bot, space, account, binding, chat, participants, group, purpose, exactSha256, perRun, perDay, issuedAt, expiresAt, epoch, deviceId, destinations, timeZone, total, exactText, schedule, ownId
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2340,6 +2342,7 @@ public struct TextWorkOrder: Codable, Sendable, Equatable {
     self.total = try values.decodeIfPresent(Int.self, forKey: .total)
     self.exactText = try values.decodeIfPresent(String.self, forKey: .exactText)
     self.schedule = try values.decodeIfPresent(String.self, forKey: .schedule)
+    self.ownId = try values.decodeIfPresent(String.self, forKey: .ownId)
   }
 
   public enum Scope: OpenEnum {
