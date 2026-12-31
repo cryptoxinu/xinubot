@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { ImportAnswer, ImportKept, ImportList, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { shortOf } from '../../src/bots/import/chats/gone.ts';
 import { importerModule } from '../../src/bots/import/module.ts';
 import type { ImportReport } from '../../src/bots/import/types.ts';
+import type { PurgeEntry } from '../../src/ports.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import type { OldEntry } from '../../src/memory/imported.ts';
 import { until } from './model-lab.ts';
@@ -182,6 +184,22 @@ export async function purge(x: ImportLab, ...refs: string[]): Promise<void> {
   const { tombstoneId } = await x.d.phone.change('POST', '/memory/purge', { refs, authority });
   const done = "SELECT count(*) FROM memory_audit WHERE op = 'purge_done' AND target = ?";
   await until('the purge', () => x.count(done, tombstoneId as string) === 1);
+}
+/** Does a purge once more out of the ledger, as after a restore: these keys, and the span of messages that went. */
+export async function replay(x: ImportLab, ref: string, keys: string[], span = '0-'): Promise<void> {
+  const line: PurgeEntry = {
+    v: 1,
+    kind: 'purge',
+    tombstoneId: 'tmb_01JZ0000000000000000000001',
+    at: x.d.host.clock.now(),
+    refs: [ref],
+    digests: [`imported_chats:${keys.map(shortOf).sort().join('')}:${span}`],
+    gitObjects: [],
+    keepOldSets: false,
+  };
+  await x.d.host.port('revocationLedger').append(line);
+  await x.d.host.port('purger').reapply(line);
+  assert.equal(x.count('SELECT count(*) FROM imported_chats_gone'), keys.length);
 }
 /** A conversation of so many short messages, in the form of a file of `sessions/`. */
 export const talkOf = (count: number, words = 'the log'): string =>

@@ -219,7 +219,9 @@ test('step.book: of two that have read the same book, the second looks again bef
         folder: join(d.root, 'workspaces', '.systems'),
       }),
     ...{ fetchPage: () => null, changed: () => assert.fail(), moved: () => assert.fail() },
-    ran: () => undefined,
+    ...{ ran: () => undefined, start: () => assert.fail(), trackers: () => null, http: () => null },
+    ...{ gather: { places: () => null, mail: () => null }, redactor: () => host.port('redactor') },
+    keys: { get: () => assert.fail(), askAgain: () => assert.fail() },
   });
   const [s, o] = store.readTx((r) => [
     findSystem(r, { bot: 'primary', slug: 'counter' }) ?? assert.fail(),

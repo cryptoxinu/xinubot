@@ -18,6 +18,7 @@ import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
 import { SELDOM_AT, pauseAfter } from './goes-on.ts';
 import { count, deliver, deliveredBy, leftWaiting, openResults } from './delivery.ts';
+import { findFeeds } from './feeds.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
@@ -68,6 +69,7 @@ import {
   isWithoutTools,
   queueRun,
   takeBefore,
+  dropWake,
   takePending,
 } from './runs.ts';
 import { tappedOf } from './tag.ts';
@@ -160,15 +162,27 @@ export class Outcomes {
       const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
       return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
-    if (found.wake !== undefined)
-      return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
     const job = findJob(f.a.job?.runner ?? '');
+    const { wake } = found;
+    // Without a word of its own at the end a job has kept nothing yet, and with one that is done already nothing is again.
+    if (wake !== undefined && (job?.before === undefined || found.isDone === true))
+      return this.#ask(t, f, {
+        ...{ task: wake.task ?? JUDGE, context: wake.context, ...kept },
+        ...(found.isDone === true ? { wake } : {}),
+      });
     const isUnsafe = found.toldIfStopped === true;
     const may = isUnsafe ? 'fire' : (job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire');
     if (may !== 'fire') {
       if (may === 'skip') move(this.#p, t, o.id, 'skipped', { reason: 'not_now' });
       else putOff(t, o.id, may.moveTo);
       return null;
+    }
+    if (wake !== undefined) {
+      // All that the job did is kept now, so what it saved belongs to that and does not wait for the run.
+      if (found.state !== undefined && !isOvertaken(t, o)) saveState(this.#p, t, f.s, found.state);
+      const run = this.#ask(t, f, { ...{ task: wake.task ?? JUDGE, context: wake.context, before }, wake });
+      job?.ended?.(t, o, f.a.job?.params ?? {}, null);
+      return run;
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     // What is not safe now is so whether or not what started it still holds.
@@ -253,6 +267,11 @@ export class Outcomes {
       return null;
     }
     if (found.is === 'job' && found.wake === undefined) return this.found(t, asked, found, tried);
+    // It has kept nothing of its work yet, so it does it once the connection is back.
+    if (o !== undefined && found.is === 'job' && findJob(asked.a.job?.runner ?? '')?.before !== undefined) {
+      giveBack(t, o.id);
+      return null;
+    }
     this.#doneUntold(t, this.#split(t, asked, tried, found.later), found.state, 'held');
     return null;
   }
@@ -366,6 +385,7 @@ export class Outcomes {
     move(this.#p, t, o.id, to);
     if (state !== undefined && !isOvertaken(t, o)) saveState(this.#p, t, f.s, state);
     patchStored(t, f.s, { failures: 0, budgetHits: 0 });
+    if (results > 0) handOn(t, f, o);
     const enough = results > 0 ? count(t, this.#holds, f.s, f.a, results) : null;
     if (enough !== null) this.#versions.disable(t, f.s, enough);
     else this.#endOnce(t, f);
@@ -532,6 +552,8 @@ export class Outcomes {
     if (isOver && s !== null && a !== null && isAwayNow(t, { s, a, all: foldedIn(t, o) })) return;
     const pending = takePending(t, o, o.id);
     const before = takeBefore(t, o, o.id);
+    // One that was held back before it began is asked for again, without the work before it.
+    if (!(e.state === 'cancelled' && e.reason === 'held')) dropWake(t, o, o.id);
     if (e.state === null || s === null || a === null) {
       if (e.state !== null) deliveredBy(this.#p, t, o, e.runId);
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
@@ -661,6 +683,17 @@ export class Outcomes {
   tell(t: Tx, s: Stored, code: string, text: string, labels?: Labels): void {
     this.#holds.tell(t, s, code, text, undefined, labels);
   }
+}
+
+/** What went out goes into the system that this one names, too. */
+function handOn(t: Tx, { s, a }: Fired, o: Occurrence): void {
+  const { feed } = a.delivery;
+  if (feed === undefined) return;
+  const cards = t
+    .prepare('SELECT card_id FROM deliveries WHERE occurrence_id = ? ORDER BY rowid')
+    .all([o.id])
+    .map((x) => String(x['card_id']));
+  findFeeds()?.fed(t, { bot: s.bot, slug: s.slug, space: s.space }, feed, { key: o.id, cards });
 }
 
 /** When its code cannot do the work, a model may do it in its place. */

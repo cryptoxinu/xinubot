@@ -3,11 +3,13 @@ import SwiftUI
 import Testing
 import XinuDemo
 import XinuProtocol
-import XinuSync
+import XinuSigning
+import XinuVerify
 
 @testable import Look
 @testable import XinuCards
 @testable import XinuFeatures
+@testable import XinuSync
 
 /// The pages of the lock beside their pictures. How to take them anew stands at `LookPicture`.
 @MainActor @Suite(.serialized) struct AppLockPictures {
@@ -62,6 +64,61 @@ import XinuSync
         "settings", size, height: 1500, LockPage(workspace: on.workspace, stage: on.stage))
       let off = try await opened { $0.isOn = false }
       await expectAlike("off", size, LockPage(workspace: off.workspace, stage: off.stage))
+    }
+  }
+
+  @Test(arguments: LookSizes.all) func textsWhileClosed(size: DynamicTypeSize) async throws {
+    try await at {
+      let it = try await opened()
+      it.workspace.textOrders.signingEnabled = true
+      // The signing sheet shows seconds, so opening the workspace must not shift the dates.
+      let time = Self.afternoon.millis
+      let words = "The studio opens at ten. See you there!"
+      let old = TextWorkOrder(
+        orderId: "first", workId: "weekly", revision: 1, messageId: "msg_1",
+        workDigest: String(repeating: "a", count: 64), scope: .routine,
+        bot: "poppy", space: "home", account: "Messages", binding: 1, chat: "studio",
+        participants: ["studio@example.org"], group: false,
+        purpose: "Remind both studios when we open.",
+        exactSha256: sha256Hex(words), perRun: 2, perDay: 4, issuedAt: time - 60_000,
+        expiresAt: time + 3_600_000, epoch: 1, deviceId: it.workspace.deviceId,
+        destinations: [
+          TextWorkDestination(
+            account: "Messages", binding: 1, chat: "studio",
+            participants: ["studio@example.org"], group: false),
+          TextWorkDestination(
+            account: "Messages", binding: 1, chat: "east",
+            participants: ["east@example.org"], group: false),
+        ], timeZone: "America/New_York", total: 24, exactText: words,
+        schedule: "Fridays at 8 am and 9 am", ownId: "own_1")
+      var next = old
+      next.orderId = "second"
+      next.issuedAt = time
+      next.expiresAt = time + 180 * 86_400_000
+      let renewal = TextWorkCard(ordered: false, order: next, state: .pending, renewal: true)
+      var other = old
+      other.deviceId = "dev_2"
+      other.orderId = "other"
+      other.messageId = "msg_2"
+      let list = TextWorkList(orders: [
+        TextWorkCard(ordered: true, order: old, state: .active),
+        renewal,
+        TextWorkCard(ordered: false, order: other, state: .pending),
+      ])
+      await it.demo.daemon.turn {
+        $0.beside = { _, path, _ in
+          guard path == "/text-orders" else { return nil }
+          return try JSONEncoder().encode(list)
+        }
+      }
+      await expectAlike(
+        "texts", size, height: 3500, LockPage(workspace: it.workspace, stage: it.stage))
+      await expectAlike(
+        "text-sheet", size, height: 1300,
+        SigningSheet(
+          SigningItem(request: .textOrder(renewal), card: nil),
+          stage: it.stage, workspace: it.workspace, bots: Self.faces
+        ) {})
     }
   }
 

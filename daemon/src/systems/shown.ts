@@ -4,6 +4,7 @@ import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { checkView } from '../views/check.ts';
 import { DRAWN, without, withoutActions } from '../views/compose.ts';
@@ -16,6 +17,7 @@ import { controlsOf } from '../views/state.ts';
 import { audienceOf, isHeard, isVersionHeard } from './audience.ts';
 import { bookView } from './book.ts';
 import { healthOf } from './health.ts';
+import { keptOf } from './kept.ts';
 import type { PagePlan, System } from './manifest.ts';
 import { type StoredPage, findPage } from './page-rows.ts';
 import { NO_ID, OURS } from './pages.ts';
@@ -304,7 +306,9 @@ function rowsOf(
   if (typeof page === 'string') {
     // Its page holds all that it shows, so only its marks are read here.
     const of = typeof digest === 'string' ? findPage(r, id, digest, page) : null;
-    return { rows: [], fields: [], labels: { ...OUTSIDE, ...of?.labels, untrusted: true } };
+    // The line of the book under it is as it stands now, and not as when the page was drawn.
+    const labels = unionLabels({ ...OUTSIDE, ...of?.labels }, keptOf(r, id).labels);
+    return { rows: [], fields: [], labels: { ...labels, untrusted: true } };
   }
   const s = heardBy(r, there, findSystem(r, id));
   if (s?.space !== space) return { refused: 'you have no such system in this space', labels: OUTSIDE };

@@ -72,8 +72,8 @@ export interface JobOutput {
   /** Several, for a job with more than one result. */
   cards?: EngineContent[];
   state?: Json;
-  /** One run of a model, inside the budget of the automation (rule 16). */
-  wake?: { context: string };
+  /** One run of a model, inside the budget of the automation (rule 16). `task`: what it is to do, as the owner signed it. */
+  wake?: { context: string; task?: string };
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */

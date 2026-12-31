@@ -220,7 +220,7 @@ const isWhatMoved = async (row: Row, at: string): Promise<boolean> =>
 async function moveBack(from: string, to: string, o: BackParts): Promise<void> {
   const beside = copyBeside(to);
   o.beside(beside);
-  await moveTo(from, to, undefined, beside);
+  await moveTo(from, to, undefined, undefined, beside);
   o.beside(null);
 }
 

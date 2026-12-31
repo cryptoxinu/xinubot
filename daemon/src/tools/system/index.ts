@@ -13,7 +13,9 @@ import { isHeard, isVersionHeard } from '../../systems/audience.ts';
 import { StepFailed } from '../../systems/failed.ts';
 import { healthOf, viewOf } from '../../systems/health.ts';
 import { labelsOf } from '../../systems/job.ts';
-import { SYSTEM } from '../../systems/manifest.ts';
+import { keptOf } from '../../systems/kept.ts';
+import { type Draft, PACKAGES, SYSTEM } from '../../systems/manifest.ts';
+import { type Signed, signedFor } from '../../systems/reach.ts';
 import {
   type Right,
   type Stored,
@@ -21,15 +23,17 @@ import {
   type Version,
   findSystem,
   findVersion,
+  labelsOfRuns,
   newestVersion,
   runsWhere,
   systemsWhere,
 } from '../../systems/rows.ts';
+import { keepSigned } from '../../systems/signed.ts';
 import { changeWords, planWords, sheetWords } from '../../systems/words.ts';
 import { bytes, facts as said, wordsOnly } from '../files/parts.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { closeOffers, lastTried, tellDid } from './notices.ts';
-import { type TryArgs, type TryParts, failedTry, tryDraft } from './try.ts';
+import { type TryArgs, type TryParts, failedTry, proveSigned, tryDraft } from './try.ts';
 
 export const SYSTEM_TOOL = 'system';
 export const GUIDE = readFileSync(join(import.meta.dirname, 'system-guide.md'), 'utf8');
@@ -106,32 +110,57 @@ export function systemTool(p: SystemToolParts): Tool {
         ...{ subject: { kind: 'job', bot: ctx.bot, name: v.slug }, account: null, machine: 'host' },
         ...{
           target: { slug: v.slug, digest: v.digest, inputs },
-          payload: bytes(sheetWords(r, v.draft.system)),
+          payload: bytes(sheetWords(r, v)),
         },
         risks: ['automation_change'],
       };
     });
   }
   /** By the owner's signature, or their order in their open app. A grant for something else puts no system in force. */
-  function signedBy(t: Tx, key: string, inputs: string[]): Right {
+  function signedBy(t: Tx, key: string, draft: Draft): Signed {
     const a = readAction(t, key);
     const opened = sessionKeyOf(t, a);
-    if (opened !== null) return { by: 'signed', inputs, keyId: opened };
+    if (opened !== null) return signedFor(draft, opened);
     const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
     if (by !== 'approval') throw new EffectNotApplied('only the owner puts this in force');
     const keyId = t.prepare('SELECT key_id FROM approvals WHERE id = ?').get([id])?.['key_id'];
-    return { by: 'signed', inputs, ...(typeof keyId === 'string' ? { keyId } : {}) };
+    return signedFor(draft, typeof keyId === 'string' ? keyId : undefined);
   }
-  function proposeSigned(ctx: ToolContext): ToolResult {
+  /**
+   * The code of others is brought and run once the owner has signed for it. When its tests do not hold, nothing begins,
+   * and what the owner has signed stands for the repair.
+   */
+  async function requireProven(v: Version, ctx: ToolContext, key?: string): Promise<ToolResult | null> {
+    if (v.draft.files[PACKAGES] === undefined) return null;
+    try {
+      await proveSigned(p, v, ctx);
+      return null;
+    } catch (e) {
+      const isTheirs = e instanceof XinuError && e.code === 'invalid_argument';
+      if (ctx.signal.aborted || !(e instanceof StepFailed || isTheirs)) throw e;
+      if (key !== undefined)
+        parts.store().tx((t) => keepSigned(t, parts.clock, v, signedBy(t, key, v.draft)));
+      const why = e instanceof StepFailed ? e : new StepFailed(e.message, 'tests');
+      const failed = failedTry(p, why, ctx);
+      const next =
+        'The owner has signed, and is not asked again for the same reach. Repair it, call try, and then propose.';
+      return { ...failed, content: [...failed.content, ...said({ next })] };
+    }
+  }
+  async function proposeSigned(ctx: ToolContext): Promise<ToolResult> {
     const { key, approved } = ctx;
     const { slug, digest } = approved?.target ?? {};
     if (key === undefined || typeof slug !== 'string' || typeof digest !== 'string')
       throw new EffectNotApplied();
+    const wanted = read((r) => heard(r, findVersion(r, { bot: ctx.bot, slug }, digest), ctx));
+    if (wanted === null) throw new EffectNotApplied('this draft is not there any more');
+    const failed = await requireProven(wanted, ctx, key);
+    if (failed !== null) return failed;
     const done = parts.store().tx((t): JsonObject => {
       const v = heard(t, findVersion(t, { bot: ctx.bot, slug }, digest), ctx);
       if (v === null) throw new EffectNotApplied('this draft is not there any more');
       systems.requireName(t, v, ctx.space, audienceOfRun(t, ctx.runId));
-      const right = signedBy(t, key, v.draft.system.inputs);
+      const right = signedBy(t, key, v.draft);
       const s = systems.install(t, v, right, { by: 'bot', runId: ctx.runId }, { isOn: true });
       closeOffers(t, v);
       return shown(t, s, v);
@@ -139,14 +168,17 @@ export function systemTool(p: SystemToolParts): Tool {
     const receipt = { level: 'read_back' as const, ref: { slug }, at: parts.clock.now() };
     return { origin: 'system', content: said(done), receipt };
   }
-  function propose(args: Named, ctx: ToolContext): ToolResult {
+  async function propose(args: Named, ctx: ToolContext): Promise<ToolResult> {
+    const { v: wanted, right: known } = read((r) => asked(r, args, ctx));
+    const failed = known === null ? null : await requireProven(wanted, ctx);
+    if (failed !== null) return failed;
     return ctx.commit((t) => {
       const { v, right } = asked(t, args, ctx);
       if (right === null)
         throw new XinuError('conflict', 'this asks the owner now: make the same call again');
       const was = findSystem(t, v);
       const before = was === null ? null : findVersion(t, was, was.digest);
-      const changes = before === null ? [] : changeWords(t, before.draft.system, v.draft.system);
+      const changes = before === null ? [] : changeWords(t, before.draft, v.draft);
       const s = systems.install(t, v, right, { by: 'bot', runId: ctx.runId });
       closeOffers(t, v);
       const labels = unionLabels(v.labels, p.labels().read(ctx.threadId).labels);
@@ -210,16 +242,19 @@ export function systemTool(p: SystemToolParts): Tool {
   const outside = (labels: Labels, value: Json, more?: string): ToolResult => ({
     ...{ origin: 'untrusted', labels: { ...labels, untrusted: true }, content: said(value, more) },
   });
-  const labelsFor = (r: Reader, s: Stored): Labels => {
+  /** Of the system, and of whatever of its runs is shown: a run can hold what its version alone says nothing of. */
+  const labelsFor = (r: Reader, s: Stored, shown: readonly Labels[]): Labels => {
     const v = findVersion(r, s, s.digest);
-    return v === null ? s.labels : unionLabels(s.labels, labelsOf(v));
+    return [...(v === null ? [] : [labelsOf(v)]), ...shown].reduce(unionLabels, s.labels);
   };
   function status(slug: string, ctx: ToolContext): ToolResult {
     return read((r) => {
       const s = own(r, slug, ctx);
       const view = viewOf(parts, r, s, (pages) => p.views.places(r, s, pages));
       if (view === null) throw new XinuError('not_found', 'its version is not there any more');
-      return outside(labelsFor(r, s), view as unknown as Json);
+      // Its last results come from its runs, and the book from what they have kept.
+      const behind = [...labelsOfRuns(r, s), keptOf(r, s).labels];
+      return outside(labelsFor(r, s, behind), view as unknown as Json);
     });
   }
   /** What was kept, from which "what was it last Tuesday" is answered. */
@@ -240,7 +275,8 @@ export function systemTool(p: SystemToolParts): Tool {
       const wanted = all
         .filter((x) => day === undefined || dayOf(x.dueAt, zone).name === day)
         .slice(0, RUNS_SHOWN);
-      return outside(labelsFor(r, s), {
+      const shown = wanted.map((x) => x.labels);
+      return outside(labelsFor(r, s, shown), {
         zone,
         runs: wanted.map((x) => ({
           ...{ step: x.step, day: dayOf(x.dueAt, zone).name, result: x.result },
@@ -298,7 +334,7 @@ export function systemTool(p: SystemToolParts): Tool {
     name: SYSTEM_TOOL,
     load: 'deferred',
     description:
-      'Builds something that works by itself from code: a data pull each morning, a watch over figures, a stock picker on paper. Its steps ask no model and have no network. Read guide first, then try, then propose. For a plain reminder or a single check use schedule.',
+      'Builds something that works by itself from code: a data pull each morning, a watch over figures, a stock picker on paper. Its steps are code: they can read pages and data services, trackers and folders of the owner, start by the clock, a message or a file, and wake you only when there is something to judge. Read guide first, then try, then propose. For a plain reminder or a single check use schedule.',
     operations: {
       list: op(only({}), 'read'),
       status: op(only({ slug: SLUG }, 'slug'), 'read', outsideText),
@@ -342,8 +378,11 @@ export function systemTool(p: SystemToolParts): Tool {
       pause: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
       rollback: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
       remove: op(only({ slug: SLUG }, 'slug'), 'internal_write', { deletes: true }),
-      propose: op(only({ slug: SLUG, digest: DIGEST }, 'slug'), (args, ctx) =>
-        read((r) => (asked(r, args as Named, ctx).right === null ? 'external_effect' : 'internal_write')),
+      propose: op(
+        only({ slug: SLUG, digest: DIGEST }, 'slug'),
+        (args, ctx) =>
+          read((r) => (asked(r, args as Named, ctx).right === null ? 'external_effect' : 'internal_write')),
+        { timeoutMs: TRY_MS },
       ),
     },
     facts(name, args, ctx) {
@@ -368,10 +407,7 @@ export function systemTool(p: SystemToolParts): Tool {
           case 'checkout':
             return checkout(args as Named, ctx);
           case 'try':
-            return tryDraft(p, args as TryArgs, ctx).catch((e: unknown) => {
-              if (e instanceof StepFailed) return failedTry(p, e, ctx);
-              throw e;
-            });
+            return tryDraft(p, args as TryArgs, ctx);
           case 'run_step':
             return runStepNow(args as { slug: string; step: string }, ctx);
           case 'pause':

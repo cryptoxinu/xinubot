@@ -104,6 +104,7 @@ const refusing: EgressProxy = {
     return Promise.resolve({ id: 'check', host: '127.0.0.1', port, username: 'check', password: 'check' });
   },
   revoke: () => undefined,
+  deviceAt: () => Promise.resolve(null),
 };
 
 /** The program as the daemon starts it on a Mac. */

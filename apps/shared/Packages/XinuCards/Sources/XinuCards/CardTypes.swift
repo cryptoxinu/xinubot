@@ -244,6 +244,7 @@ public protocol SystemAction: Sendable {
 }
 
 public enum SigningRequest: Sendable {
+  case textOrder(TextWorkCard)
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)

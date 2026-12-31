@@ -48,7 +48,7 @@ if (what === 'undo') {
     (beside) =>
       what === 'trash'
         ? toTrash(path)
-        : (what === 'move' ? moveTo : acrossVolumes)(path, movedTo, undefined, beside),
+        : (what === 'move' ? moveTo : acrossVolumes)(path, movedTo, undefined, undefined, beside),
   );
 } else {
   const now = await present(path);

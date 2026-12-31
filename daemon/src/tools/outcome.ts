@@ -17,7 +17,7 @@ import { TOOL_CALL } from './call.ts';
 import { NeverBegun, Stopped } from './limits.ts';
 import { rowOf } from './not-yet.ts';
 import type { StoredResult } from './stored.ts';
-import type { Called, Tool, ToolResult, ToolWait, Unsupported } from './types.ts';
+import type { ActionFacts, Called, Tool, ToolResult, ToolWait, Unsupported } from './types.ts';
 
 /**
  * `ours`: the text was written here, so it has no labels to declare. `unclear`: of a read that broke off when what it
@@ -54,6 +54,19 @@ export class CannotDo extends Error {
   constructor(row: string) {
     super(`this cannot be done: ${row}`);
     this.row = row;
+  }
+}
+/**
+ * Thrown by `Tool.facts` for something guarded, where what stands there does not fit the call. That alone tells what stands
+ * there, so the policy judges the call by `facts`, and `why` is told only to one that the owner has ordered (R-711).
+ */
+export class Unfitting extends Error {
+  readonly facts: ActionFacts;
+  readonly why: XinuError;
+  constructor(facts: ActionFacts, why: XinuError) {
+    super('what stands there does not fit this call');
+    this.facts = facts;
+    this.why = why;
   }
 }
 /** What was tried and led nowhere, with the row that says that no way is left. Only the kind `no_route` says so. */
@@ -116,6 +129,7 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
   if (e instanceof Stopped)
     return reads ? { ...stopped(), unclear: true } : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;
+  if (known && e.details?.['applied'] === false) return { ...failure(e), applied: false };
   const isUnclear = known && (e.code === 'timeout' || e.details?.['applied'] === 'unknown');
   const reason = known ? e.details?.['because'] : undefined;
   const because = typeof reason === 'string' ? { because: reason } : {};

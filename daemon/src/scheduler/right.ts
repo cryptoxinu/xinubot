@@ -37,10 +37,12 @@ export const isOurs = (a: Pick<Automation, 'job'> | null): boolean =>
   a?.job !== undefined && OURS.has(a.job.runner);
 /**
  * R-594, point 10: such a one runs without a signature because of what the owner asked for. So it has to be there still,
- * and the version has to be the very one that code would make for it now. None of them has money for a model or a tool.
+ * and the version has to be the very one that code would make for it now. None of them has money for a model or a tool,
+ * except a step of a system whose sheet names both (L41a).
  */
 export function isWanted(r: Reader, a: Automation): boolean {
-  if (!isOurs(a) || a.job === undefined || a.budget.perRunMicro > 0 || a.tools.length > 0) return false;
+  if (!isOurs(a) || a.job === undefined) return false;
+  if (a.job.runner !== 'system' && (a.budget.perRunMicro > 0 || a.tools.length > 0)) return false;
   const now = findJob(a.job.runner)?.made?.(r, a.job.params) ?? null;
   return now !== null && automationText(now) === automationText(a);
 }
@@ -58,6 +60,8 @@ const isPlain = (t: Trigger): boolean =>
 export function isFree(a: Automation, bot: string, given: readonly { url: string }[]): boolean {
   if (a.prompt !== undefined || a.task !== undefined || a.tools.length > 0 || a.budget.perRunMicro > 0)
     return false;
+  // It hands what it finds to code that goes on with it, so both sheets say so.
+  if (a.delivery.feed !== undefined) return false;
   if (formOf(a, bot) !== 'code' || !isPlain(a.trigger)) return false;
   if (a.job !== undefined && !['free', 'tap'].includes(effectOf(a.job))) return false;
   return addressesOf(a).every((url) => given.some((g) => g.url === url));

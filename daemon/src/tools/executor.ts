@@ -37,6 +37,7 @@ import {
   called,
   cannot,
   cardOf,
+  failure,
   fieldsOf,
   neverRan,
   refOf,
@@ -50,6 +51,7 @@ import {
   targetOf,
   told,
   waiting,
+  Unfitting,
   wayless,
   withoutWait,
 } from './outcome.ts';
@@ -59,6 +61,7 @@ import { argsFault, argsText } from './schema.ts';
 import { TOOL_SEARCH } from './search.ts';
 import { type StoredCall, heldBy, readBlob, readJson } from './stored.ts';
 import type {
+  ActionFacts,
   BotCards,
   Called,
   LabelStore,
@@ -121,6 +124,13 @@ interface Ready {
   tool: Tool;
   op: Operation;
   effect: Effect;
+}
+/** What is judged. `unfit`: why it cannot be done as it was called, which only whoever may do it is told. */
+interface Stated {
+  p: ProposedAction;
+  binding: number;
+  epoch: number;
+  unfit?: XinuError;
 }
 
 /**
@@ -352,11 +362,23 @@ export class Executor implements ToolExecutor {
     }
   }
 
-  /** The facts, as they are now. Whatever goes wrong on the way is a refusal. */
-  async #state(
+  async #factsOf(
     at: At,
-    ready: Ready,
-  ): Promise<{ p: ProposedAction; binding: number; epoch: number } | Outcome> {
+    tool: Tool,
+    signal: AbortSignal,
+  ): Promise<{ stated: ActionFacts | undefined; unfit?: XinuError }> {
+    try {
+      return {
+        stated: await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at, signal)),
+      };
+    } catch (e) {
+      if (e instanceof Unfitting) return { stated: e.facts, unfit: e.why };
+      throw e;
+    }
+  }
+
+  /** The facts, as they are now. Whatever goes wrong on the way is a refusal. */
+  async #state(at: At, ready: Ready): Promise<Stated | Outcome> {
     const { tool } = ready;
     let { effect } = ready;
     const { store, labels } = this.#p;
@@ -372,6 +394,7 @@ export class Executor implements ToolExecutor {
       ),
     }));
     let p: ProposedAction;
+    let unfit: XinuError | undefined;
     try {
       if (tool.facts === undefined && effect === 'external_effect')
         return refused(
@@ -389,10 +412,9 @@ export class Executor implements ToolExecutor {
         );
         if (fresh !== null) return fresh;
       }
-      const stated = await at.limits.run(
-        async (signal) =>
-          await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at, signal)),
-      );
+      const found = await at.limits.run((signal) => this.#factsOf(at, tool, signal));
+      const { stated } = found;
+      unfit = found.unfit;
       const facts = stated ?? {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
         payload: new TextEncoder().encode(argsText(at.args)),
@@ -420,13 +442,10 @@ export class Executor implements ToolExecutor {
       return this.#metOwner(at, e, false) ?? this.#unprepared(at, e, 'tools.facts');
     }
     const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
-    return { p, binding, epoch: before.epoch };
+    return { p, binding, epoch: before.epoch, ...(unfit === undefined ? {} : { unfit }) };
   }
   /** The facts and the answer of the policy. */
-  async #judge(
-    at: At,
-    ready: Ready,
-  ): Promise<{ p: ProposedAction; binding: number; epoch: number; decision: Decision } | Outcome> {
+  async #judge(at: At, ready: Ready): Promise<(Stated & { decision: Decision }) | Outcome> {
     const { policy, log } = this.#p;
     const stated = await this.#state(at, ready);
     if (!('p' in stated)) return stated;
@@ -449,6 +468,10 @@ export class Executor implements ToolExecutor {
         'this could not be judged just now, so it was not done. Try it once more later (hard.error)',
       );
     }
+    // Nobody is asked about what cannot be done, once they have ordered it. Before that the bot hears of it what it hears of
+    // any other such call, and the tool says what is wrong when they have signed.
+    if (stated.unfit !== undefined && (decision.answer === 'allow' || decision.hasOrder === true))
+      return this.#unprepared(at, stated.unfit, 'tools.facts');
     return { ...stated, decision };
   }
 
@@ -640,7 +663,10 @@ export class Executor implements ToolExecutor {
         };
         // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
-        ran = await this.#attempt(at, ready, { signal, effect });
+        const isSignedAsNot = facts.asCalled !== undefined && target['cannot'] === true;
+        ran = isSignedAsNot
+          ? await this.#asSigned(at, ready.tool, payload)
+          : await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
         if (ran.isError !== true)
@@ -669,6 +695,25 @@ export class Executor implements ToolExecutor {
       if (a.state === 'approved' && goesByItself(a)) return sendsItself();
       return told(a, ran, this.#standing(a));
     }
+  }
+
+  /**
+   * The owner has signed a sheet which says that this cannot be done. So it is not done, also where something has come there
+   * since: that takes a sheet which shows it. The bot hears why as they have read it. Any other reason tells of what has
+   * come since, which nobody has signed for.
+   */
+  async #asSigned(at: At, tool: Tool, sheet: Uint8Array): Promise<Outcome> {
+    try {
+      const { stated, unfit } = await at.limits.run((signal) => this.#factsOf(at, tool, signal));
+      const isAsRead = stated !== undefined && Buffer.from(sheet).equals(stated.payload);
+      if (unfit !== undefined && isAsRead) return { ...failure(unfit), applied: false };
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      if (!(e instanceof XinuError) || e.code === 'timeout') return neverRan(e);
+    }
+    const why =
+      'what stands there has changed since the owner was asked, and their sheet said that this cannot be done. Nothing was done; call again, and they are asked about it as it is now';
+    return { ...refused('conflict', why), applied: false };
   }
 
   /**
@@ -930,7 +975,7 @@ export class Executor implements ToolExecutor {
     if (ready.effect === 'read' || !byOwner(action) || clock.now() - action.createdAt < LATE_MS) return null;
     const stated = await this.#state(at, ready);
     delete at.judged;
-    if (!('p' in stated)) return null;
+    if (!('p' in stated) || stated.unfit !== undefined) return null;
     const payload = await readBlob(blobs(), action.payloadBlob);
     const changed = changedSince(action, payload, stated.p, {
       ...{ now: clock.now(), varies: ready.tool.varies ?? [] },

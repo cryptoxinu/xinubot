@@ -59,6 +59,8 @@ public final class News {
   public private(set) var exports = 0
   /// Reminders and other work that begins by itself.
   public private(set) var automations = 0
+  /// A text order may have resolved in a talk.
+  public private(set) var textOrders = 0
   /// What a row of the day can come from. There is no event for the day itself.
   public private(set) var today = 0
   /// A system ran, changed or drew a page.
@@ -138,6 +140,7 @@ public final class News {
       case .computerChanged: computers += 1
       case .exportState: exports += 1
       case .automationChanged: automations += 1
+      case .threadUpdated: textOrders += 1
       case .systemChanged: systems += 1
       case .recordChanged(let change):
         records["\(change.space)/\(change.collection)", default: 0] += 1
