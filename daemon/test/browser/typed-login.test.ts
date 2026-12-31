@@ -3,10 +3,13 @@ import { EventEmitter } from 'node:events';
 import { type TestContext, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import type { Page } from 'playwright-core';
+import { ChromePages } from '../../src/browser/chrome-pages.ts';
 import { browserModule } from '../../src/browser/module.ts';
 import { LeftAlone } from '../../src/browser/page/left-alone.ts';
 import type { Browser } from '../../src/browser/service.ts';
 import type { PageView } from '../../src/browser/tabs.ts';
+import { Fill, type FillOrder } from '../../src/credentials/fill.ts';
+import type { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { Clock } from '../../src/ports.ts';
 import { type KnownWay, noteWay } from '../../src/vault/use/rows.ts';
@@ -68,6 +71,29 @@ class Shown {
     bringToFront: () => Promise.resolve(),
   });
 
+  /** What code asks Chrome itself. Each page of the shop has the form for a login, and the empty page has nothing. */
+  readonly #guard = {
+    frame: 'main',
+    take: () => ({ refused: null }),
+    session: {
+      send: (what: string) => {
+        const url = this.#url;
+        const securityOrigin = new URL(url).origin;
+        const frameTree = { frame: { id: 'main', url, securityOrigin, loaderId: url } };
+        const form = {
+          ...{ path: '/login', step: 'password', names: ['mail', 'pass'], fields: ['username', 'password'] },
+          ...{ why: null, sent: false },
+        };
+        const said: Record<string, unknown> = {
+          'Page.getFrameTree': { frameTree },
+          'Page.createIsolatedWorld': { executionContextId: 1 },
+          'Runtime.callFunctionOn': { result: { value: form } },
+        };
+        return Promise.resolve(said[what] ?? {});
+      },
+    },
+  };
+
   /** Another document. */
   goes(url: string): void {
     this.#doc.isThere = false;
@@ -95,7 +121,7 @@ class Shown {
   view(clock: Clock): PageView {
     const { page } = this;
     const view = {
-      ...{ page, origin: SHOP, url: `${SHOP}/` },
+      ...{ page, origin: SHOP, url: `${SHOP}/`, guard: this.#guard },
       open: (url: string) => {
         this.goes(url);
         this.whileOpening();
@@ -111,15 +137,8 @@ class Shown {
   }
 }
 
-/**
- * The first sign-in at a shop that shows no name. The vault has typed a login there, the real browser hands the page to the
- * owner, something happens, and they say "Done". Gives what is known of the account after that.
- */
-async function afterDone(
-  t: TestContext,
-  happens: (s: Shown) => void = () => undefined,
-  { before = () => undefined, typed = USE }: { before?: (s: Shown) => void; typed?: string } = {},
-): Promise<{ kept?: unknown; tried?: unknown }> {
+/** The tab of a run for a shop that shows no name and where nobody has signed in yet. It has no page. */
+async function atShop(t: TestContext) {
   const { p } = await webLab(t, {
     wire: (h) => {
       h.provide('helper', { call: () => Promise.resolve(null) } as unknown as Helper);
@@ -133,17 +152,31 @@ async function afterDone(
   account(p, id, 'site', { state: 'needs_sign_in', config: { signInUrl: `${SHOP}/login`, identity: {} } });
   p.tx((tx) => {
     tx.prepare('UPDATE accounts SET origin_url = ? WHERE id = ?').run([SHOP, id]);
-    noteWay(tx, id, 'tried', { ...WAY, binding: 1, attempt: USE });
   });
   p.item('thing_setting', `browser.account.${id}`, ['primary']);
-
   await browser.begin();
   const about = { runId: w.run.id, space: SPACE, as: { account: id }, chrome: id };
   const tab = await browser.tabs.lease(about, { wait: false, signal });
+  const site = browser.siteFor(id, { runId: w.run.id, space: SPACE, signingIn: true });
+  return { p, browser, w, id, tab, site };
+}
+
+/**
+ * The first sign-in at a shop that shows no name. The vault has typed a login there, the real browser hands the page to the
+ * owner, something happens, and they say "Done". Gives what is known of the account after that.
+ */
+async function afterDone(
+  t: TestContext,
+  happens: (s: Shown) => void = () => undefined,
+  { before = () => undefined, typed = USE }: { before?: (s: Shown) => void; typed?: string } = {},
+): Promise<{ kept?: unknown; tried?: unknown }> {
+  const { p, browser, w, id, tab, site } = await atShop(t);
+  p.tx((tx) => {
+    noteWay(tx, id, 'tried', { ...WAY, binding: 1, attempt: USE });
+  });
   const shown = new Shown();
   [tab.page, tab.typed] = [shown.view(p.clock), typed];
   before(shown);
-  const site = browser.siteFor(id, { runId: w.run.id, space: SPACE, signingIn: true });
   await browser.bySignIn(tab, site, signal);
   happens(shown);
   assert.equal(await browser.challenges.look(tab.id, { asked: 'owner' }), true, 'they are signed in');
@@ -210,4 +243,30 @@ test('typed.while_it_looks: who signs in while "Done" is being checked is not th
 test('typed.which_use: the word of the owner is about the use that typed in this tab, and about no other', async (t) => {
   const { kept, tried } = await afterDone(t, undefined, { typed: 'act_01JZ0000000000000000000002' });
   assert.deepEqual([kept, tried], [undefined, undefined], 'another use has typed it');
+});
+
+test('typed.first_page: the login of the vault gets a page where the tab has none yet, and only when it is led there', async (t) => {
+  const { p, browser, w, tab, site } = await atShop(t);
+  const shown = new Shown();
+  const made = t.mock.method(ChromePages.prototype, 'make', () => Promise.resolve(shown.view(p.clock)));
+  const asked: string[] = [];
+  const order: FillOrder = {
+    ...{ tab, site, address: site.signInUrl, flow: null },
+    release: (fields) => {
+      asked.push(`${shown.page.url()} ${fields.join()}`);
+      return Promise.resolve({ refused: 'denied' });
+    },
+  };
+  const fill = new Fill({ browser, clock: p.clock });
+  const goes = (o: FillOrder): Promise<unknown> => fill.run(o).catch((e: unknown) => (e as XinuError).code);
+
+  // The owner signed for a page that they had in front of them, and that one is gone.
+  assert.equal(await goes(order), 'not_found');
+  assert.deepEqual([made.mock.callCount(), tab.hold, asked], [0, null, []]);
+
+  const went = await goes({ ...order, opens: true });
+  assert.deepEqual(asked, [`${SHOP}/login username,password`], 'the vault is asked at the form of the site');
+  assert.deepEqual([went, made.mock.callCount()], [{ result: { ok: false, reason: 'denied' } }, 1]);
+  assert.equal(tab.hold, null);
+  await w.end();
 });

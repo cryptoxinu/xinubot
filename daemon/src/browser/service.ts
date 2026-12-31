@@ -873,9 +873,10 @@ export class Browser implements BrowserService {
 
   /**
    * The tab for the one module that types a login (L18a): from here on nobody sees it or does anything in it, a bot, a
-   * viewer and the owner alike, and nothing that began before goes on in it.
+   * viewer and the owner alike, and nothing that began before goes on in it. `opens`: it is led to its address after this, so
+   * a tab that nobody has used yet gets its page now.
    */
-  async darken(o: OpenTab): Promise<void> {
+  async darken(o: OpenTab, { opens = false }: { opens?: boolean } = {}): Promise<void> {
     if (this.#frozen.has(o.space))
       throw new XinuError('conflict', 'the owner has the browser now', { reason: 'owner_in_control' });
     if (o.hold !== null && o.hold !== 'owner_sign_in')
@@ -888,7 +889,7 @@ export class Browser implements BrowserService {
     try {
       await o.queue;
       await this.tabs.clearAbove(o);
-      await this.inDark(o, (page) => new LoginPage(page, this.#p.clock).stopPictures());
+      await this.inDark(o, (page) => new LoginPage(page, this.#p.clock).stopPictures(), { opens });
     } catch (e) {
       this.lighten(o, before);
       throw e;
@@ -902,10 +903,17 @@ export class Browser implements BrowserService {
   wasKeptOut(o: OpenTab): boolean {
     return o.page?.guard.take().refused?.why === HOLDS_SECRET;
   }
-  /** `act` is code of ours, and nothing that it gives back is of the page. A page that went is not opened again for it. */
-  inDark<T>(o: OpenTab, act: (page: PageView) => Promise<T>): Promise<T> {
+  /**
+   * `act` is code of ours, and nothing that it gives back is of the page. A page that went is not opened again for it, unless
+   * it `opens` the tab: then an empty one will do.
+   */
+  inDark<T>(
+    o: OpenTab,
+    act: (page: PageView) => Promise<T>,
+    { opens = false }: { opens?: boolean } = {},
+  ): Promise<T> {
     if (o.hold !== 'fill') throw new XinuError('conflict', 'this tab is not held for a sign-in');
-    return this.#in(o, act, { stays: true, holder: true, asOwner: true });
+    return this.#in(o, act, { opens, stays: !opens, holder: true, asOwner: true });
   }
   /**
    * The cover of the sign-in: a page of the site, loaded anew, in place of everything that was typed into. It is empty

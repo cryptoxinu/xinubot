@@ -152,17 +152,17 @@ export class Fill {
       if (o.dark !== undefined) this.#p.browser.lighten(o.tab, o.dark.back);
       return no('wrong_page');
     }
-    const dark = o.dark ?? (await this.#darken(o.tab));
+    const dark = o.dark ?? (await this.#darken(o.tab, o.opens));
     if (dark === null) return no('unsafe_page');
     return new Attempt(this.#p, o, dark.back).begin(origin, pathname);
   }
 
   /** Null: somebody else has the tab, or a log would take down what is typed. */
-  async #darken(tab: OpenTab): Promise<Dark | null> {
+  async #darken(tab: OpenTab, opens = false): Promise<Dark | null> {
     if (isTraced()) return null;
     const back = tab.hold === 'owner_sign_in' ? 'owner_sign_in' : null;
     try {
-      await this.#p.browser.darken(tab);
+      await this.#p.browser.darken(tab, { opens });
       return { back };
     } catch (e) {
       if (e instanceof XinuError && ['conflict', 'lease_limit'].includes(e.code)) return null;

@@ -39,6 +39,7 @@ test(
     // The site shows no name, so the owner looks at the page and says that it is them.
     // A Chrome is started only now.
     await cardComes(d, 'sign_in', () => JSON.stringify([sent.length, lab.uses(), lab.heard().slice(-400)]));
+    assert.equal(sent.length, 1, `the vault has typed it: ${d.lines.slice(-12).join('')}`);
     const card = String(cards(d, 'sign_in')[0]?.['id']);
     await d.phone.change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
@@ -96,6 +97,7 @@ test(
     assert.equal(await d.ask(await d.thread(), 'Sign in to the shop please.'), 'needs_owner');
     await lab.allow();
     await cardComes(d, 'sign_in', () => JSON.stringify([who, lab.heard().slice(-400)]));
+    assert.equal(who, 'Robin', `the vault has typed it: ${d.lines.slice(-12).join('')}`);
     const config = (): { kept?: unknown; tried?: unknown } => {
       const [row] = d.rows("SELECT config FROM accounts WHERE kind = 'site'");
       return JSON.parse(String(row?.['config'])) as { kept?: unknown; tried?: unknown };
