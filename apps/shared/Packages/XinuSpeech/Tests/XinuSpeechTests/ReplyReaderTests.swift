@@ -65,10 +65,10 @@ import XinuProtocol
     let second = "Here the next part begins."
     var now = Self.now([Self.spoken])
     now.running = ReplyReader.Running(
-      run: "run_a", messageId: "m3", blocks: [0: "\(first)\n\(second) And"], restarts: 0)
+      run: "run_a", messageId: "m3", blocks: [0: "\(first)\n\(second)\nAnd"], restarts: 0)
     #expect(reader.take(now).last?.text == second)
     let whole = Self.message(
-      "m3", .bot, [first, "\(second) And this is new."], run: "run_a", at: 3)
+      "m3", .bot, [first, "\(second)\nAnd this is new."], run: "run_a", at: 3)
     #expect(reader.take(Self.now([Self.spoken, whole])).map(\.text) == ["And this is new."])
   }
 

@@ -161,14 +161,27 @@ const MOST_GROUPS = 60;
  * that the text ends with can still grow, so it is taken for one that fits.
  */
 export function stopsIn(text: string, words: string): boolean {
-  const [said, value] = [flat(text), flat(words.trim())];
-  for (let n = Math.min(value.length - 1, said.length); n > 0; n--)
-    if (said.endsWith(value.slice(0, n)) && !isInWord(said[said.length - n - 1], value[0])) return true;
-  if (value === '' || !isMarked(words)) return false;
+  if (words.trim() === '') return false;
+  if (stopsWordForWord(text, words)) return true;
+  if (!isMarked(words)) return false;
   const key = keyOf(words);
   return [...text.matchAll(startsOf(key.slice(0, 1)))].some(({ index }) => stopsInGroups(text, index, key));
 }
-const flat = (s: string): string => s.toLowerCase().replaceAll(/\s+/g, ' ');
+
+/** The same for the words as they are. Letters are held for the same by the rule of `wordForWord`, so `ς` is a `σ` here too. */
+function stopsWordForWord(text: string, words: string): boolean {
+  // A sign that was cut in two at the end says nothing yet.
+  const said = flat(text).replace(/[\uD800-\uDBFF]$/, '');
+  const value = flat(words.trim());
+  const first = new RegExp(escaped(String.fromCodePoint(value.codePointAt(0) ?? 0)), 'giu');
+  first.lastIndex = Math.max(0, said.length - value.length);
+  return [...said.matchAll(first)].some(({ index }) => {
+    if (isInWord(said[index - 1], said[index])) return false;
+    // Of the value there is more behind it.
+    return new RegExp(`^${escaped(said.slice(index))}[^]`, 'iu').test(value);
+  });
+}
+const flat = (s: string): string => s.replaceAll(/\s+/g, ' ');
 
 /** The same for its groups from this place on, however they are set. */
 function stopsInGroups(text: string, from: number, key: string): boolean {

@@ -7,33 +7,24 @@ import XinuProtocol
 /// What is read of an answer while it is still written.
 @Suite struct RunningTextTests {
   @Test(arguments: [
-    ("The boat leaves at noon. It is", false, "The boat leaves at noon."),
-    // Whether the sentence ends there is not certain before something follows.
-    ("The boat leaves at noon.", true, ""),
-    ("First line\nSecond", false, "First line\n"),
-    (
-      "If you want to catch the early boat tomorrow, then", true,
-      "If you want to catch the early boat tomorrow,"
-    ),
-    ("If you want to catch the early boat tomorrow, then", false, ""),
-    ("The price for the two of you is then 4,", true, ""),
-    ("| Who | When |\n", false, ""),
-    ("Take the `one that", true, ""),
-    ("Ask Dr. Novak", true, ""),
+    ("First line\nSecond", "First line\n"),
+    ("The boat leaves at noon. It is late.\n", "The boat leaves at noon. It is late.\n"),
+    // An open line can still become the head of a table, however many sentences stand in it.
+    ("The boat leaves at noon. It is", ""),
+    ("Col A.", ""),
+    ("Col A. ", ""),
+    ("Col A. | Col B", ""),
+    ("If you want to catch the early boat tomorrow, then", ""),
     // The first rows of a table look like words until the line of dashes is there.
-    ("Who | When\n", false, ""),
-    ("Who | When\n---|---\n", false, ""),
-    ("Who | When\n---|---\nAna | Friday\nThat", false, ""),
-    ("All is well.\nWho | When\n---|---\nAna", false, "All is well.\n"),
-    ("Ana paid. Ben | 40", false, "Ana paid."),
-    // The number of an item is not read, and a quote can still end further on.
-    ("1. Take", true, ""),
-    ("It is 'quiet there. And", false, ""),
-    ("The boys' hats. And", false, "The boys' hats."),
-    ("", true, ""),
+    ("| Who | When |\n", ""),
+    ("Col A. | Col B\n", ""),
+    ("Col A. | Col B\n---|---\n", ""),
+    ("Col A. | Col B\n---|---\nAna. | Friday\nThat", ""),
+    ("All is well.\nCol A. | Col B\n---|---\nAna", "All is well.\n"),
+    ("", ""),
   ])
-  func onlyWhatStaysIsRead(running: String, isFirst: Bool, settled: String) {
-    #expect(PlainSpeech.settled(running, isFirst: isFirst) == settled)
+  func onlyWhatStaysIsRead(running: String, settled: String) {
+    #expect(PlainSpeech.settled(running) == settled)
   }
 
   private static let texts = [
@@ -42,16 +33,17 @@ import XinuProtocol
     "Your code is 482913. Do not show it.\n\n| Who | When |\n|---|---|\n| Ana | Friday. |\n\nThe rest is **bold**, [here](https://example.com/a). Done.",
     "It said \"come at noon. Bring money.\" and nothing else. I would not.",
     "```\nlet a = 1. And more.\n```\nThat was the code. See `a. b`. End.",
-    // Tables without a sign at the beginning, and one whose head stands behind a sentence.
+    // Tables without a sign at the beginning, and one with a sentence in its first cell.
     "Here it is.\n\nWho | When\n---|---\nAna. Late | Friday. Noon\nBen | Monday\n\nThat is all. Good night.",
     "Ana has paid. Ben | 40\n---|---\nCleo paid. Late | 20\n\nThat is all.",
     "When you have found the two of them at last, Ana | Ben\n---|---\n1 | 2\n\nDone.",
     "1. Take the early boat. Then walk.\n2. Buy bread.\n\nIt is 'quiet there. Really' and warm. Go.",
   ]
 
-  /// Of a table that comes piece by piece no cell is spoken, also when no sign stands at its beginning.
+  /// Of a table no cell is spoken, neither while it comes piece by piece nor once it is there, also when no sign stands at
+  /// its beginning and the first cell is a sentence.
   @Test(arguments: [1, 3, 11])
-  func noCellIsReadWhileATableIsWritten(step: Int) {
+  func noCellIsReadWhileATableIsWrittenOrAfterwards(step: Int) {
     let text =
       "Here it is.\n\nPerson. Name | Weekday. Time\n---|---\nAnaline. Late | Friday. Noon\n\nThat is all. Go."
     var reader = Self.reader()
@@ -60,12 +52,10 @@ import XinuProtocol
       said += reader.take(Self.now(running: String(text.prefix(end)))).map(\.text)
     }
     said += reader.take(Self.now(stored: text)).map(\.text)
-    let spoken = said.joined(separator: " ")
-    for cell in ["Weekday", "Time", "Late", "Friday", "Noon", "---"] {
-      #expect(!spoken.contains(cell), "\(cell) is for the eyes")
-    }
-    #expect(said.first == "Here it is." && said.last == "Go.")
-    #expect(said.filter { $0 == PlainSpeech.table }.count == 1)
+    var after = Self.reader()
+    let whole = after.take(Self.now(stored: text)).map(\.text)
+    #expect(whole == ["Here it is.", PlainSpeech.table, "That is all.", "Go."])
+    #expect(said == whole)
   }
 
   /// However it is cut into pieces, the same words are read, each once and in their order.
@@ -87,24 +77,36 @@ import XinuProtocol
     #expect(words == whole)
   }
 
-  @Test func theFirstSentenceIsReadBeforeTheAnswerIsThere() {
+  /// The table begins the answer, so nothing was read before its first cell.
+  @Test(arguments: [1, 5])
+  func aSentenceInTheFirstCellIsNotRead(step: Int) {
+    let text = "Col A. | Col B\n---|---\nAna paid. | 40"
+    #expect(PlainSpeech.sentences(text) == [PlainSpeech.table])
     var reader = Self.reader()
-    #expect(reader.take(Self.now(running: "At noon")).isEmpty)
-    #expect(reader.take(Self.now(running: "At noon. From")).map(\.text) == ["At noon."])
-    #expect(reader.take(Self.now(running: "At noon. From pier")).isEmpty)
+    for end in stride(from: step, to: text.count, by: step) {
+      #expect(reader.take(Self.now(running: String(text.prefix(end)))).isEmpty)
+    }
+    #expect(reader.take(Self.now(stored: text)).map(\.text) == [PlainSpeech.table])
+  }
+
+  @Test func aLineIsReadBeforeTheAnswerIsThere() {
+    var reader = Self.reader()
+    #expect(reader.take(Self.now(running: "At noon. From")).isEmpty)
+    #expect(reader.take(Self.now(running: "At noon.\nFrom")).map(\.text) == ["At noon."])
+    #expect(reader.take(Self.now(running: "At noon.\nFrom pier")).isEmpty)
     #expect(
-      reader.take(Self.now(stored: "At noon. From pier two.")).map(\.text) == ["From pier two."])
+      reader.take(Self.now(stored: "At noon.\nFrom pier two.")).map(\.text) == ["From pier two."])
   }
 
   @Test func whatIsWrittenAnewIsReadAnew() {
     var reader = Self.reader()
-    #expect(reader.take(Self.now(running: "At noon. From")).map(\.text) == ["At noon."])
-    #expect(reader.take(Self.now(running: "At one. From", restarts: 1)).map(\.text) == ["At one."])
+    #expect(reader.take(Self.now(running: "At noon.\nFrom")).map(\.text) == ["At noon."])
+    #expect(reader.take(Self.now(running: "At one.\nFrom", restarts: 1)).map(\.text) == ["At one."])
   }
 
   @Test func theWordsOfAnotherRunAreNotTheAnswer() {
     var reader = Self.reader()
-    #expect(reader.take(Self.now(running: "Good morning. Your", run: "run_b")).isEmpty)
+    #expect(reader.take(Self.now(running: "Good morning.\nYour", run: "run_b")).isEmpty)
   }
 
   // MARK: One question and its answer

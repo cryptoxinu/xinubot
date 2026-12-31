@@ -75,3 +75,23 @@ test('spellings.stops: a text that goes on otherwise, or has the whole value beh
   ] as const)
     assert.ok(!stopsIn(text, words), `${words} in ${text}`);
 });
+
+test('spellings.same_letters: each beginning of what goes in the end is held back, whatever letters count as the same', () => {
+  for (const [words, written] of [
+    // The sigma at the end of a word is another letter than the one inside, and a word that is cut there ends with it.
+    ['Μουσα και φως', 'ΜΟΥΣΑ ΚΑΙ ΦΩΣ'],
+    ['οδος ηλιου', 'οδοσ ηλιου'],
+    ['οδοσ ηλιου', 'Οδος  Ηλιου'],
+    // The long s, and the sign for kelvin.
+    ['sun lamp', '\u017Fun lamp'],
+    ['kite lamp', '\u212Aite lamp'],
+    ['The heron (sleeps). Now', 'the HERON (sleeps).\nnow'],
+  ] as const) {
+    assert.deepEqual(found(`Look: ${written}`, words), [written], `${words} goes`);
+    for (let n = 1; n < written.length; n++) {
+      const text = `Look: ${written.slice(0, n)}`;
+      assert.ok(stopsIn(text, words), `${words} in ${JSON.stringify(text)}`);
+    }
+  }
+  assert.ok(!stopsIn('Look: ΜΟΥΣΕ', 'Μουσα και φως'));
+});

@@ -157,8 +157,7 @@ public struct ReplyReader {
     if let running = now.running, running.run == run, let id = running.messageId {
       for (at, text) in running.blocks.sorted(by: { $0.key < $1.key })
       where at >= blocks[id, default: 0] {
-        let settled = PlainSpeech.settled(text, isFirst: words["\(id) \(at)"] == nil)
-        lines += new(rest(PlainSpeech.sentences(settled), id, at), of: id)
+        lines += new(rest(PlainSpeech.sentences(PlainSpeech.settled(text)), id, at), of: id)
       }
     }
     for card in now.cards where card.runId == run && !known.contains(card.id) {

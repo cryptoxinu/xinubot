@@ -11590,13 +11590,14 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    those being spoken at this moment are nobody's message. A stop word heard in the room or after a name silences
    the answer and leaves the work running. “Stop it” ends that work. A stop from the held button or a microphone the
    owner wears still goes at once.
-3. **The first word counts most.** An answer is read sentence by sentence while it is written. The daemon says of each
+3. **The first word counts most.** An answer is read line by line while it is written. The daemon says of each
    piece where it begins and that the store would take the block until now as it is (`cleanFrom`). Without that, or with a
    gap, the block is read once it is stored. What is never read of a stored text is not read of this either.
    Words that were spoken cannot be taken back. So a piece that stops inside of something that may still go, such as a
-   value of the vault or a password in quotes, is not called clean until it is certain, and a line with a cell, a quote or
-   other signs waits until nothing behind it can make it a part of a table. Sentences that stand finished before the first
-   cell of a line are read, in the finished text too.
+   value of the vault or a password in quotes, is not called clean until it is certain. A line is read once its end is
+   there, as a sign further on can still make it a row of a table, and a line with a cell waits for the first line without
+   one. So an answer of one paragraph is read when it is written to its end. No cell of a table is read, in the finished
+   text neither, also when it is a whole sentence.
 4. **The loudspeaker is allowed,** as opening the talk is the wish to hear it. When headphones go away in the middle of an
    answer, the rest of that answer is not said in the room, also when they go between two of its sentences.
 5. **Nothing is lost.** A call or the lock ends the listening, and on the iPhone another app does too. What was being said
@@ -11616,7 +11617,8 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
 
 *Tests:* `heard.test.ts`, `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
 `theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `whatWasOpenIsOfferedOnceItIsSettled`,
-`noCellIsReadWhileATableIsWritten`, `screen.clean`, `screen.clean_running`, `spellings.stops`, `daemon.spoken`.
+`noCellIsReadWhileATableIsWrittenOrAfterwards`, `aSentenceInTheFirstCellIsNotRead`, `screen.clean`,
+`screen.clean_running`, `spellings.stops`, `spellings.same_letters`, `daemon.spoken`.
 
 **R-680. A meeting is written down on the owner's Mac, and its words are data (W8).**
 
