@@ -65,6 +65,8 @@ export interface StepRan extends Written {
 interface Work {
   id: string;
   files: Beside;
+  /** Folders that are there also when nothing lies in them. */
+  folders?: readonly string[];
   /** Those of a system, which `packages.json` names. */
   packages?: readonly string[];
   now: number;
@@ -124,6 +126,7 @@ export class StepRunner {
         ...{
           id: o.id,
           files: { ...draft.files, ...texts, ...beside },
+          folders: Object.values(input.folders ?? {}),
           ...packagesOf(draft),
           now: input.now,
           seed: inputSha,
@@ -221,7 +224,7 @@ export class StepRunner {
     const folder = join(realpathSync.native(this.#o.folder), 'jobs', w.id);
     const work = join(folder, 'work');
     try {
-      for (const d of ['src', 'tests', 'in/pages', 'out/pages', 'tmp'])
+      for (const d of ['src', 'tests', 'in/pages', 'out/pages', 'tmp', ...(w.folders ?? [])])
         mkdirSync(join(work, d), { recursive: true, mode: 0o700 });
       const pin = pinText({
         ...{ now: w.now, seed: Number.parseInt(w.seed.slice(0, 8), 16) },

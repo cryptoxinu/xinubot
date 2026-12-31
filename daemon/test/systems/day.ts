@@ -29,7 +29,7 @@ type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
  */
 export async function systemDay(
   t: TestContext,
-  turns: Turn[],
+  turns: Parameters<typeof wholeDaemon>[1],
   o: Options & {
     sites?: (web: FixtureWeb, now: () => number) => void;
     /** Another form of the module, with the same code in it. */
@@ -168,6 +168,23 @@ export async function counter(
   await y.d.phone.answer(keep.id, { action: 'other' });
   assert.equal(y.stored('counter')?.['state'], 'on');
   return { ...y, thread };
+}
+/** The bot tries it and puts its sheet up. */
+export const builds = (s: Sample): Turn[] => [
+  tries(s),
+  system('propose', { slug: String(s.manifest['slug']) }),
+  says('It runs.'),
+];
+/** The owner signs the one sheet that the bot puts up, and the run goes on to its end. Gives what stood on it. */
+export async function signed(
+  { d, back }: Pick<Awaited<ReturnType<typeof systemDay>>, 'd' | 'back'>,
+  thread: string,
+  asks = 'Build it for me.',
+): Promise<string> {
+  assert.equal(await d.ask(thread, asks), 'needs_owner', `${back()}${logOf(d)}`);
+  const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval' ORDER BY rowid DESC LIMIT 1");
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', `${back()}${logOf(d)}`);
+  return String(card?.['body']);
 }
 export const refused = async (work: Promise<unknown>): Promise<string> => {
   try {

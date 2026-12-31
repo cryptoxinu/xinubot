@@ -23,22 +23,12 @@ const why = (fn: () => unknown): string => {
 };
 
 test('system.manifest: what no build has yet is refused by its name, and never left out in silence', () => {
-  const later: JsonObject = {
-    ...{ uses: [{ url: 'https://example.com/' }], feeds: ['a'], reads: { trackers: ['x'] } },
-    writes: { trackers: ['x'] },
-  };
-  for (const [field, value] of Object.entries(later))
-    assert.match(
-      why(() => draftOf(pull(), { [field]: value })),
-      new RegExp(`^unsupported .*not_built.*${field}`),
-      field,
-    );
   assert.equal(
     why(() => draftOf(pull(), { uses: [], reads: { trackers: [] } })),
     'taken',
     'an empty one asks for nothing',
   );
-  for (const runtime of [{ language: 'python' }, { language: 'sh' }, { language: 'js', packages: ['x'] }])
+  for (const runtime of [{ language: 'python' }, { language: 'sh' }])
     assert.match(
       why(() => draftOf(pull(), { runtime })),
       /^unsupported .*not_built/,
@@ -46,7 +36,7 @@ test('system.manifest: what no build has yet is refused by its name, and never l
   const [step = {}] = pull().manifest['steps'] as JsonObject[];
   const withStep = (more: JsonObject): string =>
     why(() => draftOf(pull(), { steps: [{ ...step, ...more }] }));
-  assert.match(withStep({ judge: { prompt: 'x' } }), /^unsupported .*not_built/);
+  assert.match(withStep({ judge: { prompt: 'x' } }), /^invalid_argument .*manifest/, 'and no budget');
   assert.match(withStep({ trigger: { kind: 'webhook', hook: 'x' } }), /^unsupported .*not_built/);
   assert.match(withStep({ run: [['sh', '-c', 'ls']] }), /a command is/);
   assert.match(withStep({ run: [['node', 'src/../../x.mjs']] }), /a command is/);
@@ -145,14 +135,17 @@ test('result.shapes: a result holds as a whole, or none of it is kept', () => {
     [{ ...good, more: 1 }, /bad_result/],
     [{ ...good, result: 'maybe' }, /bad_result/],
     [{ ...good, text: 'x'.repeat(8001) }, /bad_result/],
-    [{ result: 'report', asOf: '2026-01-05', rows: ROWS, because: good.because }, /a text or a table/],
+    [
+      { result: 'report', asOf: '2026-01-05', rows: ROWS, because: good.because },
+      /a text, a table or a file/,
+    ],
     [{ ...good, table: { columns: ['a', 'b'], rows: [['1']] } }, /a value for each column/],
     [{ ...good, rows: [...ROWS, ...ROWS] }, /the same key/],
     [{ ...good, rows: [{ key: 'a', values: { deep: { x: 1 } } }] }, /no text and no number/],
     [{ ...good, state: 'x'.repeat(33_000) }, /32 KB/],
     [{ ...good, because: [] }, /no_reason/],
     [{ ...good, marks: [{ instrument: 'AAA', price: 1, at: 1 }] }, /no_book/],
-    ...['files', 'wake'].map((k): [JsonObject, RegExp] => [{ ...good, [k]: [] }, /not_built/]),
+    [{ ...good, wake: { context: 'x' } }, /no_judge/],
   ];
   for (const [r, what] of wrong) assert.match(read(PULL, r), what, JSON.stringify(r).slice(0, 80));
 });
