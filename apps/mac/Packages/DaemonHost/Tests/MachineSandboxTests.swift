@@ -154,6 +154,8 @@ import Testing
     }
     """
 
+  /// On GitHub's machines it is green without the keyboard service too, as no guest runs there. What falls when that is
+  /// shut is the list of the services below.
   @Test("the first picture survives the view's asynchronous connection")
   func firstPicture() async throws {
     try scratch.write("view.m", Self.windowProbe)

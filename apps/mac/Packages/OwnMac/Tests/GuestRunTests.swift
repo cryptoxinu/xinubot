@@ -522,7 +522,9 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     lab.start()
     await lab.eventually { lab.hasLeft }
     #expect(lab.stage == .failed)
-    #expect(lab.logged == ["the guest did not start: \(POSIXError(.EIO))"])
+    // As `any Error` it speaks through its NSError, and a `POSIXError` written out here would not.
+    let why = "the guest did not start: Error Domain=NSPOSIXErrorDomain Code=5"
+    #expect(lab.logged.count == 1 && lab.logged[0].hasPrefix(why), "\(lab.logged)")
 
     let other = try Lab()
     other.fault = CocoaError(.fileReadCorruptFile)
