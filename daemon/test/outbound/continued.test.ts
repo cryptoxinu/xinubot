@@ -23,6 +23,7 @@ test('reply.openers: every place that opens a thread considers what the earlier 
     'bots/delegation/links.ts',
     'bots/designer/opening.ts',
     'gateway/open-thread.ts',
+    'policy/mandates/audience.ts',
     'scheduler/delivery.ts',
   ]);
   for (const [file, code] of openers) assert.match(code, /goesOnThere\(t, /, file);

@@ -437,15 +437,14 @@ export function houseTool(p: HouseToolParts): Tool {
     }
     if (order.answer === 'nobody could say') {
       // Their answer comes as a new message, with the same device and session checks as the first.
-      const name = outsideName(row.name);
       const text =
         cameras.length > 1
           ? keep
             ? 'Which camera should I look through, and should I save the picture in this chat?'
             : 'Which camera should I look through?'
           : keep
-            ? `Should I look through “${name}” now and save the picture in this chat?`
-            : `Should I look through “${name}” now without saving a picture?`;
+            ? `Should I look through “${outsideName(row.name)}” now and save the picture in this chat?`
+            : `Should I look through “${outsideName(row.name)}” now without saving a picture?`;
       return ctx.commit((t) => {
         const result = {
           ...answer({ asked: true, note: 'Wait for their answer. No picture was taken.' }, labelsOf([])),
