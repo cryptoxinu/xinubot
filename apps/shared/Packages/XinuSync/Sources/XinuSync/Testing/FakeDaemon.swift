@@ -1010,6 +1010,7 @@
         return try await answerInTry(method, named.copy, named.path, body, device)
       }
       let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
+      try checkPlugIn(method, path, fields)
       if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))

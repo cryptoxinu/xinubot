@@ -10080,6 +10080,26 @@ export interface NearStartParams {
   mark: Base64Url32;
 }
 
+/** One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch. */
+export interface NearConnectParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+  address: string;
+  interface: string;
+  by: number;
+}
+
+export interface NearConnected {
+  state: "connected" | "ways_unknown" | "router" | "this_mac" | "not_home" | "no_answer";
+}
+
+export interface NearFinishParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+}
+
 export interface NearStopParams {
   slot: number;
 }
@@ -11504,6 +11524,8 @@ export interface HelperParams {
   "house.start": HouseStartParams;
   "house.stop": Nothing;
   "near.start": NearStartParams;
+  "near.connect": NearConnectParams;
+  "near.finish": NearFinishParams;
   "near.stop": NearStopParams;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
@@ -11678,6 +11700,8 @@ export interface HelperResults {
   "house.start": Done;
   "house.stop": Done;
   "near.start": Done;
+  "near.connect": NearConnected;
+  "near.finish": Done;
   "near.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;

@@ -135,6 +135,8 @@ import XinuProtocol
       "textsSent", "textsProvenOn",
       // Set aside, an "Always" that was signed before could be told once more after a "Never".
       "vaultChosen",
+      // The owner chose them in the window of this Mac, on this volume, and sees them there.
+      "chosenFolders",
       "lossPagePrinted",
       // The hosted installation, its approved build and the owner's incoming copy stay with this Mac.
       "binding", "agreed", "ownersCopy",

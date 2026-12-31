@@ -337,6 +337,27 @@ struct IdeaEditor: ViewModifier {
   }
 }
 
+/// Keep the correction with the page that opened it, even when another space is selected later.
+struct WayEditor: ViewModifier {
+  struct Picked: Identifiable {
+    let way: WayRow
+    var id: String { way.key }
+  }
+  @Binding var picked: Picked?
+  let model: WaysModel
+  @Binding var opened: String?
+
+  func body(content: Content) -> some View {
+    content.sheet(item: $picked) { item in
+      WaySheet(way: item.way) {
+        try await model.correct(item.way, to: $0)
+        opened = nil
+      }
+      .sheetLook()
+    }
+  }
+}
+
 /// The page of a place.
 struct PlaceView: View {
   @Environment(Desk.self) private var desk: Desk?

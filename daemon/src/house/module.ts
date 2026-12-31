@@ -85,7 +85,7 @@ function xinuNear(h: Pick<Host, 'extend'>): NearSide {
 }
 /**
  * What the owner's Mac has not shown yet stays off (R-631): that macOS asks nothing a second time, that the profile holds,
- * and that the program sees the addresses of its Mac in it. `spikes/E25/near-sitting.sh` asks for the three.
+ * and that the program sees the addresses of its Mac in it. The sitting also checks the handover by Xinu Host.
  */
 const PROVEN: { near: boolean } = { near: false };
 

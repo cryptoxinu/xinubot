@@ -2837,6 +2837,81 @@ public struct NearStartParams: Codable, Sendable, Equatable {
   }
 }
 
+/// One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch.
+public struct NearConnectParams: Codable, Sendable, Equatable {
+  public var slot: Int
+  public var word: Base64Url32
+  public var id: Int
+  public var address: String
+  public var interface: String
+  public var by: Int
+
+  public init(slot: Int, word: Base64Url32, id: Int, address: String, interface: String, by: Int) {
+    self.slot = slot
+    self.word = word
+    self.id = id
+    self.address = address
+    self.interface = interface
+    self.by = by
+  }
+}
+
+public struct NearConnected: Codable, Sendable, Equatable {
+  public var state: State
+
+  public init(state: State) {
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case connected
+    case waysUnknown
+    case router
+    case thisMac
+    case notHome
+    case noAnswer
+    case unknown(String)
+
+    public static let known: [Self] = [.connected, .waysUnknown, .router, .thisMac, .notHome, .noAnswer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connected": self = .connected
+      case "ways_unknown": self = .waysUnknown
+      case "router": self = .router
+      case "this_mac": self = .thisMac
+      case "not_home": self = .notHome
+      case "no_answer": self = .noAnswer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connected: "connected"
+      case .waysUnknown: "ways_unknown"
+      case .router: "router"
+      case .thisMac: "this_mac"
+      case .notHome: "not_home"
+      case .noAnswer: "no_answer"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct NearFinishParams: Codable, Sendable, Equatable {
+  public var slot: Int
+  public var word: Base64Url32
+  public var id: Int
+
+  public init(slot: Int, word: Base64Url32, id: Int) {
+    self.slot = slot
+    self.word = word
+    self.id = id
+  }
+}
+
 public struct NearStopParams: Codable, Sendable, Equatable {
   public var slot: Int
 
@@ -4945,6 +5020,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case houseStart = "house.start"
   case houseStop = "house.stop"
   case nearStart = "near.start"
+  case nearConnect = "near.connect"
+  case nearFinish = "near.finish"
   case nearStop = "near.stop"
   case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"

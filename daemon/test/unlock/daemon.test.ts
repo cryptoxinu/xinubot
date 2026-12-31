@@ -127,7 +127,7 @@ test('unlock.daemon: a question from the Watch is answered at once', async (t) =
   assert.deepEqual((await d.phone.call('GET', '/lock/requests'))['requests'], []);
 });
 
-test('unlock.daemon: with “Pause these too” nothing goes out alone while no app is open', async (t) => {
+test('unlock.daemon: the owner can pause routines while every app is closed', async (t) => {
   const { d } = await lab(t);
   const sessions = d.host.port('ownerSessions');
   const alone = { rootId: 'run_none', space: 'personal' } as Parameters<typeof sessions.isPaused>[1];

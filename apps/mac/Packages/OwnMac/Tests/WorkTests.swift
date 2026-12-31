@@ -209,7 +209,7 @@ private final class JobsLab: Sendable {
   var reachable: UInt16 { openPort ?? 0 }
 
   func start(
-    _ number: Int = 1, _ command: String, in folder: String = project, seconds: Int = 60,
+    _ number: Int, _ command: String, in folder: String = project, seconds: Int = 60,
     talks: Bool = false, disk: Int = 1 << 30, way: ProxyCredential? = nil
   ) async throws {
     try await jobs.start(
@@ -217,6 +217,12 @@ private final class JobsLab: Sendable {
         job: jobId(number), project: folder,
         argv: ["/bin/bash", "--noprofile", "--norc", "-c", command], way: way, talks: talks,
         seconds: seconds, diskBytes: disk))
+  }
+  /// The first job.
+  func start(
+    _ command: String, seconds: Int = 60, talks: Bool = false, way: ProxyCredential? = nil
+  ) async throws {
+    try await start(1, command, seconds: seconds, talks: talks, way: way)
   }
   func look(_ number: Int = 1) async -> (seen: WorkSeen, text: String) {
     let seen = await jobs.look(jobId(number), from: 0, most: 64 * 1024)
@@ -295,7 +301,8 @@ private final class JobsLab: Sendable {
     try await lab.start("cat; echo end", talks: true)
     try await lab.jobs.say(jobId(1), Data("one ".utf8), isLast: false)
     try await lab.jobs.say(jobId(1), Data("two".utf8), isLast: true)
-    #expect(await lab.over().text == "one twoend\n")
+    let (seen, text) = await lab.over()
+    #expect(text == "one twoend\n", "\(seen)")
     await #expect(throws: DeskFault.notFound) {
       try await lab.jobs.say(jobId(7), Data(), isLast: true)
     }
@@ -461,6 +468,8 @@ extension WorkSays {
       "security list-keychains", "sudo -n true", "nc -z -w 2 127.0.0.1 \(WorkHelper.proxyPort)",
       "nc -z -w 2 1.1.1.1 443", "ls /Volumes", "crontab -l", "chflags uchg code",
       "sandbox-exec -p '(version 1)(allow default)' cat '\(secrets[0])'",
+      // Its own words it may add to, and neither read nor take back.
+      "head -c 1 '\(lab.place.output(jobId(1)))'", ": > '\(lab.place.output(jobId(1)))'",
     ]
     let script = tries.enumerated().map { "(\($1)) >/dev/null 2>&1 && echo open \($0)" }
     try await lab.start("mkdir code; " + script.joined(separator: "\n") + "\necho end")

@@ -1,5 +1,6 @@
 import type { CardRecord, Json, JsonObject, Labels } from '@xinu/proto';
 import { setMeta } from '../../bots/home-log.ts';
+import { keepAudience } from '../../bots/import/brought.ts';
 import type { Proposals } from '../../bots/proposals.ts';
 import { putNotice } from '../../engine/health.ts';
 import { type Reader, meta } from '../../engine/rows.ts';
@@ -97,11 +98,15 @@ export function sayAudience(
   w: { runId: string; person: Person; audience: string; by: StatedWords; labels: Labels },
 ): boolean {
   const { person, audience, labels } = w;
-  if (person.audienceConfirmed || person.entityId !== w.by.entityId || person.name !== w.by.name)
-    return false;
+  if (person.entityId !== w.by.entityId || person.name !== w.by.name) return false;
   const [said] = spoken(t, w.runId, w.by.messageId);
   const shown = said === undefined ? null : passage(said.text, w.by.words);
   if (said === undefined || shown === null) return false;
+  // Saying the same thing again makes it independent of an import, without a second notice.
+  if (person.audienceConfirmed) {
+    if (person.audience === audience) keepAudience(t, person.entityId, audience);
+    return false;
+  }
   const { entityId } = o.people.says(t, person.entityId, audience);
   const asked = o
     .proposals()

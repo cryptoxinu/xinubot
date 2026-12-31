@@ -37,6 +37,7 @@ final class ViewReader {
   @ObservationIgnored private var shown = 0
   /// When the daemon gave it last.
   @ObservationIgnored private var readAt: ContinuousClock.Instant?
+  @ObservationIgnored var instant: () -> ContinuousClock.Instant = { .now }
   @ObservationIgnored private var images: [Sha256: CGImage] = [:]
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var loading: Task<Void, Never>?
@@ -112,7 +113,7 @@ final class ViewReader {
   /// The day may be another one, and nothing tells of a file that somebody saved.
   private var isDue: Bool {
     guard model.view.ready != nil || model.view.sources?.isEmpty == false else { return false }
-    return readAt.map { $0.duration(to: .now) >= readsAgainAfter } ?? true
+    return readAt.map { $0.duration(to: instant()) >= readsAgainAfter } ?? true
   }
 
   /// One after the other. The card and the page ask for the same revision, and one answer is enough for both.
@@ -139,7 +140,7 @@ final class ViewReader {
         model.take(answer.view)
       }
       shown = answer.view.rev
-      readAt = .now
+      readAt = instant()
       // A failed source may be new. The answer still holds yesterday's page, without it.
       if let unread = answer.unread, !unread.isEmpty {
         model.freshness = .old(.because(Words.unread(unread, in: answer.view)))

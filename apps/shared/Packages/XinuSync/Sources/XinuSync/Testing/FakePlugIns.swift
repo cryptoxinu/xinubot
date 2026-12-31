@@ -304,6 +304,14 @@
   }
 
   extension FakeDaemon {
+    /// Asked before any stand-in answers, for the one of the connections would take the server of a plug-in too.
+    func checkPlugIn(_ method: String, _ path: String, _ fields: JSONObject) throws {
+      guard let why = plugIns.refuses, method == "POST", path == "/accounts",
+        case .object(let definition)? = fields["definition"], definition["plugIn"] != nil
+      else { return }
+      throw Refusal(.notFound, why)
+    }
+
     /// Nil: it is about something else.
     func answerPlugIns(_ method: String, _ words: [String], _ fields: JSONObject) throws -> Data? {
       switch (method, words[0], words.count) {
@@ -313,7 +321,6 @@
         guard plugIns.remove(words[1]) else { throw refusal(.notFound) }
         return try json(["id": words[1]])
       case ("POST", "accounts", 1):
-        if let why = plugIns.refuses { throw Refusal(.notFound, why) }
         return try plugIns.add(fields, as: "acc_plug_in").map { try json($0) }
       case ("POST", "imports", 1) where fields["kind"] == .string("extension"):
         guard case .object(let input)? = fields["input"], let source = input["source"] else {
