@@ -2228,6 +2228,13 @@ export interface TextBlock {
   checkpoint?: boolean;
 }
 
+/** Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681). */
+export interface PicturePoint {
+  x: number;
+  y: number;
+  computer?: ComputerId;
+}
+
 export interface AttachmentBlock {
   type: "attachment";
   blob: Sha256;
@@ -2235,6 +2242,7 @@ export interface AttachmentBlock {
   mediaType: string;
   size: number;
   inputKind?: "attached";
+  point?: PicturePoint;
   lost?: boolean;
 }
 
@@ -10702,6 +10710,98 @@ export interface VmApps {
   after: string[];
 }
 
+/** What a bot asks of its Mac. gen: the number of the control that it has seen. While the owner has this Mac, or has had it since, it is a conflict. */
+export interface VmBot {
+  attempt: number;
+  confirm?: VmTarget;
+  gen: number;
+}
+
+/** A program of the guest by its bundle id. The guest's own words. */
+export interface VmProgram {
+  id: string;
+  name: string;
+  running: boolean;
+}
+
+export interface VmPrograms {
+  programs: VmProgram[];
+}
+
+/** One thing in the window in front, as macOS inside names it. Places are points of the guest's screen. A field for a password has the state secret and never a value. */
+export interface VmElement {
+  ref: number;
+  role: string;
+  label: string;
+  value?: string;
+  states: string[];
+  depth: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** What the window in front holds, read as text. number: only the elements of the last one can be named in a step. cut: there was more. */
+export interface VmSight {
+  number: number;
+  app?: VmProgram;
+  window: string;
+  elements: VmElement[];
+  regionDigest?: string;
+  picture?: string;
+  cut: boolean;
+}
+
+/** Starts a program or brings it to the front. program: its bundle id. */
+export interface VmLaunchParams {
+  attempt: number;
+  gen: number;
+  program: string;
+}
+
+/** Where a step goes: an element of the last sight with the role and the label that it had there, looked up again right before; or a point of the screen. */
+export interface VmTarget {
+  sight?: number;
+  ref?: number;
+  role?: string;
+  label?: string;
+  x?: number;
+  y?: number;
+}
+
+/** click takes button and count, scroll dx and dy, drag toX and toY, text text and replace, keys the names of keys as the web calls them, all but the last of them held. */
+export interface VmDoing {
+  kind: "click" | "hover" | "scroll" | "drag" | "text" | "keys";
+  approved?: VmSight;
+  button?: "left" | "right";
+  count?: number;
+  dx?: number;
+  dy?: number;
+  toRef?: number;
+  until?: number;
+  toX?: number;
+  toY?: number;
+  text?: string;
+  replace?: boolean;
+  keys?: string[];
+}
+
+/** One step of a bot. Without target it goes where the keyboard is. A target that is another thing now is a conflict, and nothing is done. */
+export interface VmActParams {
+  attempt: number;
+  gen: number;
+  target?: VmTarget;
+  act: VmDoing;
+}
+
+/** What the step went to, as it stood right before. */
+export interface VmAimed {
+  element?: VmElement;
+  typed?: number;
+  window: string;
+}
+
 /** One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed. */
 export interface VmFileEntry {
   name: string;
@@ -11587,6 +11687,10 @@ export interface HelperParams {
   "vm.file_list": VmAttempt;
   "vm.file_get": VmFileGetParams;
   "vm.file_put": VmFilePutParams;
+  "vm.sight": VmBot;
+  "vm.programs": VmBot;
+  "vm.launch": VmLaunchParams;
+  "vm.act": VmActParams;
   "vm.hold": VmHoldParams;
   "vm.work_begin": VmWorkBeginParams;
   "vm.job_start": VmJobStartParams;
@@ -11763,6 +11867,10 @@ export interface HelperResults {
   "vm.file_list": VmFiles;
   "vm.file_get": VmFileWhole;
   "vm.file_put": Done;
+  "vm.sight": VmSight;
+  "vm.programs": VmPrograms;
+  "vm.launch": Done;
+  "vm.act": VmAimed;
   "vm.hold": Done;
   "vm.work_begin": VmWorkReady;
   "vm.job_start": Done;

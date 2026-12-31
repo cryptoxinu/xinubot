@@ -435,11 +435,15 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const isThere = new Set((p.threadPeople ?? []).map(handleOf));
     const group = groupOf(c)?.name ?? null;
     const routine = routineOf(t, c.run);
+    // The picture belongs on the approval sheet alone. The reader gets all of the actual fields as text.
+    const target = { ...p.target };
+    if (p.desktopRead === true) delete target['screenPicture'];
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
       ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
       ...{ now: c.now, zone: ownerZone(t) },
-      ...{ tool: p.tool, operation: p.operation, target: p.target, deletes: deletes(asking) },
+      ...{ tool: p.tool, operation: p.operation, target, deletes: deletes(asking) },
+      ...(p.desktopRead === true && p.windowText ? { windowText: p.windowText } : {}),
       people: people.map((address) => ({
         ...{ address, name: whom?.nameOf(address) ?? null },
         ...(isThere.has(address) ? { isThere: true as const } : {}),
@@ -507,6 +511,8 @@ export class StoredPolicy implements Policy, OwnerOrder {
     );
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
     if (judged.decision.answer !== 'ask') return judged;
+    // The sheet already shows the actual form, including the addressee in question.
+    if (p.desktopRead === true) return judged;
     if (isOpen && !wasAskedWhich(c)) {
       const asked = blockedBy({ step: 7, ruleId: WHICH }, judged.outward);
       return { ...asked, decision: { ...asked.decision, which: 'asker' } };

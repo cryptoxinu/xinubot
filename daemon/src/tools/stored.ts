@@ -10,6 +10,8 @@ export interface StoredCall {
   callId: string;
   /** The arguments as they were given while the call waits; afterwards without secrets and without those in `left`. */
   call: { name: string; operation: string; args: Json; left?: string[] };
+  /** A local input was about to be dispatched and may already have landed. */
+  inputStarted?: true;
   /** What the tool itself waits for. An action that waits is found by its step. */
   wait?: ToolWait;
   /** The cards that the call has waited for, in their order. */

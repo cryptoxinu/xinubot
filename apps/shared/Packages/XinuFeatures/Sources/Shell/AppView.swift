@@ -359,6 +359,7 @@ struct WorkspaceView: View {
     .rereads(workspace, stage, on: workspace.news.today) { await roster.today.load() }
     .onChange(of: destination, initial: true) { follow(destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner, stage: stage))
+    .modifier(PointLayer())
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
     .environment(rooms)
@@ -561,6 +562,29 @@ struct StageLayer: ViewModifier {
 
   private var hasProblem: Binding<Bool> {
     Binding(get: { stage.problem != nil }, set: { if !$0 { stage.problem = nil } })
+  }
+}
+
+/// The shell keeps the picture that was chosen, even while the live screen changes under it.
+struct PointRequest: Identifiable {
+  let picture: Pointing
+  let done: @MainActor (CGPoint) -> Void
+  var id: UUID { picture.id }
+}
+
+extension EnvironmentValues {
+  @Entry var showPoint: (@MainActor (PointRequest) -> Void)?
+}
+
+private struct PointLayer: ViewModifier {
+  @State private var request: PointRequest?
+
+  func body(content: Content) -> some View {
+    content
+      .environment(\.showPoint, { request = $0 })
+      .sheet(item: $request) { item in
+        PointSheet(item.picture) { item.done($0) }
+      }
   }
 }
 

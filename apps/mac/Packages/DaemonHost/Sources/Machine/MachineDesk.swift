@@ -62,6 +62,7 @@ extension MachineKeeper {
       try await lay(
         hand, first: .lay(name: p.name, bytes: p.bytes, sha256: p.sha256), bytes: p.bytes,
         sha256: p.sha256, by: .desk, p.attempt)
+    case .vmSight, .vmPrograms, .vmLaunch, .vmAct: return try await atHands(method, params)
     default: return try await atWork(method, params)
     }
     return .object(["ok": .bool(true)])
@@ -243,12 +244,16 @@ extension HelperFailure {
     case .owner: self.init(.ownerInControl, "the owner has control of this Mac")
     case .tooLarge: self.init(.tooLarge, "this is more than it takes")
     case .failed: self.init(.toolFailed, "this Mac could not do that")
+    case .permission: self.init(.permissionMissing, "the owner has not let our helper read windows")
+    case .unknown:
+      self.init(.outcomeUnknown, "the step was interrupted after input began; look again")
+    case .secret: self.init(.policyBlocked, "only the owner fills in this field")
     }
   }
 }
 
 extension Touch {
-  init(_ event: InputEvent) throws {
+  public init(_ event: InputEvent) throws {
     let strange = HelperFailure(.invalidArgument, "this Mac does not know this input")
     switch event {
     case .pointer(let p):

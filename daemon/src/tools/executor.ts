@@ -286,9 +286,9 @@ export class Executor implements ToolExecutor {
   }
 
   /** Finds the tool and checks the call, before the policy hears of it (rule 16). */
-  async #prepare(at: At, c: ToolCall): Promise<Ready | Outcome> {
+  async #prepare(at: At, c?: ToolCall): Promise<Ready | Outcome> {
     const { name, operation, args } = at;
-    if (c.name === TOOL_CALL) {
+    if (c?.name === TOOL_CALL) {
       const envelope = this.#p.tools.all().find((t) => t.name === TOOL_CALL)?.operations['call'];
       const { op, rest } = fieldsOf(c.args);
       if (envelope === undefined || op !== 'call')
@@ -355,8 +355,10 @@ export class Executor implements ToolExecutor {
   /** The facts, as they are now. Whatever goes wrong on the way is a refusal. */
   async #state(
     at: At,
-    { tool, effect }: Ready,
+    ready: Ready,
   ): Promise<{ p: ProposedAction; binding: number; epoch: number } | Outcome> {
+    const { tool } = ready;
+    let { effect } = ready;
     const { store, labels } = this.#p;
     const { run } = at.ctx;
     // As they were before the facts were read, so that a sign-in meanwhile refuses the action (R-128).
@@ -376,6 +378,17 @@ export class Executor implements ToolExecutor {
           'policy_blocked',
           'this tool cannot say what it would do outside (rule tool.no_facts)',
         );
+      const beforeFacts = tool.beforeFacts?.bind(tool);
+      if (beforeFacts !== undefined) {
+        if (ready.op.recordInput) {
+          const wait = await this.#room(at, ready);
+          if (wait !== null) return wait;
+        }
+        const fresh = await at.limits.run((signal) =>
+          beforeFacts(at.operation, at.args, this.#context(at, signal)),
+        );
+        if (fresh !== null) return fresh;
+      }
       const stated = await at.limits.run(
         async (signal) =>
           await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at, signal)),
@@ -384,6 +397,12 @@ export class Executor implements ToolExecutor {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
         payload: new TextEncoder().encode(argsText(at.args)),
       };
+      if (stated?.risks.includes('desktop_commit') === true && effect === 'internal_write') {
+        effect = 'external_effect';
+        ready.effect = effect;
+        const beyond = refusedTo(at.ctx.run, { tool: tool.name, operation: at.operation, effect });
+        if (beyond !== null) return refused('policy_blocked', beyond.text);
+      }
       const { deletes } = tool.operations[at.operation] ?? {};
       p = {
         ...facts,
@@ -398,7 +417,7 @@ export class Executor implements ToolExecutor {
       if (again !== null) return again;
     } catch (e) {
       if (e instanceof CannotDo) return cannot(tool, e.row);
-      return this.#unprepared(at, e, 'tools.facts');
+      return this.#metOwner(at, e, false) ?? this.#unprepared(at, e, 'tools.facts');
     }
     const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
     return { p, binding, epoch: before.epoch };
@@ -471,7 +490,14 @@ export class Executor implements ToolExecutor {
     // Record the site a run may open, or the particular login it may end.
     const changesLogin = p.tool === 'sign_in' && (p.target['isNew'] === true || p.target['ends'] === true);
     const isPlain = ready.effect !== 'external_effect' && p.tells === undefined && !changesLogin;
-    if (decision.answer === 'allow' && isPlain) return this.#attempt(at, ready);
+    if (decision.answer === 'allow' && isPlain) {
+      if (ready.tool.ready !== undefined) {
+        const wait = await this.#room(at, ready);
+        if (wait !== null) return wait;
+      }
+      if (ready.op.recordInput) this.#steps.pend(at, true);
+      return this.#attempt(at, ready);
+    }
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
     // What came of a read says its result; an effect has a row that does.
@@ -569,8 +595,39 @@ export class Executor implements ToolExecutor {
     return waiting(action.expiresAt);
   }
 
-  /** An approved action. The tool runs inside the dispatch and never beside it, and its row says what came of it. */
+  /** A resource shortage before dispatch can wait without an uncertain outcome. */
+  async #room(at: At, { tool }: Ready): Promise<Outcome | null> {
+    const prepare = tool.ready?.bind(tool);
+    if (prepare === undefined) return null;
+    try {
+      await at.limits.run((signal) => prepare(at.operation, this.#context(at, signal)));
+      return null;
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      if (
+        this.#view.flush !== true &&
+        e instanceof XinuError &&
+        (e.code === 'host_busy' || e.code === 'disk_low')
+      )
+        return {
+          content: [],
+          origin: 'system',
+          labels: NONE,
+          wait: { needs: 'limit', shown: 'mac_room', expiresAt: this.#p.clock.now() + 60_000 },
+        };
+      const held = this.#metOwner(at, e, false);
+      // Only a shell call parked here, before dispatch, can start unchanged after hand-back.
+      if (at.name === 'own_mac' && held?.wait?.needs === 'owner_takeover')
+        return { ...held, wait: { ...held.wait, retry: 'mac_work' } };
+      return held ?? neverRan(e);
+    }
+  }
+
   async #dispatch(at: At, ready: Ready, actionId: string): Promise<Outcome> {
+    if (ready.tool.ready !== undefined) {
+      const parked = await this.#room(at, ready);
+      if (parked !== null) return parked;
+    }
     const { clock, store } = this.#p;
     const row = (id: string): Action => store().readTx((r) => readAction(r, id));
     const outside = ready.effect === 'external_effect';
@@ -795,6 +852,24 @@ export class Executor implements ToolExecutor {
       const { id } = action;
       action = this.#p.store().readTx((r) => readAction(r, id));
     }
+    if (
+      action === undefined &&
+      !ending &&
+      !late &&
+      !stored.inputStarted &&
+      at.name === 'own_mac' &&
+      stored.wait?.needs === 'owner_takeover' &&
+      stored.wait.retry === 'mac_work'
+    ) {
+      if (this.#stands(at.ctx)) return this.#settle(at, null, { ...standsStill(), wait: stored.wait });
+      const ready = await this.#prepare(at);
+      if (!('tool' in ready)) return this.#settle(at, null, ready);
+      const judged = await this.#judge(at, ready);
+      if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
+      // Consume the retry before the first side effect. A crash must never send a job twice.
+      this.#steps.pend(at);
+      return this.#settle(at, ready.op, await this.#act(at, ready, judged));
+    }
     // The wait of an effect is noted before its receipt. Without one the row says what became of it.
     if (stored.wait !== undefined && (action === undefined || action.state === 'confirmed')) {
       if (late) at.late = 'over';
@@ -807,6 +882,12 @@ export class Executor implements ToolExecutor {
       at.ctx.commit((t) => {
         this.#steps.withdraw(t, left);
       });
+    if (action === undefined && stored.inputStarted)
+      return this.#settle(
+        at,
+        null,
+        refused('outcome_unknown', 'Input may have gone through. Look again before another step.'),
+      );
     if (action === undefined)
       return this.#settle(
         at,
@@ -830,6 +911,7 @@ export class Executor implements ToolExecutor {
     // What was allowed before the owner took the computer goes out after it was given back, and is judged again then.
     if (this.#stands(at.ctx)) return this.#settle(at, null, standsStill());
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
+    if (action.facts.risks.includes('desktop_commit')) ready.effect = 'external_effect';
     if (ready.effect === 'read') {
       const { runId, stepId, tool, operation, target, machine, account = null } = action;
       const given = { runId, stepId, tool, operation, target, machine, account };
@@ -934,6 +1016,11 @@ export class Executor implements ToolExecutor {
       return this.#settle(at, null, { ...said(''), wait });
     const found = await this.#find(at);
     if (!('tool' in found)) return this.#settle(at, null, found);
+    if (wait.needs === 'limit' && wait.shown === 'mac_room' && by === 'limit') {
+      const ready = { ...found, effect: this.#effectOf(at, found.op) };
+      const judged = await this.#judge(at, ready);
+      return this.#settle(at, ready.op, 'decision' in judged ? await this.#act(at, ready, judged) : judged);
+    }
     const waiter = found.tool;
     if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(wait, by));
     const end = { stepId: at.stepId, by, wait, asked: at.asked ?? [] };

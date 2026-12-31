@@ -215,6 +215,18 @@ test('lifecycle: two that ask at once get one start; it is ready only with a des
   assert.equal(x.room.needs[0]?.volumeFreeBytes, 37 * GB);
 });
 
+test('lifecycle: Shut Down cancels every start waiting for a copy', async () => {
+  const x = lab();
+  await awake(x);
+  await x.life.restart(true);
+  const starts = [x.life.start('work'), x.life.start('work', true)];
+  await x.life.stop({ owner: true, force: true });
+  await x.clock.advance(SHUTDOWN_MS);
+  assert.deepEqual((await Promise.all(starts)).map(code), ['superseded', 'superseded']);
+  assert.equal(x.mac.started, 1);
+  nothingLeft(x);
+});
+
 test('lifecycle: it rests ten minutes after the last lease and the last viewer, and gives its place back at its end', async () => {
   const x = lab();
   await awake(x);

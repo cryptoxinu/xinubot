@@ -1,5 +1,6 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
+import { isOwnMac } from '../desk/own-mac.ts';
 import { inQuestion } from '../engine/in-question.ts';
 import { attendedTime } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
@@ -370,5 +371,7 @@ function mayWrite(c: Case, mandate: string): boolean {
  */
 function asksForDesktop({ a }: Case): boolean {
   if (a.tool !== 'computer' || (a.operation !== 'observe' && a.operation !== 'act')) return false;
+  // In a Mac of its own there is nothing of the owner's to see, and a step with weight says so by its risks (R-681).
+  if (isOwnMac(a.machine)) return false;
   return a.labels.untrusted || a.run.source !== 'owner' || a.canShare !== false;
 }

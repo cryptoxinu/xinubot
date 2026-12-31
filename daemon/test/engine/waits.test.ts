@@ -488,6 +488,64 @@ test('plan_busy.leg: a long run waits for its share, then resumes once on the pl
   assert.equal(x.run(w.run.id).state, 'succeeded');
 });
 
+for (const [what, dayLimit] of [
+  ['only a worker is missing', 10],
+  ['the day has too little left meanwhile', 0.0005],
+] as const)
+  test(`mac_room.places: long work waits for room on the Mac by that name while every place is taken: ${what}`, async (t) => {
+    const plan: RunPlan = {
+      mode: 'ask',
+      model: 'main',
+      lane: 'native',
+      budgetMicro: 1_000_000,
+      inLegs: true,
+    };
+    const x = await engineStart(t, { wire: (h) => h.provide('planner', { plan: () => plan }) });
+    x.limit('day', 10);
+    x.limit('month', 100);
+    const w = await atWork(x);
+    // Its first stretch has cost something, so the second one needs as much.
+    const held = w.ctx.budget.reserve({
+      ...{ runId: w.run.id, stepId: 'stp_1', attempt: 1, amountMicro: 1000, priceVersion: 1 },
+    });
+    assert.ok(held.ok);
+    w.ctx.budget.settle(held.id, {
+      ...{ provider: 'p', model: 'm', input: 1, cachedRead: 0, cacheWrite: 0, output: 1, units: {} },
+      ...{ requestBytes: 1, costMicro: 1000, estimated: false },
+    });
+    w.ctx.commit((tx) => void x.e.signals.nextLeg(tx, w.run.id));
+    const until = x.clock.now() + 60_000;
+    const ref = refOf('stp_room', { needs: 'limit', shown: 'mac_room', expiresAt: until });
+    await w.end(waitFor(x, 'limit', ref, 60_000));
+    const stands = (): unknown[] => {
+      const { state, waitRef, waitUntil } = x.run(w.run.id);
+      return [state, waitRef, waitUntil];
+    };
+    const waits = ['needs_owner', ref, until];
+    assert.deepEqual(stands(), waits);
+
+    const others = [];
+    for (let i = 0; i < 4; i++) others.push(await atWork(x));
+    assert.equal(x.e.workers.size, 4);
+    x.limit('day', dayLimit);
+    x.e.queue.pulse();
+    await rest();
+    const asked = () =>
+      x.cards('notice').filter((c) => c.runId === w.run.id && c.body['code'] === 'long_work_waits');
+    assert.equal(asked().length, 0, 'the owner is asked nothing');
+    assert.deepEqual(stands(), waits, 'it keeps its name and its time');
+
+    // Its minute is over and no place is free, which ends nothing.
+    await x.clock.advance(61_000);
+    await rest();
+    assert.deepEqual(stands(), waits);
+    assert.equal(x.worker.seen.length, 5);
+    await others[0]?.end();
+    assert.deepEqual(x.worker.seen.at(-1)?.resumed, { ref, by: 'limit' });
+    assert.equal(x.run(w.run.id).state, 'succeeded');
+    assert.equal(asked().length, 0);
+  });
+
 // R-637 point 5, the flap repair through the real resume path. A run parks on a plan sign-in (a `plan_busy` needs_owner
 // with its wait mark). The lease loop re-reads every waiting run on each pulse (queue `#resumeWaiting`), and the end of
 // the wait now asks the engine's `planBusyQueued` port — the same queued-owner question the gate began the wait with. So

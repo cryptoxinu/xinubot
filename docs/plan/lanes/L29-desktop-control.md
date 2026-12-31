@@ -10,6 +10,9 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+**Its part for the bot's own Mac is built with L60b (R-681).** There the tool is `computer` with `see`, `programs`, `open`, `act`,
+`files` and `stop`, and ordinary steps ask nothing. What this page says holds for a Mac of the owner, which is not opened.
+
 ## To settle when this lane is opened (R-190, R-197, R-199)
 
 This lane stays in Phase 6 and is not changed now. Its brief is revised before it opens, on these points:

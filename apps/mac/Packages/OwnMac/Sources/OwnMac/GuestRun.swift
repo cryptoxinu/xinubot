@@ -153,7 +153,7 @@ import MacCore
         guard state == .running else { return answered(.refused(.conflict)) }
         let previous = desk.frozen
         // Neither hand can resume while the guest is still changing over.
-        let result = desk.freeze(gen, true)
+        let result = desk.freeze(gen, true, notify: false)
         guard result == .done else { return answered(result) }
         let confirmed = await work.freeze(isFrozen, required: needsWork)
         _ = desk.freeze(gen, confirmed == .done ? isFrozen : previous)

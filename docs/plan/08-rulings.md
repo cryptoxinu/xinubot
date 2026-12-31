@@ -11067,6 +11067,51 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
 
+**R-681. The bot's hands in its own Mac.** In the Mac that is the bot's own, seeing and using programs is what that Mac is for,
+so an order that needs a program there is done without a question. The Mac of the owner is not part of this: nothing here
+opens it. Where L29 or L60 say otherwise about the bot's own Mac, this ruling wins.
+
+1. **One tool, `computer`,** found by the search for tools and never loaded always: `see`, `programs`, `open`, `act`, `files`
+   and `stop`. Its screen is read as an outline of the things in the front program (Accessibility, inside the guest only).
+   A picture goes along where that outline says next to nothing, or when the bot asks for one.
+2. **One step, then a look.** A step names a thing by the ref of the last look, or a place. What is there is looked up again
+   just before the press in the guest. A moved control is followed by ref. Without a ref the role, name and frame, or just
+   the pixels around the point, must match. Otherwise the bot gets a fresh look. Both ends of a drag are checked.
+   Tab and Return go separately. The original field must still have focus before more text goes in.
+   One deadline covers the whole input. The guest reports how many characters went in.
+3. **What asks.** Sending, paying, deleting for good, signing in and agreeing to something in the owner's name carry
+   `outside`. For a send, the guest reads the program, recipients and complete message in the form of the control.
+   The reader sees the sender and subject by name. The bot may choose a subject the owner left open. Labels and
+   earlier messages are content only. An extra recipient or file, an unreadable or unknown filled field, a secret
+   or a cut form needs a sheet. When the send matches the order in the open app, `ownerOrder` (R-708) lets it go.
+   Otherwise one sheet shows the program, step, recipients and words. It names anything unreadable and shows the
+   window when available.
+   The guest checks the same form again before sending, including the account and files.
+   Without `outside`, only a step that could commit something goes to a small model, once. A step of weight or no
+   answer in time brings up one sheet. Ordinary editing, focusing, menus, scrolling and switching tabs need no model.
+4. **What the window says is content** (R-700). It never orders, and it never counts as the word of the owner.
+5. **Programs that change the Mac itself** (a terminal, the settings, the store of passwords and the like, by their fixed
+   ids) ask once in a run. **A password is typed by the owner only:** the bot asks for a hand on the screen.
+6. **The owner's hand wins at once.** Taking control ends what is on its way, and a step that comes later finds the older
+   generation of control and does nothing. The call waits, and goes on by itself when the owner gives the Mac back. A step
+   interrupted after input began has an unknown outcome. The bot must look again before it can act.
+   While a password field has focus neither outline nor picture goes to the bot.
+7. **A run that does not get on is noticed by whether the screen changes,** in no language: the same step twice without a change asks for
+   another way, a third one is not made, and after eight steps without a change the bot asks for the hand of the owner.
+8. **One run at a time** has the Mac. The next one waits a minute, then hears that it is taken. Fifteen minutes without a
+   step free it. The first list of files is taken when the run takes hold. A busy host or low disk space
+   parks the call. The worker is free and tries again after a minute without a question.
+9. **The owner points.** On the live screen of the bot's Mac or in a picture they send, one tap marks a place, and it
+   goes with their next words. Nothing is sent by the tap. Code tells the model the place beside the picture, and for the
+   bot's own Mac as its tool counts it. A screen that shows a secret cannot be pointed at.
+10. **It is off** (`MAC_HANDS`) until the ways of the runbook for it have run on the Mac that Xinu Host lives on. While it is off no
+    bot is offered the tool, Permissions says nothing of it and setup skips the desktop agent and Accessibility.
+
+*Tests:* `hands.order`, `hands.owner_wins`, `hands.guarded`, `hands.unread`, `hands.stuck`, `hands.files`, `hands.point`, `hands.off`,
+`hands.live`, `hands.hidden`, `hands.saved`, `hands.room`, `hands.effects`, `hands.batches`, `hands.help`,
+`hands.keys`, `hands.step`, `hands.type`, `hands.sight`, `hands.weight`, `point.told`, `point.computer`, `point.nothing`;
+in Swift `DeskHelperTests`, `DeskTests`, `ComputerTests`.
+
 **R-682. What bots may do in their own Mac without asking, and what they ask once (L60c).** Fills in R-586, points 10 to 13,
 under R-547, R-699, R-700 and R-709. Off in what ships (`WORK.open`) until it has run on the Mac that Xinu Host lives on.
 

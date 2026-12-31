@@ -214,6 +214,17 @@
         }
       }
     },
+    "PicturePoint": {
+      "description": "Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" }
+      }
+    },
     "AttachmentBlock": {
       "type": "object",
       "additionalProperties": false,
@@ -225,6 +236,7 @@
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
         "inputKind": { "const": "attached" },
+        "point": { "$ref": "#/$defs/PicturePoint" },
         "lost": {
           "type": "boolean",
           "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)."

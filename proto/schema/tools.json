@@ -478,13 +478,15 @@
     },
     "computer": {
       "load": "deferred",
-      "lane": "L29",
-      "labels": ["private", "untrusted"],
+      "lane": "L60b",
+      "labels": ["per_result"],
       "operations": {
-        "observe": { "effect": "read" },
-        "apps": { "effect": "read" },
-        "stop": { "effect": "read" },
-        "act": { "effect": "external_effect" }
+        "see": { "effect": "read" },
+        "programs": { "effect": "read" },
+        "open": { "effect": "by_program" },
+        "act": { "effect": "by_step" },
+        "files": { "effect": "by_call" },
+        "stop": { "effect": "read" }
       }
     },
     "vault_catch": {

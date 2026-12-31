@@ -23,6 +23,8 @@ final class ComputerModel {
   struct Picture {
     let meta: FrameMeta
     let image: Image
+    /// As it came, for a still that the owner sends.
+    let data: Data
   }
 
   struct Step: Identifiable {
@@ -366,7 +368,7 @@ final class ComputerModel {
     defer { send(.seen(ComputerSeen(n: meta.n))) }
     guard meta.gen >= (control?.control.gen ?? 0), !isElsewhere, isLooking else { return }
     guard let image = await decode(data, Self.largestEdge), isLooking, !isElsewhere else { return }
-    picture = Picture(meta: meta, image: image)
+    picture = Picture(meta: meta, image: image, data: data)
   }
 
   // MARK: Looking

@@ -4309,6 +4309,241 @@ public struct VmApps: Codable, Sendable, Equatable {
   }
 }
 
+/// What a bot asks of its Mac. gen: the number of the control that it has seen. While the owner has this Mac, or has had it since, it is a conflict.
+public struct VmBot: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var confirm: VmTarget?
+  public var gen: Int
+
+  public init(attempt: Int, confirm: VmTarget? = nil, gen: Int) {
+    self.attempt = attempt
+    self.confirm = confirm
+    self.gen = gen
+  }
+}
+
+/// A program of the guest by its bundle id. The guest's own words.
+public struct VmProgram: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var running: Bool
+
+  public init(id: String, name: String, running: Bool) {
+    self.id = id
+    self.name = name
+    self.running = running
+  }
+}
+
+public struct VmPrograms: Codable, Sendable, Equatable {
+  public var programs: [VmProgram]
+
+  public init(programs: [VmProgram]) {
+    self.programs = programs
+  }
+}
+
+/// One thing in the window in front, as macOS inside names it. Places are points of the guest's screen. A field for a password has the state secret and never a value.
+public struct VmElement: Codable, Sendable, Equatable {
+  public var ref: Int
+  public var role: String
+  public var label: String
+  public var value: String?
+  public var states: [String]
+  public var depth: Int
+  public var x: Double
+  public var y: Double
+  public var width: Double
+  public var height: Double
+
+  public init(ref: Int, role: String, label: String, value: String? = nil, states: [String], depth: Int, x: Double, y: Double, width: Double, height: Double) {
+    self.ref = ref
+    self.role = role
+    self.label = label
+    self.value = value
+    self.states = states
+    self.depth = depth
+    self.x = x
+    self.y = y
+    self.width = width
+    self.height = height
+  }
+}
+
+/// What the window in front holds, read as text. number: only the elements of the last one can be named in a step. cut: there was more.
+public struct VmSight: Codable, Sendable, Equatable {
+  public var number: Int
+  public var app: VmProgram?
+  public var window: String
+  public var elements: [VmElement]
+  public var regionDigest: String?
+  public var picture: String?
+  public var cut: Bool
+
+  public init(number: Int, app: VmProgram? = nil, window: String, elements: [VmElement], regionDigest: String? = nil, picture: String? = nil, cut: Bool) {
+    self.number = number
+    self.app = app
+    self.window = window
+    self.elements = elements
+    self.regionDigest = regionDigest
+    self.picture = picture
+    self.cut = cut
+  }
+}
+
+/// Starts a program or brings it to the front. program: its bundle id.
+public struct VmLaunchParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var gen: Int
+  public var program: String
+
+  public init(attempt: Int, gen: Int, program: String) {
+    self.attempt = attempt
+    self.gen = gen
+    self.program = program
+  }
+}
+
+/// Where a step goes: an element of the last sight with the role and the label that it had there, looked up again right before; or a point of the screen.
+public struct VmTarget: Codable, Sendable, Equatable {
+  public var sight: Int?
+  public var ref: Int?
+  public var role: String?
+  public var label: String?
+  public var x: Double?
+  public var y: Double?
+
+  public init(sight: Int? = nil, ref: Int? = nil, role: String? = nil, label: String? = nil, x: Double? = nil, y: Double? = nil) {
+    self.sight = sight
+    self.ref = ref
+    self.role = role
+    self.label = label
+    self.x = x
+    self.y = y
+  }
+}
+
+/// click takes button and count, scroll dx and dy, drag toX and toY, text text and replace, keys the names of keys as the web calls them, all but the last of them held.
+public struct VmDoing: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var approved: VmSight?
+  public var button: Button?
+  public var count: Int?
+  public var dx: Double?
+  public var dy: Double?
+  public var toRef: Int?
+  public var until: Int?
+  public var toX: Double?
+  public var toY: Double?
+  public var text: String?
+  public var replace: Bool?
+  public var keys: [String]?
+
+  public init(kind: Kind, approved: VmSight? = nil, button: Button? = nil, count: Int? = nil, dx: Double? = nil, dy: Double? = nil, toRef: Int? = nil, until: Int? = nil, toX: Double? = nil, toY: Double? = nil, text: String? = nil, replace: Bool? = nil, keys: [String]? = nil) {
+    self.kind = kind
+    self.approved = approved
+    self.button = button
+    self.count = count
+    self.dx = dx
+    self.dy = dy
+    self.toRef = toRef
+    self.until = until
+    self.toX = toX
+    self.toY = toY
+    self.text = text
+    self.replace = replace
+    self.keys = keys
+  }
+
+  public enum Kind: OpenEnum {
+    case click
+    case hover
+    case scroll
+    case drag
+    case text
+    case keys
+    case unknown(String)
+
+    public static let known: [Self] = [.click, .hover, .scroll, .drag, .text, .keys]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "click": self = .click
+      case "hover": self = .hover
+      case "scroll": self = .scroll
+      case "drag": self = .drag
+      case "text": self = .text
+      case "keys": self = .keys
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .click: "click"
+      case .hover: "hover"
+      case .scroll: "scroll"
+      case .drag: "drag"
+      case .text: "text"
+      case .keys: "keys"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Button: OpenEnum {
+    case left
+    case right
+    case unknown(String)
+
+    public static let known: [Self] = [.left, .right]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "left": self = .left
+      case "right": self = .right
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .left: "left"
+      case .right: "right"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One step of a bot. Without target it goes where the keyboard is. A target that is another thing now is a conflict, and nothing is done.
+public struct VmActParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var gen: Int
+  public var target: VmTarget?
+  public var act: VmDoing
+
+  public init(attempt: Int, gen: Int, target: VmTarget? = nil, act: VmDoing) {
+    self.attempt = attempt
+    self.gen = gen
+    self.target = target
+    self.act = act
+  }
+}
+
+/// What the step went to, as it stood right before.
+public struct VmAimed: Codable, Sendable, Equatable {
+  public var element: VmElement?
+  public var typed: Int?
+  public var window: String
+
+  public init(element: VmElement? = nil, typed: Int? = nil, window: String) {
+    self.element = element
+    self.typed = typed
+    self.window = window
+  }
+}
+
 /// One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed.
 public struct VmFileEntry: Codable, Sendable, Equatable {
   public var name: String
@@ -5049,6 +5284,10 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vmFileList = "vm.file_list"
   case vmFileGet = "vm.file_get"
   case vmFilePut = "vm.file_put"
+  case vmSight = "vm.sight"
+  case vmPrograms = "vm.programs"
+  case vmLaunch = "vm.launch"
+  case vmAct = "vm.act"
   case vmHold = "vm.hold"
   case vmWorkBegin = "vm.work_begin"
   case vmJobStart = "vm.job_start"

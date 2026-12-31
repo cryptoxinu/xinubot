@@ -5,6 +5,7 @@ import { readRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Store } from '../store/index.ts';
 import type { OwnerAsked, ReadOwner } from './owner-reader.ts';
+import { isOwnMac } from '../desk/own-mac.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
@@ -183,6 +184,7 @@ export function isAnswered(c: Case, asking: Asking, earlier: readonly string[] =
     }
     if (ruleId.startsWith('dup.')) return false;
     const reason = reasonOf(asking);
+    if (reason === 'desktop_commit' && isOwnMac(a.machine)) return a.desktopRead === true;
     if (reason === 'credential_release') return isInPlace(a.kept);
     if (reason === 'install') return (a.installs ?? []).length > 0;
     if (ANSWERS_AT_SITE.has(reason)) return a.sites !== undefined;
@@ -292,8 +294,17 @@ export function answerOf(c: Case): OrderAnswer {
   const { own, pays, installs = [] } = c.a;
   const said = own === undefined ? null : provenSaid(c);
   if (own === undefined || said === null) return NOBODY;
+  // A model cannot substitute for the signed terms of a payment.
+  if (c.a.desktopRead === true && c.a.target['kind'] === 'pay' && pays === undefined) return NOT;
   // It is an order of this work: an older one of the talk only says what "it" is.
   if (!said.some((m) => m.isHere && m.id === own.message)) return NOT;
+  const program = c.a.target['pictureWork'];
+  if (
+    c.a.desktopRead === true &&
+    typeof program === 'string' &&
+    !said.some((m) => m.isHere && stands(m.text, program))
+  )
+    return NOT;
   const words = wordsOf(said);
   // "Yes, do that": whom the bot had named to them. An address counts only in their own words or by a person they know.
   const agreed =
@@ -532,7 +543,11 @@ function hasRefused(c: Case, message: string): boolean {
 function wasDone(c: Case, message: string): boolean {
   const { a } = c;
   const mine = peopleOf(c).sort().join('\n');
-  const isOnce = c.sends || a.pays !== undefined || (a.effect !== 'read' && (mine !== '' || goesOut(c)));
+  const isOnce =
+    a.desktopRead === true ||
+    c.sends ||
+    a.pays !== undefined ||
+    (a.effect !== 'read' && (mine !== '' || goesOut(c)));
   if (!isOnce) return false;
   return c.t
     .prepare(

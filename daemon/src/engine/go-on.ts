@@ -25,7 +25,7 @@ import { closeLeg, legsOf, letGo, openLeg, presentLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
 import { attendedTime } from './periods.ts';
-import { PLAN_BUSY } from './plan-busy.ts';
+import { isPlanWait } from './plan-busy.ts';
 import { automationGate } from './registry.ts';
 import { OF_ACTIVE, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import type { End } from './run-end.ts';
@@ -600,13 +600,17 @@ function lookAt(
   e.budget.renew(t);
   return { run, why: whyNot(e, t, run, asked), asked, unread };
 }
+/** Whether a run waits for money, time or a worker. A plan and room on the Mac each have a wake-up condition of their own. */
+export const isBudgetWait = (wait: Pick<Wait, 'needs' | 'ref'>): boolean =>
+  wait.needs === 'limit' && !isPlanWait(wait.ref) && !wait.ref.startsWith('mac_room:');
 /**
  * While no worker is free nothing goes on, but money comes and goes: the card says how it stands, and never offers less
  * than the owner has given meanwhile.
  */
 export function lookAgain(e: Engine, t: Tx, was: Run): void {
-  if (was.leg === undefined || was.needs !== 'limit') return;
-  if (was.waitRef === PROVIDER || was.waitRef === PLAN_BUSY) return;
+  if (was.leg === undefined || was.waitRef === PROVIDER) return;
+  // Any other wait keeps its name, for it is by that name that it ends.
+  if (!isBudgetWait({ needs: was.needs ?? 'question', ref: was.waitRef ?? '' })) return;
   const { run, why } = lookAt(e, t, was);
   waitsOn(e, t, run, why);
 }

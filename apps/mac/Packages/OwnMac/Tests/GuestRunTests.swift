@@ -53,6 +53,13 @@ import Testing
   var shows: String? = FakeMachine.value
   /// What the host wrote there, whether it was understood or not.
   private(set) var written: [String] = []
+  private var requests: [(InsideAsk, LineChannel)] = []
+
+  /// Taking and giving back the Mac also open connections. Only the request identifies its line.
+  func lines(for ask: InsideAsk) -> [LineChannel] {
+    requests.compactMap { $0.0 == ask ? $0.1 : nil }
+  }
+
   /// The end of a connection to the helper of the account for work. Nil: nobody listens there.
   var work: (@MainActor () -> Int32?)?
   /// Before a connection there stands.
@@ -75,8 +82,9 @@ import Testing
     Task {
       for await data in line.lines {
         written.append(String(decoding: data, as: UTF8.self))
-        guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data),
-          let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
+        guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data) else { continue }
+        requests.append((ask, line))
+        guard let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
         else { continue }
         line.send(answer)
       }
@@ -624,47 +632,40 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
 
   /// Xinu Host holds the Keychain and has other work than to hear a guest.
   @Test func whoeverSpeaksWithoutEndIsHeardOnceASecondAndThenSentAway() async throws {
-    try await lab.ready()
+    func waitFor(_ what: String, _ holds: () -> Bool) async throws {
+      let end = ContinuousClock.now + .seconds(15)
+      while !holds(), ContinuousClock.now < end {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      try #require(holds(), "Waiting for \(what)")
+    }
+
+    lab.start()
+    try await waitFor("the helper connection") { lab.machine.heard.contains { $0.now != nil } }
     let before = lab.reports.count
+    // Only the last word asks for the kit. Its reply proves that the whole burst arrived before
+    // we advance the guest clock, so slow delivery cannot make a word too old to accept.
     for swap in 1...50 {
-      var word = lab.word()
+      var word = lab.word(helper: swap == 50 ? "0" : HelperKit.version)
       word.inside = Inside(level: .normal, swap: swap, diskFree: 1)
       try lab.machine.says(word)
     }
-    try? await Task.sleep(for: .milliseconds(100))
-    #expect(lab.reports.count <= before + 1)
-    let isLast = { [lab] () -> Bool in
-      if case .stage(_, _, _, _, _, let inside)? = lab.reports.last {
-        inside?.swap == 50
-      } else {
-        false
-      }
+    try await waitFor("the last word and the report timer") {
+      lab.machine.heard.contains(HostWord(kit: HelperKit.version))
+        && lab.clock.waits(GuestRun.reportEvery)
     }
-    // On a slow Mac the words are still being read when the first second is over.
-    var seconds = 0
-    while !isLast(), !Task.isCancelled {
-      await lab.eventually { lab.clock.waits(GuestRun.reportEvery) || isLast() }
-      guard !isLast() else { break }
-      lab.clock.advance(GuestRun.reportEvery)
-      seconds += 1
-      // Words that are five seconds old count no more, so the clock must not run away from whoever reads them.
-      try #require(seconds < 5, "the last word was not read in time")
-      let read = ContinuousClock.now + .seconds(2)
-      while !isLast(), ContinuousClock.now < read {
-        try? await Task.sleep(for: .milliseconds(5))
-        if lab.clock.waits(GuestRun.reportEvery), read - ContinuousClock.now < .seconds(1) { break }
-      }
-    }
-    #expect(lab.reports.count <= before + 1 + seconds, "the last word counts, and few in between")
-    // From here on the clock stands still, so that it is the number of its lines that ends it, and no silence.
-    await lab.eventually { lab.clock.waits(GuestRun.reportEvery) }
+    #expect(lab.reports.count == before + 1)
     lab.clock.advance(GuestRun.reportEvery)
-    for _ in 0..<2 * GuestRun.mostLines { lab.machine.says(raw: "x\n") }
-    let end = ContinuousClock.now + .seconds(20)
-    while lab.stage != .started, ContinuousClock.now < end {
-      try? await Task.sleep(for: .milliseconds(1))
+    try await waitFor("the coalesced report and its timer") {
+      guard case .stage(_, _, _, _, _, let inside)? = lab.reports.last else { return false }
+      return inside?.swap == 50 && lab.clock.waits(GuestRun.reportEvery)
     }
-    #expect(lab.stage == .started, "whoever says too much is sent away")
+    #expect(lab.reports.count == before + 2)
+    // Let the reporting interval end. Freeze time through the flood so silence cannot close the line.
+    lab.clock.advance(GuestRun.reportEvery)
+    lab.machine.says(raw: String(repeating: "x\n", count: 2 * GuestRun.mostLines))
+    try await waitFor("the helper to be sent away") { lab.stage == .started }
   }
 
   /// The wake stood in the row already when the rest came. It must not leave a way behind.

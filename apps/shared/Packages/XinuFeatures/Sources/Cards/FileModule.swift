@@ -72,6 +72,8 @@ struct ShownFile: Sendable, Equatable {
   var isSigned = false
   /// It was damaged on the host and no backup had a good copy. A good one that turns up takes the mark away.
   var isLost = false
+  /// The place that the owner means in it.
+  var point: PicturePoint?
 
   init(name: String, blob: Sha256, size: Int? = nil) {
     fullName = name
@@ -91,6 +93,7 @@ struct ShownFile: Sendable, Equatable {
   init(_ block: AttachmentBlock) {
     self.init(name: block.name, blob: block.blob, size: block.size)
     isLost = block.lost == true
+    point = block.point
   }
   /// Only what is signed is shown. What a download holds is no word about what the owner agrees to.
   init(_ signed: SignedAttachment) {

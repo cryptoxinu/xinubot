@@ -9,6 +9,7 @@ import { macModule } from '../../src/desk/module.ts';
 import { deskWorkModule } from '../../src/desk/work-module.ts';
 import type { Talk } from '../kept/part.ts';
 import { finds, plays } from '../kept/talk.ts';
+import type { FakeGuest } from './fake-guest.ts';
 import { type FakeJob, FakeWork } from './fake-work.ts';
 import { startFixtureWeb } from './fixture-web.ts';
 import { until } from './model-lab.ts';
@@ -28,6 +29,7 @@ export interface WorkLab {
 export interface WorkLabOptions {
   /** The switch of the work. */
   isOpen?: boolean;
+  desktop?: FakeGuest;
   /** The guest and its account that an earlier daemon has left, with its data folder. */
   left?: Pick<WorkLab, 'vm' | 'work'> & { root: string };
   start?: number;
@@ -64,7 +66,10 @@ export async function macForWork(t: TestContext, o: WorkLabOptions = {}) {
   const isOpen = o.isOpen ?? true;
   const swap: Swap = (m, folder) => {
     work.root = folder;
-    if (m.name === 'mac') return macModule({ folder, isWorkOpen: isOpen });
+    if (m.name === 'mac') {
+      if (o.desktop) o.desktop.root = folder;
+      return macModule({ folder, isWorkOpen: isOpen, areHandsOpen: o.desktop !== undefined });
+    }
     // The list of the day of the switch, so that a test can turn full access on for this work, too.
     if (m.name === 'access' && isOpen) return accessModule({ folder: listsWithWork(folder) });
     if (m.name !== 'desk-work') return m;
@@ -86,7 +91,11 @@ export async function macForWork(t: TestContext, o: WorkLabOptions = {}) {
     await set(d, 'mac:licence_confirmed', { at: 1, text: SENTENCE });
     await set(d, 'mac:personal:enabled', true);
   };
-  const parts = { fixtures: { ...vm.fixtures, ...work.fixtures }, swap, web: await startFixtureWeb(t) };
+  const parts = {
+    fixtures: { ...vm.fixtures, ...work.fixtures, ...o.desktop?.fixtures },
+    swap,
+    web: await startFixtureWeb(t),
+  };
   return { vm, work, parts, allows };
 }
 
