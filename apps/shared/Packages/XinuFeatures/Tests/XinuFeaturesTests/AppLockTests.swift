@@ -425,7 +425,8 @@ import XinuVerify
       perRun: destinations.count, perDay: destinations.count, issuedAt: time,
       expiresAt: time + (once ? 60_000 : 180 * 86_400_000), epoch: await daemon.epoch,
       deviceId: workspace.deviceId, destinations: destinations, timeZone: "America/New_York",
-      total: once ? destinations.count : nil, schedule: once ? nil : "Fridays at 8 am")
+      total: once ? destinations.count : nil, schedule: once ? nil : "Fridays at 8 am",
+      ownId: once ? nil : "own_1")
     let card = TextWorkCard(ordered: true, order: order, state: .pending)
     let signPath = "/text-orders/\(order.orderId)/sign"
     await daemon.turn {
@@ -480,7 +481,7 @@ import XinuVerify
       group: false, purpose: "Remind the studios when we open.", perRun: 2, perDay: 4,
       issuedAt: time, expiresAt: time + 86_400_000, epoch: 1, deviceId: it.workspace.deviceId,
       destinations: destinations, timeZone: "America/New_York", total: 24,
-      schedule: "Fridays at 8 am and 9 am")
+      schedule: "Fridays at 8 am and 9 am", ownId: "own_1")
     let card = TextWorkCard(ordered: true, order: order, state: .pending)
     await it.demo.daemon.turn {
       $0.beside = { _, path, _ in

@@ -764,7 +764,8 @@ private let route = "/threads/\(thread)/messages"
   }
 
   @Test(arguments: [
-    "once", "routine", "changed", "closed", "wrongMessage", "wrongRun", "unapproved", "lost",
+    "once", "routine", "changed", "madeAgain", "closed", "wrongMessage", "wrongRun", "unapproved",
+    "lost",
   ])
   func aTextOrderNeedsTheSameProvedMessageAndWork(_ test: String) async throws {
     let device = try await phone()
@@ -778,10 +779,10 @@ private let route = "/threads/\(thread)/messages"
     try await eventually("the proved order arrived") { orders.changes == 1 }
     let message = try #require(await daemon.messages.first)
     let run = try #require(message.runId)
-    let isRoutine = test == "routine" || test == "unapproved"
+    let isRoutine = ["routine", "madeAgain", "unapproved"].contains(test)
     let time = slept.date.millis
     let ref = AutomationRef(bot: "sage", slug: "weekly", version: 3, digest: sha256Hex("plan"))
-    if test == "routine" { orders.approved([ref]) }
+    if test == "routine" || test == "madeAgain" { orders.approved([ref]) }
     let work = TextWorkOrder(
       orderId: "one", workId: isRoutine ? ref.slug : (test == "wrongRun" ? "another" : run),
       revision: isRoutine ? ref.version : 1,
@@ -789,10 +790,12 @@ private let route = "/threads/\(thread)/messages"
       workDigest: isRoutine ? ref.digest : sha256Hex(words), scope: isRoutine ? .routine : .once,
       bot: ref.bot, space: "personal", account: "home", binding: 1, chat: "chat_1",
       participants: ["studio@example.org"], group: false, purpose: words,
-      perRun: 1, perDay: 1, issuedAt: time, expiresAt: time + 60_000, epoch: 1, deviceId: "dev_1")
+      perRun: 1, perDay: 1, issuedAt: time, expiresAt: time + 60_000, epoch: 1, deviceId: "dev_1",
+      ownId: isRoutine ? "own_1" : nil)
     let card = TextWorkCard(ordered: true, order: work, state: .pending)
     var returned = card
     if test == "changed" { returned.order.participants = ["other@example.org"] }
+    if test == "madeAgain" { returned.order.ownId = "own_2" }
     await daemon.turn { [returned] in
       if test == "lost" { $0.lostRoutes["/text-orders"] = 1 }
       $0.beside = { _, path, _ in
@@ -819,7 +822,7 @@ private let route = "/threads/\(thread)/messages"
       try await workspace.finishTextOrder(card)
       #expect(faces(device).count == before + 1)
       #expect(!orders.needsReview(card))
-    } else if test == "changed" {
+    } else if test == "changed" || test == "madeAgain" {
       await #expect(throws: WorkspaceError.askedNoLonger) {
         try await workspace.signTextOrder(card) { true }
       }
@@ -834,6 +837,9 @@ private let route = "/threads/\(thread)/messages"
       let request = try JSONDecoder().decode(SignTextWork.self, from: post.body)
       let canonical = try canonicalJson(work)
       #expect(request.signed.body == canonical)
+      let signed = try JSONDecoder().decode(
+        TextWorkOrder.self, from: Data(request.signed.body.utf8))
+      #expect(signed.ownId == (isRoutine ? "own_1" : nil))
     } else {
       #expect(sent.isEmpty)
     }
@@ -852,7 +858,7 @@ private let route = "/threads/\(thread)/messages"
       workDigest: sha256Hex("plan"), scope: .routine, bot: "sage", space: "personal",
       account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
       group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: time - 1_000,
-      expiresAt: time + 60_000, epoch: 1, deviceId: "dev_1")
+      expiresAt: time + 60_000, epoch: 1, deviceId: "dev_1", ownId: "own_1")
     var previous = old
     if expired { previous.expiresAt = time - 1 }
     let active = TextWorkCard(ordered: true, order: previous, state: .active)
@@ -862,7 +868,7 @@ private let route = "/threads/\(thread)/messages"
     next.expiresAt = time + 180 * 86_400_000
     let renewal = TextWorkCard(ordered: false, order: next, state: .pending, renewal: true)
     #expect(workspace.renewal(of: active, among: [renewal]) == renewal)
-    for change in ["people", "words", "count", "binding", "work", "scope", "exact", "date"] {
+    for change in ["people", "words", "count", "binding", "work", "own", "scope", "exact", "date"] {
       var other = renewal
       switch change {
       case "people": other.order.participants = ["two@example.org"]
@@ -870,13 +876,19 @@ private let route = "/threads/\(thread)/messages"
       case "count": other.order.perDay += 1
       case "binding": other.order.binding += 1
       case "work": other.order.revision += 1
+      case "own": other.order.ownId = "own_2"
       case "scope": other.order.scope = .once
       case "exact": other.order.exactSha256 = sha256Hex("Ten")
       default: other.order.expiresAt += 1
       }
       #expect(workspace.renewal(of: active, among: [other]) == nil)
     }
-    let available = expired ? [renewal] : [active, renewal]
+    // The routine before it had the same name. Its order is not the one that this renews.
+    var before = old
+    before.orderId = "before"
+    before.ownId = "own_0"
+    let other = TextWorkCard(ordered: true, order: before, state: .active)
+    let available = expired ? [other, renewal] : [other, active, renewal]
     await daemon.turn {
       $0.beside = { _, path, _ in
         switch path {
@@ -891,9 +903,10 @@ private let route = "/threads/\(thread)/messages"
     #expect(await daemon.seen.allSatisfy { $0.path != "/text-orders/next/sign" })
     try await workspace.refreshTextOrders()
     await workspace.touched()
-    let before = faces(device).count
+    let looks = faces(device).count
     try await workspace.finishTextOrder(renewal)
-    #expect(faces(device).count == before + 1)
+    #expect(faces(device).count == looks + 1)
+    #expect(workspace.textOrders.cards == [other])
     #expect(await daemon.seen.count { $0.path == "/text-orders/next/sign" } == 1)
     await workspace.close()
   }
@@ -911,7 +924,7 @@ private let route = "/threads/\(thread)/messages"
       workDigest: sha256Hex("plan"), scope: .routine, bot: "sage", space: "personal",
       account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
       group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: time,
-      expiresAt: time + 60_000, epoch: 1, deviceId: "dev_2")
+      expiresAt: time + 60_000, epoch: 1, deviceId: "dev_2", ownId: "own_1")
     let foreign = TextWorkCard(ordered: true, order: work, state: pending ? .pending : .active)
     var local = foreign
     local.order.orderId = "local"

@@ -280,6 +280,9 @@ private func card(
     changed.perDay = 2
     await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
     changed = order
+    changed.ownId = "own_1"
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = order
     changed.expiresAt = start.millis
     await #expect(throws: GateError.expired) { try await gate.signText(changed) }
     changed = order
@@ -297,10 +300,19 @@ private func card(
     changed.timeZone = "Europe/Paris"
     changed.schedule = "Every day at 8 am and 6 pm"
     changed.expiresAt = start.millis + 180 * 86_400_000
+    for missing in [nil, "", " "] {
+      changed.ownId = missing
+      await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    }
+    changed.ownId = "own_1"
     let routine = try await gate.signText(changed)
     #expect(verifySignature(routine.body, routine.signature, key))
     let all = try JSONDecoder().decode(TextWorkOrder.self, from: Data(routine.body.utf8))
-    #expect(all == changed)
+    #expect(all == changed && all.ownId == "own_1")
+    changed.ownId = "own_2"
+    let madeAgain = try canonicalJson(changed)
+    #expect(!verifySignature(madeAgain, routine.signature, key))
+    changed = all
     changed.participants = ["other@example.org"]
     await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
     changed = all

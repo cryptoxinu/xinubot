@@ -22,6 +22,13 @@ public struct TextWorkTerms: Sendable {
       order.scope == .once || order.scope == .routine,
       !order.purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { return nil }
+    // Xinu Host counts a routine under its own id and refuses one without it. A single order has none.
+    switch (order.scope, order.ownId) {
+    case (.once, nil): break
+    case (.routine, let own?) where !own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+      break
+    default: return nil
+    }
     for to in all {
       guard to.binding >= 0, (1...500).contains(to.participants.count),
         to.group == (to.participants.count > 1),

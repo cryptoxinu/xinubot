@@ -90,7 +90,7 @@ import XinuVerify
             account: "Messages", binding: 1, chat: "east",
             participants: ["east@example.org"], group: false),
         ], timeZone: "America/New_York", total: 24, exactText: words,
-        schedule: "Fridays at 8 am and 9 am")
+        schedule: "Fridays at 8 am and 9 am", ownId: "own_1")
       var next = old
       next.orderId = "second"
       next.issuedAt = time

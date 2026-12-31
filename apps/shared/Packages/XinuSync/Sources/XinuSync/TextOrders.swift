@@ -19,6 +19,8 @@ public final class TextOrders {
   public enum StopState: Equatable { case sending, retry }
   private struct Work: Hashable {
     let device, bot, space, scope, id, message: String
+    /// A routine that is made again under the same name is other work.
+    let ownId: String?
     let revision: Int
 
     init(_ order: TextWorkOrder) {
@@ -27,6 +29,7 @@ public final class TextOrders {
       space = order.space
       scope = order.scope.rawValue
       id = order.workId
+      ownId = order.ownId
       message = order.messageId
       revision = order.revision
     }
@@ -324,7 +327,7 @@ extension Workspace {
         if let old = list.first(where: {
           $0.state == .active && $0.order.deviceId == deviceId
             && $0.order.workId == order.workId && $0.order.bot == order.bot
-            && $0.order.space == order.space
+            && $0.order.space == order.space && $0.order.ownId == order.ownId
         }), renewal(of: old, among: [next]) == nil {
           return false
         }
