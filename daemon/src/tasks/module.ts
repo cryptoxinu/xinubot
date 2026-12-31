@@ -40,6 +40,8 @@ import type { Places } from './teach/proposal.ts';
 import { accountsFor } from '../browser/new-site.ts';
 import { isInQuestion } from './teach/said.ts';
 import { type Doubted, TAUGHT, Teacher } from './teach/teacher.ts';
+import { registerRecorder } from '../computers/index.ts';
+import { SHOWN, ShowMe } from './show/recorder.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownText } from '../engine/stop-words.ts';
@@ -126,6 +128,13 @@ export function tasksModule(): DaemonModule {
       });
       onQuestion(TAUGHT, teacher.question);
       onTaskEnd();
+      // "Show me": the one recorder of a take. Where this module is off there is none, and the take is refused.
+      const show = new ShowMe({
+        ...{ clock, store, keep, log: () => h.log },
+        runIn: (computer) => h.optional('computers')?.get(computer).info()?.work?.runId ?? null,
+      });
+      registerRecorder(show);
+      onQuestion(SHOWN, show.question);
       const ready = (): Promise<unknown> => h.need(NAME);
 
       const view = (r: Reader) => home().view(r);
@@ -514,6 +523,7 @@ export function tasksModule(): DaemonModule {
       stop = () => {
         unfollow?.();
         teacher.stop();
+        show.stop();
       };
     },
     work: async (h) => {

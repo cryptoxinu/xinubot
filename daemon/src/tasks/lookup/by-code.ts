@@ -10,7 +10,7 @@ import type { ToolContext } from '../../tools/types.ts';
 import { CASH, type Offer, POINTS, TOTAL } from '../compare/offer.ts';
 import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
 import type { AtSite, SiteSteps } from '../learned/book.ts';
-import { areSame, isSameWay, stepsOf } from '../learned/build.ts';
+import { areSame, isSameWay, stepsOf, traceOf } from '../learned/build.ts';
 import { Met, PageChanged, type ReadByCode, type Replayed, replay } from '../learned/replay.ts';
 import type { LearnedStep } from '../learned/types.ts';
 import type { Desk, Work } from './desk.ts';
@@ -21,7 +21,13 @@ export const PROOF_MS = 45_000;
 /** What a model may cost from when the learned steps have led nowhere until the place is read (rule 86). */
 const REPAIR_MICRO = 250_000;
 /** What an act says of a page that is not as it was. Any other error is of the site or of the run. */
-const CHANGED = new Set(['stale_reference', 'invalid_argument', 'tool_failed', 'not_found', 'policy_blocked']);
+const CHANGED = new Set([
+  'stale_reference',
+  'invalid_argument',
+  'tool_failed',
+  'not_found',
+  'policy_blocked',
+]);
 
 export interface ByCodeParts {
   clock: Clock;
@@ -42,6 +48,8 @@ export type Taken =
   | { is: 'read'; offers: Offer[] }
   /** The site lets nobody on, or asks for a person. */
   | { is: 'met'; page: Snapshot }
+  /** Code has searched the way that the owner has shown, and what stands there now is for the model to read. */
+  | { is: 'led'; page: Snapshot; note: string }
   /** The page is another one than when the steps were learned, and stands at its front again. */
   | { is: 'changed'; page: Snapshot; note: string };
 
@@ -57,16 +65,11 @@ export class ByCode {
   }
 
   /** Null: there is nothing that code may do there by itself. `isAtFront`: its page was opened just now. */
-  async take(
-    w: Work,
-    at: AtSite,
-    tab: OpenTab,
-    ctx: ToolContext,
-    isAtFront: boolean,
-  ): Promise<Taken | null> {
+  async take(w: Work, at: AtSite, tab: OpenTab, ctx: ToolContext, isAtFront: boolean): Promise<Taken | null> {
     const { store, steps, browser } = this.#p;
     const learned = store().readTx((r) => steps.usable(r, at));
-    if (learned === null || w.isTaken === true) return null;
+    if (w.isTaken === true) return null;
+    if (learned === null) return this.#leads(w, at, tab, ctx, isAtFront);
     w.isTaken = true;
     const { signal } = ctx;
     const front = `${at.source.origin}/`;
@@ -90,12 +93,44 @@ export class ByCode {
     }`;
     return { is: 'changed', note, page: await browser().visit(tab, front, { signal }) };
   }
+  /**
+   * Goes the way to the results that the owner has shown (rule 102). Nobody has proved it: a model reads what it led to,
+   * and what it finds there is proved like any other way. Where it leads nowhere the model searches as always.
+   */
+  async #leads(
+    w: Work,
+    at: AtSite,
+    tab: OpenTab,
+    ctx: ToolContext,
+    isAtFront: boolean,
+  ): Promise<Taken | null> {
+    const { store, steps, browser } = this.#p;
+    const shown = store().readTx((r) => steps.shown(r, at));
+    if (shown === null) return null;
+    w.isTaken = true;
+    const { signal } = ctx;
+    const front = `${at.source.origin}/`;
+    try {
+      if (!isAtFront) await browser().visit(tab, front, { signal });
+      const { used } = await this.#goes(at, tab, shown.steps, ctx, signal);
+      const page = await browser().look(tab, { signal });
+      w.used = used;
+      w.trace?.push(...traceOf(shown.steps));
+      const note =
+        'Code has typed the values of the plan and searched here, the way the owner has shown it. Read what stands there now, and search yourself only if that is not what was asked for.';
+      return { is: 'led', page, note };
+    } catch (e) {
+      if (e instanceof Met) return { is: 'met', page: e.page };
+      if (!(e instanceof XinuError) || !CHANGED.has(e.code) || signal.aborted) throw e;
+    }
+    const note = 'The way that the owner has shown leads nowhere on this page, so search it yourself.';
+    return { is: 'changed', note, page: await browser().visit(tab, front, { signal }) };
+  }
   /** Whether finding the new way costs more than what it may. */
   isTooDear(w: Work): boolean {
     const { missedAt } = w;
     return (
-      missedAt !== undefined &&
-      this.#p.store().readTx((r) => spentIn(r, w.runId)) - missedAt > REPAIR_MICRO
+      missedAt !== undefined && this.#p.store().readTx((r) => spentIn(r, w.runId)) - missedAt > REPAIR_MICRO
     );
   }
   /** Nothing was there to be found, so the page has not changed: its steps are as good as they were. */

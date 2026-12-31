@@ -10,6 +10,8 @@ export interface Control {
 }
 /** What a run did at one place, as its calls said it and code carried it out. No value and no text of a page is in it. */
 export type Trace =
+  /** Where the way begins, when that is not the front of the site. */
+  | { did: 'open'; path: string }
   | {
       did: 'search';
       fill: { at: Control; isChoice: boolean; input: string; part?: Part; as?: Way }[];
@@ -39,7 +41,38 @@ export function stepsOf(all: readonly Trace[]): LearnedStep[] | null {
   if (all.at(-1)?.did !== 'read' || !all.some((x) => x.did === 'search')) return null;
   // Two pages of one kind are the way from one to the next, which no call of the lookup has made.
   if (new Set(reads.map((x) => x.kind)).size < reads.length) return null;
-  const steps: LearnedStep[] = [{ do: 'open', path: '/' }];
+  const steps = written(all);
+  return steps !== null && areSteps(steps) ? steps : null;
+}
+/** The way to the results of a search, as the owner has shown it. */
+export function shownSteps(all: readonly Trace[]): LearnedStep[] | null {
+  const steps = written(all);
+  return steps !== null && areSteps(steps, { shown: true }) ? steps : null;
+}
+/** What code has done when it went a way that was shown, so that the whole way can be learned from there. */
+export function traceOf(steps: readonly LearnedStep[]): Trace[] {
+  const [first] = steps;
+  const out: Trace[] = first?.do === 'open' && first.path !== '/' ? [{ did: 'open', path: first.path }] : [];
+  const found = new Map<string, Control>();
+  let fill: Search['fill'] = [];
+  for (const s of steps) {
+    if (s.do === 'find') found.set(s.ref, { role: s.role, name: s.label });
+    const at = 'ref' in s ? found.get(s.ref) : undefined;
+    if (at === undefined) continue;
+    if (s.do === 'type' || s.do === 'choose') {
+      const of = inputOf(s.input);
+      if (of !== null) fill.push({ at, isChoice: s.do === 'choose', ...of });
+    } else if (s.do === 'press_search') {
+      out.push({ did: 'search', fill, press: at });
+      fill = [];
+    }
+  }
+  return out;
+}
+
+/** Null: a control has no name, or takes what is no input. */
+function written(all: readonly Trace[]): LearnedStep[] | null {
+  const steps: LearnedStep[] = [{ do: 'open', path: all.find((x) => x.did === 'open')?.path ?? '/' }];
   let n = 0;
   /** What has no name is not found again on another day. */
   let isNamed = true;
@@ -50,6 +83,7 @@ export function stepsOf(all: readonly Trace[]): LearnedStep[] | null {
     return `c${n}`;
   };
   for (const x of withoutTries(all)) {
+    if (x.did === 'open') continue;
     if (x.did === 'read') {
       const { kind, row, cells } = x;
       steps.push({
@@ -65,7 +99,7 @@ export function stepsOf(all: readonly Trace[]): LearnedStep[] | null {
     }
     steps.push({ do: 'press_search', ref: find(x.press) });
   }
-  return isNamed && areSteps(steps) ? steps : null;
+  return isNamed ? steps : null;
 }
 
 const fieldsOf = (o: Pick<Offer, 'fields'>): string =>

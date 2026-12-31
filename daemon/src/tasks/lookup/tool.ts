@@ -431,7 +431,7 @@ export function lookupTool(p: LookupParts): Tool {
     }
     if (taken === null) return shown(w, tab, page, ctx, note);
     if (taken.is === 'met') return shown(w, tab, taken.page, ctx, note);
-    if (taken.is === 'changed')
+    if (taken.is === 'changed' || taken.is === 'led')
       return shown(w, tab, taken.page, ctx, [taken.note, note].filter((n) => n !== undefined).join(' '));
     const [first] = taken.offers;
     return result(browser().labelsOf(tab), {

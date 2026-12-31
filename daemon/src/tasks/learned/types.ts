@@ -27,6 +27,8 @@ export interface LearnedSteps {
   version: number;
   /** When code alone has read the same rows with them as a model did. Empty: nobody has proved them. */
   provedAt: string;
+  /** The owner has shown them (R-385): the way to the results, of which nobody knows yet what to read there. */
+  shown?: true;
   steps: LearnedStep[];
 }
 type Read = Extract<LearnedStep, { do: 'read' }>;
@@ -82,13 +84,19 @@ const step: Rule = (v) => {
   const of = isRecord(v) && typeof v['do'] === 'string' ? v['do'] : '';
   return Object.hasOwn(STEPS, of) && STEPS[of as LearnedStep['do']](v);
 };
-const FILE = record({
-  v: (v) => v === 1,
-  host: text(255, /^[a-z0-9.-]+(?::\d+)?$/),
-  version: whole(1, Number.MAX_SAFE_INTEGER),
-  provedAt: (v) => v === '' || text(40, /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)(v),
-  steps: (v) => Array.isArray(v) && v.length > 0 && v.length <= MOST_STEPS && v.every(step),
-});
+const FILE = record(
+  {
+    v: (v) => v === 1,
+    host: text(255, /^[a-z0-9.-]+(?::\d+)?$/),
+    version: whole(1, Number.MAX_SAFE_INTEGER),
+    provedAt: (v) => v === '' || text(40, /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)(v),
+    steps: (v) => Array.isArray(v) && v.length > 0 && v.length <= MOST_STEPS && v.every(step),
+  },
+  { shown: (v) => v === true },
+);
+/** Whether there is an end to the way: rows to read, or the results of a search that the owner has shown. */
+const leadsSomewhere = ({ steps, shown, provedAt }: LearnedSteps): boolean =>
+  shown === true ? provedAt === '' && steps.some((s) => s.do === 'press_search') : steps.some(isRead);
 /** Every act names a control that was found before it, so that nothing is pressed which no step has named. */
 const namesItsControls = (steps: readonly LearnedStep[]): boolean => {
   const found = new Set<string>();
@@ -112,12 +120,13 @@ export function readSteps(json: string): LearnedSteps {
   }
   if (!FILE(found)) return wrong();
   const steps = found as LearnedSteps;
-  return namesItsControls(steps.steps) && steps.steps.some(isRead) ? steps : wrong();
+  return namesItsControls(steps.steps) && leadsSomewhere(steps) ? steps : wrong();
 }
 /** Whether code can keep these as a way to go again. */
-export function areSteps(steps: LearnedStep[]): boolean {
+export function areSteps(steps: LearnedStep[], more: Pick<LearnedSteps, 'shown'> = {}): boolean {
+  const file: LearnedSteps = { v: 1, host: 'a.example', version: 1, provedAt: '', ...more, steps };
   try {
-    return readSteps(JSON.stringify({ v: 1, host: 'a.example', version: 1, provedAt: '', steps })) !== null;
+    return readSteps(JSON.stringify(file)) !== null;
   } catch (e) {
     if (e instanceof XinuError) return false;
     throw e;

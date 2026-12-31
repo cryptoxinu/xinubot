@@ -31,6 +31,8 @@ export interface SiteSteps {
   usable(r: Reader, at: AtSite): LearnedSteps | null;
   /** The steps that code has proved here, whether or not it may take them now. */
   proved(r: Reader, at: AtSite): LearnedSteps | null;
+  /** The way to the results that the owner has shown, while code has proved none there (rule 102). */
+  shown(r: Reader, at: AtSite): LearnedSteps | null;
   /** Whether what a model finds there now may become steps. */
   mayLearn(r: Reader, at: AtSite): boolean;
   /** Whether the steps led nowhere again, after as many new ones as code learns within a week. */
@@ -43,6 +45,7 @@ export interface SiteSteps {
 export const NO_STEPS: SiteSteps = {
   usable: () => null,
   proved: () => null,
+  shown: () => null,
   mayLearn: () => false,
   needsLook: () => false,
   missed: () => undefined,
@@ -52,7 +55,12 @@ export const NO_STEPS: SiteSteps = {
 export const stepsFile = (bot: string, task: string, origin: string): string =>
   `${folderOf(bot, task)}/${fileOf(new URL(origin).host)}`;
 /** The steps of a site as its file holds them. A file that somebody else wrote and that is none counts as not there. */
-export function stepsAt(view: HomeView | null, bot: string, task: string, origin: string): LearnedSteps | null {
+export function stepsAt(
+  view: HomeView | null,
+  bot: string,
+  task: string,
+  origin: string,
+): LearnedSteps | null {
   const json = view?.read(stepsFile(bot, task, origin)) ?? null;
   if (json === null) return null;
   try {
@@ -62,6 +70,20 @@ export function stepsAt(view: HomeView | null, bot: string, task: string, origin
     if (e instanceof XinuError) return null;
     throw e;
   }
+}
+
+/** The file for a way that the owner has shown. Nobody has proved it, and code says so in it. */
+export function shownFile(
+  view: HomeView | null,
+  at: { bot: string; task: string; origin: string },
+  steps: LearnedStep[],
+): { path: string; text: string } {
+  const was = stepsAt(view, at.bot, at.task, at.origin);
+  const now: LearnedSteps = {
+    ...{ v: 1, host: new URL(at.origin).host, version: (was?.version ?? 0) + 1, provedAt: '' },
+    ...{ shown: true, steps },
+  };
+  return { path: stepsFile(at.bot, at.task, at.origin), text: `${JSON.stringify(now, null, 2)}\n` };
 }
 
 /** The steps of the sites of a task, as files in its folder: `sites/<host>.json` (R-381). */
@@ -86,6 +108,15 @@ export class StepBook implements SiteSteps {
     // Steps that go by themselves rest for a day after a site has sent the browser away (rule 61).
     const since = this.#p.clock.now() - DAY_MS;
     return wasRefused(r, source.origin, since) || this.#wasOver(r, at, since) ? null : steps;
+  }
+  /** One that came with a task from somewhere else is not theirs, whatever it says of itself (rule 89). */
+  shown(r: Reader, { row, task, source }: AtSite): LearnedSteps | null {
+    const home = this.#p.home();
+    const steps = stepsAt(home.view(r), row.bot, task.name, source.origin);
+    if (steps?.shown !== true || wasRefused(r, source.origin, this.#p.clock.now() - DAY_MS)) return null;
+    const [last] = changesOf(r, stepsFile(row.bot, task.name, source.origin), 1);
+    const isTheirs = last?.origin === 'owner' && (last.verb === 'create' || last.verb === 'edit');
+    return isTheirs ? steps : null;
   }
 
   mayLearn(r: Reader, at: AtSite): boolean {
@@ -134,10 +165,7 @@ export class StepBook implements SiteSteps {
     const path = stepsFile(row.bot, task.name, source.origin);
     const now = home.view(r)?.read(path) ?? null;
     return changesOf(r, path, VERSIONS).some(
-      (c) =>
-        c.actor === BY_CODE &&
-        c.verb !== 'revert' &&
-        home.sides(r, c.changeId).after.read(path) === now,
+      (c) => c.actor === BY_CODE && c.verb !== 'revert' && home.sides(r, c.changeId).after.read(path) === now,
     );
   }
   #wasOver(r: Reader, { row, source }: AtSite, since: number): boolean {

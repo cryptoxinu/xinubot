@@ -3,7 +3,7 @@ import { labelsIn } from '../../browser/which-account.ts';
 import type { RuleCheck, TaskJson, TaskSource } from '../schema/types.ts';
 
 /** The accounts of the owner at a site that the bot of a task may use, by the names that they have in Connections. */
-export type AccountsAt = (origin: string) => readonly NamedAccount[];
+export type AccountsAt = (origin: string) => readonly (NamedAccount & { isMine?: boolean })[];
 
 /** The words speak of who is signed in. "Work" alone is no account: "for my work trips" names none. */
 const SIGNS_IN =

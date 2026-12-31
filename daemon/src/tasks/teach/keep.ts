@@ -14,6 +14,9 @@ import { revise } from '../pick/runs.ts';
 import { STARTS_DO } from '../route/cues.ts';
 import { type ReadStatement, namedTask, tasksAt } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
+import { shownFile } from '../learned/book.ts';
+import { type MadeOfShown, isShownAgain, madeOfShown } from '../show/made.ts';
+import type { Shown } from '../show/shown.ts';
 import type { Home, Span, TaskJson } from '../schema/types.ts';
 import { mayPickUp, notAgain } from './again.ts';
 import {
@@ -102,6 +105,10 @@ import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 
 export type { Wish } from './asks.ts';
+/** What was shown as a task, and the one that does the same already. */
+export interface Seen extends MadeOfShown {
+  old: TaskJson | null;
+}
 
 /** Who is taught, and where it was said. */
 export interface Where {
@@ -486,6 +493,46 @@ export class Keep {
     return {
       ...{ text: '', home: 'task' as const, task: task.id },
       receipt: receiptOf('picked_up', info, task, notSure),
+    };
+  }
+  /** What a recording of the owner comes to, and the task that does the same already. It writes nothing. */
+  seen(r: Reader, w: Pick<Where, 'bot' | 'space' | 'threadId'>, shown: Shown): Seen | null {
+    const { view, tasks } = this.around(r, w);
+    const now = this.#p.clock.now();
+    const mine = (this.#p.places(r, w.bot, w.space).accountsAt?.(shown.origin) ?? []).filter((a) => a.isMine);
+    const [account] = shown.hasSecret && mine.length === 1 ? mine : [];
+    const o = {
+      ...{ id: this.#newTask(), at: now, today: dayIn(now, ownerZone(r)) },
+      ...{ taken: takenNames(view, w.bot), titles: tasks.map((x) => x.title) },
+      ...(account === undefined ? {} : { account: account.account }),
+    };
+    const made = madeOfShown(shown, o);
+    if (made === null) return null;
+    return { ...made, old: tasks.find((x) => isShownAgain(x, made.task)) ?? null };
+  }
+  /**
+   * The owner has said yes to what they showed (R-385). The way that they went is kept beside the task as steps that nobody
+   * has proved, so code goes them alone only once they gave the same rows as a model read (rule 102).
+   */
+  learnShown(t: Tx, w: Who & Pick<Where, 'space' | 'threadId'>, shown: Shown): Reply | null {
+    const seen = this.seen(t, w, shown);
+    if (seen === null) return null;
+    const { steps, open, old } = seen;
+    const task = old ?? seen.task;
+    const at = { bot: w.bot, task: task.name, origin: task.sources[0]?.origin ?? shown.origin };
+    const way = steps === null ? [] : [shownFile(this.#p.home().view(t), at, steps)];
+    if (old !== null) {
+      if (way.length === 0) return iDoThat(old);
+      const info = this.#commit(t, w, 'edit', way);
+      return {
+        ...{ text: `Done. In **${old.title}** I go there the way that you have shown me.`, home: 'task' },
+        ...{ task: old.id, receipt: receiptOf('changed', info, old) },
+      };
+    }
+    const info = this.#commit(t, w, 'create', [...filesOf(w.bot, task, w.space), ...way]);
+    return {
+      ...{ text: learntLine(task, codesOf(t, w.space, task)), home: 'task', task: task.id },
+      receipt: receiptOf('learnt', info, task, open),
     };
   }
   #fromRun(t: Tx, w: Where, did: Did, proposal: Proposal | null, madeBy: TaskJson['madeBy']) {

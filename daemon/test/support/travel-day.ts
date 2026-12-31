@@ -195,6 +195,7 @@ export async function travelDay(
     isTaught?: boolean;
     vaultUse?: true;
     before?: (d: TeachDay) => Promise<void>;
+    swap?: (m: DaemonModule) => DaemonModule;
   } = {},
 ): Promise<TravelDay> {
   const web = await startFixtureWeb(t);
@@ -203,7 +204,8 @@ export async function travelDay(
   servesTravel(web, sites);
   const moves: Move[] = [];
   const heard: string[] = [];
-  const swap = travelParts(web);
+  const parts = travelParts(web);
+  const swap: typeof parts = (m, root) => parts(o.swap?.(m) ?? m, root);
   const d = await teachDay(t, {
     ...{ web, browser: testChrome(web), swap, writes: () => TRIP, clockOff: fromJanuary() },
     ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
