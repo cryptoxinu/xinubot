@@ -208,7 +208,7 @@ struct TransportTests {
     let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: source) }
     try Data(count: 1000).write(to: source)
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     await #expect(throws: TransportError.hostSilent) {
       try await way.send(
         WireRequest(method: "POST", path: "/sum", headers: [:], body: .file(source, size: 2000)))
@@ -421,7 +421,7 @@ struct TransportTests {
   func rests() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock())
+    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
     _ = try await way.send(request("GET", "/bytes/1"))
     let asked = { host.gateway.seen.requests.count { $0 == "POST /v1/hello" } }
     way.woke()
@@ -439,16 +439,18 @@ struct TransportTests {
   func late() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock(factor: 10))
+    let way = host.phone(phone, clock: FastClock(factor: 4, whole: FastClock.requests))
     _ = try await way.send(request("GET", "/bytes/1"))
-    // There and back takes more than the second that it has, and less than three.
-    net.change { $0.delay = .milliseconds(70) }
+    // There and back takes more than the second that it has, and less than three. It is three or four pieces.
+    net.change { $0.delay = LinkLine.question / 4 / 2 }
     let file = Server.bytes(24 * LinkLimits.piece)
     let upload = Task { try await way.send(request("POST", "/sum", file)) }
     try await eventually("it is under way") {
       host.gateway.seen.requests.contains("POST /sum")
     }
+    // One question, at the opening. Each later look would ask so slow a line again, and dial again beside it.
     way.woke()
+    way.rested()
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
     #expect(net.dials.count == 2)
     #expect(try await String(decoding: upload.value.body, as: UTF8.self) == sha256Hex(file))
@@ -460,7 +462,9 @@ struct TransportTests {
   func onlyOne() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone, clock: FastClock(whole: FastClock.answers))
+    // That nobody else answers is known when the limit of a call has passed.
+    let whole = FastClock.answers.subtracting([LinkLimits.dial])
+    let way = host.phone(phone, clock: FastClock(factor: 5, whole: whole))
     _ = try await way.send(request("GET", "/bytes/1"))
     net.change { $0.stalls = true }
     way.woke()

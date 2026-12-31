@@ -45,10 +45,10 @@ struct RelayTests {
   func freeFirst() async throws {
     let host = try await host()
     defer { host.end() }
-    let first = way(to: host)
+    let first = way(to: host, whole: FastClock.requests)
     try await ask(first)
     #expect(first.state == .free && net.dialled == ["free"])
-    try await Task.sleep(for: LinkLine.second / 5)
+    try await Task.sleep(for: LinkLine.second + .milliseconds(500))
     #expect(net.dialled == ["free"], "ours was not needed")
 
     net.change { $0.silentRelays = ["free"] }
@@ -96,7 +96,7 @@ struct RelayTests {
   func losesLarge() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host, factor: 20)
+    let way = way(to: host, factor: 20, whole: FastClock.requests)
     try await ask(way)
     #expect(way.way == .free)
     net.change { $0.losesLarge = ["free"] }
@@ -114,7 +114,7 @@ struct RelayTests {
   func givenUp() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host, factor: 20)
+    let way = way(to: host, factor: 20, whole: FastClock.answers)
     try await ask(way)
     #expect(way.way == .free)
     await #expect(throws: (any Error).self) { try await way.send(request("GET", "/never")) }
@@ -171,7 +171,7 @@ struct RelayTests {
   func greetingLimit() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host, factor: 2)
+    let way = way(to: host, factor: 2, whole: FastClock.answers)
     defer { way.close() }
     let key = host.gateway.greeting.publicKey
     way.pinDaemon(key)
@@ -303,7 +303,7 @@ struct RelayTests {
   func relayGone() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host)
+    let way = way(to: host, whole: FastClock.requests)
     try await ask(way)
     net.change {
       $0.isDirect = true
@@ -373,7 +373,8 @@ struct RelayTests {
   func follow() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host)
+    // Ours takes no call at first, and is called again once the limit of that has passed.
+    let way = way(to: host, whole: FastClock.requests.subtracting([LinkLimits.dial]))
     try await ask(way)
     let own = LinkPlan(choice: .own, relays: [Self.own, Self.free])
     net.change { $0.silentRelays = ["own"] }
@@ -398,7 +399,7 @@ struct RelayTests {
   func apart() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = way(to: host)
+    let way = way(to: host, whole: FastClock.requests)
     try await ask(way)
     let plan = try #require(LinkPlan(choice: .auto, relays: [Self.own, Self.free]).only(.own))
     let trial = way.apart(plan)
@@ -417,7 +418,7 @@ struct RelayTests {
     // Each relay without the host costs the whole limit of a call, and the call that finds it has no longer.
     let way = way(
       to: host, relays: [Self.free], others: ["free", "second", "third"], factor: 5,
-      whole: FastClock.answers)
+      whole: FastClock.answers.subtracting([LinkLimits.dial]))
     try await ask(way)
     #expect(way.way == .free)
     #expect(net.dialled.count == 3 && net.dialled.count { $0 == "free" } == 1)

@@ -12,9 +12,12 @@ import XinuSync
 
 /// Time passes so many times faster, so that no test waits for a limit of seconds.
 struct FastClock: Clock {
-  /// What a line that lives has to answer within. The work for an answer takes a busy machine as long as ever, so a test
-  /// in which such a line must not be left gives it the whole time.
-  static let answers: Set<Duration> = [LinkLine.question, LinkLine.silence]
+  /// What the work itself has to be faster than. A busy machine does it no faster than ever, so a test in which nothing
+  /// may be dialled for that reason gives it the whole time, and shortens only the limits that it wants to see pass.
+  /// This one is for a first call and an ordinary request: neither asks for another line.
+  static let requests: Set<Duration> = [LinkLimits.dial, LinkLine.second, LinkTransport.doubt]
+  /// And this one for a line that is asked whether it lives.
+  static let answers = requests.union([LinkLine.question, LinkLine.silence])
   private static let start = ContinuousClock.now
 
   var factor = 20
