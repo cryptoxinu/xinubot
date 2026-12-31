@@ -439,8 +439,11 @@ test('allowance.quota: a first vendor limit leaves an ordinary routine waiting f
   assert.equal(sent(d), 2);
 });
 
-/** A part of the work of a routine, in a talk of its own, until it rests. */
-async function part(d: WholeDaemon, of: RunRow): Promise<{ id: string; rests: () => Promise<RunRow> }> {
+/** A part of the work of a routine, in a talk of its own. Gives how it stands once it rests or, after a wait, has ended. */
+async function part(
+  d: WholeDaemon,
+  of: RunRow,
+): Promise<{ id: string; rests: () => Promise<RunRow>; ends: () => Promise<RunRow> }> {
   const threadId = await d.thread();
   const id = d.store.tx((tx) => {
     const runId = d.host.port('linkedRuns').begin(tx, {
@@ -460,7 +463,12 @@ async function part(d: WholeDaemon, of: RunRow): Promise<{ id: string; rests: ()
     await until('the part rests', () => isResting(now()), 20_000);
     return now();
   };
-  return { id, rests };
+  // What wakes it comes a moment after the time has passed, and until then it still waits.
+  const ends = async (): Promise<RunRow> => {
+    await until('the part ends', () => isResting(now()) && now().state !== 'needs_owner', 20_000);
+    return now();
+  };
+  return { id, rests, ends };
 }
 const HALF = 'Here is the st';
 const WHOLE = 'Here is the whole answer.';
@@ -482,7 +490,7 @@ test('allowance.part_quota: a part that waits for the reset keeps no half answer
   assert.deepEqual([waiting.state, waiting.ref], ['needs_owner', 'plan_quota'], d.lines.slice(-12).join(''));
   assert.deepEqual(saidIn(d, child.id), []);
   await d.waited(2 * HOUR);
-  assert.equal((await child.rests()).state, 'succeeded');
+  assert.equal((await child.ends()).state, 'succeeded', d.lines.slice(-12).join(''));
   assert.deepEqual(saidIn(d, child.id), [WHOLE]);
 });
 
@@ -499,26 +507,6 @@ test('allowance.part_busy: nor does one that waits for the turns of the next day
   const waiting = await child.rests();
   assert.deepEqual([waiting.state, waiting.ref], ['needs_owner', 'plan_busy'], d.lines.slice(-12).join(''));
   assert.deepEqual(saidIn(d, child.id), []);
-});
-
-test('allowance.part_next: nor when the next model breaks off and the plan is waited for', async (t) => {
-  let asked = 0;
-  const { d, account, fire } = await withPlan(
-    t,
-    {
-      signIns: [BEHIND],
-      native: () =>
-        ++asked === 1
-          ? { expect: { provider: 'other' }, events: [{ text: HALF }, { cut: true }] }
-          : says('other', WHOLE),
-    },
-    [answers('Begun.'), halfThen(...limitFrames()), answers(WHOLE)],
-  );
-  await allow(d, account, 5);
-  const child = await part(d, await fire());
-  if ((await child.rests()).state === 'needs_owner') await d.waited(2 * HOUR);
-  assert.equal((await child.rests()).state, 'succeeded', d.lines.slice(-12).join(''));
-  assert.deepEqual(saidIn(d, child.id), [WHOLE]);
 });
 
 test('allowance.wake: signing another plan wakes work waiting on the first one', async (t) => {

@@ -389,29 +389,12 @@ export class Worker implements RunWorker {
         // The same of this turn alone: a limit after either cannot be cleanly restarted. A turn before it has ended and is
         // in the history, so a message that came meanwhile still goes to the next model.
         const activity = { any: false };
-        // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
-        // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
-        // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
-        // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
-        // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
-        // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
-        // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
-        // A leave that gives no turn is no such cause, so what the next model said counts, unless there was none (R-718).
-        const causeOf = (err: ErrorBody): ErrorBody => {
-          const from = o.fellBackFrom;
-          if (from === undefined || hasActed || activity.any || this.#mayNotRead(run, err)) return err;
-          const isSaid =
-            err.code === 'provider_auth' ||
-            err.code === 'out_of_budget' ||
-            (isLeaveRefusal(from) && !NOBODY.has(err.code));
-          return isSaid ? err : from;
-        };
         const end = await this.#show(turn, screen, o.progress, {
           activity,
           isOver: () => o.way !== null && this.#hasNumber(run) && !this.#mayRead(o.way.ref, run),
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
-          asksAgain: (e) => this.#asksAgain(run, causeOf(e)),
+          asksAgain: (e) => this.#asksAgain(run, e),
         });
         hasActed ||= activity.any;
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
@@ -439,7 +422,21 @@ export class Worker implements RunWorker {
           if (o.fallback && this.#mayNotRead(run, err)) return { fellBack: err };
           if (isTurnedDown(err))
             return this.#turnedDown(ctx, screen, err.details?.['refs'] as unknown as ModelRef[]);
-          return this.#ended(ctx, screen, causeOf(err));
+          // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
+          // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
+          // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
+          // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
+          // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
+          // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
+          // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
+          // A leave that gives no turn is no such cause, so what the next model said counts, unless there was none (R-718).
+          const isSaid =
+            err.code === 'provider_auth' ||
+            err.code === 'out_of_budget' ||
+            (o.fellBackFrom !== undefined && isLeaveRefusal(o.fellBackFrom) && !NOBODY.has(err.code));
+          if (o.fellBackFrom !== undefined && !hasActed && !isSaid && !this.#mayNotRead(run, err))
+            return this.#ended(ctx, screen, o.fellBackFrom);
+          return this.#ended(ctx, screen, err);
         }
         begun = true;
         // A message that came with the last word of the answer still belongs to this run (rule 26).
