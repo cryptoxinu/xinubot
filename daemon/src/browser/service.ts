@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { Labels, SitePage } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import type { Downloads } from '../engine/downloads.ts';
-import { ACTIVE, type Reader, isPaused, readRun } from '../engine/rows.ts';
+import { ACTIVE, type Reader, findRun, isPaused, readRun } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
 import { Quoted, XinuError, withMore } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
@@ -217,7 +217,7 @@ export class Browser implements BrowserService {
     });
     this.challenges = new Challenges({
       ...{ clock, store },
-      pin: (id, until, why) => this.tabs.pin(id, until, why),
+      pin: (id, until, why) => this.pin(id, until, why),
       unpin: (id) => this.tabs.unpin(id),
       keep: (id) => this.tabs.keep(id),
       isOver: (o, kind, asked) => (kind === 'challenge' ? this.#isPassed(o) : this.#isSignedIn(o, asked)),
@@ -409,6 +409,7 @@ export class Browser implements BrowserService {
     const site = mine();
     const chrome = site === null ? space : this.sites.profileOf(site);
     const bound = site?.binding ?? null;
+    this.#giveWay(() => this.tabs.isShort(1));
     const tab = await this.tabs.lease({ runId, space, as, chrome, bound }, { wait, signal });
     this.#changed();
     return tab;
@@ -1043,11 +1044,14 @@ export class Browser implements BrowserService {
       if (!isActive) this.files.forget(runId);
       if (!isActive) this.#refused.delete(runId);
       for (const o of this.tabs.ofRun(runId)) {
+        // The page of an errand can be the owner's by now. The errand lets go of it itself, or its pin runs out.
+        if (!isActive && o.pin?.why === 'errand') continue;
         if (!isActive) void this.drop(o).catch((e: unknown) => this.#p.failed('browser.close', e));
         else if (needs === 'approval' && o.pin === null)
           this.tabs.pin(o.id, this.#p.clock.now() + APPROVAL_MS, 'approval');
         else if (needs !== 'approval' && o.pin?.why === 'approval') this.tabs.unpin(o.id);
       }
+      if (!isActive) this.#giveWay(() => this.tabs.isShort());
     } catch (e) {
       this.#p.failed('browser.follow', e);
     }
@@ -1130,6 +1134,23 @@ export class Browser implements BrowserService {
     const all = this.tabs.all.filter((o) => o.space === space && this.tabs.line.holds(o.id));
     return all.find((o) => o.id === this.#last.get(space)) ?? all.at(-1) ?? null;
   }
+  /** Its run is over and the page is the owner's to go on with (rule 11), so no bot is at work there. */
+  isLeft({ runId, pin }: OpenTab): boolean {
+    if (runId === null || pin?.why !== 'errand') return false;
+    const run = this.#read((r) => findRun(r, runId));
+    return run === null || !ACTIVE.includes(run.state as never);
+  }
+  /**
+   * Pages that were left to the owner give their place to whoever needs one, the oldest first: they must not keep every
+   * other task out for a day. While the owner looks at the browser none of them goes.
+   */
+  #giveWay(isNeeded: () => boolean): void {
+    for (const o of this.tabs.all) {
+      if (this.#watchers > 0 || !isNeeded()) return;
+      if (o.hold !== null || this.#frozen.has(o.space) || !this.isLeft(o)) continue;
+      void this.drop(o).catch((e: unknown) => this.#p.failed('browser.close', e));
+    }
+  }
   /** The owner takes over, or gives back. The tabs of its runs stay for as long as that lasts. */
   freeze(space: string, on: boolean): void {
     if (on) this.#frozen.add(space);
@@ -1148,6 +1169,7 @@ export class Browser implements BrowserService {
       if (isOver) return;
       isOver = true;
       this.#watchers -= 1;
+      this.#giveWay(() => this.tabs.isShort());
       this.tabs.line.pass();
       this.running.used();
     };
@@ -1214,6 +1236,7 @@ export class Browser implements BrowserService {
     return this.running.state(space);
   }
   pin(id: string, until: number, why: PinReason): void {
+    if (why === 'errand' || why === 'challenge') this.#giveWay(() => this.tabs.isPinFull(id));
     this.tabs.pin(id, until, why);
   }
   unpin(id: string): void {
