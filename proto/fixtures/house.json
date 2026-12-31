@@ -281,11 +281,11 @@
               "part": "prt_00000000000000000000000001",
               "result": "failed",
               "at": 1800000032501,
-              "words": "The front door is jammed. It did not lock."
+              "words": "“Front door” is jammed. It did not lock."
             }
           ],
           "code": "house_refused",
-          "words": "The front door is jammed. It did not lock."
+          "words": "“Front door” is jammed. It did not lock."
         }
       }
     ]
@@ -406,7 +406,7 @@
               "part": "prt_00000000000000000000000001",
               "result": "sent",
               "at": 1800000034200,
-              "words": "Locking the front door ..."
+              "words": "Locking “Front door” ..."
             }
           ]
         }

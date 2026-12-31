@@ -153,7 +153,7 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   })) as unknown as HouseSceneAnswer;
   assert.deepEqual(
     [kept.name, kept.kind, words],
-    ['Reading', 'scene', 'Saved: Reading, with Floor lamp as it is now.'],
+    ['Reading', 'scene', 'Saved: Reading, with “Floor lamp” as it is now.'],
   );
   await assert.rejects(change('POST', '/house/scenes', { name: 'Office' }), /conflict/, 'a room has it');
   // What it learnt of his words stands in "What it knows about you", and each line takes itself back.

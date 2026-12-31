@@ -1,4 +1,4 @@
-import type { MessageBlock } from '@xinu/proto';
+import type { HouseView, MessageBlock } from '@xinu/proto';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import { orderRun } from '../../engine/again.ts';
@@ -6,6 +6,8 @@ import type { Reader } from '../../engine/rows.ts';
 import type { Clock } from '../../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import type { Tx } from '../../store/index.ts';
+import { OWN } from '../far/where.ts';
+import { type OneHouse, chosen, housesIn, readIn } from '../far/which.ts';
 import type { House } from '../house.ts';
 import { type Value, isOfNow, stateOf } from '../model.ts';
 import { namedIn } from '../orders.ts';
@@ -14,7 +16,7 @@ import { type PartRow, readParts } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
 import type { Target } from '../acts.ts';
 import { stepIn, volumeIn } from '../volume.ts';
-import { ALREADY_ALONG, NOTHING_PLAYS, listed, playsAlong } from '../words.ts';
+import { ALREADY_ALONG, NOTHING_PLAYS, listed, partName, playsAlong } from '../words.ts';
 import {
   type MediaSaid,
   type MediaWish,
@@ -75,21 +77,33 @@ export class MediaTalk {
   }
 
   async handle(m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> {
-    const { house, talk, clock } = this.#p;
-    const speakers = ctx.read((r) => readParts(r).filter(isSpeaker));
+    const { talk, clock } = this.#p;
+    const all = ctx.read((r) => readParts(r).filter(isSpeaker));
     const bare = withoutSpotify(m.words);
-    if (speakers.length === 0 && bare === null) return 'pass';
+    if (all.length === 0 && bare === null) return 'pass';
+    const at = { ...m, words: bare ?? m.words };
+    const read = ctx.read((r) =>
+      this.#inOneHouse(r, at, all, (view, ids, words) => mediaSaid(words, view, ids)),
+    );
+    const names =
+      read !== null
+        ? null
+        : ctx.read((r) =>
+            this.#inOneHouse(r, at, all, (view, ids, words) => {
+              const found = namesSaid(words, view, ids);
+              return found.length === 0 ? null : found;
+            }),
+          );
+    const one = read ?? names;
+    const speakers = one?.speakers ?? all;
     const ids = new Set(speakers.map((p) => p.id));
-    const words = bare ?? m.words;
-    const read = ctx.read((r) => mediaSaid(words, house.view(r), ids));
-    const saved = read === null ? ctx.read((r) => namesSaid(words, house.view(r), ids)) : [];
-    const said = saved.length === 0 ? read : await this.#saved(saved, speakers);
+    const said = names === null ? (read?.means ?? null) : await this.#saved(names.means, speakers);
     // What came from there may well play on a speaker of the house, and that one can be paused.
     const isHeard =
       said !== null && (said.wish.do === 'favourite' || !['play', 'same'].includes(said.wish.do));
-    const plays = ctx.read((r) => readParts(r).some((p) => isSpeaker(p) && isPlaying(p)));
+    const plays = speakers.some(isPlaying);
     if (bare !== null && !(isHeard && (plays || said.wish.do === 'favourite'))) {
-      if (read === null && saved.length === 0) return 'pass';
+      if (!ctx.read((r) => this.#isOfMusic(r, bare, all))) return 'pass';
       return { handled: (t) => this.#p.noSpotify(t, { threadId: m.threadId, runId: m.runId }) };
     }
     const last = ctx.read((r) => this.#lastBefore(r, m));
@@ -100,9 +114,10 @@ export class MediaTalk {
     // The music plays, and the heating was just spoken of: which of the two "it" is, a model reads from the talk.
     if (isAlone && said.isVague && ctx.read((r) => this.#isOfOther(r, m, ids))) return 'pass';
     await this.#look(speakers);
+    const speakersNow = (r: Reader): PartRow[] => readParts(r).filter((p) => isSpeaker(p) && ids.has(p.id));
     const found = ctx.read((r) => {
       const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
-      const all = readParts(r).filter(isSpeaker);
+      const all = speakersNow(r);
       const playing = all.filter(isPlaying).map((p) => p.id);
       const mine = last?.isJustSaid === true || last?.parts.some((id) => playing.includes(id)) ? last : null;
       return {
@@ -113,15 +128,45 @@ export class MediaTalk {
     });
     const { plan } = found;
     if (plan === null) return 'pass';
-    const at = { threadId: m.threadId, runId: m.runId };
+    const place = { threadId: m.threadId, runId: m.runId };
     return {
       handled: (t) => {
-        if ('line' in plan) return talk.say(t, at, plan.line);
-        if ('ask' in plan) return talk.which(t, at, plan.ask, { ability: 'media', value: plan.value });
+        if ('line' in plan) return talk.say(t, place, plan.line);
+        if ('ask' in plan) return talk.which(t, place, plan.ask, { ability: 'media', value: plan.value });
         this.#remember(m.threadId, { ...plan.last, at: clock.now(), message: m.id, runId: m.runId });
-        return talk.carry(t, at, plan.targets, { ...found, also: plan.also });
+        if (one !== null) talk.last.keep(m.threadId, one.home);
+        return talk.carry(t, place, plan.targets, { ...found, also: plan.also });
       },
     };
+  }
+
+  /** Whether it asks for music at all, wherever that would play. */
+  #isOfMusic(r: Reader, words: string, all: readonly PartRow[]): boolean {
+    const [view, ids] = [this.#p.house.view(r), new Set(all.map((p) => p.id))];
+    return mediaSaid(words, view, ids) !== null || namesSaid(words, view, ids).length > 0;
+  }
+  /**
+   * What is said in the one house of which it is said. Null: it means nothing here, or nobody can tell which house it is.
+   */
+  #inOneHouse<T>(
+    r: Reader,
+    m: FirstMessage,
+    all: readonly PartRow[],
+    read: (view: HouseView, speakers: ReadonlySet<string>, words: string) => T | null,
+  ): { means: T; speakers: PartRow[]; home: string } | null {
+    const { house, talk } = this.#p;
+    const speakersOf = ({ id }: OneHouse): PartRow[] => all.filter((p) => (p.home ?? OWN) === id);
+    const { readings } = readIn(m.words, housesIn(house.view(r)), (words, h) => {
+      const there = speakersOf(h);
+      return there.length === 0 ? null : read(h.view, new Set(there.map((p) => p.id)), words);
+    });
+    const row = r.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id]);
+    const one = chosen(r, readings, {
+      device: String(row?.['device_id']),
+      last: talk.last.in(m.threadId),
+    });
+    if (one === null) return null;
+    return { means: one.means, speakers: speakersOf(one.house), home: one.house.id };
   }
 
   /** Of what they may have named that which is saved there. Null: nothing is called so, and they may mean anything. */
@@ -310,6 +355,6 @@ function onePerGroup(of: readonly PartRow[]): PartRow[] {
 /** Those that go along with it, by name: the card shows only the one that was asked. */
 function alongOf(leads: readonly PartRow[], all: readonly PartRow[]): string {
   const others = new Set(leads.flatMap(groupOf));
-  const names = all.filter((p) => others.has(p.id) && !leads.includes(p)).map((p) => p.name);
+  const names = all.filter((p) => others.has(p.id) && !leads.includes(p)).map(partName);
   return names.length === 0 ? '' : ` ${playsAlong(listed(names), names.length)}`;
 }

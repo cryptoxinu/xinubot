@@ -26,7 +26,10 @@ public struct HomeBook: Codable, Sendable, Equatable {
     public let word: HomeWord
     public let at: Date
 
-    public init(_ word: HomeWord, at: Date) { (self.word, self.at) = (word, at) }
+    public let home: String?
+    public init(_ word: HomeWord, at: Date, home: String? = nil) {
+      (self.word, self.at, self.home) = (word, at, home)
+    }
   }
   /// Nil: the owner has not turned this on.
   public var place: HomePlace?

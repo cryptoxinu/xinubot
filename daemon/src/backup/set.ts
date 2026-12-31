@@ -100,8 +100,10 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'noted_tries',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
+  'house_homes',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
-  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence', 'house_habits'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence', 'house_whereabouts'],
+  'house_habits',
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
   ...[
     'vault_items',
@@ -175,6 +177,9 @@ export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
   },
   // An old one would take a house away again after a restore.
   house_doing: { why: 'what the program of the house on this Mac has not answered yet' },
+  house_waiting: {
+    why: 'an order that waited for a house elsewhere makes no sense any more after a restore',
+  },
   // What was made with one is emptied in the copy too, see `without-health.ts`.
   health_days: { why: 'the numbers from Apple Health, which are in no copy (R-642)' },
   // An old copy knows nothing of what was switched off since. After a restore every camera is off (R-639).

@@ -27,7 +27,11 @@ final class DeviceRemoval: Identifiable {
   init(_ device: DeviceRecord, workspace: Workspace) {
     self.device = device
     self.workspace = workspace
+    if isHelper { why = .unused }
   }
+
+  /// It began nothing, reads nothing and has nothing in the vault, so there is nothing to ask before it goes.
+  var isHelper: Bool { device.kind == .node }
 
   nonisolated var id: DeviceId { device.id }
   var canRemove: Bool { why != nil && !isBusy && workspace.link.isLive }

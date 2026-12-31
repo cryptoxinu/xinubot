@@ -136,7 +136,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     #expect(house.program == "/usr/bin/sandbox-exec" && house.keepsResponsibility)
     #expect(house.arguments == ["-p", "(version 1)", "/bin/x", "y"])
     #expect(!LaunchPlan(program: "/bin/x", arguments: [], data: data).keepsResponsibility)
-    #expect(HostChild.allCases.filter(\.keepsResponsibility) == [.house, .near])
+    #expect(HostChild.allCases.filter(\.keepsResponsibility) == [.house, .helper, .near])
   }
 
   @Test func withoutAProfileOrWithAChangedFileNothingIsStarted() async throws {

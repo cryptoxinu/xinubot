@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCompat
 import XinuPlatform
+import XinuProtocol
 import XinuSync
 
 /// Whether this phone says when its owner comes home and leaves. The place stays on the phone.
@@ -9,7 +10,11 @@ public struct RoomsHome: View {
   private let desk: HomeDesk
   @Environment(\.dynamicTypeSize) private var textSize
 
-  public init(desk: HomeDesk) { self.desk = desk }
+  private let houses: [HouseElsewhere]
+  public init(desk: HomeDesk, houses: [HouseElsewhere] = []) {
+    self.desk = desk
+    self.houses = houses
+  }
 
   public var body: some View {
     ScrollView { content.padding(.bottom, Space.xl) }
@@ -27,6 +32,22 @@ public struct RoomsHome: View {
       if let more = PresenceWords.more(desk) {
         Text(verbatim: more).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("home.more")
+      }
+      if !houses.isEmpty {
+        Text("This iPhone watches one house at a time. Choose the house you’re in now.")
+          .font(Letters.second).foregroundStyle(Tint.text2)
+        ForEach(houses, id: \.id) { house in
+          WordButton(
+            .ink, id: "home.remote.\(house.id)",
+            action: {
+              Task { await desk.turnOn(home: house.id) }
+            }
+          ) {
+            Text(
+              verbatim: desk.home == house.id && desk.isOn
+                ? "Watching \(house.name)" : "I’m at \(house.name)")
+          }.disabled(desk.isBusy)
+        }
       }
       acts
       Text(verbatim: PresenceWords.stays).font(Letters.small).foregroundStyle(Tint.text2)
@@ -62,7 +83,7 @@ public struct RoomsHome: View {
 /// What the page says of each state.
 @MainActor private enum PresenceWords {
   static let stays =
-    "Where you live stays on this iPhone. Your server hears only “home” or “away”."
+    "Your location stays on this iPhone. Your server hears which house you chose and whether you’re there."
 
   static func lead(_ desk: HomeDesk) -> String {
     if desk.isBusy { return "Finding out where this iPhone is…" }

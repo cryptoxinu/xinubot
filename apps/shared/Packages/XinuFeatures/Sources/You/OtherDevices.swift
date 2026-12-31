@@ -9,6 +9,8 @@ struct OtherDevices: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  /// They have rows and pages of their own.
+  var helpers: Set<DeviceId> = []
   @State private var answer = Reading<DevicesAnswer>()
   @State private var removal: DeviceRemoval?
 
@@ -17,6 +19,7 @@ struct OtherDevices: View {
     let new = Set(workspace.newDevices.map(\.id))
     return (answer.value?.devices ?? []).filter {
       $0.state == .enrolled && $0.id != workspace.deviceId && !new.contains($0.id)
+        && !helpers.contains($0.id)
     }
   }
 
@@ -69,7 +72,8 @@ struct OtherDevices: View {
   }
 
   private func line(_ device: DeviceRecord) -> String {
-    let rights = device.canApprove ? "Can approve" : "Cannot approve"
+    let rights =
+      device.kind == .node ? "Only helps" : device.canApprove ? "Can approve" : "Cannot approve"
     guard let seen = device.lastSeenAt else { return rights }
     return "\(rights). Last here \(Words.at(Date(millis: seen), now: workspace.now()))"
   }
@@ -84,12 +88,15 @@ struct OtherDevices: View {
 }
 
 extension View {
-  func asksToRemoveDevice(_ selection: Binding<DeviceRemoval?>, face: @escaping (Slug) -> BotFace?)
-    -> some View
-  {
+  /// Call `gone` only after removal succeeds.
+  func asksToRemoveDevice(
+    _ selection: Binding<DeviceRemoval?>, gone: (() -> Void)? = nil,
+    face: @escaping (Slug) -> BotFace?
+  ) -> some View {
     self.sheet(item: selection) { removal in
       RemoveDevicePage(model: removal, face: face) {
         selection.wrappedValue = nil
+        if removal.isOver { gone?() }
       }.sheetLook()
     }
   }
@@ -130,7 +137,19 @@ struct RemoveDeviceContent: View {
       .app, state: .needs,
       title: Text(MarkedText.attributed("Remove “\(model.device.name)”?")),
       line: Text(
-        "It can no longer read, write or approve anything. To use it again you pair it anew."))
+        model.isHelper
+          ? "Everything that it was allowed to do ends now, and the house it stands in leaves Rooms with all its things. To use it again you pair it anew."
+          : "It can no longer read, write or approve anything. To use it again you pair it anew."))
+    if !model.isHelper { questions }
+    if let problem = model.problem {
+      NoteLine(
+        symbol: "exclamationmark.triangle", text: Text(verbatim: problem), tint: Tint.danger
+      )
+      .accessibilityIdentifier("remove.problem")
+    }
+  }
+
+  @ViewBuilder private var questions: some View {
     card {
       AnswerRow(
         Text("I lost it, or somebody has it"), isPicked: model.why == .lost, id: "remove.lost"
@@ -143,12 +162,6 @@ struct RemoveDeviceContent: View {
     left.disabled(model.isBusy)
     if let count = model.onlyThere, count > 0 { hidden(count) }
     if model.isNotCounted { notCounted }
-    if let problem = model.problem {
-      NoteLine(
-        symbol: "exclamationmark.triangle", text: Text(verbatim: problem), tint: Tint.danger
-      )
-      .accessibilityIdentifier("remove.problem")
-    }
   }
 
   private var left: some View {

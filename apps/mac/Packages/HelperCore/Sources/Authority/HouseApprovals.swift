@@ -1,7 +1,7 @@
 /// The keys whose signature opens a way into the home, for the program that speaks with the things there
 /// (`daemon/src/house/local/authority.ts`). A key counts here as it counts for everything else that the owner signs.
-public struct HouseApprovals: Encodable, Sendable, Equatable {
-  public struct Key: Encodable, Sendable, Equatable {
+public struct HouseApprovals: Codable, Sendable, Equatable {
+  public struct Key: Codable, Sendable, Equatable {
     public let id: String
     public let device: String
     public let pub: String

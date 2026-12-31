@@ -461,7 +461,7 @@
         asked.owner, [.device], by: device, epoch: epoch, at: now().millis)
       guard case .device(let new) = body else { throw refusal(.approvalMismatch) }
       let offer = PairingOffer(
-        offerId: new.offerId, name: new.name, kind: new.deviceKind == .mac ? .mac : .phone,
+        offerId: new.offerId, name: new.name, kind: .init(rawValue: new.deviceKind.rawValue)!,
         signPub: new.signPub, approvePub: new.approvePub, link: new.link,
         hostInstalled: new.hostInstalled, issuedAt: new.offerIssuedAt,
         expiresAt: new.offerExpiresAt, proof: asked.proof)
@@ -475,6 +475,7 @@
       if offer.hostInstalled { besideHost.insert(id) }
       enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
       names[id] = offer.name
+      if offer.kind == .node { kinds[id] = .node }
       offered[id] = (asked.hostTag, Self.place)
       isStillAsked = false
       append(
@@ -1358,7 +1359,7 @@
         return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
-        if case .question = card.body, fields["session"] != nil {
+        if card.body.isProvable, fields["session"] != nil {
           let reply = try read(CardAnswerRequest.self, body)
           if let proof = reply.session {
             try check(proof, op: op, thread: card.id, words: reply.answer, device)
@@ -2560,6 +2561,17 @@
     }
     /// By the app. The daemon ends one with `end`.
     var isClosed: Bool { closed.withLock { $0 } }
+  }
+
+  extension CardRecord.Body {
+    /// Whose answer the daemon holds to the proof of an open app: a question, and in which house something is meant.
+    fileprivate var isProvable: Bool {
+      switch self {
+      case .question: true
+      case .house(let card): card.ask?.kind == .house
+      default: false
+      }
+    }
   }
 
   extension FeatureState {

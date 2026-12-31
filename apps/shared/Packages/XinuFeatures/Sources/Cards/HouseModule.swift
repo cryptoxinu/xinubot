@@ -39,6 +39,12 @@ public enum HouseModule: CardModule {
             id: "pick.\(part.id)", title: "\(name)", style: .choice,
             effect: now("pick", ["part": .string(part.id)]))
         }
+      case .house:
+        return (ask.homes ?? []).map { home in
+          CardAction(
+            id: "house.\(home.home ?? "own")", title: "\(home.name)", style: .choice,
+            effect: now("house", home.home.map { ["home": .string($0)] } ?? [:]))
+        }
       case .do:
         return [
           CardAction(id: "no", title: "Not now", effect: now("no")),

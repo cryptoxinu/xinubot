@@ -39,6 +39,8 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   calls: { why: 'the sheets and calls of the real line, with what the owner signed' },
   call_callbacks: { why: 'where the owner is reached by phone, and a code that is on its way' },
   house_doing: { why: 'what the program of the real house has not answered yet' },
+  house_waiting: { why: 'orders for a house elsewhere, whose Mac calls the real daemon alone' },
+  house_whereabouts: { why: 'in which house a phone is, which it tells the real daemon alone' },
   house_presence: { why: 'who is at home, which the phones tell the real daemon alone' },
   host_state: { why: 'how this Mac is and what it was asked, which a try-out does not hear' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },

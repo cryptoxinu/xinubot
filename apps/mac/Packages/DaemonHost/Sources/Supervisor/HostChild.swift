@@ -10,6 +10,8 @@ enum HostChild: String, Sendable, CaseIterable {
   case link
   /// Speaks with the devices at home.
   case house
+  /// The same for the house in which this Mac stands, when it helps the bot of another Mac (R-683).
+  case helper
   /// Speaks with one device at home, for a connector.
   case near
   /// Runs the bot's Mac.
@@ -19,7 +21,7 @@ enum HostChild: String, Sendable, CaseIterable {
 
   /// macOS counts what it does as done by this app: the question "Local Network" names Xinu Host, and every other
   /// permission of this app is lent too. So such a one runs inside a profile that takes them away again.
-  var keepsResponsibility: Bool { self == .house || self == .near }
+  var keepsResponsibility: Bool { [.house, .helper, .near].contains(self) }
 }
 
 extension RunningDaemon {

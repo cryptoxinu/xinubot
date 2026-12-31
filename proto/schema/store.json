@@ -3245,6 +3245,7 @@
         "id": { "type": "text", "mark": "metadata" },
         "name": { "type": "text", "mark": "content" },
         "ord": { "type": "integer", "mark": "metadata" },
+        "home": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "name_by": { "type": "text", "optional": true, "mark": "metadata" }
       },
@@ -3263,6 +3264,7 @@
         },
         "reach_since": { "type": "integer", "mark": "metadata" },
         "added_at": { "type": "integer", "mark": "metadata" },
+        "home": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -3383,6 +3385,7 @@
         "id": { "type": "integer", "mark": "metadata" },
         "kind": { "type": "text", "values": ["add", "remove", "forget"], "mark": "metadata" },
         "ref": { "type": "text", "optional": true, "mark": "metadata" },
+        "home": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -3478,6 +3481,43 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "house_homes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_whereabouts": {
+      "columns": {
+        "device_id": { "type": "text", "mark": "metadata" },
+        "home": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["home", "away", "unknown"], "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["device_id", "home"]
+    },
+    "house_waiting": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "home": { "type": "text", "mark": "metadata" },
+        "part_id": { "type": "text", "mark": "metadata" },
+        "ability": { "type": "text", "mark": "metadata" },
+        "value": { "type": "json", "mark": "content" },
+        "needs_signature": { "type": "integer", "mark": "metadata" },
+        "quiet": { "type": "integer", "mark": "metadata" },
+        "require_group": { "type": "json", "optional": true, "mark": "metadata" },
+        "state": { "type": "text", "values": ["waiting", "sent", "ended"], "mark": "metadata" },
+        "dispatch": { "type": "integer", "optional": true, "mark": "metadata" },
+        "cause": { "type": "text", "mark": "metadata" },
+        "log_id": { "type": "integer", "mark": "metadata" },
+        "until": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
     },
     "health_days": {
       "columns": {

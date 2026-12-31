@@ -983,7 +983,7 @@ export interface OwnerDevice {
   offerIssuedAt: number;
   offerExpiresAt: number;
   name: string;
-  deviceKind: "mac" | "phone";
+  deviceKind: "mac" | "phone" | "node";
   signPub: string;
   approvePub?: string;
   link?: OfferedLink;
@@ -1359,7 +1359,7 @@ export interface PairingOffer {
   v: 1;
   offerId: string;
   name: string;
-  kind: "phone" | "mac";
+  kind: "phone" | "mac" | "node";
   signPub: string;
   approvePub?: string;
   link?: OfferedLink;
@@ -2785,6 +2785,7 @@ export interface HousePart {
   ofAccount?: boolean;
   built?: boolean;
   look?: HouseLookable;
+  home?: DeviceId;
 }
 
 /** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on. */
@@ -2799,6 +2800,7 @@ export interface HouseRoom {
   id: RoomId;
   name: string;
   order: number;
+  home?: DeviceId;
 }
 
 export interface HouseGroup {
@@ -2827,6 +2829,7 @@ export interface HouseLink {
   reach: HouseReach;
   since: Millis;
   devices: number;
+  home?: DeviceId;
 }
 
 /** shown is what it says of itself, as a quotation. says is ours: what it is and how it can be added. */
@@ -2840,6 +2843,7 @@ export interface HouseCandidate {
   isNew: boolean;
   kind?: HouseKind;
   maker?: string;
+  home?: DeviceId;
 }
 
 export interface HouseCounts {
@@ -2858,9 +2862,19 @@ export interface HouseDevice {
   reach: HouseReach;
   since: Millis;
   room?: RoomId;
+  home?: DeviceId;
 }
 
-/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices. */
+/** Another house of the owner, whose things a Mac of theirs that stands there reaches. id: that Mac. place: here, it answers and stands in that house; away, it does not; unknown, nobody can say it yet. line: how the things there are, or why they cannot be reached. */
+export interface HouseElsewhere {
+  id: DeviceId;
+  name: string;
+  place: "here" | "away" | "unknown";
+  line: string;
+  since?: Millis;
+}
+
+/** homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -2875,6 +2889,7 @@ export interface HouseView {
   often?: PartId[];
   counts: HouseCounts;
   held?: HouseHeld;
+  homes?: HouseElsewhere[];
   homeMark?: string;
   discoveryOff?: boolean;
   network?: HouseNetwork;
@@ -3952,14 +3967,22 @@ export interface HouseBefore {
   at?: Millis;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. steps, when it is more than one thing: what is done, in this order, instead of set. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
-  kind: "which" | "do" | "sign";
+  kind: "which" | "do" | "sign" | "house";
+  message?: MessageId;
+  homes?: HouseAskHome[];
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
   ordered?: boolean;
   steps?: HouseAskStep[];
+}
+
+/** Without a home it is the house of the server. */
+export interface HouseAskHome {
+  home?: DeviceId;
+  name: string;
 }
 
 /** A scene, or its parts and what each of them is put to. */
@@ -3969,7 +3992,7 @@ export interface HouseAskStep {
   set: HouseSetting[];
 }
 
-/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card. */
+/** Answers: {action: undo}; {action: pick, part}; {action: house, home}, without home for the house of the server; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card. */
 export interface HouseCard {
   line: string;
   parts: HouseCardPart[];
@@ -8825,6 +8848,49 @@ export interface SecretRequest {
   value: string;
 }
 
+/** The further Macs of the owner that help the bot. open: whether one can be added in this version at all. */
+export interface NodesAnswer {
+  open: boolean;
+  nodes: NodeView[];
+}
+
+/** One of them. line: how it is, in one sentence. house: what the owner has signed for the house it stands in; nothing until then. canHouse: it can be there for a house now, and here is the network that would be meant, a hash that names none. What is signed is a thing_setting with the key node:<id>:ns:house and the value {v, name, mark}; null takes it back. */
+export interface NodeView {
+  id: DeviceId;
+  name: string;
+  online: boolean;
+  lastSeenAt: Millis;
+  line: string;
+  canHouse: boolean;
+  here?: Base64Url32;
+  house?: NodeHouse;
+  canLend?: NodeLending;
+  mayLend?: NodeLending;
+  lent?: NodeLentNow;
+}
+
+/** canLend: what is turned on at that Mac. mayLend: what the owner has signed, as the thing_setting node:<id>:ns:desk or node:<id>:ns:shell with the value {v}. desk: one program or the screen. shell: commands in a folder. */
+export interface NodeLending {
+  desk: boolean;
+  shell: boolean;
+}
+
+/** A piece of work that is going on in that Mac. what: the program, the screen or the folder, in words. held: somebody is at that Mac, so the bot stands still. computer: where the owner sees it, when there is something to see. */
+export interface NodeLentNow {
+  what: string;
+  work: string;
+  bot: string;
+  since: Millis;
+  held: boolean;
+  computer?: ComputerId;
+}
+
+export interface NodeHouse {
+  name: string;
+  isThere: boolean;
+  devices: number;
+}
+
 /** What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it. */
 export interface SecretOnceRequest {
   clientOpId: ClientOpId;
@@ -9100,6 +9166,12 @@ export interface HouseReadAnswer {
   asOf: Millis;
 }
 
+/** home: look in that house elsewhere, through the Mac there. */
+export interface HouseFindRequest {
+  clientOpId: ClientOpId;
+  home?: DeviceId;
+}
+
 export interface HouseFindAnswer {
   until: Millis;
 }
@@ -9114,6 +9186,7 @@ export interface HousePairRequest {
   clientOpId: ClientOpId;
   proof: HouseProof;
   candidate?: string;
+  home?: DeviceId;
 }
 
 export interface HousePairAnswer {
@@ -9160,11 +9233,12 @@ export interface HouseGroupPatch {
   members?: HouseMember[];
 }
 
-/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last. */
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last. home: of that house elsewhere, and without it of the house of the server. */
 export interface HousePresenceRequest {
   clientOpId: ClientOpId;
   state: "home" | "away" | "unknown";
   at: Millis;
+  home?: DeviceId;
 }
 
 /** One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`. */
@@ -9198,11 +9272,12 @@ export interface HouseRuleTry {
   version: number;
 }
 
-/** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
+/** Saves the lights, plugs and blinds of one house as they are now, or those of parts. A scene of this name is made anew. home: in that house elsewhere, and without it in the house of the server; parts say it themselves. */
 export interface HouseSceneRequest {
   clientOpId: ClientOpId;
   name: string;
   parts?: PartId[];
+  home?: DeviceId;
 }
 
 export interface HouseSceneAnswer {
@@ -10204,11 +10279,23 @@ export interface BackupStored {
   size: number;
 }
 
+export interface HouseTrustRequest {
+  deviceId: DeviceId;
+  challenge: string;
+}
+
+export interface HouseTrustAnswer {
+  body: string;
+  signature: string;
+  hostPub: string;
+}
+
 export interface NodeHelloParams {
   protocolVersion: number;
   appVersion: string;
   osVersion: string;
   platform: "mac";
+  challenge?: string;
 }
 
 export interface NodeApprover {
@@ -10223,6 +10310,198 @@ export interface NodeHelloResult {
   epoch: number;
   approved: JsonObject;
   approvers: NodeApprover[];
+}
+
+/** One start of the program of the house on a further Mac. What another run says counts for nothing. */
+export interface NodeRun {
+  run: number;
+}
+
+/** mark: the network that the owner has signed as that house. In any other one nothing starts there and the answer is `conflict`, and the program ends when the network becomes another one. */
+export interface NodeHouseStart {
+  run: number;
+  mark: Base64Url32;
+}
+
+/** One line of the channel of xinu-house, as it is. */
+export interface NodeHouseLine {
+  run: number;
+  line: string;
+}
+
+/** A folder that the owner has chosen on that Mac itself. Nothing outside of one is reached, also not through a link in it. */
+export interface NodeFolder {
+  id: string;
+  name: string;
+}
+
+export interface NodeFolders {
+  folders: NodeFolder[];
+}
+
+/** path is within the folder, with / between its parts, and never begins with one. */
+export interface NodeFileEntry {
+  path: string;
+  kind: "file" | "folder";
+  size?: number;
+  modifiedAt: Millis;
+}
+
+/** What is right in path, by name. after: the last path of the answer before. */
+export interface NodeFileListParams {
+  folder: string;
+  path: string;
+  after?: string;
+  limit: number;
+}
+
+/** Files in all of the folder whose name or text holds every one of the words, the newest first. */
+export interface NodeFileFindParams {
+  folder: string;
+  words: string[];
+  limit: number;
+}
+
+export interface NodeFileEntries {
+  entries: NodeFileEntry[];
+  isAll: boolean;
+}
+
+/** ifModifiedAt: of the piece before. Another one by now, and the answer is `conflict`, so that no file is put together out of two. */
+export interface NodeFileReadParams {
+  folder: string;
+  path: string;
+  offset: number;
+  length: number;
+  ifModifiedAt?: Millis;
+}
+
+export interface NodeFilePiece {
+  data: string;
+  size: number;
+  modifiedAt: Millis;
+}
+
+/** A loan of that Mac for one piece of work that the owner has ordered. app: one program, by its id or by the name that is shown there, and nothing of any other one is seen or used; or screen: all of it. folder: a folder there, by its whole path or from ~, in which commands may run. bot and work are what that Mac shows its owner all the time. lend: another one for each. At most one at a time; a new one ends the one before. */
+export interface NodeLendParams {
+  lend: number;
+  screen: boolean;
+  app?: string;
+  folder?: string;
+  bot: string;
+  work: string;
+}
+
+/** What was lent, as that Mac understood it. width and height: of its screen, in points. app and folder: the one that is meant. */
+export interface NodeLent {
+  width: number;
+  height: number;
+  app?: VmProgram;
+  folder?: string;
+}
+
+export interface NodeLendId {
+  lend: number;
+}
+
+/** gen: the number of the control that the bot has seen. For a sight, confirm reads the form of a target in the previous look. */
+export interface NodeLendGen {
+  confirm?: VmTarget;
+  lend: number;
+  gen: number;
+}
+
+/** frozen: nothing but the view and the input of the owner goes on. */
+export interface NodeLendFreeze {
+  lend: number;
+  gen: number;
+  frozen: boolean;
+}
+
+/** One event of the owner, who has this Mac in the view. */
+export interface NodeLendInput {
+  lend: number;
+  event: InputEvent;
+}
+
+export interface NodeLendLaunch {
+  lend: number;
+  gen: number;
+  program: string;
+}
+
+/** One step of a bot, as vm.act. */
+export interface NodeLendAct {
+  lend: number;
+  gen: number;
+  target?: VmTarget;
+  act: VmDoing;
+}
+
+/** One capture of what is lent, by a number that the daemon gave it. The same number again changes it. */
+export interface NodeLendLook {
+  lend: number;
+  look: number;
+  maxEdge: number;
+  fps: number;
+  kbps: number;
+}
+
+export interface NodeLendLookId {
+  lend: number;
+  look: number;
+}
+
+/** One picture for one capture, as MacFrame. The next one is sent only after the answer. */
+export interface NodeLendFrame {
+  lend: number;
+  look: number;
+  data: string;
+  app?: string;
+  secure?: boolean;
+  cursor?: ComputerCursor;
+}
+
+/** held: somebody at that Mac has touched its mouse or keyboard, so nothing of the bot goes in any more. False: they have let it go on there. */
+export interface NodeLendHeld {
+  lend: number;
+  held: boolean;
+}
+
+/** It ended there. by: the owner has ended it, the screen was locked, or it could not go on. */
+export interface NodeLendOver {
+  lend: number;
+  by: "owner" | "locked" | "failed";
+}
+
+/** A command in the folder of the loan. It reads and writes there and in a folder for scraps that goes with it, and has no network. */
+export interface NodeJobStart {
+  lend: number;
+  job: number;
+  command: string;
+  minutes: number;
+}
+
+export interface NodeJobId {
+  lend: number;
+  job: number;
+}
+
+/** What the command has written, from this byte on. waitMs: so long the answer may wait for its end. */
+export interface NodeJobLook {
+  lend: number;
+  job: number;
+  from: number;
+  waitMs: number;
+}
+
+/** next: where to read on. bytes: of all that it has written. endedBy: absent while it runs. exitCode: only when it ended by itself. */
+export interface NodeJobPiece {
+  text: string;
+  next: number;
+  bytes: number;
+  endedBy?: "itself" | "time" | "stop";
+  exitCode?: number;
 }
 
 export interface NodeNamespace {
@@ -11693,6 +11972,8 @@ export const ROUTES = {
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /accounts/{id}/code-source": {"method":"POST","path":"/accounts/{id}/code-source","auth":"device","approvalKey":["code_source"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "DELETE /accounts/{id}/code-source": {"method":"DELETE","path":"/accounts/{id}/code-source","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /nodes": {"method":"GET","path":"/nodes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /nodes/{id}/end": {"method":"POST","path":"/nodes/{id}/end","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -11821,7 +12102,36 @@ export interface HelperParams {
   "backup.place_back": BackupPlaceBackParams;
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
+  "node.house_mark": Nothing;
+  "node.house_start": NodeHouseStart;
+  "node.house_stop": Nothing;
+  "node.house_say": NodeHouseLine;
+  "node.house_said": NodeHouseLine;
+  "node.house_ended": NodeRun;
+  "node.house_moved": NetworkSeen;
+  "node.desk_lend": NodeLendParams;
+  "node.desk_end": NodeLendId;
+  "node.desk_sight": NodeLendGen;
+  "node.desk_programs": NodeLendGen;
+  "node.desk_launch": NodeLendLaunch;
+  "node.desk_act": NodeLendAct;
+  "node.desk_look": NodeLendLook;
+  "node.desk_unlook": NodeLendLookId;
+  "node.desk_freeze": NodeLendFreeze;
+  "node.desk_input": NodeLendInput;
+  "node.desk_release": NodeLendId;
+  "node.desk_frame": NodeLendFrame;
+  "node.desk_held": NodeLendHeld;
+  "node.desk_over": NodeLendOver;
+  "node.shell_start": NodeJobStart;
+  "node.shell_look": NodeJobLook;
+  "node.shell_stop": NodeJobId;
+  "node.file_folders": Nothing;
+  "node.file_list": NodeFileListParams;
+  "node.file_find": NodeFileFindParams;
+  "node.file_read": NodeFileReadParams;
   "system.link_admit": LinkAdmitParams;
+  "system.house_trust": HouseTrustRequest;
   "system.network_mark": Nothing;
   "house.start": HouseStartParams;
   "house.stop": Nothing;
@@ -12006,7 +12316,36 @@ export interface HelperResults {
   "backup.place_back": Done;
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
+  "node.house_mark": NetworkSeen;
+  "node.house_start": Done;
+  "node.house_stop": Done;
+  "node.house_say": Done;
+  "node.house_said": Done;
+  "node.house_ended": Done;
+  "node.house_moved": Done;
+  "node.desk_lend": NodeLent;
+  "node.desk_end": Done;
+  "node.desk_sight": VmSight;
+  "node.desk_programs": VmPrograms;
+  "node.desk_launch": Done;
+  "node.desk_act": VmAimed;
+  "node.desk_look": Done;
+  "node.desk_unlook": Done;
+  "node.desk_freeze": Done;
+  "node.desk_input": Done;
+  "node.desk_release": Done;
+  "node.desk_frame": MacFrameAnswer;
+  "node.desk_held": Done;
+  "node.desk_over": Done;
+  "node.shell_start": Done;
+  "node.shell_look": NodeJobPiece;
+  "node.shell_stop": Done;
+  "node.file_folders": NodeFolders;
+  "node.file_list": NodeFileEntries;
+  "node.file_find": NodeFileEntries;
+  "node.file_read": NodeFilePiece;
   "system.link_admit": Done;
+  "system.house_trust": HouseTrustAnswer;
   "system.network_mark": NetworkSeen;
   "house.start": Done;
   "house.stop": Done;

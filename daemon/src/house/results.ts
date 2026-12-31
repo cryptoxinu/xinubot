@@ -4,11 +4,12 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { setReach } from './adopting.ts';
 import { needsItsWord } from './classes.ts';
+import { takeBack } from './far/waiting.ts';
 import type { Ability, Kind, Limits, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { readPart } from './rows.ts';
 import { dropState, writeState } from './values.ts';
-import { didNot } from './words.ts';
+import { didNot, partName } from './words.ts';
 
 /** How an act ended, as the log keeps it. `sent` and `away` are no end. */
 export type End = 'confirmed' | 'no_answer' | 'refused' | 'replaced' | 'failed';
@@ -69,13 +70,15 @@ export class Results {
 function outcomeIn(r: Reader, id: number): HouseActOutcome | null {
   const row = r
     .prepare(
-      `SELECT l.*, p.name, p.kind, p.limits FROM house_log l JOIN house_parts p ON p.id = l.part_id WHERE l.id = ?`,
+      `SELECT l.*, p.name, p.name_by, p.kind, p.limits FROM house_log l JOIN house_parts p ON p.id = l.part_id WHERE l.id = ?`,
     )
     .get([id]);
   if (row === undefined || !ENDS.has(row['result'])) return null;
   const result = row['result'] as End;
   const { ability, asked } = askedIn(row);
-  const [name, kind] = [String(row['name']), row['kind'] as Kind];
+  // As the sentence said it at the time: a name that a device gave itself stands in quotation marks.
+  const name = partName({ name: String(row['name']), nameBy: String(row['name_by']) });
+  const kind = row['kind'] as Kind;
   const limits = JSON.parse(String(row['limits'])) as Limits;
   const words = didNot(
     { name, kind, ability, value: asked, isWatched: needsItsWord(kind, ability, asked, limits) },
@@ -114,10 +117,12 @@ export function recoverActs(t: Tx): CutOff[] {
           : { ability, value: JSON.parse(String(from)) as Value, at: Number(row['at']), source: 'told' };
       putBack(t, part, ability, before);
     }
-    if (there !== null && needsItsWord(there.kind, ability, askedIn(row).asked, there.limits))
-      setReach(t, there.device, 'unconfirmed', Number(row['at']));
     const id = Number(row['id']);
-    t.prepare("UPDATE house_log SET result = 'no_answer' WHERE id = ?").run([id]);
+    // The dispatcher commits t_out before it calls the device. A missing log row never proves non-delivery.
+    const unsent = row['t_out'] === null && takeBack(t, id, part, ability, String(row['cause']));
+    if (!unsent && there !== null && needsItsWord(there.kind, ability, askedIn(row).asked, there.limits))
+      setReach(t, there.device, 'unconfirmed', Number(row['at']));
+    t.prepare('UPDATE house_log SET result = ? WHERE id = ?').run([unsent ? 'replaced' : 'no_answer', id]);
     return { row: id, card: row['card_id'] === null ? null : String(row['card_id']), at: Number(row['at']) };
   });
 }

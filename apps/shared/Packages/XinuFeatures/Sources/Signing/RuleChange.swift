@@ -18,7 +18,7 @@ struct RuleChange: Equatable {
   }
 
   private enum Way {
-    case signIns, connections, rules
+    case signIns, connections, rules, devices
     case bot(String)
 
     var words: String {
@@ -26,6 +26,7 @@ struct RuleChange: Equatable {
       case .signIns: "“You”, then “Models”, then “Sign-ins”"
       case .connections: "“You”, then “Connections”"
       case .rules: "“You”, then “What bots may do”, then “All the rules”"
+      case .devices: "“You”, then your Mac, then “Devices”"
       case .bot(let name): "\(name)’s page, then “May do”, then “All the rules”"
       }
     }
@@ -173,6 +174,22 @@ struct RuleChange: Equatable {
       return isOn
         ? RuleChange("Switch on \(its)", "Switch it on", rules)
         : RuleChange("Switch off \(its)", "Switch it off")
+    }
+    if key.wholeMatch(of: /node:\w+:ns:house/) != nil {
+      return after == "null" || after == "not set"
+        ? RuleChange("Stop using a house through your Mac there", "Stop it")
+        : RuleChange("Use the things of a house through your Mac there", "Use them", .devices)
+    }
+    if let mac = key.wholeMatch(of: /node:\w+:ns:(desk|shell)/) {
+      let isBack = after == "null" || after == "not set"
+      guard mac.1 == "desk" else {
+        return isBack
+          ? RuleChange("Run no more commands on your other Mac", "Stop it")
+          : RuleChange("Run commands on your other Mac when you ask", "Let them", .devices)
+      }
+      return isBack
+        ? RuleChange("Stop using the screen of your other Mac", "Stop it")
+        : RuleChange("Use the screen of your other Mac when you ask", "Let them", .devices)
     }
     if key.hasPrefix("send.") {
       return RuleChange("Change which messages you see before they go", "Change this", rules)

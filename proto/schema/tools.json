@@ -500,6 +500,22 @@
         "stop": { "effect": "read" }
       }
     },
+    "other_mac": {
+      "load": "deferred",
+      "lane": "L30",
+      "labels": ["per_result"],
+      "operations": {
+        "macs": { "effect": "read" },
+        "lend": { "effect": "by_call" },
+        "see": { "effect": "read" },
+        "programs": { "effect": "read" },
+        "open": { "effect": "by_program" },
+        "act": { "effect": "by_step" },
+        "run": { "effect": "internal_write" },
+        "job": { "effect": "by_call" },
+        "stop": { "effect": "read" }
+      }
+    },
     "vault_catch": {
       "load": "deferred",
       "lane": "L80b",

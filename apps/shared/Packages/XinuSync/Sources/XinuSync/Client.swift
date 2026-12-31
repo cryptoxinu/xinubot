@@ -380,11 +380,13 @@ public final class Client {
 
   /// Whether the owner is home, which a phone says also when it is locked.
   private func tell(_ said: HomeBook.Said) async throws {
-    let body: JSONObject = [
+    var body: JSONObject = [
       "clientOpId": .string(UUID().uuidString.lowercased()), "state": .string(said.word.rawValue),
       "at": .integer(Int64(said.at.millis)),
     ]
-    try await direct { let _: Done = try await $0.call("POST", "/house/presence", body) }
+    if let home = said.home { body["home"] = .string(home) }
+    let request = body
+    try await direct { let _: Done = try await $0.call("POST", "/house/presence", request) }
   }
 
   /// Whether this device belongs to a server at all, which can be told without opening anything.

@@ -3,8 +3,10 @@ import Backup
 import DaemonHost
 import Docs
 import Foundation
+import GuestCore
 import HelperCore
 import Installations
+import LentMac
 import PermissionGuide
 import Placer
 import ServiceManagement
@@ -118,6 +120,31 @@ struct Assembly {
       .init(
         plan: { _ in nil }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
         network: { network.now() }, log: { log.write($0) }))
+    // The paired helper uses the bundled house program with a profile confined to its own folder.
+    let helperData = data.appending(path: "helper")
+    let account = data.deletingLastPathComponent()
+    let lent =
+      LentWork.isOpen
+      ? LentWork(
+        .init(
+          system: ThisDesk(), places: ThesePlaces(), screen: ThisScreen(), input: ThisInput(),
+          never: NeverLent(ours: [config.hostId, config.clientId]), clock: clock),
+        folders: .init(
+          home: path(.homeDirectory), closed: [path(account)],
+          scraps: data.appending(path: "helper/scraps")), sign: LentBanner(), clock: clock)
+      : nil
+    let helper =
+      HelperDesk.isOpen
+      ? HelperDesk(
+        config: config,
+        house: HelperHouse(
+          data: helperData,
+          vault: KeychainVault(service: "\(HelperDesk.service(config)).house"),
+          plan: { try LaunchPlan.helperHouse(files: files, data: helperData) }, isOurs: isOurs,
+          run: run, table: SystemProcesses(), clock: clock,
+          network: SystemNetwork(), log: { log.write($0) }),
+        lent: lent)
+      : nil
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock,
       signer: signer)
@@ -225,7 +252,8 @@ struct Assembly {
       core: core, watch: watch, backup: backup, ownersCopy: ownersCopy, exports: exports,
       mac: OwnMacModel(.init(core: core, service: service, machine: machine)),
       login: LoginStart(
-        label: config.agentLabel, isHosted: installation.isHosted, launchd: outside.launchd))
+        label: config.agentLabel, isHosted: installation.isHosted, launchd: outside.launchd),
+      helper: helper)
     self.model = model
     var installed = Set(handlers.keys)
     // No row for `Switches.textGrants`: every text is signed (R-668), so there is nothing that it could allow.

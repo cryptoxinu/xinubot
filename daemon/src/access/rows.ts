@@ -3,6 +3,7 @@ import { CALLS } from '../calls/open.ts';
 import { MAC_HANDS } from '../desk/hands-open.ts';
 import { WORK } from '../desk/work-open.ts';
 import { FORMS } from '../errands/open.ts';
+import { LENT } from '../lent/open.ts';
 import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
 
 const op = (
@@ -45,6 +46,19 @@ export const HANDS_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
   ],
   never: ['open', 'act'].map((x) => ({ what: `computer.${x}`, rule: 'R-681' })),
 };
+/** Of a further Mac that is lent for one work: the owner's order for it is one sheet, and a step goes by what it does (R-730). */
+export const LENT_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
+  on: [
+    op('other_mac.macs', 'other_mac.macs', 'read', 'L30'),
+    op('other_mac.see', 'other_mac.see', 'read', 'L30'),
+    op('other_mac.programs', 'other_mac.programs', 'read', 'L30'),
+    op('other_mac.run', 'other_mac.run', 'internal_write', 'L30'),
+    op('other_mac.job', 'other_mac.job', 'by_call', 'L30'),
+    op('other_mac.stop', 'other_mac.stop', 'read', 'L30'),
+  ],
+  never: ['lend', 'open', 'act'].map((x) => ({ what: `other_mac.${x}`, rule: 'R-730' })),
+};
+const { on: LENT_ROWS, never: LENT_NEVER } = LENT.open ? LENT_MANIFEST : { on: [], never: [] };
 const { on: HANDS_ROWS, never: HANDS_NEVER } = MAC_HANDS.open ? HANDS_MANIFEST : { on: [], never: [] };
 /** Of the work in the bot's own Mac. What opens a project to the internet, or puts something private there, asks once (R-682). */
 export const WORK_MANIFEST: Pick<Manifest, 'on'> = {
@@ -240,6 +254,7 @@ const ON: OnRow[] = [
   ...FORM_ROWS,
   ...CALL_ROWS,
   ...HANDS_ROWS,
+  ...LENT_ROWS,
   ...WORK_ROWS,
   ...ANSWER_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
@@ -330,6 +345,7 @@ const NEVER: NeverRow[] = [
   { what: 'sign_in.sign_out', rule: 'R-713' },
   ...FORM_NEVER,
   ...HANDS_NEVER,
+  ...LENT_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },

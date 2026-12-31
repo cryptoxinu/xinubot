@@ -17,6 +17,9 @@ export const EMPTY: Readonly<Record<string, string>> = {
   house_cameras:
     'only once the owner has switched on the picture of a camera, which no driver that ships has',
   house_presence: 'only once a phone of the owner says whether it is at home',
+  house_homes: 'only once a further Mac stands in another house of the owner',
+  house_whereabouts: 'only once a phone of the owner says in which of them it is',
+  house_waiting: 'only while such a Mac is away and the owner has asked something of it',
   house_habits: 'only once the owner has done the same by hand on three days in a row',
   house_doing: 'only until it is known how an adding or a removal ended',
   run_accounts: 'made of the steps of a run once a night has taken them',

@@ -108,6 +108,7 @@ export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thin
 export interface ChangeRule {
   /** Check a device's selection against its source before staging, outside the write transaction. */
   beforeStage?(item: ChangedItem): Promise<void>;
+  beforeConfirm?(item: ChangedItem): Promise<void>;
   /** Refuses an item before the owner is asked, and again before it comes into force. `all`: those of the same change. */
   check?(t: Tx, item: ChangedItem, all: readonly ChangedItem[]): void;
   /**

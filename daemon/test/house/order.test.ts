@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chatHouse } from './support/chat.ts';
-import { type FakeDriver, dev, fakeHouse, prt } from './support/fake-house.ts';
+import { type FakeDriver, LAKE, THERE, dev, fakeHouse, prt } from './support/fake-house.ts';
 
 // R-537: a state is of now only by the newest word of the thing itself. Whatever else is known of it is said to be that.
 
@@ -86,7 +86,7 @@ test('house.order: of two taps the later one counts, also when it is the first t
   const late = tap('on', now - 1_500);
   assert.deepEqual(
     late.outcomes.map((o) => [o.result, o.words]),
-    [['replaced', 'Lamp: something else was asked of it since.']],
+    [['replaced', '“Lamp”: something else was asked of it since.']],
   );
   await h.clock.advance(10);
   assert.deepEqual(h.driver.asked, ['act power "off"']);
@@ -185,4 +185,50 @@ test('house.order: an act that waits for the one before it goes out within 3 sec
   const [late] = await taps(20, 80, 8_000);
   assert.deepEqual(sent(), ['act cover 20'], 'nothing moves so long after the tap');
   assert.equal(late?.result, 'no_answer');
+});
+
+test('house.order: an unanswered dispatch keeps its notice until a conversation exists', async (t) => {
+  const h = await fakeHouse(t, {
+    there: (d) => void d.has(11, { name: 'Lamp', kind: 'light', told: { power: 'off' } }, THERE),
+  });
+  h.lakeHost.moves(null);
+  await h.house.homes.of(LAKE).keeper.settle();
+  h.act(11, 'power', 'on');
+  const sweep = () => h.store.tx((x) => h.house.homes.sweep(x));
+  h.store.tx((x) => x.prepare("UPDATE house_waiting SET state='sent',dispatch=99999").run([]));
+  sweep();
+  assert.deepEqual(h.said(), []);
+  h.hasThread();
+  sweep();
+  sweep();
+  assert.equal(h.said().length, 1);
+  assert.match(h.said()[0] ?? '', /Lake house.*did not send it again/);
+});
+
+test('house.order: Stop supersedes a waiting blind and Undo keeps its quiet setting', async (t) => {
+  const h = await fakeHouse(t, {
+    there: (d) => {
+      d.has(11, { name: 'Blind', kind: 'blind', told: { cover: { position: 100, moving: false } } }, THERE);
+      d.has(12, { name: 'Bedside', kind: 'light', told: { power: 'off', level: 10 } }, THERE);
+    },
+  });
+  h.hasThread();
+  h.lakeHost.moves(null);
+  await h.house.homes.of(LAKE).keeper.settle();
+  assert.match(h.act(11, 'cover', 0).outcomes[0]?.words ?? '', /within 10 minutes/);
+  h.act(11, 'cover', 'stop');
+  assert.deepEqual(
+    h.store.readTx((r) => r.prepare('SELECT id FROM house_waiting').all([])),
+    [],
+  );
+  h.store.tx((x) =>
+    h.house.start(x, [{ part: prt(12), ability: 'level', value: 35, quiet: true }], 'you:dev_1'),
+  );
+  h.lakeHost.moves('lake');
+  await h.house.homes.of(LAKE).keeper.settle();
+  await h.clock.advance(21000);
+  assert.deepEqual(
+    h.lake.asked.filter((a) => a.startsWith('act')),
+    ['act level 35 quiet'],
+  );
 });

@@ -298,6 +298,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     },
     // The house.
     'hse:': EVERYONE,
+    'hhm:': EVERYONE,
+    'hwt:': EVERYONE,
     rm_: EVERYONE,
     hl_: EVERYONE,
     'hdv:': EVERYONE,

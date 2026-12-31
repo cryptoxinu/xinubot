@@ -12,7 +12,7 @@ the owner reaches all of them and is not named again. Nothing here is new behavi
 | `sessions` | 30 days after a later session of the chat has taken over |
 | `policy_log`; the bodies in `audit_log` about runs | 30 days. The chain, its times and digests stay |
 | `task_runs.plan` | 90 days. That the task ran stays |
-| `attention_log`, `doc_edits`, `file_jobs`, `find_picks`, `house_log`, `house_presence`, `online_reads`, `sign_ins` | 30 days |
+| `attention_log`, `doc_edits`, `file_jobs`, `find_picks`, `house_log`, `house_presence`, `house_whereabouts`, `online_reads`, `sign_ins` | 30 days |
 | `kept_files` | 30 days, or 7 when all together pass 2 GB |
 | `house_days` | 13 months |
 | `system_runs`; unused `system_versions` | 400 days; 30 days |
@@ -36,10 +36,10 @@ the owner reaches all of them and is not named again. Nothing here is new behavi
 | `chunks`, `vectors`, `doc_files`, `messages_fts`, `recall_fts`, `recall_terms` | their source |
 | `views`, `view_revs`, `view_state`, `view_examples` | the card; ten revisions |
 | `vault_versions`, `vault_files`, `vault_takes`, `vault_keys`, `vault_asks` | the item, ten versions; the key |
-| `house_devices`, `house_parts`, `house_rooms`, `house_groups`, `house_links`, `house_names`, `house_seen`, `house_state` | the thing |
+| `house_devices`, `house_homes`, `house_parts`, `house_rooms`, `house_groups`, `house_links`, `house_names`, `house_seen`, `house_state` | the thing |
 | `extensions`, `feature_switches`, `model_choices`, `attention_rates`, `shipped_parts`, `shipped_updates`, `policy_items`, `denials`, `rule_changes` | the setting, when it is changed or taken back |
 | `systems`, `system_orders`, `system_marks` | the system |
-| `import_parts`, `learn_findings`, `memory_due`, `outward_text`, `leases`, `breakers`, `house_doing`, `errand_releases`, `fact_rivals`, `contact_times`, `style_events`, `file_records`, `periods`, `host_state` | the work or the state that they are about |
+| `import_parts`, `learn_findings`, `memory_due`, `outward_text`, `leases`, `breakers`, `house_doing`, `house_waiting`, `errand_releases`, `fact_rivals`, `contact_times`, `style_events`, `file_records`, `periods`, `host_state` | the work or the state that they are about |
 | `meta`, `cursors` | each kind of key by the part that writes it |
 
 ## Stays, one row for each thing

@@ -262,6 +262,7 @@ function build(h: Host, given: Parameters<typeof policyModule>[0]) {
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   onNoticeAction('outcome_unknown', ownerOutcome({ states, engine: () => h.port('engine'), audit, log }));
   mountPolicy({
+    store,
     ...{ clock, log, audit, auditLog, authority, changes, grants, mandates, states },
     signals: () => h.port('signals'),
     async confirmed() {

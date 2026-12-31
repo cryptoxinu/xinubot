@@ -132,6 +132,8 @@ public final class Offering {
   /// What becomes of the pairing before. It is known once the host has proved itself.
   private(set) var reason: PairingReason
 
+  /// The app of the owner, or a Mac that only helps. That one never asks for the right to approve (R-683).
+  @ObservationIgnored private let kind: PairingOffer.Kind
   @ObservationIgnored private let before: PairedBefore?
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let ways: OfferWays
@@ -153,13 +155,15 @@ public final class Offering {
   private static let pause: Duration = .seconds(1)
 
   init(
-    name: String, before: PairedBefore? = nil, vault: any KeyVault, ways: OfferWays,
+    name: String, kind: PairingOffer.Kind = .mac, before: PairedBefore? = nil,
+    vault: any KeyVault, ways: OfferWays,
     clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
     onKeys: @escaping @MainActor (Offering, KeyRef) throws -> Void,
     onFailed: @escaping @MainActor (KeyRef) -> Void,
     onDone: @escaping @MainActor (Offering, Identity) async throws -> Void
   ) {
     self.name = name
+    self.kind = kind
     self.before = before
     reason = before == nil ? .first : .newKeys
     self.vault = vault
@@ -279,7 +283,7 @@ public final class Offering {
   }
 
   private func make(_ keys: KeyRef) throws -> Made {
-    let mayApprove = !hasHost || before?.mayApprove == true
+    let mayApprove = kind == .mac && (!hasHost || before?.mayApprove == true)
     let signer: any DeviceSigner
     let approvePub: String?
     if let before, before.counts != nil {
@@ -456,7 +460,7 @@ public final class Offering {
     let time = now().millis
     var offer = PairingOffer(
       offerId: "off_" + UUID().uuidString.lowercased(), name: String(name.prefix(Self.longestName)),
-      kind: .mac, signPub: signer.publicKey, approvePub: approvePub, link: link,
+      kind: kind, signPub: signer.publicKey, approvePub: approvePub, link: link,
       hostInstalled: hasHost, issuedAt: time, expiresAt: time + OfferCode.life, proof: "")
     offer.proof = try signer.sign(Data(offerProofText(offer).utf8))
     return offer

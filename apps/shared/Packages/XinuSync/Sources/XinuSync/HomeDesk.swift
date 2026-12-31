@@ -20,6 +20,7 @@ public final class HomeDesk {
   /// On the doorstep the phone changes from one network to another, and the first try often finds none.
   static let pauses: [Duration] = [.seconds(1), .seconds(3), .seconds(6)]
 
+  public private(set) var home: String?
   public private(set) var isOn = false
   public private(set) var permission: HomePermission
   public private(set) var trouble: Trouble?
@@ -72,7 +73,7 @@ public final class HomeDesk {
   }
 
   /// The owner says that they are at home now, and that this may be watched.
-  public func turnOn() async {
+  public func turnOn(home selected: String? = nil) async {
     guard !isBusy else { return }
     isBusy = true
     defer { isBusy = false }
@@ -85,7 +86,14 @@ public final class HomeDesk {
     }
     let place = HomePlace(lat: here.lat, lon: here.lon)
     // Until it may watch always nothing is claimed of coming and going.
-    let said = HomeBook.Said(permission == .always ? .home : .unknown, at: now())
+    if isOn && home != selected {
+      await turnOff()
+      guard isTold, !isOn else {
+        trouble = .notKept
+        return
+      }
+    }
+    let said = HomeBook.Said(permission == .always ? .home : .unknown, at: now(), home: selected)
     guard change({ ($0.place, $0.now) = (place, said) }) else {
       trouble = .notKept
       return
@@ -98,7 +106,8 @@ public final class HomeDesk {
   public func turnOff() async {
     watch.region.watch(nil)
     trouble = nil
-    guard change({ ($0.place, $0.now) = (nil, HomeBook.Said(.unknown, at: now())) }) else {
+    guard change({ ($0.place, $0.now) = (nil, HomeBook.Said(.unknown, at: now(), home: home)) })
+    else {
       trouble = .notKept
       return
     }
@@ -150,7 +159,7 @@ public final class HomeDesk {
     // What was noticed before the last word is no news, and a watch that was ended has nothing to say.
     change {
       guard $0.place != nil, $0.now.map({ $0.at <= at && $0.word != word }) ?? true else { return }
-      $0.now = HomeBook.Said(word, at: at)
+      $0.now = HomeBook.Said(word, at: at, home: home)
     }
     return tell()
   }
@@ -166,8 +175,10 @@ public final class HomeDesk {
   }
   private func show(_ book: HomeBook) {
     isOn = book.place != nil
+    home = book.now?.home
     word = book.now?.word
-    isTold = book.now == nil || book.now?.word == book.told?.word
+    isTold =
+      book.now == nil || (book.now?.word == book.told?.word && book.now?.home == book.told?.home)
   }
 
   /// One after the other: an "away" that is overtaken by the "home" after it would be the last word.
@@ -200,11 +211,11 @@ public final class HomeDesk {
   /// What the server should hear now.
   private func next() -> HomeBook.Said? {
     guard let book = try? watch.records.read(), let said = book.now else { return nil }
-    guard said.word == book.told?.word else { return said }
+    guard said.word == book.told?.word, said.home == book.told?.home else { return said }
     // Nothing has to be kept up of a phone that says nothing.
     guard said.word != .unknown, let told = book.told,
       now().timeIntervalSince(told.at) >= Self.again
     else { return nil }
-    return HomeBook.Said(said.word, at: now())
+    return HomeBook.Said(said.word, at: now(), home: said.home)
   }
 }

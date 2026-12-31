@@ -62,6 +62,10 @@ const OWN_MAC_HANDS =
   'Look at the programs in the Mac of its own, and bring files into and out of the folder Xinu there';
 const OWN_MAC_WORK =
   'Work in its own Mac, which holds nothing of yours: run programs, build things, try out what others wrote and start Codex on your plan while you are there';
+const OTHER_MAC =
+  'Work in the one program, the screen or the folder of another Mac of yours that you have lent it for that work';
+const OTHER_MAC_ACTS =
+  'Using another Mac of yours: one sheet for each work, and then again whatever sends, pays, deletes for good, signs in or agrees to something there';
 const ANSWERING =
   'Put one sheet before you to answer one conversation for you until it is done, tell you of it, and stop. Nothing is answered without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
@@ -277,6 +281,12 @@ const ROWS: Readonly<Record<string, string>> = {
       OWN_MAC_WORK,
     ]),
   ),
+  'other_mac.macs': OTHER_MAC,
+  'other_mac.see': OTHER_MAC,
+  'other_mac.programs': OTHER_MAC,
+  'other_mac.run': OTHER_MAC,
+  'other_mac.job': OTHER_MAC,
+  'other_mac.stop': OTHER_MAC,
   'answers.start': ANSWERING,
   'answers.status': ANSWERING,
   'answers.stop': ANSWERING,
@@ -355,6 +365,9 @@ const NEVER: Readonly<Record<string, string>> = {
   'sign_in.sign_out': 'Ending a login of yours at a website',
   'computer.open': OWN_MAC_ACTS,
   'computer.act': OWN_MAC_ACTS,
+  'other_mac.lend': OTHER_MAC_ACTS,
+  'other_mac.open': OTHER_MAC_ACTS,
+  'other_mac.act': OTHER_MAC_ACTS,
   'errand.fill': SENDS_FORM,
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,

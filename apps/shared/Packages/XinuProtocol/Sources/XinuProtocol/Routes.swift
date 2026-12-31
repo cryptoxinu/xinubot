@@ -13581,6 +13581,88 @@ public struct SecretRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// The further Macs of the owner that help the bot. open: whether one can be added in this version at all.
+public struct NodesAnswer: Codable, Sendable, Equatable {
+  public var open: Bool
+  public var nodes: [NodeView]
+
+  public init(open: Bool, nodes: [NodeView]) {
+    self.open = open
+    self.nodes = nodes
+  }
+}
+
+/// One of them. line: how it is, in one sentence. house: what the owner has signed for the house it stands in; nothing until then. canHouse: it can be there for a house now, and here is the network that would be meant, a hash that names none. What is signed is a thing_setting with the key node:<id>:ns:house and the value {v, name, mark}; null takes it back.
+public struct NodeView: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var online: Bool
+  public var lastSeenAt: Millis
+  public var line: String
+  public var canHouse: Bool
+  public var here: Base64Url32?
+  public var house: NodeHouse?
+  public var canLend: NodeLending?
+  public var mayLend: NodeLending?
+  public var lent: NodeLentNow?
+
+  public init(id: DeviceId, name: String, online: Bool, lastSeenAt: Millis, line: String, canHouse: Bool, here: Base64Url32? = nil, house: NodeHouse? = nil, canLend: NodeLending? = nil, mayLend: NodeLending? = nil, lent: NodeLentNow? = nil) {
+    self.id = id
+    self.name = name
+    self.online = online
+    self.lastSeenAt = lastSeenAt
+    self.line = line
+    self.canHouse = canHouse
+    self.here = here
+    self.house = house
+    self.canLend = canLend
+    self.mayLend = mayLend
+    self.lent = lent
+  }
+}
+
+/// canLend: what is turned on at that Mac. mayLend: what the owner has signed, as the thing_setting node:<id>:ns:desk or node:<id>:ns:shell with the value {v}. desk: one program or the screen. shell: commands in a folder.
+public struct NodeLending: Codable, Sendable, Equatable {
+  public var desk: Bool
+  public var shell: Bool
+
+  public init(desk: Bool, shell: Bool) {
+    self.desk = desk
+    self.shell = shell
+  }
+}
+
+/// A piece of work that is going on in that Mac. what: the program, the screen or the folder, in words. held: somebody is at that Mac, so the bot stands still. computer: where the owner sees it, when there is something to see.
+public struct NodeLentNow: Codable, Sendable, Equatable {
+  public var what: String
+  public var work: String
+  public var bot: String
+  public var since: Millis
+  public var held: Bool
+  public var computer: ComputerId?
+
+  public init(what: String, work: String, bot: String, since: Millis, held: Bool, computer: ComputerId? = nil) {
+    self.what = what
+    self.work = work
+    self.bot = bot
+    self.since = since
+    self.held = held
+    self.computer = computer
+  }
+}
+
+public struct NodeHouse: Codable, Sendable, Equatable {
+  public var name: String
+  public var isThere: Bool
+  public var devices: Int
+
+  public init(name: String, isThere: Bool, devices: Int) {
+    self.name = name
+    self.isThere = isThere
+    self.devices = devices
+  }
+}
+
 /// What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it.
 public struct SecretOnceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -14323,6 +14405,17 @@ public struct HouseReadAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// home: look in that house elsewhere, through the Mac there.
+public struct HouseFindRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var home: DeviceId?
+
+  public init(clientOpId: ClientOpId, home: DeviceId? = nil) {
+    self.clientOpId = clientOpId
+    self.home = home
+  }
+}
+
 public struct HouseFindAnswer: Codable, Sendable, Equatable {
   public var until: Millis
 
@@ -14345,11 +14438,13 @@ public struct HousePairRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var proof: HouseProof
   public var candidate: String?
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, proof: HouseProof, candidate: String? = nil) {
+  public init(clientOpId: ClientOpId, proof: HouseProof, candidate: String? = nil, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.proof = proof
     self.candidate = candidate
+    self.home = home
   }
 }
 
@@ -14503,16 +14598,18 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
-/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last.
+/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last. home: of that house elsewhere, and without it of the house of the server.
 public struct HousePresenceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
   public var at: Millis
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, state: State, at: Millis) {
+  public init(clientOpId: ClientOpId, state: State, at: Millis, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.state = state
     self.at = at
+    self.home = home
   }
 
   public enum State: OpenEnum {
@@ -14637,16 +14734,18 @@ public struct HouseRuleTry: Codable, Sendable, Equatable {
   }
 }
 
-/// Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.
+/// Saves the lights, plugs and blinds of one house as they are now, or those of parts. A scene of this name is made anew. home: in that house elsewhere, and without it in the house of the server; parts say it themselves.
 public struct HouseSceneRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var name: String
   public var parts: [PartId]?
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil) {
+  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.parts = parts
+    self.home = home
   }
 }
 
@@ -14993,6 +15092,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/code-source", auth: .device, approvalKey: ["code_source"], mutation: true, transient: false),
     Route(method: "DELETE", path: "/accounts/{id}/code-source", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/nodes", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/nodes/{id}/end", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),

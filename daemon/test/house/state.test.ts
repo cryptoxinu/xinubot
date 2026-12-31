@@ -46,7 +46,7 @@ test('house.state: a tap that nothing confirms goes back after 3 seconds, and sa
   assert.equal(valueOf(h.part(1), 'power')?.value, 'on');
   await h.clock.advance(500);
   const outcomes = await h.house.ended(tap);
-  assert.deepEqual([outcomes[0]?.result, outcomes[0]?.words], ['no_answer', 'Big lamp did not answer.']);
+  assert.deepEqual([outcomes[0]?.result, outcomes[0]?.words], ['no_answer', '“Big lamp” did not answer.']);
   assert.deepEqual(
     [valueOf(h.part(1), 'power')?.value, valueOf(h.part(1), 'power')?.source],
     ['off', 'told'],
@@ -75,7 +75,7 @@ test('house.state: a lock that says yes and nothing more is not said to be locke
   await h.clock.advance(3_000);
   assert.deepEqual(now(), ['unlocked', 'told', asked], 'a motor takes longer than a lamp');
   await h.clock.advance(27_000);
-  assert.equal((await h.house.ended(second))[0]?.words, 'The front door did not say that it is locked.');
+  assert.equal((await h.house.ended(second))[0]?.words, '“Front door” did not say that it is locked.');
   assert.equal(h.part(1)?.reach, 'unconfirmed', 'it said yes, and nobody knows whether it did it');
   assert.deepEqual(now(), ['unlocked', 'told', undefined]);
 });

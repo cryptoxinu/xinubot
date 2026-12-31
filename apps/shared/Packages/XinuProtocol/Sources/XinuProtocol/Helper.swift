@@ -2856,21 +2856,45 @@ public struct BackupStored: Codable, Sendable, Equatable {
   }
 }
 
+public struct HouseTrustRequest: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
+  public var challenge: String
+
+  public init(deviceId: DeviceId, challenge: String) {
+    self.deviceId = deviceId
+    self.challenge = challenge
+  }
+}
+
+public struct HouseTrustAnswer: Codable, Sendable, Equatable {
+  public var body: String
+  public var signature: String
+  public var hostPub: String
+
+  public init(body: String, signature: String, hostPub: String) {
+    self.body = body
+    self.signature = signature
+    self.hostPub = hostPub
+  }
+}
+
 public struct NodeHelloParams: Codable, Sendable, Equatable {
   public var protocolVersion: Int
   public var appVersion: String
   public var osVersion: String
   public let platform: String
+  public var challenge: String?
 
-  public init(protocolVersion: Int, appVersion: String, osVersion: String) {
+  public init(protocolVersion: Int, appVersion: String, osVersion: String, challenge: String? = nil) {
     self.protocolVersion = protocolVersion
     self.appVersion = appVersion
     self.osVersion = osVersion
     self.platform = "mac"
+    self.challenge = challenge
   }
 
   private enum CodingKeys: String, CodingKey {
-    case protocolVersion, appVersion, osVersion, platform
+    case protocolVersion, appVersion, osVersion, platform, challenge
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2880,6 +2904,7 @@ public struct NodeHelloParams: Codable, Sendable, Equatable {
     self.osVersion = try values.decode(String.self, forKey: .osVersion)
     self.platform = try values.decode(String.self, forKey: .platform)
     try decoder.require(self.platform == "mac", "platform")
+    self.challenge = try values.decodeIfPresent(String.self, forKey: .challenge)
   }
 }
 
@@ -2907,6 +2932,447 @@ public struct NodeHelloResult: Codable, Sendable, Equatable {
     self.epoch = epoch
     self.approved = approved
     self.approvers = approvers
+  }
+}
+
+/// One start of the program of the house on a further Mac. What another run says counts for nothing.
+public struct NodeRun: Codable, Sendable, Equatable {
+  public var run: Int
+
+  public init(run: Int) {
+    self.run = run
+  }
+}
+
+/// mark: the network that the owner has signed as that house. In any other one nothing starts there and the answer is `conflict`, and the program ends when the network becomes another one.
+public struct NodeHouseStart: Codable, Sendable, Equatable {
+  public var run: Int
+  public var mark: Base64Url32
+
+  public init(run: Int, mark: Base64Url32) {
+    self.run = run
+    self.mark = mark
+  }
+}
+
+/// One line of the channel of xinu-house, as it is.
+public struct NodeHouseLine: Codable, Sendable, Equatable {
+  public var run: Int
+  public var line: String
+
+  public init(run: Int, line: String) {
+    self.run = run
+    self.line = line
+  }
+}
+
+/// A folder that the owner has chosen on that Mac itself. Nothing outside of one is reached, also not through a link in it.
+public struct NodeFolder: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+
+  public init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+}
+
+public struct NodeFolders: Codable, Sendable, Equatable {
+  public var folders: [NodeFolder]
+
+  public init(folders: [NodeFolder]) {
+    self.folders = folders
+  }
+}
+
+/// path is within the folder, with / between its parts, and never begins with one.
+public struct NodeFileEntry: Codable, Sendable, Equatable {
+  public var path: String
+  public var kind: Kind
+  public var size: Int?
+  public var modifiedAt: Millis
+
+  public init(path: String, kind: Kind, size: Int? = nil, modifiedAt: Millis) {
+    self.path = path
+    self.kind = kind
+    self.size = size
+    self.modifiedAt = modifiedAt
+  }
+
+  public enum Kind: OpenEnum {
+    case file
+    case folder
+    case unknown(String)
+
+    public static let known: [Self] = [.file, .folder]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "file": self = .file
+      case "folder": self = .folder
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .file: "file"
+      case .folder: "folder"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What is right in path, by name. after: the last path of the answer before.
+public struct NodeFileListParams: Codable, Sendable, Equatable {
+  public var folder: String
+  public var path: String
+  public var after: String?
+  public var limit: Int
+
+  public init(folder: String, path: String, after: String? = nil, limit: Int) {
+    self.folder = folder
+    self.path = path
+    self.after = after
+    self.limit = limit
+  }
+}
+
+/// Files in all of the folder whose name or text holds every one of the words, the newest first.
+public struct NodeFileFindParams: Codable, Sendable, Equatable {
+  public var folder: String
+  public var words: [String]
+  public var limit: Int
+
+  public init(folder: String, words: [String], limit: Int) {
+    self.folder = folder
+    self.words = words
+    self.limit = limit
+  }
+}
+
+public struct NodeFileEntries: Codable, Sendable, Equatable {
+  public var entries: [NodeFileEntry]
+  public var isAll: Bool
+
+  public init(entries: [NodeFileEntry], isAll: Bool) {
+    self.entries = entries
+    self.isAll = isAll
+  }
+}
+
+/// ifModifiedAt: of the piece before. Another one by now, and the answer is `conflict`, so that no file is put together out of two.
+public struct NodeFileReadParams: Codable, Sendable, Equatable {
+  public var folder: String
+  public var path: String
+  public var offset: Int
+  public var length: Int
+  public var ifModifiedAt: Millis?
+
+  public init(folder: String, path: String, offset: Int, length: Int, ifModifiedAt: Millis? = nil) {
+    self.folder = folder
+    self.path = path
+    self.offset = offset
+    self.length = length
+    self.ifModifiedAt = ifModifiedAt
+  }
+}
+
+public struct NodeFilePiece: Codable, Sendable, Equatable {
+  public var data: String
+  public var size: Int
+  public var modifiedAt: Millis
+
+  public init(data: String, size: Int, modifiedAt: Millis) {
+    self.data = data
+    self.size = size
+    self.modifiedAt = modifiedAt
+  }
+}
+
+/// A loan of that Mac for one piece of work that the owner has ordered. app: one program, by its id or by the name that is shown there, and nothing of any other one is seen or used; or screen: all of it. folder: a folder there, by its whole path or from ~, in which commands may run. bot and work are what that Mac shows its owner all the time. lend: another one for each. At most one at a time; a new one ends the one before.
+public struct NodeLendParams: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var screen: Bool
+  public var app: String?
+  public var folder: String?
+  public var bot: String
+  public var work: String
+
+  public init(lend: Int, screen: Bool, app: String? = nil, folder: String? = nil, bot: String, work: String) {
+    self.lend = lend
+    self.screen = screen
+    self.app = app
+    self.folder = folder
+    self.bot = bot
+    self.work = work
+  }
+}
+
+/// What was lent, as that Mac understood it. width and height: of its screen, in points. app and folder: the one that is meant.
+public struct NodeLent: Codable, Sendable, Equatable {
+  public var width: Int
+  public var height: Int
+  public var app: VmProgram?
+  public var folder: String?
+
+  public init(width: Int, height: Int, app: VmProgram? = nil, folder: String? = nil) {
+    self.width = width
+    self.height = height
+    self.app = app
+    self.folder = folder
+  }
+}
+
+public struct NodeLendId: Codable, Sendable, Equatable {
+  public var lend: Int
+
+  public init(lend: Int) {
+    self.lend = lend
+  }
+}
+
+/// gen: the number of the control that the bot has seen. For a sight, confirm reads the form of a target in the previous look.
+public struct NodeLendGen: Codable, Sendable, Equatable {
+  public var confirm: VmTarget?
+  public var lend: Int
+  public var gen: Int
+
+  public init(confirm: VmTarget? = nil, lend: Int, gen: Int) {
+    self.confirm = confirm
+    self.lend = lend
+    self.gen = gen
+  }
+}
+
+/// frozen: nothing but the view and the input of the owner goes on.
+public struct NodeLendFreeze: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var gen: Int
+  public var frozen: Bool
+
+  public init(lend: Int, gen: Int, frozen: Bool) {
+    self.lend = lend
+    self.gen = gen
+    self.frozen = frozen
+  }
+}
+
+/// One event of the owner, who has this Mac in the view.
+public struct NodeLendInput: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var event: InputEvent
+
+  public init(lend: Int, event: InputEvent) {
+    self.lend = lend
+    self.event = event
+  }
+}
+
+public struct NodeLendLaunch: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var gen: Int
+  public var program: String
+
+  public init(lend: Int, gen: Int, program: String) {
+    self.lend = lend
+    self.gen = gen
+    self.program = program
+  }
+}
+
+/// One step of a bot, as vm.act.
+public struct NodeLendAct: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var gen: Int
+  public var target: VmTarget?
+  public var act: VmDoing
+
+  public init(lend: Int, gen: Int, target: VmTarget? = nil, act: VmDoing) {
+    self.lend = lend
+    self.gen = gen
+    self.target = target
+    self.act = act
+  }
+}
+
+/// One capture of what is lent, by a number that the daemon gave it. The same number again changes it.
+public struct NodeLendLook: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var look: Int
+  public var maxEdge: Int
+  public var fps: Double
+  public var kbps: Int
+
+  public init(lend: Int, look: Int, maxEdge: Int, fps: Double, kbps: Int) {
+    self.lend = lend
+    self.look = look
+    self.maxEdge = maxEdge
+    self.fps = fps
+    self.kbps = kbps
+  }
+}
+
+public struct NodeLendLookId: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var look: Int
+
+  public init(lend: Int, look: Int) {
+    self.lend = lend
+    self.look = look
+  }
+}
+
+/// One picture for one capture, as MacFrame. The next one is sent only after the answer.
+public struct NodeLendFrame: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var look: Int
+  public var data: String
+  public var app: String?
+  public var secure: Bool?
+  public var cursor: ComputerCursor?
+
+  public init(lend: Int, look: Int, data: String, app: String? = nil, secure: Bool? = nil, cursor: ComputerCursor? = nil) {
+    self.lend = lend
+    self.look = look
+    self.data = data
+    self.app = app
+    self.secure = secure
+    self.cursor = cursor
+  }
+}
+
+/// held: somebody at that Mac has touched its mouse or keyboard, so nothing of the bot goes in any more. False: they have let it go on there.
+public struct NodeLendHeld: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var held: Bool
+
+  public init(lend: Int, held: Bool) {
+    self.lend = lend
+    self.held = held
+  }
+}
+
+/// It ended there. by: the owner has ended it, the screen was locked, or it could not go on.
+public struct NodeLendOver: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var by: By
+
+  public init(lend: Int, by: By) {
+    self.lend = lend
+    self.by = by
+  }
+
+  public enum By: OpenEnum {
+    case owner
+    case locked
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.owner, .locked, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "owner": self = .owner
+      case "locked": self = .locked
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .owner: "owner"
+      case .locked: "locked"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A command in the folder of the loan. It reads and writes there and in a folder for scraps that goes with it, and has no network.
+public struct NodeJobStart: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var job: Int
+  public var command: String
+  public var minutes: Int
+
+  public init(lend: Int, job: Int, command: String, minutes: Int) {
+    self.lend = lend
+    self.job = job
+    self.command = command
+    self.minutes = minutes
+  }
+}
+
+public struct NodeJobId: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var job: Int
+
+  public init(lend: Int, job: Int) {
+    self.lend = lend
+    self.job = job
+  }
+}
+
+/// What the command has written, from this byte on. waitMs: so long the answer may wait for its end.
+public struct NodeJobLook: Codable, Sendable, Equatable {
+  public var lend: Int
+  public var job: Int
+  public var from: Int
+  public var waitMs: Int
+
+  public init(lend: Int, job: Int, from: Int, waitMs: Int) {
+    self.lend = lend
+    self.job = job
+    self.from = from
+    self.waitMs = waitMs
+  }
+}
+
+/// next: where to read on. bytes: of all that it has written. endedBy: absent while it runs. exitCode: only when it ended by itself.
+public struct NodeJobPiece: Codable, Sendable, Equatable {
+  public var text: String
+  public var next: Int
+  public var bytes: Int
+  public var endedBy: EndedBy?
+  public var exitCode: Int?
+
+  public init(text: String, next: Int, bytes: Int, endedBy: EndedBy? = nil, exitCode: Int? = nil) {
+    self.text = text
+    self.next = next
+    self.bytes = bytes
+    self.endedBy = endedBy
+    self.exitCode = exitCode
+  }
+
+  public enum EndedBy: OpenEnum {
+    case itself
+    case time
+    case stop
+    case unknown(String)
+
+    public static let known: [Self] = [.itself, .time, .stop]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "itself": self = .itself
+      case "time": self = .time
+      case "stop": self = .stop
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .itself: "itself"
+      case .time: "time"
+      case .stop: "stop"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -5482,7 +5948,36 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case backupPlaceBack = "backup.place_back"
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
+  case nodeHouseMark = "node.house_mark"
+  case nodeHouseStart = "node.house_start"
+  case nodeHouseStop = "node.house_stop"
+  case nodeHouseSay = "node.house_say"
+  case nodeHouseSaid = "node.house_said"
+  case nodeHouseEnded = "node.house_ended"
+  case nodeHouseMoved = "node.house_moved"
+  case nodeDeskLend = "node.desk_lend"
+  case nodeDeskEnd = "node.desk_end"
+  case nodeDeskSight = "node.desk_sight"
+  case nodeDeskPrograms = "node.desk_programs"
+  case nodeDeskLaunch = "node.desk_launch"
+  case nodeDeskAct = "node.desk_act"
+  case nodeDeskLook = "node.desk_look"
+  case nodeDeskUnlook = "node.desk_unlook"
+  case nodeDeskFreeze = "node.desk_freeze"
+  case nodeDeskInput = "node.desk_input"
+  case nodeDeskRelease = "node.desk_release"
+  case nodeDeskFrame = "node.desk_frame"
+  case nodeDeskHeld = "node.desk_held"
+  case nodeDeskOver = "node.desk_over"
+  case nodeShellStart = "node.shell_start"
+  case nodeShellLook = "node.shell_look"
+  case nodeShellStop = "node.shell_stop"
+  case nodeFileFolders = "node.file_folders"
+  case nodeFileList = "node.file_list"
+  case nodeFileFind = "node.file_find"
+  case nodeFileRead = "node.file_read"
   case systemLinkAdmit = "system.link_admit"
+  case systemHouseTrust = "system.house_trust"
   case systemNetworkMark = "system.network_mark"
   case houseStart = "house.start"
   case houseStop = "house.stop"

@@ -70,9 +70,8 @@ struct PartView: View {
       }
       if !part.answers {
         CheckAgain(model: model, part: part).padding(.top, Space.l)
-      } else {
-        ways(look)
       }
+      if part.answers || part.waitsForMac { ways(look) }
       if part.hasChoice { PartChoice(model: model, part: part).padding(.top, Space.page) }
       if part.kind == .thermostat, part.moves(.target) {
         PartLimits(model: model, part: part).padding(.top, Space.page)
@@ -80,7 +79,7 @@ struct PartView: View {
     }
   }
 
-  /// What makes it safer first. What opens it asks for the face at once.
+  /// What makes it safer first. A waiting request asks for a signature only on return.
   @ViewBuilder private func ways(_ look: TileLook) -> some View {
     let isBusy = look.isWaiting || model.signing != nil
     if part.safer != nil || part.opener != nil {
@@ -92,7 +91,8 @@ struct PartView: View {
         }
         if let opener = part.opener {
           Pill(
-            LocalizedStringKey(opener.words), symbol: Compat.isPhone ? "faceid" : "touchid", .pale,
+            LocalizedStringKey(opener.words),
+            symbol: part.waitsForMac ? nil : (Compat.isPhone ? "faceid" : "touchid"), .pale,
             size: .large, id: "part.opener"
           ) { model.open(part, opener) }
         }
@@ -116,7 +116,16 @@ struct PartView: View {
   }
 
   @ViewBuilder private func controls(_ look: TileLook) -> some View {
-    if !part.answers || part.isGuarded {
+    let temperatures = model.temperaturesWhileAway(part)
+    if !temperatures.isEmpty {
+      Menu("Set temperature") {
+        ForEach(temperatures, id: \.self) { degrees in
+          Button(HouseWords.degrees(degrees)) {
+            model.act(part.id, HouseSetting(ability: .target, value: .integer(Int64(degrees))))
+          }
+        }
+      }.accessibilityIdentifier("part.awayTemperature")
+    } else if !part.answers || part.isGuarded {
       KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .sheet)
     } else if part.isSpeaker {
       SpeakerControls(model: model, part: part)

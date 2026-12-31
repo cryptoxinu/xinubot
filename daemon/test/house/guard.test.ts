@@ -19,7 +19,7 @@ test('house.guard: a lock that jams says so at once, on the line, the tile, the 
   h.driver.answers.set(prt(1), () => Promise.resolve('sent'));
   assert.equal(h.says('lock the front door'), true);
   await h.clock.advance(2_000);
-  assert.equal(h.last().body.line, 'Locking the front door ...');
+  assert.equal(h.last().body.line, 'Locking “Front door” ...');
   assert.deepEqual(h.last().body.parts[0]?.state, { ability: 'lock', value: 'unlocked' });
   assert.match(h.view().line, /Locking “Front door” \.\.\.$/, 'the name that the lock gave itself');
   assert.deepEqual(h.part(1)?.asked, { ability: 'lock', value: 'locked' });
@@ -31,7 +31,7 @@ test('house.guard: a lock that jams says so at once, on the line, the tile, the 
   assert.match(h.view().line, /“Front door” is jammed\./);
   assert.equal(h.part(1)?.state[0]?.value, 'jammed');
   assert.equal(h.part(1)?.asked, undefined);
-  assert.equal(h.last().body.line, 'The front door is jammed. It did not lock.');
+  assert.equal(h.last().body.line, '“Front door” is jammed. It did not lock.');
   assert.deepEqual(h.last().body.parts[0]?.state, { ability: 'lock', value: 'jammed' });
   assert.deepEqual(h.live.last.get(prt(1))?.parts[0]?.asked, undefined);
   assert.equal(h.log_().find((r) => r['cause'] === `you:dev_${'0'.repeat(24)}77`)?.['result'], 'failed');
@@ -40,7 +40,7 @@ test('house.guard: a lock that jams says so at once, on the line, the tile, the 
   h.driver.tells(1, 'lock', 'locked');
   await h.clock.advance(1);
   assert.match(h.view().line, /“Front door” is locked\./);
-  assert.equal(h.last().body.line, 'Front door: locked.');
+  assert.equal(h.last().body.line, '“Front door”: locked.');
 });
 
 test('house.guard: what a bot is told of a lock is the word of the lock', async (t) => {
@@ -53,7 +53,7 @@ test('house.guard: what a bot is told of a lock is the word of the lock', async 
   const { json, result } = await h.calls('act', lock, { said: 'lock the front door please, and thanks' });
   assert.deepEqual([result.isError, result.receipt?.level], [undefined, 'submitted'], 'it may have moved');
   const [end] = json['outcomes'] as { result: string; words: string }[];
-  assert.deepEqual([end?.result, end?.words], ['failed', 'The front door is jammed. It did not lock.']);
+  assert.deepEqual([end?.result, end?.words], ['failed', '“Front door” is jammed. It did not lock.']);
 
   // One that says nothing: reading it while it is asked, and what is written of it after.
   h.driver.tells(1, 'lock', 'unlocked');
@@ -104,11 +104,11 @@ test('house.guard: a lock, a door, an alarm, a valve and a heater that say nothi
   assert.deepEqual(
     (await soon).map(([o]) => [o?.result, o?.words]),
     [
-      ['sent', 'Locking the front door ...'],
-      ['sent', 'Closing the garage door ...'],
-      ['sent', 'Arming Alarm ...'],
-      ['sent', 'Closing Water ...'],
-      ['sent', 'Switching off Kettle ...'],
+      ['sent', 'Locking “Front door” ...'],
+      ['sent', 'Closing “Garage door” ...'],
+      ['sent', 'Arming “Alarm” ...'],
+      ['sent', 'Closing “Water” ...'],
+      ['sent', 'Switching off “Kettle” ...'],
     ],
   );
   assert.equal(h.view().counts.on, 2, 'what is asked to go off is on until it says otherwise');
@@ -116,11 +116,11 @@ test('house.guard: a lock, a door, an alarm, a valve and a heater that say nothi
   assert.deepEqual(
     (await Promise.all(all.map((s) => h.house.ended(s)))).map(([o]) => o?.words),
     [
-      'The front door did not say that it is locked.',
-      'The garage door did not say that it is closed.',
-      'Alarm did not say that it is armed.',
-      'Water did not say that it is closed.',
-      'Kettle did not say that it is off.',
+      '“Front door” did not say that it is locked.',
+      '“Garage door” did not say that it is closed.',
+      '“Alarm” did not say that it is armed.',
+      '“Water” did not say that it is closed.',
+      '“Kettle” did not say that it is off.',
     ],
   );
   assert.deepEqual(new Set(h.view().parts.map((p) => p.reach)), new Set(['unconfirmed']));
@@ -174,7 +174,7 @@ test('house.guard: a vacuum that is stuck ends its act at once', async (t) => {
   h.driver.tells(1, 'vacuum', 'stuck');
   await h.clock.advance(1);
   assert.equal(h.part(1)?.state[0]?.value, 'stuck');
-  assert.deepEqual((await h.house.ended(sent))[0]?.words, 'Robot is stuck.');
+  assert.deepEqual((await h.house.ended(sent))[0]?.words, '“Robot” is stuck.');
 });
 
 test('house.guard: a wish for several things is sent to all of them, whatever the rows say', async (t) => {
@@ -186,10 +186,13 @@ test('house.guard: a wish for several things is sent to all of them, whatever th
   h.driver.isNow(3, 'no_answer');
   await h.clock.advance(1);
   assert.equal(h.says('turn off all the lights'), true);
-  assert.equal(h.last().body.line, 'Desk lamp, Shelf lamp and Hall lamp: off, sent and not confirmed yet.');
+  assert.equal(
+    h.last().body.line,
+    '“Desk lamp”, “Shelf lamp” and “Hall lamp”: off, sent and not confirmed yet.',
+  );
   await h.clock.advance(10);
   assert.equal(acts(h.driver).length, 3);
-  assert.equal(h.last().body.line, 'Desk lamp, Shelf lamp and Hall lamp: off.');
+  assert.equal(h.last().body.line, '“Desk lamp”, “Shelf lamp” and “Hall lamp”: off.');
 
   // Beside one that is on, the others are asked too. The card speaks of what was to change, and of what is silent.
   h.driver.tells(1, 'power', 'on');
@@ -200,7 +203,10 @@ test('house.guard: a wish for several things is sent to all of them, whatever th
   assert.equal(h.says('turn everything off'), true);
   await h.clock.advance(3_100);
   assert.equal(acts(h.driver).length - from, 3);
-  assert.equal(h.last().body.line, 'Desk lamp: off. Hall lamp did not answer. Left as they are: Freezer.');
+  assert.equal(
+    h.last().body.line,
+    '“Desk lamp”: off. “Hall lamp” did not answer. Left as they are: “Freezer”.',
+  );
   assert.deepEqual(
     h.last().body.undo?.before.map((b) => [b.part, b.ability, b.value]),
     [

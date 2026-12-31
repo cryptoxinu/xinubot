@@ -13,6 +13,7 @@ import {
   toolsUnset,
 } from './settings.ts';
 import { MAIL_KEYS, mailboxIn } from './mail-items.ts';
+import { NODE_KEYS } from './node-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
 import { TELEGRAM_KEYS } from './telegram-items.ts';
 import { SLACK_KEYS } from './slack-items.ts';
@@ -110,7 +111,11 @@ function isLooser({ kind, key, value: after }: Change, before: unknown, ofAll: (
   // With whom a mailbox is changes what counts as the owner's, either way.
   if (mailboxIn(key) !== null) return true;
   // Switching it off holds at once, also while Xinu Host is silent.
-  if ([MAIL_KEYS, TELEGRAM_KEYS, SHEET_KEYS, NOTES_KEYS, 'mac-folders:'].some((keys) => key.startsWith(keys)))
+  if (
+    [MAIL_KEYS, TELEGRAM_KEYS, SHEET_KEYS, NOTES_KEYS, NODE_KEYS, 'mac-folders:'].some((keys) =>
+      key.startsWith(keys),
+    )
+  )
     return after !== null;
   if (key.startsWith(WIKI_KEYS)) return readsMore(before, after);
   if (key.startsWith(SLACK_KEYS)) return after === null ? before === 'none' : after !== 'none';

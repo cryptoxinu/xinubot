@@ -15,6 +15,7 @@ import type { Tx } from '../store/index.ts';
 import { nameRoom, roomNamed } from './adopting.ts';
 import { classOf, hasChoice } from './classes.ts';
 import { languageOf } from './commands.ts';
+import { OWN, isHomeElsewhere } from './far/where.ts';
 import { asWords } from './grammar.ts';
 import {
   type Ability,
@@ -158,9 +159,12 @@ export class Edits {
     changedPart(t, id);
   }
   #move(t: Tx, device: string, { room, newRoom }: Pick<HousePartPatch, 'room' | 'newRoom'>): string[] {
-    const o = { now: this.#o.clock.now(), newId: this.#o.newId, by: OWNER };
+    const home = homeOfDevice(t, device);
+    const at = home === null ? {} : { home };
+    const o = { now: this.#o.clock.now(), newId: this.#o.newId, by: OWNER, ...at };
     const id = newRoom === undefined ? (room ?? null) : roomNamed(t, nameOf(newRoom), o).id;
-    if (id !== null && !readRooms(t).some((r) => r.id === id))
+    // A thing at the lake stands in no room of another house.
+    if (id !== null && !readRooms(t).some((r) => r.id === id && (r.home ?? null) === home))
       throw new XinuError('invalid_argument', 'no such room in the house');
     t.prepare('UPDATE house_devices SET room_id = ? WHERE id = ?').run([id, device]);
     const parts = readParts(t).flatMap((p) => (p.device === device ? [p.id] : []));
@@ -172,11 +176,12 @@ export class Edits {
 
   patchRoom(t: Tx, id: string, p: Omit<HouseRoomPatch, 'clientOpId'>): Edited {
     const rooms = readRooms(t);
-    if (!rooms.some((r) => r.id === id)) throw new XinuError('not_found', 'no such room in the house');
+    const own = rooms.find((r) => r.id === id);
+    if (own === undefined) throw new XinuError('not_found', 'no such room in the house');
     const said: string[] = [];
     if (p.name !== undefined) {
       const name = nameOf(p.name);
-      if (rooms.some((r) => r.id !== id && asWords(r.name) === asWords(name)))
+      if (rooms.some((r) => r.id !== id && r.home === own.home && asWords(r.name) === asWords(name)))
         throw new XinuError('conflict', 'another room has this name');
       nameRoom(t, id, name);
       said.push(...this.#freed(t, name, {}));
@@ -199,24 +204,47 @@ export class Edits {
     );
   }
 
-  /** "Save this as a scene": the lights, plugs and blinds as they are now, all of them or the ones that are given. */
+  /**
+   * All that a scene of one house may be of, for a wish that says only which house. Undefined: there is one house, and it
+   * is all of it.
+   */
+  partsToSave(r: Reader, home: string = OWN): string[] | undefined {
+    if (home !== OWN && !isHomeElsewhere(r, home)) throw new XinuError('not_found', 'no such house');
+    const all = readParts(r);
+    if (home === OWN && all.every((p) => p.home === undefined)) return undefined;
+    return all.filter((p) => (p.home ?? OWN) === home && !p.leaveAlone).map((p) => p.id);
+  }
+
+  /**
+   * "Save this as a scene": the lights, plugs and blinds as they are now, all of them or the ones that are given. Each
+   * house can have a scene of one name, and what a scene holds of another house stays.
+   */
   saveScene(t: Tx, given: string, only?: readonly string[]): { group: HouseGroup | null; words: string } {
     if (only !== undefined) this.#hasAll(t, only);
     const name = nameOf(given);
     const same = (other: string): boolean => bareOf(other) === bareOf(name);
-    const group = readGroups(t).find((g) => same(g.name));
+    const all = readParts(t);
+    const homes = new Map(all.map((p): [string, string] => [p.id, p.home ?? OWN]));
+    const here = only === undefined ? null : new Set(only.map((id) => homes.get(id)));
+    const isHere = (home = OWN): boolean => here?.has(home) !== false;
+    const isOfHere = (m: HouseMember): boolean => isHere(homes.get(m.part));
+    const [group, ...others] = readGroups(t).filter(
+      (g) => same(g.name) && (here === null || g.members.some(isOfHere)),
+    );
     const taken = [
-      ...(group?.kind === 'group' ? ['a group'] : []),
-      ...(readRooms(t).some((r) => same(r.name)) ? ['a room'] : []),
-      ...(readParts(t).some((p) => same(p.name)) ? ['a thing in your house'] : []),
+      ...(group?.kind === 'group' || others.some((g) => g.kind === 'group') ? ['a group'] : []),
+      ...(readRooms(t).some((r) => isHere(r.home) && same(r.name)) ? ['a room'] : []),
+      ...(all.some((p) => isHere(p.home) && same(p.name)) ? ['a thing in your house'] : []),
+      ...(others.length > 0 ? ['a scene in each of two houses'] : []),
     ];
     if (taken[0] !== undefined) return { group: null, words: words.isTakenBy(name, taken[0]) };
-    const members = readParts(t).flatMap((p) =>
+    const members = all.flatMap((p) =>
       only?.includes(p.id) !== false && (only !== undefined || !p.leaveAlone) ? asItIs(p) : [],
     );
     if (members.length === 0) return { group: null, words: words.NOTHING_TO_SAVE };
+    const elsewhere = group?.members.filter((m) => !isOfHere(m)) ?? [];
     const id = group?.id ?? this.#o.newId('grp');
-    const { words: also } = this.#putGroup(t, { id, name, kind: 'scene' }, members);
+    const { words: also } = this.#putGroup(t, { id, name, kind: 'scene' }, [...elsewhere, ...members]);
     const of = members.flatMap((m) => readPart(t, m.part) ?? []);
     const line = words.saved(name, of, group !== undefined);
     return { group: this.#groupOf(t, id), words: also === undefined ? line : `${line} ${also}` };
@@ -353,3 +381,10 @@ function nameOf(given: string): string {
   if (name === '') throw new XinuError('invalid_argument', 'a name has at least one letter');
   return name;
 }
+/** The house elsewhere in which a device stands. Null: that of the server, or one of a maker's account. */
+const homeOfDevice = (r: Reader, device: string): string | null => {
+  const row = r
+    .prepare('SELECT l.home FROM house_devices d JOIN house_links l ON l.id = d.link_id WHERE d.id = ?')
+    .get([device]);
+  return typeof row?.['home'] === 'string' ? row['home'] : null;
+};

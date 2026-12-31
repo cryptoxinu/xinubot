@@ -18,11 +18,15 @@ public struct OfferCode: Codable, Sendable, Equatable {
     self.secret = base64url(secret)
   }
 
+  /// A Mac that only helps: it has no app of the owner's on it and approves nothing (R-683).
+  public var isHelper: Bool { offer.kind == .node }
+
   /// Nil for anything that is not the whole offer of a Mac with the proof of its own key. Addresses are none.
   public init?(scanned text: String) {
     guard text.utf8.count <= Self.longest,
       let code = try? JSONDecoder().decode(OfferCode.self, from: Data(text.utf8)),
-      code.offer.kind == .mac, code.secretBytes?.count == 32,
+      code.offer.kind == .mac || code.isHelper, code.secretBytes?.count == 32,
+      !code.isHelper || (code.offer.approvePub == nil && !code.offer.hostInstalled),
       let link = code.offer.link, LinkKeys.isPublicKey(link.id),
       let proven = try? offerProofText(code.offer),
       verifySignature(proven, code.offer.proof, code.offer.signPub)
@@ -36,7 +40,8 @@ public struct OfferCode: Codable, Sendable, Equatable {
       OwnerDevice(
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", offerId: offer.offerId,
         offerIssuedAt: offer.issuedAt, offerExpiresAt: offer.expiresAt, name: offer.name,
-        deviceKind: .mac, signPub: offer.signPub, approvePub: offer.approvePub, link: offer.link,
+        deviceKind: isHelper ? .node : .mac, signPub: offer.signPub, approvePub: offer.approvePub,
+        link: offer.link,
         hostInstalled: offer.hostInstalled))
   }
 

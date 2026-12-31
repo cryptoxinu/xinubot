@@ -1582,6 +1582,25 @@
         "size": { "type": "integer", "minimum": 0 }
       }
     },
+    "HouseTrustRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "challenge"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "challenge": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "HouseTrustAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "signature", "hostPub"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 32768 },
+        "signature": { "type": "string", "maxLength": 128 },
+        "hostPub": { "type": "string", "maxLength": 128 }
+      }
+    },
     "NodeHelloParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1590,7 +1609,8 @@
         "protocolVersion": { "type": "integer", "minimum": 0 },
         "appVersion": { "type": "string", "maxLength": 64 },
         "osVersion": { "type": "string", "maxLength": 64 },
-        "platform": { "const": "mac" }
+        "platform": { "const": "mac" },
+        "challenge": { "type": "string", "maxLength": 64 }
       }
     },
     "NodeApprover": {
@@ -1613,6 +1633,308 @@
         "epoch": { "type": "integer", "minimum": 0 },
         "approved": { "$ref": "common.json#/$defs/JsonObject" },
         "approvers": { "type": "array", "items": { "$ref": "#/$defs/NodeApprover" } }
+      }
+    },
+    "NodeRun": {
+      "description": "One start of the program of the house on a further Mac. What another run says counts for nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run"],
+      "properties": { "run": { "type": "integer", "minimum": 1 } }
+    },
+    "NodeHouseStart": {
+      "description": "mark: the network that the owner has signed as that house. In any other one nothing starts there and the answer is `conflict`, and the program ends when the network becomes another one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "mark"],
+      "properties": {
+        "run": { "type": "integer", "minimum": 1 },
+        "mark": { "$ref": "common.json#/$defs/Base64Url32" }
+      }
+    },
+    "NodeHouseLine": {
+      "description": "One line of the channel of xinu-house, as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "line"],
+      "properties": {
+        "run": { "type": "integer", "minimum": 1 },
+        "line": { "type": "string", "maxLength": 1048576 }
+      }
+    },
+    "NodeFolder": {
+      "description": "A folder that the owner has chosen on that Mac itself. Nothing outside of one is reached, also not through a link in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 255 }
+      }
+    },
+    "NodeFolders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folders"],
+      "properties": {
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/NodeFolder" }, "maxItems": 50 }
+      }
+    },
+    "NodeFileEntry": {
+      "description": "path is within the folder, with / between its parts, and never begins with one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "kind", "modifiedAt"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 1024 },
+        "kind": { "type": "string", "enum": ["file", "folder"] },
+        "size": { "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "NodeFileListParams": {
+      "description": "What is right in path, by name. after: the last path of the answer before.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "path", "limit"],
+      "properties": {
+        "folder": { "type": "string", "maxLength": 64 },
+        "path": { "type": "string", "maxLength": 1024 },
+        "after": { "type": "string", "maxLength": 1024 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+      }
+    },
+    "NodeFileFindParams": {
+      "description": "Files in all of the folder whose name or text holds every one of the words, the newest first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "words", "limit"],
+      "properties": {
+        "folder": { "type": "string", "maxLength": 64 },
+        "words": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 10 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "NodeFileEntries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries", "isAll"],
+      "properties": {
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/NodeFileEntry" }, "maxItems": 500 },
+        "isAll": { "type": "boolean" }
+      }
+    },
+    "NodeFileReadParams": {
+      "description": "ifModifiedAt: of the piece before. Another one by now, and the answer is `conflict`, so that no file is put together out of two.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "path", "offset", "length"],
+      "properties": {
+        "folder": { "type": "string", "maxLength": 64 },
+        "path": { "type": "string", "maxLength": 1024 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "length": { "type": "integer", "minimum": 1, "maximum": 2097152 },
+        "ifModifiedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "NodeFilePiece": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data", "size", "modifiedAt"],
+      "properties": {
+        "data": { "description": "In base64.", "type": "string", "maxLength": 2796204 },
+        "size": { "description": "Of the whole file.", "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "NodeLendParams": {
+      "description": "A loan of that Mac for one piece of work that the owner has ordered. app: one program, by its id or by the name that is shown there, and nothing of any other one is seen or used; or screen: all of it. folder: a folder there, by its whole path or from ~, in which commands may run. bot and work are what that Mac shows its owner all the time. lend: another one for each. At most one at a time; a new one ends the one before.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "screen", "bot", "work"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "screen": { "type": "boolean" },
+        "app": { "type": "string", "maxLength": 1000 },
+        "folder": { "type": "string", "maxLength": 1024 },
+        "bot": { "type": "string", "maxLength": 100 },
+        "work": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "NodeLent": {
+      "description": "What was lent, as that Mac understood it. width and height: of its screen, in points. app and folder: the one that is meant.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "app": { "$ref": "#/$defs/VmProgram" },
+        "folder": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "NodeLendId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "NodeLendGen": {
+      "description": "gen: the number of the control that the bot has seen. For a sight, confirm reads the form of a target in the previous look.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "gen"],
+      "properties": {
+        "confirm": { "$ref": "#/$defs/VmTarget" },
+        "lend": { "type": "integer", "minimum": 1 },
+        "gen": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "NodeLendFreeze": {
+      "description": "frozen: nothing but the view and the input of the owner goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "gen", "frozen"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "gen": { "type": "integer", "minimum": 0 },
+        "frozen": { "type": "boolean" }
+      }
+    },
+    "NodeLendInput": {
+      "description": "One event of the owner, who has this Mac in the view.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "event"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "event": { "$ref": "entities.json#/$defs/InputEvent" }
+      }
+    },
+    "NodeLendLaunch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "gen", "program"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "gen": { "type": "integer", "minimum": 0 },
+        "program": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "NodeLendAct": {
+      "description": "One step of a bot, as vm.act.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "gen", "act"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "gen": { "type": "integer", "minimum": 0 },
+        "target": { "$ref": "#/$defs/VmTarget" },
+        "act": { "$ref": "#/$defs/VmDoing" }
+      }
+    },
+    "NodeLendLook": {
+      "description": "One capture of what is lent, by a number that the daemon gave it. The same number again changes it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "look", "maxEdge", "fps", "kbps"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "look": { "type": "integer", "minimum": 1 },
+        "maxEdge": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "minimum": 0 },
+        "kbps": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "NodeLendLookId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "look"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "look": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "NodeLendFrame": {
+      "description": "One picture for one capture, as MacFrame. The next one is sent only after the answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "look", "data"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "look": { "type": "integer", "minimum": 1 },
+        "data": { "type": "string", "maxLength": 2796204 },
+        "app": { "type": "string", "maxLength": 1000 },
+        "secure": { "type": "boolean" },
+        "cursor": { "$ref": "entities.json#/$defs/ComputerCursor" }
+      }
+    },
+    "NodeLendHeld": {
+      "description": "held: somebody at that Mac has touched its mouse or keyboard, so nothing of the bot goes in any more. False: they have let it go on there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "held"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "held": { "type": "boolean" }
+      }
+    },
+    "NodeLendOver": {
+      "description": "It ended there. by: the owner has ended it, the screen was locked, or it could not go on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "by"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "by": { "type": "string", "enum": ["owner", "locked", "failed"] }
+      }
+    },
+    "NodeJobStart": {
+      "description": "A command in the folder of the loan. It reads and writes there and in a folder for scraps that goes with it, and has no network.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "job", "command", "minutes"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "job": { "type": "integer", "minimum": 1 },
+        "command": { "type": "string", "maxLength": 8000 },
+        "minutes": { "type": "integer", "minimum": 1, "maximum": 60 }
+      }
+    },
+    "NodeJobId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "job"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "job": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "NodeJobLook": {
+      "description": "What the command has written, from this byte on. waitMs: so long the answer may wait for its end.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lend", "job", "from", "waitMs"],
+      "properties": {
+        "lend": { "type": "integer", "minimum": 1 },
+        "job": { "type": "integer", "minimum": 1 },
+        "from": { "type": "integer", "minimum": 0 },
+        "waitMs": { "type": "integer", "minimum": 0, "maximum": 8000 }
+      }
+    },
+    "NodeJobPiece": {
+      "description": "next: where to read on. bytes: of all that it has written. endedBy: absent while it runs. exitCode: only when it ended by itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "next", "bytes"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 20000 },
+        "next": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "endedBy": { "type": "string", "enum": ["itself", "time", "stop"] },
+        "exitCode": { "type": "integer" }
       }
     },
     "NodeNamespace": {
@@ -3702,11 +4024,185 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/NodeCapabilities" }
     },
+    "node.house_mark": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/NetworkSeen" }
+    },
+    "node.house_start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeHouseStart" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_stop": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_say": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeHouseLine" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_said": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeHouseLine" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_ended": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeRun" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_moved": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NetworkSeen" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_lend": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendParams" },
+      "result": { "$ref": "#/$defs/NodeLent" }
+    },
+    "node.desk_end": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendId" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_sight": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeLendGen" },
+      "result": { "$ref": "#/$defs/VmSight" }
+    },
+    "node.desk_programs": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeLendGen" },
+      "result": { "$ref": "#/$defs/VmPrograms" }
+    },
+    "node.desk_launch": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendLaunch" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_act": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendAct" },
+      "result": { "$ref": "#/$defs/VmAimed" }
+    },
+    "node.desk_look": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeLendLook" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_unlook": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeLendLookId" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_freeze": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendFreeze" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_input": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendInput" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_release": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendId" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_frame": {
+      "from": "node",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeLendFrame" },
+      "result": { "$ref": "#/$defs/MacFrameAnswer" }
+    },
+    "node.desk_held": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendHeld" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.desk_over": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeLendOver" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.shell_start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeJobStart" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.shell_look": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeJobLook" },
+      "result": { "$ref": "#/$defs/NodeJobPiece" }
+    },
+    "node.shell_stop": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeJobId" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.file_folders": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/NodeFolders" }
+    },
+    "node.file_list": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeFileListParams" },
+      "result": { "$ref": "#/$defs/NodeFileEntries" }
+    },
+    "node.file_find": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeFileFindParams" },
+      "result": { "$ref": "#/$defs/NodeFileEntries" }
+    },
+    "node.file_read": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeFileReadParams" },
+      "result": { "$ref": "#/$defs/NodeFilePiece" }
+    },
     "system.link_admit": {
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/LinkAdmitParams" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.house_trust": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/HouseTrustRequest" },
+      "result": { "$ref": "#/$defs/HouseTrustAnswer" }
     },
     "system.network_mark": {
       "from": "daemon",

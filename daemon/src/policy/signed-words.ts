@@ -12,6 +12,7 @@ import { calledIn, nameOfBot } from './registries.ts';
 import { DEFAULT_REPLIES, DEFAULT_UNDO_SECONDS, HOST_APPROVAL, REPLIES_PER_DAY } from './signed-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { SECOND_LOOK, isLocalOnlyKey, mcpServer } from './settings.ts';
+import { LENDING_WORDS, houseIn, houseWords, isLending, mayLendIn, nodeIn } from './node-items.ts';
 import { notesIn, notesKey, notesWords, scopeIn } from './notes-items.ts';
 import { MAC_FOLDERS, folderWords } from './mac-folders.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
@@ -136,6 +137,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   if (key.startsWith(MAC_FOLDERS)) return folderWords(r, key, value);
   const notes = notesIn(key);
   if (notes !== null) return ofNotes(r, notes, value);
+  const node = nodeIn(key);
+  if (node !== null) return ofNode(r, node, value);
   const slack = slackItemIn(key);
   if (slack !== null) return ofSlack(r, slack, value);
   const wiki = wikiIn(key);
@@ -282,6 +285,21 @@ function ofNotes(r: Reader, account: string, value: Json): string[] | null {
   const scope = scopeIn(value);
   return scope === null ? null : [...notesWords(scope, quote), `This is for ${capital(row.space)}.`];
 }
+
+/** What a further Mac of the owner may help with. Of what no lane offers yet nobody has the words, so it cannot be signed. */
+function ofNode(r: Reader, { device, namespace }: NonNullable<ReturnType<typeof nodeIn>>, value: Json) {
+  const row = r.prepare('SELECT name FROM devices WHERE id = ?').get([device]);
+  if (row === undefined) return null;
+  const mac = quote(String(row['name']));
+  if (value === null) return [`The Mac ${mac} may no longer help with ${WHAT[namespace]}.`];
+  if (isLending(namespace)) return mayLendIn(value) ? LENDING_WORDS[namespace](mac) : null;
+  const house = namespace === 'house' ? houseIn(value) : null;
+  return house === null ? null : houseWords(mac, quote(house.name));
+}
+const WHAT = {
+  ...{ house: 'the things of a house', files: 'files' },
+  ...{ desk: 'its programs and its screen', shell: 'commands' },
+} as const;
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
 function ofResumed(r: Reader, id: string): string[] | null {

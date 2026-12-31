@@ -171,10 +171,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
   'WS /notices': 'own',
-  'WS /node': 'refused',
+  // It is a line and no more: such a Mac may do nothing before the owner has signed that on another device (R-683).
+  'WS /node': 'own',
   'WS /computer/{id}': 'refused',
   'POST /computers/{id}/start': 'refused',
   'POST /computers/{id}/stop': 'refused',
+  // The work of a bot in a lent Mac ends. Nothing of it stays, and the owner can lend it again.
+  'POST /nodes/{id}/end': 'own',
   // Connections: whose account it is, only the owner can say.
   'POST /accounts': 'refused',
   'DELETE /accounts/{id}': 'refused',

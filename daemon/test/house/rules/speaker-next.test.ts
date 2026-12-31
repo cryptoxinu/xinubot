@@ -152,7 +152,7 @@ test('daemon.rule_next: a room that was silent while the other one of its group 
   await until('the rule is over', () => d.rows("SELECT 1 FROM occurrences WHERE state = 'due'").length === 0);
   assert.deepEqual([skips(), lead.at], [1, 1]);
   const [card] = d.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
-  assert.match(String(card?.['body']), /Bath speaker did not answer/);
+  assert.match(String(card?.['body']), /“Bath speaker” did not answer/);
 });
 
 test('daemon.rule_next: a rule starts beside a silent room of the group, and its card names that room', async (t) => {

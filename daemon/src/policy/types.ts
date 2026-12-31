@@ -364,7 +364,8 @@ export interface CameraOrder {
   labels: Labels;
   part: string;
   name: string;
-  cameras: { part: string; name: string; room?: string; on: boolean }[];
+  /** `house`: the name of a house elsewhere. Without it a camera is in the house of the server. */
+  cameras: { part: string; name: string; room?: string; house?: string; on: boolean }[];
   question: string;
   keep: boolean;
 }

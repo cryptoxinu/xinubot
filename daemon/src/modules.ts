@@ -57,6 +57,8 @@ import { hostModule } from './host/module.ts';
 import { installationModule } from './installation/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { lentModule } from './lent/module.ts';
+import { nodesModule } from './nodes/module.ts';
 import { houseRulesModule } from './house/rules/module.ts';
 import { HABITS_REFUSED } from './house/rules/refusal.ts';
 import { moneyModule } from './money/module.ts';
@@ -148,6 +150,10 @@ export const modules = (o: {
   lookup?: Pick<LookupOptions, 'sites'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** Only a test gives it: whether a further Mac may help, in the place of the switch in `nodes/open.ts`. */
+  helpers?: boolean;
+  /** Only a test gives it: whether a bot may work in one, in the place of the switch in `lent/open.ts`. */
+  lent?: boolean;
   /** Only a test gives it: whether bots answer a conversation by themselves, in the place of `answering/open.ts`. */
   answers?: boolean;
   /** For tests: whether a bot may use what is in the vault. Else it is as `VAULT_USE` says. */
@@ -214,6 +220,18 @@ export const modules = (o: {
     { module: taskRulesModule() },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
+    // The further Macs of the owner (L30), before the house, which one of them can be in.
+    ...(o.waits === undefined
+      ? [
+          {
+            module: nodesModule({
+              ...(o.helpers === undefined ? {} : { isOpen: o.helpers }),
+              ...(o.lent === undefined ? {} : { isLent: o.lent }),
+            }),
+            whenPaused: true as const,
+          },
+        ]
+      : []),
     // A switch on the wall and its tile stay in step while the bots are paused.
     ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: skillsModule({ folder: o.dir.root }) },
@@ -289,6 +307,10 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: outboundModule() }] : []),
     // The bots' computers: who has one, and its picture for the owner (L54). They are looked at and given back in a pause too.
     ...(o.waits === undefined ? [{ module: computersModule(), whenPaused: true as const }] : []),
+    // A further Mac of the owner's that is lent to a bot for one work (R-730). What was lent ends also while paused.
+    ...(o.waits === undefined
+      ? [{ module: lentModule(o.lent === undefined ? {} : { isOpen: o.lent }), whenPaused: true as const }]
+      : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined

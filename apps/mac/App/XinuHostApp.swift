@@ -40,7 +40,16 @@ struct XinuHostApp: App {
     .restorationBehavior(.disabled)
     window(.secrets, "Keys and Passwords") { SecretsWindow(model: $0) }
     window(.mac, "The Bot’s Mac") { OwnMacWindow(model: $0.mac) }
+    others
+  }
+
+  /// A body has room for ten.
+  @SceneBuilder private var others: some Scene {
     window(.print, "If Something Is Lost") { PrintWindow(model: $0) }
+    window(.helper, "Help Another Mac’s Bots") { model in
+      if let helper = model.helper { HelperWindow(desk: helper) }
+    }
+    .windowResizability(.contentSize)
   }
 
   private func window(
@@ -94,13 +103,17 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     model.tell = { [weak self] in self?.show($0) }
     model.leaveForNewStart = { [weak self, weak model] in
       // An end that looks like a fall, so that launchd starts the app again.
-      await model?.startAnew({ await self?.stopAnswered() }, { exit(1) })
+      await model?.startAnew(
+        {
+          await self?.stopAnswered()
+          await model?.helper?.runs(false)
+        }, { exit(1) })
     }
     let center = NSWorkspace.shared.notificationCenter
     async let _: Void = assembly.builds.judge()
     async let _: Void = {
       for await _ in center.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
-        await model.look()
+        await model.woke()
       }
     }()
     await model.run()
@@ -173,8 +186,9 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     isEnding = true
     // Nobody judges this build any more. What it asks from now on would say that it is still there.
     work?.cancel()
-    let builds = assembly?.builds
+    let (builds, helper) = (assembly?.builds, assembly?.model.helper)
     Task {
+      await helper?.runs(false)
       await core.end()
       await builds?.rests()
       sender.reply(toApplicationShouldTerminate: true)

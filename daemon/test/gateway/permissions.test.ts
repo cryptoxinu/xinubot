@@ -29,6 +29,7 @@ const CLI: RouteId[] = [
     'POST /devices/{id}/revoke',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
+    'POST /nodes/{id}/end',
   ] as const),
   ...([
     'POST /policy/pending/{id}/decline',

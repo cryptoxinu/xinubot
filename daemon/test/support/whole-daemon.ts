@@ -215,6 +215,10 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** A further Mac may help, whatever the switch of the build says. */
+    helpers?: true;
+    /** A bot may work in one of them. */
+    lent?: true;
     /** Bots go on answering a conversation by themselves, whatever the switch of the build says. */
     answersAlone?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
@@ -431,6 +435,8 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.helpers === undefined ? {} : { helpers: o.helpers }),
+          ...(o.lent === undefined ? {} : { lent: o.lent }),
           ...(o.answersAlone === undefined ? {} : { answers: o.answersAlone }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.checkout === undefined ? {} : { checkout: o.checkout }),

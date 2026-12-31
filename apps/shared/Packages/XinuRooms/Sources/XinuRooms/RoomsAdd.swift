@@ -215,9 +215,12 @@ private struct HeardList: View {
   @Environment(\.newDevices) private var newDevices
 
   var body: some View {
-    if let network = rooms.network, network.asks != .no {
-      HomeQuestion(model: rooms, network: network)
-        .padding(.horizontal, Space.l).padding(.top, Space.l)
+    if let network = model.network, network.asks != .no {
+      VStack(alignment: .leading, spacing: 0) {
+        if !model.houses.isEmpty { house }
+        HomeQuestion(model: rooms, network: network)
+          .padding(.horizontal, Space.l).padding(.top, Space.l)
+      }
     } else {
       heard
     }
@@ -225,6 +228,7 @@ private struct HeardList: View {
 
   private var heard: some View {
     VStack(alignment: .leading, spacing: 0) {
+      if !model.houses.isEmpty { house }
       Text(verbatim: model.sentence).font(Letters.heading).foregroundStyle(Tint.ink)
         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("add.sentence")
         .padding(.horizontal, Space.page).padding(.top, Space.l).padding(.bottom, Space.m)
@@ -242,9 +246,9 @@ private struct HeardList: View {
           Tile(HouseIcon.symbol(heard: thing))
         }
       }
-      if let network = rooms.network {
+      if let network = model.network {
         HomeAfterAll(model: rooms, network: network).padding(.horizontal, Space.page)
-      } else if rooms.view?.place != .away, rooms.view?.discoveryOff != true {
+      } else if !model.isAway, !model.isDiscoveryOff {
         share
       }
       if let problem = model.problem {
@@ -253,6 +257,20 @@ private struct HeardList: View {
           .accessibilityIdentifier("add.problem")
       }
     }
+  }
+
+  /// In which house it is added.
+  private var house: some View {
+    Sentence {
+      Text("Add it in").font(Letters.message).foregroundStyle(Tint.ink)
+      InlinePill(model.houses.first { $0.home == model.home }?.name ?? "Home", id: "add.house") {
+        ForEach(model.houses, id: \.name) { house in
+          Button(house.name) { Task { await model.look(in: house.home) } }
+        }
+      }
+    }
+    .disabled(model.isListening)
+    .padding(.horizontal, Space.page).padding(.top, Space.l)
   }
 
   /// "5 things that speak Matter"
@@ -397,7 +415,7 @@ private struct AddedThings: View {
       }
       Text(", in").font(Letters.note).foregroundStyle(Tint.ink)
       InlinePill(rooms.roomName(of: part) ?? "No room yet", id: "add.room") {
-        ForEach(rooms.view?.rooms ?? [], id: \.id) { room in
+        ForEach((rooms.view?.rooms ?? []).filter { $0.home == part.home }, id: \.id) { room in
           Button(room.name) { model.move(part.id, to: room.id) }
         }
         Button("New room…") { ask(.room, part, "") }

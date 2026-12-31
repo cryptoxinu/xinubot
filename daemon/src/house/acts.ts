@@ -63,6 +63,7 @@ import {
   isMissed,
   isNeverOpened,
   notByProgram,
+  partName,
   refusal,
   replaced,
   sayWhat,
@@ -215,6 +216,12 @@ export interface ActsOptions {
   again?: (t: Tx, a: HeardAgain) => void;
   /** When the server was last away. */
   up: () => Pick<UpRecord, 'known'> | null;
+  /** Of a house elsewhere: whether its things are reached now, and else why not, in one sentence. */
+  far?: (home: string) => Far | undefined;
+}
+export interface Far {
+  reach: Keeper['reach'];
+  words: string;
 }
 
 /** Switches things, and keeps what they are: each value with its age, who said it, and who made it so. */
@@ -303,7 +310,7 @@ export class Acts {
         ...(isCut ? { isCut: true as const } : {}),
       };
       const why = this.#isOldTap(target, o)
-        ? { result: 'replaced' as const, words: replaced(part.name) }
+        ? { result: 'replaced' as const, words: replaced(partName(part)) }
         : this.#whyNot(part, target, { ...o, ordered });
       if (why !== null) {
         const outcome = { part: part.id, at: now, ...why };
@@ -337,7 +344,7 @@ export class Acts {
       started.rows.push({ id: row, part: id });
       started.steps.push({ target, outcome: null, row, ...cut });
       sends.push({
-        ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
+        ...{ ...target, id: row, to, before, name: partName(part), kind: part.kind, cause: o.cause },
         ...{ isWatched, way: wayOf(t, part), waitMs: waitOf(part, ability, value) },
         ...(part.via !== undefined && ability === 'media' && value === 'next' ? { request } : {}),
         ...(most === undefined ? {} : { most: most.volume }),
@@ -390,6 +397,19 @@ export class Acts {
       return { result: 'refused', words: notByProgram(part.name) };
     // A bot and a rule have their own word for it only where the owner has signed "Always".
     if (classOf(part.kind, ability, value, part.limits) === 'guarded' && authority === undefined) {
+      // An unsigned tap can ask for a signature when the Mac returns. It can never open the door.
+      if (
+        part.kind === 'lock' &&
+        ability === 'lock' &&
+        value === 'unlocked' &&
+        part.home !== undefined &&
+        part.choice !== 'never' &&
+        part.limits.tellsOnly?.includes(ability) !== true &&
+        o.cause.startsWith('you:')
+      ) {
+        const far = this.#o.far?.(part.home);
+        if (far?.reach === 'away') return { result: 'away', words: far.words };
+      }
       const isNever = part.choice === 'never' && !isHis(o.cause);
       return { result: 'refused', words: isNever ? isNeverOpened(part.name) : refusal(part.kind) };
     }
@@ -402,7 +422,9 @@ export class Acts {
       return { result: 'refused', words: tryFirst(part.name) };
     // The account of a maker is reached from anywhere, and one thing at home by a program that starts when it is asked for.
     const isCut = part.via === undefined || (part.via.isNear === true && o.reach !== 'lost');
-    if (o.reach !== 'here' && isCut) return { result: 'away', words: AWAY[o.reach] };
+    const far = part.home === undefined ? undefined : this.#o.far?.(part.home);
+    const reach = part.home === undefined ? o.reach : (far?.reach ?? 'lost');
+    if (reach !== 'here' && isCut) return { result: 'away', words: far?.words ?? AWAY[reach] };
     return this.#mayDo(o.cause, part.id) ? null : { result: 'refused', words: TOO_MANY };
   }
 
@@ -895,10 +917,13 @@ export class Acts {
   /**
    * The program alone is gone: what goes through the account of a maker goes on. `away`: the server is in no home now, so
    * what a connector reaches there goes with it. `moved`: it is in another home, whose own program starts by itself.
+   * `home`: all of that is said of a house elsewhere, and touches no other one.
    */
-  dropHome(t: Tx, why: 'lost' | 'away' | 'moved'): void {
+  dropHome(t: Tx, why: 'lost' | 'away' | 'moved', home?: string): void {
     const isHome = ({ part }: Pending): boolean => {
-      const via = readPart(t, part)?.via;
+      const row = readPart(t, part);
+      if (row?.home !== home) return false;
+      const via = row?.via;
       return via === undefined ? why !== 'moved' : via.isNear === true && why !== 'lost';
     };
     for (const p of this.#underWay) if (isHome(p)) this.#settleIn(t, p, 'no_answer');
