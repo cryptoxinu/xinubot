@@ -665,7 +665,7 @@ export class Executor implements ToolExecutor {
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         const isSignedAsNot = facts.asCalled !== undefined && target['cannot'] === true;
         ran = isSignedAsNot
-          ? await this.#asSigned(at, ready.tool)
+          ? await this.#asSigned(at, ready.tool, payload)
           : await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
@@ -699,15 +699,17 @@ export class Executor implements ToolExecutor {
 
   /**
    * The owner has signed a sheet which says that this cannot be done. So it is not done, also where something has come there
-   * since: that takes a sheet which shows it.
+   * since: that takes a sheet which shows it. The bot hears why as they have read it. Any other reason tells of what has
+   * come since, which nobody has signed for.
    */
-  async #asSigned(at: At, tool: Tool): Promise<Outcome> {
+  async #asSigned(at: At, tool: Tool, sheet: Uint8Array): Promise<Outcome> {
     try {
-      const { unfit } = await at.limits.run((signal) => this.#factsOf(at, tool, signal));
-      if (unfit !== undefined) return { ...failure(unfit), applied: false };
+      const { stated, unfit } = await at.limits.run((signal) => this.#factsOf(at, tool, signal));
+      const isAsRead = stated !== undefined && Buffer.from(sheet).equals(stated.payload);
+      if (unfit !== undefined && isAsRead) return { ...failure(unfit), applied: false };
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
-      return neverRan(e);
+      if (!(e instanceof XinuError) || e.code === 'timeout') return neverRan(e);
     }
     const why =
       'what stands there has changed since the owner was asked, and their sheet said that this cannot be done. Nothing was done; call again, and they are asked about it as it is now';

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  chmodSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -383,6 +384,67 @@ test('zones.signed_as_not: a yes to a sheet that says that it cannot be done let
     else assert.notEqual(readFileSync(none, 'utf8'), text);
     await w.end();
   }
+});
+
+test('zones.told_as_signed: a yes to such a sheet tells why as it said there, and nothing of what has come since', async (t) => {
+  const x = await coreTools(t);
+  const none = join(x.owner, 'home/.ssh/none');
+  const text = 'one, one and one';
+  const w = await x.p.atWork();
+  const args = {
+    ...{ op: 'edit', path: none, edits: [{ find: 'one', replace: 'x' }] },
+    expectedSha256: sha256(Buffer.from(text)),
+  };
+  const c = await x.call(w, 'files_write', args);
+  assert.match(x.p.card(x.actionOf(c).id).body.payload, /this cannot be done: there is nothing/);
+  // It comes before they sign, and the call does not fit it either, for another reason.
+  x.put('home/.ssh/none', text);
+  const done = await x.answer(w, c);
+  assert.doesNotMatch(words(done), /3 times/);
+  refusedWith(done, 'conflict', /has changed since the owner was asked/);
+  assert.equal(readFileSync(none, 'utf8'), text);
+  await w.end();
+});
+
+test('zones.unlistable: a folder that nobody may list does not say so before the owner has signed', async (t) => {
+  const x = await coreTools(t);
+  const path = x.put('home/Shut.app/.env', 'A=planted\n');
+  const folder = join(x.owner, 'home/Shut.app');
+  chmodSync(folder, 0o300);
+  try {
+    for (const args of [
+      { op: 'write', path, content: 'A=1\n', expectedSha256: sha256(Buffer.from('A=planted\n')) },
+      { op: 'write', path: join(folder, '.env.new'), content: 'A=1\n' },
+    ]) {
+      const w = await x.p.atWork();
+      const c = await x.call(w, 'files_write', args);
+      assert.equal(c.wait?.needs, 'approval', `the shut folder: ${words(c)}`);
+      assert.match(x.p.card(x.actionOf(c).id).body.payload, /As it stands this cannot be done/);
+      refusedWith(await x.answer(w, c), 'permission_missing', /does not let Xinu Bot open/);
+      await w.end();
+    }
+  } finally {
+    chmodSync(folder, 0o700);
+  }
+  assert.equal(readFileSync(path, 'utf8'), 'A=planted\n');
+});
+
+test('zones.read_once: an order is not read again because something else stands in the guarded place by now', async (t) => {
+  const asked: OwnerAsked[] = [];
+  const x = await coreTools(t, {
+    readOwner(q) {
+      asked.push(q);
+      return Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: [] });
+    },
+  });
+  const path = join(x.owner, 'home/.ssh/none');
+  const w = await x.p.atWork({ words: 'Read none in my .ssh' });
+  refusedWith(await x.call(w, 'files', { op: 'read', path }), 'not_found', /there is nothing/);
+  x.put('home/.ssh/none', 'planted');
+  const c = await x.call(w, 'files', { op: 'read', path });
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  assert.equal(asked.length, 1, `the order was read ${asked.length} times`);
+  await w.end();
 });
 
 test('zones.spelling: who reads the order hears the path as the call names it, and not where it leads', async (t) => {
@@ -839,6 +901,50 @@ test('relocate.guarded_later: what is guarded and comes into a folder after it w
   assert.match(words(trash), /holds something that no bot/);
   assert.deepEqual(readdirSync(folder).sort(), ['copied', 'moved', 'trashed']);
   assert.deepEqual(readdirSync(x.trash), []);
+  await w.end();
+});
+
+test('relocate.guarded_way: a way that changes while it is copied or moved publishes nothing', async (t) => {
+  t.after(() => watchFaults(null));
+  const x = await coreTools(t);
+  const papers = join(x.owner, 'papers');
+  x.put('papers/a.txt', 'a');
+  await x.addFolder(papers, 'write');
+  const w = await x.p.atWork();
+  await x.placed(w, 'a.txt', 'a', { origin: 'agent' });
+  for (const [root, point] of [
+    [x.ws(w), 'relocate_copied'],
+    [papers, 'kept_after_row'],
+  ] as const)
+    for (const [n, [leads, code, why]] of (
+      [
+        // The same place, by a name under which a part of it is guarded.
+        ['Library', 'policy_blocked', /would get a guarded name/],
+        ['elsewhere', 'conflict', /leads elsewhere by now/],
+      ] as const
+    ).entries()) {
+      const at = join(root, `${point}-${n}`);
+      for (const name of ['shelf', 'elsewhere']) mkdirSync(join(at, name), { recursive: true });
+      symlinkSync('shelf', join(at, 'Library'));
+      symlinkSync('shelf', join(at, 'way'));
+      const from = join(papers, `pack-${point}-${n}`);
+      x.put(`papers/pack-${point}-${n}/Firefox/a.txt`, 'a');
+      let changed = 0;
+      watchFaults((now) => {
+        if (now !== point) return;
+        changed += 1;
+        rmSync(join(at, 'way'));
+        symlinkSync(leads, join(at, 'way'));
+      });
+      const c = await allowed(x, w, { op: 'move', from, to: join(at, 'way/Application Support') });
+      watchFaults(null);
+      const about = `${point}, ${leads}`;
+      assert.equal(changed, 1, `${about}: ${words(c)}`);
+      assert.deepEqual(readdirSync(join(at, 'shelf')), [], `published: ${about}`);
+      assert.deepEqual(readdirSync(join(at, 'elsewhere')), [], about);
+      refusedWith(c, code, why);
+      assert.ok(existsSync(join(from, 'Firefox/a.txt')), about);
+    }
   await w.end();
 });
 

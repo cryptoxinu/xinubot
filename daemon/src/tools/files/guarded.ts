@@ -16,11 +16,19 @@ export interface Said {
   /** The same for the sheet of the owner, who reads where it leads. */
   sheet: string;
   isWritten: boolean;
-  facts: Omit<ActionFacts, 'target' | 'payload'>;
+  /** Without what it would start: here that is said by the spelling of the call alone. */
+  facts: Omit<ActionFacts, 'target' | 'payload' | 'starts'>;
 }
 
 /** By its spelling alone: whether a folder is a package would have to be looked up, and that tells what stands there. */
 const startsByName = (path: string): boolean => startsItself(`/${path}`, () => '');
+/** Whatever the disk said, and in words that are ours. Null: it was not the disk. */
+function whyNot(e: unknown, path: string): XinuError | null {
+  const why = pathError(e, path);
+  if (why instanceof XinuError) return why;
+  const isOfDisk = typeof (e as { code?: unknown } | null)?.code === 'string';
+  return isOfDisk ? new XinuError('tool_failed', `${path} cannot be looked at`) : null;
+}
 
 /**
  * What is stated of a guarded place. Whether something is there, and what, is told to nobody before the owner has ordered it
@@ -34,20 +42,19 @@ export async function ofGuarded(
   look: () => Promise<ActionFacts>,
 ): Promise<ActionFacts> {
   const target: JsonObject = { path: at.real, ...(at.named === undefined ? {} : { named: at.named }) };
-  const forReader = {
-    ...{ target: { path: said.path }, text: said.text },
-    startsByItself: said.isWritten && startsByName(said.path),
-  };
+  const startsByItself = said.isWritten && startsByName(said.path);
+  const forReader = { target: { path: said.path }, text: said.text, startsByItself };
   const paths = pathsOf([at]);
   try {
     if (at.unreached !== undefined) throw at.unreached;
     const facts = await look();
     return { ...facts, target: { ...facts.target, ...target }, paths, forReader };
   } catch (e) {
-    const why = pathError(e, said.path);
-    if (!(why instanceof XinuError)) throw e;
+    const why = whyNot(e, said.path);
+    if (why === null) throw e;
     const payload = bytes(`As it stands this cannot be done: ${why.message}\n\n${said.sheet}`);
     const cannot = { ...target, cannot: true };
-    throw new Unfitting({ ...said.facts, target: cannot, payload, paths, forReader }, why);
+    const stated = { ...said.facts, ...(startsByItself ? { starts: 'itself' as const } : {}) };
+    throw new Unfitting({ ...stated, target: cannot, payload, paths, forReader }, why);
   }
 }

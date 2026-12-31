@@ -18,20 +18,9 @@ import {
 import { ofGuarded } from './guarded.ts';
 import { presentAt } from './safe-write.ts';
 import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
-import {
-  type FileParts,
-  asNamed,
-  bytes,
-  isFree,
-  isUnopened,
-  pathsOf,
-  provably,
-  readable,
-  textAt,
-} from './parts.ts';
+import { type FileParts, bytes, isFree, isUnopened, pathsOf, provably, readable, textAt } from './parts.ts';
 import { lossIn } from './loss.ts';
 import { textOf } from './read.ts';
-import { startsItself } from './starts.ts';
 import {
   type MoveArgs,
   type TrashArgs,
@@ -181,15 +170,11 @@ export function filesWriteTool(p: FileParts): Tool {
     const change = args as WriteArgs | EditArgs;
     const at = readable(p, change.path, ctx.runId);
     if (at.zone !== 'guarded') return changed(change, own, ctx);
-    const isStarting = [at.real, asNamed(change.path, at.real)].some((x) => startsItself(x));
     return ofGuarded(
       at,
       {
         ...{ path: change.path, text: saidOf(change), sheet: saidOf(change), isWritten: true },
-        facts: {
-          ...{ ...COMMON, ...own, ...EACH_TIME, subject: null },
-          ...(isStarting ? { starts: 'itself' as const } : {}),
-        },
+        facts: { ...COMMON, ...own, ...EACH_TIME, subject: null },
       },
       () => changed(change, own, ctx),
     );

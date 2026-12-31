@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Change } from '../../src/documents/work.ts';
@@ -271,6 +271,24 @@ test('create.guarded: whether a guarded folder has such a file already is told t
     await w.end();
   }
   assert.equal(heard.size, 1, [...heard].join('\n'));
+});
+
+test('create.unlistable: a new file in a guarded folder that nobody may list brings the sheet all the same', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/Shut.app/.ssh/a.txt', 'a');
+  const w = await x.p.atWork();
+  chmodSync(x.path('Shut.app'), 0o300);
+  try {
+    const c = await x.call(w, 'sheet', {
+      ...{ op: 'create', path: x.path('Shut.app/.ssh/new.xlsx'), kind: 'xlsx' },
+      sheets: [{ name: 'Data', columns: [{ name: 'Item', type: 'text' }], rows: [['Tea']] }],
+    });
+    assert.equal(c.wait?.needs, 'approval', `the shut folder: ${words(c)}`);
+    await x.answer(w, c, 'deny');
+  } finally {
+    chmodSync(x.path('Shut.app'), 0o700);
+  }
+  await w.end();
 });
 
 test('create.csv: a unit or a total that a CSV cannot hold is refused, and nothing is written', async (t) => {

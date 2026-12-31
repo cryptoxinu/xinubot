@@ -357,9 +357,10 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const thisOne = [
       kind,
       q.refusedId ?? '',
-      canonicalJson(p.target),
-      p.forReader === undefined ? '' : canonicalJson(p.forReader),
-      sha256Hex(p.payload),
+      // By what the reader is given, and nothing else: of something guarded that is the call alone, whatever stands there.
+      ...(p.forReader === undefined
+        ? [canonicalJson(p.target), sha256Hex(p.payload)]
+        : [canonicalJson(p.forReader)]),
       JSON.stringify([
         q.startsByItself,
         q.handsOut,

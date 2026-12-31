@@ -39,7 +39,7 @@ import { replaceFile, temporaryFor } from './safe-write.ts';
 import { type Starts, startsAfterMove, startsItself, startsOf, strictest } from './starts.ts';
 import { digestOf, requireSame, treeDigest } from './tree.ts';
 
-FAULT: defineFaultPoints('relocate', ['relocate_planned']);
+FAULT: defineFaultPoints('relocate', ['relocate_planned', 'relocate_copied']);
 
 export interface MoveArgs {
   from: string;
@@ -300,6 +300,23 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   }
 }
 
+/**
+ * Asked right before it gets its new name: the way there can lead elsewhere by now, or through a name under which something
+ * in it is guarded. `staged`: where a copy of it stands until then.
+ */
+function requirePlace(
+  p: FileParts,
+  m: Move,
+  { args, ctx, staged }: { args: MoveArgs; ctx: ToolContext; staged?: string },
+): void {
+  const { real, zone, folderId } = inOtherCapitals(m.from, journalPlace(p, args.to, ctx), args.to);
+  if (folded(real) !== folded(m.to.real) || zone !== m.to.zone || folderId !== m.to.folderId)
+    throw new XinuError('conflict', `${args.to} leads elsewhere by now. Look again; nothing was moved`);
+  const names = namesAt(p, m.to, args.to, ctx);
+  if (staged === undefined) countInside(m.from.real, names);
+  else countInside(staged, names, m.to.real);
+}
+
 async function carryOut(
   p: FileParts,
   m: Move,
@@ -316,6 +333,10 @@ async function carryOut(
   if (m.isCopy) return takeCopy(p, m, args, { ctx, hold });
   await noteOrigins(p, m, ctx);
   const stop = AbortSignal.any([ctx.signal, ctx.stopping, hold.signal]);
+  const mayName = (): void => {
+    requireOpen(hold);
+    requirePlace(p, m, { args, ctx });
+  };
   const act = async (): Promise<void> => {
     // To say where the files come from can take a while.
     requireGoing(ctx);
@@ -323,13 +344,10 @@ async function carryOut(
     if (m.from.hostChoice && m.to.hostChoice && !isSameEntry(m.from.real, m.to.real)) {
       const device = p.deviceOf ?? ((path: string) => Promise.resolve(lstatSync(path).dev));
       const [source, destination] = await Promise.all([device(m.from.real), device(dirname(m.to.real))]);
-      requireOpen(hold);
-      if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop);
+      mayName();
+      if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop, mayName);
       else await requireHost(p.host)().call('files.move', { from: placeOf(m.from), to: placeOf(m.to) });
-    } else {
-      countInside(m.from.real, namesAt(p, m.to, args.to, ctx));
-      await moveTo(m.from.real, m.to.real, stop);
-    }
+    } else await moveTo(m.from.real, m.to.real, stop, mayName);
   };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
@@ -426,9 +444,12 @@ async function takeCopy(
       });
     }
     p.workspaces.note(ctx.runId, ...records);
-    // Closed meanwhile: what was copied by then goes, too.
-    requireOpen(hold);
-    await moveTo(beside, m.to.real);
+    FAULT: await faultAt('relocate_copied');
+    // Closed meanwhile, or the way there is another one: what was copied by then goes, too.
+    await moveTo(beside, m.to.real, undefined, () => {
+      requireOpen(hold);
+      requirePlace(p, m, { args, ctx, staged: beside });
+    });
   } catch (e) {
     await removeTree(beside);
     throw diskError(e);

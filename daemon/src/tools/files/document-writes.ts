@@ -11,7 +11,6 @@ import type { Seen } from './kept.ts';
 import { addressesIn, cut, inLines, listed, onCard } from './card-words.ts';
 import { ofGuarded } from './guarded.ts';
 import { type FileParts, bytes, facts, isUnopened, pathsOf, provably, readable } from './parts.ts';
-import { startsItself } from './starts.ts';
 
 /** One operation of a tool that changes a document or makes one. */
 export interface WriteOperation {
@@ -53,12 +52,7 @@ export async function writeFacts(
     at,
     {
       ...{ path: ask.to, text: says(ask.to), sheet: says(at.real), isWritten: true },
-      facts: {
-        ...none,
-        ...(startsItself(at.real) ? { starts: 'itself' as const } : {}),
-        reach: 'own' as const,
-        asksEachTime: true as const,
-      },
+      facts: { ...none, reach: 'own' as const, asksEachTime: true as const },
     },
     () => plannedFacts(p, ask, ctx),
   );
