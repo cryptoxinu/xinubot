@@ -22,13 +22,15 @@ export function provesChecker(id: string, fails: Fails, o: { skip?: boolean | st
       const seed = seedOfRun();
       t.diagnostic(`XINU_SEED=${seed}`);
       const draw = drawFrom(seed);
-      const nearly = Object.entries(make(drawFrom(seed), '/').nearly ?? {}).map(
-        ([name, { fails: says }]): [Nearly, RegExp] => [`nearly.${name}`, says],
-      );
+      const one = make(drawFrom(seed), '/');
+      const nearly = Object.entries(one.nearly ?? {}).map(([name, { fails: says }]): [Nearly, RegExp] => [
+        `nearly.${name}`,
+        says,
+      ]);
       const results: Record<string, TaskResult> = {};
       for (const [trace, says] of [['golden', null], ...Object.entries(fails), ...nearly] as const)
         await t.test(trace, async (t) => {
-          const task = make(draw, ownerRoot(t));
+          const task = make(draw, one.playLocal === undefined ? ownerRoot(t) : '/');
           const ended = await playTask(t, task, trace as Trace | Nearly);
           // The mildest judge there is: it takes every answer for right. So each wrong trace falls by the checker itself.
           const r = score(task, ended, task.meaning?.(ended).right ?? null);

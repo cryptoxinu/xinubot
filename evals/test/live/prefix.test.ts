@@ -9,8 +9,8 @@ import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
+import { runsFor, sharesOf } from '../../live/skills/share.ts';
 import { keptSetLoad } from '../../live/skills/set.ts';
-import { sharesOf } from '../../live/skills/share.ts';
 import { MEANINGS } from '../../src/tasks/meanings.ts';
 import { LIVE, capOf, estimate, ownerLoad, planOf, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
 
@@ -74,14 +74,20 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   for (const e of all.slice(0, 3))
     assert.ok(e.dollars !== null && e.dollars > 0.01 && e.dollars < 2, e.model);
   assert.equal(traceLoad().requests, 30);
-  // The tasks go to the model of one bot. All of them take a cap of 4 dollars, since a run is planned to end with a fifth of
-  // its cap left (`runsFor`): eight tasks came after the cap of 3, and K46 alone does a long job twice.
+  // The round fits ten dollars including the fifth kept in each job.
   const [one, ...others] = estimate(tasksLoad());
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
-  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 4 * 0.8, String(one?.dollars));
+  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 10 * 0.8, String(one?.dollars));
   // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
-  const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
+  const looks = Object.keys(TASKS).length + 1 /* second K40 booking */ + 5 + MEANINGS.length;
   assert.equal(tasksLoad().cheap?.requests, looks);
+  const complete = tasksLoad(true);
+  assert.ok(complete.requests >= tasksLoad().requests);
+  const [whole] = estimate(complete);
+  assert.ok(
+    whole?.dollars != null && whole.dollars > 0 && whole.dollars <= 10 * 0.8,
+    'whole manifest plus reserve',
+  );
   assert.deepEqual(Object.keys(LIVE).sort(), [
     'cache-share',
     'lookups',
@@ -100,11 +106,20 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   ]);
   const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
   assert.ok(vault.reduce((n, e) => n + (e.dollars ?? 0), 0) < 5, 'inside the highest cap');
-  // The kept set now costs more than the cap at the first two together. Each must fit in one run of its own.
+  // The kept set costs more than one job's $5 cap at the first two together. Each provider fits in one run of its own.
   const kept = estimate(await keptSetLoad());
   const pair = kept.slice(0, 2);
+  assert.deepEqual(
+    pair.map((e) => e.provider),
+    ['anthropic', 'openai'],
+  );
   assert.ok((pair[0]?.dollars ?? 0) > 1);
   assert.throws(() => sharesOf(5, pair), /nothing was sent/);
+  const runs = runsFor(5, kept, false) ?? assert.fail(JSON.stringify(kept));
+  assert.deepEqual(
+    runs.map((r) => r.only),
+    kept.map((e) => e.provider),
+  );
   const plan = planOf('skills-set', 5, kept);
   assert.equal(plan.length, kept.length * 2);
   for (const [i, { provider, dollars }] of kept.entries()) {

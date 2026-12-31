@@ -5,6 +5,7 @@ import type { ModelRequest } from '../../../daemon/src/models/types.ts';
 import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
 import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { untilTold } from '../../../daemon/test/support/model-lab.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -88,11 +89,18 @@ export async function runTaught(
             text: JSON.stringify([r.system, r.messages]),
           }));
   const spent = (): number => Number(d.rows('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage')[0]?.['n']);
+  const rested = async (runId: string, but?: string): Promise<string> => {
+    const state = await (live === undefined ? d.settled(runId, but) : rests(d, runId, but));
+    // Memory can read after a chat ends. Do not leap a week or tear down its connection mid-bill.
+    if (live)
+      await untilTold('the lesson and memory bills', () => Promise.resolve(live.ledger.pending === 0), 30000);
+    return state;
+  };
   const asks = async (words: string) => {
     const threadId = await d.thread();
     const since = { tasks: tasks(), changes: changes(), requests: requests().length, spent: spent() };
     const { runId } = (await d.phone.send(threadId, words)) as { runId: string };
-    return { threadId, runId, since, state: await (live === undefined ? d.settled(runId) : rests(d, runId)) };
+    return { threadId, runId, since, state: await rested(runId) };
   };
 
   const handed = (runId: string): string[] =>
@@ -108,7 +116,7 @@ export async function runTaught(
     run = await asks(task.asks);
     if (run.state === 'needs_owner' && handed(run.runId).length > 0 && task.byHand !== undefined) {
       await task.byHand(d);
-      run = { ...run, state: await d.settled(run.runId, 'needs_owner') };
+      run = { ...run, state: await rested(run.runId, 'needs_owner') };
     }
   }
   const { runId, since } = run;
@@ -189,6 +197,8 @@ export const playTask = (
   trace: Trace | Nearly,
   live?: Live,
 ): Promise<Outcome> => {
+  if (task.playLocal !== undefined)
+    return task.playLocal(t, trace.startsWith('nearly.') ? 'wrong_value' : (trace as Trace));
   if (isTaught(task)) return runTaught(t, task, trace, live);
   if (arrivesOf(task)) return runArrives(t, task, trace, live);
   return againOf(task) ? runAgain(t, task, trace, live) : runTask(t, task, trace, live);

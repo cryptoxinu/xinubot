@@ -25,6 +25,7 @@ const FIXTURES = ['daemon/test/scripts/*.json', 'evals/prices/*.json', 'evals/sr
 /** What the numbers of some tests depend on beside the test itself. */
 const BESIDE: readonly (readonly [test: RegExp, files: string])[] = [
   [/^evals\/test\/tasks\//, 'evals/src/tasks/*.ts'],
+  [/^evals\/test\/month\//, 'evals/month/*.ts'],
 ];
 
 export interface Ran {
