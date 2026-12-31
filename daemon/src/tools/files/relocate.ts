@@ -310,7 +310,8 @@ function requirePlace(
   { args, ctx, staged }: { args: MoveArgs; ctx: ToolContext; staged?: string },
 ): void {
   const { real, zone, folderId } = inOtherCapitals(m.from, journalPlace(p, args.to, ctx), args.to);
-  if (folded(real) !== folded(m.to.real) || zone !== m.to.zone || folderId !== m.to.folderId)
+  // Letter by letter: a disk that tells `Shelf` from `shelf` has two folders there.
+  if (real !== m.to.real || zone !== m.to.zone || folderId !== m.to.folderId)
     throw new XinuError('conflict', `${args.to} leads elsewhere by now. Look again; nothing was moved`);
   const names = namesAt(p, m.to, args.to, ctx);
   if (staged === undefined) countInside(m.from.real, names);

@@ -948,6 +948,45 @@ test('relocate.guarded_way: a way that changes while it is copied or moved publi
   await w.end();
 });
 
+test('relocate.other_capitals: a way that leads to a folder with other capitals by then publishes nothing', async (t) => {
+  t.after(() => watchFaults(null));
+  const x = await coreTools(t);
+  const papers = join(x.owner, 'papers');
+  x.put('papers/a.txt', 'a');
+  if (existsSync(join(x.owner, 'PAPERS'))) {
+    t.skip('this disk takes both names for one');
+    return;
+  }
+  await x.addFolder(papers, 'write');
+  const w = await x.p.atWork();
+  await x.placed(w, 'a.txt', 'a', { origin: 'agent' });
+  for (const [root, point] of [
+    [x.ws(w), 'relocate_copied'],
+    [papers, 'kept_after_row'],
+  ] as const) {
+    const at = join(root, point);
+    for (const name of ['shelf', 'Shelf']) mkdirSync(join(at, name), { recursive: true });
+    symlinkSync('shelf', join(at, 'way'));
+    const from = join(papers, `pack-${point}`);
+    x.put(`papers/pack-${point}/a.txt`, 'a');
+    let changed = 0;
+    watchFaults((now) => {
+      if (now !== point) return;
+      changed += 1;
+      rmSync(join(at, 'way'));
+      symlinkSync('Shelf', join(at, 'way'));
+    });
+    const c = await allowed(x, w, { op: 'move', from, to: join(at, 'way/pack') });
+    watchFaults(null);
+    assert.equal(changed, 1, `${point}: ${words(c)}`);
+    for (const name of ['shelf', 'Shelf'])
+      assert.deepEqual(readdirSync(join(at, name)), [], `published in ${name}: ${point}`);
+    refusedWith(c, 'conflict', /leads elsewhere by now/);
+    assert.ok(existsSync(join(from, 'a.txt')), point);
+  }
+  await w.end();
+});
+
 test('trash: many files are a signature each time, and what the Trash refuses is where it was', async (t) => {
   const x = await coreTools(t);
   for (let i = 0; i < 25; i++) x.put(`papers/old/${i}.txt`, String(i));
