@@ -50,7 +50,7 @@ export interface DocumentWork {
 
 /** Who reads what, for the words beside an attachment. */
 const READ_BY: Record<string, string> = {
-  ...{ '.xlsx': 'sheet', '.xlsm': 'sheet' },
+  ...{ '.xlsx': 'sheet', '.xlsm': 'sheet', '.ofx': 'sheet', '.qfx': 'sheet' },
   ...{ '.docx': 'doc', '.pptx': 'doc', '.pdf': 'doc' },
 };
 const READABLE = new Set([...Object.keys(READ_BY), '.csv', '.tsv']);

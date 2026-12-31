@@ -7,6 +7,8 @@ import { type EntryDraft, bookEntries, docEntries } from './entries.ts';
 import { DocFault, LIMITS, broken, locked, wrong } from './limits.ts';
 import { Package } from './package.ts';
 import { openGoogleSheet } from './online/google.ts';
+import { isOfx } from './ofx/nodes.ts';
+import { readOfx } from './ofx/read.ts';
 import { openPdf } from './pdf/read.ts';
 import { isHtml, openHtml } from './plain/html.ts';
 import { openText } from './plain/text.ts';
@@ -114,6 +116,8 @@ const TABLES = new Set(['csv', 'tsv', 'tab', 'psv']);
 /** A web page, a table or another text. A letter with some commas is no table, whatever asks for it. */
 function openPlain(bytes: Buffer, suffix: string, { today, separator, isExport }: Opening): Opened {
   const text = decoded(bytes);
+  // Before the mark between fields: whoever states one takes the file for a CSV, and it is none.
+  if (isOfx(text.bytes.subarray(0, 4096).toString('utf8'))) return { book: readOfx(text, today) };
   if (separator !== undefined) return { book: readCsv(text, separator === 'tab', today, separator) };
   const head = text.bytes.subarray(0, 4096).toString('utf8');
   if (/^\s*<\?xml[^]*(?:schemas-microsoft-com:office|<\?mso-application)/i.test(head))

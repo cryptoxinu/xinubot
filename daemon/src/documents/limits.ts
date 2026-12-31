@@ -42,9 +42,9 @@ export const MAP_TOKENS = 1_500;
 /** The entries that one file gives to the search, their text in bytes, and the longest one in characters (rule 13). */
 export const ENTRY_CAPS = { entries: 500, text: 200_000, each: 2_000 } as const;
 
-/** The kinds of files that are read. `gsheet`: a sheet that exists at Google alone, as its service tells it. */
+/** The kinds of files that are read. `ofx`: an export of a bank or a broker, also a `.qfx`. `gsheet`: a sheet that exists at Google alone, as its service tells it. */
 export const KINDS = [
-  ...(['xlsx', 'xlsm', 'csv', 'tsv', 'gsheet', 'docx', 'pptx', 'pdf', 'html', 'text'] as const),
+  ...(['xlsx', 'xlsm', 'csv', 'tsv', 'ofx', 'gsheet', 'docx', 'pptx', 'pdf', 'html', 'text'] as const),
 ] as const;
 
 export const FAULT_CODES = [
