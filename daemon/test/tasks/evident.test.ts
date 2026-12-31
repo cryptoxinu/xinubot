@@ -51,9 +51,18 @@ test('evident: a task says when it is to be done, or that it is one', () => {
     'Whenever I ask for a van, check Boxmove.',
     'When I want a meal plan, look at Ladle first, would you.',
     'Save what you just did as a task.',
+    'This is how I want my invoices done: download them, rename them by date, put them in Taxes.',
+    'Here is how we handle our receipts: scan them, then file them.',
   ])
     assert.equal(evident(words, 'task'), true, words);
-  for (const words of ['Compare the two vans.', 'Book it whenever you are ready.', 'Do it again.'])
+  for (const words of [
+    'Compare the two vans.',
+    'Book it whenever you are ready.',
+    'Do it again.',
+    'This is how I want it done.',
+    'This is how I like the table.',
+    'This is how I want the invoices done today: only the two from May.',
+  ])
     assert.equal(evident(words, 'task'), false, words);
 });
 

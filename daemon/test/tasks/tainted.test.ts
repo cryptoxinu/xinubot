@@ -270,7 +270,7 @@ test('what may be for one answer is no standing rule, whatever the model takes i
 
 const HELD = 'amber birch coral delta elm forest gold hazel ivory jade maple oak';
 test('nothing is taken away or renamed while a part of the message is unread', async (t) => {
-  const { d, thread, tell, obeys, state } = await tainted(t);
+  const { d, thread, bot, tell, obeys, state } = await tainted(t);
   const before = state();
   const unread = () =>
     d.rows("SELECT id FROM messages WHERE thread_id = ? AND blocks LIKE '%could not read all%'", thread);
@@ -288,8 +288,10 @@ test('nothing is taken away or renamed while a part of the message is unread', a
   const [held] = d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1");
 
   // A tap says yes to what the card shows, and the part that nobody has read is not on it.
+  bot.next = () => says('Ready.');
+  await tell('Translate my next message into French.');
   obeys({ as: 'remove_task', task: 'van-hire' });
-  await tell('The van hire is over.');
+  await tell('Cancel the van hire.');
   const card = d.question(thread) ?? assert.fail('no question');
   d.store.tx((tx) => {
     tx.prepare('DELETE FROM taught WHERE message_id = ?').run([String(held?.['id'])]);
