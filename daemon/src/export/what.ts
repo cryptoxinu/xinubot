@@ -41,7 +41,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
   wiki_pages: { in: 'its own space, and its labels' },
   wiki_lines: { in: 'the space of its page' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
-  ...all(['vault_takes', 'vault_kept', 'vault_uses'], out(null, 'marks of the vault about other rows')),
+  ...all(
+    ['vault_takes', 'vault_kept', 'vault_uses', 'purchases'],
+    out(null, 'marks of the vault about other rows'),
+  ),
   ...all(
     ['vault_keys', 'vault_asks'],
     out(null, 'keys that only a device paired with this installation opens'),

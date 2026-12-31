@@ -1192,13 +1192,36 @@
         "folders": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 4 }
       }
     },
+    "DocumentPlace": {
+      "description": "A copy of a file of this name, which is kept in the vault itself (R-728).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "const": "document" },
+        "name": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "ReaderPlace": {
+      "description": "The model that reads a value aloud for the owner, by its provider (R-728). `name`: what the owner calls the provider.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "provider", "name"],
+      "properties": {
+        "kind": { "const": "reader" },
+        "provider": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 }
+      }
+    },
     "VaultPlace": {
       "description": "Where an item of the vault may go (R-317).",
       "oneOf": [
         { "$ref": "#/$defs/SitePlace" },
         { "$ref": "#/$defs/PersonPlace" },
         { "$ref": "#/$defs/ServicePlace" },
-        { "$ref": "#/$defs/CommandPlace" }
+        { "$ref": "#/$defs/CommandPlace" },
+        { "$ref": "#/$defs/DocumentPlace" },
+        { "$ref": "#/$defs/ReaderPlace" }
       ]
     },
     "CardLimit": {
@@ -1417,7 +1440,20 @@
         "version": { "type": "integer", "minimum": 1 },
         "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 20 },
         "place": { "$ref": "#/$defs/VaultPlace" },
-        "account": { "type": "string", "maxLength": 128 }
+        "account": { "type": "string", "maxLength": 128 },
+        "payment": { "$ref": "#/$defs/Payment" }
+      }
+    },
+    "Payment": {
+      "description": "What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under \"Always\", as something is charged again or later, or somebody else had a word in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intent", "total", "currency"],
+      "properties": {
+        "intent": { "type": "string", "maxLength": 64 },
+        "total": { "type": "integer", "minimum": 1 },
+        "currency": { "type": "string", "maxLength": 3 },
+        "once": { "type": "boolean" }
       }
     },
     "VaultWord": {

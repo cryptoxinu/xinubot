@@ -51,6 +51,7 @@ export const CAME: Readonly<Record<string, string>> = {
   finds: `(${NAMES} OR ${of('account_id')})`,
   // The address of a request can hold what the run had read there.
   vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
+  purchases: `(${of('account_id')} OR x.run_id IN ${READ})`,
   // Its lines and what it proves go with the form.
   errands: NAMES,
   calls: NAMES,

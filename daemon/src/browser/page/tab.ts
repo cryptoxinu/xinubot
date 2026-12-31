@@ -122,6 +122,9 @@ interface Strayed {
 export interface Holding {
   to?: readonly string[];
   sends?: true;
+  /** Only checkout can recognize a bank's form after the authorized press. */
+  bankCheck?: (body: string) => boolean;
+  signal?: AbortSignal;
   /** A new password may be typed. */
   makesAccount?: true;
 }
@@ -720,7 +723,7 @@ export class Tab {
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
-    { to, sends, makesAccount }: Holding = {},
+    { to, sends, signal, bankCheck, makesAccount }: Holding = {},
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -743,8 +746,13 @@ export class Tab {
       await this.#reach(a, target, look, left, makesAccount === true);
       if (to !== undefined) {
         this.#to = to;
-        await this.#guard.hold((r) => this.#mayGo(r, isFilling));
-        await (isFilling ? this.#holdForms() : this.#freeForms());
+        const bank = sends === true && a.kind === 'click' ? bankCheck : undefined;
+        await this.#guard.hold(
+          (r) => this.#mayGo(r, isFilling, signal?.aborted ? undefined : bank),
+          bank !== undefined,
+        );
+        if (isFilling) await this.#holdForms();
+        else if (signal === undefined) await this.#freeForms();
       }
     } catch (e) {
       throw notGiven(e, this.page.isClosed());
@@ -773,6 +781,12 @@ export class Tab {
         return this.#do(a, target, look, files, left);
       }
       const at = await this.#placeOf(target);
+      // A checkout keeps the hold through the last check of the bill and the button.
+      if (signal !== undefined && to !== undefined) {
+        if (signal.aborted) throw new EffectNotApplied();
+        await this.#freeForms();
+      }
+      if (signal?.aborted) throw new EffectNotApplied();
       this.#isPressing = true;
       // What the press leads to is waited for below.
       const late = (): Error => new Error('Timeout: the page did not answer the press');
@@ -836,7 +850,7 @@ export class Tab {
   // While a form is filled in and sent.
 
   /** Whether this may leave the page: what stands in the form goes to nobody who is not on the sheet. */
-  #mayGo(r: Going, isFilling: boolean): boolean {
+  #mayGo(r: Going, isFilling: boolean, bankCheck?: Holding['bankCheck']): boolean | 'challenge' {
     const url = URL.parse(r.url);
     if (url === null || !/^https?:$/.test(url.protocol)) return true;
     const onlyAsks = ONLY_ASKS.has(r.method);
@@ -851,6 +865,22 @@ export class Tab {
       if (!onlyAsks && !isFilling && (r.isDocument || holds) && this.#isAgain(r)) return false;
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
+    }
+    // The challenge may open once. The bank can then handle its own form in that
+    // frame. Neither step may carry the shop's fields or an unread body.
+    if (
+      !isFilling &&
+      !holds &&
+      r.method === 'POST' &&
+      r.isDocument &&
+      r.body !== undefined &&
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      bankCheck !== undefined
+    ) {
+      if (r.inChallenge) return true;
+      if (!url.search && bankCheck(r.body)) return 'challenge';
     }
     const isOfSite = this.#to.some((o) => isOneSite(siteOf(r.url), siteOf(o)));
     const isUnread = r.hasBody && r.body === undefined;

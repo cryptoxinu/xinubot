@@ -169,6 +169,14 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       const { source, item } = taken(key);
       return x.seen.vault(item) && (!RULES.has(startOf(source)) || x.other(source));
     },
+    'pay:': (x, key) => {
+      const purchase = x.row('SELECT item_id, run_id FROM purchases WHERE id = ?', key);
+      return (
+        purchase !== undefined &&
+        x.seen.vault(String(purchase['item_id'])) &&
+        x.seen.run(String(purchase['run_id']))
+      );
+    },
     /** Where a kept item was used: for whoever is told of the item and of the run. */
     'vlu:': (x, key) => {
       const use = x.row('SELECT item_id, run_id FROM vault_uses WHERE id = ?', key);
@@ -210,8 +218,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     tsk_: belongs('SELECT root_run_id, thread_id FROM tasks WHERE id = ?', {
       ...{ root_run_id: 'runId', thread_id: 'threadId' },
     }),
-    trn_: ofRun('SELECT run_id FROM task_runs WHERE id = ?'),
     ofr_: ofRun('SELECT run_id FROM task_offers WHERE id = ?'),
+    trn_: ofRun('SELECT run_id FROM task_runs WHERE id = ?'),
     'spc:': ofRun('SELECT run_id FROM site_pace WHERE rowid = ?', 'key'),
     'tgt:': belongs(
       "SELECT message_id FROM taught WHERE message_id || ':' || from_at = ?",

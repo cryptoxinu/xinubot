@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cards } from '../support/browser-turns.ts';
+import { cardComes, cards } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
-import { until } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { NAME, PASSWORD, reads, says, signsIn, useLab } from '../support/vault-use-lab.ts';
 
@@ -37,7 +36,8 @@ test(
     await lab.allow();
     const run = String(d.rows('SELECT id FROM runs ORDER BY rowid')[0]?.['id']);
     // The site shows no name, so the owner looks at the page and says that it is them.
-    await until(() => cards(d, 'sign_in').length > 0, 'the page with who it is');
+    // A Chrome is started only now.
+    await cardComes(d, 'sign_in', () => JSON.stringify([sent.length, lab.uses(), lab.heard().slice(-400)]));
     const card = String(cards(d, 'sign_in')[0]?.['id']);
     await d.phone.change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));

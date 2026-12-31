@@ -1,5 +1,6 @@
 import type { RedactKind } from '../ports.ts';
 import { headOf } from '../tools/cut.ts';
+import { VAULT_SCAN } from '../vault/scan-switch.ts';
 import type { PictureRef } from './rows.ts';
 import { PER_DAY, type PictureNote } from './types.ts';
 
@@ -8,7 +9,7 @@ const ENOUGH = { words: 40, confidence: 60, coverage: 15 } as const;
 /** Less than that on a page is a stain or the number of the page. */
 const BARE = 3;
 /** Words of one picture among the messages. `look` gives the rest. */
-const NOTE_CHARS = 6_000;
+export const NOTE_CHARS = 6_000;
 
 const wordsIn = (text: string): number => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 
@@ -26,8 +27,11 @@ export const secretsOf = (n: Pick<PictureNote, 'hides'>): string => {
   const all = [...new Set(n.hides.map((k) => SECRETS[k]))];
   return all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 };
-/** What a bot says of a picture that belongs into the vault, which takes none before L84a. */
-export const VAULT =
+/** What a bot says of a picture that belongs into the vault. */
+export const vaultLine = (): string => (VAULT_SCAN.open ? WITH_SCAN : NO_SCAN);
+const WITH_SCAN =
+  'Tell the owner so. A picture of a card or a password belongs in the vault: the line below their message moves it there.';
+const NO_SCAN =
   'Tell the owner so. A picture of a card or a password belongs in the vault, which takes no pictures yet: this one stays in the conversation until they delete it.';
 
 const FAULTS = {
@@ -76,7 +80,9 @@ export function noteText(
     return `[${about}: not read yet. This Mac is still at it, or was too busy. Say so, and do not guess what it shows. \`look\` with this file tries again.]`;
   if (n.fault !== undefined) return `[${about}: it cannot be read, as ${faultOf(n)}.]`;
   if (n.hides.length > 0) {
-    const rest = n.careful ? `, and that part is left out below. ${VAULT}${wordsOf(n)}` : `. ${VAULT}`;
+    const rest = n.careful
+      ? `, and that part is left out below. ${vaultLine()}${wordsOf(n)}`
+      : `. ${vaultLine()}`;
     return `[${about}: it shows ${secretsOf(n)}, so no model gets to see it${rest}]`;
   }
   const words = wordsOf(n);

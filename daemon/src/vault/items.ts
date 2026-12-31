@@ -17,12 +17,13 @@ import { siteKey } from '../policy/named-sites.ts';
 import type { AuditSink, Clock, PurgeEntry } from '../ports.ts';
 import { addressIn } from '../policy/named-sites.ts';
 import { type KeptWords, sentenceOf } from '../redact/kept.ts';
-import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
+import type { BlobStore, CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { isOpened } from './asks.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
-import { type FoundBy, type Kind, KINDS } from './kinds.ts';
+import { FILE_FIELD, type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
 import { chosenSince, tellRenewed } from './restore.ts';
+import { SEALED_TYPE, type SealedFile, dropVersions, fileInForce, holdFile } from './sealed-file.ts';
 import { dropGoneUses } from './use/rows.ts';
 import { asRemoved, chipFits, showsVault, vaultChanged, vaultTalk } from './visibility.ts';
 import { atMost } from './text.ts';
@@ -77,6 +78,8 @@ export interface SealedItem extends Outline {
   envelope?: VaultEnvelope;
   hostWrap?: VaultWrap;
   said: string;
+  /** Its file, sealed, which is written with it (R-728). */
+  file?: SealedFile;
   /** Where it stands first. */
   at: { blockIndex: number; range: TextRange };
 }
@@ -300,6 +303,23 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
   };
 }
 
+/** The sealed bytes come with the version that names them, or not at all. */
+function keepFile(t: Tx, blobs: Pick<BlobStore, 'putIn'> | undefined, { blob, bytes }: SealedFile): string {
+  if (bytes === null) return blob;
+  if (blobs === undefined) throw new XinuError('tool_failed', 'the file of this item has no place');
+  return blobs.putIn(t, bytes, {
+    ...{ mediaType: SEALED_TYPE, origin: 'owner' },
+    labels: { spaces: [], private: true, untrusted: false, privateSources: ['vault'] },
+  }).sha256;
+}
+/** The file that a version names: its own, or that of the version it was built on. */
+function fileOf(t: Tx, blobs: Pick<BlobStore, 'putIn'> | undefined, s: SealedItem): string | null {
+  const isKept = s.how === 'version' && s.envelope?.fields.some((f) => f.name === FILE_FIELD) === true;
+  const blob = s.file !== undefined ? keepFile(t, blobs, s.file) : isKept ? fileInForce(t, s.item) : null;
+  if (blob !== null) holdFile(t, blob);
+  return blob;
+}
+
 /** What the chip of a sealed item will show, for its stand-in. */
 export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultHint } {
   // The text goes on to others as it stands, so it says nothing that it did not say itself.
@@ -330,6 +350,8 @@ export function writeItems(
     threadId: string | undefined;
     clock: Clock;
     audit: AuditSink;
+    /** Where the file of an item goes. Without it no item of these has one. */
+    blobs?: Pick<BlobStore, 'putIn'>;
   },
 ): VaultChip[] {
   const { items, clock, heldBy } = o;
@@ -360,13 +382,13 @@ export function writeItems(
       if (!mayWrite(t, s.envelope)) moved();
       t.prepare(
         `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, offered, created_at,
-           held_by, source_thread)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           held_by, source_thread, blob)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
         ...[s.item, s.version, JSON.stringify(s.envelope)],
         ...[s.hostWrap === undefined ? null : JSON.stringify(s.hostWrap)],
         ...[JSON.stringify(s.envelope.fields), ...shows, isOffered(s) ? 1 : null, at],
-        ...[s.how === 'new' ? null : (heldBy ?? null), o.threadId ?? null],
+        ...[s.how === 'new' ? null : (heldBy ?? null), o.threadId ?? null, fileOf(t, o.blobs, s)],
       ]);
     }
     const what = cameAs(t, s);
@@ -459,7 +481,7 @@ export function throwAway(
       `SELECT id, kind, version FROM vault_items WHERE id IN (SELECT item_id FROM vault_versions WHERE ${held}) ORDER BY id`,
     )
     .all([JSON.stringify(devices)]);
-  t.prepare(`DELETE FROM vault_versions WHERE ${held}`).run([JSON.stringify(devices)]);
+  dropVersions(t, held, [JSON.stringify(devices)]);
   // The same one as before. Only what waited beside it is no more.
   for (const x of given) inForce(t, String(x['id']), Number(x['version']));
   const named = withNames(t, devices);
@@ -522,12 +544,14 @@ function nameIt(
 
 /** Ten are kept, whatever their age the one in force, and each that a message or a card still names. */
 function prune(t: Tx, item: string): void {
-  t.prepare(
-    `DELETE FROM vault_versions WHERE item_id = ?1 AND version <> (SELECT version FROM vault_items WHERE id = ?1)
+  dropVersions(
+    t,
+    `item_id = ?1 AND version <> (SELECT version FROM vault_items WHERE id = ?1)
        AND version NOT IN (SELECT version FROM vault_versions WHERE item_id = ?1 ORDER BY version DESC LIMIT ?2)
        AND version NOT IN (SELECT t.version FROM vault_takes t WHERE t.item_id = ?1
          AND (EXISTS (SELECT 1 FROM messages WHERE id = t.source) OR EXISTS (SELECT 1 FROM cards WHERE id = t.source)))`,
-  ).run([item, KEPT_VERSIONS]);
+    [item, KEPT_VERSIONS],
+  );
 }
 
 /** Remembers where each item was taken from, for "Undo". */
@@ -702,7 +726,7 @@ export function putBack(
         item,
         version,
       ]);
-    } else t.prepare('DELETE FROM vault_versions WHERE item_id = ? AND version = ?').run([item, version]);
+    } else dropVersions(t, 'item_id = ? AND version = ?', [item, version]);
   }
   const kind = its['kind'] as Kind;
   const own = t
@@ -875,7 +899,7 @@ export function readAs(
 
 /** Leaves of an item only that it was there. */
 function drop(t: Tx, item: string): void {
-  t.prepare('DELETE FROM vault_versions WHERE item_id = ?').run([item]);
+  dropVersions(t, 'item_id = ?', [item]);
   t.prepare(
     `UPDATE vault_items SET title = '', person = NULL, places = '[]', hint = '{}', plain = '{}', choice = 'ask',
        choice_body = NULL, choice_key_id = NULL, choice_signature = NULL, card_limit = NULL, seen_by = NULL,

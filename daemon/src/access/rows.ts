@@ -218,6 +218,7 @@ const ON: OnRow[] = [
   op('wiki.add', 'wiki.add', 'internal_write', 'L38b'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
   op('vault.find', 'vault.find', 'read', 'L82b'),
+  op('vault.show', 'vault.show', 'internal_write', 'L84a'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
@@ -290,6 +291,9 @@ const NEVER: NeverRow[] = [
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
   { what: 'vault.use', rule: 'R-195' },
+  { what: 'vault.read', rule: 'R-195' },
+  // A card pays by its own choice and its own limit, and by nothing else.
+  { what: 'buy.checkout', rule: 'R-706' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
   // It is made and deleted at the Mac, and the owner signs that it may start. No tool has a way there.

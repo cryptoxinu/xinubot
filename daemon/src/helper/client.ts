@@ -48,7 +48,7 @@ const LIMITS: Partial<Record<HelperMethod, number>> = {
   'media.hear': HEAR_MS,
   // The image is copied, opened, and its app checked file by file.
   ...{ 'system.update.verify': VERIFY_MS, 'system.update.lay': VERIFY_MS },
-  'apple.messages.send': TEXT_MS,
+  ...{ 'apple.messages.send': TEXT_MS, 'apple.messages.give': TEXT_MS },
   // Up to 100 MB on the way into the bot's own Mac or out of it.
   ...{ 'vm.file_get': GUEST_FILE_MS, 'vm.file_put': GUEST_FILE_MS },
   ...{ 'vm.work_get': GUEST_FILE_MS, 'vm.work_put': GUEST_FILE_MS },

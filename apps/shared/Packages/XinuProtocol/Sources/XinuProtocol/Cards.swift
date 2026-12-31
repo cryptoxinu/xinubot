@@ -1809,7 +1809,7 @@ public struct NoticeCodes: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1830,14 +1830,17 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     case hostRestart
     case lostDevice
     case vaultTurnOn
+    case vaultPhoto
+    case vaultSent
     case vaultUnseen
+    case vaultItem
     case closedRequests
     case attempts
     case routines
     case wiki
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultUnseen, .closedRequests, .attempts, .routines, .wiki]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultPhoto, .vaultSent, .vaultUnseen, .vaultItem, .closedRequests, .attempts, .routines, .wiki]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1849,7 +1852,10 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case "host_restart": self = .hostRestart
       case "lost_device": self = .lostDevice
       case "vault_turn_on": self = .vaultTurnOn
+      case "vault_photo": self = .vaultPhoto
+      case "vault_sent": self = .vaultSent
       case "vault_unseen": self = .vaultUnseen
+      case "vault_item": self = .vaultItem
       case "closed_requests": self = .closedRequests
       case "attempts": self = .attempts
       case "routines": self = .routines
@@ -1868,7 +1874,10 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case .hostRestart: "host_restart"
       case .lostDevice: "lost_device"
       case .vaultTurnOn: "vault_turn_on"
+      case .vaultPhoto: "vault_photo"
+      case .vaultSent: "vault_sent"
       case .vaultUnseen: "vault_unseen"
+      case .vaultItem: "vault_item"
       case .closedRequests: "closed_requests"
       case .attempts: "attempts"
       case .routines: "routines"

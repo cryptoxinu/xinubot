@@ -30,6 +30,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { Phone } from './calls/line.ts';
 import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
+import { type CheckoutOptions, checkoutModule } from './checkout/module.ts';
 import { GOOGLE_PICKED, cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import { codesModule } from './credentials/codes-module.ts';
@@ -151,6 +152,8 @@ export const modules = (o: {
   answers?: boolean;
   /** For tests: whether a bot may use what is in the vault. Else it is as `VAULT_USE` says. */
   vaultUse?: boolean;
+  /** Only a test gives it: a shop that is played, in the place of the switch in `checkout/switch.ts`. */
+  checkout?: CheckoutOptions;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
@@ -261,6 +264,8 @@ export const modules = (o: {
             }),
             whenPaused: true as const,
           },
+          // Paying at a shop with a card of the owner's (L83).
+          { module: checkoutModule(o.checkout), whenPaused: true as const },
         ]
       : []),
     // Forms on the web that a bot fills in and sends by one signed sheet (L46a).

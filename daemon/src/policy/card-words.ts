@@ -20,6 +20,7 @@ import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { PURCHASE } from './routine-pays.ts';
 import type { LabelStore, Payment, StoredFacts } from './types.ts';
+import { overAt } from '../vault/expiry.ts';
 import { elsewhere, placeWords } from '../vault/use/elsewhere.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 
@@ -310,16 +311,26 @@ export function wordsFor(
 }
 
 /** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
-function keptThing(r: Reader, { tool, target }: Action, bot: string): string | null {
+function keptThing(r: Reader, { tool, target, expiresAt }: Action, bot: string): string | null {
   const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };
-  if ((tool !== 'sign_in' && tool !== 'vault') || typeof item !== 'string' || place === undefined)
+  if (!['sign_in', 'vault', 'buy'].includes(tool) || typeof item !== 'string' || place === undefined)
     return null;
-  const { origin, prefix } = place;
-  const more = keptFor(r, item, place as unknown as VaultPlace);
+  const { origin, prefix, handle } = place;
+  const more = keptFor(r, item, place as unknown as VaultPlace) + overAt(r, item, expiresAt);
   if (Array.isArray(prefix))
     return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it. The bot hears only how it ended: what it prints or writes is thrown away.${more}`;
+  if (typeof handle === 'string')
+    return `Let ${bot} send something out of your vault to ${nameOf(handle)}, in one message? The bot never sees it. Whoever gets it can read it from then on.${more}`;
+  if (place['kind'] === 'document')
+    return `Let ${bot} write something out of your vault into a copy of ${nameOf(String(place['name']))}? The copy is kept in your vault, and the bot sees neither.${more}`;
+  if (place['kind'] === 'reader') {
+    const by = nameOf(String(place['name']));
+    return `Let ${bot} read something out of your vault? ${by} gets it for this one answer. In the chat it stays closed, and it is not kept.${more}`;
+  }
   if (typeof origin !== 'string') return null;
   const at = nameOf(URL.parse(origin)?.host ?? origin);
+  if (tool === 'buy')
+    return `Let ${bot} pay at ${at} with the card that you keep? The bot never sees its number. What is bought and the whole sum stand below, as the page of the shop has them.${more}`;
   return tool === 'sign_in'
     ? `Let ${bot} sign in to ${at} with the login that you keep? The bot never sees it.${more}`
     : `Let ${bot} send something out of your vault to ${at}? The bot never sees it.${more}`;

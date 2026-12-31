@@ -507,6 +507,33 @@
           createdAt: Date().millis))
     }
 
+    /// What was read off a photo. The real one sorts it. Here the figures of a card make one, and all else is a note.
+    private func add(_ scan: VaultGivenScan) throws -> VaultAddAnswer {
+      let figures = scan.text.filter(\.isNumber)
+      let isCard = figures.count >= 16
+      let field =
+        isCard
+        ? VaultGivenField(name: "number", value: String(figures.prefix(16)))
+        : VaultGivenField(name: "text", value: scan.text)
+      var fields = scan.text.isEmpty ? [] : [field]
+      if let file = scan.file {
+        // As the real one writes it down inside the seal.
+        guard blobs[file.blob] != nil else { throw refusal(.notFound) }
+        let key: JSONObject = [
+          "v": .integer(1), "blob": .string(file.blob), "key": .string(file.key),
+          "name": .string(file.name), "type": .string(file.mediaType),
+          "size": .integer(Int64(file.size)),
+        ]
+        fields.append(VaultGivenField(name: VaultFile.field, value: try canonicalJson(key)))
+      }
+      let item = VaultGivenItem(
+        kind: isCard ? .card : .note, title: isCard ? "Card" : "Note", fields: fields,
+        space: scan.space ?? "personal")
+      var answer = try add(VaultAddRequest(clientOpId: "scan", item: item))
+      answer.isChecked = isCard
+      return answer
+    }
+
     func showUnseen(_ signed: OwnerVaultShow) throws {
       let said = VaultUnseen(items: signed.items, digest: signed.digest)
       let shown: [VaultItem]
@@ -526,6 +553,15 @@
     func add(_ request: VaultAddRequest) throws -> VaultAddAnswer {
       if room.hidesSaved || room.losesSaved {
         return VaultAddAnswer(unseen: room.losesSaved ? true : nil, version: 2)
+      }
+      if let scan = request.scan { return try add(scan) }
+      // The real one reads the message again. Here each has the same made-up password.
+      if request.sent != nil {
+        let password = VaultGivenField(name: "password", value: "Kestrel-lamp-4471")
+        let item = VaultGivenItem(
+          kind: .login, title: "Sign-in from dana@firm.example", fields: [password],
+          space: "personal")
+        return try add(VaultAddRequest(clientOpId: "sent", item: item))
       }
       let kind = request.item?.kind ?? .login
       let known = ["user", "expiry", "routing", "network"]

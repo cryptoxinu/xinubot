@@ -1015,8 +1015,21 @@ export interface CommandPlace {
   folders?: string[];
 }
 
+/** A copy of a file of this name, which is kept in the vault itself (R-728). */
+export interface DocumentPlace {
+  kind: "document";
+  name: string;
+}
+
+/** The model that reads a value aloud for the owner, by its provider (R-728). `name`: what the owner calls the provider. */
+export interface ReaderPlace {
+  kind: "reader";
+  provider: string;
+  name: string;
+}
+
 /** Where an item of the vault may go (R-317). */
-export type VaultPlace = SitePlace | PersonPlace | ServicePlace | CommandPlace;
+export type VaultPlace = SitePlace | PersonPlace | ServicePlace | CommandPlace | DocumentPlace | ReaderPlace;
 
 /** Up to how much "Always" covers for a card. The sums are in the smallest unit of the currency. What is missing has no limit. */
 export interface CardLimit {
@@ -1149,6 +1162,15 @@ export interface VaultUseTarget {
   fields: string[];
   place: VaultPlace;
   account?: string;
+  payment?: Payment;
+}
+
+/** What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under "Always", as something is charged again or later, or somebody else had a word in it. */
+export interface Payment {
+  intent: string;
+  total: number;
+  currency: string;
+  once?: boolean;
 }
 
 /** A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed. */
@@ -3803,9 +3825,9 @@ export interface NoticeCodes {
   sender: string;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen" | "closed_requests" | "attempts" | "routines" | "wiki";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_photo" | "vault_sent" | "vault_unseen" | "vault_item" | "closed_requests" | "attempts" | "routines" | "wiki";
   id?: string;
   values?: JsonObject;
 }
@@ -8720,13 +8742,45 @@ export interface VaultGivenWords {
   after: string;
 }
 
+/** A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place. */
+export interface VaultGivenPhoto {
+  messageId: MessageId;
+  blob: Sha256;
+  takeOut: boolean;
+}
+
+/** The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`. */
+export interface VaultGivenScan {
+  text: string;
+  photo?: VaultGivenPhoto;
+  space?: Slug;
+  file?: VaultGivenFile;
+}
+
+/** The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728). */
+export interface VaultGivenFile {
+  blob: Sha256;
+  key: Base64Url32;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+
+/** A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b). */
+export interface VaultGivenSent {
+  account: string;
+  message: string;
+}
+
 export interface VaultAddRequest {
   clientOpId: ClientOpId;
   item?: VaultGivenItem;
   words?: VaultGivenWords;
+  scan?: VaultGivenScan;
+  sent?: VaultGivenSent;
 }
 
-/** Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+/** Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
 export interface VaultAddAnswer {
   chip?: VaultChip;
   unseen?: boolean;
@@ -8734,6 +8788,7 @@ export interface VaultAddAnswer {
   messageId?: MessageId;
   runId?: RunId;
   leftOut?: string[];
+  isChecked?: boolean;
 }
 
 /** Why a login did not sign the owner in. An error of the routes of a stage has it in details.reason, with details.next, and its message is the sentence. */
@@ -9882,6 +9937,14 @@ export interface TextState {
 export interface TextSentParams {
   actionId: ActionId;
   chat: string;
+}
+
+/** A text with one value of the vault in it. `use` is for a person; `chat` is the chat with that person alone, and `standIn` what the signed words have where the value goes. The words of the text begin behind the first empty line of the payload. `id` is that of the action, and one action is one text. */
+export interface TextGiveParams {
+  use: VaultReleaseParams;
+  id: ActionId;
+  chat: string;
+  standIn: string;
 }
 
 /** What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt. */
@@ -11636,6 +11699,7 @@ export interface HelperParams {
   "apple.messages.state": Nothing;
   "apple.messages.sent": TextSentParams;
   "apple.messages.send": SignedParams;
+  "apple.messages.give": TextGiveParams;
   "files.stat": FileStatParams;
   "files.list": FileListParams;
   "files.read": FileReadParams;
@@ -11816,6 +11880,7 @@ export interface HelperResults {
   "apple.messages.state": TextState;
   "apple.messages.sent": TextSent;
   "apple.messages.send": Receipt;
+  "apple.messages.give": Receipt;
   "files.stat": FileStat;
   "files.list": FileListResult;
   "files.read": FileReadResult;

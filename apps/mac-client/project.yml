@@ -1,5 +1,8 @@
 # Xinu Bot for the Mac: the owner's app, beside the one for the iPhone.
 name: XinuMac
+include:
+  - path: transfer.yml
+    enable: ${XINU_TRANSFER}
 options:
   bundleIdPrefix: dev.example.xinubot
   deploymentTarget:

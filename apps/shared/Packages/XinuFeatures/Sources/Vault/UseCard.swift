@@ -28,6 +28,8 @@ enum UseWords {
     case .site, .service: "Always at \(name)"
     case .person: "Always for \(name)"
     case .command: "Always for “\(name)”"
+    case .document: "Always in a copy of “\(name)”"
+    case .reader: "Always let \(name) read it"
     }
   }
 
@@ -37,14 +39,23 @@ enum UseWords {
     return always ? "\(words). Later uses there need no question." : words
   }
 
-  static func unseen(_ place: VaultPlace) -> String {
+  /// `isCard`: it pays there.
+  static func unseen(_ place: VaultPlace, isCard: Bool = false) -> String {
     switch place {
+    case .site where isCard:
+      "Xinu Bot types it into the page of the shop and presses the button once. No bot and no model sees it."
     case .site: "Xinu Host types it into the page. No bot and no model sees it."
     case .service: "Xinu Bot puts it into this one request. No bot and no model sees it."
     case .person: "Xinu Bot puts it into this one message. No bot and no model sees it."
     case .command:
       "The command reads it, without any network. The bot hears only how it ended: what it prints or "
         + "writes is thrown away."
+    case .document:
+      "Xinu Bot writes it into a copy of this file. The copy stays in your vault, and no bot and no model sees it."
+    case .reader(let reader) where reader.provider == "local":
+      "The AI model on your Mac gets it for this one answer. It does not leave your Mac, and the chat shows only its name."
+    case .reader:
+      "The AI model of \(VaultWords.name(place)) gets it for this one answer. It leaves your Mac, and \(VaultWords.name(place)) sees it. The chat shows only its name."
     }
   }
 
@@ -76,7 +87,8 @@ struct UseSheetPart: View {
         .accessibilityIdentifier("signing.use.elsewhere")
       }
       if let use = approval.vault {
-        Text(UseWords.unseen(use.place)).font(Letters.second).foregroundStyle(Tint.text2)
+        Text(UseWords.unseen(use.place, isCard: use.kind == .card)).font(Letters.second)
+          .foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
       }
       if let use = approval.vault, let wish = model.usesAfter {

@@ -7,6 +7,7 @@ import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
 import type { SigningKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { CheckoutOptions } from '../../src/checkout/module.ts';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
@@ -215,6 +216,8 @@ export async function wholeDaemon(
     answersAlone?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
     vaultUse?: true;
+    /** A bot pays at a shop that the test plays, whatever the switch of the build says. */
+    checkout?: CheckoutOptions;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
     /** GitHub may start work, whatever the switch of the build says. */
@@ -427,6 +430,7 @@ export async function wholeDaemon(
           ...(o.forms === undefined ? {} : { forms: o.forms }),
           ...(o.answersAlone === undefined ? {} : { answers: o.answersAlone }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
+          ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),

@@ -2231,6 +2231,21 @@ public struct TextSentParams: Codable, Sendable, Equatable {
   }
 }
 
+/// A text with one value of the vault in it. `use` is for a person; `chat` is the chat with that person alone, and `standIn` what the signed words have where the value goes. The words of the text begin behind the first empty line of the payload. `id` is that of the action, and one action is one text.
+public struct TextGiveParams: Codable, Sendable, Equatable {
+  public var use: VaultReleaseParams
+  public var id: ActionId
+  public var chat: String
+  public var standIn: String
+
+  public init(use: VaultReleaseParams, id: ActionId, chat: String, standIn: String) {
+    self.use = use
+    self.id = id
+    self.chat = chat
+    self.standIn = standIn
+  }
+}
+
 /// What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt.
 public struct TextSent: Codable, Sendable, Equatable {
   public var state: State
@@ -5233,6 +5248,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case appleMessagesState = "apple.messages.state"
   case appleMessagesSent = "apple.messages.sent"
   case appleMessagesSend = "apple.messages.send"
+  case appleMessagesGive = "apple.messages.give"
   case filesStat = "files.stat"
   case filesList = "files.list"
   case filesRead = "files.read"

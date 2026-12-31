@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import type {
   ApprovalBody,
+  CardLimit,
   HelperParams,
   HelperResults,
+  Payment,
   VaultChoice,
   VaultEnvelope,
   VaultField,
   VaultPlace,
-  VaultSignedScope,
+  VaultScope,
   VaultUseTarget,
   VaultWrap,
 } from '@xinu/proto';
@@ -18,7 +20,7 @@ import { PairOfKeys } from './vault-keys.ts';
 
 /** What the vault of the test says of an item, and how it opens one. */
 export interface Behind {
-  chosen(item: string): { choice: VaultChoice; isGone?: true; scope?: VaultSignedScope } | undefined;
+  chosen(item: string): { choice: VaultChoice; isGone?: true; scope?: VaultScope } | undefined;
   /** With the key of this Mac. */
   byHost(e: VaultEnvelope, wrap: VaultWrap): VaultField[];
   byKey(e: VaultEnvelope, key: string): VaultField[];
@@ -27,9 +29,23 @@ export interface Behind {
 
 /** Where it goes, in one word. Empty: Xinu Host gives nothing there. */
 const placeOf = (p: VaultPlace): string =>
-  p.kind === 'site' || p.kind === 'service' ? p.origin : p.kind === 'command' ? p.prefix.join(' ') : '';
+  p.kind === 'site' || p.kind === 'service'
+    ? p.origin
+    : p.kind === 'command'
+      ? p.prefix.join(' ')
+      : p.kind === 'document' || p.kind === 'reader'
+        ? p.name
+        : p.account === ''
+          ? ''
+          : p.handle;
 /** Where the sign-in of a site begins is no part of what is compared. */
 const bare = (p: VaultPlace) => (p.kind === 'site' ? { kind: p.kind, origin: p.origin } : { ...p });
+
+/** The sum of one purchase alone: the daemon holds what goes in a month. */
+const isWithin = ({ total, currency, once }: Payment, limit: CardLimit | undefined): boolean => {
+  const most = Math.min(limit?.perPurchase ?? Infinity, limit?.perMonth ?? Infinity);
+  return once !== true && (!Number.isFinite(most) || (limit?.currency === currency && total <= most));
+};
 
 const FIVE_MINUTES = 300_000;
 /** The code that belongs to a seed. The real one follows RFC 6238, which its own tests check. */
@@ -101,11 +117,19 @@ export class FakeReleases {
     const e = p.envelope;
     if (use.item !== e.item || use.version !== e.version)
       throw new VaultRefusal('the permission is for another item', 'approval_mismatch');
-    if ((p.content.tool === 'sign_in') !== (use.place.kind === 'site'))
+    const isPaid = p.content.tool === 'buy' && p.content.operation === 'checkout';
+    if ((isPaid || p.content.tool === 'sign_in') !== (use.place.kind === 'site'))
       throw new VaultRefusal('this does not go there', 'policy_blocked');
-    if (placeOf(use.place) === '' || e.kind === 'card' || e.held === true)
+    if ((e.kind === 'card') !== isPaid || isPaid !== (use.payment !== undefined))
       throw new VaultRefusal('this does not go there', 'policy_blocked');
-    if (use.fields.includes('seed')) throw new VaultRefusal('never given out', 'invalid_argument');
+    if (placeOf(use.place) === '' || e.held === true)
+      throw new VaultRefusal('this does not go there', 'policy_blocked');
+    if (use.fields.includes('seed') || (isPaid && use.fields.includes('pin')))
+      throw new VaultRefusal('never given out', 'invalid_argument');
+    if (use.fields.includes('file') && (use.fields.length > 1 || use.place.kind !== 'person'))
+      throw new VaultRefusal('a file goes to a person alone', 'policy_blocked');
+    if ((use.place.kind === 'reader') !== (p.content.operation === 'read'))
+      throw new VaultRefusal('this does not go there', 'policy_blocked');
     this.#mayLeave(e.item);
     const all = p.authority === undefined ? this.#always(p, use) : this.#approved(p, use);
     const given = all.filter((f) => use.fields.includes(f.name));
@@ -137,11 +161,16 @@ export class FakeReleases {
   }
   #always({ envelope, hostWrap, origin, content, root }: HelperParams['vault.release'], use: VaultUseTarget) {
     const { choice, scope } = this.#behind.chosen(envelope.item) ?? { choice: 'ask' as const };
+    const { payment } = use;
     const isPlace =
-      scope?.places.some((x) => canonicalJson(bare(x)) === canonicalJson(bare(use.place))) === true;
+      payment !== undefined && scope?.limit?.shops !== undefined
+        ? scope.limit.shops.includes(placeOf(use.place))
+        : scope?.places.some((x) => canonicalJson(bare(x)) === canonicalJson(bare(use.place))) === true;
     const isBot = scope?.everyBot === true || [content.bot, root].every((b) => scope?.bots.includes(b));
     if (choice !== 'always' || origin !== 'owner' || hostWrap === undefined || !isPlace || !isBot)
       throw new VaultRefusal('the owner is asked for this use', 'needs_approval');
+    if (payment !== undefined && !isWithin(payment, scope?.limit))
+      throw new VaultRefusal('this is not within what the owner signed for this card', 'needs_approval');
     return this.#behind.byHost(envelope, hostWrap);
   }
 

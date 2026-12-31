@@ -10723,7 +10723,7 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
-`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-668. A text from this Mac: signed each time, sent once, and only where it was seen to work (L23).** Goes before rules
 7, 13, 17 and 21 of L23.
@@ -10770,8 +10770,6 @@ until the desk has seen it work with a real account.
 5. Searches and automation filters match only the words a bot can see after masking.
 
 *Tests:* `texts.codes`, `texts.found`, `texts.source`.
-
-`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-653. An aim with a number (W9, row 33 of the feature list).** The owner says "I want to read 20 books this year" or
 "3,000 more by June", and the bot sees to it. Trackers (L24), the entries that code reads by itself (L87) and the money
@@ -10884,6 +10882,137 @@ for a `VaultOffer` whose signature fits the key that stood in the QR code of the
 action it signs, and whose item and version are those on the card. So whoever holds the daemon can put in no key of their
 own. The key lives in memory for five minutes and opens one wrap; after a new start of Xinu Host the owner is asked anew.
 What a run was given is searched for in all that it reads until it ends. When that cannot be done, the text is held back.
+
+**R-705. A photo goes into the vault as what stands on it (L84a).** Off with `VAULT_SCAN.open` and, in the apps,
+`VaultScan.isOn`, until printed specimens were read on a real iPhone.
+
+1. **The device reads, the host sorts.** The phone or the Mac that shows the photo reads it with the system's reader. Only
+   its text goes to the host, by `POST /secrets/vault`, and no model sees either. The one recogniser sorts it (R-522), and
+   a passport or an identity card is known by its lines for machines, whose check figures are worked out.
+2. **Nothing is guessed.** One card, one paper or one single thing becomes that item. Several at once, or something that is
+   not known, become one note with all the words. A figure that fails its check stays as it was read, and the app says that
+   the owner should look at it. The three figures of a card are taken only where the card says what they are.
+3. **The photo leaves when the owner wants it.** In the step that keeps the item its name takes the place of the photo in
+   the message and in the events that told of it, and the bytes are erased unless another message has the same photo. What
+   code had read off it, and the item's own values, go out of the conversation as a late find does (R-545). It cannot be put
+   back, and the sheet says so by saying that the photo is erased.
+4. **The owner begins it.** The notice about a photo with a secret (L48) opens the sheet, and so do the menu of a picture and
+   "Add to the vault". No bot can ask for it.
+
+5. **What somebody else sent is kept the same way (L84b).** Off with `VAULT_SENT.open` and `VaultSent.isOn`. A mail or a
+   Slack message whose password, key or card number was masked for a bot gets one line below that talk, three in one run at
+   most, and never for a code of a sign-in or for a link. The line holds the place of the message and its sender, and no
+   word of it. With the owner's tap the host reads that one message again and seals what the mask had taken out. The item is
+   named after its kind and its sender, has no site, asks each time, and changes no item that is there.
+6. **Telegram offers nothing.** Its messages are kept masked, and that service gives a bot no old message again, so the
+   line would promise what nobody can do.
+
+*Tests:* `scan.fields`, `daemon.vault_ways`, `scan.words`, `scan.keep_photo`, `scan.one_way`, `scan.off`,
+`daemon.received`, `received.gone`, `received.flood`, `received.slack`, `received.off`, `received.things`.
+
+**R-706. How the checkout gate is built (L83).** It fills in R-323 to R-325. Off with `CHECKOUT.open`, which opens after one
+real purchase that the owner wanted under "Ask me" and one under "Always", each paid once with its receipt, and a search that
+found no number of the card anywhere.
+
+1. **One tool pays, and one operation of it.** `buy checkout` works on a tab of its own run, on the page where the button
+   orders. While the switch is off, or for any other tool that says it is about money, the block of Phase 1 stands.
+2. **The owner signs what the page says.** What they read and sign has the shop, each thing, what is added, the sum and its
+   currency, where it goes, the words on the button and each box that is left without a tick. A sum that the eye may see
+   otherwise than code, two totals, or a page that is longer than was read is not paid. What is only not plain (a sign that
+   several currencies share, lines that do not add up) is said on the card, and always asks.
+3. **"Always" pays only the owner's own purchase.** The owner orders the items at this shop for this sum or up to a
+   stated amount. The same judge checks the order even after a mail or another site was read. The card must be in date,
+   list the shop and cover the sum. An unlimited card still needs the owner's order. A charge that comes again, more due
+   later or the same cart within a day asks.
+4. **The limit is offered on the sheet.** This sum rounded up to the next ten for one purchase, three times that for a month,
+   and this shop. It is not offered where rule 3 would ask in any case for a reason that has nothing to do with the card.
+5. **Xinu Host holds it once more.** It gives a number or a code of a card to this act alone, for the shop and the sum that are
+   signed, and never the PIN. The sum of a month it cannot know: that is the daemon's to hold.
+6. **Written down first.** The row is `reserved` before anything is typed and `sent` before the press. Nothing that is `sent`
+   is pressed again, by nobody. After a new start it is `unknown`, and counts for the month until it is settled.
+7. **Who may say that it was paid.** The shop's own page with a plain sentence that was not there before the press; or a mail
+   of the shop's domain that the mail service vouches for, with one order number and a matching final total within the time of the purchase. Else the card says
+   that nobody knows, and the owner closes it.
+8. **The bank asks the owner.** Its question comes as the card for a check in the browser. The bot neither sees that page nor
+   presses anything on it, and what the card typed is gone from the page before the bot gets the tab back.
+9. **Where a card is typed.** Into the shop's own page, or into a frame right in it whose origin `processors.json` names.
+   Each origin there comes from the public papers of that service, with the address of the page that says so. A service whose
+   papers do not name one is not on the list, and the owner pays there by hand.
+10. **The order that was given.** The act states the payee, the things and the sum as code read them. Whether the owner's own
+    words already ordered it is judged in one place for all acts (`owner-order.ts`), and until that is open the sheet shows.
+
+*Tests:* `gate.blocked_before`, `cart.read`, `cart.doubts`, `cart.text`, `cart.eye`, `ask.each`, `pay.once`, `pay.changed`,
+`pay.refused`, `always.inside`, `always.asks`, `always.any`, `never.nothing`, `frame.list`, `bank.asks`, `unknown.lookup`,
+`daemon.checkout`, `card.only_here`.
+
+**R-727. A purchase without an answer is looked for in the shop's own list of orders (L83).** It adds to R-706, point 7, and
+is off with `CHECKOUT.open`.
+
+1. **Two places are looked at.** First the mail of that shop, then the page of orders on the shop's own site, with the
+   connection that the bot was signed in with when it paid. `purchases.account_id` remembers it. A guest has no such page, and
+   the card says so.
+2. **Code goes there and only looks.** It opens the shop's page in a tab of its own, follows one link that is named as orders
+   or as the account and stays on that site, and presses nothing. A page that wants a new sign-in is left as it is. It is not
+   opened more often than every four minutes. After ten minutes the owner is told, with "Look again", and code goes on
+   looking by itself, more and more seldom.
+3. **Only one thing there proves a payment:** an order with a number that no other purchase has, this very sum and currency,
+   and the day of the purchase unless its number was known. Cancelled, refused, refunded or unpaid orders prove nothing.
+   When two could be it, or another purchase of the same sum was made there in those days, nobody is chosen.
+4. **That it is not there proves nothing.** A shop can be slow, or keep its orders elsewhere. The purchase stays unknown, the
+   card tells the owner what was looked at and what was seen, and nothing is bought again until the owner has said.
+
+*Tests:* `orders.link`, `orders.found`, `orders.not_it`, `orders.absent`, `unknown.orders`, `unknown.lookup`.
+
+**R-728. Files in the vault, values into documents, reading, dates, and what comes from another app (L82, L84, L52b).** Each
+part has its switch, and the line beside the switch says what opens it: `VAULT_FILES`, `VAULT_READ`, `VAULT_EXPIRY` on the Mac;
+`VaultFiles`, `ReadAloud`, `LoginsFile`, `SharesToVault` in the apps; and the build setting `XINU_TRANSFER`. All are off.
+
+1. **A file lies sealed.** Its bytes stand among the other files, closed with a key of their own, and that key is one field of
+   the item. So a backup and a restore carry it without knowing it, who may open the item may open the file, and with the item
+   it can never be opened again. A device seals the scan that the owner keeps before it leaves the device.
+2. **An attachment is looked at before its message is stored.** The words of a picture, a PDF, an office file or a text are
+   read on the Mac, for five seconds at most. With a secret in it the file becomes an item, the message shows its chip, and
+   no index, no description and no model gets it. "Put back" makes it an ordinary attachment again. A file that nobody could
+   read in time goes on as before. Until then its bytes lie under their digest, named by no message; they are erased with the
+   step that seals them, or by the sweep of that day when the Mac stops in between.
+3. **A value goes into a copy of a file.** `vault use` takes `document`: a field of a PDF form, a mark such as {{passport}} in
+   a Word file or a deck, or a cell of a workbook or a table. The owner reads which field goes where, and the file by its
+   digest. The copy is an item of the vault at "Ask me"; the file itself stays as it is, and the bot hears only the name of
+   the copy. "Always" is for files of that name, because what comes of it stays in the vault. To make it, the plain copy lies
+   in the closed folder of the document work for seconds.
+4. **It goes on by mail, to a person.** The filled copy or any file of the vault is the attachment of one mail. The card names
+   the person, the words and the file, and it asks each time. There is no draft of it in a mailbox, since that would lie there
+   open: the card itself is what the owner looks through.
+5. **`show` opens an item for the owner.** One line in the talk opens it on their device after the unlock. No value goes to a
+   bot, and a card can be shown though no model may read one.
+6. **A model reads only what the owner gives to it.** `vault read` asks with a card that names the provider, or "A model on
+   this Mac". "Always" is for that provider and that item. This takes the place of the switch in L84, rules 22 and 28: there
+   is one way to choose, and it stands where the owner is asked. The value is put into the request of that provider alone, right before it leaves, and
+   stands in memory until the work ends. What is stored, shown or given to another model has the name of the item in its
+   place, and so has each of its lines and each of its words with a digit when the model repeats them. What the model says in
+   other words cannot be known. In a chat with words of somebody else the answer is `not_readable`, without a card.
+7. **A device reads a value aloud** with a voice of its own, letter by letter where it is no sentence, after the unlock and only
+   while the item is open. No model and no service has a part in it.
+8. **A thing that runs out is told twice:** seven months ahead for an identity paper, 30 days for a card, 14 days for others,
+   and on the day after. Both are lines of the morning card, and the card of a use says it too. Nothing asks, and a date that
+   code is not sure of is left alone.
+9. **The export of another password manager** is read once, in the memory of the app: a table with a header, and the own files
+   of 1Password and Bitwarden. The owner sees names and sites and unticks what stays out. Each row is one request, begins at
+   "Ask me", and is the next version of a login with the same site and name. What has no field here becomes a note of its own;
+   passkeys and attached files are counted and said to be left out. An export of Apple Passwords and a locked one are refused
+   with the reason. The file is offered for deletion once every ticked row is in the vault.
+10. **The share sheet** has "Put into the vault" on the iPhone. The extension seals the thing itself with the space that was
+   chosen, reads nothing in it and talks to nobody; the app reads it at the next unlock, shows what it found, and removes the
+   sealed envelope once the Mac has it. This differs from L84, rule 7: a file must be able to come along. On the Mac one
+   thing at a time is dropped on the page of the vault, and the owner sees what it is before it goes in.
+11. **The transfer of the app Passwords** needs an extension of ours, else the system does not offer Xinu Bot. It is written,
+   gives no login to anybody, and is only in a build that is made with `XINU_TRANSFER=YES` for trial E12. Such a build is not
+   given to anyone else before that trial has passed.
+
+*Tests:* `attach.sealed`, `attach.sealed_text`, `attach.all_or_none`, `attach.plain_goes_on`, `scan.sealed_file`, `files.closed`, `sink.document`,
+`sink.document_refused`, `show.on_device`, `read.only_chosen`, `read.asked`, `read.on_plan`, `read.switch`, `expiry.line`,
+`expiry.reads`, `import.same_item`, `import.a_row_that_fails`; in the apps `LoginsFileTests`, `BringOverTests`, `ScanTests`,
+`VaultTests` and `ShareEnvelopeTests`.
 
 **R-673. The house outside the app: what may be shown and done there (L92e).** Adds to R-474, point 8, and to SEC-447.
 

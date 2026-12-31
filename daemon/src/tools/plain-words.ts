@@ -6,6 +6,7 @@
 const WORDS = {
   ask_secret: 'password card number code pin login secret credential type enter',
   bot_admin: 'new bot make create change soul personality assistant rename settings',
+  buy: 'pay purchase checkout cart basket shop card order bill',
   calendar:
     'calendar event meeting appointment agenda free busy slot invite invitation move cancel accept decline day week date block afternoon morning evening monday tuesday wednesday thursday friday saturday sunday',
   web_check: 'verify fact claim quote source number prove',
@@ -35,7 +36,8 @@ const WORDS = {
   lookup: 'compare prices flights hotels cars offers places taught task cheapest',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
-  messages: 'apple messages imessage sms text chat group conversation history search read',
+  messages:
+    'apple messages imessage sms text texts texted phone from chat group conversation history search read',
   notes: 'note notes apple write down jot save idea',
   own_mac:
     'github repository clone install build compile run program app package npm homebrew python code project try out test codex claude coding agent own mac computer',

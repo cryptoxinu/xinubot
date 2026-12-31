@@ -19,6 +19,7 @@ import {
   SECRET_FIELDS,
   SYSTEM_SETTINGS,
 } from './hard-blocks.data.ts';
+import { isPurchase as isPurchaseTool } from './registries.ts';
 
 /** Fields that hold words for a reader. They say nothing about where an action goes. */
 const WORDS = new Set([
@@ -84,7 +85,7 @@ export const isPurchase = ({ risks, reach }: Case['a']): boolean =>
 
 function* blocksOf(c: Case, dataRoot: string): Generator<string> {
   const { a } = c;
-  if (isPurchase(a)) yield 'purchase';
+  if (isPurchase(a) && !(isPurchaseTool(c.where) && a.pays !== undefined)) yield 'purchase';
   if (a.risks.includes('sign')) yield 'sign';
   if (a.risks.includes('password_change')) yield 'password_change';
   yield* appBlocks(a.apps ?? []);

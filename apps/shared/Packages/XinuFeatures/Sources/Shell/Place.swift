@@ -247,7 +247,8 @@ struct PhoneShell: View {
       case "from_phone": return .fromPhone
       case "near_me": return .nearMe
       case "device": return .device
-      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultUnseenSheet.id, VaultCopy.id:
+      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultPhoto.id, VaultSent.id,
+        VaultUnseenSheet.id, VaultCopy.id, VaultItemSheet.id:
         return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))

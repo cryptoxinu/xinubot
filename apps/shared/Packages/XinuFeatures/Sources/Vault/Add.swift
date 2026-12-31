@@ -13,22 +13,46 @@ struct VaultAdd: View {
   /// Leads to what no device can show any more.
   let review: () -> Void
   @State private var kind: VaultKind?
+  @State private var photo: ScannedPhoto?
   @State private var isElsewhere = false
   @State private var isUnseen = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.botFaces) private var bots
 
+  /// `dropped`: what was dropped on the vault, which is read at once.
+  init(
+    workspace: Workspace, dropped: PickedItem? = nil, done: @escaping (ItemId?) -> Void,
+    review: @escaping () -> Void
+  ) {
+    (self.workspace, self.done, self.review) = (workspace, done, review)
+    _photo = State(initialValue: dropped.map { ScannedPhoto(item: $0) })
+  }
+
   var body: some View {
     ScrollView {
-      VaultAddView(kind: $kind) { given in
-        let saved = try await workspace.secrets.add(given) { item in
-          VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
-        }
-        workspace.secrets.refresh()
-        if let chip = saved.chip {
-          done(chip.item)
+      Group {
+        if let photo {
+          ScanPage(photo: photo.item) { scan, original in
+            try await workspace.secrets.add(scan, original: original)
+          } close: {
+            self.photo = nil
+          }
+          .id(photo.id)
         } else {
-          (isElsewhere, isUnseen) = (!saved.isUnseen, saved.isUnseen)
+          VaultAddView(
+            kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil,
+            bringsFile: LoginsFile.isOn && !workspace.isTryOut
+          ) { given in
+            let saved = try await workspace.secrets.add(given) { item in
+              VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+            }
+            workspace.secrets.refresh()
+            if let chip = saved.chip {
+              done(chip.item)
+            } else {
+              (isElsewhere, isUnseen) = (!saved.isUnseen, saved.isUnseen)
+            }
+          }
         }
       }
       .padding(.bottom, Space.xl)
@@ -50,8 +74,8 @@ struct VaultAdd: View {
     .scrollDismissesKeyboard(.interactively)
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
-        if kind != nil {
-          RoundButton("Back", "chevron.left", id: "header.back") { kind = nil }
+        if kind != nil || photo != nil {
+          RoundButton("Back", "chevron.left", id: "header.back") { (kind, photo) = (nil, nil) }
         } else if Compat.isPhone {
           RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
@@ -64,8 +88,17 @@ struct VaultAdd: View {
   }
 }
 
+private struct ScannedPhoto: Identifiable {
+  let id = UUID()
+  let item: PickedItem
+}
+
 struct VaultAddView: View {
   @Binding var kind: VaultKind?
+  /// Takes a photo to read it instead. Nil while that is switched off.
+  var photo: ((PickedItem) -> Void)?
+  /// Whether the export of another password manager can be read here.
+  var bringsFile = false
   let save: (VaultGivenItem) async throws -> Void
   @State private var typed = Typed()
   @State private var title = ""
@@ -83,6 +116,8 @@ struct VaultAddView: View {
 
   private var kinds: some View {
     VStack(spacing: 0) {
+      if let photo { ScanSources(pick: photo) }
+      if bringsFile { OtherManager() }
       ForEach(VaultKind.known, id: \.rawValue) { kind in
         Button {
           self.kind = kind
@@ -113,7 +148,7 @@ struct VaultAddView: View {
           SiteNote(typed: site)
         }
       }
-      MaskedFields(fields: fields, id: "vault.new", typed: $typed)
+      MaskedFields(fields: fields, id: "vault.new", typed: $typed, isLogin: kind == .login)
       Text("It goes to your Mac locked. Bots ask you each time until you choose something else.")
         .font(Letters.small).foregroundStyle(Tint.text2)
       Picker("Space", selection: $space) {

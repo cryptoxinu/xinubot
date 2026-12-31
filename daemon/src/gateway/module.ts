@@ -10,6 +10,7 @@ import { Devices } from './devices.ts';
 import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
+import { keepsFiles } from './keeps-files.ts';
 import { LateWords } from './late-words.ts';
 import { NewLogins } from './new-logins.ts';
 import { Admission, AdmissionFeed } from './link.ts';
@@ -248,6 +249,14 @@ export function gatewayModule(o: {
       };
 
       host.provide('fileWords', files);
+      host.provide(
+        'vaultFiles',
+        keepsFiles({
+          host: h,
+          intake,
+          write: (t, space, taken) => words.write(t, { deviceId: '' }, space, taken),
+        }),
+      );
       host.provide('lateWords', late);
       host.provide('newLogins', new NewLogins({ host: h, intake }));
       host.provide('devices', devices);

@@ -7,7 +7,7 @@ import type { Catalogue, Denial } from './catalogue.ts';
 import { type Chain, type Target, effortFor } from './chain.ts';
 import { type Failure, type Lost, classify, movesOn, retryable } from './errors.ts';
 import type { Health } from './health.ts';
-import { type Clean, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
+import { type Clean, inTexts, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
 import type { EndpointProfile, Profile } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
@@ -84,6 +84,8 @@ interface FallbackClientOptions {
   redactor: () => Redactor;
   /** The one place that gives the bytes of a picture: a copy made for models, never what came (L48, rule 14). */
   picture: (blob: string) => Promise<{ bytes: Uint8Array; mediaType: string }>;
+  /** The last hand on a text for this model: a value of the vault that it alone may read (R-728). */
+  fill?: (text: string, by: { thread: string; provider: string; isLocal: boolean }) => string;
   breakers: Breakers;
   prices: PriceBook;
   catalogue: Catalogue;
@@ -318,7 +320,11 @@ export class FallbackClient implements ModelClient {
     }
     const { profile, entry, key } = t;
     const to = targetOf(profile, entry.model, key);
-    const marked = placeMarks(clean.system, toWire(clean.messages, to, pictures), entry.cache?.maxMarks ?? 0);
+    const by = { thread: req.threadId, provider: profile.provider, isLocal: profile.socket !== undefined };
+    const { fill } = this.#o;
+    const sent = toWire(clean.messages, to, pictures);
+    const messages = fill === undefined ? sent : inTexts(sent, (text) => fill(text, by));
+    const marked = placeMarks(clean.system, messages, entry.cache?.maxMarks ?? 0);
     const native = clean.output !== null && entry.structured && isPlain(clean.output);
     if (clean.output !== null && !native) {
       const words = `Answer with one JSON value and nothing else. It must match this JSON Schema:\n${JSON.stringify(clean.output)}`;

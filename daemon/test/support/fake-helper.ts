@@ -111,7 +111,7 @@ export class FakeHelper {
   readonly #dialled = new Set<string>();
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
-  readonly stage = new FakeStage();
+  readonly stage: FakeStage;
   readonly transport: HelperTransport;
   /** The keys, grants and rules that Xinu Host knows. */
   readonly memory: HostMemory;
@@ -160,6 +160,7 @@ export class FakeHelper {
     this.#o = o;
     this.memory = o.memory ?? new HostMemory();
     this.vault = o.vault ?? new FakeVault();
+    this.stage = new FakeStage(this.vault);
     const [ours, theirs] = o.stream === undefined ? duplexPair() : [o.stream, null];
     this.#stream = ours;
     this.transport = streamTransport(() => {
@@ -299,6 +300,7 @@ export class FakeHelper {
       if (method === 'cred.stage_seal') return { ...this.stage.seal(as<'cred.stage_seal'>()) };
       if (method === 'cred.release_for_fill')
         return this.stage.release(as<'cred.release_for_fill'>()) as unknown as Json;
+      if (method === 'cred.stage_keep') return this.stage.keep(as<'cred.stage_keep'>()) as unknown as Json;
       if (method === 'cred.stage_drop') return this.stage.drop(as<'cred.stage_drop'>());
     } catch (e) {
       if (e instanceof StageRefusal) throw new Refusal(e.code, e.message);

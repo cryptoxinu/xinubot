@@ -8,15 +8,18 @@ import type {
   TextChat,
   TextMessage,
   TextState,
+  VaultUseTarget,
 } from '@xinu/proto';
 import { membersDigest, people } from '../../src/connectors/apple-messages/members.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { FixtureMap } from './fake-helper.ts';
+import { VaultRefusal } from './fake-refusal.ts';
+import type { FakeVault } from './fake-vault.ts';
 
-type Of<T extends 'chats' | 'search' | 'history' | 'new_since' | 'state' | 'send' | 'sent'> =
+type Of<T extends 'chats' | 'search' | 'history' | 'new_since' | 'state' | 'send' | 'sent' | 'give'> =
   `apple.messages.${T}`;
-type Method = Of<'chats' | 'search' | 'history' | 'new_since' | 'state' | 'send' | 'sent'>;
+type Method = Of<'chats' | 'search' | 'history' | 'new_since' | 'state' | 'send' | 'sent' | 'give'>;
 class Says extends Error {
   readonly code: ErrorCode;
   readonly details: JsonObject;
@@ -49,6 +52,8 @@ export class InventedTexts {
   before: () => void = () => undefined;
   /** What Xinu Host says after the text was handed over, in the place of its receipt. */
   after: ErrorCode | null = null;
+  /** Where the value of a text with a secret in it comes from. */
+  vault: FakeVault | null = null;
   /** Messages takes a text and keeps it, as without a network. `ends` says what becomes of it. */
   isOffline = false;
   /** The list cannot be read at the moment before a text is handed over. */
@@ -100,6 +105,7 @@ export class InventedTexts {
     if (method === 'apple.messages.state') return { ...this.state };
     if (method === 'apple.messages.sent') return this.#sent(params as HelperParams[Of<'sent'>]);
     if (method === 'apple.messages.send') return this.#send(params as HelperParams[Of<'send'>]);
+    if (method === 'apple.messages.give') return this.#give(params as HelperParams[Of<'give'>]);
     this.#open();
     if (method === 'apple.messages.chats') return this.#chats(params as HelperParams[Of<'chats'>]);
     if (method === 'apple.messages.new_since') return this.#newSince(params as HelperParams[Of<'new_since'>]);
@@ -140,11 +146,14 @@ export class InventedTexts {
     const items = this.messages.slice(Number(place), Number(place) + limit);
     return { items, cursor: at(Number(place) + items.length), reset: false };
   }
-  #send({ content, payload, authority }: HelperParams[Of<'send'>]): Receipt {
+  #mayGo(): void {
     const { sending } = this.state;
     if (sending === 'host_locked') throw new Says('host_locked');
     if (sending === 'not_proven') throw new Says('unsupported', { reason: 'not_proven' });
     if (sending !== 'ok') throw new Says('permission_missing', { reason: sending });
+  }
+  #send({ content, payload, authority }: HelperParams[Of<'send'>]): Receipt {
+    this.#mayGo();
     this.before();
     if (this.isBusy) throw new Says('tool_failed', { left: false });
     const target = content.target as { chat: string; membersDigest: string };
@@ -153,8 +162,32 @@ export class InventedTexts {
     if (membersDigest(chat.members) !== target.membersDigest) throw new Says('approval_mismatch');
     const { actionId } = JSON.parse(authority.body) as { actionId: string };
     if (this.#receipts.has(actionId)) throw new Says('conflict');
+    return this.#handOver(chat, actionId, Buffer.from(payload, 'base64').toString('utf8'));
+  }
+  /** As `give` of `TextDesk.swift`: the value goes from the vault into the text, and the answer has nothing of it. */
+  #give({ use, id, chat: name, standIn }: HelperParams[Of<'give'>]): Receipt {
+    this.#mayGo();
+    const { place } = use.content.target as unknown as VaultUseTarget;
+    const chat = this.chats.find((c) => c.chat === name);
+    if (chat === undefined) throw new Says('not_found');
+    if (place.kind !== 'person' || people(chat.members).join('\n') !== people([place.handle]).join('\n'))
+      throw new Says('approval_mismatch');
+    if (this.#receipts.has(id)) throw new Says('conflict');
+    const words = Buffer.from(use.payload, 'base64').toString('utf8');
+    const parts = words.slice(words.indexOf('\n\n') + 2).split(standIn);
+    if (parts.length !== 2) throw new Says('invalid_argument');
+    try {
+      const [field] = (this.vault ?? this.#noVault()).releases.release(use).fields;
+      return this.#handOver(chat, id, parts.join(field?.value ?? ''));
+    } catch (e) {
+      throw e instanceof VaultRefusal ? new Says(e.code) : e;
+    }
+  }
+  #noVault(): never {
+    throw new Says('unsupported');
+  }
+  #handOver(chat: TextChat, actionId: string, text: string): Receipt {
     this.#receipts.set(actionId, null);
-    const text = Buffer.from(payload, 'base64').toString('utf8');
     this.taken.push({ chat: chat.chat, text, actionId });
     if (this.isOffline) {
       this.#ends.set(actionId, 'waiting');
@@ -169,7 +202,7 @@ export class InventedTexts {
 
   /** For the Xinu Host that a whole daemon has. */
   readonly fixtures: FixtureMap = Object.fromEntries(
-    (['chats', 'search', 'history', 'new_since', 'state', 'send', 'sent'] as const).map((name) => [
+    (['chats', 'search', 'history', 'new_since', 'state', 'send', 'sent', 'give'] as const).map((name) => [
       `apple.messages.${name}`,
       (params: Json) => {
         try {

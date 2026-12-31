@@ -21,7 +21,7 @@ import { checkPaper } from './asks.ts';
 import { type TextRange, standIn } from './chip.ts';
 import { type Gathered, type Place, LONGER, brandOf, isMore, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
-import { KINDS } from './kinds.ts';
+import { FILE_FIELD, KINDS } from './kinds.ts';
 import { sealsFor } from './rekey.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
 
@@ -302,7 +302,7 @@ function onlyOnce(names: readonly string[], there: ReadonlySet<string>): string[
 function valuesOf(g: Gathered, texts: readonly string[]): VaultField[] {
   const { secret, plain: open, ending } = KINDS[g.kind];
   const names = [...new Set(g.fields.map((f) => f.name))];
-  const order = [...secret, LONGER, ...open];
+  const order = [...secret, LONGER, ...open, FILE_FIELD];
   names.sort((a, b) => order.indexOf(a) - order.indexOf(b));
   return names.map((name) => {
     const parts = g.fields.filter((f) => f.name === name);
@@ -321,6 +321,7 @@ function valuesOf(g: Gathered, texts: readonly string[]): VaultField[] {
     const isSecret =
       secret.includes(name) ||
       name === LONGER ||
+      name === FILE_FIELD ||
       isMore(name) ||
       (name === 'user' && isStrong(value) && !isAddress(value));
     return { name, secret: isSecret, value, ...(name === ending ? { ending: true } : {}) };

@@ -133,6 +133,17 @@
         "use": { "effect": "external_effect", "floor": "when a stored credential is released" }
       }
     },
+    "buy": {
+      "load": "deferred",
+      "lane": "L83",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "checkout": {
+          "effect": "external_effect",
+          "floor": "unless the owner has signed Always for this shop and this sum"
+        }
+      }
+    },
     "earlier_assistant": {
       "load": "deferred",
       "lane": "L15",

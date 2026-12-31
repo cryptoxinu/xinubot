@@ -7082,19 +7082,68 @@
         "after": { "type": "string", "maxLength": 100000 }
       }
     },
+    "VaultGivenPhoto": {
+      "description": "A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "blob", "takeOut"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "takeOut": { "type": "boolean" }
+      }
+    },
+    "VaultGivenScan": {
+      "description": "The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "x-exactlyOne": ["photo", "space"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 65536 },
+        "photo": { "$ref": "#/$defs/VaultGivenPhoto" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "file": { "$ref": "#/$defs/VaultGivenFile" }
+      }
+    },
+    "VaultGivenFile": {
+      "description": "The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "key", "name", "mediaType", "size"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "key": { "$ref": "common.json#/$defs/Base64Url32" },
+        "name": { "type": "string", "maxLength": 200 },
+        "mediaType": { "type": "string", "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultGivenSent": {
+      "description": "A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "message"],
+      "properties": {
+        "account": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 1024 }
+      }
+    },
     "VaultAddRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
-      "x-exactlyOne": ["item", "words"],
+      "x-exactlyOne": ["item", "words", "scan", "sent"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "item": { "$ref": "#/$defs/VaultGivenItem" },
-        "words": { "$ref": "#/$defs/VaultGivenWords" }
+        "words": { "$ref": "#/$defs/VaultGivenWords" },
+        "scan": { "$ref": "#/$defs/VaultGivenScan" },
+        "sent": { "$ref": "#/$defs/VaultGivenSent" }
       }
     },
     "VaultAddAnswer": {
-      "description": "Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -7104,7 +7153,8 @@
         "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
-        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
+        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 },
+        "isChecked": { "type": "boolean" }
       }
     },
     "SignInWhy": {

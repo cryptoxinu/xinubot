@@ -282,6 +282,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           codeOff: (module) => h.health().find((x) => x.module === module)?.code,
           deltas: () => h.optional('deltas'),
+          isClosed: (thread) => h.optional('vaultUse')?.isRead(thread) === true,
           pickModels,
           choice,
           citations: () => h.optional('citations'),

@@ -126,6 +126,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
           if (pictures === null) throw new XinuError('unsupported', 'nothing here reads pictures now');
           return pictures.open(blob);
         },
+        fill: (text, by) => h.optional('vaultUse')?.fill(text, by) ?? text,
         dated: (who, date, askedAt) => h.optional('timeSaid')?.heard(who, date, askedAt),
         redacted: (hits) => {
           const counts = Object.fromEntries(hits.map((r) => [r.kind, r.count]));

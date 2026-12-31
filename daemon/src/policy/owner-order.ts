@@ -18,7 +18,7 @@ import { WHILE_CLOSED } from './closed-app.ts';
 import { isOwn, startsByItself } from './kinds.ts';
 import { isWithin } from './ordered-sum.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
-import { isHelperGated, serverToolsRule } from './registries.ts';
+import { isHelperGated, isPurchase, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import {
   BACK_MS,
@@ -200,7 +200,17 @@ export function isAnswered(c: Case, asking: Asking, earlier: readonly string[] =
  * Xinu Host checks some acts once more by the owner's signature on them, which a session is not. The app in front of the
  * owner signs one that they ordered by itself, with the face that opened it.
  */
-export const isSignedAgain = (c: Case): boolean => isHelperGated(c.where);
+export const isSignedAgain = (c: Case): boolean =>
+  isHelperGated(c.where) &&
+  !(
+    isPurchase(c.where) &&
+    c.run.attended &&
+    !c.isLeftBehind &&
+    c.a.risks.includes('purchase') &&
+    c.a.pays !== undefined &&
+    !c.a.risks.includes('credential_release') &&
+    c.run.mandate === undefined
+  );
 
 /** A term of its mandate lets it go. What the owner orders themself goes by their word, so that no use of the term is spent. */
 export const isByMandate = (c: Case, { grantId }: Pick<Decision, 'grantId'>): boolean =>
@@ -314,7 +324,11 @@ export function answerOf(c: Case): OrderAnswer {
   const which = whichOf(c, own, words, `${words}\n${agreed}`);
   if (which !== null) return which === 'other' ? NOT : { answer: 'not', which };
   if (!installs.every((x) => isNamed(own, words, x))) return NOT;
-  if (pays !== undefined && !isPaid(c, own, words)) return NOT;
+  // A shop, its cart and the price belong to this order, never to a different turn of the talk.
+  if (pays !== undefined) {
+    const order = isPurchase(c.where) ? (said.find((m) => m.id === own.message)?.text ?? '') : words;
+    if (!isPaid(c, own, order)) return NOT;
+  }
   const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)), agreed);
   if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
   if (
@@ -339,10 +353,22 @@ export const peopleOf = (
 };
 
 /** The whole address or name, not the end of a longer one. */
-const stands = (words: string, name: string): boolean =>
-  new RegExp(`(?<![\\p{L}\\p{N}._%+@/-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`, 'iu').test(
-    words,
-  );
+const wholeName = (name: string): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}._%+@/-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`, 'iu');
+const stands = (words: string, name: string): boolean => wholeName(name).test(words);
+/** The whole sum: "99 EUR" is not said in "10,99 EUR", "$20" not in "$20.99", and "200 EUR" not in "1 200 EUR". */
+const saysSum = (words: string, sum: string): boolean => {
+  const its = sum
+    .trim()
+    .split(/\s+/u)
+    .map((x) => RegExp.escape(x));
+  return new RegExp(
+    "(?<![\\p{L}\\p{N}.,_%+@/-]|\\p{N}[\\s'’](?=\\p{N}))" +
+      its.join('\\s+') +
+      "(?![\\p{L}\\p{N}_/-]|[.,][\\p{L}\\p{N}]|(?<=\\p{N})[\\s'’]\\p{N}{3})",
+    'iu',
+  ).test(words);
+};
 
 /**
  * Null: everybody is the one they meant. Else two people who fit, or that somebody else is among them. Whoever is in the
@@ -494,10 +520,46 @@ function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, ma
 }
 
 /** Whom or what they pay, and how much, both stand in their own words. The reader alone never settles money. */
-function isPaid({ a }: Case, own: OwnOrder, words: string): boolean {
-  const { pays } = a;
-  if (pays === undefined || own.sum === undefined || !holds(words, own.sum)) return false;
-  return pays.names.some((name) => holds(words, name)) && isWithin(pays, own.sum, own.isMost === true);
+function isPaid(c: Case, own: OwnOrder, words: string): boolean {
+  const { pays, kept } = c.a;
+  if (pays === undefined || own.sum === undefined || !saysSum(words, own.sum)) return false;
+  if (!isWithin(pays, own.sum, own.isMost === true)) return false;
+  if (!isPurchase(c.where)) return pays.names.some((name) => holds(words, name));
+  const host = URL.parse(kept?.at ?? '')?.host.replace(/^www\./, '');
+  return (
+    host !== undefined &&
+    isInPlace(kept) &&
+    (stands(words, host) ||
+      stands(words, 'www.' + host) ||
+      words.split(/\s+/u).some((w) => URL.parse(w)?.origin === kept?.at)) &&
+    hasItems(words, pays.names, pays.quantities)
+  );
+}
+
+/** Repeated lines count together. A bare name is good for just one, never a cartful. */
+function hasItems(words: string, names: string[], quantities?: number[]): boolean {
+  if (!names.length || (quantities !== undefined && quantities.length !== names.length)) return false;
+  const counts = new Map<string, number>();
+  for (const [i, raw] of names.entries()) {
+    const name = raw.trim().toLowerCase();
+    const n = quantities === undefined ? 1 : quantities[i];
+    if (!name || n === undefined || !Number.isSafeInteger(n) || n < 1) return false;
+    counts.set(name, (counts.get(name) ?? 0) + n);
+  }
+  // Claim a longer name before any name contained in it, regardless of the shop's row order.
+  // Keep a boundary in the consumed span so the two sides never join into a new phrase.
+  let left = words;
+  for (const [name, total] of [...counts].sort(([a], [b]) => b.length - a.length)) {
+    const item = RegExp.escape(name);
+    const said = new RegExp(
+      '(?<![\\p{L}\\p{N}.,$€£])([0-9]+)(?:\\s*[×x]\\s*|\\s+)' + item + 's?(?![\\p{L}\\p{N}_/-]|\\.\\p{L})',
+      'iu',
+    ).exec(left);
+    const found = said ?? (total === 1 ? wholeName(name).exec(left) : null);
+    if (found === null || (said !== null && Number(said[1]) !== total)) return false;
+    left = left.slice(0, found.index) + '\u0000' + left.slice(found.index + found[0].length);
+  }
+  return true;
 }
 
 /** This work, and every other one of the talk in which this message stands: what is read again begins anew. */
@@ -542,6 +604,7 @@ function hasRefused(c: Case, message: string): boolean {
  */
 function wasDone(c: Case, message: string): boolean {
   const { a } = c;
+  const checkout = isPurchase(c.where);
   const mine = peopleOf(c).sort().join('\n');
   const isOnce =
     a.desktopRead === true ||
@@ -553,13 +616,17 @@ function wasDone(c: Case, message: string): boolean {
     .prepare(
       `SELECT id, target, payload_blob, facts FROM actions INDEXED BY actions_by_order
        WHERE facts ->> '$.own.message' = ?2 AND facts ->> '$.own.message' IS NOT NULL AND id <> ?3 AND tool = ?4 AND operation = ?5
-         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+         AND (state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+           OR (?6 = 1 AND state = 'failed' AND dispatched_at IS NOT NULL))
        UNION ALL SELECT id, target, payload_blob, facts FROM actions
        WHERE ${OF_WORK} AND facts ->> '$.doneFor' = ?2 AND id <> ?3 AND tool = ?4 AND operation = ?5
-         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')`,
+         AND (state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+           OR (?6 = 1 AND state = 'failed' AND dispatched_at IS NOT NULL))`,
     )
-    .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation])
+    .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation, checkout ? 1 : 0])
     .some((x) => {
+      // A different price or cart cannot spend the same checkout order again.
+      if (checkout) return true;
       if (a.own?.afterPosts?.includes(String(x['id'])) === true) return false;
       const { own, pays, recipients = [] } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
       if (c.sends) {
