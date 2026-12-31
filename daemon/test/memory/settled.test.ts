@@ -325,7 +325,7 @@ test('settled.one_request: all that a message may change is asked about at once,
   assert.doesNotMatch(s.overs[0]?.split('<new_words>')[0] ?? '', /ramipril/);
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => f.value),
-    ['Halden', '5 mg', 'York', 'Elba', '10 mg'],
+    ['Halden', 'York', 'Elba', '10 mg'],
   );
   // Where nothing known is named, nothing is asked.
   s.writer = () => [fact('drives', 'a van')];
@@ -365,11 +365,12 @@ test('settled.health: every medicine and allergy that a message speaks of is on 
     med('ramipril', '', { stance: 'denied', span: 'I stopped taking ramipril', updates: row('5 mg') }),
     med('metformin', '', { stance: 'denied', span: 'I stopped taking metformin', updates: row('500 mg') }),
   ];
+  s.judge = () => null;
   await s.say(s.chat(), text);
   const [card, ...more] = s.cards();
   assert.deepEqual(more, []);
   assert.deepEqual(card?.body['options'], [
-    ...['ramipril is over', 'metformin is over', 'All of them are over', 'None of them is over'],
+    ...['Ramipril is over', 'Metformin is over', 'All of these', 'Neither of these'],
   ]);
   for (const f of s.facts().slice(0, 2)) assert.match((await toldOf(s, f)).block, /not settled: /, f.value);
   assert.equal(s.overs.length, 0);

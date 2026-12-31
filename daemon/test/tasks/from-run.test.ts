@@ -72,6 +72,7 @@ const day = async (t: Parameters<typeof teachDay>[0]) => {
         due: null,
         who: null,
         updates: null,
+        care: null,
       };
       return span === undefined
         ? undefined
@@ -159,6 +160,7 @@ test('save-from-run: work that went well is picked up once a day, and never agai
       return due.length > 0 && due.every((x) => x['read'] === 1);
     });
     await d.waited(16 * 60_000);
+    await until('the second reading finished', () => d.rows(DUE, thread).length === 0);
   };
   const isPickedUp = (thread: string): boolean => d.said(thread).receipts[0]?.change === 'picked_up';
 

@@ -17,7 +17,6 @@ import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import type { Store } from '../../store/index.ts';
 import { installedText } from '../../policy/text-work.ts';
 import type { Clock } from '../../ports.ts';
-import { isLockOn } from '../../unlock/settings.ts';
 import { personWith } from '../shared/handles.ts';
 import { sendFacts, sendSubjects } from '../shared/send-guard.ts';
 import { type TextConnector, textRow } from './connector.ts';
@@ -53,10 +52,10 @@ const STILL_THERE: Unsure = {
 /** What a grant could name. Every text is signed all the same (R-668). */
 export const textSubjects = (target: JsonObject): Subject[] => sendSubjects(target as unknown as SendTarget);
 export const textFacts =
-  ({ store, texts }: Pick<SendParts, 'store' | 'texts'>) =>
+  ({ store, texts }: Pick<SendParts, 'store' | 'texts'>, needsGroupNames: (r: Reader) => boolean) =>
   async (target: SendTarget): Promise<SendFacts> => {
     let textGroup = false;
-    if (isText(target) && store().readTx(isLockOn)) {
+    if (isText(target) && store().readTx(needsGroupNames)) {
       const account = texts.row(target.account);
       const chat = await texts.chat(account, target.chat);
       textGroup = chat?.group ?? true;

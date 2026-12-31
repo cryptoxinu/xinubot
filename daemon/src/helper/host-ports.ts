@@ -2,7 +2,7 @@ import type { DeviceEnrolParams, HealthComponent, HealthResult, Json } from '@xi
 import { sha256Hex } from '@xinu/proto/signing';
 import { isPaused } from '../engine/rows.ts';
 import { TEXT_WORK } from '../policy/text-work.ts';
-import { isLockOn } from '../unlock/settings.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { keyIdOf } from '@xinu/proto/keys';
 import { HealthReports, isPartOf } from '../engine/health.ts';
 import type { HostProbe } from '../engine/types.ts';
@@ -413,7 +413,7 @@ function answer(
     const active =
       TEXT_WORK.open &&
       h.store.readTx((r) => {
-        if (!isLockOn(r) || isPaused(r)) return false;
+        if (!requiresProof(r) || isPaused(r)) return false;
         const row = r
           .prepare(
             `SELECT x.body FROM text_orders x JOIN actions a ON a.id=?

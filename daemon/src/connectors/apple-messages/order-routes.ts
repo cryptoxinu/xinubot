@@ -11,11 +11,11 @@ import { verifySignature } from '@xinu/proto/signing';
 import { type Reader, epochOf, isHeldBy, isPaused } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Host } from '../../host.ts';
+import { requiresProof } from '../../policy/closed-app.ts';
 import { TEXT_WORK } from '../../policy/text-work.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
-import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
 import { renew, wake } from './orders.ts';
 import { closeRenewal } from './order-notices.ts';
@@ -37,7 +37,7 @@ function allowed(r: Reader, c: CallContext, access: 'view' | 'revoke'): boolean 
 
 export function listOrders(r: Reader, c: CallContext, now: number): TextWorkList {
   if (!allowed(r, c, 'view')) return { orders: [] };
-  const canSign = TEXT_WORK.open && isLockOn(r) && !isPaused(r);
+  const canSign = TEXT_WORK.open && requiresProof(r) && !isPaused(r);
   const orders = r
     .prepare(
       `SELECT state,body,renewal,device_id FROM text_orders WHERE body IS NOT NULL
@@ -55,7 +55,7 @@ export function listOrders(r: Reader, c: CallContext, now: number): TextWorkList
 }
 
 function pending(r: Reader, c: CallContext, id: string, signed: SignedTextWork, now: number): TextWorkOrder {
-  if (!TEXT_WORK.open || !allowed(r, c, 'view') || !isLockOn(r) || isPaused(r)) return gone();
+  if (!TEXT_WORK.open || !allowed(r, c, 'view') || !requiresProof(r) || isPaused(r)) return gone();
   const row = r
     .prepare(
       `SELECT x.body,k.pub FROM text_orders x JOIN approval_keys k ON k.device_id=x.device_id

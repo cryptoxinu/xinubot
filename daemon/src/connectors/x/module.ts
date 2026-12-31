@@ -27,8 +27,9 @@ import { Claims } from './claims.ts';
 import { xDescriptor, xGuide } from './descriptor.ts';
 import { XDrafting } from './drafting.ts';
 import { xHandoff } from './hand-off.ts';
-import { X, XConnector } from './index.ts';
+import { X, XConnector, xAccounts } from './index.ts';
 import { MUST_LOOK_THERE, askInBrowser, askToLook, lookedInBrowser, lookedRoute } from './looked.ts';
+import { LostPosts } from './lost.ts';
 import { Meter } from './meter.ts';
 import { acceptDeletion, noteXPrices } from './prices.ts';
 import { xSamples } from './sampler.ts';
@@ -51,6 +52,7 @@ export function xModule(o: {
   ca?: string;
 }): DaemonModule {
   let claims: Claims | null = null;
+  let lost: LostPosts | undefined;
   let unsubscribe: (() => void) | undefined;
   return {
     name: X,
@@ -113,9 +115,12 @@ export function xModule(o: {
       const seen = new SeenPosts(clock);
       const about = { clock, store, x: connector, seen, claims: book, mask };
       const drafting = new XDrafting(about);
-      const sender = new XSender({ ...about, drafting, meter, log, blobs: () => h.port('blobs') });
+      const blobs = () => h.port('blobs');
+      const states = () => h.port('actionStates');
+      lost = new LostPosts({ ...about, blobs, states, log, meter });
+      const sender = new XSender({ ...about, drafting, lost, meter, log, blobs });
       const drafts = () => h.port('drafts');
-      const card = xCardPart({ claims: book, sender, blobs: () => h.port('blobs') });
+      const card = xCardPart({ claims: book, sender, blobs });
       registerSender(X, sender);
       registerThreadSource(X, drafting);
       registerTargetBuilder(X, drafting);
@@ -125,7 +130,7 @@ export function xModule(o: {
         X,
         xHandoff({
           ...{ store, claims: book, seen, drafts, card, drafting },
-          states: () => h.port('actionStates'),
+          states,
           later: (work) => {
             later('x.redraw', work);
           },
@@ -147,7 +152,8 @@ export function xModule(o: {
           sender.follow(t, a, from);
       });
       const gate = xPressGate({
-        ...{ store, claims: book },
+        ...{ clock, store, claims: book, lost },
+        accounts: (r, space) => xAccounts(r, space).map((a) => a.id),
         // What throws takes everything of its transaction back, so the card is made in one of its own.
         mustLook: () => {
           later('x.must_look', () => {
@@ -202,6 +208,7 @@ export function xModule(o: {
     },
     stop() {
       unsubscribe?.();
+      lost?.stop();
       return Promise.resolve();
     },
   };

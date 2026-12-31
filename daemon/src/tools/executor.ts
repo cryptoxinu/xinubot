@@ -941,7 +941,12 @@ export class Executor implements ToolExecutor {
   /** A wait from before they named their cards. A run asked one question at a time then, so it was the last one. */
   #named(at: At, wait: ToolWait): ToolWait {
     const { needs } = wait;
-    if (!(needs in CARDS_OF) || cardOf(wait) !== undefined || (needs === 'sign_in' && 'accountId' in wait))
+    if (
+      !(needs in CARDS_OF) ||
+      'cards' in wait ||
+      cardOf(wait) !== undefined ||
+      (needs === 'sign_in' && 'accountId' in wait)
+    )
       return wait;
     const row = this.#p.store().readTx((r) =>
       r

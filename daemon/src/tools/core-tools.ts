@@ -25,6 +25,7 @@ import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import type { StoreAccess } from '../policy/facts.ts';
 import { type RouteInput, mount } from '../routes.ts';
+import { mountFolderFiles } from './files/choices.ts';
 import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.ts';
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
@@ -37,7 +38,7 @@ import {
   macQuarantine,
 } from './files/outside.ts';
 import type { FileParts } from './files/parts.ts';
-import { accessAt, placeFinder } from './files/place.ts';
+import { accessAt, noFolder, placeFinder } from './files/place.ts';
 import { rescueCopies } from './files/rescue.ts';
 import type { ToTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
@@ -88,6 +89,7 @@ export function coreToolsModule(o: {
     wire(h) {
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
       const folders = new StoredFolders({
+        ask: async () => (await host().call('files.list', {})).folders ?? [],
         ...{ read, clock: h.clock, dataRoot: o.folder },
         tell: () => h.optional('hostRules')?.tell(),
       });
@@ -111,7 +113,7 @@ export function coreToolsModule(o: {
       const keeper = new KeptFiles({
         carry: (from, to) => outside.carry(from, to),
         ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
-        ...{ folders, guard, toTrash, folder: join(o.folder, 'kept') },
+        ...{ host, folders, guard, toTrash, folder: join(o.folder, 'kept') },
         async publish(p) {
           try {
             await host().call('system.file_publish', { ...p });
@@ -131,6 +133,8 @@ export function coreToolsModule(o: {
       const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
       const placeOf = placeFinder({ diskOf, ask });
       const parts: FileParts = {
+        ...(o.volumes && { deviceOf: o.volumes.deviceOf }),
+        host,
         ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, placeOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
         addresses: (threadId) =>
@@ -141,6 +145,7 @@ export function coreToolsModule(o: {
       h.provide('workspace', workspaces);
       h.provide('downloads', new Downloads(join(o.folder, 'quarantine')));
       h.provide('pathGuard', guard);
+      mountFolderFiles(folders, host, o.folder);
       h.provide('folders', folders);
       given = folders;
       h.provide('fileParts', parts);
@@ -185,18 +190,25 @@ export function coreToolsModule(o: {
         // A workspace is nobody's but the bot's, and what leaves it for a folder is judged by the folder.
         const isOutside = (path: string): boolean => !isIn(path, join(realpathSync(o.folder), 'workspaces'));
         for (const path of touchedBy(target).filter(isOutside)) {
-          const folder = all.find((f) => isIn(path, f.path));
-          if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
+          const folder = all.find((f) => isIn(path, f.path)) ?? noFolder(path);
           found.push(accessAt(await placeOf(path), folder));
         }
         const [first] = found;
         if (first === undefined) throw new XinuError('invalid_argument', 'it names no file');
         return found.find((x) => x.access !== 'only_owner') ?? first;
       });
-      registerFolderPlace(async (path) => {
+      registerFolderPlace(async (path, choice, verified) => {
+        const picked = (await folders.choices()).find(
+          (c) => c.path === path && (choice === undefined || c.folderId === choice),
+        );
+        if (picked) verified?.(picked.folderId);
         // The folder itself counts, too: what it is called, and what a service left in it.
         const place = await placeOf(join(path, 'a file'));
-        return { place: place.state, ...(place.state === 'copied' ? { copiedBy: place.by } : {}) };
+        return {
+          ...(picked && { hostChoice: picked.folderId }),
+          place: place.state,
+          ...(place.state === 'copied' ? { copiedBy: place.by } : {}),
+        };
       });
       onNoticeAction(
         CHANGED,
@@ -210,8 +222,9 @@ export function coreToolsModule(o: {
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
       // A stop must close the questions in the same transaction. The periodic sweep also covers older runs.
       onRunOver((t, runId, end) => {
-        if (end.state === 'cancelled') closeQuestions(t, runId);
-      });
+        if (end.state === 'cancelled' || end.state === 'outcome_unknown')
+          closeQuestions(t, runId, end.waitRef);
+      }, 'after');
       onArchive((runId) => workspaces.remove(runId));
       registerSystemJob('workspace-sweep', 'daily@04:20', () =>
         workspaces.sweep((id) => isKept(read, h.clock.now(), id)),
@@ -229,7 +242,8 @@ export function coreToolsModule(o: {
         }),
       );
     },
-    work(h) {
+    async work(h) {
+      await given?.refresh?.();
       // The end of a device or of its key takes its signature from the folders that it opened.
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'device.changed')) given?.changed();

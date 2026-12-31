@@ -77,6 +77,14 @@ test('file_labels.placed', async (t) => {
       codeIs('invalid_argument'),
     );
   await ws.place(RUN, { quarantine: ofMac, labels: from }, 'of-the-mac.txt');
+  // One of a project in there has the labels of the project, private or not, and never none at all.
+  const ofWork = `${RUN}-work-00000000-0000-4000-8000-000000000002`;
+  put(join(s.dir.root, 'quarantine', ofWork), 'of a project');
+  await assert.rejects(ws.place(RUN, { quarantine: ofWork }, 'a'), codeIs('invalid_argument'));
+  for (const labels of [NO_LABELS, from]) {
+    const path = await ws.place(RUN, { quarantine: ofWork, labels }, 'of-a-project.txt');
+    assert.deepEqual(ws.labelsOf(RUN, path).labels, { ...labels, untrusted: true });
+  }
   assert.equal(statSync(join(root, script)).mode & 0o111, 0, 'a download cannot be started');
   await assert.rejects(ws.place(RUN, { quarantine: '../xinu.db' }, 'a'), codeIs('invalid_argument'));
 });

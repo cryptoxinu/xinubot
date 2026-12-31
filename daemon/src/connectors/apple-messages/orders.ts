@@ -5,12 +5,12 @@ import { intentIn } from '../../engine/intent.ts';
 import { epochOf, isPaused, readRun } from '../../engine/rows.ts';
 import type { Host } from '../../host.ts';
 import { SEND } from '../../outbound/facts.ts';
+import { requiresProof } from '../../policy/closed-app.ts';
 import { ownerSaid } from '../../policy/owner-said.ts';
 import { TEXT_WORK } from '../../policy/text-work.ts';
 import type { Tx } from '../../store/index.ts';
 import { threadRecord } from '../../store/thread-record.ts';
 import { ownerZone } from '../../engine/zone.ts';
-import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
 import { isNew, isText } from './members.ts';
 import { oneOffPlaces } from './one-off-places.ts';
@@ -31,7 +31,7 @@ export function wake(t: Tx, message: string): void {
 export function offer(t: Tx, o: TextWorkOrder, ownId: string | null, renewal = false): boolean {
   if (
     !TEXT_WORK.open ||
-    !isLockOn(t) ||
+    !requiresProof(t) ||
     isPaused(t) ||
     o.epoch !== epochOf(t) ||
     o.purpose.length > 2048 ||
@@ -111,12 +111,12 @@ export async function resolved(
   )
     return;
   const { store, clock } = h;
-  const intentId = store.readTx((r) => (isLockOn(r) && !isPaused(r) ? intentIn(r, by.runId) : null));
+  const intentId = store.readTx((r) => (requiresProof(r) && !isPaused(r) ? intentIn(r, by.runId) : null));
   if (intentId === null || !intentId.startsWith('msg:')) return;
   const account = texts.row(target.account);
   const [exact] = verbatim;
   const read = async (to: TextTarget) => {
-    const facts = await textFacts({ store: () => store, texts })(to);
+    const facts = await textFacts({ store: () => store, texts }, requiresProof)(to);
     const place = to as unknown as JsonObject;
     const answer = await h.port('ownerOrder').of({
       ...SEND,

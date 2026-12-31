@@ -470,7 +470,11 @@ export interface LinkedRunsPort {
   /** What the root of this run may still give away: its limit, less what is spent and what its children may still spend. */
   left(r: Pick<Tx, 'prepare'>, runId: string): number;
   /** News for whoever works in the thread of that run; when nobody does, for a run of its own. */
-  tell(t: Tx, runId: string, input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' }>): void;
+  tell(
+    t: Tx,
+    runId: string,
+    input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' | 'mac_job' }>,
+  ): void;
   /** The call that waited for this run goes on without it: its end comes as an input. */
   answerLater(t: Tx, runId: string): void;
   /** In the caller's transaction: the run and all below it start nothing more. `EngineControl.cancel` has to follow. */
@@ -526,6 +530,8 @@ export type InputEvent =
   | { kind: 'child'; runId: string; state: RunState }
   /** A task that this run or one before it in the thread handed on has ended. */
   | { kind: 'task'; taskId: string }
+  /** Something that a run of this thread had left running in the bot's own Mac has ended (L60c). */
+  | { kind: 'mac_job'; jobId: string; restart?: true }
   /** A word of the run above to its child. */
   | { kind: 'peer'; messageId: string }
   | { kind: 'decision'; actionId: string; result: string }
@@ -561,7 +567,15 @@ export interface RunContext {
   /** Of a run that works in legs. */
   legs?: Legs;
   beginStep(s: { kind: 'model' | 'tool'; tool?: string; operation?: string; argsDigest?: string }): Step;
-  endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
+  endStep(
+    id: string,
+    r: {
+      status: 'done' | 'failed';
+      resultBlob?: string;
+      settlement?: { ticket: string; usage: NewUsage | null };
+    },
+    also?: (t: Tx) => void,
+  ): void;
   /** Throws LeaseLost when the run went on without this worker. */
   commit(fn: (t: Tx) => void): void;
   /**

@@ -285,7 +285,7 @@ public struct FilePublishParams: Codable, Sendable, Equatable {
   }
 }
 
-/// One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone.
+/// One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. places: read also says where each word stands. rebuild paints the areas of its pages in black in their pictures and makes a new PDF of those pictures alone.
 public struct DocsStartParams: Codable, Sendable, Equatable {
   public var jobId: FileJobId
   public var step: String
@@ -295,9 +295,10 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
   public var dpi: Int?
   public var edge: Int?
   public var form: Form?
+  public var places: Bool?
   public var languages: [String]?
 
-  public init(jobId: FileJobId, step: String, op: Op, files: [String], pages: [DocsPage]? = nil, dpi: Int? = nil, edge: Int? = nil, form: Form? = nil, languages: [String]? = nil) {
+  public init(jobId: FileJobId, step: String, op: Op, files: [String], pages: [DocsPage]? = nil, dpi: Int? = nil, edge: Int? = nil, form: Form? = nil, places: Bool? = nil, languages: [String]? = nil) {
     self.jobId = jobId
     self.step = step
     self.op = op
@@ -306,6 +307,7 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
     self.dpi = dpi
     self.edge = edge
     self.form = form
+    self.places = places
     self.languages = languages
   }
 
@@ -314,9 +316,10 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
     case read
     case ocr
     case print
+    case rebuild
     case unknown(String)
 
-    public static let known: [Self] = [.render, .read, .ocr, .print]
+    public static let known: [Self] = [.render, .read, .ocr, .print, .rebuild]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -324,6 +327,7 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
       case "read": self = .read
       case "ocr": self = .ocr
       case "print": self = .print
+      case "rebuild": self = .rebuild
       default: self = .unknown(rawValue)
       }
     }
@@ -334,6 +338,7 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
       case .read: "read"
       case .ocr: "ocr"
       case .print: "print"
+      case .rebuild: "rebuild"
       case .unknown(let value): value
       }
     }
@@ -368,11 +373,13 @@ public struct DocsPage: Codable, Sendable, Equatable {
   public var file: Int
   public var page: Int
   public var turn: Int?
+  public var areas: [PageArea]?
 
-  public init(file: Int, page: Int, turn: Int? = nil) {
+  public init(file: Int, page: Int, turn: Int? = nil, areas: [PageArea]? = nil) {
     self.file = file
     self.page = page
     self.turn = turn
+    self.areas = areas
   }
 }
 
@@ -2506,12 +2513,16 @@ public struct FileStat: Codable, Sendable, Equatable {
   public var kind: String
   public var size: Int
   public var modifiedAt: Millis
+  public var version: String?
+  public var mode: Int?
   public var sha256: Sha256?
 
-  public init(kind: String, size: Int, modifiedAt: Millis, sha256: Sha256? = nil) {
+  public init(kind: String, size: Int, modifiedAt: Millis, version: String? = nil, mode: Int? = nil, sha256: Sha256? = nil) {
     self.kind = kind
     self.size = size
     self.modifiedAt = modifiedAt
+    self.version = version
+    self.mode = mode
     self.sha256 = sha256
   }
 }
@@ -2520,11 +2531,13 @@ public struct FileStat: Codable, Sendable, Equatable {
 public struct FileListParams: Codable, Sendable, Equatable {
   public var place: Place?
   public var depth: Int?
+  public var offset: Int?
   public var limit: Int?
 
-  public init(place: Place? = nil, depth: Int? = nil, limit: Int? = nil) {
+  public init(place: Place? = nil, depth: Int? = nil, offset: Int? = nil, limit: Int? = nil) {
     self.place = place
     self.depth = depth
+    self.offset = offset
     self.limit = limit
   }
 }
@@ -4197,12 +4210,14 @@ public struct VmStartParams: Codable, Sendable, Equatable {
   public var attempt: Int
   public var size: VmSize
   public var proxy: VmProxy
+  public var copyFirst: Bool?
 
-  public init(space: String, attempt: Int, size: VmSize, proxy: VmProxy) {
+  public init(space: String, attempt: Int, size: VmSize, proxy: VmProxy, copyFirst: Bool? = nil) {
     self.space = space
     self.attempt = attempt
     self.size = size
     self.proxy = proxy
+    self.copyFirst = copyFirst
   }
 }
 
@@ -4496,6 +4511,269 @@ public struct VmFilePutParams: Codable, Sendable, Equatable {
   public init(attempt: Int, name: String, hand: String, bytes: Int, sha256: Sha256) {
     self.attempt = attempt
     self.name = name
+    self.hand = hand
+    self.bytes = bytes
+    self.sha256 = sha256
+  }
+}
+
+/// Work goes on in the guest. When the channel of the daemon ends, the guest stays for so long, without a way out, and is shut down after that. 0: it ends with the channel, as before. A Stop and the end of Xinu Host wait for nothing.
+public struct VmHoldParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var seconds: Int
+
+  public init(attempt: Int, seconds: Int) {
+    self.attempt = attempt
+    self.seconds = seconds
+  }
+}
+
+/// Before each job. jobs: those that may still run; every other one is ended. projects: those that are still known; the folder of every other one is removed.
+public struct VmWorkBeginParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var jobs: [DeskJobId]
+  public var projects: [VmWorkFolder]
+
+  public init(attempt: Int, jobs: [DeskJobId], projects: [VmWorkFolder]) {
+    self.attempt = attempt
+    self.jobs = jobs
+    self.projects = projects
+  }
+}
+
+/// What the helper of the account for work has tried out before it lets anything run. closed: neither the account of the desktop nor the way out of the guest can be reached from a job. Without it nothing is started. jobs: those of the named ones that it knows.
+public struct VmWorkReady: Codable, Sendable, Equatable {
+  public var closed: Bool
+  public var jobs: [DeskJobId]
+
+  public init(closed: Bool, jobs: [DeskJobId]) {
+    self.closed = closed
+    self.jobs = jobs
+  }
+}
+
+/// The name of the folder of one project below ~/projects of the account for work. Our own id, so no word of a bot names a place.
+public typealias VmWorkFolder = String
+
+/// Starts a program in the account for work, inside the sandbox of that project. argv: the program and its arguments, as they are. way: the credential with which it reaches the hosts that the owner's word was for; absent, it has no network. talks: it reads what vm.job_say brings; else its input is empty. seconds, diskBytes: what it may take. The same job once more starts nothing.
+public struct VmJobStartParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var job: DeskJobId
+  public var project: VmWorkFolder
+  public var argv: [String]
+  public var way: VmProxy?
+  public var talks: Bool?
+  public var agent: Agent?
+  public var seconds: Int
+  public var diskBytes: Int
+
+  public init(attempt: Int, job: DeskJobId, project: VmWorkFolder, argv: [String], way: VmProxy? = nil, talks: Bool? = nil, agent: Agent? = nil, seconds: Int, diskBytes: Int) {
+    self.attempt = attempt
+    self.job = job
+    self.project = project
+    self.argv = argv
+    self.way = way
+    self.talks = talks
+    self.agent = agent
+    self.seconds = seconds
+    self.diskBytes = diskBytes
+  }
+
+  public enum Agent: OpenEnum {
+    case codex
+    case claude
+    case unknown(String)
+
+    public static let known: [Self] = [.codex, .claude]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "codex": self = .codex
+      case "claude": self = .claude
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .codex: "codex"
+      case .claude: "claude"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VmJobParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var job: DeskJobId
+
+  public init(attempt: Int, job: DeskJobId) {
+    self.attempt = attempt
+    self.job = job
+  }
+}
+
+/// from: the first byte of its output that is asked for. most: 0 asks only how it stands.
+public struct VmJobLookParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var job: DeskJobId
+  public var from: Int
+  public var most: Int
+
+  public init(attempt: Int, job: DeskJobId, from: Int, most: Int) {
+    self.attempt = attempt
+    self.job = job
+    self.from = from
+    self.most = most
+  }
+}
+
+/// How a job stands, as the guest says it. gone: nobody there knows it. endedBy: exit, it ended by itself; the others name the limit, or who ended it. left: names of programs that it had left running and that were ended with it. bytes: all that it has written so far. data: a piece of that in base64.
+public struct VmJobSeen: Codable, Sendable, Equatable {
+  public var state: State
+  public var endedBy: EndedBy?
+  public var exitCode: Int?
+  public var left: [String]?
+  public var bytes: Int
+  public var data: String?
+
+  public init(state: State, endedBy: EndedBy? = nil, exitCode: Int? = nil, left: [String]? = nil, bytes: Int, data: String? = nil) {
+    self.state = state
+    self.endedBy = endedBy
+    self.exitCode = exitCode
+    self.left = left
+    self.bytes = bytes
+    self.data = data
+  }
+
+  public enum State: OpenEnum {
+    case running
+    case over
+    case gone
+    case unknown(String)
+
+    public static let known: [Self] = [.running, .over, .gone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "running": self = .running
+      case "over": self = .over
+      case "gone": self = .gone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .running: "running"
+      case .over: "over"
+      case .gone: "gone"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum EndedBy: OpenEnum {
+    case exit
+    case signal
+    case time
+    case memory
+    case processes
+    case disk
+    case output
+    case stopped
+    case unknown(String)
+
+    public static let known: [Self] = [.exit, .signal, .time, .memory, .processes, .disk, .output, .stopped]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "exit": self = .exit
+      case "signal": self = .signal
+      case "time": self = .time
+      case "memory": self = .memory
+      case "processes": self = .processes
+      case "disk": self = .disk
+      case "output": self = .output
+      case "stopped": self = .stopped
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .exit: "exit"
+      case .signal: "signal"
+      case .time: "time"
+      case .memory: "memory"
+      case .processes: "processes"
+      case .disk: "disk"
+      case .output: "output"
+      case .stopped: "stopped"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// data: bytes for its input, in base64. last: nothing comes after them.
+public struct VmJobSayParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var job: DeskJobId
+  public var data: String
+  public var last: Bool?
+
+  public init(attempt: Int, job: DeskJobId, data: String, last: Bool? = nil) {
+    self.attempt = attempt
+    self.job = job
+    self.data = data
+    self.last = last
+  }
+}
+
+public struct VmWorkListParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var project: VmWorkFolder
+
+  public init(attempt: Int, project: VmWorkFolder) {
+    self.attempt = attempt
+    self.project = project
+  }
+}
+
+/// One plain file out of the folder out of a project. hand and most: as for vm.file_get.
+public struct VmWorkGetParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var project: VmWorkFolder
+  public var name: String
+  public var hand: String
+  public var most: Int
+
+  public init(attempt: Int, project: VmWorkFolder, name: String, hand: String, most: Int) {
+    self.attempt = attempt
+    self.project = project
+    self.name = name
+    self.hand = hand
+    self.most = most
+  }
+}
+
+/// One file into the folder in of a project, in the place of what had that name. program: it is the program of a vendor instead, which goes where every project may start it and none may change it. hand, bytes and sha256: as for vm.file_put.
+public struct VmWorkPutParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var project: VmWorkFolder
+  public var name: String
+  public var program: Bool?
+  public var hand: String
+  public var bytes: Int
+  public var sha256: Sha256
+
+  public init(attempt: Int, project: VmWorkFolder, name: String, program: Bool? = nil, hand: String, bytes: Int, sha256: Sha256) {
+    self.attempt = attempt
+    self.project = project
+    self.name = name
+    self.program = program
     self.hand = hand
     self.bytes = bytes
     self.sha256 = sha256
@@ -4886,6 +5164,15 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vmFileGet = "vm.file_get"
   case vmFilePut = "vm.file_put"
   case daemonTextOrder = "daemon.text_order"
+  case vmHold = "vm.hold"
+  case vmWorkBegin = "vm.work_begin"
+  case vmJobStart = "vm.job_start"
+  case vmJobLook = "vm.job_look"
+  case vmJobSay = "vm.job_say"
+  case vmJobEnd = "vm.job_end"
+  case vmWorkList = "vm.work_list"
+  case vmWorkGet = "vm.work_get"
+  case vmWorkPut = "vm.work_put"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"

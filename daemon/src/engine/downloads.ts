@@ -17,6 +17,8 @@ export const tooLarge = (): XinuError =>
 
 /** Whether this is the name of a file from a bot's own Mac. It never goes on without the labels of that Mac. */
 export const isOfMac = (name: string): boolean => /^run_[0-9A-Z]{26}-mac-/.test(name);
+/** The same from the account for work in there (L60c). Its labels are those of its project, and often nothing is private. */
+export const isOfWork = (name: string): boolean => /^run_[0-9A-Z]{26}-work-/.test(name);
 
 /** What one run has brought in, and what is kept free for files on their way. */
 interface Share {
@@ -67,9 +69,9 @@ export class Downloads {
     }
   }
 
-  /** Two names for a new file: one until it has been checked, and the one that counts. `mac`: it comes from the bot's own Mac. */
-  place(runId: string, from: 'web' | 'mac' = 'web'): { unfinished: string; path: string } {
-    const path = join(this.#folder, `${runId}-${from === 'mac' ? 'mac-' : ''}${randomUUID()}`);
+  /** Two names for a new file: one until it has been checked, and the one that counts. `mac`, `work`: it comes from the bot's own Mac. */
+  place(runId: string, from: 'web' | 'mac' | 'work' = 'web'): { unfinished: string; path: string } {
+    const path = join(this.#folder, `${runId}-${from === 'web' ? '' : `${from}-`}${randomUUID()}`);
     return { unfinished: `${path}${UNFINISHED}`, path };
   }
 

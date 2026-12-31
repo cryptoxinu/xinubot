@@ -596,6 +596,63 @@ test('alone.key: a key that was pressed counts as typed, and one that was let go
   assert.deepEqual(await x.source.lookCheck(MAC), { ok: false, why: ['filled_field'] });
 });
 
+test('work.review: an unconfirmed hand-back survives restart and a confirmed one stays settled', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const phone = x.device();
+  await x.take(phone);
+  const held = x.guest.hold('vm.freeze');
+  const back = phone.back();
+  await settle();
+  held.fail(new XinuError('timeout', 'no reply'));
+  await back;
+  held.off();
+  assert.equal(x.guest.isFrozen, true);
+  const restart = async () => {
+    x.source.close();
+    x.computer.gate.stop();
+    await x.lab.x.crash();
+    await x.life.look('work');
+    // The same guest stays up while only the daemon restarts.
+    await x.lab.computers.start(MAC);
+    x.mac.reach('ready');
+    await x.lab.clock.advance(1000);
+    await settle();
+  };
+  await restart();
+  assert.equal(x.guest.isFrozen, false);
+  const thaws = () => x.guest.orders.filter((o) => o.startsWith('thaw ')).length;
+  assert.equal(thaws(), 1);
+  await restart();
+  assert.equal(thaws(), 1);
+});
+
+test('work.final: hand-back retries a failed thaw on the awake guest with increasing delays', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const phone = x.device();
+  await phone.look();
+  await x.take(phone);
+  const held = x.guest.hold('vm.freeze');
+  const back = phone.back();
+  await settle();
+  held.fail(new XinuError('timeout', 'no reply'));
+  await back;
+  await settle();
+  assert.equal(phone.last('status').reason, 'owner_in_control');
+  assert.equal(x.guest.isFrozen, true);
+  await x.lab.clock.advance(1000);
+  assert.equal(held.waiting, 1);
+  held.fail(new XinuError('timeout', 'no reply'));
+  await settle();
+  held.off();
+  await x.lab.clock.advance(1000);
+  assert.equal(x.guest.isFrozen, true);
+  await x.lab.clock.advance(1000);
+  assert.equal(x.guest.isFrozen, false);
+  assert.equal(phone.last('status').reason, undefined);
+});
+
 test('alone.thaw: a hand-back of an older take changes nothing', async (t) => {
   const x = await guestLab(t);
   await x.wake();

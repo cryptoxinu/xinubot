@@ -10,7 +10,10 @@ type Known = Pick<Draft, 'lint'> & {
  * The first reason why nothing but the owner's own Send may send this draft (R-119). Null: a grant may. `isOrdered`: the
  * owner has ordered this very message to these people with a routine (R-707). Then only what they could not know keeps it.
  */
-export function grantMaySend(d: Known, isOrdered = false, forSignature = false): NoGrant | null {
+export function grantMaySend(
+  d: Known,
+  { isOrdered = false, forSignature = false }: { isOrdered?: boolean; forSignature?: boolean } = {},
+): NoGrant | null {
   const has = (flag: Draft['context']['flags'][number]): boolean => d.context.flags.includes(flag);
   // The mail asks for its answers at another address than its sender's. The owner sees that every time (R-601).
   if (has('answers_elsewhere')) return 'answers_elsewhere';

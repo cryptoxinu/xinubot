@@ -108,7 +108,11 @@ export function endOf(over: Over, now: AtEnd, c: Closing, missing: readonly stri
     now.reached.steps.some((s) => s.state === 'done') ||
     c.sources.some((s) => s.state === 'read');
   if (over === 'broken') return hasBegun ? 'partly' : 'failed';
-  const needs = [...c.sources, ...now.reached.steps].some((x) => x.why === 'sign_in' || x.why === 'by_hand');
+  // A place left at its sign-in while others gave rows is one missing part of a result that is there (rule 59).
+  const hasRows = c.sources.some((s) => s.rows > 0);
+  const needs = [...c.sources, ...now.reached.steps].some(
+    (x) => x.why === 'by_hand' || (x.why === 'sign_in' && !hasRows),
+  );
   if (needs) return 'needs_you';
   return missing.length > 0 || c.rules.some((r) => r.state === 'broken') ? 'partly' : 'done';
 }

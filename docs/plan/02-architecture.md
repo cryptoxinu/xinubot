@@ -908,14 +908,14 @@ a card hands the file over and the bot goes on from what the owner saved:
 | Read and fill a form | L45 | |
 | Change text in place; remove hidden information from a file kept as it is | No row | "Open in Acrobat" |
 | Anything through Acrobat's or Office's own interface | One switched-off row for each, with its reason: the vendor's terms do not clearly allow another program to drive the app | The owner's own hand |
-| Sign, certify, accept | Never | Only the owner signs |
+| Name, date, initials or a picture of the signature in a field | By the owner's order (R-710) | |
+| Sign with a key, certify, accept | Never unasked; signing with a key is not built | Only the owner signs |
 
 **Documents** (R-193). Lane L45 owns file formats. On top of it a bot writes a tree of typed blocks, and code builds a
 PDF from the tree, the space's house style and a template. Values that come from a source are fields that code reads
 and then finds again at their own places in the built file. Fixed blocks of a template are copied by code. After each
-build code draws the pages, runs nine checks, and a model looks at up to six page pictures, for three rounds at most
-over all builds. A field is changed as a field, and a version in which anything else changed is discarded. Every
-build is a version. A file the bot makes loads nothing from outside. Only the owner signs.
+build code draws the pages and runs nine checks. A field is changed as a field, and a version in which anything else changed is discarded. Every
+build is a version. A file the bot makes loads nothing from outside. Nobody signs without the owner's order (R-710).
 
 **The view of a bot's computer** (R-197 to R-199). A computer is whatever fills one small interface; in this round it
 is the browser. The screen "Computer" in both apps shows the live picture with the site's address, the task, the step

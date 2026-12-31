@@ -1,7 +1,8 @@
 import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
 import { PUBLIC } from '../../../daemon/test/support/fake-network.ts';
-import { page } from '../../../daemon/test/support/fixture-web.ts';
+import { type FixtureWeb, page } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import type { TeachDay, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { type Fact, alone, placesOfNumber, toldIn, withoutDates, withoutLinks } from './near.ts';
 import { type Draw, type DrawnTask, type Lesson, type Outcome, asks, call, citing, says } from './task.ts';
 
@@ -18,9 +19,19 @@ export interface TaughtOutcome extends Outcome {
   known: boolean;
   /** Changes of a task or of a rule, in this chat. */
   changes: number;
+  /** What code compared in this run: its rows, and the card as the apps get it. */
+  comparison: {
+    rows: { source: string; fields: Record<string, string>; code: string | null; isProven: boolean }[];
+    view: string;
+  };
 }
+type Parts = Pick<NonNullable<Parameters<typeof teachDay>[1]>, 'browser' | 'swap' | 'clockOff'>;
 export interface TaughtTask extends DrawnTask {
   taught: Lesson;
+  /** What the daemon of this task has beside the usual. */
+  parts?(web: FixtureWeb): Parts;
+  /** What the owner does with their own hands when the run waits for that. */
+  byHand?(d: TeachDay): Promise<void>;
   check(o: TaughtOutcome): string[];
 }
 

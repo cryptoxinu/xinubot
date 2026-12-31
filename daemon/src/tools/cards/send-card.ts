@@ -20,7 +20,7 @@ export function sendCardTool(): Tool {
   return {
     name: 'send_card',
     description: [
-      'Show a card here. A cardId updates a progress card.',
+      'Show here. cardId updates progress.',
       ...[...all.values()].flatMap((k) => k.says ?? []),
     ].join(' '),
     load: 'always',

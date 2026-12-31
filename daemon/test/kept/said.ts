@@ -20,6 +20,8 @@ export const UNASKED: Readonly<Record<string, string>> = {
   ...{ 'GET /lock': NO_LOCK, 'GET /lock/requests': NO_LOCK },
   'GET /backup/relay': 'only where the computer is that of another person',
   'GET /pair/status': 'only for a device that is not paired yet',
+  'GET /secrets/once/{id}':
+    'only while a coding agent waits for its sign-in in the own Mac of the bots, which is off',
   'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
   'GET /vault/items/{id}/words': NO_VAULT_KEY,
   'GET /vault/locks': NO_VAULT_KEY,
@@ -91,6 +93,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /library/files': ['/library/files?space=personal'],
+    'GET /folders': ['/folders?space=personal'],
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
     'GET /vault/items/{id}': of(

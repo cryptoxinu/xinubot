@@ -39,7 +39,7 @@ function checkForms(t: Pick<Tx, 'prepare'>, runId: string): void {
     t
       .prepare(
         `SELECT count(*) AS forms, count(*) FILTER (WHERE state = 'resolved' AND json_extract(body, '$.saved') IS NULL)
-           AS declined FROM cards WHERE run_id = ? AND kind = 'secret_form'`,
+           AS declined FROM cards WHERE run_id = ? AND kind = 'secret_form' AND json_extract(body, '$.once') IS NULL`,
       )
       .get([runId]) ?? {};
   if (Number(declined) > 0 && Number(forms) >= FORMS_AFTER_NO)
@@ -119,7 +119,9 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
     resume(_, __, ___, { by, wait }: WaitEnd): Promise<ToolResult> {
       const card = o.store().tx((t) => {
         const row = t
-          .prepare("SELECT id, state, body FROM cards WHERE id = ? AND kind = 'secret_form'")
+          .prepare(
+            "SELECT id, state, body FROM cards WHERE id = ? AND kind = 'secret_form' AND json_extract(body, '$.once') IS NULL",
+          )
           .get([cardOf(wait) ?? '']);
         if (row === undefined) return null;
         const open = row['state'] === 'open';

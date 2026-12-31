@@ -44,6 +44,8 @@ public typealias TaskId = String
 
 public typealias TaskRunId = String
 
+public typealias OfferId = String
+
 public typealias ErrandId = String
 
 public typealias WishId = String
@@ -255,6 +257,27 @@ public struct ExportState: Codable, Sendable, Equatable {
 public typealias DocEditId = String
 
 public typealias FileJobId = String
+
+public typealias DeskProjectId = String
+
+public typealias DeskJobId = String
+
+public typealias DocId = String
+
+/// A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.
+public struct PageArea: Codable, Sendable, Equatable {
+  public var left: Double
+  public var top: Double
+  public var right: Double
+  public var bottom: Double
+
+  public init(left: Double, top: Double, right: Double, bottom: Double) {
+    self.left = left
+    self.top = top
+    self.right = right
+    self.bottom = bottom
+  }
+}
 
 public typealias FindId = String
 

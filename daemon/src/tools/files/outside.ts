@@ -48,7 +48,7 @@ export const macMark =
     if (process.platform !== 'darwin') return;
     for (let at = 0; at < paths.length; at += BATCH)
       await new Promise<void>((resolve, reject) => {
-        const args = ['-w', MARK, text, ...paths.slice(at, at + BATCH)];
+        const args = ['-w', '-s', MARK, text, ...paths.slice(at, at + BATCH)];
         execFile(XATTR, args, { env: {}, timeout: MOST_MS }, (e) => {
           if (e === null) resolve();
           else
@@ -65,7 +65,7 @@ export const macMark =
 export const macMarkOf: MarkOf = (path) =>
   process.platform === 'darwin'
     ? new Promise((resolve, reject) => {
-        execFile(XATTR, ['-p', MARK, path], { env: {}, timeout: MOST_MS }, (e, out) => {
+        execFile(XATTR, ['-p', '-s', MARK, path], { env: {}, timeout: MOST_MS }, (e, out) => {
           if (e === null) resolve(out.trim());
           else if (e.code === 1) resolve(null);
           else
@@ -160,26 +160,46 @@ export class OutsideFiles {
    * Before they leave the workspace, so that they never stand in a folder of the owner without it. On a disk that keeps no
    * marks the file goes where the owner wants it all the same.
    */
-  async mark(paths: readonly string[]): Promise<void> {
+  async mark(paths: readonly string[], copied: ReadonlyMap<string, string> = new Map()): Promise<void> {
     if (paths.length === 0 || !PROTECTION.open) return;
+    const fresh: string[] = [];
+    for (const path of paths) {
+      // Only a mark recorded on the original copy of these bytes can speak for the owner.
+      const expected = copied.get(path);
+      if (expected !== undefined) {
+        try {
+          const text = await this.#markOf(path);
+          if (text && sha256(Buffer.from(text)) === expected) continue;
+        } catch (e) {
+          this.#log?.error('files.unmarked', e, { count: 1 });
+        }
+      }
+      fresh.push(path);
+    }
+    if (fresh.length === 0) return;
     try {
-      await this.#mark(paths);
+      await this.#mark(fresh);
     } catch (e) {
-      this.#log?.error('files.unmarked', e, { count: paths.length });
+      this.#log?.error('files.unmarked', e, { count: fresh.length });
     }
   }
 
-  /**
-   * A file that is changed is another one on the disk, so it takes along the very mark that the old one bears, before it
-   * stands in its place. What a bot knows of a file beside that says nothing here: its own files bear no mark.
-   */
+  /** A replacement takes the mark of the file it replaces before it stands in its place. */
   async carry(from: string, to: string): Promise<void> {
+    await this.copyMark(from, to);
+  }
+
+  /** Only the digest is kept, and only if the copy really received that mark. */
+  async copyMark(from: string, to: string): Promise<string | undefined> {
     if (!PROTECTION.open) return;
     try {
       const text = await this.#markOf(from);
-      if (text !== null) await this.#mark([to], text);
+      if (!text) return;
+      await this.#mark([to], text);
+      return sha256(Buffer.from(text));
     } catch (e) {
       this.#log?.error('files.unmarked', e, { count: 1 });
+      return;
     }
   }
 

@@ -2,6 +2,7 @@ import { setMeta } from '../bots/home-log.ts';
 import { putNotice } from '../engine/health.ts';
 import { beganAll } from '../engine/links.ts';
 import { type Reader, meta, readRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { HOLDS_UP, QUESTIONS_WAIT } from '../gateway/push/gate.ts';
 import type { Tx } from '../store/index.ts';
 import { type Automation, type AutomationId, nameOf } from './automation.ts';
@@ -9,7 +10,7 @@ import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { digestFor } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
-import { tappedOf, workOf } from './tag.ts';
+import { workOf } from './tag.ts';
 
 // What the runs of a routine ask the owner. A question lasts until they answer it, so many may stand side by side: they are
 // told of as one, and they end with the work that they were asked for (R-707).
@@ -48,24 +49,38 @@ export interface Outdated {
 const isAsSigned = (r: Reader, s: Stored, a: Automation): boolean =>
   s.authority !== null && digestFor(r, s.bot, a, s.authority.by) === s.approvedDigest;
 
-/** Before 0276 only a tap recorded the version. Keep at least the identity of the routine across a removal and recreation. */
+/** Before 0276 only a tap recorded the version. Pin the current signed work once, without adopting a replacement routine. */
 export function recoverAsks(p: Parts, t: Tx): void {
   const firing = t.prepare(
-    `SELECT o.id, o.tapped, o.tapped ->> '$[0]' AS own FROM runs x JOIN occurrences o ON o.id = x.occurrence_id
-     WHERE x.id = ? AND o.begun_as IS NULL`,
+    `SELECT o.id, o.begun_as, o.tapped ->> '$[0]' AS own FROM runs x JOIN occurrences o ON o.id = x.occurrence_id
+     WHERE x.id = ? AND (o.begun_as IS NULL OR o.begun_as GLOB 'routine:*')`,
   );
   for (const { id, root } of asking(t)) {
     const old = firing.get([root]);
     if (old === undefined) continue;
     const s = findAutomation(t, id);
-    const a = s === null || old['tapped'] !== tappedOf(s) ? null : inForce(p, t, s);
-    const work =
-      s !== null && a !== null && isAsSigned(t, s, a)
-        ? workOf(s, a)
-        : `routine:${String(old['own'] ?? s?.ownId ?? 'removed')}`;
+    const identity = old['begun_as'] ?? `routine:${String(old['own'] ?? s?.ownId ?? 'removed')}`;
+    const a = s === null || identity !== `routine:${s.ownId}` ? null : inForce(p, t, s);
+    const work = s !== null && a !== null && isAsSigned(t, s, a) ? workOf(s, a) : String(identity);
     t.prepare('UPDATE occurrences SET begun_as = ? WHERE id = ?').run([work, String(old['id'])]);
   }
 }
+const changed = (work: unknown, s: Stored, now: string | null): boolean =>
+  typeof work === 'string' && work !== now && work !== `routine:${s.ownId}`;
+
+/** Recheck the work in the transaction that resumes it. The scheduler may not yet have seen the change. */
+export function replacedWork(p: Parts, r: Reader, run: Run): boolean {
+  const root = run.id === run.rootId && run.link !== 'handoff' ? run : beganAll(r, run);
+  if (root.automation === undefined || root.occurrenceId === undefined) return false;
+  const s = findAutomation(r, { bot: root.bot, slug: root.automation });
+  if (s === null || !s.enabled) return true;
+  const a = inForce(p, r, s);
+  const work = r.prepare('SELECT begun_as FROM occurrences WHERE id = ?').get([root.occurrenceId])?.[
+    'begun_as'
+  ];
+  return a !== null && isAsSigned(r, s, a) && changed(work, s, workOf(s, a));
+}
+
 /** What was asked for a version that does other work, or for a routine that is gone, one entry for each routine. */
 export function outdatedAsks(p: Parts, r: Reader): Outdated[] {
   const begunAs = r.prepare(
@@ -82,7 +97,7 @@ export function outdatedAsks(p: Parts, r: Reader): Outdated[] {
     const runs = all.filter((x) => {
       const work = begunAs.get([x.root])?.['work'];
       if (s === null) return true;
-      return typeof work === 'string' && work !== now && work !== `routine:${s.ownId}`;
+      return changed(work, s, now);
     });
     if (runs.length === 0) return [];
     return [{ id: first.id, name: a?.name ?? null, runs: runs.map((x) => x.runId) }];
@@ -106,17 +121,16 @@ export function tellOutdated(t: Tx, { id, name, runs }: Outdated): void {
 
 // -- One push for all of them
 
-const cardsOf = `SELECT id, rowid AS n FROM cards
-  WHERE run_id = ? AND state = 'open' AND kind IN (${[...HOLDS_UP].map((k) => `'${k}'`).join(', ')})`;
+// A shared card counts once and may still be needed after the helper that put it up has stopped.
+const cardsOf = `SELECT c.id, c.rowid AS n, c.run_id FROM cards c
+  WHERE c.state = 'open' AND c.kind IN (${[...HOLDS_UP].map((k) => `'${k}'`).join(', ')})
+    AND (c.run_id IN (SELECT value FROM json_each(?1))
+      OR c.id IN (SELECT wait_ref FROM runs WHERE id IN (SELECT value FROM json_each(?1)))) ORDER BY c.rowid`;
 const openQuestions = (r: Reader, all: readonly Asking[]): { id: string; n: number; runId: string }[] =>
-  all
-    .flatMap(({ runId }) =>
-      r
-        .prepare(cardsOf)
-        .all([runId])
-        .map((c) => ({ id: String(c['id']), n: Number(c['n']), runId })),
-    )
-    .sort((x, y) => x.n - y.n);
+  r
+    .prepare(cardsOf)
+    .all([JSON.stringify(all.map((a) => a.runId))])
+    .map((c) => ({ id: String(c['id']), n: Number(c['n']), runId: String(c['run_id']) }));
 
 /** Whether the owner has an older open question of the same routine, so that this one makes no sound of its own. */
 export function isFurther(r: Reader, id: AutomationId, card: string): boolean {

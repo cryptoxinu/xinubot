@@ -132,9 +132,28 @@ test('line.accounts: the other Chrome gets its turn, and never from under an act
   await y.clock.advance(10_000);
   assert.deepEqual([y.lost, y.order], [['a1'], ['a1', 'b2']]);
   await y.clock.advance(1000);
-  const quiet = y.ask('c');
+  const quiet = y.ask('c', { chrome: 'personal' });
   await y.clock.advance(40_000);
-  assert.deepEqual([quiet.code, y.line.open], [null, 'work']);
+  assert.deepEqual([quiet.code, y.line.open], [null, 'personal']);
+});
+
+test('line.beside_account: while an account waits for the owner, pages without one open beside it and outlive it', async () => {
+  const x = lab();
+  x.ask('a', { chrome: 'work/acc_1', account: 'acc_1' });
+  x.s.keeps = 'challenge';
+  const page = x.ask('a');
+  const [elsewhere, other] = [
+    x.ask('b', { chrome: 'personal' }),
+    x.ask('b', { chrome: 'work/acc_2', account: 'acc_2' }),
+  ];
+  await settle();
+  assert.deepEqual([x.order, x.line.open], [['a1', page.id], 'work/acc_1']);
+  assert.deepEqual([elsewhere.code, other.code], [null, null], 'another space and another account wait');
+
+  // The account is removed: its folder goes, and the page beside it is one of the space.
+  x.line.leave('a1');
+  x.line.vacate('work/acc_1');
+  assert.deepEqual([x.line.holds(page.id), x.line.open], [true, 'work']);
 });
 
 /** A line waits for nothing but time, so this one lets only promises settle: a thousand days in a second. */

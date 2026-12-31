@@ -6,7 +6,7 @@ import { withoutDigests } from '../errands/withdraw.ts';
 import { inWords } from '../file-jobs/rows.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
-import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
+import type { BlobStore, CardContent, EventRow, Row, Tx } from '../store/index.ts';
 import { type Source, sourceId } from './items.ts';
 import type { Reach } from './reach.ts';
 import { rewriteDrafts } from './withdraw-drafts.ts';
@@ -26,6 +26,7 @@ interface RowsOf {
   /** What the owner said and what is written as it is from here on. */
   said: readonly Source[];
   since: number;
+  blobs: Pick<BlobStore, 'dropNow'>;
 }
 
 const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
@@ -124,6 +125,8 @@ export class Rows {
     rewriteDrafts(this.#t, this.#list, this.#reach, (action) => this.#w.waits.actions.has(action));
     this.#edits();
     this.#jobs();
+    this.#desk();
+    this.#documents();
     this.#found();
     this.#made();
   }
@@ -264,18 +267,55 @@ export class Rows {
 
   /** What a run made of a task that the owner taught, and what the buttons of a question about one do. */
   #taught(): void {
+    /** The runs whose pages can show it. Nobody can take a word out of a page that was kept, so it goes whole. */
+    const shown = new Set<string>();
     for (const x of this.#rows(
-      `SELECT x.id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
+      `SELECT x.id, x.run_id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
        WHERE r.thread_id ${inThreads}`,
     )) {
       const plan = parsed(x['plan']);
       // It can be put right until the run ends.
       const at = typeof x['at'] === 'number' ? x['at'] : Infinity;
       const next = swapped(plan, this.#reach.at(String(x['thread']), at));
-      if (!isSame(next, plan))
-        this.#t
-          .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
-          .run([JSON.stringify(next), String(x['id'])]);
+      if (isSame(next, plan)) continue;
+      shown.add(String(x['run_id']));
+      this.#t
+        .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
+        .run([JSON.stringify(next), String(x['id'])]);
+    }
+    for (const x of this.#rows(
+      `SELECT x.*, r.thread_id AS thread FROM task_offers x JOIN runs r ON r.id = x.run_id WHERE r.thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(x['thread']), Number(x['seen_at']));
+      const isIn = (c: Json): boolean => !isSame(swapped(c, swaps, { whole: 'all' }), c);
+      const of = (c: string): Json => parsed(x[c] ?? 'null');
+      const [kind, link] = [String(x['kind']), String(x['link'] ?? '')];
+      const isTold = [of('fields'), of('total'), of('cash'), kind, link].some(isIn);
+      // A page can show it beside the rows that were read of it, once it was said in this talk.
+      const isAfter = this.#reach.isHere(String(x['thread'])) && Number(x['seen_at']) >= this.#o.since;
+      if (isTold || isAfter) shown.add(String(x['run_id']));
+      if (!isTold) continue;
+      // A sum is whole or not there: half of one would be compared as another.
+      this.#t
+        .prepare(
+          `UPDATE task_offers SET kind = ?, fields = ?, total = iif(?, NULL, total), cash = iif(?, NULL, cash),
+             link = iif(?, NULL, link) WHERE id = ?`,
+        )
+        .run([
+          ...[String(swapped(kind, swaps)), JSON.stringify(swapped(of('fields'), swaps))],
+          ...[isIn(of('total')) ? 1 : 0, isIn(of('cash')) ? 1 : 0, isIn(link) ? 1 : 0, String(x['id'])],
+        ]);
+    }
+    // A row that still answered was copied into a later run, with the page beside it.
+    const pages = this.#t
+      .prepare(
+        `SELECT id, capture FROM task_offers WHERE capture IN (
+           SELECT capture FROM task_offers WHERE run_id IN (SELECT value FROM json_each(?)))`,
+      )
+      .all([JSON.stringify([...shown])]);
+    for (const { id, capture } of pages) {
+      this.#t.prepare('UPDATE task_offers SET capture = NULL WHERE id = ?').run([String(id)]);
+      this.#o.blobs.dropNow(this.#t, String(capture));
     }
     for (const x of this.#rows(
       `SELECT x.rowid AS n, x.wish, c.thread_id AS thread, c.created_at AS at FROM taught x JOIN cards c ON c.id = x.card_id
@@ -343,6 +383,45 @@ export class Rows {
         this.#t
           .prepare('UPDATE file_jobs SET args = ?, checks = ?, outputs = ?, fault = ? WHERE id = ?')
           .run([...next, String(j['id'])]);
+    }
+  }
+
+  /** What ran in the bot's own Mac, and what its projects are called. */
+  #desk(): void {
+    for (const [table, columns, time] of DESK_TEXTS)
+      for (const x of this.#rows(
+        `SELECT id, thread_id, ${time} AS at, ${columns.join(', ')} FROM ${table} WHERE thread_id ${inThreads}`,
+      )) {
+        const swaps = this.#reach.at(String(x['thread_id']), Number(x['at'] ?? Infinity));
+        for (const column of columns) {
+          const was = x[column];
+          const next = typeof was === 'string' ? swapped(was, swaps) : was;
+          if (next !== was)
+            this.#t
+              .prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`)
+              .run([String(next), String(x['id'])]);
+        }
+      }
+  }
+  /** The documents that a bot composed: their names, and what stands in each version. A file that was built stays. */
+  #documents(): void {
+    for (const d of this.#rows(`SELECT id, thread_id, title FROM documents WHERE thread_id ${inThreads}`)) {
+      const swaps = this.#reach.at(String(d['thread_id']), Infinity);
+      const title = swapped(String(d['title']), swaps);
+      if (title !== d['title'])
+        this.#t.prepare('UPDATE documents SET title = ? WHERE id = ?').run([title, String(d['id'])]);
+    }
+    for (const v of this.#rows(
+      `SELECT v.rowid AS row, d.thread_id, v.tree, v.fields, v.findings, v.created_at FROM doc_versions v
+         JOIN documents d ON d.id = v.doc_id WHERE d.thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(v['thread_id']), Number(v['created_at']));
+      const was = ['tree', 'fields', 'findings'].map((c) => parsed(v[c]));
+      const next = was.map((x) => swapped(x, swaps, { whole: 'all' }));
+      if (!isSame(next, was))
+        this.#t
+          .prepare('UPDATE doc_versions SET tree = ?, fields = ?, findings = ? WHERE rowid = ?')
+          .run([...next.map((x) => JSON.stringify(x)), Number(v['row'])]);
     }
   }
 
@@ -416,6 +495,10 @@ const OWN_STAY = { chips: true, owner: null } as const;
 const THREAD = '(SELECT v.thread_id FROM views v WHERE v.id = view_id)';
 const OF_VIEW = `view_id IN (SELECT id FROM views WHERE thread_id ${inThreads})`;
 const NEWEST = '(SELECT max(r.created_at) FROM view_revs r WHERE r.view_id = views.id)';
+const DESK_TEXTS = [
+  ['desk_projects', ['name', 'repository', 'hosts'], 'created_at'],
+  ['desk_jobs', ['command', 'left_over'], 'ended_at'],
+] as const;
 const VIEW_TEXTS = [
   ['views', 'title', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],
   ['views', 'name', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],

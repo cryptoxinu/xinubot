@@ -15,6 +15,12 @@ export function beganAll(r: Reader, run: Pick<Run, 'rootId'>): Run {
   return root;
 }
 
+/** Helpers of one order or firing may share an ordinary question within the same space, including across a hand-off. */
+export function sharesWork(r: Reader, run: Run, otherId: string): boolean {
+  const other = findRun(r, otherId);
+  return other !== null && other.space === run.space && beganAll(r, other).id === beganAll(r, run).id;
+}
+
 /** Why a run below another one ends when its time is over: it was given a part of the time and used it up. */
 export const DEADLINE = 'deadline';
 /** How a run ends whose time is over. */
@@ -83,13 +89,28 @@ export function endsWith(r: Reader, run: Run): Run[] {
 /** Whether there is anything of it left to stop: also of a run that is over, when what it began is still at work. */
 export function isUnderWay(r: Reader, runId: string): boolean {
   const run = findRun(r, runId);
-  return run !== null && (ACTIVE.includes(run.state) || endsWith(r, run).length > 0);
+  return (
+    run !== null &&
+    (ACTIVE.includes(run.state) || endsWith(r, run).length > 0 || macJobsOf(r, run).length > 0)
+  );
+}
+/** A finished turn can still own work in the guest. Keep it out of the list of runs to end. */
+export function macJobsOf(r: Reader, run: Run): string[] {
+  const whole = run.id === run.rootId || isNews(run);
+  return r
+    .prepare(
+      `SELECT j.id FROM desk_jobs j JOIN runs a ON a.id=j.run_id
+     WHERE j.ended_at IS NULL AND a.${whole ? 'root_id' : 'id'} = ?`,
+    )
+    .all([whole ? run.rootId : run.id])
+    .map((row) => String(row['id']));
 }
 /** The runs of this thread that have a child at work, the newest last (R-524). */
 export function leftAtWork(r: Reader, threadId: string): Run[] {
   return runsWhere(
     r,
-    `thread_id = ? AND id IN (SELECT parent_id FROM runs WHERE link IN ('consult', 'spawn') AND state IN (${ACTIVE_STATES}))`,
+    `thread_id = ? AND id IN (SELECT parent_id FROM runs WHERE link IN ('consult', 'spawn') AND state IN (${ACTIVE_STATES})
+      UNION SELECT run_id FROM desk_jobs WHERE ended_at IS NULL)`,
     [threadId],
   );
 }

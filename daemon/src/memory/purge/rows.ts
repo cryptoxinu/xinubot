@@ -5,9 +5,11 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
+import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
+import { deskWorkRows } from '../../desk/work-purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { findRows } from '../../finders/purge.ts';
@@ -151,6 +153,21 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'task_runs.plan', table: 'task_runs', kind: 'run', ids: 'trn_', key: 'x.id' },
     ...{ at: 'x.created_at', remove: "UPDATE task_runs SET plan = '{}' WHERE id = :key" },
     goes: `SELECT id AS ref FROM task_runs WHERE run_id IN ${READ_BY}`,
+  },
+  // What the places of a task offered, each with the page that proves it.
+  {
+    name: 'task_offers.kind task_offers.fields task_offers.total task_offers.points task_offers.cash task_offers.link',
+    ...{ table: 'task_offers', kind: 'run', ids: 'ofr_', key: 'x.id', at: 'x.seen_at' },
+    blobs: ['capture'],
+    goes: `SELECT id AS ref FROM task_offers WHERE run_id IN ${READ_BY}`,
+    remove: 'DELETE FROM task_offers WHERE id = :key',
+  },
+  // Which sites a run looked at, and when.
+  {
+    ...{ name: 'site_pace.origin', table: 'site_pace', kind: 'log', ids: 'spc:', key: 'x.rowid' },
+    ...{ at: 'x.last_at', shows: 'x.origin', title: "'A site that was looked at'" },
+    goes: `SELECT 'spc:' || rowid AS ref FROM site_pace WHERE run_id IN ${RUNS}`,
+    remove: 'DELETE FROM site_pace WHERE rowid = :key',
   },
   // What was asked for and is not built. No word of the owner is in it, and it goes with what was said there.
   {
@@ -456,6 +473,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...deskWorkRows,
+  ...composeRows,
   ...systemRows,
   ...foundRows,
   ...pictureRows,

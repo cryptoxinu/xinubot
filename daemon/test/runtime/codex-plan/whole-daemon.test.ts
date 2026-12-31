@@ -5,13 +5,12 @@ import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { readRun } from '../../../src/engine/rows.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
-import { rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
 import type { Pins } from '../../../src/runtime/claude-plan/install.ts';
 import { codexPlanModule } from '../../../src/runtime/codex-plan/index.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { asksCheckpoint, checkpoint } from '../../support/checkpoints.ts';
-import { type Lab, NEXT, SECOND, act, lab, send, signIn } from '../../support/codex-lab.ts';
-import { signed, until } from '../../support/engine-start.ts';
+import { type Lab, NEXT, SECOND, act, asClaudePlan, lab, send, signIn } from '../../support/codex-lab.ts';
+import { signed } from '../../support/engine-start.ts';
 import { type FakeCodexOptions, type Play, limitsAt } from '../../support/fake-codex.ts';
 import { textOf } from '../../support/loop-lab.ts';
 import { member, sha512, tgz } from '../../support/npm-tarball.ts';
@@ -111,28 +110,12 @@ test('codex.whole: a plan at its limit that only this talk was given says so on 
   await choose(d, thread, main);
   await send(d, 'Hello', thread);
   const starts = d.codex.starts.length;
-  assert.equal((await send(d, 'And now?', thread)).state, 'failed');
+  assert.equal((await send(d, 'And now?', thread)).state, 'needs_owner');
   const [last] = d.rows('SELECT blocks FROM messages ORDER BY n DESC LIMIT 1');
   assert.match(String(last?.['blocks']), /the plan limit is reached; resets/, d.lines.slice(-12).join(''));
   assert.equal(d.codex.starts.length, starts, 'the plan is not asked');
 });
 
-/** Makes the sign-in of `other` one at a Claude plan, at which the owner has signed in and for whose bill they signed. */
-function asClaudePlan(d: Lab): void {
-  const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'other'");
-  const models = [{ id: 'second', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
-  const provider = { slug: 'other', kind: 'plan_login', runtime: 'claude', models };
-  const id = String(row?.['id']);
-  const [entry] = d.rows("SELECT value, created_at FROM policy_items WHERE key = 'personal/other'");
-  const billing = { plan: true, overage: false, account: id };
-  const value = { ...(JSON.parse(String(entry?.['value'])) as JsonObject), billing };
-  const at = Number(entry?.['created_at']);
-  d.store.tx((tx) => {
-    signed(tx, { kind: 'provider_entry', key: 'personal/other', value, at, version: 2 });
-    rememberAccount(tx, id, { email: 'owner@example.test', organization: 'Acme' }, 0);
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), id]);
-  });
-}
 const choose = (d: Lab, id: string, ...refs: JsonObject[]): Promise<JsonObject> =>
   d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice: fixed(...refs) });
 
@@ -195,7 +178,42 @@ const saidIn = (d: Lab, run: string): string =>
     .map((r) => String(r['blocks']))
     .join('\n');
 
-test('codex.whole: after a yes the plan goes on, and after a card that ran out the next model does', async (t) => {
+async function leavePostUnanswered(d: Lab): Promise<void> {
+  const { run, state } = await send(d, 'Tell them.');
+  assert.equal(state, 'needs_owner');
+  const starts = d.codex.starts.length;
+  const approvals = () =>
+    d.rows(
+      `SELECT a.state AS act, c.state AS card, a.expires_at FROM actions a JOIN cards c ON c.action_id = a.id
+       WHERE a.run_id = ? AND a.tool = 'post' AND c.kind = 'approval'`,
+      run,
+    );
+
+  // An hour makes a yes late. Only the action's own deadline ends the wait for it.
+  await d.waited(HOUR + 60_000);
+  const waiting = approvals();
+  assert.deepEqual(
+    waiting.map((r) => [r['act'], r['card']]),
+    [['proposed', 'open']],
+  );
+  assert.equal(d.post.ran.length, 0);
+  const deadline = waiting[0]?.['expires_at'];
+  assert.ok(typeof deadline === 'number' && deadline > d.host.clock.now());
+  await d.waited(deadline - d.host.clock.now() + 1);
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-12).join(''));
+  assert.deepEqual(
+    approvals().map((r) => [r['act'], r['card']]),
+    [['expired', 'expired']],
+  );
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
+  assert.match(saidIn(d, run), /From your plan\./);
+  assert.ok(d.codex.starts.length > starts);
+  assert.equal(laneOf(d, run), 'runtime');
+  assert.equal(d.post.ran.length, 0);
+  assert.equal(d.script.seen.length, 0);
+}
+
+test('codex.whole: the plan goes on after a yes or an expired card, and only the yes sends', async (t) => {
   await t.test('a yes after most of an hour', async (t) => {
     const d = await lab(t, ASKS);
     await signIn(d);
@@ -211,50 +229,19 @@ test('codex.whole: after a yes the plan goes on, and after a card that ran out t
   await t.test('nobody answered', async (t) => {
     const d = await lab(t, ASKS);
     await signIn(d);
-    const { run } = await send(d, 'Tell them.');
-    const starts = d.codex.starts.length;
-    await d.waited(HOUR + 60_000);
-    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-12).join(''));
-    assert.match(saidIn(d, run), /From your next model\./);
-    assert.equal(d.codex.starts.length, starts, 'the plan is not started');
-    assert.equal(d.post.ran.length, 0);
-    const lines = d.rows("SELECT body FROM cards WHERE kind = 'notice' AND run_id = ?", run);
-    assert.equal(
-      lines.filter((l) => String(l['body']).includes('answers only what you have just written')).length,
-      1,
-      JSON.stringify(lines),
-    );
+    await leavePostUnanswered(d);
   });
 });
 
-test('codex.whole: with a plan alone, one card asks after a break whether to go on', async (t) => {
-  for (const [answer, end] of [
-    ['Go on', 'succeeded'],
-    ['Stop', 'cancelled'],
-  ] as const)
-    await t.test(answer, async (t) => {
-      const d = await lab(t, ASKS);
-      await signIn(d);
-      d.store.tx((tx) =>
-        tx
-          .prepare("UPDATE accounts SET paused = 1 WHERE json_extract(config, '$.provider.slug') = 'other'")
-          .run(),
-      );
-      const { run } = await send(d, 'Tell them.');
-      const starts = d.codex.starts.length;
-      await d.waited(HOUR + 60_000);
-      const cards = () =>
-        d.rows("SELECT id, state, body FROM cards WHERE kind = 'question' AND run_id = ?", run);
-      await until('it asks', () => cards().length > 0);
-      assert.equal(d.codex.starts.length, starts, 'the plan is not started');
-      assert.match(String(cards()[0]?.['body']), /I was interrupted (at|on) .*\. Shall I go on\?/);
-      await d.phone.answer(String(cards()[0]?.['id']), { option: answer });
-      assert.equal(await d.settled(run, 'needs_owner'), end, d.lines.slice(-12).join(''));
-      assert.equal(cards().length, 1);
-      assert.equal(saidIn(d, run).includes('From your plan.'), answer === 'Go on');
-      assert.equal(d.post.ran.length, 0, 'the yes to go on is no yes to what had run out');
-      assert.equal(d.script.seen.length, 0);
-    });
+test('codex.whole: with a plan alone a break needs no new permission and grants none', async (t) => {
+  const d = await lab(t, ASKS);
+  await signIn(d);
+  d.store.tx((tx) =>
+    tx
+      .prepare("UPDATE accounts SET paused = 1 WHERE json_extract(config, '$.provider.slug') = 'other'")
+      .run(),
+  );
+  await leavePostUnanswered(d);
 });
 
 for (const [when, o] of Object.entries<FakeCodexOptions>({

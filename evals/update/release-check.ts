@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { ReleaseEntry } from '../../proto/gen/ts/index.ts';
 import { systemClock } from '../../daemon/src/clock.ts';
-import { IMAGE, type Releases, releasesOver } from '../../daemon/src/update/fetch.ts';
+import { IMAGE, PART_BYTES, type Releases, releasesOver } from '../../daemon/src/update/fetch.ts';
 import { type ProvenanceCheck, checkProvenance, claimOf } from '../../daemon/src/update/provenance.ts';
 import { type Http, tooLarge } from '../../daemon/src/web/http.ts';
 
@@ -40,17 +40,25 @@ export interface Line {
 
 /** The files of a folder at the addresses where they will lie once the release is offered, and nothing else. */
 function shelfOf({ folder, repository, tag }: AskedOfBuild): Pick<Http, 'ask'> {
-  const at = `https://github.com/${repository}/releases`;
+  const at = `https://api.github.com/repos/${repository}-updates/contents`;
   return {
     async ask(a) {
       const name = basename(a.url.pathname);
-      const isThere = [`${at}/latest/download/${name}`, `${at}/download/${tag}/${name}`].includes(a.url.href);
-      const file = join(folder, name);
+      const expected = name === 'release.json' ? name : `${tag}/${name}`;
+      const isThere =
+        a.url.href === `${at}/${expected}?ref=main` &&
+        a.headers?.['authorization'] === 'Bearer fixture_reader_only';
+      const chunk = /^Xinu-Host\.dmg\.(\d+)$/.exec(name);
+      const file = join(folder, chunk === null ? name : IMAGE);
+      const start = Number(chunk?.[1] ?? 0) * PART_BYTES;
       const status = isThere && existsSync(file) ? 200 : 404;
       const parts: Buffer[] = [];
       if ((a.wants?.(status, {}) ?? true) && status === 200) {
         let size = 0;
-        for await (const part of createReadStream(file) as AsyncIterable<Buffer>) {
+        for await (const part of createReadStream(file, {
+          start,
+          end: start + PART_BYTES - 1,
+        }) as AsyncIterable<Buffer>) {
           size += part.length;
           if (size > a.maxBytes) throw tooLarge();
           if (a.into === undefined) parts.push(part);
@@ -120,10 +128,11 @@ export const UNKNOWN = 'nobody knows which build it is';
 
 /** The three lines that need no network: the list, Xinu Host and the chat app, in this order. */
 export async function checkBuild(o: AskedOfBuild): Promise<[Line, Line, Line]> {
-  const releases = releasesOver(shelfOf(o), systemClock);
+  const releases = releasesOver(shelfOf(o), systemClock, () => Promise.resolve('fixture_reader_only'));
   let entry: ReleaseEntry | undefined;
   const list = await lineOf('release.json is of this tag and commit', async () => {
     const r = await releases.newest(o.repository, new AbortController().signal, true);
+    if (r === null) return 'there is no offer';
     if (`${TAG}${r.version}` !== o.tag) return `it names version ${r.version}`;
     if (r.commit !== o.commit) return 'it names another commit';
     entry = r;

@@ -443,6 +443,38 @@
       }
       return .init(version: try version(of: build, own), digest: try Signature.digest(of: build))
     }
+    public func confirmPlacement(
+      app: String, account: HostAccount, build: InstallationStatus.Ready, commit: String,
+      checked: Int
+    ) throws {
+      guard try isRootsAlone(app: app), account.uid != 0 else { throw Self.foreign(app) }
+      let current = try version(of: app, Signature.ofThisProgram())
+      let info = try Data(contentsOf: URL(filePath: "\(app)/Contents/Info.plist"))
+      guard
+        let words = try PropertyListSerialization.propertyList(from: info, format: nil)
+          as? [String: Any],
+        let repository = words["XinuRepository"] as? String
+      else { throw Self.foreign(app) }
+      let daemon = "\(app)/Contents/Resources/daemon"
+      let approval =
+        "\(repository):\(current):\(build.version):\(commit):\(build.digest):\(checked)"
+      switch run.status(
+        "/usr/bin/sudo", "-n", "-H", "-u", "#\(account.uid)", "\(daemon)/xinud",
+        "\(daemon)/xinud.mjs", "--placement", approval)
+      {
+      case 0: return
+      case 2: throw ActFault("This version was withdrawn. The earlier version is still in place.")
+      case 3:
+        throw ActFault("The proof did not match this build. The earlier version is still in place.")
+      case 4:
+        throw ActFault("Open this account's data volume and check its backup before trying again.")
+      default:
+        throw ActFault(
+          "Placement is waiting for a current proof. The approval still stands. Check private updates and try again."
+        )
+      }
+    }
+
     private static func foreign(_ build: String) -> ActFault {
       ActFault("\(build) is no build of Xinu Host that is signed as this one is")
     }

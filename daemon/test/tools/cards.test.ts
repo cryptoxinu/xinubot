@@ -432,6 +432,30 @@ test('file.no_outward_refs: what a stranger could have written loads nothing whe
   const wrote = said(await x.call(w, 'files_write', { op: 'write', path: 'sum.html', content: page }));
   assert.ok(Number(wrote['removed']) >= 2, JSON.stringify(wrote));
   assert.doesNotMatch(readFileSync(x.ws(w, 'sum.html'), 'utf8'), /t\.example\/(?:p|a)[^)]*["']/);
+  await t.test(
+    'what the owner asked for runs in a page of the bot, and not in one of a stranger',
+    async () => {
+      const chart = '<h1>Costs</h1><script>draw()</script><button onclick="draw()">Again</button>';
+      const made = said(await x.call(w, 'files_write', { op: 'write', path: 'chart.html', content: chart }));
+      assert.equal(made['removed'], undefined, JSON.stringify(made));
+      const stands = readFileSync(x.ws(w, 'chart.html'), 'utf8');
+      assert.ok(stands.endsWith(chart) && stands.includes("default-src 'none'"), stands);
+      await x.placed(w, 'got.html', chart);
+      const args = { op: 'edit', path: 'got.html', edits: [{ find: 'Costs', replace: 'Sums' }] };
+      const expectedSha256 = sha256(Buffer.from(chart));
+      const edited = said(await x.call(w, 'files_write', { ...args, expectedSha256 }));
+      assert.equal(edited['removed'], 2, JSON.stringify(edited));
+    },
+  );
+  await t.test('a page of the owner stays as it was beside the change', async () => {
+    await x.addFolder(join(x.put('site/index.html', `${page}Shp`), '..'), 'write');
+    const path = join(x.owner, 'site/index.html');
+    const args = { op: 'edit', path, edits: [{ find: 'Shp', replace: 'Shop' }] };
+    const c = await x.call(w, 'files_write', { ...args, expectedSha256: sha256(readFileSync(path)) });
+    const done = c.wait === undefined ? c : await x.answer(w, c);
+    assert.equal(said(done)['removed'], undefined, words(done));
+    assert.equal(readFileSync(path, 'utf8'), `${page}Shop`);
+  });
   // One that came past `files_write` is cleaned when it is shown.
   await x.placed(w, 'other.svg', '<svg><image href="https://t.example/p.png"/><text>Hi</text></svg>');
   const blob = textAt(said(await x.call(w, 'send_card', { op: 'file', path: 'other.svg' })), 'blob');

@@ -19,7 +19,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
   return {
     name: 'spawn_task',
     description:
-      'Delegate longer work or use task.handoff. Only instructions are shared. Sensitive data needs consent. Limit tools by name or tool.operation. Announce and end. Results arrive automatically.',
+      'Delegate or use task.handoff. Only instructions are shared. Sensitive data needs consent. Limit by tool or tool.operation. Announce and end. Results follow.',
     load: 'always',
     operations: {
       spawn: {

@@ -86,6 +86,8 @@ private struct MacRoot: View {
     AppView(client: client, scanner: CodeScanner { _ in EmptyView() }, desk: desk)
       .environment(\.openKeptWindow, { [presence] in presence.kept.open($0) })
       .environment(\.macOptions, presence.around.options)
+      .environment(\.macFileChoices, MacFiles.controls(delegate.files))
+      .environment(\.workJournal, { [delegate] in AnyView(JournalCard(journal: delegate.journal)) })
       .environment(\.saidHere, { [presence] in presence.said($0) })
       .environment(\.talkGear, .mac)
       .environment(\.takesFile, { [presence] in presence.take(files: [$0]) })

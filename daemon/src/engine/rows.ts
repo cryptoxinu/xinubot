@@ -156,7 +156,7 @@ const OF_THE_HOST: ReadonlySet<Holder> = new Set(['restart', 'power']);
 /** Nobody has stopped the runs then, so what is at work is put down where it is and goes on afterwards. */
 export function isParking(r: Reader): boolean {
   const all = holdsOf(r);
-  return all.length > 0 && all.every((h) => OF_THE_HOST.has(h.holder));
+  return all.length > 0 && all.every((h) => OF_THE_HOST.has(h.holder) || h.by === 'update');
 }
 /**
  * In the place of the process that holds a run: to be put down on purpose, and put down. It is written with the pause, so
@@ -190,7 +190,7 @@ export const CARDS_OF: Readonly<
   Record<'question' | 'challenge' | 'sign_in' | 'unlock', readonly CardKind[]>
 > = {
   // A bot that asked for the owner at its computer goes on when it was given back (L54).
-  question: ['question', 'files', 'screen_help', 'secret_form'],
+  question: ['question', 'files', 'screen_help', 'secret_form', 'redact_review', 'file_handoff'],
   challenge: ['challenge'],
   sign_in: ['sign_in'],
   unlock: ['notice'],

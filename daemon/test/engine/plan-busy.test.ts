@@ -20,6 +20,7 @@ import {
   planBusyEnd,
   planWaitSince,
   queuedOwnerOn,
+  quotaRetry,
   sweepPlanWaits,
 } from '../../src/engine/plan-busy.ts';
 import { tempStore } from '../support/temp-store.ts';
@@ -95,7 +96,7 @@ const busy = (s: Store, account: string, exceptRunId: string): boolean =>
 const oldest = (s: Store, account: string): string | null =>
   s.store.readTx((r) => oldestWaiterOn(r, account));
 const end = (s: Store, runId: string): ReturnType<typeof planBusyEnd> =>
-  s.store.readTx((r) => planBusyEnd(r, { id: runId }, s.clock.now()));
+  s.store.readTx((r) => planBusyEnd(r, { id: runId, attended: false }, s.clock.now()));
 
 test('PB-1: a crash between the wait and a reservation keeps the mark, and the run never reserved a turn', (t) => {
   const s = tempStore(t);
@@ -241,7 +242,7 @@ test('PB-6: a queued owner message holds the wait by the same check that began i
   let ownerQueued = true;
   const queued = (): boolean => ownerQueued;
   const end2 = (runId: string): ReturnType<typeof planBusyEnd> =>
-    s.store.readTx((r) => planBusyEnd(r, { id: runId }, s.clock.now(), queued));
+    s.store.readTx((r) => planBusyEnd(r, { id: runId, attended: false }, s.clock.now(), { queued }));
 
   // While the owner's message sits queued, no waiter goes on, however often the lease loop looks: counted, never `limit`.
   for (let i = 0; i < 3; i++) assert.equal(end2(a), null, `look ${i} while queued`);
@@ -262,7 +263,7 @@ test('PB-6b: the deadline still ends the wait even while the owner message is qu
   begin(s, w);
   const queued = (): boolean => true; // the owner never leaves the queue
   const end2 = (): ReturnType<typeof planBusyEnd> =>
-    s.store.readTx((r) => planBusyEnd(r, { id: w }, s.clock.now(), queued));
+    s.store.readTx((r) => planBusyEnd(r, { id: w, attended: false }, s.clock.now(), { queued }));
 
   // A breath before the whole span, the queued owner still holds it... (`set` advances the time of day by its argument).
   s.clock.set(PLAN_BUSY_WAIT_MS - 1);
@@ -270,4 +271,18 @@ test('PB-6b: the deadline still ends the wait even while the owner message is qu
   // ...and at the span the deadline hands it to its chain regardless — never a reservation beside the owner for hours.
   s.clock.set(1);
   assert.equal(end2(), 'limit');
+});
+
+test('plan-wait.quota: invalid resets have a bounded delay', () => {
+  const now = 1_800_000_000_000;
+  for (const at of [
+    undefined,
+    now - 1,
+    now + 1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    now + 365 * 86_400_000,
+  ])
+    assert.equal(quotaRetry(now, at), now + PLAN_BUSY_WAIT_MS);
+  assert.equal(quotaRetry(now, now + 3_600_000), now + 3_600_000);
 });

@@ -15,6 +15,8 @@ import { readable, sameAs } from './standing-marks.ts';
 import type { OwnOrder, ProposedAction, StandingAct, StandingOnly } from './types.ts';
 import { holds } from './whom.ts';
 
+export { IN_FORCE };
+
 // R-703, R-707: "Every Friday mail Mira the report", said in the open app, is the order for each Friday. The routine gets a
 // right to exactly that: this act, by this account, to these people, under the very plan that was made then. It ends
 // with the routine, with another plan, when the owner takes it back, and with a device that was never theirs. A phone that is

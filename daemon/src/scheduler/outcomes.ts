@@ -10,7 +10,7 @@ import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
 import { NO_MODEL } from '../engine/types.ts';
-import { hasActed } from './acts.ts';
+import { hasActed } from './performed-acts.ts';
 import { keepsPending } from './triggers/kinds.ts';
 import { awayTold } from './away.ts';
 import { NEWER, isOvertaken } from './beside.ts';

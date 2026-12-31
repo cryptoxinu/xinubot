@@ -13,7 +13,7 @@ import { WHO_WRITES } from '../asked.ts';
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
 const NEEDS_OWNER = new Set([
   ...['approval', 'question', 'secret_form', 'draft', 'challenge', 'sign_in', 'reminder', 'files'],
-  ...['screen_help', 'hand_back'],
+  ...['screen_help', 'hand_back', 'redact_review', 'file_handoff'],
 ]);
 /** Of those: a run stands still until it is answered. An approval always speaks, and a draft has a rule of its own. */
 export const HOLDS_UP: ReadonlySet<string> = new Set(['question', 'secret_form', 'files', 'screen_help']);

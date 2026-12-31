@@ -4,7 +4,7 @@ import { type Reader, epochOf, isPaused, readRun } from '../engine/rows.ts';
 import type { Copy } from './duplicates.ts';
 import type { Case } from './case.ts';
 import { XinuError } from '../errors.ts';
-import { isLockOn } from '../unlock/settings.ts';
+import { requiresProof } from './closed-app.ts';
 
 // R-734. The app and Host have their own build switches. There is no setting or environment override.
 export const TEXT_WORK: { open: boolean } = { open: false };
@@ -23,7 +23,7 @@ export function installedText(
   payload: Uint8Array,
   now: number,
 ): Installed | null {
-  if (!TEXT_WORK.open || !isLockOn(r) || isPaused(r) || target.attachments.length !== 0) return null;
+  if (!TEXT_WORK.open || !requiresProof(r) || isPaused(r) || target.attachments.length !== 0) return null;
   const run = readRun(r, runId);
   const root = readRun(r, run.rootId);
   const row = r
@@ -71,7 +71,7 @@ export function scheduledText(
   target: TextTarget,
   now: number,
 ): TextWorkOrder | null {
-  if (!TEXT_WORK.open || !isLockOn(r)) return null;
+  if (!TEXT_WORK.open || !requiresProof(r)) return null;
   const root = readRun(r, readRun(r, runId).rootId);
   if (!root.automation) return null;
   const row = r

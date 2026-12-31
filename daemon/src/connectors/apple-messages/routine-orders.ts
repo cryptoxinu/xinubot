@@ -6,15 +6,14 @@ import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { Host } from '../../host.ts';
 import { sameJson } from '../../policy/case.ts';
+import { requiresProof } from '../../policy/closed-app.ts';
 import { ownerSaid } from '../../policy/owner-said.ts';
-import { hasStanding } from '../../policy/standing-order.ts';
+import { IN_FORCE, hasStanding } from '../../policy/standing-order.ts';
 import { standingIn } from '../../scheduler/acts.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { digestFor } from '../../scheduler/right.ts';
 import { readStored } from '../../scheduler/rows.ts';
 import type { Row, Tx } from '../../store/index.ts';
-import { IN_FORCE } from '../../unlock/ordered-work.ts';
-import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
 import { isNew, people } from './members.ts';
 import { offer } from './orders.ts';
@@ -108,7 +107,7 @@ export function renewalEnd(h: Host, t: Tx, order: TextWorkOrder): number {
 }
 
 export async function routines(h: Host, texts: TextConnector): Promise<void> {
-  const rows = h.store.readTx((r) => (isLockOn(r) && !isPaused(r) ? r.prepare(ROUTINES).all() : []));
+  const rows = h.store.readTx((r) => (requiresProof(r) && !isPaused(r) ? r.prepare(ROUTINES).all() : []));
   for (const row of rows) {
     const p = plan(h, row);
     let destinations: TextWorkDestination[] | null = null;
@@ -131,7 +130,7 @@ export async function routines(h: Host, texts: TextConnector): Promise<void> {
           String(row['approved_digest']),
           String(row['account']),
         ]);
-      if (!current || !isLockOn(t) || isPaused(t)) return;
+      if (!current || !requiresProof(t) || isPaused(t)) return;
       const setup = readRun(t, String(row['run_id']));
       const notice = (ready: boolean) =>
         setupNotice(t, setup.threadId, String(row['own_id']), Number(row['approved_version']), ready);
