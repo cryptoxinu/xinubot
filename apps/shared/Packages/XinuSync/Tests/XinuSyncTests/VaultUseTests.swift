@@ -145,7 +145,8 @@ import XinuVerify
   @Test func theFirstPurchaseOffersItsLimit() throws {
     func limit(_ total: Int, _ currency: String = "EUR") -> CardLimit? {
       CardLimit(
-        for: Payment(intent: "cart-1", total: total, currency: currency), at: "https://shop.example")
+        for: Payment(intent: "cart-1", total: total, currency: currency), at: "https://shop.example"
+      )
     }
     let shops = ["https://shop.example"]
     #expect(

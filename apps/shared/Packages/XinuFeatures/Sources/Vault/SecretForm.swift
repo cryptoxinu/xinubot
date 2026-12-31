@@ -20,7 +20,8 @@ public enum SecretFormModule: CardModule {
       CardAction(
         id: "decline", title: "Not now", effect: .answer(CardAnswerBody(action: "decline"))),
       CardAction(
-        id: "fill", title: model.once == nil || model.keeps == true ? "Fill in" : "Sign in", style: .main,
+        id: "fill", title: model.once == nil || model.keeps == true ? "Fill in" : "Sign in",
+        style: .main,
         effect: .open(surface: Stage.cardSurface, [:])),
     ]
   }
