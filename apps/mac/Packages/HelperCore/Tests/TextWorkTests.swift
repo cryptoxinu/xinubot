@@ -85,6 +85,8 @@ import XinuSigning
     body.workId = "one"
     body.workDigest = sha256Hex(body.purpose)
     body.perDay = 1
+    #expect(await lateCode { try await install(body) } == .approvalMismatch, "a routine's id")
+    body.ownId = nil
     body.exactSha256 = nil
     body.exactText = nil
     body.expiresAt = w.now + TextDesk.kept
@@ -160,7 +162,7 @@ import XinuSigning
   }
   @Test func aRoutineSaysWhichOneItIs() async throws {
     var body = order()
-    for id in [nil, ""] {
+    for id in [nil, "", " \n"] {
       body.ownId = id
       #expect(await lateCode { try await install(body) } == .approvalMismatch)
     }
@@ -327,6 +329,7 @@ import XinuSigning
     body.perRun = 2
     if once {
       body.scope = .once
+      body.ownId = nil
       body.workId = "one"
       body.workDigest = sha256Hex(body.purpose)
       body.total = 2

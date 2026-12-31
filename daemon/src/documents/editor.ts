@@ -676,6 +676,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (extname(path).toLowerCase() !== `.${kind}`)
       throw new XinuError('invalid_argument', `the name of the new file must end in .${kind}`);
     const at = readable(this.#p.files(), path, ctx.runId);
+    if (at.unreached !== undefined) throw at.unreached;
     if (await this.#exists(at))
       throw new XinuError('conflict', `${path} is there already. Give the new file another name`);
     return at;

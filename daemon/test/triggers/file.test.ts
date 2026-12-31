@@ -137,14 +137,24 @@ test('file.places: one file, which may come later, and one that goes', async (t)
 test('file.places: a link out of the folder, a sensitive place and what is not open are refused, then and later', async (t) => {
   const { x, root, own, put, quiet, events, close, away, listeners } = await lab(t);
   symlinkSync(join(root, 'elsewhere'), join(own, 'link'));
+  // A link whose end is missing, a file taken for a folder, and a guarded name that leads to something open.
+  mkdirSync(join(root, '.ssh'));
+  writeFileSync(join(root, '.ssh/key'), 'planted');
+  symlinkSync(join(root, '.ssh/none'), join(own, 'gone'));
+  symlinkSync(join(root, '.ssh/key'), join(own, 'key'));
+  put('plain.txt');
+  symlinkSync(join(own, 'plain.txt'), join(own, '.env'));
+  const closed = ['gone', 'key', '.env'];
   for (const [path, what] of [
     ['link', /leads out of the folder/],
     ['../elsewhere', /leads out of the folder/],
     ['.ssh', /a place like this/],
+    ...[...closed, 'key/x', '.env/x'].map((path) => [path, /a place like this/] as const),
     ['work', /belongs to another space/],
     ['nobody/nothing.txt', /there is nothing at/],
   ] as const)
     assert.throws(() => x.propose(watches('bad', at(path))), what, path);
+  for (const name of [...closed, 'plain.txt']) rmSync(join(own, name));
   assert.throws(
     () => x.propose(watches('bad', { kind: 'file', path: { folderId: 'fol_2', relPath: '' } })),
     /not open in this space/,

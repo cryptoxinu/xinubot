@@ -1,10 +1,25 @@
+import { pathToFileURL } from 'node:url';
+
 /**
  * What is loaded into a step before its own code: the clock stands at `now` of its input, the zone is UTC, and what looks
  * like chance comes out of the input. It lets in only modules that say nothing of this computer. It is no wall: the
  * sandbox and the permissions of node are, and each run is done twice, so that what slips past here is found there.
  */
-export const pinText = ({ now, seed }: { now: number; seed: number }): string => `
-import { registerHooks } from 'node:module';
+export const pinText = ({
+  now,
+  seed,
+  packages,
+}: {
+  now: number;
+  seed: number;
+  packages?: { folder: string; names: readonly string[] };
+}): string => `
+import { isBuiltin, registerHooks } from 'node:module';
+// The folder of the packages of this system, and those that its own code may name.
+const BASE = ${packages === undefined ? 'null' : JSON.stringify(`${pathToFileURL(packages.folder).href}/`)};
+// What it was given. A stranger may have written it, so none of it is ever run as code.
+const GIVEN = new URL('./in/', import.meta.url).href;
+const NAMED = new Set(${JSON.stringify(packages?.names ?? [])});
 const NOW = ${now};
 let seed = ${seed | 0};
 const set = (o, k, value) => Reflect.defineProperty(o, k, { value, writable: true, configurable: true });
@@ -88,11 +103,27 @@ set(process, 'env', { TZ: 'UTC' });
 for (const [name, value] of [['pid', 1], ['ppid', 0], ['binding', undefined], ['dlopen', undefined]])
   set(process, name, value);
 
+const nameOf = (x) => x.split('/', x.startsWith('@') ? 2 : 1).join('/');
+const strange = (name) => new Error('a step cannot use ' + name);
 registerHooks({
   resolve(name, context, next) {
-    const isOwn = context.parentURL === undefined || /^\\.{1,2}\\//.test(name);
-    if (!isOwn && !OPEN.has(bare(name))) throw new Error('a step cannot use ' + name);
-    return next(name, context);
+    const isBeside = /^\\.{1,2}\\//.test(name);
+    if (BASE !== null && context.parentURL?.startsWith(BASE)) {
+      if (isBuiltin(name)) {
+        if (!OPEN.has(bare(name))) throw strange(name);
+        return next(name, context);
+      }
+      const found = next(name, context);
+      if (!found.url.startsWith(BASE)) throw strange(name);
+      return found;
+    }
+    if (context.parentURL === undefined || isBeside || OPEN.has(bare(name))) {
+      const found = next(name, context);
+      if (found.url.startsWith(GIVEN) && context.importAttributes?.type !== 'json') throw strange(name);
+      return found;
+    }
+    if (BASE === null || !NAMED.has(nameOf(name))) throw strange(name);
+    return next(name, { ...context, parentURL: BASE + 'index.mjs' });
   },
 });
 `;

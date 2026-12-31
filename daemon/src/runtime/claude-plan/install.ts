@@ -205,10 +205,10 @@ function str(block: Uint8Array, at: number, len: number): string {
 /**
  * Reads a gzipped ustar tarball into its entries. Handles the `package/` prefix npm adds, the ustar `prefix` field and
  * GNU/pax long names, and refuses anything that is not a regular file or directory (so a symlink, hardlink or device in
- * the archive is rejected, never followed).
+ * the archive is rejected, never followed). `most`: so many bytes it may have when it is unpacked.
  */
-export function readTarGz(gz: Uint8Array): Entry[] {
-  const tar = gunzipSync(gz);
+export function readTarGz(gz: Uint8Array, most?: number): Entry[] {
+  const tar = gunzipSync(gz, most === undefined ? {} : { maxOutputLength: most });
   const entries: Entry[] = [];
   let longName: string | null = null;
   let paxPath: string | null = null;

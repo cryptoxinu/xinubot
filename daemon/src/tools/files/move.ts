@@ -23,19 +23,29 @@ FAULT: defineFaultPoints('move', ['move_before_name', 'move_after_name']);
 const codeOf = (e: unknown): unknown => (e as { code?: unknown }).code;
 const MOST_ENTRIES = 100_000;
 
-/** How many files are in it, itself included; it throws for one that no tool may touch, and for a folder without end. */
-export function countInside(real: string): number {
+/**
+ * How many files are in it, itself included; it throws for one that no tool may touch, for one that would get a guarded name
+ * under one of the `names` of its new place, as `gh` in `.config`, and for a folder without end. `as`: the path that it is
+ * judged and named by, where it stands under a name of ours until all of it is there.
+ */
+export function countInside(real: string, names: readonly string[] = [], as = real): number {
   let count = 0;
   const look = (path: string): void => {
-    if (++count > MOST_ENTRIES) throw new XinuError('invalid_argument', `${real} holds too many files`);
-    if (isSensitive(path))
-      throw new XinuError('policy_blocked', `${real} holds something that no bot may touch`);
+    if (++count > MOST_ENTRIES) throw new XinuError('invalid_argument', `${as} holds too many files`);
+    const inside = path.slice(real.length);
+    if (isSensitive(as + inside))
+      throw new XinuError('policy_blocked', `${as} holds something that no bot may touch`);
+    if (names.some((name) => isSensitive(name + inside)))
+      throw new XinuError(
+        'policy_blocked',
+        `something in ${as} would get a guarded name there; choose another place`,
+      );
     if (lstatSync(path).isDirectory()) for (const name of readdirSync(path)) look(join(path, name));
   };
   try {
     look(real);
   } catch (e) {
-    throw pathError(e, real);
+    throw pathError(e, as);
   }
   return count;
 }
@@ -161,13 +171,20 @@ export function finishMove(from: string, to: string): boolean {
 
 /**
  * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
- * ends the copy to another disk; what is done in one step is done.
+ * ends the copy to another disk; what is done in one step is done. `mayName` throws where it may not have the new name any
+ * more: it is asked last of all, with nothing in between.
  */
-export async function moveTo(from: string, to: string, stop?: AbortSignal): Promise<void> {
+export async function moveTo(
+  from: string,
+  to: string,
+  stop?: AbortSignal,
+  mayName: () => void = () => undefined,
+): Promise<void> {
   try {
     const what = await lstat(from);
     if (what.isSymbolicLink())
       throw new XinuError('invalid_argument', `${from} is a link; move what it leads to`);
+    mayName();
     if (isSameEntry(from, to)) {
       await rename(from, to);
       if (!hasName(to))
@@ -186,7 +203,7 @@ export async function moveTo(from: string, to: string, stop?: AbortSignal): Prom
     }
     await syncFolder(dirname(to));
   } catch (e) {
-    if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
+    if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop, mayName);
     if (codeOf(e) === 'EEXIST' || codeOf(e) === 'ENOTEMPTY') throw taken(to);
     throw e instanceof XinuError ? e : pathError(e, from);
   }
@@ -208,8 +225,16 @@ async function stillHolds(path: string, read: BigIntStats, digest: string): Prom
   return then === undefined || isUntouched(then, now) ? now : null;
 }
 
-/** To another disk: a copy with all that belongs to it, whole and read back before the first one goes. For one file. */
-export async function acrossVolumes(from: string, to: string, stop?: AbortSignal): Promise<void> {
+/**
+ * To another disk: a copy with all that belongs to it, whole and read back before the first one goes. For one file.
+ * `mayName`: as for `moveTo`.
+ */
+export async function acrossVolumes(
+  from: string,
+  to: string,
+  stop?: AbortSignal,
+  mayName: () => void = () => undefined,
+): Promise<void> {
   if ((await lstat(from)).isDirectory())
     throw new XinuError(
       'invalid_argument',
@@ -235,6 +260,7 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     FAULT: await faultAt('move_before_name');
     // To read both can take long.
     requireNoStop(stop);
+    mayName();
     hasBoth = nameFile(temporary, to);
     moved = lstatSync(to, { bigint: true });
   } catch (e) {

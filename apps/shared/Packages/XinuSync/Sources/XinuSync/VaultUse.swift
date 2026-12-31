@@ -65,7 +65,8 @@ extension VaultDesk {
     wish.choice = .always
     wish.places = [use.place]
     guard item.kind == .card else { return wish }
-    guard case .site(let shop) = use.place, let payment = vaultUse(approval.content.target)?.payment,
+    guard case .site(let shop) = use.place,
+      let payment = vaultUse(approval.content.target)?.payment,
       payment.once != true, let limit = CardLimit(for: payment, at: shop.origin)
     else { return nil }
     wish.limit = limit

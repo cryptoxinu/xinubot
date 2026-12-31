@@ -225,6 +225,8 @@ extension Workspace {
   func heard(_ word: LockWord) async {
     guard let lock else { return }
     switch word {
+    case .proved(let item, let taken):
+      textSigning?.accepted(item, as: taken, at: now().millis)
     case .wantsTheOwner(let session):
       lock.forget(session: session)
       // It may be news to this app that there is a lock, or that there is none any more.
@@ -370,7 +372,8 @@ extension OwnerBody {
   var needsNewLook: Bool {
     switch self {
     case .unlock, .lock, .pin, .device, .vaultSetup, .vaultChoice, .vaultDevice, .vaultRekey,
-      .vaultShow, .export, .purge, .rollback, .hostedNotice, .retire, .codeSource, .houseNetwork:
+      .vaultShow, .export, .purge, .rollback, .restore, .hostedNotice, .retire, .codeSource,
+      .houseNetwork:
       true
     case .policy, .limit, .proposal, .automation, .resume, .folder, .resolve, .release, .mandate,
       .houseRemove, .houseNoHeat, .houseAct, .houseChoice, .houseCamera, .houseCameraSound,

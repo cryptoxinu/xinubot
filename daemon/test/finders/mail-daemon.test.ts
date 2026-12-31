@@ -174,8 +174,10 @@ test('finders.judged: one request for a look says what is there, a promise that 
     await until('it has looked', () => when() > before);
   };
   const asked = (): Seen[] => d.script.seen.filter(isSorting);
+  // The sheet before a promised day comes and goes with the look at the calendar, and no mail brings one.
   const finds = async (): Promise<string[]> =>
     ((await d.phone.call('GET', '/finds?state=all')) as unknown as FindsAnswer).finds
+      .filter((f) => f.kind !== 'prepare')
       .map((f) => `${f.kind}: ${f.state}`)
       .sort();
   await look();
@@ -238,14 +240,23 @@ test('finders.judged: one request for a look says what is there, a promise that 
 
   await d.phone.change('POST', '/finds/noticing', { on: false });
   assert.deepEqual(await finds(), ['no_answer: ended', 'promise: closed', 'waits_for_you: ended']);
+  assert.deepEqual(
+    d.rows("SELECT state FROM finds WHERE kind = 'prepare'").map((r) => r['state']),
+    ['ended'],
+    'the switch ends the sheet for that day as well',
+  );
+  const prepared = () => d.rows("SELECT id, state FROM finds WHERE kind = 'prepare' ORDER BY id");
+  const ofDays = prepared();
   const quiet = asked().length;
   says.set('Tiles', 'owner_asks');
   box.sent({ ...dana, subject: 'Tiles', text: 'Which tiles do you want for the bath?', at: now() });
   await look(16 * MINUTE, jobs);
   assert.deepEqual([asked().length, (await finds()).length], [quiet, 3]);
+  assert.deepEqual(prepared(), ofDays, 'and no sheet for a day is made while it is off');
   await d.phone.change('POST', '/finds/noticing', { on: true });
   await look();
-  const found = (): number => d.rows("SELECT 1 FROM finds WHERE state = 'found'").length;
+  const found = (): number =>
+    d.rows("SELECT 1 FROM finds WHERE state = 'found' AND kind <> 'prepare'").length;
   await until('it is found', () => found() === 3);
   assert.deepEqual(await finds(), [
     'no_answer: found',

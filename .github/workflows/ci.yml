@@ -46,7 +46,7 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm build
 
-  # The whole suite needs more than two hours on one machine, so twelve take a part each. `ci` waits for all of them.
+  # The whole suite needs more than two hours on one machine, so fourteen take a part each. `ci` waits for all of them.
   test:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
@@ -55,7 +55,22 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          ['1/12', '2/12', '3/12', '4/12', '5/12', '6/12', '7/12', '8/12', '9/12', '10/12', '11/12', '12/12']
+          [
+            '1/14',
+            '2/14',
+            '3/14',
+            '4/14',
+            '5/14',
+            '6/14',
+            '7/14',
+            '8/14',
+            '9/14',
+            '10/14',
+            '11/14',
+            '12/14',
+            '13/14',
+            '14/14',
+          ]
     env:
       PART: ${{ matrix.part }}
       # Two of ten machines waited more than five minutes for the first byte of the checkout, and their tests were cut off.

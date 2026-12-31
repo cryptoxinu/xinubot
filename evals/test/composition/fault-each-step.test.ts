@@ -41,7 +41,7 @@ const ELSEWHERE = [
  * jobs with files, changes of files at Google and Microsoft (`online.killed`).
  */
 const OTHER_PARTS = new RegExp(
-  `^(vault\\.|intake\\.|catch\\.|tracker_|job_|purge_|kept_|doc_|online_|file_|move_|home_|rewrite_|migration_|(before|after|amid)_(hook|watch)_|(before|after)_(${[
+  `^(vault\\.|intake\\.|catch\\.|tracker_|job_|purge_|kept_|doc_|online_|file_|move_|relocate_|home_|rewrite_|migration_|(before|after|amid)_(hook|watch)_|(before|after)_(${[
     ...['snapshot', 'db_put', 'blob_put', 'manifest_put', 'home_pack', 'verify', 'prune', 'mend', 'put_back'],
     ...['ledger_\\w+', 'restore_\\w+', 'update_\\w+', 'expired_\\w+', 'occ_\\w+', 'claim', 'report'],
   ].join('|')})$)`,

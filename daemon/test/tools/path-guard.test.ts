@@ -111,6 +111,78 @@ test('path_guard.links', (t) => {
     assert.throws(() => zone(wrong), codeIs('invalid_argument'));
 });
 
+test('path_guard.closed_on_the_way: what stands in a closed place is not told by the way it fails', (t) => {
+  const { root, own, data, guard, zone } = lab(t);
+  const files = join(own, 'files');
+  const to = (name: string, end: string): void => symlinkSync(end, join(files, name));
+  to('there', join(root, 'papers/.ssh/key'));
+  to('gone', join(root, 'papers/.ssh/none'));
+  to('far', 'gone');
+  to('up', '../../../../papers/.ssh/none');
+  symlinkSync('round', join(root, 'papers/.ssh/round'));
+  writeFileSync(join(data, 'xinu.db'), 'rows');
+  for (const path of ['there', 'there/x', 'gone', 'gone/x', 'far', 'up', '.ssh/none/x']) {
+    const at = guard.resolve(path, RUN);
+    assert.equal(at.zone, 'guarded', path);
+    assert.equal(at.inWorkspace, undefined, path);
+  }
+  for (const path of ['papers/.ssh/key/x', 'papers/.ssh/round', 'papers/.ssh/none', 'papers/.env/x'])
+    assert.equal(zone(join(root, path)), 'guarded', path);
+  assert.equal(guard.resolve('gone', RUN).real, join(root, 'papers/.ssh/none'));
+  // Whoever may act there is told why it does not go.
+  assert.equal(guard.resolve('gone', RUN).unreached?.code, 'invalid_argument');
+  assert.equal(guard.resolve('there/x', RUN).unreached?.code, 'not_found');
+  assert.equal(guard.resolve('there', RUN).unreached, undefined);
+  assert.equal(zone(join(data, 'xinu.db/x')), 'sensitive');
+
+  // A guarded name that is a link to something open is that name all the same.
+  symlinkSync(join(root, 'papers/a.txt'), join(root, 'papers/.ssh/config'));
+  const linked = guard.resolve(join(root, 'papers/.ssh/config'), RUN);
+  assert.deepEqual(linked, {
+    ...{ real: join(root, 'papers/a.txt'), zone: 'guarded' },
+    named: join(root, 'papers/.ssh/config'),
+  });
+  assert.equal(zone(join(root, 'papers/a.txt')), 'folder_read');
+});
+
+test('path_guard.closed_without_it: a guarded name opens nothing that is closed to the run by itself', (t) => {
+  const { root, guard, zone } = lab(t, [
+    { space: 'work', path: 'chosen', access: 'read', hostChoice: 'one' },
+  ]);
+  mkdirSync(join(root, 'chosen'));
+  mkdirSync(join(root, 'home/.ssh'));
+  for (const path of ['chosen/a.txt', 'home/diary.txt', 'home/.ssh/key'])
+    writeFileSync(join(root, path), 'text');
+  const from = (name: string, end: string): string => {
+    symlinkSync(join(root, end), join(root, 'papers/.ssh', name));
+    return join(root, 'papers/.ssh', name);
+  };
+  const why = (path: string): string | undefined => {
+    const at = guard.resolve(path, RUN);
+    assert.equal(at.zone, 'guarded', path);
+    assert.deepEqual([at.folderId, at.hostChoice], [undefined, undefined], path);
+    return at.unreached?.code;
+  };
+  // A folder of another space.
+  assert.equal(why(from('diary', 'home/diary.txt')), 'policy_blocked');
+  assert.equal(why(join(root, 'home/.ssh/key')), 'policy_blocked');
+  // One that only Host reads.
+  assert.equal(why(from('chosen', 'chosen/a.txt')), 'permission_missing');
+  assert.equal(why(from('open', 'papers/a.txt')), undefined);
+  assert.equal(zone(join(root, 'papers/a.txt')), 'folder_read');
+});
+
+test('path_guard.names: a path has the name that was given and one more for each link on the way', (t) => {
+  const { root, guard } = lab(t);
+  symlinkSync('drafts', join(root, 'papers/first'));
+  symlinkSync('first', join(root, 'papers/second'));
+  const names = guard.names(join(root, 'papers/second/new/a.txt'), RUN);
+  assert.deepEqual(
+    [...new Set(names)],
+    ['second', 'first', 'drafts'].map((name) => join(root, 'papers', name, 'new/a.txt')),
+  );
+});
+
 test('path_guard.spellings', ON_MAC, (t) => {
   const { root, zone, guard } = lab(t);
   mkdirSync(join(root, 'papers/Caf\u00e9'));

@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuSync
 import XinuVerify
 
 /// The same page over a signing sheet, where something has to come off first (L42c).
@@ -50,6 +51,9 @@ struct MandatesScreen: View {
         }
         if !model.isLoaded, model.problem == nil { ComingRows("The list is on its way") }
         if isEmpty, textSize.isAccessibilitySize { nothing }
+        if let workspace = textWorkspace {
+          TextOrdersList(workspace: workspace, stage: stage, orders: workspace.textOrders)
+        }
         blocks
         if !model.over.isEmpty {
           GroupLabel("Earlier")
@@ -119,7 +123,20 @@ struct MandatesScreen: View {
     .padding(.top, isSheet ? Space.l : 0).padding(.bottom, Space.tight)
   }
 
-  private var isEmpty: Bool { model.isLoaded && model.mandates.isEmpty && model.waiting.isEmpty }
+  /// When You has no Lock page, the owner can still stop texts here.
+  private var textWorkspace: Workspace? {
+    guard !isSheet, let workspace = stage.host as? Workspace, !workspace.isTryOut,
+      workspace.lock?.known == nil
+    else { return nil }
+    return workspace
+  }
+
+  private var isEmpty: Bool {
+    model.isLoaded && model.mandates.isEmpty && model.waiting.isEmpty
+      && textWorkspace?.textOrders.cards.isEmpty != false
+      && textWorkspace?.textOrders.couldNotRead != true
+      && textWorkspace?.textOrders.unlistedStop == nil
+  }
 
   private var nothing: some View {
     Hero(

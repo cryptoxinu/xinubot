@@ -292,7 +292,17 @@ const SIGNED_KINDS = [
   ...['resolve', 'release', 'rollback', 'device', 'mandate', 'house_remove', 'house_no_heat', 'link_relay'],
   ...['health_kinds', 'owner_place'],
   ...['house_act', 'house_choice', 'house_camera', 'house_camera_sound', 'house_network'],
-  ...['site_fill', 'code_source', 'export', 'restart', 'call', 'hosted_notice', 'retire', 'restore', 'plan_leave'],
+  ...[
+    'site_fill',
+    'code_source',
+    'export',
+    'restart',
+    'call',
+    'hosted_notice',
+    'retire',
+    'restore',
+    'plan_leave',
+  ],
   ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey', 'vault_show'],
   ...['unlock', 'lock', 'pin'],
 ] as const;

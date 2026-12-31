@@ -141,6 +141,8 @@ function closeCards(t: Tx): void {
 /** They stay switched on and approved, so that one signature of the owner ends the hold and nothing else. */
 function holdAutomations(t: Tx, at: number, zone: string): number {
   t.prepare("UPDATE occurrences SET state = 'skipped' WHERE state IN ('due', 'running')").run();
+  // None of them asks for its run any more.
+  t.prepare("DELETE FROM cursors WHERE account_id GLOB 'aut:*' AND stream GLOB 'wake:*'").run();
   const jobs = t.prepare('SELECT name, schedule FROM system_jobs').all();
   for (const { name, schedule } of jobs)
     t.prepare('UPDATE system_jobs SET next_due_at = ?, last_run_at = NULL WHERE name = ?').run([

@@ -18,6 +18,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
 import { earlierCopies } from '../policy/duplicates.ts';
+import { floorSentence } from '../policy/floor.data.ts';
 import { recipientsOf, sameJson } from '../policy/case.ts';
 import { isStanding } from '../policy/standing-order.ts';
 import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
@@ -179,9 +180,11 @@ const THEIRS: Readonly<Partial<Record<string, string>>> = {
     'You put away, changed or stopped an earlier one like it, so this one is yours to send. Once you have, the next may go by itself.',
   after_own: 'The last message there is from you already.',
 } satisfies Partial<Record<Theirs | 'see_first', string>>;
-const heldAs = ({ code, why }: Kept, context: Draft['context']): Came => {
+/** `tells`: somebody's health or money stands in it. What they did not order is held before a rule could say so (R-713). */
+const heldAs = ({ code, why }: Kept, context: Draft['context'], tells = false): Came => {
   const says = THEIRS[why];
-  const card: ForCard = says === undefined ? heldFor(context) : { notSent: heldBack(says) };
+  const more = tells && why === 'not_ordered' ? ` ${floorSentence('floor.health_or_money')}` : '';
+  const card: ForCard = says === undefined ? heldFor(context) : { notSent: heldBack(`${says}${more}`) };
   return { came: not(code, why), ...(card.notSent === undefined ? {} : { card }) };
 };
 
@@ -735,7 +738,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     // What the owner has typed themself waits for no word of theirs. Only the rules judge it.
     const kept = isTheirs ? null : o.store().readTx((r) => keptFor(r, d, by.runId, order));
     if (kept !== null && kept.why !== 'answers_elsewhere')
-      return { refused: withCopies(heldAs(kept, d.context)) };
+      return { refused: withCopies(heldAs(kept, d.context, p.tells !== undefined)) };
     // Nothing keeps it any more, and the rules hear so.
     p.draftHolds = d.context.untouched;
     const decision = await o.policy().evaluate(p);

@@ -1031,6 +1031,7 @@
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
       case ("GET", "lock", _): return try readLock(words, device)
+      case ("GET", "text-orders", 1): return try json(TextWorkList(orders: []))
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
