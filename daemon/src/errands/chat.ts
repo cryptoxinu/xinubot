@@ -26,6 +26,8 @@ import {
   TALK_READ,
   type Talk,
   begun,
+  exchangedIn,
+  isBlank,
   isPassing,
   isSameTalk,
   newLines,
@@ -53,6 +55,10 @@ const HAS_LINE =
   'the chat talks through a line that stays open, and nobody can hold back what goes through it, so it is the owner’s';
 /** The site has ended the chat that was signed for, or nobody can say that this is still the same one. */
 const OTHER_CHAT = 'this is another chat than the one that was signed for: use `ask`, or `close` it';
+const NOTHING_THERE =
+  'nothing stands in the chat by which it could be known again, so nobody can say that it stays the same one: it is the owner’s';
+const UNTOLD =
+  'the chat sends what is written in a way that nobody can read, so nobody knows whether it went out once';
 const THEY_WROTE = 'they have written meanwhile, and nothing was sent: call `listen`, and answer that';
 const WHO_ASKS =
   'they ask who is writing, and only the owner answers that: call `listen`, which waits for it';
@@ -86,7 +92,7 @@ export function wordsFor(e: Errand, a: { text?: string; typed?: true }): string 
 }
 
 /** What nobody but the owner does in a chat, in words. A sum that somebody names there is none of it. */
-export function theirsIn({ facts, talk }: Look): string | null {
+export function theirsIn({ facts, talk }: Pick<Look, 'facts' | 'talk'>): string | null {
   if (facts.payment.fields + facts.payment.frames > 0)
     return 'the chat asks for a payment, and that is the owner’s';
   if (facts.challenge !== undefined && !facts.challenge.solved)
@@ -207,6 +213,7 @@ export class Chats {
       return held('the owner has given their own words: send them first, with `say` and `typed`');
     const { talk } = look;
     if (talk === undefined) return held('the window of the chat is not there now: call `listen`');
+    if (isBlank(chatOf(e))) return { is: 'theirs', e, why: NOTHING_THERE };
     if (isSameTalk(chatOf(e), talk.lines, look.facts.visit) !== 'same')
       return { is: 'held', e: this.#anew(id, talk, look.facts.visit), why: OTHER_CHAT };
     // The owner's own words are their answer. Those of the bot were worded before it had read this.
@@ -237,10 +244,12 @@ export class Chats {
       const { talk, facts } = look;
       const e = this.#read(id);
       if (talk === undefined) return { e, look };
-      if (isSameTalk(chatOf(e), talk.lines, facts.visit) !== 'other')
-        return { e: this.#took(id, talk, facts.visit), look };
-      // A window that is drawn anew is empty for a moment.
-      if (misses >= MOST_MISSES) return { e: this.#anew(id, talk, facts.visit), look };
+      const isLast = misses >= MOST_MISSES;
+      // A window that is drawn anew is empty for a moment, and so is one that has only just come up.
+      if (isSameTalk(chatOf(e), talk.lines, facts.visit) !== 'other') {
+        const now = this.#took(id, talk, facts.visit);
+        if (isLast || !isBlank(chatOf(now))) return { e: now, look };
+      } else if (isLast) return { e: this.#anew(id, talk, facts.visit), look };
       await pause(this.#p.clock, LOOK_MS, ctx.signal);
       requireGoing(ctx);
     }
@@ -291,15 +300,23 @@ export class Chats {
       const chat = chatOf(e);
       const { said, left } = newLines(lines, chat.seen, chat.mine);
       const window = visit ?? chat.window;
-      if (said.length === 0 && left.length === chat.mine.length && window === chat.window) return e;
+      const isRunning = e.state === 'running';
+      // What the desk had asked before anybody came is asked all the same, and it is looked for before a word is said.
+      const isFirst = isRunning && chat.isOther !== true && chat.isRead !== true;
+      if (!isFirst && said.length === 0 && left.length === chat.mine.length && window === chat.window)
+        return e;
       const now = p.clock.now();
-      const texts = said.map((l) => t.clean(l.slice(0, MOST_LINE), e.threadId));
+      const cleaned = (all: readonly string[]): string[] =>
+        all.map((l) => t.clean(l.slice(0, MOST_LINE), e.threadId));
+      const texts = cleaned(said);
       const next = withChat(p, t, e, {
         ...{ seen: seenIn(lines, chat.seen), mine: left, window },
+        exchanged: exchangedIn(lines, chat.opening ?? []),
+        ...(isFirst ? { isRead: true as const } : {}),
         unread: [...chat.unread, ...texts].slice(-MOST_LOG),
         log: [...chat.log, ...texts.map((text) => ({ by: 'desk' as const, text, at: now }))].slice(-MOST_LOG),
       });
-      const question = e.state === 'running' ? asksWhoWrites(texts.join('\n')) : null;
+      const question = isRunning ? asksWhoWrites((isFirst ? cleaned(lines) : texts).join('\n')) : null;
       return question === null ? next : askWho(p, t, next, question);
     });
   }
@@ -323,8 +340,6 @@ export class Chats {
       p.store().tx((t) => askWhether(p, t, readErrand(t, e.id), { text, why }));
       return 'the owner sees this message first: call `listen`, which waits for their answer';
     };
-    const unknown = unknownIn(text, known, new Date(p.clock.now()).getUTCFullYear());
-    if (unknown !== null) return put(`Nobody has given the bot “${unknown}”.`);
     const says = await p.chats(
       {
         ...{ of: { runId: e.runId, bot: e.bot, space: e.space, threadId: e.threadId }, stepId: ctx.stepId },
@@ -337,6 +352,9 @@ export class Chats {
       p.store().tx((t) => askWho(p, t, readErrand(t, e.id), last.text));
       return WHO_ASKS;
     }
+    // Who writes goes before it: nobody is asked for a yes to a message that is no answer to that.
+    const unknown = unknownIn(text, known, new Date(p.clock.now()).getUTCFullYear());
+    if (unknown !== null) return put(`Nobody has given the bot “${unknown}”.`);
     switch (says?.message) {
       case 'fine':
         return null;
@@ -370,9 +388,13 @@ export class Chats {
     if (text.length > maxLength) return no(`the chat takes ${maxLength} characters at once: write less`);
     /** What the desk has written since the message was worded, found at the last moment before the page is touched. */
     let late: (() => Errand) | undefined;
+    /** What has come up there since that only the owner does, such as a check for a person. */
+    let theirs: string | null = null;
     const requireSame = async (now: PageNow, holds?: string): Promise<void> => {
       const { visit, ...facts } = await now.form();
       const is = talkOf(facts);
+      theirs = theirsIn({ facts, ...(is === null ? {} : { talk: is }) });
+      if (theirs !== null) throw new XinuError('approval_mismatch', theirs);
       const same = is !== null && is.box.key === o.talk.box.key;
       if (!same || is.receives.some((x) => !receives.includes(x)))
         throw new XinuError('approval_mismatch', 'the window of the chat is another one now');
@@ -393,6 +415,7 @@ export class Chats {
       const now = late?.();
       if (now !== undefined)
         return { is: 'held', e: now, why: chatOf(now).asks?.is === 'who' ? WHO_ASKS : THEY_WROTE };
+      if (theirs !== null) return { is: 'theirs', e, why: theirs };
       return isSentByItself(error) ? { is: 'theirs', e, why: error.message } : null;
     };
     const { box } = o.talk;
@@ -473,7 +496,7 @@ export class Chats {
       .map(oneLine)
       .filter((l) => l !== '');
     const start = p.clock.elapsed();
-    let isIdle = false;
+    let [isIdle, isUntold] = [false, false];
     for (;;) {
       const look = await this.#look(id, ctx).then(
         (x) => x,
@@ -496,11 +519,13 @@ export class Chats {
         const { mine, isOther } = chatOf(look.e);
         // Of another chat nothing that stands there tells of this message.
         const isShown = isOther !== true && lines.some((l) => !mine.includes(l));
-        if (isShown) return this.#done(id, { isShown, isTyped: o.isTyped, look: look.look });
+        // The window can show what has not gone out, or has gone out twice.
+        isUntold = facts.isUntold === true;
+        if (isShown && !isUntold) return this.#done(id, { isShown, isTyped: o.isTyped, look: look.look });
         const isGone = talk === undefined || isOther === true;
         const isEmpty = isGone ? facts.pressed === 'seen' : oneLine(talk.box.value) === '';
         isIdle = talk !== undefined && !isEmpty && facts.pressed === 'nothing';
-        if (isEmpty && waited >= EMPTY_MS)
+        if (isEmpty && !isUntold && waited >= EMPTY_MS)
           return this.#done(id, { isShown, isTyped: o.isTyped, look: look.look });
       }
       if (waited >= ECHO_MS || ctx.signal.aborted) break;
@@ -508,7 +533,9 @@ export class Chats {
     }
     const why = isIdle
       ? 'the words still stand in the field of the chat, and nothing was sent'
-      : 'the window does not show whether the message was sent';
+      : isUntold
+        ? UNTOLD
+        : 'the window does not show whether the message was sent';
     if (isIdle) this.#unwrote(id, o.text);
     throw new XinuError(
       'tool_failed',

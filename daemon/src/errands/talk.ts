@@ -115,7 +115,8 @@ export function begun(
 ): Chat {
   const lines = talk.lines.slice(-TALK_READ).map((l) => clean(l.slice(0, MOST_LINE)));
   return {
-    ...{ ...chat, seen: seenIn(talk.lines, chat.seen), window: visit },
+    ...{ ...chat, seen: seenIn(talk.lines, chat.seen), window: visit, isRead: undefined },
+    ...{ opening: marksIn(talk.lines), exchanged: [] },
     log: lines.map((text) => ({ by: 'desk' as const, text, at: now, isOld: true as const })),
   };
 }
@@ -134,8 +135,11 @@ export function seenIn(lines: readonly string[], before: Seen = {}): Record<stri
   for (const [k, n] of Object.entries(before)) now[k] = Math.max(now[k] ?? 0, n);
   return now;
 }
+/** Many a window says before a message whose it is: "You: yes". */
 const isEchoOf = (line: string, mine: string): boolean =>
-  line === mine || (mine.length >= 8 && line.includes(mine));
+  line.replace(/^(?:you|me)\s*:\s*/iu, '') === mine ||
+  line === mine ||
+  (mine.length >= 8 && line.includes(mine));
 /**
  * What has come since. `mine`: what was written from here and has not been seen there yet. Each of them is taken off once,
  * as the page shows it, and the rest was said by the other side.
@@ -159,35 +163,62 @@ export function newLines(
   return { said, left };
 }
 
-/** So many of the last words of either side are looked for in the window. */
-const MOST_KNOWN = 10;
+/** What a line says beside the time in it, which goes on by itself. A window that is only just loading says nothing yet. */
+const TIMES =
+  /\b(?:just now|\d+\s*(?:s|m|h|secs?|seconds?|mins?|minutes?|hours?)\s+ago|\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?)/giu;
+const LOADS = /^(?:connecting|loading|please wait)\b.{0,40}$/iu;
+/** The lines by which a chat is known, in their order. */
+export const marksIn = (lines: readonly string[]): string[] =>
+  lines
+    .filter((l) => !isPassing(l) && !LOADS.test(l.trim()))
+    .map((l) => oneLine(l.replace(TIMES, '')))
+    .filter((l) => l !== '')
+    .map(markOf);
+/** What stands there beyond what the window had when it was first seen: all that was said since, by either side. */
+export function exchangedIn(lines: readonly string[], opening: readonly string[]): string[] {
+  const left = new Map<string, number>();
+  for (const m of opening) left.set(m, (left.get(m) ?? 0) + 1);
+  return marksIn(lines).filter((m) => {
+    const n = left.get(m) ?? 0;
+    left.set(m, n - 1);
+    return n <= 0;
+  });
+}
+/** Every one of them stands there, in the same order. More can stand between them. */
+function standsIn(known: readonly string[], now: readonly string[]): boolean {
+  let at = 0;
+  return known.every((m) => {
+    const found = now.indexOf(m, at);
+    at = found + 1;
+    return found !== -1;
+  });
+}
+/** Nothing has stood in the window yet by which it could be known again. */
+export const isBlank = ({ opening = [], exchanged = [] }: Pick<Chat, 'opening' | 'exchanged'>): boolean =>
+  opening.length + exchanged.length === 0;
 /**
  * Whether the conversation that the owner has signed for stands in the window still (rule 18). A site can end it and begin
- * another one in the same place. It is known by what was said in it: by a message from here that the window has shown, and
- * else by a word of the desk. Before anybody has said anything it is known by its documents. `unknown`: a message went out
- * that the window has never shown, and nothing else was said.
+ * another one in the same place, and every desk greets and asks alike, so one line proves nothing, and neither does the
+ * document alone. All that was said there since has to stand there, in its order. With it goes what the window had when it
+ * was first seen, unless a message from here stands in the very same document; and in another document, as when the page
+ * loads itself anew, one has to stand there. `unknown`: a message from here was never shown, or nothing stood there at all.
  */
 export function isSameTalk(
-  chat: Pick<Chat, 'log' | 'mine' | 'window'>,
+  chat: Pick<Chat, 'log' | 'mine' | 'seen' | 'window' | 'opening' | 'exchanged'>,
   lines: readonly string[],
   visit: string | undefined,
 ): 'same' | 'other' | 'unknown' {
-  const stands = (known: readonly string[]): 'same' | 'other' =>
-    known.some((k) => lines.some((l) => isEchoOf(l, k))) ? 'same' : 'other';
-  const said = (by: 'me' | 'desk'): string[] =>
-    chat.log
-      .filter((l) => l.by === by && l.isOld !== true)
-      .slice(-MOST_KNOWN)
-      .flatMap((l) => l.text.split('\n'))
-      .map(oneLine)
-      .filter((l) => l !== '' && !isPassing(l));
-  const own = said('me');
-  if (stands(own) === 'same') return 'same';
-  if (own.some((l) => !chat.mine.includes(l))) return 'other';
-  const theirs = said('desk');
-  if (theirs.length > 0) return stands(theirs);
-  if (visit === undefined || chat.window !== visit) return 'other';
-  return own.length === 0 ? 'same' : 'unknown';
+  const { opening = [], exchanged = [] } = chat;
+  const now = marksIn(lines);
+  const { left } = newLines(lines, chat.seen, chat.mine);
+  const isThere = visit !== undefined && chat.window === visit;
+  const hasOurs = chat.log
+    .filter((l) => l.by === 'me')
+    .flatMap((l) => l.text.split('\n').map(oneLine))
+    .some((l) => l !== '' && !left.includes(l));
+  if (!standsIn(exchanged, now) || (!isThere && !hasOurs)) return 'other';
+  if (!(isThere && hasOurs) && !standsIn(opening, now)) return 'other';
+  return left.length > 0 || isBlank(chat) ? 'unknown' : 'same';
 }
 
 /** On one line, as a chat takes it: a second one would be the Enter key, which sends. */

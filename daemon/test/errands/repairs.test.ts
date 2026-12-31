@@ -460,6 +460,30 @@ test('limit.now: a file is not given to a page that takes less at the last momen
   assert.deepEqual([d.forms.files, offer], [[], undefined]);
 });
 
+for (const [what, later, state, sent] of [
+  ['less', '10 B', 'interrupted', 0],
+  ['the same', '10 MB', 'accepted', 1],
+] as const)
+  test(`limit.press: a file that leaves with the form is held against the limit at the press, which is ${what} now`, async (t) => {
+    const field = { ref: 'e6', label: 'Deck', type: 'file', maxSize: '10 MB' };
+    const site = deck(() => ({ is: 'nothing' }));
+    const d = await dayOf(
+      t,
+      {
+        ...{ ...site, pages: [{ text: FREE, fields: [field] }, THANKED] },
+        moves: ({ kind }) => void (field.maxSize = kind === 'click' ? later : field.maxSize),
+      },
+      [open, ...gives('a.pdf'), press('submit'), ends, ends],
+    );
+    await asksWithFiles(d, ['a.pdf']);
+    const id = await signsNext(d, 1);
+    const isEnd = (): boolean => ['interrupted', 'accepted'].includes(formState(d, id));
+    await until('the end of the form', isEnd).catch(() => assert.fail(story(d)));
+    assert.deepEqual([field.maxSize, d.forms.files.length], [later, 1], 'the file never stood in its field');
+    assert.deepEqual([formState(d, id), d.forms.sent.length], [state, sent], story(d));
+    await until('the run is over', () => d.rows("SELECT 1 FROM runs WHERE state = 'succeeded'").length > 0);
+  });
+
 test('fill.read_back: a form is not sent with a number that the page has rounded', async (t) => {
   // As a script does that counts with it: the last digit is another one.
   const shows = (typed: string): string => (typed === '' ? '' : String(Number(typed)));

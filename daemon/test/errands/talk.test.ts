@@ -5,8 +5,11 @@ import { chatSays } from '../../src/errands/chat-reader.ts';
 import { limitOf, sizeDeclared, sizeInWords, sizeSaid } from '../../src/errands/file-limit.ts';
 import { type SourceParts, insisted, valueOf } from '../../src/errands/sources.ts';
 import {
+  exchangedIn,
+  isBlank,
   isPassing,
   isSameTalk,
+  marksIn,
   newLines,
   oneLine,
   opensChat,
@@ -129,29 +132,59 @@ test('talk.lines: what is new was said by the desk, but for our own words, each 
   assert.deepEqual(newLines(['Yes', 'Yes'], {}, ['Yes']), { said: ['Yes'], left: [] });
 });
 
-test('talk.same: a chat is known by what was said in it, and before that by its window', () => {
-  const [HELLO, ONE] = ['Hello, my lamp came broken.', 'Which lamp is it?'];
-  const said = (by: 'me' | 'desk', text: string) => ({ by, text, at: 1 });
-  const old = { ...said('desk', 'Welcome to the help desk.'), isOld: true as const };
-  const of = (
-    log: Parameters<typeof isSameTalk>[0]['log'],
-    lines: string[],
-    visit?: string,
-    mine: string[] = [],
-  ) => isSameTalk({ log, mine, window: 'one' }, lines, visit);
+test('talk.same: a chat is known by all that was said in it, and before that by its window and what stood there', () => {
+  const [HELLO, ONE, MORE] = ['Hello, my lamp came broken.', 'Which lamp is it?', 'The one of last week.'];
+  const [WELCOME, CASE] = ['Welcome to the help desk.', 'Case 7'];
+  const opened = [WELCOME, CASE];
+  /** The chat as it is kept once these lines were seen, the first two of them at its beginning. */
+  const kept = (lines: string[], own: string[] = [], mine: string[] = []) => ({
+    log: own.map((text) => ({ by: 'me' as const, text, at: 1 })),
+    ...{ mine, seen: seenIn(lines), window: 'one' },
+    ...{ opening: marksIn(opened), exchanged: exchangedIn(lines, marksIn(opened)) },
+  });
   // Nobody has said anything yet, and a greeting stands in every window.
-  assert.equal(of([old], [old.text], 'one'), 'same');
-  assert.equal(of([old], [old.text], 'two'), 'other');
-  assert.equal(of([old], [old.text]), 'other', 'nobody can say which window it is');
-  // Something was said: its own page can be loaded anew, and another case in the same window is another chat.
-  const log = [old, said('me', HELLO), said('desk', ONE)];
-  assert.equal(of(log, [old.text, `You: ${HELLO}`, ONE], 'two'), 'same');
-  assert.equal(of(log, [old.text], 'one'), 'other');
-  assert.equal(of(log, [old.text, ONE], 'one'), 'other', 'every desk asks that');
-  assert.equal(of([old, said('desk', ONE)], [ONE], 'two'), 'same');
-  // It went out, and the window has never shown it.
-  assert.equal(of([old, said('me', HELLO)], [old.text], 'one', [HELLO]), 'unknown');
-  assert.equal(of([old, said('me', HELLO)], [HELLO], 'two', [HELLO]), 'same');
+  const fresh = kept(opened);
+  assert.equal(isSameTalk(fresh, opened, 'one'), 'same');
+  assert.equal(isSameTalk(fresh, opened, 'two'), 'other');
+  assert.equal(isSameTalk(fresh, opened, undefined), 'other', 'nobody can say which window it is');
+  assert.equal(isSameTalk(fresh, [WELCOME], 'one'), 'other', 'the document alone proves nothing');
+  const asked = kept([...opened, ONE]);
+  assert.equal(isSameTalk(asked, [...opened, ONE], 'one'), 'same');
+  assert.equal(isSameTalk(asked, [...opened, ONE], 'two'), 'other', 'every desk asks that');
+
+  // Something was said: all of it has to stand there, in its order.
+  const all = [...opened, `You: ${HELLO}`, ONE, `You: ${MORE}`];
+  const chat = kept(all, [HELLO, MORE]);
+  assert.equal(isSameTalk(chat, all, 'one'), 'same');
+  assert.equal(isSameTalk(chat, all, 'two'), 'same', 'its page has loaded itself anew');
+  assert.equal(isSameTalk(chat, all.slice(2), 'one'), 'same', 'the greeting has gone');
+  assert.equal(isSameTalk(chat, all.slice(2), 'two'), 'other');
+  assert.equal(isSameTalk(chat, [...all.slice(0, 4), '14:05', `You: ${MORE}`, 'Thank you.'], 'one'), 'same');
+  for (const [what, lines] of [
+    ['one of our lines', [...opened, `You: ${HELLO}`]],
+    ['the last lines', [...opened, ONE, `You: ${MORE}`]],
+    ['the lines in another order', [...opened, `You: ${MORE}`, ONE, `You: ${HELLO}`]],
+    ['the greeting', opened],
+  ] as const)
+    for (const visit of ['one', 'two']) assert.equal(isSameTalk(chat, lines, visit), 'other', what);
+
+  // It went out, and the window has never shown it, or shows it for the first time.
+  const sent = kept(opened, [HELLO], [HELLO]);
+  assert.equal(isSameTalk(sent, opened, 'one'), 'unknown');
+  assert.equal(isSameTalk(sent, opened, 'two'), 'other');
+  assert.equal(isSameTalk(sent, [...opened, HELLO], 'two'), 'same');
+  // By a window in which nothing stands nobody knows it again.
+  const blank = { ...kept([]), opening: [] };
+  assert.deepEqual([isBlank(blank), isSameTalk(blank, [], 'one')], [true, 'unknown']);
+});
+
+test('talk.marks: the time beside a line and a window that is still loading are nothing to know a chat by', () => {
+  assert.deepEqual(marksIn(['Kim, 2 min ago', 'Connecting…', '14:05']), marksIn(['Kim, 3 min ago']));
+  assert.notDeepEqual(marksIn(['It costs 20 EUR']), marksIn(['It costs 30 EUR']));
+  // The same line said once more was said since.
+  const opening = marksIn(['Yes', 'Help']);
+  assert.deepEqual(exchangedIn(['Yes', 'Help', 'Yes'], opening), marksIn(['Yes']));
+  assert.deepEqual(newLines(['You: Yes', 'Yes'], {}, ['Yes']), { said: ['Yes'], left: [] });
 });
 
 test('talk.passing: a time and "is typing" are no answer', () => {

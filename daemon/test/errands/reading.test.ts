@@ -16,10 +16,10 @@ import { keyOfPages } from '../../src/errands/earlier.ts';
 import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
 import { passwordThatFits } from '../../src/errands/password.ts';
 import { outcomeOf, wentOn } from '../../src/errands/outcome.ts';
-import type { SourceParts } from '../../src/errands/sources.ts';
+import { type SourceParts, insisted } from '../../src/errands/sources.ts';
 import { stepsGone } from '../../src/errands/store.ts';
 import type { Errand, ErrandRecord, KeptField, KeptPage, PageMap, Release } from '../../src/errands/types.ts';
-import { requireAsSigned, undecided } from '../../src/errands/verify.ts';
+import { requireAsSigned, requireFits, undecided } from '../../src/errands/verify.ts';
 import { referenceIn, saysReceived, stepIn, stepSaid } from '../../src/errands/words.ts';
 import type { KnownAnswer } from '../../src/trackers/answers.ts';
 
@@ -531,6 +531,19 @@ test('sheet.along: what a page sends along stands on the sheet with its value, a
   );
   assert.equal(isOnSheet(next(along('plan', 'gold')), page.names), false);
   assert.equal(isOnSheet(next(along('state', long)), page.names), false);
+});
+
+test('limit.press: a file over the limit goes to the page only where the owner has read that very limit', () => {
+  const [field, sha256, maxBytes] = ['f1', 'a'.repeat(64), 1000];
+  const map = { fields: [{ id: field, maxBytes }] } as unknown as PageMap;
+  const goes = (bytes: number, insists?: string[]) => () => {
+    requireFits(map, { plan: insists === undefined ? {} : { insists }, field, sha256, bytes });
+  };
+  assert.doesNotThrow(goes(1000));
+  assert.throws(goes(1001), /at most/);
+  assert.throws(goes(1001, [insisted(field, sha256, 2000)]), /at most/, 'they have read another limit');
+  assert.throws(goes(1001, [insisted(field, 'b'.repeat(64), maxBytes)]), /at most/, 'it was another file');
+  assert.doesNotThrow(goes(1001, [insisted(field, sha256, maxBytes)]));
 });
 
 test('stops.quoted: a reason that names what the page chose is told as text of that page', () => {

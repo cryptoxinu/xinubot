@@ -86,6 +86,25 @@ test('press.once: a form that went to one address twice has no answer that anybo
   assert.deepEqual(left, [first]);
   assert.deepEqual(answerTo(FORM, left), { status: 200, method: 'POST' });
   assert.deepEqual(withoutHeld([first], [{ url: `${SITE}/send`, method: 'POST' }]), [first]);
+  const other = sent(`${BODY}&id=2`, null, `${SITE}/send?id=2`);
+  const held = { url: `${SITE}/send?id=2`, method: 'POST' };
+  assert.deepEqual(withoutHeld([first, other], [{ ...held, isNew: true }]), [first]);
   // Looked at under one address and sent to another is one sending.
   assert.equal(isRepeated(FORM, [sent(BODY, 200, `${SITE}/check`), sent(BODY, 200)]), false);
+});
+
+test('press.words: a message that is too short to be looked for is found where it stands as a whole', () => {
+  const { saysWhole } = requests;
+  const yes = new Set(['Yes']);
+  const at = `${SITE}/desk`;
+  for (const [url, body] of [
+    [at, 'Yes'],
+    [at, 'text=Yes&id=4'],
+    [at, '{"id":4,"message":{"text":" Yes "}}'],
+    [at, '--x\r\nContent-Disposition: form-data; name="text"\r\n\r\nYes\r\n--x--\r\n'],
+    [`${at}?text=Yes`, undefined],
+  ] as const)
+    assert.ok(saysWhole(url, body, yes), `${url} ${body ?? ''}`);
+  for (const body of ['{"event":"Yesterday"}', 'Yes, please', undefined])
+    assert.ok(!saysWhole(at, body, yes), body);
 });

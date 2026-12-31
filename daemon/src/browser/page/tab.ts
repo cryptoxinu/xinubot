@@ -41,15 +41,18 @@ import { type Going, Guard, type GuardRules } from './guard.ts';
 import { type PlaceOf, alongOf, besideFields, chosenOf } from './forms.ts';
 import {
   Finder,
+  type Held,
   LED_ON,
   ONLY_ASKS,
   type PressRequest,
   type Sending,
+  addressIn,
   answerTo,
   answersOf,
   contentOf,
   flat,
   isRepeated,
+  saysWhole,
   tells,
   withoutHeld,
 } from './requests.ts';
@@ -246,7 +249,12 @@ export class Tab {
   #isOut = false;
   /** What of the form has left the page at the last press, and what was held back because it had left already. */
   readonly #gone = new Set<string>();
-  #held: Pick<Going, 'url' | 'method'>[] = [];
+  #held: Held[] = [];
+  /** In a chat: the one request of the last press that was let go with the message, or with what nobody could read. */
+  #message: (Pick<Going, 'url' | 'method'> & { isRead: boolean }) | null = null;
+  /** Something else was sent beside it, or was to take it to another address and was held back. */
+  #isBeside = false;
+  #isElsewhere = false;
   /** The page wanted to send its form while a field was filled in, and was not let. */
   #sentItself = false;
   /** Whom the form may reach. */
@@ -434,6 +442,7 @@ export class Tab {
   #begins(): void {
     [this.#sent, this.#form, this.#strayed] = [[], null, null];
     [this.#isOut, this.#sentItself, this.#held] = [false, false, []];
+    [this.#message, this.#isBeside, this.#isElsewhere] = [null, false, false];
     this.#gone.clear();
   }
   /** Nobody fills in a form here any more, so nothing that leaves the page is held back. */
@@ -779,7 +788,7 @@ export class Tab {
       if (to !== undefined) {
         this.#to = to;
         await this.#guard.hold((r) =>
-          isTalk && !isPressed ? this.#staysHere(r) : this.#mayGo(r, isFilling),
+          isTalk && !isPressed ? this.#staysHere(r) : this.#mayGo(r, isFilling, isTalk),
         );
         if (isTalk) await this.#holdLines();
         await (isFilling ? this.#holdForms() : this.#freeForms());
@@ -881,11 +890,12 @@ export class Tab {
   // While a form is filled in and sent.
 
   /** Whether this may leave the page: what stands in the form goes to nobody who is not on the sheet. */
-  #mayGo(r: Going, isFilling: boolean): boolean {
+  #mayGo(r: Going, isFilling: boolean, isTalk: boolean): boolean {
     const url = URL.parse(r.url);
     if (url === null || !/^https?:$/.test(url.protocol)) return true;
     const onlyAsks = ONLY_ASKS.has(r.method);
-    const holds = this.#finder.isIn(r.url, r.body);
+    const takes = isTalk ? this.#takesWritten(r) : null;
+    const holds = takes === 'read' || this.#finder.isIn(r.url, r.body);
     if (this.#to.includes(url.origin)) {
       // A page that goes on by itself with what stands in it has sent its form.
       const isForm = r.isDocument && (!onlyAsks || r.hasBody || holds || tells(r.url, this.#short, this.url));
@@ -893,6 +903,7 @@ export class Tab {
         this.#sentItself = true;
         return false;
       }
+      if (isTalk && !this.#isOnly(r, takes)) return false;
       if (!onlyAsks && !isFilling && (r.isDocument || holds) && this.#isAgain(r)) return false;
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
@@ -904,6 +915,38 @@ export class Tab {
     if (!isForm && (onlyAsks || isOfSite)) return true;
     if (isForm) this.#stray(url);
     return false;
+  }
+  /** Whether a request takes along what is written in the chat. `unread`: it does not say what it takes. */
+  #takesWritten(r: Going): 'read' | 'unread' | null {
+    const { finder, short } = this.#written;
+    if (finder.isIn(r.url, r.body) || saysWhole(r.url, r.body, short)) return 'read';
+    return r.hasBody && r.body === undefined ? 'unread' : null;
+  }
+  /**
+   * One press sends one message, and the owner's signature counts it once: whatever else is to take it along stays here, also
+   * under another number or to another address. A site that leads the first one on asks for it again itself.
+   */
+  #isOnly(r: Going, takes: 'read' | 'unread' | null): boolean {
+    if (r.isLedOn) return true;
+    if (takes === null) {
+      this.#isBeside ||= !ONLY_ASKS.has(r.method);
+      return true;
+    }
+    const { url, method } = r;
+    const first = this.#message;
+    if (first === null) {
+      this.#message = { url, method, isRead: takes === 'read' };
+      return true;
+    }
+    const isNew = first.url !== url || first.method !== method;
+    this.#held = [...this.#held, { url, method, isNew }];
+    this.#isElsewhere ||= first.method !== method || addressIn(first.url) !== addressIn(url);
+    return false;
+  }
+  /** Nobody can say that the message has left, and that it left once. */
+  get #isUntold(): boolean {
+    if (this.#message === null) return this.#isBeside;
+    return this.#isElsewhere || (!this.#message.isRead && this.#isBeside);
   }
   /** What is to be written in a chat is known before the page is given any of it, so that no request can carry it off. */
   #keepIn(a: BrowserAct): void {
@@ -1553,6 +1596,7 @@ export class Tab {
       ...(signIn === null ? {} : { signIn }),
       ...(visit === null ? {} : { visit }),
       ...(lines.length === 0 ? {} : { lines }),
+      ...(this.#isUntold ? { isUntold: true as const } : {}),
       count: sum(chosen.parts.map((w) => w.carries.filter((c) => !c.isKept).length)),
       text: said
         .map((d) => d.text)

@@ -60,7 +60,9 @@ export interface PlayedPage {
   /** Whom it talks to through a line that stays open. */
   lines?: string[];
   /** A check for people beside its fields. */
-  isSolved?: boolean;
+  isSolved?: boolean | undefined;
+  /** Nobody can read what it sends. */
+  isUntold?: boolean | undefined;
 }
 export interface PlayedSite {
   pages: readonly PlayedPage[];
@@ -175,6 +177,7 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       ...(page.isSolved === undefined
         ? {}
         : { challenge: { kind: 'embedded' as const, solved: page.isSolved } }),
+      ...(page.isUntold === true ? { isUntold: true as const } : {}),
     };
   };
   const factsOf = (p: Page): FormFacts => {

@@ -12,11 +12,9 @@ import type { ErrandTabs, FileGiven, Look } from './tab.ts';
 import { MADE_HERE, click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
 import { signedLines } from './typed.ts';
-import type { Errand, ErrandRecord, Field, PageMap, Plan } from './types.ts';
-import { sizeInWords } from './file-limit.ts';
+import type { Errand, ErrandRecord, Field } from './types.ts';
 import { isOpenStatus } from './outcome.ts';
-import { insisted } from './sources.ts';
-import { type FieldNow, requireSamePlace, stateOf } from './verify.ts';
+import { type FieldNow, requireFits, requireSamePlace, stateOf } from './verify.ts';
 
 /** A choice can bring further fields, so the page is read again after each round. */
 const ROUNDS = 4;
@@ -250,22 +248,6 @@ interface Put {
   l: LineRow;
   started: () => void;
 }
-/**
- * The page can take less now than it did when the owner signed. A file over that is not given to it, unless the owner has
- * read this very limit and wants it there all the same.
- */
-function requireFits(
-  map: PageMap,
-  o: { f: Field; l: LineRow; file: { data: Uint8Array }; plan: Plan },
-): void {
-  const { maxBytes } = map.fields.find((x) => x.id === o.f.id) ?? {};
-  if (maxBytes === undefined || o.file.data.length <= maxBytes) return;
-  if (o.plan.insists?.includes(insisted(o.f.id, o.l.value, maxBytes)) === true) return;
-  throw new XinuError(
-    'approval_mismatch',
-    `the page takes at most ${sizeInWords(maxBytes)} for this file now, so the owner sees that first`,
-  );
-}
 async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<Sent | undefined> {
   const { e, ctx, look, act, f, l } = o;
   const isFile = act.kind === 'upload';
@@ -290,7 +272,10 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<Sent | und
       async check(now) {
         requireGoing(ctx);
         const signed = () => p.store().readTx((r) => signedLines(p, r, e.id, ctx.approved?.target ?? {}));
-        if (file !== undefined) requireFits(await tabs.again(e, now), { f, l, file, plan: signed().e.plan });
+        if (file !== undefined) {
+          const about = { field: f.id, sha256: l.value, bytes: file.data.length };
+          requireFits(await tabs.again(e, now), { ...about, plan: signed().e.plan });
+        }
         // The owner can have stopped the sheet since the field before this one.
         if (signed().lines.find((x) => x.field === f.id)?.value !== l.value)
           throw new XinuError('approval_mismatch', 'this line is not what the owner has signed any more');

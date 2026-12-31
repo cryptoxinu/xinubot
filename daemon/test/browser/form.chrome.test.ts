@@ -471,6 +471,63 @@ describe('what a form asks', { skip: noChrome }, () => {
     }
   });
 
+  test('press.one_message: of one press one request takes the message along, under whatever number and to whatever address', async () => {
+    for (const path of ['/desk', '/desk/2', '/settled']) x.web.set(path, { body: 'ok' });
+    const post = (path: string, body: string): string =>
+      `fetch('${path}', { method: 'POST', body: ${body} })`;
+    const numbered = (n: number): string => `JSON.stringify({ id: ${n}, text })`;
+    const ways: [what: string, text: string, sends: string[], arrives: number, isUntold?: true][] = [
+      ['once', 'Order LK-20417', [post('/desk', numbered(1))], 1],
+      ['with another number', 'Order LK-20417', [post('/desk', numbered(1)), post('/desk', numbered(2))], 1],
+      ['a short one', 'Yes', [post('/desk', numbered(1)), post('/desk', numbered(2))], 1],
+      [
+        'in the address',
+        'Order LK-20417',
+        [
+          "fetch('/desk?id=1&text=' + encodeURIComponent(text))",
+          "fetch('/desk?id=2&text=' + encodeURIComponent(text))",
+        ],
+        1,
+      ],
+      ['beside something else', 'Order LK-20417', [post('/desk', "'typing'"), post('/desk', numbered(1))], 2],
+      [
+        'to two addresses',
+        'Order LK-20417',
+        [post('/desk', numbered(1)), post('/desk/2', numbered(2))],
+        1,
+        true,
+      ],
+      ['as nobody can read it', 'Order LK-20417', [post('/desk', "[...text].reverse().join('')")], 1, true],
+    ];
+    const count = (): number => x.web.hits('/desk') + x.web.hits('/desk/2');
+    for (const [n, [what, text, sends, arrives, isUntold]] of ways.entries()) {
+      x.web.set(`/one/${n}`, {
+        body: `<textarea aria-label=Message></textarea><button type=button>Send</button><script>
+          document.querySelector('button').addEventListener('click', () => {
+            const text = document.querySelector('textarea').value;
+            Promise.allSettled([${sends.join(', ')}]).then(() => fetch('/settled')) })</script>`,
+      });
+      const [before, settled] = [count(), x.web.hits('/settled')];
+      const tab = await opened(`/one/${n}`);
+      const does = async (
+        role: string,
+        name: string,
+        act: (ref: string) => BrowserAct,
+        more: { sends?: true },
+      ) => {
+        const s = await tab.snapshot();
+        const a = act(tab.locate({ role, name })[0]?.ref ?? assert.fail(`${what}: no ${name}`));
+        await tab.judgedNow(s.snapshotId, a);
+        await tab.act(s.snapshotId, a, [], undefined, { to: [SITE], talks: true, ...more });
+      };
+      await does('textbox', 'Message', (ref) => ({ kind: 'type', ref, text, replace: true }), {});
+      await does('button', 'Send', (ref) => ({ kind: 'click', ref }), { sends: true });
+      await until(`${what}: all of it is over`, () => x.web.hits('/settled') > settled);
+      assert.equal(count() - before, arrives, what);
+      assert.equal((await tab.form()).isUntold, isUntold, what);
+    }
+  });
+
   test('form.now: a check for people that has run out since the look is told as open', async () => {
     const check = 'challenges.cloudflare.com';
     x.web.net.names.set(check, ['45.20.0.1']);

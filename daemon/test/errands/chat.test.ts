@@ -25,6 +25,9 @@ interface Desk {
   visit: string;
   /** Whom it talks to through a line that stays open. */
   open?: string[];
+  /** A check for people in it, once there is one, and whether nobody can read what it sends. */
+  isSolved?: boolean;
+  isUntold?: boolean;
   /** What happens there between the last look and an act of the bot. */
   moves: (act: BrowserAct) => void;
 }
@@ -90,6 +93,12 @@ async function chatDay(t: TestContext, turns: readonly Do[], before?: PlayedPage
     },
     get lines() {
       return desk.open ?? [];
+    },
+    get isSolved() {
+      return desk.isSolved;
+    },
+    get isUntold() {
+      return desk.isUntold;
     },
   };
   const opens = { ref: 'e1', name: 'Chat with us', class: 'write' as const, submits: false };
@@ -316,4 +325,117 @@ test('chat.line: a chat that opens a line which nobody can hold back is the owne
   await d.over();
   assert.deepEqual([d.state(), d.heard()], ['handed_over', []], story(d));
   assert.match(String(d.rows('SELECT outcome FROM errands')[0]?.['outcome']), /stays open/);
+});
+
+test('chat.other: one message of ours in the window does not make it the chat that was signed for', async (t) => {
+  const now: { d?: ChatDay } = {};
+  /** Another case is opened with the first message, and all that was said after it is not there. */
+  const swaps: Do = (seen) => {
+    const { desk } = now.d ?? assert.fail();
+    desk.lines = [WELCOME, `You: ${HELLO}`];
+    return write('Is it on its way?')(seen);
+  };
+  const d = await chatDay(t, [...BEGINS, write(HELLO), write(MORE), swaps, close, ends]);
+  now.d = d;
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  await d.over();
+  assert.deepEqual(d.heard(), [HELLO, MORE], 'one line that stood there was taken for the whole chat');
+  assert.deepEqual(releases(d), ['step done', 'step done', 'step done'], story(d));
+  assert.match(
+    JSON.stringify(d.script.seen.map((s) => s.blocks)),
+    /another chat than the one that was signed for/,
+  );
+});
+
+test('chat.other: before a word is said the same document is not enough, when it does not show what was signed for', async (t) => {
+  const CASE = 'This is about case 7 of the repairs.';
+  const d = await chatDay(t, [...BEGINS, write(HELLO), close, ends]);
+  d.desk.lines = [WELCOME, CASE];
+  d.desk.moves = (act) => {
+    if (act.kind === 'click' && act.ref === 'e3') d.desk.lines = [WELCOME];
+  };
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  await d.over();
+  assert.deepEqual(d.desk.lines, [WELCOME], 'the pointer was never on the button');
+  assert.deepEqual([d.heard(), releases(d)], [[], ['step done']], story(d));
+});
+
+test('chat.other: a window in which nothing stands cannot be known again, so it is the owner’s', async (t) => {
+  const d = await chatDay(t, [...BEGINS, write(HELLO), ends]);
+  d.desk.lines = [];
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  await d.over();
+  assert.deepEqual([d.state(), d.heard()], ['handed_over', []], story(d));
+  assert.match(String(d.rows('SELECT outcome FROM errands')[0]?.['outcome']), /known again/);
+});
+
+test('chat.asked_first: who writes is for the owner also when the desk had asked it before anybody came', async (t) => {
+  const [ASKED, OWN] = ['Are you a bot?', 'It is me. A program helps me to write.'];
+  const MADE_UP = 'My customer number is 9987766.';
+  const d = await chatDay(t, [...BEGINS, write(MADE_UP), listen, sendsOwn, close, ends]);
+  d.desk.lines = [WELCOME, ASKED];
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  const card = await d.asked(/Are you a bot\?/);
+  const cards = d.rows("SELECT body FROM cards WHERE kind = 'question'").map((x) => String(x['body']));
+  assert.ok(!cards.some((x) => x.includes('9987766')), 'a yes to a message was asked for before that');
+  assert.deepEqual([d.heard(), releases(d)], [[], ['step done']], story(d));
+  await d.phone.answer(card, { text: OWN });
+  await d.over();
+  assert.deepEqual(d.heard(), [OWN], story(d));
+});
+
+test('chat.asked_first: a question that only a model finds goes before a yes to a message as well', async (t) => {
+  const d = await chatDay(t, [
+    ...BEGINS,
+    write('My customer number is 9987766.'),
+    listen,
+    sendsOwn,
+    close,
+    ends,
+  ]);
+  d.desk.lines = [WELCOME, 'Before we go on: whom do I have the pleasure with, man or machine'];
+  d.script.script.chat = () => '{"message":"new_fact","asked":true}';
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  const card = await d.asked(/man or machine/);
+  const body = String(d.rows('SELECT body FROM cards WHERE id = ?', card)[0]?.['body']);
+  assert.deepEqual((JSON.parse(body) as { options: string[] }).options, ['Take over'], body);
+  await d.phone.answer(card, { text: 'It is me, Robin.' });
+  await d.over();
+  assert.deepEqual(d.heard(), ['It is me, Robin.'], story(d));
+});
+
+test('chat.check: a check for people that comes up while a message is written leaves the chat to the owner', async (t) => {
+  const d = await chatDay(t, [...BEGINS, write(HELLO), ends]);
+  d.desk.isSolved = true;
+  d.desk.moves = (act) => {
+    if (act.kind === 'click' && act.ref === 'e3') d.desk.isSolved = false;
+  };
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  await d.over();
+  assert.equal(d.desk.isSolved, false, 'the pointer was never on the button');
+  assert.deepEqual([d.heard(), d.state(), releases(d)], [[], 'handed_over', ['step done']], story(d));
+  assert.match(String(d.rows('SELECT outcome FROM errands')[0]?.['outcome']), /only the owner can pass/);
+});
+
+test('chat.untold: a message of which nobody can say that it left once is not told as sent, and none follows it', async (t) => {
+  const d = await chatDay(t, [...BEGINS, write(HELLO), write(MORE), ends, ends]);
+  d.desk.moves = (act) => {
+    if (act.kind === 'click' && act.ref === 'e3') d.desk.isUntold = true;
+  };
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  await until('nobody knows it', () => d.state() === 'unconfirmed', 40_000).catch(() =>
+    assert.fail(story(d)),
+  );
+  // The engine has its last look at it.
+  await d.waited(30_000);
+  const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1', d.talk);
+  assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), 'outcome_unknown', story(d));
+  assert.deepEqual([d.heard(), releases(d)], [[HELLO], ['step done', 'step unknown']], story(d));
 });

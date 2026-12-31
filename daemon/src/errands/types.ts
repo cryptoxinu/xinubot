@@ -184,6 +184,11 @@ export interface Chat {
   isOpened?: true | undefined;
   /** Which documents the window stood in when it was last known for the one that was signed for. */
   window?: string | undefined;
+  /** By their digests and in their order: the lines of the window when it was first seen, and those that have come since. */
+  opening?: string[];
+  exchanged?: string[];
+  /** What stood there from the beginning was looked through for the question who writes. */
+  isRead?: true | undefined;
   /** Another conversation stands there since, or nobody can say that it is the same: the owner signs for it first. */
   isOther?: true | undefined;
   /** Since when its cost is counted: a talk of days is signed for more than once. */

@@ -57,7 +57,7 @@ function fateOf({ hops }: PressRequest): 'taken' | 'refused' | 'unsure' {
   return status >= 400 && status < 500 && !OPEN.has(status) ? 'refused' : 'unsure';
 }
 
-const placeOf = (address: string): string => {
+export const addressIn = (address: string): string => {
   const url = URL.parse(address);
   return url === null ? address : `${url.origin}${url.pathname}`;
 };
@@ -87,7 +87,7 @@ export function answerTo(
 export function isRepeated(form: Sending, sent: readonly PressRequest[]): boolean {
   const to = sent
     .filter((s) => s.isOwn && s.kind !== 'other' && isOfForm(s.request, form))
-    .map((s) => placeOf(s.request.url()));
+    .map((s) => addressIn(s.request.url()));
   return new Set(to).size < to.length;
 }
 
@@ -111,14 +111,16 @@ export function contentOf({ url, method, body = '' }: Asked): string {
   const pairs = partsOf(body) ?? (isPairs ? [...new URLSearchParams(body)] : null);
   return digest('sha256', JSON.stringify([method, url.replace(/#.*$/s, ''), pairs ?? body]), 'hex');
 }
+/** One that was held back. `isNew`: the one that has left went to another address. */
+export type Held = Asked & { isNew?: boolean };
 /** Without those that were held back, of which the site has nothing: the last ones to that address. */
-export function withoutHeld(sent: readonly PressRequest[], held: readonly Asked[]): PressRequest[] {
+export function withoutHeld(sent: readonly PressRequest[], held: readonly Held[]): PressRequest[] {
   const left = [...sent];
   for (const h of held) {
     const isIt = (s: PressRequest): boolean => s.request.url() === h.url && s.request.method() === h.method;
     const at = left.findLastIndex(isIt);
     // The first one has left.
-    if (at > left.findIndex(isIt)) left.splice(at, 1);
+    if (at > left.findIndex(isIt) || (h.isNew === true && at !== -1)) left.splice(at, 1);
   }
   return left;
 }
@@ -153,8 +155,8 @@ const decoded = (s: string): string => {
     return s;
   }
 };
-/** All that is said in a body, whichever of the usual ways it is written in. */
-function wordsIn(url: string, body: string | undefined): string {
+/** Each piece that is said in a body, whichever of the usual ways it is written in. */
+function saidIn(url: string, body: string | undefined): string[] {
   const said = [decoded(url)];
   const query = URL.parse(url)?.searchParams;
   if (query !== undefined) said.push(...query.values());
@@ -169,8 +171,9 @@ function wordsIn(url: string, body: string | undefined): string {
       // It is written in another way.
     }
   }
-  return flat(said.join('\n'));
+  return said;
 }
+const wordsIn = (url: string, body: string | undefined): string => flat(saidIn(url, body).join('\n'));
 
 /** Whether this request took the form along: as Chrome sends it, or as a script does that sends what stands in it. */
 export function isOfForm(q: Request, form: Sending): boolean {
@@ -237,6 +240,11 @@ const piecesOf = (url: string): string[] => {
     .map(flat)
     .filter((v) => v !== '');
 };
+/** Whether one of these values stands in it as a whole: one that is too short to be looked for would be found by chance. */
+export function saysWhole(url: string, body: string | undefined, values: ReadonlySet<string>): boolean {
+  const parts = (partsOf(body ?? '') ?? []).map(([, value]) => value);
+  return [...piecesOf(url), ...saidIn(url, body), ...parts].some((x) => values.has(flat(x)));
+}
 /**
  * Whether an address has one of these values in it, or the beginning of one: a page that goes on by itself does so with
  * each key that is typed. What stands in the address of the page already says nothing.
