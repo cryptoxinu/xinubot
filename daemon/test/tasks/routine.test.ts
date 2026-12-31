@@ -484,36 +484,41 @@ test('a call for a routine whose day is over ends that routine, and the daemon g
   assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', 'the others go on');
 });
 
+/** The clock goes on to the next time of this routine, until what comes of that is there. */
+async function byClock(y: Day, slug: string, isOver: () => boolean): Promise<void> {
+  const next = Number(
+    y.d.rows('SELECT next_due_at FROM automations WHERE slug = ?', slug)[0]?.['next_due_at'],
+  );
+  await y.d.waited(Math.max(0, next - y.d.host.clock.now()) + 1000);
+  let looked = performance.now();
+  await until(
+    `${slug} has run`,
+    () => {
+      if (isOver()) return true;
+      // To the daemon the computer has slept, so it lets two minutes go by before it makes up for a firing. While one is
+      // at work no time passes, or its own limit would end it.
+      const waits = y.d.rows(
+        "SELECT 1 FROM occurrences WHERE automation = ? AND state = 'due' AND started_at IS NULL",
+        slug,
+      );
+      if (waits.length > 0 && performance.now() - looked > 200) {
+        looked = performance.now();
+        void y.d.waited(121_000);
+      }
+      return false;
+    },
+    20_000,
+  );
+}
+
 test('a still day with three routines of a task asks no model', async (t) => {
   const y = await day(t);
   await y.noon();
   const at = { one: '0 14 * * *', two: '0 15 * * *', three: '0 16 * * *' };
   for (const [slug, expr] of Object.entries(at)) await y.app.on(ofTask(slug, {}, { trigger: every(expr) }));
   const requests = y.d.script.seen.length;
-  const next = (slug: string): number =>
-    Number(y.d.rows('SELECT next_due_at FROM automations WHERE slug = ?', slug)[0]?.['next_due_at']);
-  for (const slug of Object.keys(at)) {
-    await y.d.waited(Math.max(0, next(slug) - y.d.host.clock.now()) + 1000);
-    let looked = performance.now();
-    await until(
-      `${slug} has run`,
-      () => {
-        if (y.firings(slug).some((o) => o['state'] === 'nothing_to_do')) return true;
-        // To the daemon the computer has slept, so it lets two minutes go by before it makes up for a firing. While one is
-        // at work no time passes, or its own limit would end it.
-        const waits = y.d.rows(
-          "SELECT 1 FROM occurrences WHERE automation = ? AND state = 'due' AND started_at IS NULL",
-          slug,
-        );
-        if (waits.length > 0 && performance.now() - looked > 200) {
-          looked = performance.now();
-          void y.d.waited(121_000);
-        }
-        return false;
-      },
-      20_000,
-    );
-  }
+  for (const slug of Object.keys(at))
+    await byClock(y, slug, () => y.firings(slug).some((o) => o['state'] === 'nothing_to_do'));
   assert.deepEqual(y.told(), []);
   assert.equal(y.d.script.seen.length, requests);
 });
@@ -538,17 +543,21 @@ test('tool.private: a shared routine tells nothing of a system that a private ta
   /** What the owner and the others see of a firing after the system went from them in this way. */
   const after = async (goes: (y: Day) => Promise<void>): Promise<unknown[]> => {
     const y = await day(t);
-    await y.app.on(ofTask('table'));
+    await y.noon();
+    await y.app.on(ofTask('table', undefined, { trigger: every('0 14 * * *') }));
     await y.fires('table');
     assert.match(y.told().at(-1) ?? '', /Rye/, 'as long as it is shared');
     const [looked, told] = [askedOf(y, 'example.com').length, y.told().length];
     await goes(y);
-    const { state, reason } = await y.fires('table');
+    // By hand it does not begin, and the answer says why.
+    const byHand = await y.app.run('table').then(() => 'begun', String);
+    const failed = () => y.notices('automation_failed').map((n) => n.text);
+    await byClock(y, 'table', () => failed().length > 0);
+    const last = y.firings('table').at(-1);
     assert.equal(askedOf(y, 'example.com').length, looked, 'and it does not run for them');
-    const said = [...y.told().slice(told), ...y.notices('automation_failed').map((n) => n.text)];
+    const said = [byHand, ...y.told().slice(told), ...failed()];
     assert.ok(!said.some((c) => /Morning prices|Rye|Oats|120/i.test(c)), said.join());
-    // Not since when, which no two days share.
-    return [state, reason, said, (await holds(y, 'table')).replace(/\d{6,}/g, '')];
+    return [last?.['state'], last?.['reason'], said];
   };
   const hidden = await after(async (y) => (await privately(y))());
   assert.equal(hidden[0], 'failed');

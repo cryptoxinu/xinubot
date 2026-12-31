@@ -307,14 +307,19 @@ test('trial.stale: one that waits in the queue is ended and not begun when its r
   set('offer_after', null);
   await day();
   const id = String(trials()[0]?.['id']);
-  const state = (): unknown =>
-    lab.b.read((r) => r.prepare('SELECT state FROM runs WHERE id = ?').get([id]))?.['state'];
-  // As if no place had been free for it until now.
-  lab.b.tx((x) => x.prepare("UPDATE runs SET state = 'queued', ended_at = NULL WHERE id = ?").run([id]));
+  // As if no place had been free for it until now. One that never began has no deadline, which would end it as well.
+  lab.b.tx((x) =>
+    x
+      .prepare(
+        `UPDATE runs SET state = 'queued', state_reason = NULL, ended_at = NULL, deadline_at = NULL WHERE id = ?`,
+      )
+      .run([id]),
+  );
   const begun = (): number => lab.b.worker.seen.filter((x) => x.run.id === id).length;
   const before = begun();
   await made([]);
   await day();
-  assert.equal(begun(), before);
-  assert.equal(state(), 'cancelled');
+  assert.equal(begun(), before, 'it did not begin again');
+  const now = lab.b.read((r) => readRun(r, id));
+  assert.deepEqual([now.state, now.stateReason], ['cancelled', 'held']);
 });

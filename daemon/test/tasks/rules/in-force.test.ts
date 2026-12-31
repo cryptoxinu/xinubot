@@ -257,7 +257,7 @@ test('in force: with the task its rules go, and rules that cannot be read let no
 /** A run of a routine that goes on by its task as it was, for the two do not fit any more (R-707). */
 async function goesOn(t: TestContext, was: TaskJson, now: TaskJson): Promise<Day> {
   const d = await day(t, now, { isTaken: false });
-  takes(d.p, d.w, { steps: [], sources: [], asItWas: was });
+  takes(d.p, d.w, { steps: [], sources: [], asItWas: was as unknown as JsonObject });
   return d;
 }
 
@@ -294,12 +294,13 @@ test('in force: the rules of the task as it was hold beside those of today, and 
   same.p.decide(once.action?.id ?? '', 'once');
   assert.equal(await answer(same, look(KESTREL, '/other')), 'allow');
 
-  // The first rule of today is another one than the first of that day.
-  const d = await goesOn(t, taskWith(words), taskWith('Never use Kestrel for trains.'));
+  // The first rule of today is another one than the first of that day, though both are called r1.
+  const d = await goesOn(t, taskWith(words), taskWith());
   const { action } = await d.p.propose(d.w.ctx, look(KESTREL));
   d.p.decide(action?.id ?? '', 'once');
-  d.is.task = taskWith('Never use Kestrel for ferries.');
-  assert.equal(await answer(d, look(KESTREL, '/other')), 'ask');
+  assert.equal(await answer(d, look(KESTREL, '/other')), 'allow');
+  d.is.task = taskWith(['Never use Kestrel for trains.', { kind: 'ask_site', origin: KESTREL }]);
+  assert.equal(await answer(d, look(KESTREL, '/third')), 'ask');
 });
 
 test('in force: a yes is for the one act that the card shows, and the next one asks anew', async (t) => {
