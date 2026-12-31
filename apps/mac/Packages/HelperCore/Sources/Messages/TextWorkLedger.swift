@@ -71,7 +71,7 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
       o.scope != .once
         || (o.perDay == o.perRun && (o.total ?? o.perRun) == o.perRun
           && o.revision == 1 && o.workDigest == sha256Hex(o.purpose)),
-      o.scope == .once || o.ownId?.isEmpty == false,
+      ownIdFits(o),
       digest(o.workDigest), o.exactSha256.map(digest) ?? true,
       ![o.orderId, o.workId, o.messageId, o.bot, o.space, o.account, o.chat, o.purpose].contains(
         ""),
@@ -102,6 +102,12 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
       }
     }
     return o
+  }
+
+  /// A routine names its own id, and a single order has none.
+  private static func ownIdFits(_ o: TextWorkOrder) -> Bool {
+    guard let id = o.ownId else { return o.scope == .once }
+    return o.scope == .routine && !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private static func primary(_ o: TextWorkOrder) -> TextWorkDestination {
