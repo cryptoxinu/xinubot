@@ -1,7 +1,7 @@
 import { createHash, hash } from 'node:crypto';
 import { othersFirst } from '../../../clock.ts';
 import type { Reader } from '../../../engine/rows.ts';
-import { digests } from '../../../memory/tombstones.ts';
+import { digestsOfDigests } from '../../../memory/tombstones.ts';
 import { LIMITS } from '../sorting.ts';
 import { isAnyGone, shortOf } from './gone.ts';
 import { Reach } from './reach.ts';
@@ -130,7 +130,7 @@ class Retained {
     return this.#unfound.size;
   }
 
-  prefixes(c: OldChat, keyed: (text: string) => string): Candidates[] {
+  prefixes(c: OldChat, keyed: (digest: string) => string): Candidates[] {
     const read = new Reach(c.said);
     const hits: Candidates[] = [];
     for (const n of this.#lengths) {
@@ -170,7 +170,7 @@ export class SparseKeys {
   readonly #missing: Set<string>;
   readonly #found = new Map<string, string[]>();
   readonly #checked = new Set<string>();
-  readonly #keyed: (text: string) => string;
+  readonly #keyed: (digest: string) => string;
   readonly #retained: Retained;
   // Charge the fixed-size digest work, not a long path on every ordinal.
   #room = Math.floor(LIMITS.chatsCounted / 64);
@@ -180,7 +180,7 @@ export class SparseKeys {
 
   constructor(r: Reader, space: string) {
     this.#missing = ledgerKeys(r, space);
-    this.#keyed = digests(r);
+    this.#keyed = digestsOfDigests(r);
     this.#retained = new Retained(r, space, this.#rows);
     this.#rows -= this.#retained.size;
   }
