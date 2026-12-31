@@ -7,6 +7,7 @@ import type { MailPort } from '../../src/connectors/mail/module.ts';
 import { mailModule } from '../../src/connectors/mail/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import type { Host } from '../../src/host.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type MailSwitch, mailKey } from '../../src/policy/mail-items.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { refOf } from '../../src/tools/outcome.ts';
@@ -56,11 +57,15 @@ export const textOf = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 
 /** The mail of made-up people, read by the real module through real Connections, policy, tools and store. */
-export async function mailStart(t: TestContext, o: { more?: (h: Host) => void } = {}): Promise<MailTest> {
+export async function mailStart(
+  t: TestContext,
+  o: { more?: (h: Host) => void; readOwner?: ReadOwner } = {},
+): Promise<MailTest> {
   let got!: ReturnType<typeof wireTools>;
   const refusedSearches: Refused[] = [];
   const c = await connectionsStart(t, {
     mail: 'ships',
+    ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
     more(h) {
       got = wireTools(h);
       h.provide('refusedSearches', {

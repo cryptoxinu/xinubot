@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type DelegationTest, consult, delegationLab, handoff, spawn } from '../support/delegation-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { putFact } from '../support/put-bot.ts';
@@ -10,8 +11,11 @@ import { type Turn, WEEK, WEEK_LATER, WEEK_TELLING } from './week.ts';
 const BOTS = ['research', 'post', 'planner'];
 
 /** The main bot alone knows all that three owners keep. */
-async function lab(t: TestContext): Promise<DelegationTest> {
-  const x = await delegationLab(t, { bots: Object.fromEntries(BOTS.map((b) => [b, ['work']])) });
+async function lab(t: TestContext, readOwner?: ReadOwner): Promise<DelegationTest> {
+  const x = await delegationLab(t, {
+    bots: Object.fromEntries(BOTS.map((b) => [b, ['work']])),
+    ...(readOwner === undefined ? {} : { readOwner }),
+  });
   let n = 0;
   x.tx((tx) => {
     for (const [subject, kept] of Object.entries({
@@ -77,7 +81,8 @@ for (const oneChat of [false, true])
   for (const half of [0, 1])
     test(`sensitive.week: a week of hand-offs ${oneChat ? 'in one long chat' : 'with a new chat for each'} asks at most 3 times in 100 (${half + 1})`, async (t) => {
       assert.equal(WEEK.length, 2 * HALF);
-      const x = await lab(t);
+      // The owner has sent each of these to that bot in their own words.
+      const x = await lab(t, (q) => Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: [] }));
       const { asked, told } = await week(x, WEEK.slice(half * HALF, (half + 1) * HALF), oneChat);
       assert.deepEqual({ asked, told }, { asked: [], told: half === 0 ? [] : TOLD });
     });

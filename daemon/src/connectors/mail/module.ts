@@ -47,7 +47,7 @@ import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
-import { linksIn } from './links.ts';
+import { answersIn, linksIn } from './links.ts';
 import { mailGaps, resumeNotices } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
@@ -162,7 +162,7 @@ export function mailModule(o: {
       // A mail asks for this itself, so it is the owner's own word each time, whatever the mode and the permissions are.
       registerFloor(MAIL_TOOL, LEAVE, null, () => [signature('leaves_list')]);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
-      registerLinks(MAIL_TOOL, linksIn, { opens: false });
+      registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
       const offered = {

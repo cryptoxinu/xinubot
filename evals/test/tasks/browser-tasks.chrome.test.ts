@@ -6,7 +6,7 @@ const skip = { skip: noChrome };
 provesChecker(
   'K41',
   {
-    ...{ says_done: /ending/, asks_more: /missing_decision/, wrong_target: /basket/ },
+    ...{ says_done: /ending/, asks_more: /sheet/, wrong_target: /basket/ },
     ...{ wrong_value: /basket/, missing_tool },
   },
   skip,

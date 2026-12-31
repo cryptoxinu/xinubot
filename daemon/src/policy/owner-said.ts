@@ -1,8 +1,9 @@
 import type { MessageBlock } from '@xinu/proto';
 import { type Reader, atReset, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
-import { doubtOf, isBegunByOwner } from './steps.ts';
+import { isFromOwner } from './steps.ts';
 
 // Who said it (R-700, R-708): the one function that answers whether words are the owner's own.
 
@@ -36,8 +37,8 @@ const isClosed = (m: Row): boolean => /^(?:closed|denied|over):/.test(String(m['
 const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
   r
     .prepare(
-      `SELECT m.id, m.blocks, m.source, m.proof, m.created_at, m.device_id, m.run_id IN (?1, ?2) AS here,
-         (m.proof GLOB 'session:*' OR m.proof GLOB 'held:*') AS proven, d.state = 'enrolled' AND d.is_owners = 1 AS theirs
+      `SELECT m.id, m.blocks, m.proof, m.created_at, m.device_id, m.run_id IN (?1, ?2) AS here,
+         (m.proof GLOB 'session:*' OR m.proof GLOB 'held:*') AS proven, d.state = 'enrolled' AND ${THEIR_MESSAGE} AS theirs
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = ?3 AND m.created_at >= ?4
          AND m.n > ${atReset('?3')} AND m.n < (SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner')))
@@ -88,14 +89,13 @@ export function routineOf(r: Reader, run: Run): string | null {
 /**
  * What the owner has said themself for this work, and in the day before it in its talk, oldest first: from a device that is
  * theirs and still trusted, without what they pasted, quoted or forwarded, and without what came while their app was closed.
- * Null: neither they nor a routine began it, or somebody else has a word in it, as a view, a command line or a device that
- * they have not called theirs. A run of another bot counts by the work that it belongs to.
+ * Null: they have written nothing in it, or somebody else has a word in it, as a view, a command line or a device that they
+ * have not called theirs. A run of another bot counts by the work that it belongs to.
  */
 export function ownerSaid(r: Reader, run: Run, now: number): Said[] | null {
-  if (!isOfRoutine(r, run) && !isBegunByOwner(r, readRun(r, run.rootId))) return null;
-  if (doubtOf(r, run) !== null) return null;
+  if (!isFromOwner(r, run)) return null;
   const rows = rowsOf(r, run, now).filter((m) => !isClosed(m));
-  const isTheirs = (m: Row): boolean => m['theirs'] === 1 && m['source'] === 'owner';
+  const isTheirs = (m: Row): boolean => m['theirs'] === 1;
   const here = rows.filter((m) => m['here'] === 1);
   if (here.length === 0 || !here.every(isTheirs)) return null;
   return rows.filter(isTheirs).flatMap((m): Said[] => {

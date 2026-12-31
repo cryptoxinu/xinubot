@@ -160,7 +160,7 @@ test('again.explicit: "Send again" holds for the last one that the owner knew of
 });
 
 test(
-  'booking.free: a visit that is said to cost nothing is reserved on one signature, and one with a deposit is the owner’s',
+  'booking.free: a free visit takes one signature and a deposit needs a yes to the last press',
   skip,
   async (t) => {
     const d = await errandDay(t, (bot) => [
@@ -170,7 +170,10 @@ test(
       bot.press('submit', 'Reserve'),
       says('It is booked.'),
       bot.open(`${SITE}/deposit`, 'Book the other visit'),
-      says('The last press is yours.'),
+      bot.ask(),
+      bot.fill(),
+      bot.press('submit', 'Reserve'),
+      says('It is booked.'),
     ]);
     const thread = await d.thread();
     await d.ask(thread, `Book a visit at ${SITE}/book for me`);
@@ -180,9 +183,19 @@ test(
     assert.equal(await d.ends(run), 'succeeded', d.story());
     assert.equal(d.errand()['state'], 'accepted', d.story());
     assert.equal(d.web.hits('/book/sent'), 1);
-    assert.equal(await d.ask(thread, `Book a visit at ${SITE}/deposit for me`), 'succeeded', d.story());
-    assert.equal(d.errand()['state'], 'handed_over', d.story());
+    assert.equal(await d.ask(thread, `Book a visit at ${SITE}/deposit for me`), 'needs_owner', d.story());
+    await d.fills({ 'Full name': { text: 'Robin Lark' } }, true);
+    assert.equal(d.card().record?.obligation, 'payment');
+    const deposit = d.run();
+    await d.signs();
+    await d.comes(
+      'the deposit',
+      () => d.rows("SELECT 1 FROM cards WHERE kind = 'approval' AND state = 'open'").length === 1,
+    );
     assert.equal(d.web.hits('/deposit/sent'), 0);
+    await d.approve();
+    assert.equal(await d.ends(deposit), 'succeeded', d.story());
+    assert.equal(d.web.hits('/deposit/sent'), 1);
   },
 );
 

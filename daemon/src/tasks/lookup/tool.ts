@@ -4,10 +4,12 @@ import type { SiteChoice } from '../../browser/new-site.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
+import { isWrittenIn } from '../../browser/their-sites.ts';
 import type { Snapshot } from '../../browser/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { NewId } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
+import { theirMessages } from '../../memory/pass/own-messages.ts';
 import { siteKey } from '../../policy/named-sites.ts';
 import type { AddressFacts } from '../../policy/types.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
@@ -250,24 +252,33 @@ export function lookupTool(p: LookupParts): Tool {
       line.cancel();
     }
   }
-  /** The account of the owner at this site: one that is there, or one that their words make (R-498). `which`: only they know it. */
+  /**
+   * The account of the owner at this site: one that is there, one for a login that they keep, or one that the task itself
+   * makes, where the step they were shown rests on words of theirs with this very site (R-498). Any other is made by
+   * `sign_in`, whose act they order or see first. `which`: only they know it.
+   */
   function connection(
     { source: s, task }: At,
     ctx: ToolContext,
   ): { chosen: SiteChoice; why?: string; isOff: boolean } {
     const spans = task.steps.filter((x) => x.source === s.id).flatMap((x) => x.from);
     // The words that taught the task named the site, and not those of today.
-    const taught = p.store().readTx((r) =>
-      spans.flatMap(({ messageId }) => {
-        const run = r.prepare('SELECT run_id FROM messages WHERE id = ?').get([messageId])?.['run_id'];
+    const { taught, isWritten } = p.store().readTx((r) => {
+      const ids = new Set(spans.map(({ messageId }) => messageId));
+      const runs = [...ids].flatMap((id) => {
+        const run = r.prepare('SELECT run_id FROM messages WHERE id = ?').get([id])?.['run_id'];
         return typeof run === 'string' ? [run] : [];
-      }),
-    );
+      });
+      const said = theirMessages(r, { runs }).filter((m) => ids.has(m.id));
+      return { taught: runs, isWritten: isWrittenIn(said, s.origin) };
+    });
     let several: SiteChoice = null;
     let why: string | undefined;
     let isOff = false;
-    for (const runId of [ctx.runId, ...new Set(taught)]) {
+    for (const runId of new Set([ctx.runId, ...taught])) {
       try {
+        const { door } = browser().doorTo({ space: ctx.space, origin: s.origin, runId });
+        if (door === 'new' && !isWritten) continue;
         const chosen = browser().chooseSite(ctx.space, s.origin, { runId });
         if (chosen !== null && 'account' in chosen) return { chosen, isOff };
         several ??= chosen;
@@ -295,7 +306,7 @@ export function lookupTool(p: LookupParts): Tool {
         note: `Nobody can sign in there (${why ?? ''}), so these are the prices for everyone and not those of the owner: say so.`,
       };
     return {
-      missing: `The owner signs in there, and there is no account for it: ${why ?? 'they have not named its address'}.`,
+      missing: `The owner signs in there, and there is no login for it: ${why ?? `call sign_in with ${x.source.origin} and open this place again`}.`,
     };
   }
   const isSignedIn = (account: string): boolean =>

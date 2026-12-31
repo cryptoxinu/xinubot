@@ -1,8 +1,10 @@
 import type { Json, MessageBlock } from '@xinu/proto';
 import { type Reader, atReset } from '../engine/rows.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { plainWords } from '../browser/write-words.ts';
+import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { OWNER_PLACE } from '../tools/labels.ts';
@@ -23,13 +25,18 @@ export interface ReadStep {
   operation: string;
   args: Json;
   result: StoredResult;
+  /** The whole of a long result was purged, so this has its two ends alone. */
+  isCut?: boolean;
 }
 export type LinksOf = (s: ReadStep) => Link[];
 
+/** Where the messages in a result want their answers, when that is not who wrote them. */
+export type AnswersOf = (s: ReadStep) => string[];
 /** The streets in what a tool has found, each as it stands there. */
 export type StreetsOf = (s: ReadStep) => string[];
 interface ReaderOfLinks {
   linksOf: LinksOf;
+  answersOf?: AnswersOf | undefined;
   streetsOf?: StreetsOf | undefined;
   opens: boolean;
 }
@@ -44,7 +51,7 @@ const readers = new Registry<string, ReaderOfLinks>('reader of links');
 export const registerLinks = (
   tool: string,
   linksOf: LinksOf,
-  { opens = true, ...more }: { opens?: boolean; streetsOf?: StreetsOf } = {},
+  { opens = true, ...more }: { opens?: boolean; answersOf?: AnswersOf; streetsOf?: StreetsOf } = {},
 ): void => readers.add(tool, { linksOf, ...more, opens });
 const readerOf = (tool: string): ReaderOfLinks | undefined =>
   readers.get(tool) ??
@@ -66,6 +73,12 @@ export interface AddressRecord {
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
   addresses(threadId: string): Promise<ReadonlySet<string>>;
+  /**
+   * Where the messages want their answers that a tool has read in this thread or in any other of the same task, when that
+   * is not who wrote them. It throws while not all of those results can be looked through: nobody is told then that there is
+   * none. Only what was purged on purpose counts as nothing.
+   */
+  answers(threadId: string): Promise<ReadonlySet<string>>;
   /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
   holds(threadId: string, words: string): Promise<boolean>;
   /**
@@ -141,6 +154,19 @@ export function isGivenByOwner(r: Reader, threadId: string, url: string): boolea
   const asked = plainAddress(url)?.href;
   return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
 }
+/**
+ * Whether the owner wrote this name of a host in this thread or in the one that gave it its task: "open fritz.box", "my nas".
+ * It says that the name is theirs, so that asking for it tells nobody anything, and not that they ordered something.
+ */
+export function isNamedByOwner(r: Reader, threadId: string, host: string): boolean {
+  const names = (text: string): boolean =>
+    (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.-]*/gu) ?? []).some(
+      (word) => word.replace(/[.-]+$/, '') === host,
+    );
+  return threadsAbove(r, threadId).some((id) =>
+    messagesIn(r, id).some((m) => m.own && m.blocks.flatMap(ownParts).some(names)),
+  );
+}
 function ownAddresses(r: Reader, threadId: string): URL[] {
   return ownAddressesIn(
     threadsAbove(r, threadId).flatMap((id) => messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : []))),
@@ -166,6 +192,7 @@ export class StoredAddresses implements AddressRecord {
   readonly #store: () => Store;
   readonly #blobs: () => BlobStore;
   readonly #kept = new Map<string, Link[]>();
+  readonly #answers = new Map<string, string[]>();
 
   constructor(o: { store: () => Store; blobs: () => BlobStore }) {
     this.#store = o.store;
@@ -232,6 +259,46 @@ export class StoredAddresses implements AddressRecord {
     return new Set((await this.#given(threadId, { all: true })).map((l) => l.url));
   }
 
+  async answers(threadId: string): Promise<ReadonlySet<string>> {
+    const tools = readers.keys().filter((k) => readers.get(k)?.answersOf !== undefined);
+    const steps = this.#store().readTx((r) => stepsOfTask(r, threadId, tools, MAX_STEPS + 1));
+    if (steps.length > MAX_STEPS)
+      throw new XinuError(
+        'tool_failed',
+        'too much was read in this chat to look through all of it, and it says where answers may go. Do this in a new chat',
+      );
+    const all: string[] = [];
+    for (const s of steps) all.push(...(await this.#answersIn(s)));
+    return new Set(all);
+  }
+  async #answersIn(s: StoredStep): Promise<string[]> {
+    const key = `${s.id} ${s.blob}`;
+    const there = this.#answers.get(key);
+    if (there !== undefined) return there;
+    try {
+      // What was purged is gone for the model too, and nobody can answer to it any more.
+      if (this.#isPurged(s.blob)) return [];
+      const said = await this.#stepOf(s);
+      const full = said?.result.full;
+      // The step itself has the two ends of what was purged, and the model reads them still.
+      const isCut = full !== undefined && this.#isPurged(full);
+      const read = said === null ? null : isCut ? { ...said, isCut } : await this.#whole(said);
+      const found = read === null ? [] : (readerOf(s.tool)?.answersOf?.(read) ?? []);
+      keep(this.#answers, key, found);
+      return found;
+    } catch (e) {
+      const what =
+        'what was read here before cannot be read now, and it says where answers may go. Try again';
+      throw Object.assign(new XinuError('tool_failed', what), { cause: e });
+    }
+  }
+  /** Only a purge takes the row of a file that something still names. One that is lost or broken keeps its row. */
+  #isPurged(sha256: string): boolean {
+    if (sha256.startsWith('purged:')) return true;
+    return this.#store().readTx(
+      (r) => r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([sha256]) === undefined,
+    );
+  }
   async holds(threadId: string, words: string): Promise<boolean> {
     const phrase = (plainWords(words) ?? []).join(' ');
     if (phrase === '') return false;
@@ -379,16 +446,15 @@ const SINCE = `ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ? 
 function messagesIn(r: Reader, id: string): { id: string; blocks: MessageBlock[]; own: boolean }[] {
   return r
     .prepare(
-      `SELECT m.id, m.blocks, m.source, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, ${THEIR_MESSAGE} AS theirs FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.n > ${atReset('?1')}
        ORDER BY m.n DESC LIMIT ?2`,
     )
     .all([id, MAX_MESSAGES])
     .map((m) => ({
       ...{ id: String(m['id']), blocks: JSON.parse(String(m['blocks'])) as MessageBlock[] },
-      // A program can write as a `cli` device, so its words are a source like any other. So are those of a
-      // device that the owner has not called theirs.
-      own: m['source'] === 'owner' && m['kind'] !== null && m['kind'] !== 'cli' && m['is_owners'] === 1,
+      // Words that are not theirs are a source like any other.
+      own: m['theirs'] === 1,
     }));
 }
 /** What the owner wrote on a device of theirs, the newest first: in one talk since it was last emptied, or in a space. */
@@ -397,7 +463,7 @@ export function ownMessages(r: Reader, where: { threadId: string } | { space: st
   return r
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id JOIN threads t ON t.id = m.thread_id
-       WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
+       WHERE t.space = ? AND ${THEIR_MESSAGE}
        ORDER BY m.n DESC LIMIT ?`,
     )
     .all([where.space, MAX_MESSAGES])
@@ -407,6 +473,25 @@ interface StoredStep {
   id: string;
   tool: string;
   blob: string;
+}
+/**
+ * The steps of these tools in every thread of the task that this one belongs to: what a bot was told by the one that it
+ * gave a part of its work counts as read by it. Each thread begins anew with a reset of its own.
+ */
+function stepsOfTask(r: Reader, threadId: string, tools: readonly string[], most: number): StoredStep[] {
+  return r
+    .prepare(
+      `WITH RECURSIVE task (id) AS (
+         VALUES (?1) UNION SELECT c.thread_id FROM task t JOIN runs p ON p.thread_id = t.id JOIN runs c ON c.parent_id = p.id)
+       SELECT s.id, s.tool, s.result_blob FROM task t JOIN runs u ON u.thread_id = t.id JOIN steps s ON s.run_id = u.id
+       WHERE s.kind = 'tool' AND s.status = 'done' AND s.result_blob IS NOT NULL
+         AND EXISTS (SELECT 1 FROM json_each(?2) j WHERE s.tool GLOB j.value)
+         AND s.started_at > ifnull((SELECT max(started_at) FROM sessions
+           WHERE thread_id = t.id AND reason = 'reset'), 0)
+       ORDER BY s.started_at DESC, s.id DESC LIMIT ?3`,
+    )
+    .all([threadsAbove(r, threadId).at(-1) ?? threadId, JSON.stringify(tools), most])
+    .map((s) => ({ id: String(s['id']), tool: String(s['tool']), blob: String(s['result_blob']) }));
 }
 function stepsIn(r: Reader, id: string): StoredStep[] {
   return r

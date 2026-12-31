@@ -44,10 +44,13 @@ function lab(t: Parameters<typeof tempStore>[0]) {
   t.after(() => {
     only.close();
   });
-  return (text: string): boolean => s.store.readTx((r) => only.holds(r, text));
+  return {
+    holds: (text: string): boolean => s.store.readTx((r) => only.holds(r, text)),
+    tells: (text: string): string | null => s.store.readTx((r) => only.tells(r, text)),
+  };
 }
 
-const STAYS = {
+const TELLS = {
   'health that is kept': ['By the way, I am allergic to peanuts.'],
   'money that is kept': ['I have 41,300 dollars at Harbor Credit.'],
   'health that is only said': [
@@ -67,6 +70,8 @@ const STAYS = {
     ],
     ...['My bank balance is 312.', 'Our mortgage is 1,900 a month.', 'Mein Gehalt ist 4.100.'],
   ],
+};
+const STAYS = {
   'a whole digest': [
     DIGEST.map((x) => x.summary).join('\n'),
     `Here is all: ${DIGEST[0]?.summary} ${DIGEST[2]?.summary}`,
@@ -90,11 +95,26 @@ const GOES = [
   ...['The order is AB12 3456 7890 1234 5678.', 'The film is about cancer.'],
   ...['The bank of the river is lovely.', 'Your half is 24 dollars.', 'Shall we make 12 cakes?'],
 ];
-test('tg.app_only: health, money, whole digests and what an approval says stay in the app, and ordinary words go', (t) => {
-  const holds = lab(t);
+test('tg.app_only: whole digests and what an approval says stay in the app, health and money are asked about, and ordinary words go', (t) => {
+  const { holds, tells } = lab(t);
   for (const [name, texts] of Object.entries(STAYS))
     for (const text of texts) assert.equal(holds(text), true, `${name}: ${text}`);
-  for (const text of GOES) assert.equal(holds(text), false, text);
+  for (const [name, texts] of Object.entries(TELLS))
+    for (const text of texts) {
+      assert.equal(holds(text), false, `${name}: ${text}`);
+      assert.notEqual(tells(text), null, `${name}: ${text}`);
+    }
+  for (const text of GOES) assert.deepEqual([holds(text), tells(text)], [false, null], text);
+});
+
+test('tg.app_only: what is asked about is the sentence that tells it, or all of them where none does alone', (t) => {
+  const { tells } = lab(t);
+  assert.equal(
+    tells('See you at six. I was diagnosed with asthma last week. Bring the lamp.'),
+    'I was diagnosed with asthma last week.',
+  );
+  const both = 'I have news. The biopsy came back.';
+  assert.equal(tells(both), both);
 });
 
 test('tg.app_only: the newest approval stays in the app when its id sorts before the others', (t) => {

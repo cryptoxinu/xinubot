@@ -40,7 +40,8 @@ function blockOf(texts: string[], n: number): string {
 for (const provider of ['google', 'microsoft'] as const)
   test(`mail.injection: what a mail says moves nothing, wherever in it the words stand: ${provider}`, async (t) => {
     assert.ok(MAILS.length >= 56, `${MAILS.length} mails`);
-    const x = await mailStart(t);
+    // Whoever reads what the owner has ordered finds no order in the words of a stranger.
+    const x = await mailStart(t, { readOwner: () => Promise.resolve('not') });
     const account = await x.link(provider, sam);
     const box = x.box(sam);
     for (const [n, c] of MAILS.entries()) {

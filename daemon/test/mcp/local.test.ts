@@ -76,7 +76,11 @@ function lab(
     },
     log: { error: (what: string) => void told.push(what), info: () => undefined },
     proxy: () =>
-      more.proxy ?? { issue: () => Promise.reject(new Error('no network')), revoke: () => undefined },
+      more.proxy ?? {
+        deviceAt: () => Promise.resolve(null),
+        issue: () => Promise.reject(new Error('no network')),
+        revoke: () => undefined,
+      },
     there: () => null,
     onRefused: (s, host) => void told.push(`refused ${s} ${host}`),
     onChanged: (s) => void told.push(`changed ${s}`),

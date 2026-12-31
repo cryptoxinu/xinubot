@@ -230,7 +230,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     name: TOOL,
     about: 'a form on the web',
     description:
-      'Fills in and sends a form on a web page for the owner: applications, sign-ups, requests, free bookings. `open` reads it, `plan` says what goes into each field, `ask` gets one signature, then `fill`, `step` and `submit`. It types only what the owner signed, and sends once.',
+      'Fills in and sends a form on a web page for the owner: applications, sign-ups, requests, bookings, orders. `open` reads it, `plan` says what goes into each field, `ask` gets one signature, then `fill`, `step` and `submit`. It types only what the owner signed, and sends once.',
     load: 'deferred',
     localSummary: 'Fills in web forms from one sheet that the owner signs, and sends each once',
     operations: {

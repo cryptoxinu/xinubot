@@ -418,7 +418,7 @@ export class Executor implements ToolExecutor {
       if (decision.answer !== 'allow' && decision.answer !== 'ask') {
         const rule = decision.rules.at(-1)?.ruleId ?? 'unknown';
         const why =
-          policy().refusalText(decision) ??
+          policy().refusalText(decision, p.tool) ??
           `a rule stops this, so say in one sentence what is left out (${rule})`;
         return refused(policy().refusalCode(decision), why);
       }
@@ -466,7 +466,12 @@ export class Executor implements ToolExecutor {
   ): Promise<Outcome> {
     const { ctx } = at;
     let { decision, p } = j;
-    if (decision.answer === 'allow' && ready.effect !== 'external_effect') return this.#attempt(at, ready);
+    // What another bot is told by the owner's order has a row like what they allow on a card: the tool looks at it when it
+    // tells, and "Undo" finds it.
+    // Record the site a run may open, or the particular login it may end.
+    const changesLogin = p.tool === 'sign_in' && (p.target['isNew'] === true || p.target['ends'] === true);
+    const isPlain = ready.effect !== 'external_effect' && p.tells === undefined && !changesLogin;
+    if (decision.answer === 'allow' && isPlain) return this.#attempt(at, ready);
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
     // What came of a read says its result; an effect has a row that does.

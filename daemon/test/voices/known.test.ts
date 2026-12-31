@@ -1,3 +1,5 @@
+import { fakeModule } from '../support/fake-start.ts';
+import type { AddressRecord } from '../../src/web/address-record.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type VoicesTest, voicesStart } from '../support/voices-start.ts';
@@ -17,6 +19,25 @@ const mail = (recipients: object[], more = {}) => ({
 /** Where a row of somebody comes from: an invitation, an address book, or the owner. */
 const comesFrom = (x: VoicesTest, id: string, origin: string): void =>
   void x.tx((t) => t.prepare('UPDATE entities SET origin = ? WHERE id = ?').run([origin, id]));
+
+test('voice.known: a reply address known only from an invitation waits for review', async (t) => {
+  const answers = () => Promise.resolve(new Set([OLD]));
+  const seen = fakeModule('address-record', {
+    wire: (h) => {
+      h.provide('addressRecord', { answers } as unknown as AddressRecord);
+    },
+  });
+  const x = await voicesStart(t, { modules: [seen] });
+  x.writes(PLAN);
+  const id = x.person({ name: 'Nora Lind', handles: [OLD] });
+  const ask = () => x.draft(mail([{ handle: OLD }]), { said: 'Ask Nora for the plan.' });
+  comesFrom(x, id, 'untrusted');
+  const untrusted = x.card(await ask()).body;
+  assert.deepEqual([untrusted.grantMaySend, untrusted.noGrant], [false, 'answers_elsewhere']);
+  comesFrom(x, id, 'imported');
+  await ask();
+  assert.equal(x.drafts().length, 2);
+});
 
 test('voice.known: a reader whom only a text from outside has named stays one, whatever row there is of them', async (t) => {
   const x = await voicesStart(t);

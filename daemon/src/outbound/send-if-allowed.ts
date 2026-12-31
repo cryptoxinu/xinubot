@@ -528,7 +528,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       const kept = neverBy({ ...d, context }, forSignature, isOrdered(r, d, by.runId));
       // A view of the card can have raised a warning before the scheduled look. Read the thread again on release.
       const checkAgain = run === null && (kept?.why === 'you_replied' || kept?.why === 'thread_moved');
-      if (kept !== null && !checkAgain) return heldAs(kept, context);
+      if (kept !== null && kept.why !== 'answers_elsewhere' && !checkAgain) return heldAs(kept, context);
       return { noted: note(r, draftId), text: o.drafts().textOf(r, d), forSignature };
     });
     if ('came' in first) return first;
@@ -546,7 +546,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     }
     const d = asNoted(noted);
     const kept = o.store().readTx((r) => neverBy(d, forSignature, isOrdered(r, d, by.runId)));
-    if (kept !== null) return heldAs(kept, d.context);
+    if (kept !== null && kept.why !== 'answers_elsewhere') return heldAs(kept, d.context);
 
     const j = await judged({ ...noted, d }, text, by);
     if ('refused' in j) return j.refused;
@@ -557,6 +557,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
         : { came: not('needs_approval', 'who gets it has changed, so the owner has to see it first') };
     }
     const { decision, action, order } = j;
+    // An address from the mail goes through policy too. Only the owner can send this draft.
+    if (kept !== null) return heldAs(kept, d.context);
     if (decision.isOrdered === true)
       return {
         came: not('needs_approval', 'the app of the owner signs it'),
@@ -720,7 +722,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
     asNoted(noted);
     // What the owner has typed themself waits for no word of theirs. Only the rules judge it.
     const kept = isTheirs ? null : o.store().readTx((r) => keptFor(r, d, by.runId, order));
-    if (kept !== null) return { refused: withCopies(heldAs(kept, d.context)) };
+    if (kept !== null && kept.why !== 'answers_elsewhere')
+      return { refused: withCopies(heldAs(kept, d.context)) };
     // Nothing keeps it any more, and the rules hear so.
     p.draftHolds = d.context.untouched;
     const decision = await o.policy().evaluate(p);

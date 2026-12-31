@@ -95,7 +95,7 @@ test('mcp.daemon: the owner adds a server with a key, a bot finds its tool and a
   d.script.check();
 });
 
-test('mcp.daemon_ordered: what the owner says word for word goes by "Always", and a yes of the model alone does not', async (t) => {
+test('mcp.daemon_ordered: without proof a private disclosure asks once, even for a literal command', async (t) => {
   const web = await startFixtureWeb(t);
   const s = fakeServer(web, {
     tools: [{ name: 'make_task', description: 'Makes one', inputSchema: schema }],
@@ -103,7 +103,7 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
   // The id has the name in the configuration and the word of the owner.
   const make = use('mcp:tickets-tickets:make_task', { title: 'Red' });
   const made = [find('make a task'), make, says('It is made.')];
-  const turns = [...made, ...made, ...made];
+  const turns = [...made, ...made.slice(0, 2), ...made.slice(0, 2)];
   const questions: string[] = [];
   // It says yes to whatever it is asked about an order.
   const d = await wholeDaemon(
@@ -144,12 +144,13 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
     d.store.tx((tx) => d.host.port('labels').add(tx, thread, labels, ''));
     return thread;
   };
-  assert.equal(await d.ask(await knowing(), 'Add Red to Tickets.'), 'succeeded', d.lines.slice(-8).join(''));
-  assert.deepEqual([s.calls.length, questions.length], [2, 1]);
-  assert.equal(await d.ask(await knowing(), 'Add Red to Tickets tomorrow.'), 'needs_owner');
-  assert.deepEqual([s.calls.length, questions.length], [2, 2]);
-  assert.match(cards().at(-1)?.body.rule ?? '', /tight\.disclosure/);
-  assert.match(questions[1] ?? '', /<owner_said>\nid: \S+\nAdd Red to Tickets tomorrow\.\n<\/owner_said>/);
+  // R-547, R-709: without proof there is no second reader. Each act waits on its own sheet.
+  for (const words of ['Add Red to Tickets.', 'Add Red to Tickets tomorrow.']) {
+    const before = cards().length;
+    assert.equal(await d.ask(await knowing(), words), 'needs_owner', d.lines.slice(-8).join(''));
+    assert.deepEqual([s.calls.length, questions.length, cards().length], [1, 0, before + 1]);
+    assert.match(cards().at(-1)?.body.rule ?? '', /tight\.disclosure/);
+  }
 });
 
 test('prefix.tokens: ten servers with sixty tools cost at most 150 tokens, and the next fifty nothing', async (t) => {

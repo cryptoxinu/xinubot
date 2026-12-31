@@ -106,6 +106,51 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.equal(x.browser.tabs.ofRun(w.run.id).length, 0, 'its tabs end with the run');
   });
 
+  test('act.order: what the owner ordered is bought once by one sheet with the sum, and not when the sum has changed', async () => {
+    x.web.set('/pay', {
+      body: `<title>Pay</title><p>One blue tent</p><p id=sum>Total 49.80 EUR</p>
+      <form method=post action="/bought"><button>Place order</button></form>`,
+    });
+    x.web.set('/bought', { body: page('Thanks', 'It is ordered') });
+    const w = await x.p.atWork({ words: 'Buy the blue tent there' });
+    const { facts, outline } = await x.open(w, at('/pay'));
+    const press = { kind: 'click', ref: refIn(outline, 'button', 'Place order') };
+    const first = await x.act(w, facts, press);
+    assert.equal(first.wait?.needs, 'approval', words(first));
+    const { body } = x.p.card(x.actionOf(first).id);
+    assert.match(JSON.stringify(body), /Total 49\.80 EUR/);
+    assert.match(body.rule, /This orders or pays/);
+    const [o] = x.browser.tabs.ofRun(w.run.id);
+    await o?.page?.page.evaluate(`document.getElementById('sum').textContent = 'Total 498.00 EUR'`);
+    refusedWith(await x.answer(w, first), 'approval_mismatch', /changed since the owner was asked/);
+    assert.equal(x.web.hits('/bought'), 0);
+
+    const now = factsOf(await x.b(w, 'snapshot', { tab: facts.tab }));
+    const second = await x.act(w, now, press);
+    assert.match(JSON.stringify(x.p.card(x.actionOf(second).id).body), /Total 498\.00 EUR/);
+    await x.answer(w, second);
+    assert.equal(x.web.hits('/bought'), 1);
+    await w.end();
+  });
+
+  test('act.signature: the fee on the sheet must still be the fee on the agreement', async () => {
+    x.web.set('/agreement', {
+      body: `<title>Agreement</title><p id=fee>Fee 49.80 EUR</p>
+      <form method=post action="/accepted"><button>Sign agreement</button></form>`,
+    });
+    x.web.set('/accepted', { body: page('Thanks', 'Signed') });
+    const w = await x.p.atWork({ words: 'Sign the agreement' });
+    const { facts, outline } = await x.open(w, at('/agreement'));
+    const press = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Sign agreement') });
+    assert.equal(press.wait?.needs, 'approval', words(press));
+    assert.match(JSON.stringify(x.p.card(x.actionOf(press).id).body), /Fee 49\.80 EUR/);
+    const [o] = x.browser.tabs.ofRun(w.run.id);
+    await o?.page?.page.evaluate(`document.getElementById('fee').textContent = 'Fee 498.00 EUR'`);
+    refusedWith(await x.answer(w, press), 'approval_mismatch', /changed since the owner was asked/);
+    assert.equal(x.web.hits('/accepted'), 0);
+    await w.end();
+  });
+
   test('act.look_first: a watched site is looked at before the button that the owner allowed is pressed', async (t) => {
     const asked: string[] = [];
     let isWatched = true;

@@ -2034,6 +2034,7 @@ answers by mandate and by attended or unattended work for any stretch `[from, to
 **R-158. Real money is off.** A purchase, a payment and an order are hard blocks, as Phase 1 builds them, and in
 Phases 1 to 3 a connector or a system refuses any operation on a financial service that is not on a reviewed list of
 reads. ST-98 proves it through the real proxy and connector fakes. Only lane L43 may put a gate in that place (R-169).
+R-711 changes this for a purchase that the owner has ordered: it gets one sheet.
 
 **R-159. What comes in and what stays out.**
 
@@ -9949,7 +9950,7 @@ service tells who can open it now, and nothing of who could.
 *Tests:* `step.online` (`daemon/test/sheet-links/online.test.ts`), `daemon.sheet_online`, `migrate.sheets_online`, and the part
 `followed-online` of the kept installation.
 
-**R-632. A mailing list is left by code, with the standard answer of the mail's own header, after one tap of the owner.** No lane
+**R-632. A mailing list is left by code, with the standard answer of the mail's own header, by the owner's order or one tap.** No lane
 had it. A link to leave a list is where a false mail wants a tap, and a page behind it can ask for anything. RFC 8058 has a way
 without a page: one request with a fixed text, to one address that the signature of the mail covers. That way alone is built.
 
@@ -9961,9 +9962,11 @@ without a page: one request with a fixed text, to one address that the signature
    We check no signature ourselves. Where a service says nothing of it, there is no such offer.
 3. **Without all of that the bot says so** in one sentence, and offers nothing in its place: no link of the mail, no mail to an
    address in it, no page, no form in the browser. The owner may do that themselves.
-4. **The owner is asked each time,** on a card that names the list as the mail does, the proved sender, the mailbox and the host to
-   which the request goes. No permission, no full access and no earlier yes covers it, and an automation can only ask. A yes is
-   for this mail and this address: both are read again right before the request, and if either is another one, nothing goes out.
+4. **The owner orders it, or is asked.** The lists that they named are left without a question, as `ownerOrder` reads it from
+   their words (AM). What they did not order, or where nobody can say, is a card that names the list as the mail does, the
+   proved sender, the mailbox and the host to which the request goes. No permission, no full access and no earlier yes covers it,
+   and what a mail says of itself is no order. An order and a yes are for this mail and this address: both are read again right
+   before the request, and if either is another one, nothing goes out.
 5. **One request and nothing with it.** `POST` with the body `List-Unsubscribe=One-Click`, over https at the usual port, by the
    guarded dialer, which refuses private addresses, names of this network and what controls Xinu Bot. An address with a name or a
    password in it is refused. No cookie, no sign-in, no language, no word of who the owner is.
@@ -11574,6 +11577,115 @@ same reversible-file permission as an edit. Moving between audiences still goes 
 *Tests:* `files.rename`, `folder mentions`, `folder choice and signature`, `chosenFolder`,
 `phone.guest_mentions`, `phone.log`, `daemon.google_picked`, `sent`, `sheet.along`.
 
+**R-711. A guarded act that the owner orders gets a sheet, not a refusal (AM).** It narrows step 1 of R-020.
+
+1. **What an order opens.** An app that keeps passwords, a page that controls an account the bot or the Mac depends on, a
+   file that holds keys or runs by itself, what starts with the Mac, the panes of System Settings that decide who controls
+   it, keys that lock or delete, making an account or setting a password, buying or paying, and signing on a page. The sheet
+   says which of these it is, before all else that asks.
+2. **The order brings the sheet and never the act.** Nothing of this goes by itself, in no mode and by no grant. The choices
+   are once and no.
+3. **Without an order it blocks,** as before: also where only a page, a mail or another bot asks for it. Who ordered is read
+   from the owner's own messages in this chat by the same reader as every order (R-708). Where nobody can say, because no
+   model is at hand or it gave no answer, the owner is asked once; a message of theirs has to be there, or point 6.
+4. **A signature covers what stood on the sheet.** A guarded thing that the act meets later and the sheet did not name
+   still blocks it.
+5. **Closed whoever orders it:** what holds the bot together (its keys, log, lock and vault, and its own apps). The bot says
+   that the owner changes this in the app. Closed too is an act that nobody could describe, and every address inside a
+   private network but the one that R-732 lets through.
+6. **In a routine, under a mandate and in work left behind** by a removed device nobody is there to say whether it was
+   ordered. So a guarded act that the signed order does not cover is one sheet with the same two choices, and never a silent
+   no. That step waits for the answer, other work goes on, and without an answer in its time the act is left out. What the
+   program itself began, or a view, rests on no order at all and is blocked as in point 3.
+7. **A command and the page reader stay closed** for these, since their own wall would refuse after the signature. The bot is
+   told to do the same at once with the file tools or the browser, which ask where they have to. It brings the owner no "no".
+8. **An ordered purchase is one sheet with whom it pays, the sum and what pays it.** Also where every word of the order fits,
+   since money that has gone does not come back. Where code has read these, the sheet says them; for a button on a page it
+   shows the lines of the page about money and says that no code has checked them. Another sum there after the yes is another
+   purchase: nothing is pressed and the owner is asked again. A routine pays by itself, once in each run, whom its order names
+   and up to that sum. Everything else is a sheet, also in a routine that was never told to pay.
+9. **The last press of a signed form.** The signature on the form is the order to bring the question. No model has to
+   read it again. If the button orders, pays or signs, one card names it and shows what the page says of money, even
+   when the owner ticked the box to send. Only a yes to that press sends the form, once. A changed or missing price
+   stops it. A step that only leads on needs no such card. A new page with an order button goes on a fresh form sheet.
+   The owner handles a card field, a payment frame, a change of password or a puzzle.
+
+*Tests:* `press.order`, `press.sign`, `press.signed`, `test/policy/hard-order.test.ts`, `test/policy/hard-purchase.test.ts`, `card.order`, `act.order`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
+`test/tools/files-tools.test.ts`.
+
+**R-712. Whether the owner has ordered that a bot is told something is read in one place (AM).** It replaces the lists of
+words behind point 3 of R-543. What is compared there stays: whether a text tells something sensitive that the other bot
+has not been told.
+
+1. **An act that tells such a thing says so,** with the name of the bot and the sentences that tell it. The port of R-708
+   answers whether the owner's own words order it. Then it is told, stands in the chat, and has "Undo", with no card. The
+   same holds for what goes to another space by their order.
+2. **No order, no model or no lock: one card,** and nothing is told before the answer. With nobody there to ask, those
+   sentences are left out, as before.
+3. **What was allowed ends when the owner speaks of that bot again,** in any chat and whatever they say, when they say that
+   something stays between them and whoever hears it, or with "Undo". Nothing judges what they meant: an order in the same
+   words is read as any order, and everything else asks once.
+4. **What a bot has heard by an order it may hear again in that chat** until then.
+5. **What the owner has given to certain bots alone** asks each time. No order in passing answers that.
+
+*Tests:* `test/delegation/ordered.test.ts`, `test/delegation/kept-back.test.ts`, `test/delegation/sensitive.test.ts`,
+`test/delegation/told.test.ts`.
+
+**R-713. Whose words these are is answered in one place (AM).** `memory/pass/own-messages.ts` says which messages are the
+owner's own: from a phone or Mac that they have called theirs, no tap on a view, no command line. `ownWords` says what in
+them is theirs: nothing that was pasted, quoted or forwarded. `ownerSaid` adds what an order needs: a device that is still
+enrolled, and a work in which nobody else has a word. Each part that looks for a wish of the owner asks there.
+
+What differs is kept, and each has its reason:
+
+1. **The offer to connect a service hears a command line too,** where nothing from outside is in the talk: it does nothing by
+   itself.
+2. **An answer on a card is their word as well,** where the bot has asked: for the sites, a service, a bot in design, what
+   memory keeps.
+3. **A tracker counts no message that stands whole in marks of a quotation,** and for a photo the words beside it.
+4. **A message that ends a permission or puts something in question** counts from any device: what makes the bot more careful
+   needs no proof.
+
+**What the owner wants at a site is an order like any other.** Three lists of words decided it: one read a "no" to a site and
+ended the login there, one read which site was meant, and one which text was theirs. They are gone, and this takes the place
+of R-498, point 4, of R-531, point 4, and of the first yes of R-540, point 2.
+
+5. **A search on a site** goes where they are signed in and have not spoken of the site in this talk, or by a grant. Any other
+   is `errand.site`, which `ownerOrder` answers: "what flights cost on Kayak, not on Expedia" is one order for one site.
+   Its answer holds for every press of the search there until the owner writes again, and so does their no on the card.
+   What may be typed without a question are words of theirs from the talk, days, numbers, codes of places and public results.
+   What a bot remembers of them is no longer among it: their order says whether it goes there.
+6. **A login at a new site** is an act with the floor `new_site`. Code states the site to `ownerOrder` only where they have it,
+   by a kept login, a connection or an act there that they allowed, or where its address or its whole name stands in their
+   words. One that a page, a mail or a model brought up is always shown on a sheet: that is where a password would go.
+7. **"My electricity company"** is looked for among what they have (`sign_in`, operation `sites`), and then in their mail. Two
+   that fit are one short question.
+8. **A login ends** by the act `sign_out` with the floor `ends_login`: by their order or by a tap, and never by a sentence that
+   code has read. A list that they signed stays.
+9. Without the lock, or where no model answers, each of these is one sheet.
+
+**Who began a run does not say whose order an act is.** What the owner writes joins the run that is at work in that talk, also
+one that a routine or the program began.
+
+10. Every place asks for a message of theirs in this run or the one it came from, and `ownerOrder` reads whether it orders this
+    very act. What the run does by itself beside that message stays what it was: it needs a signature or one sheet, a login
+    opens for it by a signed list alone, or where they had this very work sign in, and that the owner connected a site is no
+    yes for its searches.
+
+**A message in Telegram follows the owner's order too.** This narrows R-104 and rules 7 and S1 of L37.
+
+11. Each send there has the floor `telegram`, on the list of what only a signature answers, and `ownerOrder` answers it. What
+    tells of somebody's health or money, or something that is kept of the owner's own as sensitive, has the floor
+    `health_or_money` beside it. The act states the sentences that tell it, so an order for a message does not cover what the
+    bot has added. By their order it goes. Where nobody can say, it is one question. What they did not order waits on its
+    card, and their own "Send" is the yes.
+12. Codes, keys and sign-in links, whole digests, and what an approval says or its id never go there, whoever orders it: the
+    card has "Copy text" for them. A text from which a code or a password was taken out goes nowhere by itself, by no
+    channel: it has a hole, so it waits on its card.
+
+*Tests:* `test/policy/their-messages.test.ts`, `test/browser/order-of-sites.test.ts`, `test/errands/ordered.test.ts`,
+`test/telegram/ordered.test.ts`, `test/telegram/app-only.test.ts`.
+
 **R-724. The release stays private.** The source is public. The Apple signature identifies its holder. The source
 repository keeps only a draft for its sole writer. No workflow publishes it or puts signed files or the name into
 logs, artifacts, caches or pages. TestFlight is internal. Only file digests and build provenance may be made public
@@ -11584,6 +11696,30 @@ repository with the existing login. A host gets a read-only credential for that 
 a trial. It needs neither a relay nor a phone to check. No credential is built into a release. Every install still
 needs the owner's signature for that build under R-568. Withdrawal changes the offer. The way back on the Mac stays.
 Whoever receives the signed app can inspect the signing identity. See `docs/operations/private-updates.md`.
+
+**R-732. A page of a device at home opens by the owner's order (AM).** Until now a bot could open no router and no network
+drive, whoever asked. It narrows SEC-075 and point 5 of R-711 for this one case.
+
+1. **One sheet.** When the owner orders such a page, the sheet names its whole address, the number of the device, the port and
+   what is wanted. The choices are "once", "always" and no. Without an order it blocks as before, also where a page, a mail or
+   another bot names the address. Where nobody can say, and in a routine, it is the same one sheet.
+2. **What a device at home is.** It has a number of the ranges that homes use, and it stands beside this Mac in a network of
+   the Mac's own cable or air. This Mac is none by any of its numbers, nor is loopback, a link-local or metadata address, a
+   virtual machine or a tunnel, or a network behind another router. A name is asked for only where the owner wrote it, and one
+   bad answer refuses it.
+3. **The number is pinned.** What was signed is the number, not the name. The way out connects to that number and that port,
+   asks nobody for the name again, and looks at each connection anew whether the number still is a device at home.
+4. **Its pages stand alone.** They have a context of Chrome and a credential of their own, and that credential opens nothing
+   else: no other device, no other port and nothing of the internet. No page of the web is ever beside them, and none can lead
+   there. What is read there is private and from outside.
+5. **"Always" is a line among what the owner has allowed,** for this number and this port, and can be taken back there. It
+   counts in a chat in which nothing from outside or private stands. In any other the order of the owner is one sheet.
+6. **Only the browser has this way.** The page reader, a command and every other tool stay closed. The bot is told to do it
+   with the browser.
+7. **macOS has the last word.** Xinu Host needs "Local Network" for it. Where the device gives no page, the bot says so and
+   names that switch.
+
+*Tests:* `test/web/home-device.test.ts`, `test/policy/home-device.test.ts`, `test/browser/home-device.test.ts`.
 
 **R-735. An update leaves orders in place.** R-707 applies through installation. Use the restart barrier and
 recovery. Resume the same run, never repeat an act of uncertain outcome and give one retry choice when the

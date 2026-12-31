@@ -1,6 +1,5 @@
 import type { TestContext } from 'node:test';
 import type { Labels } from '@xinu/proto';
-import type { Host } from '../../src/host.ts';
 import type { Decision, ProposedAction } from '../../src/policy/types.ts';
 import { type Call, read } from '../fakes/fixture-tools.ts';
 import type { AtWork } from './engine-start.ts';
@@ -30,7 +29,7 @@ export interface Table {
 }
 
 /** One started daemon and one run at work, whose columns each judgement sets as it needs them. */
-export async function table(t: TestContext, o: { wire?: (h: Host) => void } = {}): Promise<Table> {
+export async function table(t: TestContext, o: Parameters<typeof policyStart>[1] = {}): Promise<Table> {
   const p = await policyStart(t, o);
   p.known(p.mail, 'sam@known.example');
   p.known(p.slack, 'C1', 'C2');

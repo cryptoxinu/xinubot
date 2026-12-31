@@ -135,6 +135,7 @@ const ON: OnRow[] = [
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),
   op('browse.save', 'browser.download', 'by_call', 'L17'),
   op('browse.close', 'browser.close', 'read', 'L17'),
+  op('browse.sites', 'sign_in.sites', 'read', 'AM'),
   op('weather.forecast', 'weather.forecast', 'read', 'W36'),
   op('places.find', 'places.find', 'read', 'W36'),
   // Their switch has a signature of its own, and full access turns none on (R-642).
@@ -309,6 +310,7 @@ const NEVER: NeverRow[] = [
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },
+  { what: 'sign_in.sign_out', rule: 'R-713' },
   ...FORM_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
@@ -323,7 +325,7 @@ const NEVER: NeverRow[] = [
   { what: 'system.propose', rule: 'R-154' },
   // Text of an invitation asks for an answer, so each one is the owner's own word.
   { what: 'calendar.respond', rule: 'R-154' },
-  // Text of a mail asks for this too.
+  // Text of a mail asks for this too, so it takes the owner's own order or their tap.
   { what: 'mail.leave_list', rule: 'R-632' },
   // Others see both, and text of a message can ask for them.
   { what: 'slack.react', rule: 'R-154' },

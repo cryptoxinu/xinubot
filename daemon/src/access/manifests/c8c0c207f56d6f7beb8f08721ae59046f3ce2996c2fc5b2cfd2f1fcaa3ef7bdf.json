@@ -605,6 +605,15 @@
       "lane": "L17"
     },
     {
+      "rowId": "browse.sites",
+      "kind": "operation",
+      "tool": "sign_in",
+      "operation": "sites",
+      "reach": "own",
+      "effect": "read",
+      "lane": "AM"
+    },
+    {
       "rowId": "weather.forecast",
       "kind": "operation",
       "tool": "weather",
@@ -1831,6 +1840,10 @@
     {
       "what": "sign_in.sign_in",
       "rule": "R-154"
+    },
+    {
+      "what": "sign_in.sign_out",
+      "rule": "R-713"
     },
     {
       "what": "outside_text",

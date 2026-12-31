@@ -78,7 +78,7 @@ export function partsOf(h: Host, o: Pick<DelegationParts, 'newId' | 'blob'>): De
       blob: o.blob,
       canUndo: (r, from, to) => h.optional('purger') !== null && !wasTakenBack(r, from.threadId, to.bot),
       namesOf: (r, bot) => [bot, h.port('roster').find(r, bot)?.file?.name ?? bot],
-      keptSince: (r, threadId, to) => keptBack.since(r, threadId, to),
+      spokenOf: (r, threadId, to) => keptBack.since(r, threadId, to, 'anywhere'),
     }),
   };
 }

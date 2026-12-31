@@ -95,22 +95,6 @@ export interface TypedText {
 }
 
 /**
- * What a model has read out of a message of the owner about one act: each text a quotation of that message. It allows
- * nothing by itself. Code holds it against the message and the act each time that it judges (`ordered-share.ts`).
- */
-export interface OrderRead {
-  /** The id of the message. */
-  message: string;
-  /** The one word that says what to do. */
-  act: string;
-  receivers: string[];
-  content: string[];
-  time: 'now' | 'not_now';
-  /** Set by the code alone, where the order names several things: which of them this act is. */
-  part?: string;
-}
-
-/**
  * What a model has read out of the owner's words in an open app about one act (R-703, R-708). It allows nothing by itself:
  * code holds it against the words and the act each time that it judges (`owner-order.ts`).
  */
@@ -170,6 +154,8 @@ export interface Payment {
   minor: number;
   /** ISO 4217. */
   currency: string;
+  /** With what it is paid, as the owner knows it: the name of the card and its last digits. */
+  by?: string;
 }
 
 /** One act that a routine is to do each time without a question, as the owner ordered it with the routine. */
@@ -222,8 +208,8 @@ export interface StoredFacts extends EffectFacts {
   canShare?: boolean;
   /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
   audience?: Audience;
-  /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
-  order?: OrderRead;
+  /** Earlier actions still name the message on their receipt. This is never authority for a new act. */
+  order?: { message: string };
   /** Set by the policy engine alone, where the owner may have ordered it in an open app (R-703). */
   own?: OwnOrder;
   kept?: KeptUse;
@@ -317,7 +303,6 @@ export interface Decision {
   /** Whom it was judged for, kept in the same way. */
   audience?: Audience;
   /** What was read of the owner's order, kept in the same way. */
-  order?: OrderRead;
   own?: OwnOrder;
   /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
   isOrdered?: true;
@@ -337,7 +322,7 @@ export interface Which {
 /**
  * Whether the owner has ordered an act in their own proved words (R-708).
  * `ordered`: by this message of theirs. `not`: their words do not order it, or order something else. `nobody could say`: the lock
- * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
+ * is off, the words are not proved or no model answered in time; a question that needed their order stays on its sheet.
  */
 export type OrderAnswer =
   /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
@@ -364,6 +349,8 @@ export interface OwnerOrder {
   of(act: ProposedAction): Promise<OrderAnswer>;
   /** A look needs an order even without the app lock. A routine orders only what is in its approved prompt. */
   look(act: CameraOrder): Promise<OrderAnswer>;
+  /** Only for a draft the owner will see. Did they refer to an address in the message itself? */
+  pointsToAddress(runId: string, stepId: string): Promise<boolean>;
 }
 
 export type ApprovalOutcome =
@@ -488,7 +475,7 @@ export interface Policy extends PolicyEngine {
   /** What the caller hands the model for a block. */
   refusalCode(d: Decision): ErrorCode;
   /** The words for the model beside that code, where the code alone does not say which way is left; else null. */
-  refusalText(d: Decision): string | null;
+  refusalText(d: Decision, tool?: string): string | null;
   /**
    * For a surface other than the `approval` card, as the draft card: call it in the transaction that shows the action,
    * after it was proposed. A decision is checked against the last offer.

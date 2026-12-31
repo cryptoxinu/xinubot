@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { FORWARDED, ownWords, sentencesOf } from '../memory/pass/own-words.ts';
 import { ownWordsIn, picturesIn } from '../runtime/input.ts';
 
@@ -31,7 +32,7 @@ function sentIn(r: Reader, messageId: string, space: string): Sent | null {
     .prepare(
       `SELECT m.blocks, m.device_id, d.kind FROM messages m JOIN threads t ON t.id = m.thread_id
          JOIN devices d ON d.id = m.device_id
-       WHERE m.id = ? AND m.role = 'owner' AND t.space = ? AND d.is_owners = 1`,
+       WHERE m.id = ? AND t.space = ? AND ${THEIR_MESSAGE}`,
     )
     .get([messageId, space]);
   if (row === undefined) return null;
@@ -102,7 +103,7 @@ export function askedBy(
 ): { id: string; blocks: MessageBlock[]; words: string; isTheirs: boolean; deviceId: string | null }[] {
   return r
     .prepare(
-      `SELECT m.id, m.blocks, m.device_id, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, m.device_id, ${THEIR_MESSAGE} AS theirs FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND m.role = 'owner' ORDER BY m.n`,
     )
     .all([runId])
@@ -111,7 +112,7 @@ export function askedBy(
       const words = ownWords(blocks);
       return {
         ...{ id: String(m['id']), blocks, words: QUOTATION.test(words) ? '' : words },
-        isTheirs: m['is_owners'] === 1 && (m['kind'] === 'phone' || m['kind'] === 'mac'),
+        isTheirs: m['theirs'] === 1,
         deviceId: typeof m['device_id'] === 'string' ? m['device_id'] : null,
       };
     });
