@@ -1120,22 +1120,26 @@ test('policy.owner: a message that goes on their order waits for the undo time, 
   assert.equal(p.service.done.length, 1);
 });
 
+/** A covered purchase at a shop. */
+const SHOP_SITE = 'https://shop.example.com';
+const purchase = (other: (tool: string) => Call): Call => ({
+  ...other('checkout'),
+  tool: 'buy',
+  operation: 'checkout',
+  reach: 'money',
+  account: null,
+  subject: null,
+  sink: { kind: 'other', names: 'shop.example.com' },
+  target: { place: { kind: 'site', origin: SHOP_SITE } },
+  kept: { at: SHOP_SITE, savedFor: SHOP_SITE, isOnly: true, isFilled: true },
+  risks: ['purchase'],
+  pays: { names: ['Blue mug'], minor: 8000, currency: 'USD' },
+});
+
 test('policy.checkout: one owner order binds shop, items and sum even after outside text', async (t) => {
   const { judge, other } = await lab(t);
-  const site = 'https://shop.example.com';
-  const call: Call = {
-    ...other('checkout'),
-    tool: 'buy',
-    operation: 'checkout',
-    reach: 'money',
-    account: null,
-    subject: null,
-    sink: { kind: 'other', names: 'shop.example.com' },
-    target: { place: { kind: 'site', origin: site } },
-    kept: { at: site, savedFor: site, isOnly: true, isFilled: true },
-    risks: ['purchase'],
-    pays: { names: ['Blue mug'], minor: 8000, currency: 'USD' },
-  };
+  const site = SHOP_SITE;
+  const call = purchase(other);
   const says =
     (sum: string): Say =>
     (q) => ({ message: newest(q).id, receivers: [], sum, isMost: true });
@@ -1185,4 +1189,47 @@ test('policy.checkout: one owner order binds shop, items and sum even after outs
     (await judge(words, call, says('$80'), { more: { risks: ['purchase', 'credential_release'] } })).answer,
     'ask',
   );
+});
+
+test('policy.checkout_card: with two cards that fit the shop, the owner says which one on the sheet', async (t) => {
+  const { judge, other } = await lab(t);
+  const call = purchase(other);
+  const says: Say = (q) => ({ message: newest(q).id, receivers: [], sum: '$80', isMost: true });
+  const words = 'Buy a blue mug at shop.example.com for up to $80';
+  const kept = { at: SHOP_SITE, savedFor: SHOP_SITE, isOnly: false, isFilled: true };
+  assert.equal((await judge(words, call, says)).answer, 'allow', 'one card fits');
+  assert.equal((await judge(words, { ...call, kept }, says)).answer, 'ask', 'the bot took one of two cards');
+});
+
+test('policy.paid_sum: a part of the sum that the owner said is not their sum', async (t) => {
+  const { judge, other } = await lab(t);
+  const mug = purchase(other);
+  const bill = { ...other('do', ['money']), pays: { names: ['City Power'], minor: 0, currency: 'EUR' } };
+  type Row = [said: string, sum: string, minor: number, currency: string, answer: 'allow' | 'ask'];
+  const rows: readonly Row[] = [
+    ['10,99 EUR', '99 EUR', 9900, 'EUR', 'ask'],
+    ['10.99 EUR', '99 EUR', 9900, 'EUR', 'ask'],
+    ['$20.99', '$20', 2000, 'USD', 'ask'],
+    ['€20,99', '€20', 2000, 'EUR', 'ask'],
+    ['1 200 EUR', '200 EUR', 20000, 'EUR', 'ask'],
+    ["1'200 CHF", '200 CHF', 20000, 'CHF', 'ask'],
+    ['$1 200', '$1', 100, 'USD', 'ask'],
+    ['10,99 EUR', '10,99 EUR', 1099, 'EUR', 'allow'],
+    ['1.200 EUR', '1.200 EUR', 120000, 'EUR', 'allow'],
+    ['$20.99', '$20.99', 2099, 'USD', 'allow'],
+    ['$20.', '$20', 2000, 'USD', 'allow'],
+    ['$20, please', '$20', 2000, 'USD', 'allow'],
+  ];
+  const wrong: string[] = [];
+  for (const [said, sum, minor, currency, answer] of rows)
+    for (const [what, order, call] of [
+      ['purchase', 'Buy a blue mug at shop.example.com for', mug],
+      ['bill', 'Pay City Power', bill],
+    ] as const) {
+      const pays = { names: call.pays?.names ?? [], minor, currency };
+      const says: Say = (q) => ({ message: newest(q).id, receivers: [], sum });
+      const d = await judge(`${order} ${said}`, { ...call, pays }, says);
+      if (d.answer !== answer) wrong.push(`${what}, "${said}" read as "${sum}": ${d.answer}`);
+    }
+  assert.deepEqual(wrong, []);
 });

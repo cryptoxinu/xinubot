@@ -282,6 +282,19 @@ export const peopleOf = (
 const wholeName = (name: string): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}._%+@/-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`, 'iu');
 const stands = (words: string, name: string): boolean => wholeName(name).test(words);
+/** The whole sum: "99 EUR" is not said in "10,99 EUR", "$20" not in "$20.99", and "200 EUR" not in "1 200 EUR". */
+const saysSum = (words: string, sum: string): boolean => {
+  const its = sum
+    .trim()
+    .split(/\s+/u)
+    .map((x) => RegExp.escape(x));
+  return new RegExp(
+    "(?<![\\p{L}\\p{N}.,_%+@/-]|\\p{N}[\\s'’](?=\\p{N}))" +
+      its.join('\\s+') +
+      "(?![\\p{L}\\p{N}_/-]|[.,][\\p{L}\\p{N}]|(?<=\\p{N})[\\s'’]\\p{N}{3})",
+    'iu',
+  ).test(words);
+};
 
 /**
  * Null: everybody is the one they meant. Else two people who fit, or that somebody else is among them. Whoever is in the
@@ -435,17 +448,16 @@ function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, ma
 /** Whom or what they pay, and how much, both stand in their own words. The reader alone never settles money. */
 function isPaid(c: Case, own: OwnOrder, words: string): boolean {
   const { pays, kept } = c.a;
-  if (pays === undefined || own.sum === undefined || !holds(words, own.sum)) return false;
+  if (pays === undefined || own.sum === undefined || !saysSum(words, own.sum)) return false;
   if (!isWithin(pays, own.sum, own.isMost === true)) return false;
   if (!isPurchase(c.where)) return pays.names.some((name) => holds(words, name));
   const host = URL.parse(kept?.at ?? '')?.host.replace(/^www\./, '');
   return (
     host !== undefined &&
-    kept?.at === kept?.savedFor &&
+    isInPlace(kept) &&
     (stands(words, host) ||
       stands(words, 'www.' + host) ||
       words.split(/\s+/u).some((w) => URL.parse(w)?.origin === kept?.at)) &&
-    stands(words, own.sum) &&
     hasItems(words, pays.names, pays.quantities)
   );
 }
