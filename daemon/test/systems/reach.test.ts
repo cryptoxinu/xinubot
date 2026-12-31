@@ -77,7 +77,7 @@ test('manifest.triggers: what starts a step is there, and no step starts itself 
   assert.match(steps(job('s1'), job('s0')), /again and again/);
   assert.match(steps(job('s0')), /again and again/);
   assert.match(steps(job('none')), /no step "none"/);
-  assert.match(steps({ kind: 'job', feed: 'other' }), /"feeds" does not name other/);
+  assert.match(steps({ kind: 'job', feed: 'other' }), /"feeds" does not name "other"/);
   assert.match(steps({ kind: 'job' }), /a job is/);
   assert.match(steps({ kind: 'file', path: {} }), /what starts s0/);
   assert.match(steps({ kind: 'message' }), /what starts s0/);
