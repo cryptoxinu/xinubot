@@ -101,7 +101,7 @@
     static let goesOn = [
       "Routines and standing permissions that you signed before.", "Reminders and alarms.",
       "Rules of your home.", "A job that you ordered while the app was open goes on to its end.",
-      "With “Pause these too”, scheduled work stops while no app of yours is open. Reminders and alarms still ring.",
+      "If you pause routines, scheduled work stops while Xinu Bot is closed on all your devices. Reminders and alarms still ring.",
     ]
 
     func changeLock(

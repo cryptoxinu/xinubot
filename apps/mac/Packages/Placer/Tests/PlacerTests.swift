@@ -284,7 +284,7 @@ import XinuProtocol
     }
     isThere.withLock { $0 = true }
     // This question still goes to the dead one.
-    #expect(await fault { _ = try await client.placement() } == .updaterMissing)
+    await #expect(throws: PlaceFault.updaterMissing) { try await client.placement() }
     #expect(try await client.placement() == .init(.none, updater: "7"))
   }
 

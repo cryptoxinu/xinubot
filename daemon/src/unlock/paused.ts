@@ -8,7 +8,7 @@ import { lockSettings } from './settings.ts';
 
 const CODE = 'standing_paused';
 
-/** With "Pause these too" (R-704), what the owner set up rests while no app is open. A job that they ordered goes on. */
+/** The owner can pause routines while every app is closed (R-704). A job they ordered goes on. */
 export const isPaused = (r: Reader, run: Run, isAppOpen: () => boolean): boolean =>
   lockSettings(r).pausesStanding && !isAppOpen() && !isOrdered(r, run.rootId);
 
@@ -25,8 +25,7 @@ export function tellPaused(t: Tx, h: Host, { space }: Pick<Run, 'space'>): void 
   if (openOne(t) !== null) return;
   const threadId = noticeThread(t, [space]);
   const text =
-    'Your app is closed, and you chose “Pause these too”. So work that goes on alone does nothing outside. ' +
-    'It goes on once you open the app.';
+    'You chose to pause routines while Xinu Bot is closed on all your devices. Open the app on any device to resume them.';
   putSure(t, h, { code: CODE, text, ...(threadId === null ? {} : { threadId }) });
 }
 /** An app is open: nothing rests any more. */

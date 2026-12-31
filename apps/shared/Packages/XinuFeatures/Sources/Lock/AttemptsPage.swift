@@ -28,14 +28,26 @@ struct AttemptWords: View {
   @State private var isCut = false
 
   var body: some View {
+    let quote = Text(MarkedText.attributed("“\(words)”")).exactly().font(Letters.second)
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text(MarkedText.attributed("“\(words)”")).exactly().font(Letters.second)
-        .lineLimit(isWhole ? nil : 4).foregroundStyle(Tint.text2)
+      quote.lineLimit(isWhole ? nil : 4).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
-        .backgroundPreferenceValue(Text.LayoutKey.self) { layouts in
-          let cut = layouts.contains { $0.layout.isTruncated }
-          Color.clear.onChange(of: cut, initial: true) { isCut = cut }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+          // A line limit can leave out whole paragraphs without an ellipsis on the last line.
+          if !isWhole {
+            GeometryReader { preview in
+              let height = preview.size.height
+              quote.lineLimit(nil).fixedSize(horizontal: false, vertical: true).hidden()
+                .onGeometryChange(for: Bool.self) {
+                  $0.size.height > height
+                } action: {
+                  isCut = $0
+                }
+            }
+          }
         }
+        .accessibilityIdentifier("attempts.request")
       if isCut || isWhole {
         WordButton(isWhole ? "Show less" : "Show all", id: "attempts.words") { isWhole.toggle() }
       }

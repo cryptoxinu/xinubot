@@ -12,6 +12,10 @@ import XinuVerify
 @testable import XinuCards
 @testable import XinuFeatures
 
+#if os(macOS)
+  import AppKit
+#endif
+
 /// The lock of the app on its screens (R-703, R-704): what stays in the field, what a page signs, and what is signed
 /// without one. The rules behind it are in `OwnerLockTests`.
 @MainActor @Suite("app.lock") struct AppLockTests {
@@ -533,12 +537,52 @@ import XinuVerify
     }
   }
 
-  @Test func aLongAttemptCanBeReadToTheLastWord() {
-    let words = "One\nTwo\nThree\nFour\nFive\nSix\nSeven"
-    let short = AddedHyphens.look(at: AttemptWords(words: words), width: 300)
-    let full = AddedHyphens.look(at: AttemptWords(words: words, isWhole: true), width: 300)
-    #expect(short.cut == 1 && full.texts > 0 && full.cut == 0)
+  @Test func aLongAttemptCanBeReadToTheLastWord() throws {
+    func height(_ words: String, whole: Bool = false) throws -> Int {
+      let view = AttemptWords(words: words, isWhole: whole).frame(width: 300)
+        .environment(\.dynamicTypeSize, .accessibility5)
+      return try #require(ImageRenderer(content: view).whole).height
+    }
+    let three = "One\nTwo\nThree"
+    let four = three + "\nFour"
+    let six = four + "\nFive\nSix"
+    let seven = six + "\nSeven"
+    let preview = try height(six)
+    let expanded = try height(six, whole: true)
+    let firstFour = try height(four)
+    #expect(try height(three) < firstFour)
+    #expect(try height(four + "\nFive") == preview)
+    #expect(try height(seven) == preview)
+    #expect(expanded > preview)
+    #expect(try height(seven, whole: true) > expanded)
   }
+
+  #if os(macOS)
+    @Test func aShortAttemptNeedsNoButton() {
+      let page = PageWindow(AttemptWords(words: "One\nTwo\nThree\nFour"), width: 300)
+      #expect(page.find("attempts.request") != nil)
+      #expect(page.find("attempts.words") == nil)
+    }
+
+    @Test(arguments: [
+      "One\nTwo\nThree\nFour\nFive\nSix\nSeven", String(repeating: "Studio ", count: 60),
+    ])
+    func theOwnerCanExpandAndCollapseAnAttempt(_ words: String) async throws {
+      let page = PageWindow(AttemptWords(words: words), width: 300)
+      func height() -> CGFloat { page.find("attempts.request")?.accessibilityFrame().height ?? 0 }
+      try await eventually("Show all is available") {
+        page.find("attempts.words")?.isAccessibilityEnabled() == true
+      }
+      let preview = height()
+      try #require(preview > 0)
+      let show = try #require(page.find("attempts.words"))
+      try #require(show.accessibilityPerformPress())
+      try await eventually("the whole request is visible") { height() > preview }
+      let hide = try #require(page.find("attempts.words"))
+      try #require(hide.accessibilityPerformPress())
+      try await eventually("the preview is back") { height() == preview }
+    }
+  #endif
 
   @Test func everyWayAndEveryKindHasWords() {
     let ways = RequestWay.known.map(LockWords.way)

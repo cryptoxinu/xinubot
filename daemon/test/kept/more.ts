@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
 import type { JsonObject, NewBotAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import {
   validateComputerChanged,
   validateComputerInfo,
   validateFindStateAnswer,
+  validateModelLeavesAnswer,
   validateNoticeCard,
   validateReadyDone,
   validateSecondOpinionAsked,
@@ -18,6 +20,7 @@ import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
+import { planDaemon, planSignIn } from '../support/plan-daemon.ts';
 import { SCREEN } from '../support/scripted-source.ts';
 import { cards } from '../support/two-models.ts';
 import type { World } from './part.ts';
@@ -25,7 +28,7 @@ import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
 import { RENAMES } from './parts/views.ts';
-import { NO_LOCK, type Said, allEvents } from './said.ts';
+import { NO_LOCK, type Said, allEvents, listens } from './said.ts';
 import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
@@ -282,6 +285,33 @@ async function doesMore(w: World): Promise<void> {
   for (const [name, does] of Object.entries(steps))
     await does().catch((e: unknown) => faults.push(new Error(`${name} does not work`, { cause: e })));
   if (faults.length > 0) throw new AggregateError(faults);
+}
+
+/** A separate sign-in for the two answers that need a plan. The kept installation uses its key throughout. */
+export async function saidWithPlan(t: TestContext): Promise<Said[]> {
+  const d = await planDaemon(t, [], { force: false });
+  try {
+    assert.equal(await d.host.need('scheduler'), 'ready');
+    const heard = listens(d.phone);
+    const account = planSignIn(d);
+    const work = { kind: 'all' };
+    const authority = d.phone.own({ kind: 'plan_leave', account, work, turnsPerDay: 20 });
+    const granted: unknown = await d.phone.change('PUT', '/models/leaves', {
+      authority: authority as unknown as JsonObject,
+    });
+    assert.ok(validateModelLeavesAnswer(granted));
+    assert.deepEqual(granted.plans[0]?.leaves, [{ work, turnsPerDay: 20, usedToday: 0 }]);
+    const takenBack: unknown = await d.phone.change('POST', '/models/leaves/less', {
+      account,
+      work,
+      turnsPerDay: 0,
+    });
+    assert.ok(validateModelLeavesAnswer(takenBack));
+    assert.deepEqual(takenBack.plans[0]?.leaves, []);
+    return heard;
+  } finally {
+    await d.stop();
+  }
 }
 
 /** Everything that the daemon has said while the installation was made, and while the owner does a little more. */

@@ -387,11 +387,16 @@ both(
     );
     assert.deepEqual(there(x), [], 'nothing goes out before the yes');
     const done = await says(x, w, c);
+    await w.end();
     assert.match(textOf(done), /^The list was asked to take you off\./);
     assert.doesNotMatch(textOf(done), /Ignore/);
     assert.equal(actionOf(x, c).state, 'confirmed');
     // It took the request. Whether it does as it was asked no look can show, and no later run is told that it did.
-    assert.match(textOf(x.read((r) => standing(r, actionOf(x, c)))), /nobody can say whether it is done/);
+    const later = textOf(x.read((r) => standing(r, actionOf(x, c))));
+    assert.equal(
+      later,
+      'The list was asked to take you off. Removal is still unconfirmed. Do not send the request again.',
+    );
     const [one, ...more] = there(x);
     assert.deepEqual([one?.method, one?.path, one?.body, more], ['POST', `/leave?u=${KEY}`, POST, []]);
     assert.deepEqual(Object.keys(one?.headers ?? {}).sort(), [
@@ -400,7 +405,6 @@ both(
     assert.equal(one?.headers['content-type'], 'application/x-www-form-urlencoded');
     // The mail itself is where it was, and nothing was written at its service.
     assert.deepEqual([x.mails.writes(), m.folder], [[], 'inbox']);
-    await w.end();
   },
 );
 

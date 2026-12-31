@@ -106,7 +106,8 @@ actor WorkJobs {
       throw .invalid
     }
     try place.lay(order.project, agent: order.agent)
-    var walls = WorkWalls(place: place, project: order.project, agent: order.agent)
+    var walls = WorkWalls(
+      place: place, project: order.project, output: place.output(order.job), agent: order.agent)
     walls.way = order.way == nil ? nil : way
     var ends: [Int32] = [-1, -1]
     if order.talks {
@@ -189,7 +190,8 @@ actor WorkJobs {
   func end(_ id: String, _ why: WorkEnd) async {
     guard let job = jobs[id], job.seen.state == .running, !job.isEnding else { return }
     jobs[id]?.isEnding = true
-    jobs[id]?.cause = jobs[id]?.cause ?? why
+    // Read from the copy: while a place in `jobs` is written, `jobs` may not be read.
+    jobs[id]?.cause = job.cause ?? why
     var status: Int32 = 0
     var isOver = false
     for look in 0... {
@@ -386,7 +388,7 @@ actor WorkJobs {
       ["/bin/bash", "-c", WorkWalls.canary, "canary", outside, "\(getpid())", "\(port)"],
       in: place.folder(project),
       environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": place.folder(project)],
-      walls: WorkWalls(place: place, project: project), input: nil, output: out)
+      walls: WorkWalls(place: place, project: project, output: out), input: nil, output: out)
     guard let pid else { return false }
     var status: Int32 = 0
     for _ in 0..<100 {

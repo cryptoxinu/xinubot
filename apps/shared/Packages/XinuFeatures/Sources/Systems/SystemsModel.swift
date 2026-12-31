@@ -11,7 +11,10 @@ final class SystemShelf {
   /// Under which name this device keeps them.
   static let name = "systems"
 
-  fileprivate var read: ListRead<SystemsAnswer>?
+  fileprivate var revision = 0
+  fileprivate var read: ListRead<SystemsAnswer>? {
+    didSet { revision += 1 }
+  }
   fileprivate var isCopy = true
 
   /// Lets go of what may still have words that were removed.
@@ -37,8 +40,9 @@ final class SystemsModel {
   private(set) var refused: [String: String] = [:]
   /// What a second yes would do, by the system: a device that was never the owner's had a part in that version.
   private(set) var secondYes: [String: SystemStateRequest.State] = [:]
-  /// The last runs of one of them, once they were asked for.
-  private(set) var runs: [String: [SystemRun]] = [:]
+  /// A step may finish between reading the list and opening its page. The new status and
+  /// its marks belong together until the next list arrives.
+  private var detail: (revision: Int, purges: Int, answer: SystemAnswer)?
 
   let bot: Slug?
   @ObservationIgnored let stage: Stage
@@ -98,18 +102,32 @@ final class SystemsModel {
     }
   }
 
-  /// How its last runs went. Without the Mac they are left out, and nothing keeps them.
+  func page(_ bot: Slug, _ slug: Slug) -> SystemAnswer? {
+    guard let listed = system(bot, slug) else { return nil }
+    if !isCopy, let detail, stage.host.isClean(detail.purges),
+      detail.answer.system.place == listed.place,
+      detail.revision == shelf.revision || detail.answer.system == listed
+    {
+      return detail.answer
+    }
+    return SystemAnswer(system: listed, runs: [])
+  }
+
+  /// Without the Mac the page shows only what this device kept of the list.
   func loadRuns(_ bot: Slug, _ slug: Slug) async {
-    let place = "\(bot)/\(slug)"
+    let revision = shelf.revision
     let purges = stage.host.purges
-    guard let data = try? await stage.host.read("/systems/\(place)"),
+    let place = "\(bot)/\(slug)"
+    guard !isCopy, let data = try? await stage.host.read("/systems/\(place)"),
       let answer = try? JSONDecoder().decode(SystemAnswer.self, from: data),
-      stage.host.isClean(purges)
+      answer.system.place == place, stage.host.isClean(purges), !isCopy
     else {
-      runs[place] = nil
+      if shelf.revision == revision { detail = nil }
       return
     }
-    runs[place] = answer.runs
+    if shelf.revision == revision || answer.system == system(bot, slug) {
+      detail = (revision, purges, answer)
+    }
   }
 
   /// What this device kept, for as long as the Mac has not answered.
@@ -183,7 +201,9 @@ final class SystemsModel {
       if SystemWords.isOfStranger(error) { secondYes[system.place] = state }
     }
     // Also after a refusal: something has changed that this page does not show yet.
+    let refreshRuns = detail?.answer.system.place == system.place
     await load()
+    if refreshRuns { await loadRuns(system.bot, system.slug) }
     return answer
   }
 

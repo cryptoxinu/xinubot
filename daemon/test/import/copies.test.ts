@@ -27,6 +27,16 @@ import {
 } from '../support/import-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { PROFILE_KEY, oldFolder, oldZip } from '../support/old-assistant.ts';
+import {
+  byHand,
+  everIn,
+  homeOf,
+  ofReader,
+  ownInstead,
+  rowsWith,
+  values,
+  withWork,
+} from '../support/take-back-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { pairAgain, rested, resume, resumeUnread } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -337,6 +347,98 @@ for (const [what, refOf] of SINGLE)
     await bringAgain(x, { root: oldFolder(t, OF_EACH) });
     assert.equal(linesOf(x), 4);
   });
+
+test('copies.older_backup: an import that was taken back whole stays away, with all that the owner had kept of it', async (t) => {
+  const disk = await diskOf(t);
+  const x = await importStart(t, { root: tempRoot(t), isNew: true, backup: backupOf(disk) });
+  const root = oldFolder(t, OF_EACH);
+  const { id } = await x.bring({ root });
+  const { known, routines } = await x.list(id);
+  const jobs = (y: ImportLab): number => y.count('SELECT count(*) FROM automations');
+  const own = jobs(x);
+  await x.accept(routines[0]?.proposalId ?? '', { signed: true });
+  await x.keepChats(
+    id,
+    known.map((k) => k.proposalId),
+  );
+  const notes = (y: ImportLab): string[] =>
+    y.d.store.readTx((r) => {
+      const view = y.d.host.port('homeRepo').view(r);
+      return [...(view?.list('') ?? [])].filter((p) =>
+        /We chose the oak|what is due/.test(view?.read(p) ?? ''),
+      );
+    });
+  const facts = (y: ImportLab): number => y.count("SELECT count(*) FROM facts WHERE origin = 'imported'");
+  assert.deepEqual([facts(x), notes(x).length, linesOf(x), jobs(x)], [1, 2, 4, own + 1]);
+  const set = await firstSet(x, disk);
+  await purge(x, id);
+  assert.deepEqual([facts(x), notes(x), linesOf(x)], [0, [], 0]);
+  await x.d.host.port('backupService').idle();
+  const older = { ...disk, root: join(dirname(disk.root), 'older') };
+  cpSync(disk.root, older.root, { recursive: true });
+  await x.d.stop();
+
+  const y = await putBack(t, older, set, x.d);
+  assert.deepEqual(
+    [facts(y), notes(y), linesOf(y), y.waiting()],
+    [0, [], 0, []],
+    'the set has brought it back',
+  );
+  assert.equal(jobs(y), own);
+});
+
+test('copies.older_backup: what the owner made under the names of an import that was taken back stays, also in a set from before', async (t) => {
+  const disk = await diskOf(t);
+  const x = await importStart(t, { root: tempRoot(t), isNew: true, backup: backupOf(disk) });
+  const { id, files } = await withWork(t, x);
+  const own = await ownInstead(x, files);
+  const jobs = (y: ImportLab): number => y.count("SELECT count(*) FROM automations WHERE bot = 'reader'");
+  const set = await firstSet(x, disk);
+  await purge(x, id);
+  assert.deepEqual([ofReader(x), jobs(x)], [own, 1]);
+  assert.deepEqual(rowsWith(x, 'Summarise the log.'), []);
+  assert.deepEqual(isKept(x, 'Summarise the log.'), []);
+  await x.d.host.port('backupService').idle();
+  const older = { ...disk, root: join(dirname(disk.root), 'older') };
+  cpSync(disk.root, older.root, { recursive: true });
+  await x.d.stop();
+
+  const y = await putBack(t, older, set, x.d);
+  assert.deepEqual([ofReader(y), jobs(y)], [own, 1]);
+  assert.deepEqual(rowsWith(y, 'Summarise the log.'), []);
+  assert.deepEqual(isKept(y, 'Summarise the log.'), []);
+});
+
+test('copies.older_backup: an import can be taken back after an older set was put back', async (t) => {
+  const disk = await diskOf(t);
+  const x = await importStart(t, { root: tempRoot(t), isNew: true, backup: backupOf(disk) });
+  await x.knew('Pet: a grey cat');
+  const had = values(x);
+  const { id } = await x.bring({ root: oldFolder(t, OF_EACH) });
+  const { known, routines } = await x.list(id);
+  await x.accept(routines[0]?.proposalId ?? '', { signed: true });
+  await x.keepChats(
+    id,
+    known.map((k) => k.proposalId),
+  );
+  const [[note = '', text = ''] = []] = Object.entries(homeOf(x, /\/notes\/|\/journal\//));
+  assert.match(text, /We chose the oak/);
+  await byHand(x, { [note]: `${text.trimEnd()}\n\nI painted it myself.\n` });
+  const set = await firstSet(x, disk);
+  const older = { ...disk, root: join(dirname(disk.root), 'older') };
+  cpSync(disk.root, older.root, { recursive: true });
+  await x.d.stop();
+
+  const y = await putBack(t, older, set, x.d);
+  assert.deepEqual([linesOf(y), values(y).length], [4, had.length + 1]);
+  await purge(y, id);
+  assert.deepEqual([linesOf(y), values(y), y.waiting()], [0, had, []]);
+  assert.deepEqual(await everIn(y, 'List what is due today.'), []);
+  const left = homeOf(y, /\/notes\/|\/journal\//);
+  assert.deepEqual(Object.keys(left), [note]);
+  assert.match(left[note] ?? '', /I painted it myself/);
+  assert.doesNotMatch(left[note] ?? '', /oak/);
+});
 
 test('copies.archive: one that went to a chat too stays there after a purge of its import, and goes with the message', async (t) => {
   const x = await importStart(t);

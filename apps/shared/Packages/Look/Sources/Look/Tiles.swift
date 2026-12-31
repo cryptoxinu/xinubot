@@ -130,8 +130,9 @@ public struct PageCard<Mark: View>: View {
   private let id: String
   private let mark: Mark
   private let action: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
 
-  /// `isWhole`: an address stands in the line, so it takes as many lines as it needs.
+  /// `isWhole`: an address stands in the line, so it takes as many lines as it needs, as every line of large letters does.
   public init(
     _ symbol: String, _ title: LocalizedStringKey, line: String, isWhole: Bool = false, id: String,
     action: @escaping () -> Void, @ViewBuilder mark: () -> Mark = { EmptyView() }
@@ -157,7 +158,9 @@ public struct PageCard<Mark: View>: View {
         .frame(minHeight: Size.key)
         Text(title).font(Letters.message.semibold).padding(.top, Space.card)
         Text(address: line).font(Letters.detail).foregroundStyle(Tint.text2)
-          .padding(.top, Space.hair).lineLimit(isWhole ? nil : 2).multilineTextAlignment(.leading)
+          .padding(.top, Space.hair)
+          .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : 2)
+          .multilineTextAlignment(.leading)
         Spacer(minLength: 0)
       }
       .foregroundStyle(Tint.ink)

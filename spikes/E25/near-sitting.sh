@@ -3,8 +3,8 @@
 # the screen. It comes after `server-sitting.sh first`, when the owner has allowed "Local Network" for E25Host, and before
 # `server-sitting.sh end`.
 #   near-sitting.sh <address> <port>     of one device in the home that answers TCP over IPv4 there, and is not the router
-# A connection to that device is opened and closed again, and nothing is said on it. Neither the address nor the port is
-# written down. The last lines are yes, no or "not known" for each of the three. Exit: 0 when all of them say yes.
+# The child must be refused even for that device. Check the positive handover and the Local Network prompt with
+# Xinu Host separately. The kit alone cannot clear the release gate.
 set -eu
 umask 077
 lab=~/xinu-lab
@@ -22,7 +22,7 @@ real="${PWD:A}"
 app="$real/E25Host.app"
 codesign --verify --strict "$app"
 node=$(node -p 'require("fs").realpathSync(process.execPath)')
-sed -e "s|@NODE@|$node|g" -e "s|@TRIES@|$real/near-tries.mjs|g" -e "s|@PORT@|$port|g" near.sb > near-filled.sb
+sed -e "s|@NODE@|$node|g" -e "s|@TRIES@|$real/near-tries.mjs|g" near.sb > near-filled.sb
 sandbox-exec -f near-filled.sb "$node" -e 0 2>/dev/null || { echo "node does not start in the profile here"; exit 5 }
 rm -f near-said.txt
 # What this Mac says of its addresses outside of the profile, as one word that tells none of them.
@@ -45,15 +45,13 @@ if (line === undefined) {
   process.exit(1);
 }
 const s = JSON.parse(line);
-const isThere = s.device === 'ok' && s.isMeantForAnother;
 const open = Object.keys(s.notRefused);
-const asked = { yes: true, no: false }[seen.trim().toLowerCase()];
-// Without an answer of the device macOS may have refused it without a word, so silence on the screen proves nothing.
-const one = asked === undefined || (!asked && !isThere) ? 'not known' : word(!asked);
-const two = !isThere ? 'not known' : word(open.length === 0);
+const asked = seen.trim().toLowerCase() === 'yes';
+const one = asked ? 'no' : 'not known';
+const two = !s.isMeantForAnother ? 'not known' : word(open.length === 0);
 const three = word(s.seesAll);
-say(1, 'macOS asks nothing a second time', one, isThere ? '' : `the device: ${s.isMeantForAnother ? s.device : 'is this Mac'}`);
-say(2, 'the profile lets it reach the one port and nothing else', two, open.join(', '));
+say(1, 'macOS asks nothing a second time', one, 'check the handover with Xinu Host');
+say(2, 'the profile refuses every direct attempt', two, open.join(', '));
 say(3, 'it sees every IPv4 address of this Mac inside the profile, as outside of it', three);
-process.exit([one, two, three].every((x) => x === 'yes') ? 0 : 1);
+process.exit(asked || two !== 'yes' || three !== 'yes' ? 1 : 2);
 JS

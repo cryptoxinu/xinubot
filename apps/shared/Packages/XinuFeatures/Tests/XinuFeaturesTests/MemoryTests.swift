@@ -167,6 +167,25 @@ import XinuSync
     #expect(surface == "purge" && parameters["refs"] == "imp_1\nimp_2")
   }
 
+  /// An earlier assistant that came over is on the page for as long as it can be taken back, also with nothing else there.
+  @Test func anImportCanBeTakenBackFromThePage() async throws {
+    let (demo, model) = try await open()
+    await demo.daemon.turn { daemon in
+      daemon.memory.things = []
+      daemon.memory.imports = [["id": .string("imp_1"), "at": .integer(1_775_203_200_000)]]
+    }
+    await model.read()
+    #expect(model.imports == [BroughtOver(id: "imp_1", at: 1_775_203_200_000)] && !model.isEmpty)
+    guard case .open(let surface, let parameters) = MessageAct.purge(model.imports[0].id) else {
+      Issue.record("no sheet")
+      return
+    }
+    #expect(surface == "purge" && parameters["refs"] == "imp_1")
+    await demo.daemon.turn { $0.memory.imports = [] }
+    await model.read()
+    #expect(model.imports.isEmpty)
+  }
+
   // MARK: Changing
 
   @Test func aForgottenThingStaysWithItsWayBack() async throws {

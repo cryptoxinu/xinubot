@@ -28,7 +28,7 @@ public struct WidgetFace<Content: Codable & Sendable & Equatable, Face: View>: V
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
           if shown.isOld(at: now) {
             Text("As of \(shown.asOf, format: .dateTime.weekday().hour().minute())")
-              .font(Letters.caption).foregroundStyle(Tint.text2)
+              .font(Letters.caption).foregroundStyle(Tint.text2).lineLimit(1)
           }
         }
         .privacySensitive()
@@ -114,7 +114,7 @@ public struct NeedsYouFace: View {
       VStack(alignment: .leading, spacing: 0) {
         face(one, Size.Avatar.sheet)
         Spacer(minLength: Space.xs)
-        Text(verbatim: one.bot.name).font(Letters.lead).lineLimit(1)
+        name(one.bot).font(Letters.lead)
         Text(words(one.kind)).font(Letters.second).foregroundStyle(Tint.text2).lineLimit(1)
       }
       .accessibilityElement(children: .combine)
@@ -124,7 +124,7 @@ public struct NeedsYouFace: View {
           HStack(spacing: Space.s) {
             face(entry, Size.Avatar.inbox)
             VStack(alignment: .leading, spacing: 0) {
-              Text(verbatim: entry.bot.name).font(Letters.second.medium)
+              name(entry.bot).font(Letters.second.medium)
               Text(words(entry.kind)).font(Letters.caption).foregroundStyle(Tint.text2)
             }
             .lineLimit(1)
@@ -139,6 +139,17 @@ public struct NeedsYouFace: View {
   }
 
   private var isMore: Bool { needs.hasOthers || needs.entries.count > Self.most }
+
+  /// In the square, prefer the first whole word to part of a name. VoiceOver still says it all.
+  private func name(_ bot: ShownBot) -> some View {
+    ViewThatFits(in: .horizontal) {
+      Text(verbatim: bot.name).fixedSize()
+      Text(verbatim: String(bot.name.prefix { !$0.isWhitespace })).fixedSize()
+      Text(verbatim: String(bot.name.prefix(1)))
+    }
+    .lineLimit(1)
+    .accessibilityLabel(Text(verbatim: bot.name))
+  }
 
   private func face(_ entry: NeedsYou.Entry, _ side: CGFloat) -> some View {
     ShownFace(entry.bot, state: .waiting, side: side).accessibilityHidden(true)
@@ -158,6 +169,7 @@ public struct NeedsYouFace: View {
 public struct NextTripFace: View {
   private let trip: NextTrip?
   private let now: Date
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(_ ahead: TripAhead, now: Date) {
     trip = ahead.next
@@ -167,10 +179,13 @@ public struct NextTripFace: View {
   public var body: some View {
     if let trip, !trip.isOver(at: now) {
       VStack(alignment: .leading, spacing: 0) {
-        Tile(symbol(trip.kind))
+        if !textSize.isAccessibilitySize {
+          Tile(symbol(trip.kind))
+        }
         Spacer(minLength: Space.xs)
-        Text(verbatim: trip.place).font(Letters.lead).lineLimit(2).exactly()
+        Text(verbatim: trip.place).font(Letters.lead).lineLimit(3).exactly()
         Text(verbatim: trip.when).font(Letters.second).foregroundStyle(Tint.text2).lineLimit(2)
+          .layoutPriority(1)
       }
       .accessibilityElement(children: .combine)
     } else {
@@ -192,6 +207,7 @@ public struct NextTripFace: View {
 public struct KeptViewFace: View {
   private let view: ShownViews.Entry?
   private let isWide: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(_ views: ShownViews, isWide: Bool) {
     view = views.views.first
@@ -213,6 +229,8 @@ public struct KeptViewFace: View {
           Text(verbatim: view.title).font(Letters.lead).lineLimit(3)
         }
       }
+    } else if !isWide && textSize.isAccessibilitySize {
+      QuietFace("square.dashed", "Tap “Show in Widgets”")
     } else {
       QuietFace("square.dashed", "Choose “Show in Widgets” in the menu of a view you kept")
     }

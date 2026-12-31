@@ -107,7 +107,8 @@ export function predicateKey(given: string, value: string): string {
   return qualifier === '' ? key : `${key}/${short(qualifier)}`;
 }
 
-const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|jpy|dollars?|euros?|pounds?|francs?|yen)(?![\\p{L}\\p{N}])|[%$€£¥]`;
+const MEASURE = 'mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?';
+const UNIT = `(?:${MEASURE}|k|m|thousand|million|percent|usd|eur|gbp|chf|jpy|dollars?|euros?|pounds?|francs?|yen)(?![\\p{L}\\p{N}])|[%$€£¥]`;
 const COUNT_WORD = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter';
 // Read fractions before integers. Otherwise the denominator of "1/2 tablet" can stand alone as a dose.
 const FRACTION = String.raw`(?:\d+\s*[/⁄]\s*\d+|[¼½¾⅐-⅞])`;
@@ -123,6 +124,12 @@ export const isTimed = (value: string): boolean => value.replace(ONLY_NOW, ' ').
 const ONLY_NOW = /(?<!\p{L})(?:now|instead|only)(?!\p{L})/giu;
 /** The amounts of money and medicine in a value: "5 mg", "€300", "EUR 300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
+const MEASURED = new RegExp(`^${NUMBER}\\s?(?:${MEASURE})$`, 'iu');
+/** One measured quantity and the name of what it measures, without a price or second amount. */
+export function hasMeasuredName(value: string): boolean {
+  const [amount, other] = amountsIn(value);
+  return amount !== undefined && other === undefined && MEASURED.test(amount) && nameOf(value) !== value;
+}
 export const besideAmounts = (value: string): string =>
   value
     .replace(AMOUNT, ' ')
