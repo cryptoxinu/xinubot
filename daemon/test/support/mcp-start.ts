@@ -69,12 +69,20 @@ export interface McpTest extends ConnectionsTest {
 }
 export const words = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
-/** Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has to end. */
-export async function inTime<T>(x: Pick<ConnectionsTest, 'clock'>, call: Promise<T>): Promise<T> {
+/**
+ * Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has
+ * to end. `isThere`: whether the daemon that was asked still runs. The call of one that is gone never ends, and nobody
+ * lets time pass for it, or the test would go on for ever behind its last line.
+ */
+export async function inTime<T>(
+  x: Pick<ConnectionsTest, 'clock'>,
+  call: Promise<T>,
+  isThere: () => boolean = () => true,
+): Promise<T> {
   let isOver = false;
   const mark = (): void => void (isOver = true);
   call.then(mark, mark);
-  while (!isOver) {
+  while (!isOver && isThere()) {
     await new Promise((r) => setTimeout(r, 20));
     await x.clock.advance(100);
   }
