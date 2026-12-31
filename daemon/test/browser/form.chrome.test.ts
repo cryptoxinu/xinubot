@@ -472,7 +472,9 @@ describe('what a form asks', { skip: noChrome }, () => {
   });
 
   test('press.one_message: of one press one request takes the message along, under whatever number and to whatever address', async () => {
-    for (const path of ['/desk', '/desk/2']) x.web.set(path, { body: 'ok' });
+    const desks = ['/desk', '/desk/2', '/desk/HD-20418'];
+    for (const path of desks) x.web.set(path, { body: 'ok' });
+    x.web.set('/leads/across', { status: 307, headers: { location: '/desk/HD-20418?case=HD-20417' } });
     for (const [path, status, id] of [
       ['/leads', 307, 'HD-20417'],
       ['/leads/away', 307, 'HD-20418'],
@@ -553,6 +555,14 @@ describe('what a form asks', { skip: noChrome }, () => {
           1,
           'untold',
         ],
+        [
+          'to one case by its path and to another one behind it',
+          'Order LK-20417',
+          [post('/desk/HD-20418', numbered(1))],
+          0,
+          'astray',
+        ],
+        ['led on to such an address', 'Order LK-20417', [post('/leads/across', numbered(1))], 0, 'untold'],
         ['led on within the case', 'Order LK-20417', [post('/leads', numbered(1))], 1],
         ['led on to another case', 'Order LK-20417', [post('/leads/away', numbered(1))], 0, 'untold'],
         ['led to another case after it', 'Order LK-20417', [post('/leads/after', numbered(1))], 0, 'untold'],
@@ -584,7 +594,7 @@ describe('what a form asks', { skip: noChrome }, () => {
           'untold',
         ],
       ];
-    const count = (): number => x.web.hits('/desk') + x.web.hits('/desk/2');
+    const count = (): number => desks.reduce((n, path) => n + x.web.hits(path), 0);
     for (const [n, [what, text, sends, arrives, how]] of ways.entries()) {
       x.web.set(`/one/${n}`, {
         body: `<textarea aria-label=Message></textarea><button type=button>Send</button><script>

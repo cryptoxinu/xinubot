@@ -283,24 +283,28 @@ function namedInBody(body: string): Named[] {
   }
   return found;
 }
-const allNamed = ({ url, body = '' }: Pick<Asked, 'url' | 'body'>): Named[] => [
-  ...fieldsIn(url),
-  ...namedInBody(body),
-];
+/** The version of an interface, as in `/api/v2/desk`. */
+const VERSION = /^v\d+(?:\.\d+)*$/i;
 /**
- * Whether a request names a case that is none of these. Whatever stands under such a name counts, however short it is. Of a
- * path a word is no case, as in `/chat/send`, and a number is one.
+ * Every case that a request names, by the one rule for what fits and for what does not. Whatever stands under the name of a
+ * case counts, however short it is. Of a path each step with a number in it does as well, whatever stands before it, for
+ * `/desk/20417` names a case too; a word there is none, as in `/chat/send`.
  */
+function casesOf({ url, body = '' }: Pick<Asked, 'url' | 'body'>): string[] {
+  const fields = [...fieldsIn(url), ...namedInBody(body)].filter(
+    ([name, value]) => isCaseName(name) && value.trim() !== '',
+  );
+  const steps = stepsIn(url).filter(
+    ([name, value]) => /\d/.test(value) && (isCaseName(name) || !VERSION.test(value)),
+  );
+  return [...fields, ...steps].map(([, value]) => value);
+}
+/** Whether a request names a case that is none of these. */
 export const namesOther = (r: Pick<Asked, 'url' | 'body'>, cases: readonly string[]): boolean =>
-  allNamed(r).some(([name, value]) => isCaseName(name) && value.trim() !== '' && !cases.includes(value)) ||
-  stepsIn(r.url).some(([name, value]) => isCaseName(name) && /\d/.test(value) && !cases.includes(value));
+  casesOf(r).some((x) => !cases.includes(x));
 /**
- * Whether a message goes to one of these cases, and to no other: its address or its body says so, under a name for it. What
- * the page shows proves nothing of where it sends.
+ * Whether a message goes to one of these cases, and to no other: its address or its body says so. What the page shows proves
+ * nothing of where it sends.
  */
 export const goesToCase = (r: Pick<Asked, 'url' | 'body'>, cases: readonly string[]): boolean =>
-  !namesOther(r, cases) &&
-  (stepsIn(r.url).some(([, value]) => cases.includes(value)) ||
-    allNamed(r).some(
-      ([name, value]) => cases.includes(value) && (isCaseName(name) || /session/i.test(name)),
-    ));
+  casesOf(r).length > 0 && !namesOther(r, cases);

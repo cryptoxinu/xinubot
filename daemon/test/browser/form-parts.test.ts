@@ -108,7 +108,8 @@ test('press.case: a message goes to the signed case when its address or its body
     [at, 'thread_id=t4711&text=Yes'],
     [at, '{"conversationId":"HD-20417","text":"Yes"}'],
     [at, '{"message":{"text":"Yes"},"conversation":{"id":"HD-20417"}}'],
-    [at, '{"session":"HD-20417","text":"Yes"}'],
+    [`${SITE}/api/v2/desk?case=HD-20417`, 'Yes'],
+    [`${at}/HD-20417/messages?case=HD-20417`, 'Yes'],
     [`${SITE}/chat/send?case=HD-20417`, '{"ticketId":"","thread":null,"text":"Yes"}'],
     [at, '--x\r\nContent-Disposition: form-data; name="case"\r\n\r\nHD-20417\r\n--x--\r\n'],
   ] as const)
@@ -119,11 +120,18 @@ test('press.case: a message goes to the signed case when its address or its body
     [at, 'It is about HD-20417'],
     [at, '{"text":"HD-20417"}'],
     [`${at}?text=HD-20417`, undefined],
+    // The visit to the site is no case.
+    [at, '{"session":"HD-20417","text":"Yes"}'],
     // It names another one, also beside the right one.
     [`${at}?case=HD-20418`, 'Yes'],
     [`${at}?case=HD-20417&case=HD-20418`, 'Yes'],
     [`${SITE}/tickets/HD-20418`, '{"case":"HD-20417"}'],
     [`${at}?case=HD-20417`, '{"conversation":{"id":"HD-20418"},"text":"Yes"}'],
+    // The path counts by the same rule, whatever stands before the number.
+    [`${at}/HD-20418/messages?case=HD-20417`, 'Yes'],
+    [`${at}/HD-20417/messages?case=HD-20418`, 'Yes'],
+    [`${at}/HD-20418/messages`, '{"caseId":"HD-20417","text":"Yes"}'],
+    [`${at}/123?case=HD-20417`, 'Yes'],
     // However short it is, and whatever it is made of.
     [`${at}?case=HD-20417`, '{"caseId":"123","text":"Yes"}'],
     [`${at}?case=HD-20417`, '{"caseId":7,"text":"Yes"}'],
