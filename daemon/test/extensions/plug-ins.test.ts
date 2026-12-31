@@ -95,6 +95,7 @@ test('parts.need_container: a program of a plug-in cannot be turned on, and says
     const items = [{ kind: 'thing_setting', key, value }];
     const said = await refusal(d.phone.change('POST', '/policy/pending', { items }));
     assert.deepEqual([said['code'], said['details']], ['unsupported', notBuilt], key);
+    assert.match(String(said['message']), /only once the bot has a Mac of its own|before the bot has a Mac/);
   }
   const [one] = await shown(d);
   assert.deepEqual(

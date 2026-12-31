@@ -8,7 +8,7 @@ import { plays, says } from '../kept/talk.ts';
 import { sign } from '../support/choice.ts';
 import { onOneDisk } from '../support/open-folder.ts';
 import { answersIn, does, macForWork } from '../support/work-lab.ts';
-import { TWO, installed, lab, settingOf, shown } from './support.ts';
+import { TWO, installed, lab, refusal, settingOf, shown } from './support.ts';
 
 const ORDER = 'Count the beans with the garden helper.';
 
@@ -41,6 +41,14 @@ test('shell.guest_parts: the program of a skill of somebody else runs in the bot
     one?.items.flatMap((i) => (i.kind === 'script' ? [i.unsupported] : [])),
     [undefined],
   );
+
+  // No program has a switch of its own, and with the bot's own Mac nobody is told to wait for one.
+  for (const key of [`${item.key}/scripts/count.sh@${script.sha256}`, 'extension:garden-helper:beds']) {
+    const asked = { items: [{ kind: 'thing_setting', key, value: 'allow' }] };
+    const no = await refusal(d.phone.change('POST', '/policy/pending', asked));
+    assert.deepEqual([no['code'], no['details']], ['unsupported', { kind: 'not_allowed' }], key);
+    assert.match(String(no['message']), /once you turn its skill on/);
+  }
 
   // What was "not built" before: the owner signs the skill with its program, by its digest.
   const value = settingOf(item.digest, { scripts: { 'scripts/count.sh': script.sha256 } });
