@@ -76,7 +76,7 @@ export function loginFor(
   const origin = its === undefined ? w.site : String(its['origin_url']);
   if (account !== null && (isClosed(account, run) || wasSent(r, run.rootId, account))) return null;
 
-  const way = its === undefined ? null : wayOf(its['config'], Number(its['binding']));
+  const way = its === undefined ? null : wayOf(its['config']);
   const bots = botsOf(r, run);
   const fit = r
     .prepare(

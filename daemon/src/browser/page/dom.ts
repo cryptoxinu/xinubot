@@ -64,6 +64,8 @@ export interface DomDocument {
   querySelectorAll(selector: string): ArrayLike<Dom>;
 }
 export interface DomEvent {
+  /** It comes from a person, or from what stands for one, and not from a script of the page. */
+  isTrusted: boolean;
   preventDefault(): void;
   stopImmediatePropagation(): void;
 }

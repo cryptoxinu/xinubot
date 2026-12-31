@@ -724,11 +724,15 @@ export class GatewayServer {
       ...{ deviceId: c.deviceId, clientOpId, route: caller.match.id },
       blindDigest: digestOf(req, ''),
     });
+    let answer: OpAnswer;
     try {
-      return claimed ? await h.run(q, c) : h.present(op, c, q);
+      answer = await (claimed ? h.run(q, c) : h.present(op, c, q));
     } catch (e) {
       throw bare(e);
     }
+    // A repeat can have waited for minutes, and nothing goes on to a device that has ended.
+    if (!claimed) this.#mayStill(caller);
+    return answer;
   }
 
   async #oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {

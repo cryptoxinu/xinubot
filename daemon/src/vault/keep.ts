@@ -41,11 +41,13 @@ const shown = (user: string | null): string | undefined =>
 
 /**
  * The one item that this login is a new version of. The one that was used for this connection, or else the only one of the
- * site with the same name; with another name it is another login (L18, rule 32).
+ * site with the same name; with another name it is another login (L18, rule 32). When somebody signs in who may be another
+ * person, the connection knows no login any more (`SiteAccounts.signedIn`). What was typed without a name is then a login of
+ * its own: that only one lies there says nothing of whose it is, and its name and the seed of its codes would go along.
  */
 function itemFor(r: Reader, site: Row, user: string | undefined): Row | undefined {
   const origin = String(site['origin_url']);
-  const way = wayOf(site['config'], Number(site['binding']));
+  const way = wayOf(site['config']);
   const there = r
     .prepare(
       `SELECT i.id, i.plain, i.version, v.envelope, v.host_wrap,
@@ -63,8 +65,7 @@ function itemFor(r: Reader, site: Row, user: string | undefined): Row | undefine
   const used = there.find((x) => x['id'] === way?.item);
   if (used !== undefined && !isOther(used)) return used;
   const same = there.filter((x) => typed !== undefined && nameOf(x) === typed);
-  if (same.length > 0) return same.length === 1 ? same[0] : undefined;
-  return there.length === 1 && there[0] !== undefined && !isOther(there[0]) ? there[0] : undefined;
+  return same.length === 1 ? same[0] : undefined;
 }
 
 /** What Xinu Host needs to seal it: the item that is there, if there is one, and for whom. */

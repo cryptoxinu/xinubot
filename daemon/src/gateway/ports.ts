@@ -403,10 +403,13 @@ export interface DeltaSink {
   lookScreen(deviceId: string): LookScreen | undefined;
 }
 
-/** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone. */
+/**
+ * Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone, which may wait for
+ * what the first one is still at.
+ */
 export interface TransientHandler<Q> {
   run(q: Q, c: CallContext): Promise<OpAnswer>;
-  present(op: TransientOp, c: CallContext, q: Q): OpAnswer;
+  present(op: TransientOp, c: CallContext, q: Q): OpAnswer | Promise<OpAnswer>;
 }
 
 /** A socket after its signed challenge. */

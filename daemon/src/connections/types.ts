@@ -235,7 +235,7 @@ export interface ConnectionDescriptor {
    */
   keepsApart?: true;
   /** Of one where the owner signs in on its own page: opens that, or gives the one that waits (change 1340). */
-  page?: { open(a: Account): Promise<PageOpened>; now(a: Account): PageOpened | null };
+  page?: { open(a: Account): Promise<PageOpened>; now(a: Account): Promise<PageOpened | null> };
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
   choices?(

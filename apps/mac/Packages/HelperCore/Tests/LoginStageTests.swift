@@ -304,6 +304,33 @@ private struct Bench {
     #expect(try b.values(next) == ["user": "ana", "password": "green-horse-8"])
   }
 
+  /// Somebody else may have signed in with a password alone. The daemon then names no item, and nothing of the login that
+  /// lies there goes into the new one. Where it names one, the name and the seed of the codes stay with it.
+  @Test(arguments: [true, false])
+  func aPasswordAloneTakesOverOnlyWhatIsNamed(isNamed: Bool) async throws {
+    let b = try Bench()
+    let old = try b.vault.seal(
+      login: [
+        VaultFieldBytes(name: "user", secret: false, value: SecretBytes(copying: "ana".utf8)),
+        VaultFieldBytes(name: "password", secret: true, value: SecretBytes(copying: "one".utf8)),
+        VaultFieldBytes(name: "seed", secret: true, value: SecretBytes(copying: "JBSWY3DP".utf8)),
+      ], item: "itm_01JZ0000000000000000000009", space: "personal", over: nil, for: nil)
+    let known = VaultKnown(
+      envelope: try #require(old.envelope), hostWrap: old.hostWrap, newest: 1, named: true)
+
+    let id = try await b.begin(fields: ["password"])
+    try await b.put(id, "password", "green-horse-8")
+    _ = try await b.release(id, try b.sign(try await b.seal(id), keep: true))
+    let sealed = try await b.keep(id, over: isNamed ? known : nil)
+    #expect(sealed.how == (isNamed ? .version : .new))
+    #expect((sealed.item == old.item) == isNamed && sealed.version == (isNamed ? 2 : 1))
+    #expect(
+      try b.values(sealed)
+        == (isNamed
+          ? ["user": "ana", "password": "green-horse-8", "seed": "JBSWY3DP"]
+          : ["password": "green-horse-8"]))
+  }
+
   /// The vault was never set up, nobody opens it any more, or the devices hold another key than this Mac: a login that was
   /// closed for the owner's key here would be lost, so this Mac keeps its way in until one key is agreed.
   @Test func aLoginIsClosedOnlyForAKeyThatTheDevicesHold() async throws {

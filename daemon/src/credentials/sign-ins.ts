@@ -12,6 +12,7 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
 import type { SheetLogins } from '../vault/keep.ts';
+import { forgetTried } from '../vault/use/rows.ts';
 import { type CodeSources, LOOK_MS } from './codes.ts';
 import type { Dark, Fill, Filled, FlowStep, Opened, Released } from './fill.ts';
 import { linkOf, writeLink } from './link.ts';
@@ -407,6 +408,7 @@ export class SignIns {
     if (why !== null) throw refusal(why);
     this.#p.store().tx((t) => {
       changeAttempt(t, a.id, { phase: 'sent' });
+      forgetTried(t, a.account);
     });
     a.phase = 'sent';
   }

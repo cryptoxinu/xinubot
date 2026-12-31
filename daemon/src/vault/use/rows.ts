@@ -181,21 +181,21 @@ export interface KnownWay {
   loginUrl: string | null;
   flow: FlowStep[];
 }
+/**
+ * One that code typed where the site shows no name. It is used for nothing until the owner has said of this very use that it
+ * is them, on a page that nobody has touched since: then `SiteAccounts.signedIn` makes it the known one. Any other sign-in at
+ * the account takes it away.
+ */
 interface Tried extends KnownWay {
   binding: number;
+  /** The use that typed it. */
+  attempt: string;
 }
 const record = (v: unknown): JsonObject => JSON.parse(typeof v === 'string' ? v : '{}') as JsonObject;
 
-/**
- * The way that worked the last time. Where the site shows no name the owner says that it is them, on a card that ends
- * later: the account has a higher `binding` from then on, and so what was tried right before it is known to work.
- */
-export function wayOf(config: unknown, binding: number): KnownWay | null {
-  const { kept, tried } = record(config) as { kept?: unknown; tried?: unknown };
-  const last = tried as Tried | undefined;
-  if (last !== undefined && last.binding < binding) return last;
-  return (kept as KnownWay | undefined) ?? null;
-}
+/** The way that worked the last time, by what the site or the owner said of it. */
+export const wayOf = (config: unknown): KnownWay | null =>
+  ((record(config) as { kept?: unknown }).kept as KnownWay | undefined) ?? null;
 /** A login that the site refused. The same version is not typed again. */
 export function isRefused(config: unknown, item: string, version: number): boolean {
   const { refused } = record(config) as { refused?: { item: string; version: number } };
@@ -212,6 +212,12 @@ export function noteRefused(t: Tx, account: string, of: { item: string; version:
     `UPDATE accounts SET config = json_set(json_remove(config, '$.kept', '$.tried'), '$.refused', json(?))
      WHERE id = ? AND kind = 'site'`,
   ).run([JSON.stringify(of), account]);
+}
+/** Another login goes into the page: what the owner says of it afterwards is not said of the one before. */
+export function forgetTried(t: Tx, account: string): void {
+  t.prepare("UPDATE accounts SET config = json_remove(config, '$.tried') WHERE id = ? AND kind = 'site'").run(
+    [account],
+  );
 }
 /** The site signs in otherwise than the last time, so the owner is asked again. */
 export function forgetWay(t: Tx, account: string): void {

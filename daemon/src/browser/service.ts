@@ -717,14 +717,23 @@ export class Browser implements BrowserService {
     // Whoever was signed in there is so no more, whatever becomes of this one.
     this.sites.begins(site.account);
     [o.hold, o.address, o.title] = ['owner_sign_in', site.signInUrl, ''];
-    await this.#in(o, (page) => page.open(site.signInUrl), {
-      opens: true,
-      holder: true,
-      asOwner: true,
-      signal,
-    });
+    const attempt = o.typed;
+    o.typed = null;
+    const typed = await this.#in(
+      o,
+      async (page) => {
+        const alone = attempt === null ? null : await page.watched();
+        await page.open(site.signInUrl);
+        alone?.opened();
+        // A page that does not say whether it asks for a login counts as one that does.
+        if (attempt === null || alone === null || (await page.asksToSignIn().catch(() => 'form')) !== null)
+          return null;
+        return { attempt, isUntouched: async () => o.page === page && (await alone.holds()) };
+      },
+      { opens: true, holder: true, asOwner: true, signal },
+    );
     await this.#toFront(o);
-    const { cardId, until, end } = this.challenges.signIn(o, site);
+    const { cardId, until, end } = this.challenges.signIn(o, site, typed);
     // No run takes the page over at the end.
     if (o.runId === null) void end.promise.then(() => this.#leaveDoor(o));
     return { cardId, until };
@@ -783,6 +792,10 @@ export class Browser implements BrowserService {
       .catch(() => undefined)
       .finally(() => signal.removeEventListener('abort', end));
     signal.throwIfAborted();
+  }
+  /** For whoever asks once more, while the browser may still be starting. */
+  async doorNow(account: string): Promise<OnPage | null> {
+    return (await this.#opening.get(account)) ?? this.atDoor(account);
   }
   /** What waits there for the owner now. */
   atDoor(account: string): OnPage | null {
@@ -860,20 +873,23 @@ export class Browser implements BrowserService {
 
   /**
    * The tab for the one module that types a login (L18a): from here on nobody sees it or does anything in it, a bot, a
-   * viewer and the owner alike, and nothing that began before goes on in it.
+   * viewer and the owner alike, and nothing that began before goes on in it. `opens`: it is led to its address after this, so
+   * a tab that nobody has used yet gets its page now.
    */
-  async darken(o: OpenTab): Promise<void> {
+  async darken(o: OpenTab, { opens = false }: { opens?: boolean } = {}): Promise<void> {
     if (this.#frozen.has(o.space))
       throw new XinuError('conflict', 'the owner has the browser now', { reason: 'owner_in_control' });
     if (o.hold !== null && o.hold !== 'owner_sign_in')
       throw new XinuError('lease_limit', 'somebody holds this tab', { reason: o.hold });
     const before = o.hold;
+    // Another login goes into it now.
+    o.typed = null;
     o.hold = 'fill';
     this.#changed();
     try {
       await o.queue;
       await this.tabs.clearAbove(o);
-      await this.inDark(o, (page) => new LoginPage(page, this.#p.clock).stopPictures());
+      await this.inDark(o, (page) => new LoginPage(page, this.#p.clock).stopPictures(), { opens });
     } catch (e) {
       this.lighten(o, before);
       throw e;
@@ -887,10 +903,17 @@ export class Browser implements BrowserService {
   wasKeptOut(o: OpenTab): boolean {
     return o.page?.guard.take().refused?.why === HOLDS_SECRET;
   }
-  /** `act` is code of ours, and nothing that it gives back is of the page. A page that went is not opened again for it. */
-  inDark<T>(o: OpenTab, act: (page: PageView) => Promise<T>): Promise<T> {
+  /**
+   * `act` is code of ours, and nothing that it gives back is of the page. A page that went is not opened again for it, unless
+   * it `opens` the tab: then an empty one will do.
+   */
+  inDark<T>(
+    o: OpenTab,
+    act: (page: PageView) => Promise<T>,
+    { opens = false }: { opens?: boolean } = {},
+  ): Promise<T> {
     if (o.hold !== 'fill') throw new XinuError('conflict', 'this tab is not held for a sign-in');
-    return this.#in(o, act, { stays: true, holder: true, asOwner: true });
+    return this.#in(o, act, { opens, stays: !opens, holder: true, asOwner: true });
   }
   /**
    * The cover of the sign-in: a page of the site, loaded anew, in place of everything that was typed into. It is empty

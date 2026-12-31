@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, HelperMethod, HelperParams, JsonObject, OwnerSigned } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
-import { type CardEnd, Challenges } from '../../src/browser/challenges.ts';
+import { type CardEnd, Challenges, type TypedLogin } from '../../src/browser/challenges.ts';
 import type { Seen, Site } from '../../src/browser/sites.ts';
 import { NO_PAGE, type OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
@@ -101,6 +101,8 @@ function bench(t: TestContext) {
     codes: null as ReturnType<SignInsParts['codes']>,
     /** Whether the vault takes logins in, and whether the owner is still asked about the device. */
     ...{ keeps: false, isHeld: false },
+    /** What the page has fields for. */
+    asks: ['username', 'password'] as ('username' | 'password')[],
   };
   const light = (): void => void (tab.hold = 'owner_sign_in');
   const over = (o: FillOrder, done: Filled): Filled => {
@@ -149,7 +151,7 @@ function bench(t: TestContext) {
         await at.open?.();
         return {
           ...{ dark: { back: 'owner_sign_in' as const }, address: x.opens.address, document: 'doc-1' },
-          ...{ fields: ['username' as const, 'password' as const], close: light },
+          ...{ fields: x.asks, close: light },
         };
       },
       again: async () => {
@@ -159,7 +161,7 @@ function bench(t: TestContext) {
       },
       run: (o: FillOrder) => {
         last = o;
-        return take(o, () => o.release(['username', 'password']));
+        return take(o, () => o.release(x.asks));
       },
     },
     tabOf: (card) => (card === x.cardId && x.cards?.isWaiting(tab.id) !== false ? tab : null),
@@ -904,7 +906,7 @@ void test('stage.code_twice: while a code is on its way no other stage takes its
 });
 
 /** The same with the real card of a run, and what the run is told by it: now, and by a process that saw nothing of it. */
-function withCard(t: TestContext) {
+function withCard(t: TestContext, typed: TypedLogin | null = null) {
   const x = bench(t);
   const run = 'run_01JZ0000000000000000000001';
   x.store.tx((r) => {
@@ -920,16 +922,19 @@ function withCard(t: TestContext) {
   });
   Object.assign(x.tab, { runId: run, space: 'work', address: PAGE });
   let looks: () => Seen | boolean | Promise<Seen | boolean> = () => as(3);
+  /** What the account is told of who has signed in. */
+  const claims: Seen[] = [];
   const cards = new Challenges({
     ...{ clock: x.clock, store: () => x.store, pin: () => undefined, unpin: () => undefined },
     keep: () => undefined,
     isOver: () => Promise.resolve(looks()),
-    claim: (r, { binding }) =>
-      Number(
-        r
-          .prepare("UPDATE accounts SET binding = binding + 1, state = 'ok' WHERE id = ? AND binding = ?")
-          .run([ACCOUNT, binding]).changes,
-      ) > 0,
+    claim(r, seen) {
+      claims.push(seen);
+      const { changes } = r
+        .prepare("UPDATE accounts SET binding = binding + 1, state = 'ok' WHERE id = ? AND binding = ?")
+        .run([ACCOUNT, seen.binding]);
+      return Number(changes) > 0;
+    },
   });
   let isFull = false;
   cards.onEnd((r, e) => {
@@ -938,9 +943,9 @@ function withCard(t: TestContext) {
     return decided;
   });
   x.cards = cards;
-  x.cardId = cards.signIn(x.tab, x.site).cardId;
+  x.cardId = cards.signIn(x.tab, x.site, typed).cardId;
   return {
-    ...{ x, cards, sees: (fn: typeof looks) => void (looks = fn) },
+    ...{ x, cards, claims, sees: (fn: typeof looks) => void (looks = fn) },
     /** From here on nothing that is decided with a card can be written. */
     fills: () => void (isFull = true),
     done: () => cards.look(x.tab.id, { asked: 'owner' }),
@@ -970,6 +975,45 @@ void test('end.pending_look: Give up wins over a late observation of the account
   assert.equal(await pending, false);
   assert.equal(a.cards.endOf(a.x.cardId), 'expired');
   assert.deepEqual([a.heard(), a.x.stands()], ['denied', 'needs_sign_in 3']);
+});
+
+void test('end.whose_word: the owner confirms the login that code typed there, while nobody else can have signed in', async (t) => {
+  const said = async (asked: 'owner' | 'run', isUntouched: (() => boolean) | null): Promise<unknown[]> => {
+    const order: string[] = [];
+    const a = withCard(
+      t,
+      isUntouched === null
+        ? null
+        : {
+            attempt: 'act_1',
+            isUntouched: () => {
+              order.push('asked');
+              return Promise.resolve(isUntouched());
+            },
+          },
+    );
+    a.sees(() => {
+      order.push('looked');
+      return as(3);
+    });
+    assert.equal(await a.cards.look(a.x.tab.id, { asked }), true);
+    return [...order, ...a.claims.map((c) => c.attempt)];
+  };
+  assert.deepEqual(await said('owner', () => true), ['looked', 'asked', 'act_1']);
+  assert.deepEqual(await said('owner', () => false), ['looked', 'asked', undefined], 'nobody can tell');
+  assert.deepEqual(await said('owner', null), ['looked', undefined], 'the page still asked for a login');
+  assert.deepEqual(await said('run', () => true), ['looked', undefined], 'nobody has said anything');
+});
+
+void test('end.sheet_after: a login of the sheet takes the place of the one that waited for the owner’s word', async (t) => {
+  const x = bench(t);
+  x.change(
+    `UPDATE accounts SET config = '{"tried":{"item":"itm_1","version":1,"binding":3,"attempt":"act_1"}}'`,
+  );
+  x.page = () => no('unconfirmed');
+  await x.whole();
+  assert.equal(x.typed.length, 1);
+  assert.equal(x.config().includes('tried'), false);
 });
 
 void test('end.one_place: account, attempt, link and card say the same, whoever ends it', async (t) => {
@@ -1232,6 +1276,43 @@ void test('keep.next_version: a new password is the next version of that login, 
     kept(x).map((i) => (i as unknown[]).at(-1)),
     [{ user: NAME }, { user: 'canary-alex' }],
   );
+});
+
+void test('keep.another_person: a password without a name goes to the login of this connection, and never to one of somebody else', async (t) => {
+  const x = keeping(t);
+  const item = (): string => (way(x) as { item: string }).item;
+  const versions = (): unknown[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare('SELECT id, version FROM vault_items ORDER BY rowid')
+        .all()
+        .map((i) => [i['id'], i['version']]),
+    );
+  const alone = async (password: string): Promise<void> => {
+    x.asks = ['password'];
+    const a = await x.begin();
+    const { token } = await x.signIns.put(a.stageId, 'password', password, DEVICE);
+    assert.equal((await x.fill(x.body(a, token ?? assert.fail('no token'), true))).kept, true);
+  };
+  await again(x, CANARY);
+  const first = item();
+  await alone('canary-8890-Heron');
+  assert.deepEqual(versions(), [[first, 2]], 'the connection knows whose it is');
+
+  // Somebody signs in who may be another person: the connection then knows no login (`sites.known_login`).
+  x.change("UPDATE accounts SET config = json_remove(config, '$.kept')");
+  await alone('canary-5512-Finch');
+  const second = item();
+  assert.notEqual(second, first);
+  assert.deepEqual(versions(), [
+    [first, 2],
+    [second, 1],
+  ]);
+  const fields = x.store.readTx((r) =>
+    r.prepare('SELECT fields FROM vault_versions WHERE item_id = ?').get([second]),
+  );
+  const names = (JSON.parse(String(fields?.['fields'])) as { name: string }[]).map((f) => f.name);
+  assert.deepEqual(names, ['password'], 'nothing of the one before went along');
 });
 
 void test('keep.their_word: at a site without a name it is kept once the owner has said that it is them', async (t) => {

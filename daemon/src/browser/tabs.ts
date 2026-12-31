@@ -65,6 +65,8 @@ export interface OpenTab {
   keepsOut: ((url: URL) => boolean) | null;
   /** The document that code looked at after it had typed a login, or `NO_PAGE`. The bot gets this one or an empty page. */
   covered: string | null;
+  /** The use of the vault whose login was typed here, until the owner is asked whether it is them. */
+  typed: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;
   /** Its page was opened anew, and whoever reads it next is told so. */
@@ -165,7 +167,7 @@ export class Tabs {
       },
       ...{
         above: [],
-        ...{ keepsOut: null, covered: null, isEnding: false },
+        ...{ keepsOut: null, covered: null, typed: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),
