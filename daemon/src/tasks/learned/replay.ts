@@ -1,5 +1,7 @@
 import type { BrowserAct } from '../../browser/classify.ts';
-import type { Browser } from '../../browser/service.ts';
+import { leadsOutOf } from '../../browser/page/guard.ts';
+import type { Judged } from '../../browser/page/tab.ts';
+import type { Browser, Order } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { Snapshot } from '../../browser/types.ts';
 import { XinuError } from '../../errors.ts';
@@ -10,10 +12,12 @@ import { type Used, isOtherField, shows, spelt } from '../lookup/planned.ts';
 import type { Control } from './build.ts';
 import { type LearnedStep, type LearnedSteps, inputOf } from './types.ts';
 
+/** The reason in such an error, which stays with it on its way through the browser. */
+export const CHANGED_PAGE = 'page_changed';
 /** The page is not as it was when the steps were learned: a model has to look (rule 84). */
 export class PageChanged extends XinuError {
   constructor(what: string) {
-    super('tool_failed', `the page has changed: ${what}`, { reason: 'page_changed' });
+    super('tool_failed', `the page has changed: ${what}`, { reason: CHANGED_PAGE });
     this.name = 'PageChanged';
   }
 }
@@ -61,6 +65,11 @@ export interface ReplayParts {
   /** The names of the cells without one of which a line is no row. */
   needs: readonly string[];
 }
+/** What was put into a control, and how it is known there. */
+interface Filled {
+  at: Control;
+  isIt: (now: string) => boolean;
+}
 const LOOK_AGAIN_MS = 1_000;
 /** So often a page of results without a row is looked at again. */
 const ROWS_COME = 4;
@@ -70,9 +79,13 @@ const originOf = (url: string): string => URL.parse(url)?.origin ?? '';
  * Takes the learned steps on a page that stands at the front of its site (rule 84). It knows the steps of the closed list
  * and nothing else, types values of the plan alone, and looks after each step whether that came about. What the page says
  * is compared with names and never followed. The steps are good for the one origin at which they were proved: the page, the
- * control that is used and the rows that are read are all of it, and "www." before its name is another one.
+ * control that is used, where it leads and the rows that are read are all of it, and "www." before its name is another one.
+ * Until the way is gone the browser lets the page go nowhere else, also when the site itself leads on.
  */
-export async function replay(
+export const replay = (way: Pick<LearnedSteps, 'origin' | 'steps'>, p: ReplayParts): Promise<Replayed> =>
+  p.browser.within(p.tab, way.origin, () => goes(way, p));
+
+async function goes(
   { origin, steps }: Pick<LearnedSteps, 'origin' | 'steps'>,
   p: ReplayParts,
 ): Promise<Replayed> {
@@ -80,7 +93,7 @@ export async function replay(
   const controls = new Map<string, Control>();
   const out: Replayed = { read: [], used: [] };
   /** What was put into the page since it was last sent off. */
-  let filled: { at: Control; isIt: (now: string) => boolean }[] = [];
+  let filled: Filled[] = [];
   const requireHere = (is: string): void => {
     if (is !== origin) throw new PageChanged('it leads to another site');
   };
@@ -102,22 +115,38 @@ export async function replay(
     if (c === undefined) throw new PageChanged('a step names nothing');
     return c;
   };
-  const does = async (c: Control, make: (ref: string) => BrowserAct): Promise<void> => {
+  const requireIts = ({ isIt }: Filled, { text, entry }: { text: string; entry?: string | null }): void => {
+    if (!isIt(text) && !isIt(entry ?? ''))
+      throw new PageChanged('a field holds something else than was put in');
+  };
+  /** `holds`: what must stand in the page when it is done. */
+  const does = async (
+    c: Control,
+    make: (ref: string) => BrowserAct,
+    holds: readonly Filled[] = [],
+  ): Promise<void> => {
     const { snapshotId: id, ref } = await one(c);
+    const fields = await Promise.all(holds.map(async (field) => ({ field, at: await one(field.at) })));
     const act = make(ref);
-    const check = (now: Parameters<typeof requireSearch>[0]): void => {
+    const requireFit = (now: Judged): void => {
       p.going();
-      // It can stand in a frame of the page.
-      requireHere(now.origin);
+      // It can stand in a frame of the page, and its name says nothing of where it leads.
+      if (leadsOutOf(origin, now)) throw new PageChanged('it leads to another site');
       requireSearch(now, { origin, label, name: c.name });
     };
-    check(await b.judge(tab, id, act, signal));
+    requireFit(await b.judge(tab, id, act, signal));
+    const check: Order['check'] = async (judged, page) => {
+      requireFit(judged);
+      // The pointer is there already, and a page can have made something else of its fields for that.
+      const now = await Promise.all(fields.map(({ at }) => page.textNow(at)));
+      fields.forEach(({ field }, i) => requireIts(field, now[i] ?? { text: '' }));
+      p.going();
+    };
     const done = await b.carry(tab, { id, act, check }, signal);
     if (done.seen !== undefined) seen(done.seen);
   };
-  const requireFilled = async ({ at, isIt }: (typeof filled)[number]): Promise<void> => {
-    const { text, entry = '' } = await b.text(b.tabs.view(tab), await one(at));
-    if (!isIt(text) && !isIt(entry)) throw new PageChanged('a field holds something else than was put in');
+  const requireFilled = async (field: Filled): Promise<void> => {
+    requireIts(field, await b.text(b.tabs.view(tab), await one(field.at)));
   };
   const types = async (step: Extract<LearnedStep, { do: 'type' | 'choose' }>): Promise<void> => {
     const c = controlOf(step.ref);
@@ -143,8 +172,8 @@ export async function replay(
   const presses = async (c: Control): Promise<void> => {
     if (filled.length > 0) await look();
     for (const x of filled) await requireFilled(x);
+    await does(c, (ref) => ({ kind: 'click', ref }), filled);
     filled = [];
-    await does(c, (ref) => ({ kind: 'click', ref }));
     await look();
   };
 

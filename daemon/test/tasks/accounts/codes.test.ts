@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import type { Judged } from '../../../src/browser/page/tab.ts';
 import type { Browser } from '../../../src/browser/service.ts';
 import { codeState } from '../../../src/tasks/accounts/applied.ts';
+import { XinuError } from '../../../src/errors.ts';
 import type { PageLine } from '../../../src/tasks/lookup/page.ts';
 import type { ToolContext } from '../../../src/tools/types.ts';
 import { TypedCodes, fieldSink, planField } from '../../../src/vault/sinks/page.ts';
-import type { KeptItem } from '../../../src/vault/use/items.ts';
+import { type KeptItem, PAGE_FIELD } from '../../../src/vault/use/items.ts';
 import { CODE, lookupLab, pageOf } from '../../support/lookup-lab.ts';
 
 // A code of the owner: whether a place took it is read off its page, and it goes into its own site alone (rules 72 to 78).
@@ -81,11 +82,17 @@ const judged = (o: { origin?: string; role?: string; inputType?: string } = {}):
     line: { role: o.role ?? 'textbox', name: 'Company code' },
     facts: { takesText: true, ...(o.inputType === undefined ? {} : { inputType: o.inputType }) },
   }) as unknown as Judged;
-const played = (now: () => Judged, typed: string[] = [], kept: unknown[] = []): Browser =>
+const played = (
+  now: () => Judged,
+  typed: string[] = [],
+  kept: unknown[] = [],
+  requireAlone: (tab: unknown, origin: string) => void = () => undefined,
+): Browser =>
   ({
     tabs: { get: () => ({ id: 'lse_1' }) },
     judged: now,
     labelsOf: () => ({}),
+    requireAlone,
     carry: (_: unknown, o: { act: { text: string }; only?: string; check: (j: Judged) => void }) =>
       Promise.try(() => {
         kept.push(o.only);
@@ -108,12 +115,25 @@ test('code-own-site: a code is typed only at its own site, only into a field, an
       kept,
       'run_1',
     );
-  assert.deepEqual(plan(judged()).place, { kind: 'service', origin: RONDO, field: 'page' });
+  assert.deepEqual(plan(judged()).place, { kind: 'service', origin: RONDO, field: PAGE_FIELD });
   const no = { code: 'policy_blocked' };
   assert.throws(() => plan(judged({ origin: 'https://rondo.example.partner.example' })), no);
   assert.throws(() => plan(judged({ role: 'button' })), no);
   assert.throws(() => plan(judged({ inputType: 'password' })), no);
   assert.throws(() => plan(judged(), { ...KEPT, kind: 'login' }), no);
+  // Beside a tab that could take it along nobody is asked for it.
+  const asked: string[] = [];
+  const crowded = played(
+    () => judged(),
+    [],
+    [],
+    (_, origin) => {
+      asked.push(origin);
+      throw new XinuError('policy_blocked', 'another tab');
+    },
+  );
+  assert.throws(() => planField(crowded, AT, KEPT, 'run_1'), no);
+  assert.deepEqual(asked, [RONDO]);
 });
 
 test('code-own-site: a page that changed its field right before the letters gets none', async () => {

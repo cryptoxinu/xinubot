@@ -4,7 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { readRun } from '../../src/engine/rows.ts';
 import { commandPlace } from '../../src/vault/sinks/command.ts';
 import { planRequest, requestText } from '../../src/vault/sinks/request.ts';
-import { useOf } from '../../src/vault/use/items.ts';
+import { PAGE_FIELD, useOf } from '../../src/vault/use/items.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { filesIn, finds as found, withTables } from '../support/spellings.ts';
 import { MADE_UP, type UseLab, finds, gives, onlyIn, reads, says, useLab } from '../support/vault-use-lab.ts';
@@ -125,6 +125,7 @@ test('always.not_in_a_page: a field of a page is asked for each time, also where
   const item = await x.keepKey();
   await x.owner.choose(item, 'always', {
     places: [
+      { kind: 'service', origin: ORIGIN, field: PAGE_FIELD },
       { kind: 'service', origin: ORIGIN, field: 'page' },
       { kind: 'service', origin: ORIGIN, field: 'authorization' },
     ],
@@ -136,7 +137,9 @@ test('always.not_in_a_page: a field of a page is asked for each time, also where
       const place = { kind: 'service', origin: ORIGIN, field } as const;
       return useOf(r, readRun(r, run), { item, field: 'key', place })?.isAlways;
     });
-  assert.deepEqual([isAlways('authorization'), isAlways('page')], [true, false]);
+  assert.equal(isAlways(PAGE_FIELD), false);
+  // A header or a field of a request can be called “page” too, and is still one of a request.
+  assert.deepEqual([isAlways('authorization'), isAlways('page')], [true, true]);
 });
 
 test('always.no_outside_text: once the run has read what somebody else wrote, the owner sees the next request first', async (t) => {

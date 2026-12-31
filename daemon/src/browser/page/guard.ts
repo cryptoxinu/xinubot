@@ -24,7 +24,10 @@ export const HOLDS_SECRET = 'it would carry what was typed to sign in';
 /** Of a tab in which a code of the owner was typed. Its addresses can hold that code, so none of them is kept either. */
 export const STAYS_THERE =
   'a code of the owner stands in this tab, so it stays at the site of that code: open the address in another tab';
-const UNSAID: ReadonlySet<string> = new Set([HOLDS_SECRET, STAYS_THERE]);
+/** Of any other tab that shares cookies and storage with that one. */
+export const BESIDE_CODE =
+  'a code of the owner stands in another tab at this site, so a page of it opens here only by its address';
+const UNSAID: ReadonlySet<string> = new Set([HOLDS_SECRET, STAYS_THERE, BESIDE_CODE]);
 /** What a document may do that reaches one origin alone. What it has inside itself goes on as before. */
 export const policyFor = (origin: string): string =>
   [
@@ -42,6 +45,15 @@ export const isElsewhere = (address: string, origin: string): boolean => {
   const url = URL.parse(address);
   return url === null || (!NOWHERE.has(url.protocol) && url.origin !== origin);
 };
+/** Whether a control stands in a document of another origin, or its form or its link leads to one. */
+export function leadsOutOf(
+  origin: string,
+  now: { origin: string; url: string | null; facts: { form?: { actionOrigin: string } } | null },
+): boolean {
+  const to = now.facts?.form?.actionOrigin ?? origin;
+  const leads = now.url !== null && /^https?:/i.test(now.url) ? now.url : origin;
+  return now.origin !== origin || to !== origin || isElsewhere(leads, origin);
+}
 export interface Refusal {
   url: string;
   why: string;

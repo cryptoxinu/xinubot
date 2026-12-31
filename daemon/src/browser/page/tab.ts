@@ -238,6 +238,7 @@ export class Tab {
   #to: readonly string[] = [];
   /** In each document: what lets no form be sent while its fields are filled in. */
   readonly #stops = new Map<Frame, JSHandle<ReturnType<typeof stopSending>>>();
+  #keptTo: string | null = null;
   /** The lines that the page holds open, by their addresses: nothing that goes through them can be held back. */
   readonly #lines = new Map<object, string>();
   #dialog: { type: string; message: string } | null = null;
@@ -437,9 +438,14 @@ export class Tab {
       if (this.#hasLineOut(origin)) throw new XinuError('policy_blocked', NOT_KEPT);
       const late = (): Error => new XinuError('policy_blocked', NOT_KEPT);
       await withDeadline(this.#p.clock, ACT_MS, this.#shutIn(origin), late);
+      this.#keptTo = origin;
     } catch (e) {
       throw e instanceof XinuError ? e : new XinuError('policy_blocked', NOT_KEPT);
     }
+  }
+  /** The one origin that every part of it is kept to. Null: it is not, or not all of it could be. */
+  get keptTo(): string | null {
+    return this.#keptTo;
   }
   #hasLineOut(origin: string): boolean {
     const own = origin.replace(/^http/, 'ws');
@@ -1270,6 +1276,18 @@ export class Tab {
   entry(at: { snapshotId: string; ref: string }): string | null {
     const look = this.#look;
     return (look?.id === at.snapshotId ? look.known.get(at.ref)?.raw?.chosen : undefined) || null;
+  }
+
+  /** Both as they are at this very moment: since the last look the page can have put something else there. */
+  async textNow(at: { snapshotId: string; ref: string }): Promise<{ text: string; entry: string | null }> {
+    const look = this.#look;
+    const known = look?.id === at.snapshotId ? look.known.get(at.ref) : undefined;
+    const then = known?.raw ?? null;
+    const raw = then === null ? null : await this.#rawOf(at.ref);
+    if (look === null || known === undefined || then === null || raw === null) throw stale();
+    if (identityOf(raw) !== identityOf(then)) throw stale();
+    look.known.set(at.ref, { ...known, raw });
+    return { text: await this.text(at), entry: this.entry(at) };
   }
 
   /** The text of the one element that the owner has pointed at. Null: it is not there, or there are several. */

@@ -10,8 +10,8 @@ import { botsOf, isSeenIn } from './plan.ts';
 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 
-/** What stands for the field of a page, beside the headers and the fields of a request. */
-export const PAGE_FIELD = 'page';
+/** What stands for the field of a page. With its space it is the name of no header and of no field of a request. */
+export const PAGE_FIELD = 'page field';
 /**
  * A page can do with a code what it likes, unlike a service that gets one request. So the owner is asked for each code in
  * a page, whatever "Always" says of the site.

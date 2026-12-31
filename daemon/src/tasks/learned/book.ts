@@ -18,6 +18,11 @@ export const BY_CODE = `system:${JOB}`;
 const DAY_MS = 86_400_000;
 /** So often within a week new steps are learned for a site whose page has changed. After that it wants a look (rule 86). */
 const PER_WEEK = 2;
+/**
+ * So long a proof holds. That it has led nowhere stands in the notes of a run, which are kept for 90 days: no proof outlives
+ * the word against it.
+ */
+const GOOD_FOR_MS = 80 * DAY_MS;
 /** So many versions back a file of steps is looked for among those that were proved here. */
 const VERSIONS = 20;
 
@@ -34,6 +39,8 @@ export interface SiteSteps {
   usable(r: Reader, at: AtSite): LearnedSteps | null;
   /** The steps that code has proved here, whether or not it may take them now. */
   proved(r: Reader, at: AtSite): LearnedSteps | null;
+  /** Whether they have led nowhere since they were proved, or that was too long ago: until a new proof no code goes by them. */
+  isVoid(r: Reader, at: AtSite): boolean;
   /** The way to the results that the owner has shown, while code has proved none there (rule 102). */
   shown(r: Reader, at: AtSite): LearnedSteps | null;
   /** Whether what a model finds there now may become steps. */
@@ -48,6 +55,7 @@ export interface SiteSteps {
 export const NO_STEPS: SiteSteps = {
   usable: () => null,
   proved: () => null,
+  isVoid: () => false,
   shown: () => null,
   mayLearn: () => false,
   needsLook: () => false,
@@ -55,6 +63,9 @@ export const NO_STEPS: SiteSteps = {
   keep: () => undefined,
 };
 
+/** One proof of a place. The same steps that are proved once more are another one. */
+const proofOf = (source: string, { version, provedAt }: LearnedSteps): string =>
+  `${source} ${version} ${provedAt}`;
 export const stepsFile = (bot: string, task: string, origin: string): string =>
   `${folderOf(bot, task)}/${fileOf(new URL(origin).host)}`;
 /** The steps of a site as its file holds them. A file that somebody else wrote and that is none counts as not there. */
@@ -105,12 +116,19 @@ export class StepBook implements SiteSteps {
   usable(r: Reader, at: AtSite): LearnedSteps | null {
     const { row, source } = at;
     const steps = this.proved(r, at);
-    if (steps === null) return null;
+    if (steps === null || this.isVoid(r, at)) return null;
     // Once they have led nowhere in this run, a model does the rest of it.
     if (row.look?.missed?.includes(source.id) === true) return null;
     // Steps that go by themselves rest for a day after a site has sent the browser away (rule 61).
     const since = this.#p.clock.now() - DAY_MS;
     return wasRefused(r, source.origin, since) || this.#wasOver(r, at, since) ? null : steps;
+  }
+  isVoid(r: Reader, at: AtSite): boolean {
+    const steps = this.proved(r, at);
+    if (steps === null) return false;
+    if (this.#p.clock.now() - Date.parse(steps.provedAt) > GOOD_FOR_MS) return true;
+    const proof = proofOf(at.source.id, steps);
+    return this.#runsWith(r, at.row, { list: 'voided', entry: proof, since: 0 }) > 0;
   }
   /** One that came with a task from somewhere else is not theirs, whatever it says of itself (rule 89). */
   shown(r: Reader, { row, task, source }: AtSite): LearnedSteps | null {
@@ -130,10 +148,13 @@ export class StepBook implements SiteSteps {
   }
   #wasMendedOften(r: Reader, { row, source }: AtSite): boolean {
     const since = this.#p.clock.now() - 7 * DAY_MS;
-    return this.#runsWith(r, row, { list: 'mended', source: source.id, since }) >= PER_WEEK;
+    return this.#runsWith(r, row, { list: 'mended', entry: source.id, since }) >= PER_WEEK;
   }
-  missed(t: Tx, { row, source }: AtSite, isMissed: boolean): void {
+  missed(t: Tx, at: AtSite, isMissed: boolean): void {
+    const { row, source } = at;
+    const steps = this.proved(t, at);
     this.#note(t, row, 'missed', source.id, isMissed);
+    if (steps !== null) this.#note(t, row, 'voided', proofOf(source.id, steps), isMissed);
   }
 
   keep(t: Tx, at: AtSite, { origin, steps }: Way): void {
@@ -172,26 +193,26 @@ export class StepBook implements SiteSteps {
     );
   }
   #wasOver(r: Reader, { row, source }: AtSite, since: number): boolean {
-    return this.#runsWith(r, row, { list: 'over', source: source.id, since }) > 0;
+    return this.#runsWith(r, row, { list: 'over', entry: source.id, since }) > 0;
   }
-  /** In how many runs of this task a place stands in one of the lists that a run keeps. */
+  /** In how many runs of this task a place, or a proof of it, stands in one of the lists that a run keeps. */
   #runsWith(
     r: Reader,
     { bot, task }: Pick<TaskRun, 'bot' | 'task'>,
-    o: { list: 'over' | 'mended'; source: string; since: number },
+    o: { list: 'over' | 'mended' | 'voided'; entry: string; since: number },
   ): number {
     const n = r
       .prepare(
         `SELECT count(*) AS n FROM task_runs t WHERE t.bot = ? AND t.task = ? AND t.created_at > ?
            AND EXISTS (SELECT 1 FROM json_each(t.plan, ?) WHERE value = ?)`,
       )
-      .get([bot, task, o.since, `$.look.${o.list}`, o.source])?.['n'];
+      .get([bot, task, o.since, `$.look.${o.list}`, o.entry])?.['n'];
     return Number(n ?? 0);
   }
-  #note(t: Tx, row: TaskRun, list: 'missed' | 'mended', source: string, isIn: boolean): void {
+  #note(t: Tx, row: TaskRun, list: 'missed' | 'mended' | 'voided', entry: string, isIn: boolean): void {
     // As it is now: whoever holds the row can have read it before the page was looked at.
     const look = taskRunAt(t, row.id)?.look ?? { used: {}, over: [] };
-    const others = (look[list] ?? []).filter((x) => x !== source);
-    writeNote(t, row, { look: { ...look, [list]: isIn ? [...others, source] : others } });
+    const others = (look[list] ?? []).filter((x) => x !== entry);
+    writeNote(t, row, { look: { ...look, [list]: isIn ? [...others, entry] : others } });
   }
 }

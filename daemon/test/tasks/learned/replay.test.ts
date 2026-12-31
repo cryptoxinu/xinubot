@@ -2,12 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrowserAct } from '../../../src/browser/classify.ts';
 import type { Judged } from '../../../src/browser/page/tab.ts';
-import type { Browser } from '../../../src/browser/service.ts';
-import type { OpenTab } from '../../../src/browser/tabs.ts';
+import type { Browser, Order } from '../../../src/browser/service.ts';
+import type { OpenTab, PageView } from '../../../src/browser/tabs.ts';
+import type { AtSite, SiteSteps, Way } from '../../../src/tasks/learned/book.ts';
+import { traceOf } from '../../../src/tasks/learned/build.ts';
 import { PageChanged, type Replayed, replay } from '../../../src/tasks/learned/replay.ts';
 import type { LearnedStep } from '../../../src/tasks/learned/types.ts';
+import { ByCode, type ByCodeParts } from '../../../src/tasks/lookup/by-code.ts';
+import type { Work } from '../../../src/tasks/lookup/desk.ts';
 import { linesOf } from '../../../src/tasks/lookup/page.ts';
 import { shows } from '../../../src/tasks/lookup/planned.ts';
+import type { ToolContext } from '../../../src/tools/types.ts';
+import { FakeClock } from '../../support/fake-clock.ts';
 
 // Code goes a learned way on a page that is played here (L89f): only at the origin that was proved, and only while each
 // field holds what the plan says. Anything else is a page that has changed, and a model looks.
@@ -38,6 +44,10 @@ interface Page {
   takes?: (fields: Fields, name: string, text: string) => void;
   /** The words of a chosen entry, of which the value is a sign of the site. */
   entry?: (name: string) => string;
+  /** Where the form of a control sends it, and where its link leads. */
+  leads?: (name: string) => { form?: string; link?: string };
+  /** What the page makes of its fields once the pointer stands on the button. */
+  hover?: (fields: Fields) => void;
   outline?: string[];
   frames?: { ref: string; origin: string }[];
   steps?: LearnedStep[];
@@ -46,16 +56,29 @@ interface Page {
 function goes({ at = SITE, results = at, ...o }: Page) {
   const did: string[] = [];
   const visited: string[] = [];
+  const within: string[] = [];
   const fields: Fields = {};
   let url = `${at}/`;
   const nameOf = (ref: string): string => NAMES[Number(ref.slice(1))] ?? assert.fail(ref);
   const judged = (act: BrowserAct): Judged => {
     const name = 'ref' in act ? nameOf(String(act.ref)) : '';
-    return { origin: o.stands?.(name) ?? new URL(url).origin, class: 'read' } as Judged;
+    const { form = new URL(url).origin, link = null } = o.leads?.(name) ?? {};
+    return {
+      ...{ origin: o.stands?.(name) ?? new URL(url).origin, class: 'read', url: link },
+      facts: { form: { actionOrigin: form } },
+    } as Judged;
   };
   const page = () => ({ snapshotId: 's1', tab: 't1', url, title: '', outline: '', truncated: false });
+  const textOf = ({ ref }: { ref: string }) => ({
+    text: fields[nameOf(ref)] ?? '',
+    entry: o.entry?.(nameOf(ref)) ?? null,
+  });
   const browser = {
-    tabs: { view: (tab: OpenTab) => tab },
+    tabs: { view: (tab: OpenTab) => ({ ...tab, url }) },
+    within: (_: unknown, origin: string, work: () => Promise<unknown>) => {
+      within.push(origin);
+      return work();
+    },
     look: () => Promise.resolve(page()),
     visit: (_: unknown, to: string) => {
       visited.push(to);
@@ -65,13 +88,13 @@ function goes({ at = SITE, results = at, ...o }: Page) {
     locate: (_: unknown, { name }: { name: string }) =>
       Promise.resolve(NAMES.includes(name) ? [{ snapshotId: 's1', ref: `e${NAMES.indexOf(name)}` }] : []),
     judge: (_: unknown, __: string, act: BrowserAct) => Promise.resolve(judged(act)),
-    text: (_: unknown, { ref }: { ref: string }) => {
-      const entry = o.entry?.(nameOf(ref));
-      return Promise.resolve({ text: fields[nameOf(ref)] ?? '', ...(entry === undefined ? {} : { entry }) });
-    },
-    carry: (_: unknown, { act, check }: { act: BrowserAct; check: (now: Judged) => void }) =>
-      Promise.try(() => {
-        check(judged(act));
+    text: (_: unknown, at: { ref: string }) => Promise.resolve(textOf(at)),
+    carry: (_: unknown, { act, check }: Order) =>
+      Promise.try(async () => {
+        if (act.kind === 'click') o.hover?.(fields);
+        await check(judged(act), {
+          textNow: (at: { ref: string }) => Promise.resolve(textOf(at)),
+        } as unknown as PageView);
         const name = 'ref' in act ? nameOf(String(act.ref)) : '';
         did.push(name);
         if (act.kind === 'click') url = `${results}/results`;
@@ -95,7 +118,7 @@ function goes({ at = SITE, results = at, ...o }: Page) {
         needs: ['total'],
       },
     );
-  return { did, visited, run };
+  return { did, visited, within, browser: browser as unknown as Browser, run };
 }
 
 test('learned.origin: a way is good for the very origin at which it was proved, and "www." is another one', async () => {
@@ -181,4 +204,87 @@ test('learned.values: a day counts in another spelling only where that can be re
     assert.equal(day('2027-04-03', now), false, now);
   assert.deepEqual([day('2027-03-19', '19/03/2027'), day('2027-03-19', '03/19/2027')], [true, true]);
   assert.equal(shows('8', { input: 'dates', part: 'length', text: '7' }, '2027-03-12 to 2027-03-19'), false);
+});
+
+test('learned.destination: a control of the same name that leads to another site by now is not used', async () => {
+  const leads = (name: string, to: { form?: string; link?: string }) =>
+    goes({ leads: (n) => (n === name ? to : {}) });
+  for (const to of [{ form: 'https://partner.example' }, { form: WWW }, { link: `${WWW}/found` }]) {
+    const x = leads('Search', to);
+    await assert.rejects(x.run(), PageChanged);
+    assert.deepEqual(x.did, ['Where to', 'From day'], `${JSON.stringify(to)}: it was pressed`);
+  }
+  const field = leads('Where to', { form: 'https://partner.example' });
+  await assert.rejects(field.run(), PageChanged);
+  assert.deepEqual(field.did, [], 'a form of another site was filled in');
+
+  const own = leads('Search', { form: SITE, link: `${SITE}/found` });
+  await own.run();
+  assert.deepEqual([own.did, own.within], [NAMES, [SITE]], 'the browser is told how far it may go');
+});
+
+test('learned.live_fields: what a page puts into a field while the pointer comes to the button stops the press', async () => {
+  for (const name of ['Where to', 'From day']) {
+    const x = goes({ hover: (fields) => (fields[name] = '') });
+    await assert.rejects(x.run(), PageChanged);
+    assert.deepEqual(x.did, ['Where to', 'From day'], `${name}: it was pressed`);
+  }
+  const same = goes({ hover: (fields) => (fields['Where to'] = 'LISBON') });
+  await same.run();
+  assert.deepEqual(same.did, NAMES);
+});
+
+test('learned.void: the same steps are proved again on the live page once they have led nowhere, and not before', async () => {
+  const proves = async (isVoid: boolean, page: Page = {}) => {
+    const x = goes(page);
+    const kept: Way[] = [];
+    const known = {
+      v: 1,
+      version: 1,
+      provedAt: '2027-01-10T08:00:00.000Z',
+      origin: SITE,
+      steps: STEPS,
+    } as const;
+    const steps = {
+      ...{ proved: () => known, mayLearn: () => true, isVoid: () => isVoid },
+      keep: (_: unknown, __: AtSite, way: Way) => void kept.push(way),
+    } as unknown as SiteSteps;
+    const inputs = [
+      { name: 'place', value: 'Lisbon' },
+      { name: 'dates', value: '2027-03-12 to 2027-03-19' },
+    ];
+    const none = { prepare: () => ({ all: () => [], get: () => undefined }) };
+    const work = <T>(fn: (t: unknown) => T): T => fn(none);
+    const failed: unknown[] = [];
+    const code = new ByCode({
+      ...{ clock: new FakeClock(), store: () => ({ readTx: work, tx: work }), blobs: () => ({}) },
+      ...{
+        browser: () => x.browser,
+        desk: { at: () => ({ row: { runId: 'run_1', inputs }, task: {} }) },
+        steps,
+      },
+      ...{ wait: () => Promise.resolve(), capture: () => Promise.resolve(undefined), offers: () => [] },
+      whole: () => Promise.resolve({ lines: linesOf(ROWS.join('\n')), url: `${SITE}/results`, frames: [] }),
+      failed: (_: string, e: unknown) => void failed.push(e),
+    } as unknown as ByCodeParts);
+    const trace = [
+      ...traceOf(STEPS),
+      { did: 'read', kind: 'Flights', row: { role: 'listitem' }, cells: { total: { label: 'Total' } } },
+    ];
+    const source = { id: 'farefinch', label: 'Farefinch', origin: SITE };
+    const signal = new AbortController().signal;
+    await code.prove(
+      { runId: 'run_1', source, trace, used: [] } as unknown as Work,
+      { id: 't1' } as OpenTab,
+      { runId: 'run_1', signal, stopping: signal } as unknown as ToolContext,
+    );
+    assert.deepEqual(failed, []);
+    return { kept, did: x.did };
+  };
+  assert.deepEqual(await proves(false), { kept: [], did: [] }, 'what holds is not proved once more');
+  const again = await proves(true);
+  assert.deepEqual(again.did, NAMES, 'code has not gone the way again');
+  assert.deepEqual(again.kept, [{ origin: SITE, steps: STEPS }]);
+  const gone = await proves(true, { leads: (n) => (n === 'Search' ? { form: WWW } : {}) });
+  assert.deepEqual(gone.kept, [], 'steps that lead elsewhere were kept');
 });

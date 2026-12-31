@@ -45,6 +45,8 @@ export const computerOf = (space: string): ComputerId => `cmp_browser_${space}`;
 export interface OpenTab {
   readonly id: string;
   readonly runId: string | null;
+  /** The same for a tab and for every window that its page has opened: each of them can lead another one away. */
+  readonly group: string;
   readonly space: string;
   readonly as: TabAs;
   /** The one device at home that this tab is for, and nothing else opens in it (R-732). */
@@ -67,6 +69,8 @@ export interface OpenTab {
   covered: string | null;
   /** The origin for which a code of the owner was typed here: until the tab closes nothing of it leaves for another one. */
   codeAt: string | null;
+  /** While code goes a learned way: the one origin that it may go to, and it opens no window. */
+  within: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;
   /** Its page was opened anew, and whoever reads it next is told so. */
@@ -85,6 +89,13 @@ export function labelsOfTab({ as, home, space }: Pick<OpenTab, 'as' | 'home' | '
     as === 'public' ? (home === undefined ? null : `home:${home.address}`) : sourceRef(as.account);
   const mine = source === null ? {} : { private: true, privateSources: [source] };
   return { ...NONE, spaces: [space], untrusted: true, ...mine };
+}
+
+export const NO_FILE = 'no file is taken from it';
+/** Nobody can take a code out of a picture or a file, so none is made of a page that can show one (rule 35). */
+export function requireNoCode(o: Pick<OpenTab, 'codeAt'>, so: string): void {
+  if (o.codeAt !== null)
+    throw new XinuError('policy_blocked', `a code of the owner was typed in this tab, so ${so}`);
 }
 
 export interface TabsParts {
@@ -145,7 +156,10 @@ export class Tabs {
 
   /** Waits in the line and answers when the tab may open. */
   async lease(
-    w: Pick<OpenTab, 'runId' | 'space' | 'as' | 'home' | 'chrome'> & { bound?: number | null },
+    w: Pick<OpenTab, 'runId' | 'space' | 'as' | 'home' | 'chrome'> & {
+      bound?: number | null;
+      group?: string;
+    },
     o: { wait: boolean; signal: AbortSignal },
   ): Promise<OpenTab> {
     const { runId } = w;
@@ -156,6 +170,7 @@ export class Tabs {
     const mine: OpenTab = {
       ...{
         bound: null,
+        group: id,
         ...w,
         id,
         page: null,
@@ -167,7 +182,7 @@ export class Tabs {
       },
       ...{
         above: [],
-        ...{ keepsOut: null, covered: null, codeAt: null, isEnding: false },
+        ...{ keepsOut: null, covered: null, codeAt: null, within: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),
@@ -347,11 +362,11 @@ export class Tabs {
    * has a lease, since its document can come long after the act that opened it.
    */
   async adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean> {
-    const { runId, space, as, home, chrome, bound } = from;
+    const { runId, space, as, home, chrome, bound, group } = from;
     let mine: OpenTab | null = null;
     try {
       const signal = new AbortController().signal;
-      mine = await this.lease({ runId, space, as, home, chrome, bound }, { wait: false, signal });
+      mine = await this.lease({ runId, space, as, home, chrome, bound, group }, { wait: false, signal });
       from.opened.push(mine.id);
       const adopted = mine;
       await this.#made(adopted, () => make(adopted));

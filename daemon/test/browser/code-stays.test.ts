@@ -3,14 +3,16 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Page } from 'playwright-core';
 import type { BrowserAct } from '../../src/browser/classify.ts';
+import { CodeSites } from '../../src/browser/code-sites.ts';
 import { browserModule } from '../../src/browser/module.ts';
-import { Guard, isElsewhere, policyFor } from '../../src/browser/page/guard.ts';
+import { BESIDE_CODE, Guard, STAYS_THERE, isElsewhere, policyFor } from '../../src/browser/page/guard.ts';
 import { type Judged, Tab } from '../../src/browser/page/tab.ts';
 import type { Browser, Order } from '../../src/browser/service.ts';
 import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import { browserTool } from '../../src/tools/browser/browser-tool.ts';
 import type { VaultUsePort } from '../../src/vault/use/port.ts';
+import { putAdList } from '../support/browser-lab.ts';
 import { filesWith } from '../support/computer-lab.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
 import { FakeClock } from '../support/fake-clock.ts';
@@ -25,7 +27,7 @@ const OTHER = 'https://other.example';
 const CODE = 'QUILL-4471-ZX';
 
 /** The guard of a page whose Chrome only writes down what it is told. */
-async function guarded() {
+async function guarded(why: (url: URL) => string | null = () => null) {
   const sent: { method: string; params: Record<string, unknown> }[] = [];
   const hears = new Map<string, (e: unknown) => void>();
   const cdp = {
@@ -36,7 +38,7 @@ async function guarded() {
     },
   };
   const page = { context: () => ({ newCDPSession: () => Promise.resolve(cdp) }), on: () => undefined };
-  const guard = await Guard.on(page as unknown as Page, { why: () => null });
+  const guard = await Guard.on(page as unknown as Page, { why });
   /** What becomes of something that is about to leave the page, or of an answer that has come. */
   const pauses = (url: string, more: Record<string, unknown> = {}) => {
     sent.length = 0;
@@ -165,10 +167,11 @@ async function parted(...parts: string[]) {
 
 test('code-stays: parts of another site leave the page before the code comes, as do workers, and no line stays open', async () => {
   const x = await parted(SITE, OTHER, 'null');
-  assert.equal(x.tab.refuseWindow(), false);
+  assert.deepEqual([x.tab.refuseWindow(), x.tab.keptTo], [false, null]);
   x.line('wss://shop.example.com/live');
   await x.tab.keepTo(SITE);
   assert.equal(x.did[0], 'guarded', 'the guard comes first');
+  assert.equal(x.tab.keptTo, SITE);
   assert.deepEqual(x.did.slice(1), [
     ...[`told ${SITE}`, `told ${SITE}`, `told ${OTHER}`, `removed ${OTHER}`, 'told null', 'removed null'],
     'worker ended',
@@ -180,6 +183,7 @@ test('code-stays: parts of another site leave the page before the code comes, as
   const talks = await parted();
   talks.line('wss://other.example/live');
   await assert.rejects(talks.tab.keepTo(SITE), codeIs('policy_blocked'));
+  assert.equal(talks.tab.keptTo, null, 'it counts as kept, and a part of it goes on');
 });
 
 type Fields = { label: string; value: string | null; isFilled: boolean }[];
@@ -193,6 +197,58 @@ const judged = (
     facts: control(o.name ?? 'Send', { form: form({ actionOrigin: o.to ?? SITE }) }),
     raw: { form: { fields: o.fields ?? [], hidden: [] } },
   }) as unknown as Judged;
+
+type Played = ReturnType<typeof stateOf>;
+const stateOf = (url: string) => ({
+  ...{ now: judged(), keeps: true, url, title: 'Tents', outline: '' },
+  keptTo: null as string | null,
+});
+/** A page that only writes down what is done in it. */
+function played(state: Played, log: string[]): PageView {
+  const notes = <T>(what: string, value: T): Promise<T> => {
+    log.push(what);
+    return Promise.resolve(value);
+  };
+  return {
+    page: { isClosed: () => false, close: () => Promise.resolve(), bringToFront: () => Promise.resolve() },
+    get url() {
+      return state.url;
+    },
+    get origin() {
+      return new URL(state.url).origin;
+    },
+    get keptTo() {
+      return state.keptTo;
+    },
+    ...{ challenge: null, mayAsk: false, frameUrls: [] },
+    title: () => Promise.resolve(state.title),
+    judged: () => state.now,
+    judgedNow: () => Promise.resolve(state.now),
+    keepTo: (origin: string) => {
+      log.push(`kept to ${origin}`);
+      if (!state.keeps) return Promise.reject(new Error('it goes on'));
+      state.keptTo = origin;
+      return Promise.resolve();
+    },
+    act: async (_: string, act: BrowserAct, __: string[], again: () => Promise<void>) => {
+      await again();
+      return notes(act.kind, { outcome: 'done' });
+    },
+    open: (url: string) => {
+      state.url = url;
+      return notes(`opens ${url}`, undefined);
+    },
+    letGo: () => Promise.resolve(),
+    asksForPassword: () => Promise.resolve(false),
+    snapshot: () =>
+      Promise.resolve({
+        ...{ snapshotId: 'snp_2', url: state.url, title: state.title },
+        ...{ outline: state.outline, truncated: false },
+      }),
+    picture: () => notes('picture', Buffer.from('a picture')),
+    print: () => notes('print', { bytes: Buffer.from('a page'), mediaType: 'image/png' }),
+  } as unknown as PageView;
+}
 
 /** The real browser of the daemon with a played page, and Xinu Host as far as it takes a code out of texts. */
 async function lab(t: TestContext) {
@@ -217,57 +273,30 @@ async function lab(t: TestContext) {
       h.provide('helper', { call: () => Promise.resolve(null) } as unknown as Helper);
       h.provide('vaultUse', vault);
     },
-    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })],
+    more: (root, web) => {
+      putAdList(root, []);
+      return [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })];
+    },
   });
   const browser = x.p.port('browser') as Browser;
   const w = await x.p.atWork();
   await browser.begin();
+  browser.ads.load();
   const about = { runId: w.run.id, space: SPACE, as: 'public', chrome: SPACE } as const;
-  const o: OpenTab = await browser.tabs.lease(about, { wait: false, signal: new AbortController().signal });
-  const log: string[] = [];
-  const state = { now: judged(), keeps: true, url: `${SITE}/tents`, title: 'Tents', outline: '' };
-  const notes = <T>(what: string, value: T): Promise<T> => {
-    log.push(what);
-    return Promise.resolve(value);
+  const tabAt = async (url: string) => {
+    const o: OpenTab = await browser.tabs.lease(about, { wait: false, signal: new AbortController().signal });
+    const [log, state] = [[] as string[], stateOf(url)];
+    o.page = played(state, log);
+    return { o, log, state };
   };
-  o.page = {
-    page: { isClosed: () => false, close: () => Promise.resolve(), bringToFront: () => Promise.resolve() },
-    get url() {
-      return state.url;
-    },
-    get origin() {
-      return new URL(state.url).origin;
-    },
-    ...{ challenge: null, mayAsk: false, frameUrls: [] },
-    title: () => Promise.resolve(state.title),
-    judged: () => state.now,
-    judgedNow: () => Promise.resolve(state.now),
-    keepTo: (origin: string) => {
-      log.push(`kept to ${origin}`);
-      return state.keeps ? Promise.resolve() : Promise.reject(new Error('it goes on'));
-    },
-    act: async (_: string, act: BrowserAct, __: string[], again: () => Promise<void>) => {
-      await again();
-      return notes(act.kind, { outcome: 'done' });
-    },
-    open: (url: string) => notes(`opens ${url}`, undefined),
-    letGo: () => Promise.resolve(),
-    asksForPassword: () => Promise.resolve(false),
-    snapshot: () =>
-      Promise.resolve({
-        ...{ snapshotId: 'snp_2', url: state.url, title: state.title },
-        ...{ outline: state.outline, truncated: false },
-      }),
-    picture: () => notes('picture', Buffer.from('a picture')),
-    print: () => notes('print', { bytes: Buffer.from('a page'), mediaType: 'image/png' }),
-  } as unknown as PageView;
+  const { o, log, state } = await tabAt(`${SITE}/tents`);
   const carries = (act: BrowserAct, more: Partial<Order> = {}) =>
     browser.carry(o, { id: 'snp_1', act, check: () => void log.push('looks'), ...more });
   /** As the sink of the vault does it. */
   const gives = () => carries({ kind: 'type', ref: 'e1', text: CODE, replace: true }, { only: SITE });
   const does = (args: JsonObject) => x.call(w, 'browser', { tab: o.id, ...args });
   const presses = () => does({ op: 'act', snapshotId: 'snp_1', action: { kind: 'click', ref: 'e2' } });
-  return { x, w, browser, o, log, state, host, carries, gives, does, presses };
+  return { x, w, browser, o, log, state, host, tabAt, carries, gives, does, presses };
 }
 const press: BrowserAct = { kind: 'click', ref: 'e2' };
 
@@ -404,4 +433,127 @@ test('code-unseen: where a control leads and what is typed beside it are written
   // Without a code in the tab the owner reads the page as it is.
   tab.codeAt = null;
   assert.ok((await stated()).includes(`Page: ${at}`));
+});
+
+test('code-alone: no code is typed while another tab could take it along, and a later one there is kept to the site first', async (t) => {
+  const d = await lab(t);
+  const near = await d.tabAt(`${SITE}/help`);
+  await assert.rejects(d.gives(), codeIs('policy_blocked'));
+  assert.deepEqual([d.log.splice(0), d.o.codeAt], [['looks'], null], 'it was typed all the same');
+  assert.throws(
+    () => d.browser.requireAlone(d.o, SITE),
+    codeIs('policy_blocked'),
+    'the owner was asked for it',
+  );
+
+  near.state.url = `${OTHER}/`;
+  await d.gives();
+  assert.equal(d.log.at(-1), 'type');
+  await d.browser.visit(near.o, `${SITE}/again`);
+  assert.deepEqual(near.log, [`kept to ${SITE}`, `opens ${SITE}/again`]);
+  await assert.rejects(d.browser.visit(near.o, `${OTHER}/`), codeIs('policy_blocked'));
+  // One that cannot be kept there does not open it.
+  const loose = await d.tabAt(`${OTHER}/`);
+  loose.state.keeps = false;
+  await assert.rejects(d.browser.visit(loose.o, `${SITE}/again`));
+  assert.deepEqual(loose.log, [`kept to ${SITE}`]);
+  await d.w.end();
+});
+
+test('code-alone: what shares cookies, storage or an opener with the tab counts, and nothing else does', () => {
+  let n = 0;
+  type View = { url: string; frameUrls?: string[]; keptTo?: string | null };
+  const view = (v: View) => ({ frameUrls: [], keptTo: null, ...v });
+  const tab = (v: View | null, more: object = {}): OpenTab => {
+    n += 1;
+    return {
+      ...{ id: `tab_${n}`, group: `tab_${n}`, runId: 'run_1', as: 'public', chrome: SPACE, codeAt: null },
+      ...{ page: v === null ? null : view(v), above: [], ...more },
+    } as unknown as OpenTab;
+  };
+  const own = tab({ url: `${SITE}/tents` });
+  const isRefused = (...others: OpenTab[]): boolean => {
+    try {
+      new CodeSites(() => [own, ...others]).requireAlone(own, SITE);
+      return false;
+    } catch (e) {
+      assert.ok(codeIs('policy_blocked')(e), String(e));
+      return true;
+    }
+  };
+  const at = { url: `${SITE}/help` };
+  const TAKES: [string, OpenTab][] = [
+    ['the same site', tab(at)],
+    ['another host of the site', tab({ url: 'https://help.shop.example.com/' })],
+    ['a part of the site in another page', tab({ url: `${OTHER}/`, frameUrls: [`${SITE}/part`] })],
+    ['a page that the site has made for itself', tab({ url: `blob:${SITE}/1` })],
+    ['the page that opened it', tab({ url: `${OTHER}/` }, { group: own.group })],
+    ['a window over a kept page', tab({ ...at, keptTo: SITE }, { above: [view(at)] })],
+  ];
+  for (const [what, other] of TAKES) assert.equal(isRefused(other), true, what);
+  const FREE: [string, OpenTab][] = [
+    ['another site', tab({ url: `${OTHER}/` })],
+    ['the same site in another run', tab(at, { runId: 'run_2' })],
+    ['the same site with an account', tab(at, { as: { account: 'acc_1' }, chrome: 'work/acc_1' })],
+    ['one that is kept to its site as well', tab({ ...at, keptTo: SITE })],
+    ['one without a page', tab(null)],
+  ];
+  for (const [what, other] of FREE) assert.equal(isRefused(other), false, what);
+
+  // After the code: where a tab that is kept nowhere does not come by any link, script or redirect.
+  const there = [own, tab({ url: `${OTHER}/` }), tab(at, { runId: 'run_2' })];
+  const [, beside, elsewhere] = there;
+  assert.ok(beside && elsewhere);
+  const codes = new CodeSites(() => there);
+  assert.equal(codes.why(beside, new URL(SITE)), null);
+  codes.add(own, SITE);
+  own.codeAt = SITE;
+  const why = (o: OpenTab, url: string): string | null => codes.why(o, new URL(url));
+  assert.deepEqual([why(own, `${SITE}/a`), why(own, `${OTHER}/a`)], [null, STAYS_THERE]);
+  for (const url of [`${SITE}/a`, 'https://help.shop.example.com/a'])
+    assert.equal(why(beside, url), BESIDE_CODE);
+  assert.deepEqual([why(beside, `${OTHER}/a`), why(elsewhere, `${SITE}/a`)], [null, null]);
+  // What the site keeps is there for as long as the run goes on, or one of its tabs is open.
+  there.shift();
+  codes.tidy();
+  assert.equal(why(beside, `${SITE}/a`), BESIDE_CODE);
+  codes.over('run_1');
+  assert.equal(why(beside, `${SITE}/a`), BESIDE_CODE, 'a tab of it is still open');
+  there.shift();
+  codes.tidy();
+  assert.equal(why(beside, `${SITE}/a`), null);
+});
+
+test('code-unseen: no file is taken from a tab with a code, and that is said before anything is asked for', async (t) => {
+  const d = await lab(t);
+  await d.gives();
+  d.log.length = 0;
+  const check = (): void => void d.log.push('looks');
+  await assert.rejects(d.browser.fetch(d.o, { id: 'snp_1', act: press, check }), codeIs('policy_blocked'));
+  assert.deepEqual(d.log, [], 'the file was on its way');
+  const said = await d.does({ op: 'download', snapshotId: 'snp_1', ref: 'e2' });
+  refusedWith(said, 'policy_blocked', /no file/);
+  assert.deepEqual(d.log, []);
+  await d.w.end();
+});
+
+test('learned.within: while code goes a learned way the tab opens no other origin, and afterwards it may again', async (t) => {
+  const d = await lab(t);
+  await d.browser.within(d.o, SITE, async () => {
+    for (const url of [`${OTHER}/`, 'https://www.shop.example.com/'])
+      await assert.rejects(d.browser.visit(d.o, url), codeIs('policy_blocked'), url);
+    await d.browser.visit(d.o, `${SITE}/again`);
+  });
+  assert.deepEqual(d.log.splice(0), [`opens ${SITE}/again`]);
+  await assert.rejects(d.browser.within(d.o, SITE, () => Promise.reject(new Error('the way is gone'))));
+  await d.browser.visit(d.o, `${OTHER}/`);
+  assert.deepEqual(d.log, [`opens ${OTHER}/`], 'it stays shut after a way that failed');
+  await d.w.end();
+});
+
+test('learned.within: a redirect of the site itself is asked about like any other address', async () => {
+  const x = await guarded((url) => (url.origin === SITE ? null : 'it is another site'));
+  const led = { ...doc(), redirectedRequestId: 'r0' };
+  assert.equal(x.goes(`${SITE}/found`, led), 'continueRequest');
+  assert.notEqual(x.goes(`${OTHER}/found`, led), 'continueRequest');
 });

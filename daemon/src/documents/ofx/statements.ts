@@ -1,4 +1,4 @@
-import { type Node, allUnder, textAt, under } from './nodes.ts';
+import { DAYS, type Node, allUnder, textAt, under } from './nodes.ts';
 
 /** What an export says of one payment. Days and figures are as the file writes them. */
 export interface Moved {
@@ -128,7 +128,8 @@ function ofBank(x: Node, institution: string): Statement {
 function ofBroker(x: Node, institution: string, names: Names): Statement {
   const from = under(x, 'INVACCTFROM');
   const currency = textAt(x, 'CURDEF');
-  const entries = under(x, 'INVTRANLIST')?.children.filter((c) => c.children.length > 0) ?? [];
+  // One that holds nothing is told as left out like any other that moves no money.
+  const entries = under(x, 'INVTRANLIST')?.children.filter((c) => c.text === '' && !DAYS.has(c.name)) ?? [];
   const moved = entries.flatMap((e): (Moved | null)[] =>
     e.name === 'INVBANKTRAN'
       ? standing(e.children.filter((c) => c.name === 'STMTTRN')).map((l) => payment(l, currency))

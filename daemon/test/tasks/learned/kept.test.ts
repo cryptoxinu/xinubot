@@ -4,6 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { LARKWING } from '../../../../tools/fixtures/travel-sites/sites.ts';
 import { XinuError } from '../../../src/errors.ts';
 import { idMaker } from '../../../src/ids.ts';
+import type { Clock } from '../../../src/ports.ts';
 import { HomeSkills } from '../../../src/skills/home-source.ts';
 import { putOffers } from '../../../src/tasks/compare/store.ts';
 import { StepBook, stepsAt, stepsFile } from '../../../src/tasks/learned/book.ts';
@@ -79,9 +80,18 @@ async function taught(t: TestContext) {
         book.keep(tx, at(tx, runId), { origin, steps: way(field) });
       });
     },
-    usable: (runId: string): string | null =>
+    misses: (runId: string, isMissed = true): void => {
+      d.store.tx((tx) => {
+        book.missed(tx, at(tx, runId), isMissed);
+      });
+    },
+    /** `later`: so many days from now. */
+    usable: (runId: string, later = 0): string | null =>
       d.store.readTx((r) => {
-        const found = book.usable(r, at(r, runId))?.steps.find((s) => s.do === 'find');
+        const then = { now: () => clock.now() + later * 86_400_000 } as Clock;
+        const found = new StepBook({ clock: then, home: () => home })
+          .usable(r, at(r, runId))
+          ?.steps.find((s) => s.do === 'find');
         return found?.do === 'find' ? found.label : null;
       }),
     closes: (runId: string): string[] => d.store.tx((tx) => closeShapes(tx, home, runId)),
@@ -254,4 +264,22 @@ test('learned.worse_goes_back: a run that is worse after a change of code undoes
   const third = d.run(120_000, []);
   assert.match(d.closes(third)[0] ?? '', /Since your last change .* gave nothing\. I left it as you said it/);
   assert.equal(d.file(TASK_FILE), now);
+});
+
+test('learned.void: steps that led nowhere are good for no later run until they are proved anew, however alike', async (t) => {
+  const d = await taught(t);
+  const [first, second, third] = [0, 1, 2].map((n) => d.run(n, ['241 EUR']));
+  assert.ok(first && second && third);
+  d.learns(first, 'Where to');
+  d.misses(second);
+  assert.deepEqual([d.usable(second), d.usable(third)], [null, null], 'the old proof still counts');
+  d.learns(second, 'Where to');
+  assert.deepEqual([d.usable(second), d.usable(third)], ['Where to', 'Where to']);
+  // Nothing was there to be found on that day, and the page was as before.
+  d.misses(third);
+  assert.equal(d.usable(first), null);
+  d.misses(third, false);
+  assert.equal(d.usable(first), 'Where to');
+  // No proof outlives the notes that could speak against it.
+  assert.deepEqual([d.usable(first, 79), d.usable(first, 81)], ['Where to', null]);
 });

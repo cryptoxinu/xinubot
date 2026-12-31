@@ -676,4 +676,20 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.match((await t.snapshot()).outline, /One rate/, 'its own search goes on');
     assert.equal(x.web.hits('www.example.org/leak'), 0);
   });
+
+  test('learned.live_fields: a field is read as it is at this moment, and not as it was at the last look', async () => {
+    const t = await tab(
+      '/hover',
+      `<form action="/found"><label>Where to <input id=w></label><button onmouseover="w.value='Porto'">Search</button></form>`,
+    );
+    const { snapshotId } = await t.snapshot();
+    const at = { snapshotId, ref: refOf(t, 'textbox', 'Where to') };
+    await t.page.evaluate(`document.querySelector('input').value = 'Lisbon'`);
+    assert.equal(await t.text(at), '', 'the last look says nothing of it');
+    assert.equal((await t.textNow(at)).text, 'Lisbon');
+    await t.page.hover('button');
+    assert.equal((await t.textNow(at)).text, 'Porto');
+    await t.page.evaluate(`document.querySelector('input').remove()`);
+    await assert.rejects(t.textNow(at), codeIs('stale_reference'));
+  });
 });

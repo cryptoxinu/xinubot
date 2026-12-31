@@ -27,6 +27,8 @@ export interface Look {
   /** The places where the learned steps led nowhere in this run, and those for which it has learned new ones (R-381). */
   missed?: string[];
   mended?: string[];
+  /** The proofs whose steps led nowhere in this run: they are good for no later one either. */
+  voided?: string[];
   /** What the run brought, for the next ones to be held against (rule 90). */
   shape?: Shape;
   /** The rates of the bank with which its rows were held against each other. */

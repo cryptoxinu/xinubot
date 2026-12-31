@@ -11,12 +11,31 @@ export interface Node {
 export const isOfx = (head: string): boolean =>
   /^\s*(?:OFXHEADER\s*:|(?:<\?xml[^>]*\?>\s*)?(?:<\?OFX\b|<OFX>))/iu.test(head);
 
-/** What holds other elements in every export. One that nothing closes has lost its end, and what it held would be lost too. */
+/**
+ * What holds other elements, by the form itself. In the old form a value ends by itself and these never do: one that nothing
+ * closes has lost its end, and what it held would be lost too.
+ */
 const HOLDERS: ReadonlySet<string> = new Set([
-  ...['STMTRS', 'CCSTMTRS', 'INVSTMTRS', 'BANKACCTFROM', 'CCACCTFROM', 'INVACCTFROM', 'FI', 'CURRENCY'],
-  ...['BANKTRANLIST', 'INVTRANLIST', 'STMTTRN', 'INVBANKTRAN', 'INVTRAN', 'LEDGERBAL', 'INVBAL'],
-  ...['INVPOSLIST', 'INVPOS', 'SECLIST', 'SECINFO', 'SECID', 'PAYEE'],
+  ...['OFX', 'SONRS', 'STATUS', 'FI', 'STMTRS', 'CCSTMTRS', 'INVSTMTRS', 'CURRENCY', 'ORIGCURRENCY'],
+  ...['BANKACCTFROM', 'BANKACCTTO', 'CCACCTFROM', 'CCACCTTO', 'INVACCTFROM', 'INVACCTTO', 'PAYEE'],
+  ...['BANKTRANLIST', 'BANKTRANLISTP', 'STMTTRN', 'STMTTRNP', 'EXTDPAYEE', 'IMAGEDATA'],
+  ...['LEDGERBAL', 'AVAILBAL', 'BALLIST', 'BAL', 'INVBAL', 'INV401K', 'INV401KBAL', 'REWARDINFO'],
+  ...['INVTRANLIST', 'INVBANKTRAN', 'INVTRAN', 'INVBUY', 'INVSELL', 'SECID', 'CLOSUREOPT', 'INCOME'],
+  ...['BUYDEBT', 'BUYMF', 'BUYOPT', 'BUYOTHER', 'BUYSTOCK', 'SELLDEBT', 'SELLMF', 'SELLOPT', 'SELLOTHER'],
+  ...['SELLSTOCK', 'INVEXPENSE', 'JRNLFUND', 'JRNLSEC', 'MARGININTEREST', 'REINVEST', 'RETOFCAP', 'SPLIT'],
+  ...['TRANSFER', 'INVPOSLIST', 'INVPOS', 'POSDEBT', 'POSMF', 'POSOPT', 'POSOTHER', 'POSSTOCK'],
+  ...['INVOOLIST', 'OO', 'OOBUYDEBT', 'OOBUYMF', 'OOBUYOPT', 'OOBUYOTHER', 'OOBUYSTOCK', 'OOSELLDEBT'],
+  ...['OOSELLMF', 'OOSELLOPT', 'OOSELLOTHER', 'OOSELLSTOCK', 'SWITCHMF', 'SECLIST', 'SECINFO', 'DEBTINFO'],
+  ...['MFINFO', 'OPTINFO', 'OTHERINFO', 'STOCKINFO'],
+  ...['MFASSETCLASS', 'PORTION', 'FIMFASSETCLASS', 'FIPORTION'],
 ]);
+/** Each kind of message, and the answer to one. */
+const MESSAGE = /(?:MSGSRSV\d+|TRNRS)$/u;
+/** Beside its days each entry of these holds elements, also one of a kind that is not known here. */
+const LISTS: ReadonlySet<string> = new Set([
+  ...['BANKTRANLIST', 'BANKTRANLISTP', 'INVTRANLIST', 'INVPOSLIST', 'INVOOLIST', 'BALLIST', 'SECLIST'],
+]);
+export const DAYS: ReadonlySet<string> = new Set(['DTSTART', 'DTEND']);
 
 const CROSSED = 'its parts do not close in their order';
 const EARLY = 'it ends too early';
@@ -119,7 +138,9 @@ function oldForm(text: string): Node {
     }
     const from = start + tag.index + tag[0].length;
     const value = plainly(text.slice(from, start + (tags[i + 1]?.index ?? text.length - start)));
-    if (HOLDERS.has(name) && tag[3] !== '/' && !closed.has(name)) throw broken(CROSSED);
+    const isEntry = value === '' && LISTS.has(open.at(-1)?.name ?? '') && !DAYS.has(name);
+    const isHolder = HOLDERS.has(name) || MESSAGE.test(name) || isEntry;
+    if (isHolder && tag[3] !== '/' && (value !== '' || !closed.has(name))) throw broken(CROSSED);
     const node: Node = { name, text: value, children: [] };
     open.at(-1)?.children.push(node);
     // A name that nothing closes in the whole file is a value that was left empty.

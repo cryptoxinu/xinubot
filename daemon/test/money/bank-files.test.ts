@@ -173,6 +173,28 @@ test('ofx.refused: a file that ends early, that is no sound export or whose figu
   await assert.rejects(read('holdings', BANK), /no column is known to hold quantity/);
 });
 
+test('ofx.closed: in the old form only a value ends by itself, and a part that lost its end is never left out in silence', async () => {
+  const body = BROKER.slice(BROKER.indexOf('<OFX>')).replaceAll(/<([\w.]+)>([^<>]+)<\/\1>/gu, '<$1>$2');
+  const old = `OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n${body}`;
+  assert.ok(!old.includes('</UNITS>') && old.includes('</BUYSTOCK>'));
+  for (const slug of ['holdings', PAYMENTS])
+    assert.deepEqual((await read(slug, old)).rows, (await read(slug, BROKER)).rows, slug);
+  const isCrossed = (text: string): Promise<void> =>
+    refuses(read(PAYMENTS, text), /do not close in their order/, 'invalid_file');
+  const ends = new Set([...old.matchAll(/<\/(\w+)>/gu)].map(([end]) => end));
+  ends.delete('</OFX>');
+  assert.ok(ends.size > 20 && ends.has('</INVBUY>'), [...ends].join());
+  for (const end of ends) {
+    await isCrossed(old.replace(end, ''));
+    await isCrossed(old.replaceAll(end, ''));
+  }
+  // A kind of entry that nobody here has heard of holds its parts like any other.
+  await isCrossed(old.replace('<BUYSTOCK>', '<BUYCOIN>').replace('</BUYSTOCK>', ''));
+  await isCrossed(old.replace('<INVBUY>', '<INVBUY>12'));
+  const quiet = old.replace('<MEMO>MONEY IN', '<MEMO>');
+  assert.equal((await read(PAYMENTS, quiet)).rows.length, 3, 'a value may be left empty');
+});
+
 test('ofx.read_only: the sheet tool adds it up, and no edit of it is made', async () => {
   const bytes = Buffer.from(BANK);
   const tables = await tablesIn(bytes, 'export.ofx');

@@ -8,7 +8,7 @@ import type { BrowserAct } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import { type WatchedPress, pressGateFor } from '../../browser/press-gate.ts';
 import type { Browser } from '../../browser/service.ts';
-import type { OpenTab } from '../../browser/tabs.ts';
+import { NO_FILE, type OpenTab, requireNoCode } from '../../browser/tabs.ts';
 import { ELSEWHERE, refusalText } from '../../browser/page/refusals.ts';
 import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { QuarantinedFile, Snapshot } from '../../browser/types.ts';
@@ -246,6 +246,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   const factsOfAct = async (op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts> => {
     const { tab, id: snapshotId, act } = actOf(op, args);
     const o = mine(tab, ctx);
+    if (op === 'download') requireNoCode(o, NO_FILE);
     const seen = await browser.judge(o, snapshotId, act, ctx.signal);
     const files = listed(await filesOf(act, ctx));
     const { payload, now, url } = await written(

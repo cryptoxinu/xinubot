@@ -13,8 +13,8 @@ import { siteKey } from '../../policy/named-sites.ts';
 import type { AtSite, SiteSteps, Way } from '../learned/book.ts';
 import { areSame, isSameWay, stepsOf, traceOf } from '../learned/build.ts';
 import {
+  CHANGED_PAGE,
   Met,
-  PageChanged,
   type ReadByCode,
   type Replayed,
   type WholePage,
@@ -34,6 +34,10 @@ const CHANGED = new Set([
   'not_found',
   'policy_blocked',
 ]);
+
+/** The page is another one, or leads to where this way may not go. */
+const isNoWay = (e: unknown): boolean =>
+  e instanceof XinuError && (e.code === 'policy_blocked' || e.details?.['reason'] === CHANGED_PAGE);
 
 export interface ByCodeParts {
   clock: Clock;
@@ -161,9 +165,11 @@ export class ByCode {
     const { at, may, rows } = store().readTx((r) => {
       const now = this.#now(r, w);
       const known = steps.proved(r, now);
+      // The same way once more is proved once more where it has led nowhere since.
+      const isGood = known?.origin === origin && isSameWay(known.steps, way) && !steps.isVoid(r, now);
       return {
         at: now,
-        may: steps.mayLearn(r, now) && (known?.origin !== origin || !isSameWay(known.steps, way)),
+        may: steps.mayLearn(r, now) && !isGood,
         rows: offersOf(r, now.row.runId).filter((o) => o.source === w.source.id),
       };
     });
@@ -187,8 +193,7 @@ export class ByCode {
       if (e instanceof Met && e.page.refusal !== undefined)
         store().tx((t) => desk.note(t, w.runId, w.source, { used: w.used, isOver: true, isRefusal: true }));
       // That code cannot go this way is no failure: a model looks there the next time too.
-      else if (!(e instanceof Met || e instanceof PageChanged || ctx.signal.aborted))
-        failed('tasks.steps_proof', e);
+      else if (!(e instanceof Met || isNoWay(e) || ctx.signal.aborted)) failed('tasks.steps_proof', e);
     } finally {
       timer.cancel();
     }

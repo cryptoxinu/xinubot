@@ -44,6 +44,7 @@ export function planField(
   const tab = browser.tabs.get(args.tab, runId);
   const now = browser.judged(tab, args.snapshotId, { kind: 'type', ref: args.ref, text: '' });
   requireField(now, kept);
+  browser.requireAlone(tab, now.origin);
   return {
     // Beside a header or a field of a request it is one more place at a service, and one that is always asked for.
     place: { kind: 'service', origin: now.origin, field: PAGE_FIELD },
