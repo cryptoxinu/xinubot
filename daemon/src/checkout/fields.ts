@@ -30,13 +30,15 @@ export function isService(origin: string, listed: readonly string[] = LISTED): b
   });
 }
 /**
- * The payment service whose own page this is, as behind a payment link or an invoice. Null: the page is a shop's own, as
- * far as we know. `pages` are those that its papers name. `own` is its whole name, for a page that they leave out is as
- * much shared by all sellers. A seller's own name in front of such a page is that seller's alone.
+ * The payment service whose own page this is, as behind a payment link or an invoice, and which all its sellers share. Any
+ * name under one of its hosts is its own, also one that its papers leave out. Null: as far as we know, a shop's own page.
  */
-export const serviceOfPage = (origin: string): string | null =>
-  SERVICES.services.find((s) => isService(origin, [...s.own, ...s.pages.flatMap((p) => p.origins)]))?.name ??
-  null;
+export function serviceOfPage(origin: string): string | null {
+  // "stripe.com." is the same host.
+  const host = (URL.parse(origin)?.hostname ?? '').replace(/\.$/, '');
+  const isIts = (own: string): boolean => host === own || host.endsWith(`.${own}`);
+  return SERVICES.services.find((s) => s.shared.hosts.some(isIts))?.name ?? null;
+}
 
 const BY_TOKEN: Readonly<Record<string, CardPart>> = {
   ...{ 'cc-number': 'number', 'cc-exp': 'expiry', 'cc-exp-month': 'month', 'cc-exp-year': 'year' },

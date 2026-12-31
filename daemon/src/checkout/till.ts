@@ -336,7 +336,7 @@ class Payment {
       return true;
     });
   }
-  /** Right before something is typed or pressed: the address, who is paid and the bill are still what was allowed. */
+  /** Right before something is typed or pressed: the address and the bill are still what was allowed. */
   async #requireSameBill(page: PageView): Promise<void> {
     const bill = await new LoginPage(page, this.#clock).read(readBill, { codes: currencyCodes() });
     this.#requireGoing();

@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import type { PageView } from '../../src/browser/tabs.ts';
 import { ordersOf } from '../../src/checkout/buttons.ts';
 import type { RawBill } from '../../src/checkout/bill-in-page.ts';
-import { type Cart, billText, cartKey, cartOf, payeeOf } from '../../src/checkout/cart.ts';
+import { type Cart, billText, cartKey, cartOf } from '../../src/checkout/cart.ts';
 import { dayOf, isService, serviceOfPage, valueFor } from '../../src/checkout/fields.ts';
 import { orderIn } from '../../src/checkout/lookup.ts';
 import { moneyOf, moneyText, signsOf, sumsIn } from '../../src/checkout/money.ts';
 import { isBankCheck, isDeclined, isPlaced, saysPlaced } from '../../src/checkout/said.ts';
-import { billOf, linked, mug } from '../support/checkout-lab.ts';
+import { billOf, mug } from '../support/checkout-lab.ts';
 
 test('bank.post: a challenge contains no other fields', () => {
   const challenge = {
@@ -190,47 +190,26 @@ test('frame.list: only the exact origins of a service that the build names', () 
     assert.equal(isService(origin), is, origin);
 });
 
-test('link.service: every page under the name of a payment service is shared, and a seller’s own is not', () => {
+test('link.service: every page under a name of a payment service is shared, and a shop’s own is not', () => {
   for (const [origin, is] of [
     ['https://buy.stripe.com', 'Stripe'],
     ['https://invoice.stripe.com', 'Stripe'],
     ['https://billing.stripe.com', 'Stripe'],
-    ['https://not-in-its-papers.stripe.com', 'Stripe'],
+    ['https://not.in-its-papers.stripe.com', 'Stripe'],
+    ['https://buy.stripe.com.', 'Stripe'],
+    ['https://buy.stripe.com:8443', 'Stripe'],
     ['https://square.link', 'Square'],
-    ['https://squareup.com', 'Square'],
+    ['https://sandbox.square.link', 'Square'],
+    ['https://checkout.square.site', 'Square'],
     ['https://app.squareup.com', 'Square'],
     ['https://shop.example.com', null],
+    // A shop that Square builds has a name of its own there.
+    ['https://mug-studio.square.site', null],
     ['https://invoice.stripe.com.evil.example', null],
     ['https://notstripe.com', null],
+    ['null', null],
   ] as const)
     assert.equal(serviceOfPage(origin), is, origin);
-});
-
-test('link.payee: one name in the plain words of the page, or nobody is paid', () => {
-  const all: [string, string | null][] = [
-    ['Pay Mug Studio', 'Mug Studio'],
-    ['From\nMug Studio\nTo\nRobin Canary', 'Mug Studio'],
-    ['Sold by: Mug Studio', 'Mug Studio'],
-    ['Pay securely at Mug Studio and everywhere Link is accepted.', 'Mug Studio'],
-    ['By paying, you allow Mug Studio to charge your card for future payments.', 'Mug Studio'],
-    ['Pay Mug Studio\nSold by MUG STUDIO', 'Mug Studio'],
-    ['Pay Mug Studio\nSold by Somebody Else', null],
-    ...[
-      '',
-      'Pay',
-      'Pay with card',
-      'Pay €18.40',
-      'Pay 18.40 EUR',
-      'Pay now',
-      'Sold by',
-      'Pay another way',
-    ].map((text): [string, null] => [text, null]),
-  ];
-  for (const [text, is] of all) assert.equal(payeeOf({ text }), is, text);
-  // The title is what the seller likes, and proves nobody.
-  assert.equal(why({ ...linked(), title: 'Mug Studio', text: mug().text }), 'payee');
-  assert.equal(read(mug()).payee, undefined, "a shop's own page is the shop's");
-  assert.notEqual(cartKey(read(linked())), cartKey(read(linked('Somebody Else'))));
 });
 
 test('fields.day: the date of a card goes in as the page wants it', () => {

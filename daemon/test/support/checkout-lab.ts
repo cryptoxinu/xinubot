@@ -35,12 +35,10 @@ export const mug = (name = 'Blue mug', price = 14.5): RawBill =>
     ['Total', `€${(price + 3.9).toFixed(2)}`],
   ]);
 
-export const LINK = 'https://buy.stripe.com';
-export const LINK_PATH = '/test_cN25nr0iZ7bUa7meUY';
-/** The same behind a payment link: a page of the service, which names the seller. */
-export const linked = (payee = 'Mug Studio', origin = LINK): RawBill => ({
-  ...{ ...mug(), origin, path: LINK_PATH, title: 'Checkout' },
-  text: `Pay ${payee}\n${mug().text}`,
+/** The same on a page of a payment service, as behind a payment link. It says who the seller is, which proves nothing. */
+export const linked = (origin: string): RawBill => ({
+  ...{ ...mug(), origin, path: '/test_cN25nr0iZ7bUa7meUY', title: 'Mug Studio' },
+  text: `Pay Mug Studio\n${mug().text}`,
 });
 
 /** The last page of a shop, which the test plays: nothing of a Chrome is here. */

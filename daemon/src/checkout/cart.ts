@@ -2,7 +2,6 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { lastingWords } from '../browser/write-words.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 import type { RawBill, RawSum } from './bill-in-page.ts';
-import { serviceOfPage } from './fields.ts';
 import { type Money, bareSign, moneyOf, moneyText, signsOf, sumsIn } from './money.ts';
 
 export interface CartLine {
@@ -16,8 +15,6 @@ export interface Cart {
   shop: string;
   /** Digest of the selected option. The page's internal identifiers stay out of storage. */
   method?: string;
-  /** Who is paid, on the page of a service that takes payments for many sellers. A shop's own page is the shop's. */
-  payee?: string;
   title: string;
   items: CartLine[];
   /** Shipping, taxes, fees and what is taken off. */
@@ -32,7 +29,7 @@ export interface Cart {
   /** What is not plain on the page. The owner reads it, and nothing goes without them. */
   doubts: string[];
 }
-export type Unreadable = 'page' | 'total' | 'two_totals' | 'button' | 'items' | 'payee';
+export type Unreadable = 'page' | 'total' | 'two_totals' | 'button' | 'items';
 
 const MOST_LINES = 40;
 const MOST_NAME = 160;
@@ -62,37 +59,6 @@ const clean = (s: string, most = MOST_NAME): string => {
   const text = insideQuotes(s.replace(/\s+/gu, ' ').trim());
   return text.length > most ? `${text.slice(0, most - 1)}…` : text;
 };
-
-/** Words that come after "Pay" on such a page and begin no name. */
-const NO_NAME =
-  /^(?:with|by|now|in|using|later|another|securely|faster|over|here|this|the|your|on|to|for|from|and|or|as|at|via|once|today|full|total|amount|balance|deposit|invoice|online|card)\b/i;
-const PAYEE: readonly RegExp[] = [
-  /^(?:(?:sold by|pay to|payment to|paid to|bill(?:ed)? from)(?::| )|(?:seller|merchant|payee):) ?(.+)$/i,
-  /^pay (?:securely|faster) (?:at|on|with) (.+?) and everywhere\b/i,
-  /\byou (?:allow|authori[sz]e) (.+?) to (?:charge|debit)\b/i,
-];
-const PAYEE_ABOVE = /^(?:from|sold by|seller|merchant|payee|pay to|payment to|paid to|bill(?:ed)? from):?$/i;
-/**
- * Who is paid, by the plain words of the page and never by its title. Null: it says so nowhere, or it names two. The page
- * is all that code can see: which account the service sends the money to stands on none.
- */
-export function payeeOf({ text }: Pick<RawBill, 'text'>): string | null {
-  const lines = text
-    .split('\n')
-    .map((l) => l.replace(/\s+/gu, ' ').trim())
-    .filter((l) => l !== '');
-  const found = lines.flatMap((line, i): string[] => {
-    if (PAYEE_ABOVE.test(line)) return [lines[i + 1] ?? ''];
-    const said = PAYEE.flatMap((how) => how.exec(line)?.[1] ?? []);
-    if (said.length > 0) return said;
-    const name = /^pay (.+)$/i.exec(line)?.[1] ?? '';
-    return /^[\p{Lu}\p{N}]/u.test(name) && !NO_NAME.test(name) && sumsIn(name).length === 0 ? [name] : [];
-  });
-  const [name = ''] = found;
-  const isPlain = /\p{L}/u.test(name) && name.length <= MOST_NAME && sumsIn(name).length === 0;
-  const isOne = found.every((x) => x.toLowerCase() === name.toLowerCase());
-  return isOne && isPlain ? clean(name) : null;
-}
 
 /** What it asks for, or what of it nobody can read without a doubt. `button`: the words of the one that is pressed. */
 export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unreadable } {
@@ -154,12 +120,8 @@ export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unre
     lines.reduce((n, l) => n + l.minor * l.quantity, 0) + added,
   ].includes(total.minor);
   const seen = sums.filter((s) => s.odd !== null);
-  const service = serviceOfPage(page.origin);
-  const payee = service === null ? null : payeeOf(page);
-  if (service !== null && payee === null) return { unreadable: 'payee' };
   return {
     ...(page.method === undefined ? {} : { method: sha256Hex(page.method) }),
-    ...(payee === null ? {} : { payee }),
     ...{ shop: page.origin, title: clean(page.title), items: lines },
     extras: dedup(extras.map(({ name, minor }) => ({ name, minor }))),
     ...{ total: total.minor, currency: total.currency },
@@ -169,12 +131,6 @@ export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unre
       [...lastingWords(page.text), ...(page.text.match(AGAIN) ?? [])].map((x) => clean(x.toLowerCase())),
     ).slice(0, 8),
     doubts: [
-      // Every seller has this address, so an "Always" for it would be one for all of them (`whyOnce`).
-      ...(service === null
-        ? []
-        : [
-            `This page belongs to ${service}, which takes payments for many sellers. The page says that “${payee ?? ''}” is paid.`,
-          ]),
       ...(sign !== null && signs.isGuess(sign)
         ? [`The page writes ${sign} and does not say which currency it means.`]
         : []),
@@ -219,13 +175,8 @@ const QUANTITY =
   /\b(?:qty|quantity|amount|count)\b\.?:? ?(\d{1,4})\b|(?:^|\s)(\d{1,4}) ?[×x](?=\s|$)|(?:^|\s)[×x] ?(\d{1,4})\b/iu;
 
 /** What makes it the same purchase. */
-export const cartKey = ({ shop, payee, items, total, currency, delivery }: Cart): string =>
-  sha256Hex(
-    canonicalJson({
-      ...{ shop, items: items.map((i) => ({ ...i })), total, currency, delivery },
-      ...(payee === undefined ? {} : { payee }),
-    }),
-  );
+export const cartKey = ({ shop, items, total, currency, delivery }: Cart): string =>
+  sha256Hex(canonicalJson({ shop, items: items.map((i) => ({ ...i })), total, currency, delivery }));
 
 const sumText = (minor: number, currency: string): string => moneyText({ minor, currency });
 export const totalText = ({ total, currency }: Pick<Cart, 'total' | 'currency'>): string =>

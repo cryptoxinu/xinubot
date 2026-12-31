@@ -13,8 +13,8 @@ import { says } from '../support/vault-use-lab.ts';
  * Chrome gets (`daemon.chrome.test.ts`), so this runs where there is none.
  */
 class PlayedChrome {
-  bill: RawBill = linked();
-  button = 'Pay';
+  bill: RawBill = mug();
+  button = 'Place order';
   /** Each field into which something was typed. */
   readonly typed: [field: string, value: string][] = [];
   presses = 0;
@@ -154,17 +154,12 @@ test('till.same: a page that stays as it was allowed gets the card once and one 
 });
 
 const CHANGES: [string, (c: PlayedChrome) => void][] = [
-  ['the seller', (c) => (c.bill = linked('Somebody Else'))],
-  ['the seller, who is named no more', (c) => (c.bill = { ...linked(), text: mug().text })],
-  [
-    'the sum',
-    (c) => {
-      const { sums, text } = mug('Blue mug', 19.5);
-      c.bill = { ...linked(), sums, text: `Pay Mug Studio\n${text}` };
-    },
-  ],
-  ['the address of the page', (c) => (c.bill = { ...linked(), path: '/test_another' })],
-  ['the site', (c) => (c.bill = linked('Mug Studio', 'https://checkout.stripe.com'))],
+  ['the sum', (c) => (c.bill = mug('Blue mug', 19.5))],
+  ['the thing', (c) => (c.bill = mug('Red mug'))],
+  ['where it goes', (c) => (c.bill = { ...mug(), delivery: 'Somebody Else, 2 Sample Street' })],
+  ['the address of the page', (c) => (c.bill = { ...mug(), path: '/checkout?order=another' })],
+  ['the shop', (c) => (c.bill = { ...mug(), origin: 'https://www.example.org' })],
+  ['the shop, for the page of a payment service,', (c) => (c.bill = linked('https://buy.stripe.com'))],
   ['the button', (c) => (c.button = 'Subscribe')],
 ];
 for (const [what, change] of CHANGES)
@@ -179,7 +174,7 @@ for (const [what, change] of CHANGES)
 
 test('till.between: a page that changes after the number gets no more of the card and no press', async (t) => {
   const chrome = new PlayedChrome();
-  chrome.onTyped = () => (chrome.bill = linked('Somebody Else'));
+  chrome.onTyped = () => (chrome.bill = mug('Blue mug', 19.5));
   const x = await pays(t, chrome);
   assert.deepEqual([chrome.typed, chrome.presses, states(x)], [TYPED.slice(0, 1), 0, ['released']]);
 });
