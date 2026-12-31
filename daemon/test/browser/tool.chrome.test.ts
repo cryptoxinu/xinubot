@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
-import { type WatchedPress, registerPressGate } from '../../src/browser/press-gate.ts';
+import { type PressGate, registerPressGate } from '../../src/browser/press-gate.ts';
 import { systemClock } from '../../src/clock.ts';
 import { xPressGate } from '../../src/connectors/x/browser.ts';
 import { Claims } from '../../src/connectors/x/claims.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { Store } from '../../src/store/index.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import {
@@ -24,8 +23,20 @@ import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import { type AtWork, until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
+import { COMPOSE } from '../support/x-website.ts';
 
 const HOST = 'shop.example.com';
+/** A site that is looked at before a press, and what it was asked. The first one is there already. */
+const WATCHED = 'blog.example.com';
+const asked: string[] = [];
+const watch: PressGate = {
+  watches: (host) => host === WATCHED,
+  look: ({ control = '', fields, labels = [] }) => {
+    asked.push(`${control}: ${labels.join()} = ${fields.join()}`);
+    return Promise.reject(new XinuError('duplicate_unresolved', 'the first one is there already'));
+  },
+  ...{ before: () => undefined, waits: () => false, after: () => null, follow: () => undefined },
+};
 
 describe('the tool browser', { skip: noChrome }, () => {
   let x: BrowserLab;
@@ -33,7 +44,18 @@ describe('the tool browser', { skip: noChrome }, () => {
   after(() => ends.run());
   afterEach(() => x.clear());
   before(async () => {
-    x = await browserLab(ends);
+    // As modules do it: a gate is taken only while the daemon is wired.
+    const wire = (): void => {
+      registerPressGate('look_first', watch);
+      const gate = xPressGate({
+        store: () => x.p.f.store ?? assert.fail('the store is closed'),
+        ...{ clock: systemClock, claims: new Claims(systemClock), accounts: () => [] },
+        lost: { look: () => Promise.resolve() },
+        mustLook: () => assert.fail('no restore'),
+      });
+      registerPressGate('x', gate);
+    };
+    x = await browserLab(ends, { wire });
   });
   const at = (path: string): string => `https://${HOST}${path}`;
 
@@ -106,26 +128,14 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.equal(x.browser.tabs.ofRun(w.run.id).length, 0, 'its tabs end with the run');
   });
 
-  test('act.look_first: a watched site is looked at before the button that the owner allowed is pressed', async (t) => {
-    const asked: string[] = [];
-    let isWatched = true;
-    t.after(() => (isWatched = false));
-    const watch = {
-      watches: (host: string) => isWatched && host === HOST,
-      look: ({ control = '', fields, labels = [] }: WatchedPress) => {
-        asked.push(`${control}: ${labels.join()} = ${fields.join()}`);
-        return Promise.reject(new XinuError('duplicate_unresolved', 'the first one is there already'));
-      },
-      ...{ before: () => undefined, waits: () => false, after: () => null, follow: () => undefined },
-    };
-    registerPressGate('look_first', watch);
+  test('act.look_first: a watched site is looked at before the button that the owner allowed is pressed', async () => {
     x.web.set('/write', {
       body: `<title>Write</title><form method=post action="/posted"><label>Post text
         <textarea name=text>Open on Sunday</textarea></label><button>Send</button></form>`,
     });
     x.web.set('/posted', { body: page('Thanks', 'It is there') });
     const w = await x.p.atWork();
-    const { facts, outline } = await x.open(w, at('/write'));
+    const { facts, outline } = await x.open(w, `https://${WATCHED}/write`);
     const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Send') });
     assert.equal(c.wait?.needs, 'approval', words(c));
     assert.deepEqual(asked, [], 'nothing is looked up before they allow it');
@@ -134,18 +144,9 @@ describe('the tool browser', { skip: noChrome }, () => {
     await w.end();
   });
 
-  test('act.picture_first: on the website of X a picture that is added is not the post, and "Post" is', async (t) => {
-    let isWatched = true;
-    t.after(() => (isWatched = false));
-    const store = (): Store => x.p.f.store ?? assert.fail('the store is closed');
-    const gate = xPressGate({
-      ...{ store, clock: systemClock, claims: new Claims(systemClock), accounts: () => [] },
-      lost: { look: () => Promise.resolve() },
-      mustLook: () => assert.fail('no restore'),
-    });
-    registerPressGate('x_in_chrome', { ...gate, watches: (host) => isWatched && host === HOST });
+  test('act.picture_first: on the website of X a picture that is added is not the post, and "Post" is', async () => {
     // As X does it: the picture goes up at once and is shown, and nothing is before anybody until "Post" is pressed.
-    x.web.set('/compose/post', {
+    x.web.set('x.com/compose/post', {
       body: `<title>Compose</title><form method=post action="/posted-there">
         <label>Post text <textarea name=text></textarea></label>
         <label>Add photos or video <input type=file accept="image/png" onchange="fetch('/upload.json',{method:'POST',body:'x'}).then(() => { document.querySelector('output').textContent = 'Picture added' })"></label>
@@ -161,11 +162,12 @@ describe('the tool browser', { skip: noChrome }, () => {
     const claims = (): unknown[] =>
       x.p.read((r) => r.prepare('SELECT state, browser_content FROM x_holds').all([]));
     const w = await x.p.atWork();
-    const { facts, outline } = await x.open(w, at('/compose/post'));
+    const { facts, outline } = await x.open(w, COMPOSE);
     const file = refIn(outline, 'button', 'Add photos or video');
     const added = await x.act(w, facts, { kind: 'upload', ref: file, files: [sha256] });
     assert.equal(added.wait?.needs, 'approval', words(added));
-    await x.answer(w, added);
+    // A press that counts as the post, and that the page does not prove, would end the run here.
+    await assert.doesNotReject(x.answer(w, added), 'a picture that is added is taken for the post');
     assert.deepEqual([x.web.hits('/upload.json'), x.web.hits('/posted-there'), claims()], [1, 0, []]);
 
     const next = await x.b(w, 'snapshot', { tab: facts.tab });
