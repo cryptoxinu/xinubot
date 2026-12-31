@@ -808,7 +808,7 @@ function meantIn(
   });
   // Without a teaching statement or a named task, a bare call could turn an ordinary errand into a recurring one.
   const isBare = as === undefined && found.task === undefined && found.act === undefined;
-  const meant = isBare ? { ...found, asks: true } : asked(found);
+  const meant: Placed = isBare ? { ...found, asks: true } : asked(found);
   // "The password for the portal is ...": the vault has it, and the words say nothing that a task or a rule could hold.
   const isOnlyGiven = (x: { start: number; end: number }): boolean => {
     const items = s.items.filter((i) => i.start >= x.start && i.end <= x.end);
