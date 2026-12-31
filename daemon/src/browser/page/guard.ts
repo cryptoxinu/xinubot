@@ -17,11 +17,7 @@ export interface Going {
   body?: string;
   /** The site itself has led a request on to here. */
   isLedOn: boolean;
-  /** The browser itself asks a site whether it takes a request of another one. No script can send that. */
-  isAhead: boolean;
 }
-/** A name that the browser keeps for itself. */
-const ASKS_AHEAD = /^access-control-request-method$/i;
 /** The address of a form that would carry a password. Nothing of it is kept, not even for the message of the refusal. */
 export const HOLDS_SECRET = 'it would carry what was typed to sign in';
 export interface Refusal {
@@ -72,7 +68,6 @@ export class Guard {
         this.#mayGo({
           ...{ url, method, isDocument, isTop, hasBody: hasPostData === true },
           isLedOn: redirectedRequestId !== undefined,
-          isAhead: method === 'OPTIONS' && Object.keys(request.headers).some((h) => ASKS_AHEAD.test(h)),
           ...(body === undefined ? {} : { body }),
         });
       const go = isRefused

@@ -195,6 +195,11 @@ export interface FormFacts {
   isRepeated?: true;
   /** Of a message in a chat: nobody has seen that it left once and that the site has answered it. */
   isUntold?: true;
+  /**
+   * Of a message in a chat: the page wanted to send it to another case than the signed one, or did not say to which. It has not
+   * left.
+   */
+  isAstray?: true;
   /** Whoever the page wanted to send it to, and was not let. */
   strayed?: string;
   /** The same as origins, for a sheet that names them. Empty: it was to go through another window. */
@@ -254,9 +259,10 @@ export interface Press {
   makesAccount?: true;
   /**
    * It writes in a chat, or sends what was written there: not a word leaves before the very press that `sends` it. Where the
-   * browser cannot hold it, nothing is written, and the error says `sendsItself`.
+   * browser cannot hold it, nothing is written, and the error says `sendsItself`. In it stand the numbers of the case, one of
+   * which the message has to name where it goes.
    */
-  talks?: true;
+  talks?: readonly string[];
   /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.

@@ -97,6 +97,37 @@ test('press.once: a form that went to one address twice has no answer that anybo
   assert.equal(isRepeated(FORM, [sent(BODY, 200, `${SITE}/check`), sent(BODY, 200)]), false);
 });
 
+test('press.case: a message goes to the signed case when its address or its body names that one, and no other', () => {
+  const [at, cases] = [`${SITE}/desk`, ['HD-20417', 't4711']];
+  const to = (url: string, body?: string): boolean =>
+    requests.goesToCase({ url, ...(body === undefined ? {} : { body }) }, cases);
+  for (const [url, body] of [
+    [`${at}?case=HD-20417`, 'Yes'],
+    [`${at}/HD-20417/messages`, 'Yes'],
+    [`${SITE}/tickets/HD-20417`, '{"text":"Yes"}'],
+    [at, 'thread_id=t4711&text=Yes'],
+    [at, '{"conversationId":"HD-20417","text":"Yes"}'],
+    [at, '{"message":{"text":"Yes"},"conversation":{"id":"HD-20417"}}'],
+    [at, '{"session":"HD-20417","text":"Yes"}'],
+    [at, '--x\r\nContent-Disposition: form-data; name="case"\r\n\r\nHD-20417\r\n--x--\r\n'],
+  ] as const)
+    assert.ok(to(url, body), `${url} ${body}`);
+  for (const [url, body] of [
+    // It says nothing of a case, or only the message does.
+    [at, 'Yes'],
+    [at, 'It is about HD-20417'],
+    [at, '{"text":"HD-20417"}'],
+    [`${at}?text=HD-20417`, undefined],
+    // It names another one, also beside the right one.
+    [`${at}?case=HD-20418`, 'Yes'],
+    [`${at}?case=HD-20417&case=HD-20418`, 'Yes'],
+    [`${SITE}/tickets/HD-20418`, '{"case":"HD-20417"}'],
+    [`${at}?case=HD-20417`, '{"conversation":{"id":"HD-20418"},"text":"Yes"}'],
+  ] as const)
+    assert.ok(!to(url, body), `${url} ${body ?? ''}`);
+  assert.ok(!requests.goesToCase({ url: `${at}?case=HD-20417` }, []), 'nothing was signed');
+});
+
 test('press.words: a message that is too short to be looked for is found where it stands as a whole', () => {
   const { saysWhole } = requests;
   const yes = new Set(['Yes']);

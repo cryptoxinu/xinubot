@@ -58,7 +58,9 @@ const OTHER_CHAT = 'this is another chat than the one that was signed for: use `
 const NOTHING_THERE =
   'nothing stands in the chat by which it could be known again, so nobody can say that it stays the same one: it is the owner’s';
 const NO_CASE =
-  'nothing on the page names the case or the session of this chat, so nobody can say that it stays the same one: it is the owner’s';
+  'nothing on the page names the case of this chat, so nobody can say that it stays the same one: it is the owner’s';
+const ASTRAY =
+  'the page does not send the message to the case that was signed for, or does not say so, and nothing was sent: it is the owner’s';
 const UNTOLD =
   'nobody has seen that the message left once and that the site took it, whatever the window shows';
 const THEY_WROTE = 'they have written meanwhile, and nothing was sent: call `listen`, and answer that';
@@ -426,7 +428,7 @@ export class Chats {
     try {
       const typing = { kind: 'type', ref: box.ref, text, replace: true } as const;
       await p.browser().press(lease, o.look.map.snapshotId, typing, {
-        ...{ check: requireSame, to: receives, talks: true, signal: ctx.signal },
+        ...{ check: requireSame, to: receives, talks: o.talk.numbers, signal: ctx.signal },
       });
     } catch (error) {
       const told = stays(error);
@@ -445,7 +447,7 @@ export class Chats {
     try {
       await p.browser().press(lease, map.snapshotId, act, {
         ...{ check: (now) => requireSame(now, text), to: receives, signal: ctx.signal },
-        ...{ sends: true, talks: true },
+        ...{ sends: true, talks: o.talk.numbers },
       });
     } catch (error) {
       const told = stays(error);
@@ -514,6 +516,10 @@ export class Chats {
         // It has opened a line at the press. Whatever went through that, nobody has seen it.
         if (facts.pressed === 'nothing' && (facts.lines ?? []).length > 0)
           throw new XinuError('tool_failed', HAS_LINE, { applied: 'unknown', because: HAS_LINE });
+        if (facts.isAstray === true) {
+          this.#unwrote(id, o.text);
+          return { is: 'theirs', e: this.#read(id), why: ASTRAY };
+        }
         // Many a window shows it at once, whatever the site says to it.
         if (isRefused(facts)) {
           this.#unwrote(id, o.text);

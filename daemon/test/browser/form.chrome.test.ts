@@ -409,7 +409,7 @@ describe('what a form asks', { skip: noChrome }, () => {
     x.web.set('/line', { stall: 'start' });
     const post = "fetch('/desk', { method: 'POST', body: this.value })";
     const chat = (attrs: string, script = ''): string =>
-      `<textarea aria-label=Message ${attrs}></textarea><button type=button onclick="fetch('/desk', { method: 'POST',
+      `<textarea aria-label=Message ${attrs}></textarea><button type=button onclick="fetch('/desk?case=HD-20417', { method: 'POST',
         body: document.querySelector('textarea').value })">Send</button><script>${script}</script>`;
     const ways: [what: string, body: string, isHeld: boolean][] = [
       ['its button', chat(''), true],
@@ -445,7 +445,7 @@ describe('what a form asks', { skip: noChrome }, () => {
         await tab.judgedNow(s.snapshotId, a);
         await tab.act(s.snapshotId, a, [], undefined, {
           to: [SITE],
-          talks: true,
+          talks: ['HD-20417'],
           ...(sends ? { sends } : {}),
         });
       };
@@ -473,55 +473,102 @@ describe('what a form asks', { skip: noChrome }, () => {
 
   test('press.one_message: of one press one request takes the message along, under whatever number and to whatever address', async () => {
     for (const path of ['/desk', '/desk/2']) x.web.set(path, { body: 'ok' });
-    const post = (path: string, body: string): string =>
-      `fetch('${path}', { method: 'POST', body: ${body} })`;
+    const post = (path: string, body: string, to = '?case=HD-20417'): string =>
+      `fetch('${path}${to}', { method: 'POST', body: ${body} })`;
     const REVERSED = "[...text].reverse().join('')";
     const numbered = (n: number): string => `JSON.stringify({ id: ${n}, text })`;
-    const ways: [what: string, text: string, sends: string[], arrives: number, isUntold?: true][] = [
-      ['once', 'Order LK-20417', [post('/desk', numbered(1))], 1],
-      ['with another number', 'Order LK-20417', [post('/desk', numbered(1)), post('/desk', numbered(2))], 1],
-      ['a short one', 'Yes', [post('/desk', numbered(1)), post('/desk', numbered(2))], 1],
+    const ways: [what: string, text: string, sends: string[], arrives: number, how?: 'untold' | 'astray'][] =
       [
-        'in the address',
-        'Order LK-20417',
+        ['once', 'Order LK-20417', [post('/desk', numbered(1))], 1],
         [
-          "fetch('/desk?id=1&text=' + encodeURIComponent(text))",
-          "fetch('/desk?id=2&text=' + encodeURIComponent(text))",
+          'with another number',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk', numbered(2))],
+          1,
         ],
-        1,
-      ],
-      ['beside something else', 'Order LK-20417', [post('/desk', "'typing'"), post('/desk', numbered(1))], 1],
-      [
-        'once more in other signs',
-        'Order LK-20417',
-        [post('/desk', numbered(1)), post('/desk', REVERSED)],
-        1,
-      ],
-      [
-        'and then in an address that nobody can read',
-        'Order LK-20417',
-        [post('/desk', numbered(1)), `fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`],
-        1,
-      ],
-      [
-        'after such an address',
-        'Order LK-20417',
-        [`fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`, post('/desk', numbered(1))],
-        1,
-      ],
-      ['beside a plain question', 'Order LK-20417', [post('/desk', numbered(1)), "fetch('/desk/2')"], 1],
-      [
-        'to two addresses',
-        'Order LK-20417',
-        [post('/desk', numbered(1)), post('/desk/2', numbered(2))],
-        1,
-        true,
-      ],
-      ['as nobody can read it', 'Order LK-20417', [post('/desk', REVERSED)], 0, true],
-      ['nowhere at all', 'Order LK-20417', [], 0, true],
-    ];
+        ['a short one', 'Yes', [post('/desk', numbered(1)), post('/desk', numbered(2))], 1],
+        [
+          'in the address',
+          'Order LK-20417',
+          [
+            "fetch('/desk?case=HD-20417&id=1&text=' + encodeURIComponent(text))",
+            "fetch('/desk?case=HD-20417&id=2&text=' + encodeURIComponent(text))",
+          ],
+          1,
+        ],
+        [
+          'beside something else',
+          'Order LK-20417',
+          [post('/desk', "'typing'"), post('/desk', numbered(1))],
+          1,
+        ],
+        [
+          'once more in other signs',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk', REVERSED)],
+          1,
+        ],
+        [
+          'and then in an address that nobody can read',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), `fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`],
+          1,
+        ],
+        [
+          'after such an address',
+          'Order LK-20417',
+          [`fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`, post('/desk', numbered(1))],
+          1,
+        ],
+        ['beside a plain question', 'Order LK-20417', [post('/desk', numbered(1)), "fetch('/desk/2')"], 1],
+        [
+          'to two addresses',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk/2', numbered(2))],
+          1,
+          'untold',
+        ],
+        ['as nobody can read it', 'Order LK-20417', [post('/desk', REVERSED)], 0, 'untold'],
+        ['nowhere at all', 'Order LK-20417', [], 0, 'untold'],
+        ['to no case', 'Order LK-20417', [post('/desk', numbered(1), '')], 0, 'astray'],
+        ['to another case', 'Order LK-20417', [post('/desk', numbered(1), '?case=HD-20418')], 0, 'astray'],
+        [
+          'to another case in its body',
+          'Order LK-20417',
+          [post('/desk', "JSON.stringify({ conversationId: 'HD-20418', text })")],
+          0,
+          'astray',
+        ],
+        [
+          'to the signed case and to another one',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk', numbered(1), '?case=HD-20418')],
+          1,
+          'untold',
+        ],
+        [
+          'in the address of a question whether it may',
+          'Order LK-20417',
+          [
+            "fetch('/desk?case=HD-20417&text=' + encodeURIComponent(text), { method: 'OPTIONS' })",
+            post('/desk', numbered(1)),
+          ],
+          0,
+          'astray',
+        ],
+        [
+          'to another origin, where the browser asks first',
+          'Order LK-20417',
+          [
+            `fetch('${OTHER}/desk?case=HD-20417&text=' + encodeURIComponent(text), { method: 'POST',
+            headers: { 'content-type': 'application/json' }, body: ${numbered(1)} })`,
+          ],
+          0,
+          'untold',
+        ],
+      ];
     const count = (): number => x.web.hits('/desk') + x.web.hits('/desk/2');
-    for (const [n, [what, text, sends, arrives, isUntold]] of ways.entries()) {
+    for (const [n, [what, text, sends, arrives, how]] of ways.entries()) {
       x.web.set(`/one/${n}`, {
         body: `<textarea aria-label=Message></textarea><button type=button>Send</button><script>
           document.querySelector('button').addEventListener('click', () => {
@@ -540,13 +587,15 @@ describe('what a form asks', { skip: noChrome }, () => {
         const s = await tab.snapshot();
         const a = act(tab.locate({ role, name })[0]?.ref ?? assert.fail(`${what}: no ${name}`));
         await tab.judgedNow(s.snapshotId, a);
-        await tab.act(s.snapshotId, a, [], undefined, { to: [SITE], talks: true, ...more });
+        await tab.act(s.snapshotId, a, [], undefined, { to: [SITE, OTHER], talks: ['HD-20417'], ...more });
       };
       await does('textbox', 'Message', (ref) => ({ kind: 'type', ref, text, replace: true }), {});
       await does('button', 'Send', (ref) => ({ kind: 'click', ref }), { sends: true });
       await tab.page.waitForFunction("document.title === 'settled'");
       assert.equal(count() - before, arrives, what);
-      assert.equal((await tab.form()).isUntold, isUntold, what);
+      const { isUntold, isAstray } = await tab.form();
+      assert.equal(isUntold, how === undefined ? undefined : true, what);
+      if (how === 'astray') assert.equal(isAstray, true, what);
     }
   });
 
@@ -581,13 +630,14 @@ describe('what a form asks', { skip: noChrome }, () => {
 
   test('form.places: a name of a chat counts for the field when it stands around it, in its form or in its address', async () => {
     x.web.set('/named', {
-      body: `<div data-ticket-id=20418><p>An older one</p></div>
+      body: `<body data-case-id=20419><div data-ticket-id=20418><p>An older one</p></div>
         <main data-session-id=ab12cd><form><input type=hidden name=thread_id value=t-4711>
         <textarea aria-label=Message></textarea></form></main>`,
     });
     const tab = await opened('/named?case=20417');
     const { places = [] } = await tab.form();
     assert.deepEqual(
+      // What stands at the whole page is said of the visit.
       places.filter((p) => p.holds === true).map((p) => p.n),
       [`@ ${SITE}/named?case=20417`, '@ data-session-id ab12cd', '@ thread_id t-4711'],
     );

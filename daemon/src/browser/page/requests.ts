@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Request } from 'playwright-core';
+import { type Named, isCase, isCaseName, namedIn } from '../case-names.ts';
 import type { Sent } from '../types.ts';
 import type { Going } from './guard.ts';
 
@@ -255,4 +256,45 @@ export function saysWhole(url: string, body: string | undefined, values: Readonl
 export function tells(url: string, values: ReadonlySet<string>, from: string): boolean {
   const known = new Set(piecesOf(from));
   return piecesOf(url).some((x) => !known.has(x) && [...values].some((v) => v.startsWith(x)));
+}
+
+/** The same thing by its name alone: `{ conversation: { id } }` names a conversation. */
+const BARE = /^(?:id|key|no|nr|number|uuid|ref|token)$/i;
+/** The names and values that a body has, as a form or as a script writes them. */
+function namedInBody(body: string): Named[] {
+  const parts = partsOf(body);
+  if (parts !== null) return parts;
+  if (/^[^\s{}[\]"<>=&]+=[^\s{}[\]"<>]*$/.test(body)) return [...new URLSearchParams(body)];
+  const found: Named[] = [];
+  const open: [string, unknown][] = [];
+  try {
+    const said: unknown = JSON.parse(body);
+    open.push(['', said]);
+  } catch {
+    // Plain words have no names in them.
+    return [];
+  }
+  for (const [name, x] of open) {
+    if (typeof x === 'string' || typeof x === 'number') found.push([name, String(x)]);
+    else if (Array.isArray(x)) for (const y of x as unknown[]) open.push([name, y]);
+    else if (typeof x === 'object' && x !== null)
+      for (const [k, y] of Object.entries(x)) open.push([BARE.test(k) ? `${name}-${k}` : k, y]);
+  }
+  return found;
+}
+/**
+ * Whether a message goes to one of these cases, and to no other: its address or its body says so, under a name for it. What
+ * the page shows proves nothing of where it sends.
+ */
+export function goesToCase(
+  { url, body = '' }: Pick<Asked, 'url' | 'body'>,
+  cases: readonly string[],
+): boolean {
+  const all = [...namedIn(url), ...namedInBody(body)];
+  if (all.some((x) => isCase(x) && !cases.includes(x[1]))) return false;
+  const steps = (URL.parse(url)?.pathname ?? '').split('/');
+  return (
+    steps.some((x) => cases.includes(x)) ||
+    all.some(([name, value]) => cases.includes(value) && (isCaseName(name) || /session/i.test(name)))
+  );
 }

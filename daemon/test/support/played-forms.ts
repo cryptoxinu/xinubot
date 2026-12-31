@@ -67,6 +67,8 @@ export interface PlayedPage {
   isSolved?: boolean | undefined;
   /** Nobody can read what it sends. */
   isUntold?: boolean | undefined;
+  /** It wanted to send the message to another case. */
+  isAstray?: boolean | undefined;
 }
 export interface PlayedSite {
   pages: readonly PlayedPage[];
@@ -186,6 +188,7 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         ? {}
         : { challenge: { kind: 'embedded' as const, solved: page.isSolved } }),
       ...(page.isUntold === true ? { isUntold: true as const } : {}),
+      ...(page.isAstray === true ? { isAstray: true as const } : {}),
     };
   };
   const factsOf = (p: Page): FormFacts => {

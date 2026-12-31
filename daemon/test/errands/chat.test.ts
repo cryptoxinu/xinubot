@@ -32,6 +32,8 @@ interface Desk {
   /** A check for people in it, once there is one, and whether nobody can read what it sends. */
   isSolved?: boolean;
   isUntold?: boolean;
+  /** It wanted to send the message to another case. */
+  isAstray?: boolean;
   /** What happens there between the last look and an act of the bot. */
   moves: (act: BrowserAct) => void;
 }
@@ -109,6 +111,9 @@ async function chatDay(t: TestContext, turns: readonly Do[], before?: PlayedPage
     },
     get isUntold() {
       return desk.isUntold;
+    },
+    get isAstray() {
+      return desk.isAstray;
     },
   };
   const opens = { ref: 'e1', name: 'Chat with us', class: 'write' as const, submits: false };
@@ -520,4 +525,18 @@ test('chat.untold: a message of which nobody can say that it left once is not to
   const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1', d.talk);
   assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), 'outcome_unknown', story(d));
   assert.deepEqual([d.heard(), releases(d)], [[HELLO], ['step done', 'step unknown']], story(d));
+});
+
+test('chat.astray: a message that the page does not send to the signed case leaves the chat to the owner', async (t) => {
+  const d = await chatDay(t, [...BEGINS, write(HELLO), ends]);
+  d.desk.moves = (act) => {
+    if (act.kind === 'click' && act.ref === 'e3') d.desk.isAstray = true;
+  };
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  await d.over();
+  assert.equal(d.desk.isAstray, true, 'the pointer was never on the button');
+  // The window of this site shows it all the same.
+  assert.deepEqual([d.state(), releases(d)], ['handed_over', ['step done']], story(d));
+  assert.match(String(d.rows('SELECT outcome FROM errands')[0]?.['outcome']), /case that was signed for/);
 });

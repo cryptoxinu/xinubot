@@ -110,7 +110,7 @@ export interface Order {
   to?: readonly string[];
   sends?: true;
   makesAccount?: true;
-  talks?: true;
+  talks?: readonly string[];
   /** Whoever asks looks at the page after it, so the page is not read anew here, which would void the look that they have. */
   looksItself?: true;
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */

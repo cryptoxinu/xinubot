@@ -202,21 +202,34 @@ test('talk.cases: a case is named around the field or in the address, by a numbe
   const of = (n: string, holds = true): number =>
     casesIn([{ n: `@ ${n}`, text: '', ...(holds ? { holds: true as const } : {}) }]).length;
   for (const n of [
-    ...['data-case HD-20417', 'data-session-id 7f3a-91', 'data-conversationid 20417', 'threadId t-4711'],
+    ...['data-case HD-20417', 'data-chat-session-id 7f3a-91', 'data-conversationid 20417', 'threadId t-4711'],
     ...['id chat-20417', 'chat_id 20417', `${SITE}/help?case=20417`, `${SITE}/tickets/20417`],
-    ...[`${SITE}/help#/chat/20417`, `${SITE}/help#session=ab12cd`],
+    ...[`${SITE}/help#/chat/20417`, `${SITE}/help#ticket=ab12cd`],
   ])
     assert.equal(of(n), 1, n);
   for (const n of [
-    // The window, the company, one message, or a word that says how it stands.
+    // The visit to the site, the window, the company, one message, or a word that says how it stands.
     ...[
       'data-chat-widget-id 20417',
       'id chat-widget-20417',
       'data-account-id 20417',
       'data-message-id 20417',
     ],
-    ...['data-case open', 'data-session 1', 'data-chat 20417', 'data-showcase 20417', 'data-id 20417'],
-    ...[`${SITE}/help`, `${SITE}/help/20417`, `${SITE}/chat/support`, `${SITE}/help?page=20417`],
+    ...[
+      'data-case open',
+      'data-case 1',
+      'data-session-id 7f3a-91',
+      'data-chat 20417',
+      'data-showcase 20417',
+      'data-id 20417',
+    ],
+    ...[
+      `${SITE}/help`,
+      `${SITE}/help/20417`,
+      `${SITE}/chat/support`,
+      `${SITE}/help?page=20417`,
+      `${SITE}/help?session=ab12cd`,
+    ],
   ])
     assert.equal(of(n), 0, n);
   assert.equal(of('data-case HD-20417', false), 0, 'it stands somewhere else on the page');

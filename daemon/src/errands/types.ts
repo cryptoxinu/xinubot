@@ -189,7 +189,7 @@ export interface Chat {
   exchanged?: string[];
   /** The pieces that the window was made of when the first message was written there, by their digests. */
   places?: string[];
-  /** What names this very case or session, by its digests: in the address, or around the field. */
+  /** What names this very case, by its digests: in the address, or around the field. */
   cases?: string[];
   /** What stood there from the beginning was looked through for the question who writes. */
   isRead?: true | undefined;

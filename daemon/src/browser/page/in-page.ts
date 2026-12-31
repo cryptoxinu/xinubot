@@ -670,7 +670,8 @@ export function watchPlaces(): { now: () => RawPlace[] } {
       const around = new Set<Dom>();
       for (const f of fields)
         for (let e: Dom | null = f; e !== null; e = e.parentElement ?? e.getRootNode().host ?? null)
-          around.add(e);
+          // What stands at the whole page is said of the visit, and not of the chat in it.
+          if (!/^(?:HTML|BODY)$/.test(e.tagName)) around.add(e);
       const holds = (e: Dom): boolean =>
         around.has(e) || (e.type === 'hidden' && e.form != null && fields.some((f) => f.form === e.form));
       const nameOf = (n: string, isIts: boolean): RawPlace =>

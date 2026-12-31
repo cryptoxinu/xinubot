@@ -13,7 +13,7 @@ export interface Desk {
 
 /** How a window sends what is written there. */
 const POST =
-  "await fetch('/desk', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: text });";
+  "await fetch('/desk?case=' + talk.dataset.case, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: text });";
 /** What names its case. */
 const NAMED = ' data-case="HD-20417"';
 /**
@@ -74,6 +74,10 @@ export function laysDesk(web: FixtureWeb): Desk {
     body: `<title>Help</title><h1>Help</h1>${WINDOW} opens();
       box.addEventListener('input', () => { if (log.textContent.includes('You: ')) talk.dataset.case = 'HD-20418' })</script>`,
   });
+  // It shows one case all the while, and sends to another one.
+  web.set(`${HOST}/help/crossed`, {
+    body: `<title>Help</title><h1>Help</h1>${WINDOW.replace('talk.dataset.case,', "'HD-20418',")} opens()</script>`,
+  });
   // It says nowhere which case it is.
   web.set(`${HOST}/help/nameless`, {
     body: `<title>Help</title><h1>Help</h1>${WINDOW.replace(NAMED, '')} opens()</script>`,
@@ -94,6 +98,9 @@ export function laysDesk(web: FixtureWeb): Desk {
       said.push(lines);
       passes();
     },
-    heard: () => web.asked.filter((a) => a.path === '/desk' && a.method === 'POST').map((a) => a.body),
+    heard: () =>
+      web.asked
+        .filter((a) => a.path.replace(/[?].*$/, '') === '/desk' && a.method === 'POST')
+        .map((a) => a.body),
   };
 }

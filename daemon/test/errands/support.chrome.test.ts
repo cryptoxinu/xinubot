@@ -400,3 +400,19 @@ test(
     assert.match(String(d.errand()['outcome']), /names the case/);
   },
 );
+
+test(
+  'support.crossed: a window that shows the signed case and sends to another one sends nothing, and is the owner’s',
+  skip,
+  async (t) => {
+    const { d, desk, run } = await chat(
+      t,
+      (bot) => [writes(bot, 'Hello, the lamp of order LK-20417 came broken.'), says('That is yours.')],
+      '/help/crossed',
+    );
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    assert.deepEqual([desk.heard(), d.errand()['state']], [[], 'handed_over'], d.story());
+    assert.match(String(d.errand()['outcome']), /case that was signed for/);
+  },
+);
