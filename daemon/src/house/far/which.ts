@@ -92,6 +92,16 @@ const hasWithin = ({ view }: OneHouse, name: string): boolean => {
   );
 };
 
+/** The houses that a text names. */
+function namedIn(text: string, houses: readonly OneHouse[]): { house: OneHouse; ways: string[] }[] {
+  const all = houses.length < 2 ? [] : houses.map((house) => ({ house, ways: without(text, house.name) }));
+  // "Summer home" holds the name of the house at home, and is one name.
+  const isIn = (a: OneHouse, b: OneHouse): boolean =>
+    a !== b && ` ${asWords(b.name)} `.includes(` ${asWords(a.name)} `);
+  const found = all.filter((h) => h.ways.length > 0);
+  return found.filter((h) => !found.some((o) => isIn(h.house, o.house)));
+}
+
 /** What a sentence means in one house. */
 export interface Reading<T> {
   house: OneHouse;
@@ -110,13 +120,7 @@ export function readIn<T>(
     const means = read(words, house);
     return means === null ? [] : [{ house, means }];
   };
-  const all = houses.length < 2 ? [] : houses.map((house) => ({ house, ways: without(text, house.name) }));
-  // "Summer home" holds the name of the house at home, and is one name.
-  const isIn = (a: OneHouse, b: OneHouse): boolean =>
-    a !== b && ` ${asWords(b.name)} `.includes(` ${asWords(a.name)} `);
-  const found = all.filter((h) => h.ways.length > 0);
-  const named = found.filter((h) => !found.some((o) => isIn(h.house, o.house)));
-  const [one, two] = named;
+  const [one, two] = namedIn(text, houses);
   if (one === undefined) return { readings: houses.flatMap((h) => at(h, text)), isNamed: false };
   if (two !== undefined) return { readings: [], isNamed: true };
   // "The office lamp" is a lamp of that name before it is any lamp in the house that is called Office.
@@ -126,6 +130,42 @@ export function readIn<T>(
   // Two ways that differ: nobody can tell which was meant.
   const isClear = new Set(ways.map((x) => JSON.stringify(x.means))).size === 1;
   return { readings: isClear ? ways.slice(0, 1) : [], isNamed: isClear };
+}
+
+/** What is there in one house, and the names that the owner has given to it and to its rooms. */
+export interface There<T> {
+  means: T;
+  names: readonly string[];
+}
+/**
+ * The same for what no sentence is read for in full, as a look, a scene or a door that a bot has chosen. A house that is
+ * named comes first. A name within one house goes before it only when it is said whole and says more, as "the office door
+ * camera" does, and after it only when what is asked for is not in the house that is named.
+ */
+export function thereIn<T>(
+  text: string,
+  houses: readonly OneHouse[],
+  find: (house: OneHouse) => There<T> | null,
+): { readings: Reading<T>[]; isNamed: boolean } {
+  const there = houses.flatMap((house) => {
+    const found = find(house);
+    return found === null ? [] : [{ house, ...found }];
+  });
+  const as = (all: typeof there): Reading<T>[] => all.map(({ house, means }) => ({ house, means }));
+  const [one, two] = namedIn(text, houses);
+  if (one === undefined) return { readings: as(there), isNamed: false };
+  if (two !== undefined) return { readings: [], isNamed: true };
+  const [said, its] = [` ${asWords(text)} `, asWords(one.house.name)];
+  const saysOf = (isMore: boolean): typeof there =>
+    there.filter(({ names }) =>
+      names.map(asWords).some((n) => {
+        const isOfIt = ` ${n} `.includes(` ${its} `) && said.includes(` ${n} `);
+        return isOfIt && (!isMore || n !== its);
+      }),
+    );
+  const named = there.filter((x) => x.house.id === one.house.id);
+  const found = [saysOf(true), named, saysOf(false)].find((x) => x.length > 0) ?? [];
+  return { readings: as(found), isNamed: found.length === 1 };
 }
 
 /** Which house a talk was last about. It is kept in memory alone. */

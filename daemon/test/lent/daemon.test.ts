@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { LENT_MANIFEST, PRESENT } from '../../src/access/rows.ts';
 import { LENT } from '../../src/lent/open.ts';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -110,6 +112,51 @@ test('lent.order: one sheet names the Mac, the program and the work, and after i
   assert.equal(cards(d).length, 1);
   const [lent] = mac.lends;
   assert.deepEqual([lent?.app, lent?.screen, lent?.work, mac.ended], ['Stock', false, WORK, [lent?.lend]]);
+});
+
+/** The owner lets the bot do everything by itself, and signs that on the phone. */
+async function letsAct({ phone }: WholeDaemon): Promise<void> {
+  const items = [{ kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' }];
+  const asked = await phone.change('POST', '/policy/pending', { items });
+  const { pendingId, policyVersion, diff } = asked as {
+    pendingId: string;
+    policyVersion: number;
+    diff: string;
+  };
+  const body = { kind: 'policy' as const, pendingId, policyVersion, diffDigest: sha256Hex(diff) };
+  await phone.change('POST', '/policy/confirm', { authority: phone.own(body) as unknown as JsonObject });
+}
+
+test('lent.new_loan: a bot that may do everything still asks for each new loan, and not twice for one', async (t) => {
+  const { d, mac } = await lab(t, [
+    () => lends(),
+    () => there('stop'),
+    // The same Mac, program and work: the yes of this run stands.
+    () => lends(),
+    () => lends({ screen: true }),
+    () => lends({ app: 'Stock', work: "Delete last month's report" }),
+    () => says('It is done.'),
+  ]);
+  await letsAct(d);
+  const { runId } = await d.phone.send(await d.thread(), 'Export the report in Stock on my laptop.');
+  assert.equal(await d.settled(runId as string), 'needs_owner', tail(d));
+  assert.deepEqual([mac.lends.length, cards(d).length], [0, 1], 'nothing before the yes');
+  await d.approve();
+  await until('the whole screen is another sheet', () => cards(d).length === 2);
+  assert.deepEqual(
+    mac.lends.map((l) => [l.app, l.screen]),
+    [
+      ['Stock', false],
+      ['Stock', false],
+    ],
+  );
+  await d.approve();
+  await until('other work is another sheet', () => cards(d).length === 3);
+  assert.ok(cards(d).at(-1)?.includes("Delete last month's report"));
+  assert.equal(mac.lends.length, 3);
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
+  assert.deepEqual([mac.lends.length, cards(d).length], [4, 3]);
 });
 
 test('lent.wrong_name: a Mac that is not there is said to be none, and the work that goes on stays', async (t) => {

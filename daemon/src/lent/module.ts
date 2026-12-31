@@ -1,7 +1,7 @@
 import type { NodeLentNow, RunStateChanged } from '@xinu/proto';
 import { ACTIVE } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { registerFacts } from '../policy/index.ts';
+import { registerFacts, registerFloor, signature } from '../policy/index.ts';
 import { LentHands, toolParts } from './hands.ts';
 import { type Loan, Loans } from './loans.ts';
 import { LENT } from './open.ts';
@@ -86,6 +86,10 @@ function wired(h: Host): Loans {
     });
   });
   registerFacts(LENT_TOOL, '*', []);
+  // One sheet for each new loan, in every mode. What this run had a yes for is no act outside any more, and asks nothing.
+  registerFloor(LENT_TOOL, 'lend', null, (a) =>
+    a.effect === 'external_effect' ? [signature('more_authority')] : [],
+  );
   h.extend('toolRegistry', (r) =>
     r.register(
       lentTool({

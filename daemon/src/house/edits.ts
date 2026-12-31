@@ -15,6 +15,7 @@ import type { Tx } from '../store/index.ts';
 import { nameRoom, roomNamed } from './adopting.ts';
 import { classOf, hasChoice } from './classes.ts';
 import { languageOf } from './commands.ts';
+import { OWN } from './far/where.ts';
 import { asWords } from './grammar.ts';
 import {
   type Ability,
@@ -203,24 +204,36 @@ export class Edits {
     );
   }
 
-  /** "Save this as a scene": the lights, plugs and blinds as they are now, all of them or the ones that are given. */
+  /**
+   * "Save this as a scene": the lights, plugs and blinds as they are now, all of them or the ones that are given. Each
+   * house can have a scene of one name, and what a scene holds of another house stays.
+   */
   saveScene(t: Tx, given: string, only?: readonly string[]): { group: HouseGroup | null; words: string } {
     if (only !== undefined) this.#hasAll(t, only);
     const name = nameOf(given);
     const same = (other: string): boolean => bareOf(other) === bareOf(name);
-    const group = readGroups(t).find((g) => same(g.name));
+    const all = readParts(t);
+    const homes = new Map(all.map((p): [string, string] => [p.id, p.home ?? OWN]));
+    const here = only === undefined ? null : new Set(only.map((id) => homes.get(id)));
+    const isHere = (home = OWN): boolean => here?.has(home) !== false;
+    const isOfHere = (m: HouseMember): boolean => isHere(homes.get(m.part));
+    const [group, ...others] = readGroups(t).filter(
+      (g) => same(g.name) && (here === null || g.members.some(isOfHere)),
+    );
     const taken = [
-      ...(group?.kind === 'group' ? ['a group'] : []),
-      ...(readRooms(t).some((r) => same(r.name)) ? ['a room'] : []),
-      ...(readParts(t).some((p) => same(p.name)) ? ['a thing in your house'] : []),
+      ...(group?.kind === 'group' || others.some((g) => g.kind === 'group') ? ['a group'] : []),
+      ...(readRooms(t).some((r) => isHere(r.home) && same(r.name)) ? ['a room'] : []),
+      ...(all.some((p) => isHere(p.home) && same(p.name)) ? ['a thing in your house'] : []),
+      ...(others.length > 0 ? ['a scene in each of two houses'] : []),
     ];
     if (taken[0] !== undefined) return { group: null, words: words.isTakenBy(name, taken[0]) };
-    const members = readParts(t).flatMap((p) =>
+    const members = all.flatMap((p) =>
       only?.includes(p.id) !== false && (only !== undefined || !p.leaveAlone) ? asItIs(p) : [],
     );
     if (members.length === 0) return { group: null, words: words.NOTHING_TO_SAVE };
+    const elsewhere = group?.members.filter((m) => !isOfHere(m)) ?? [];
     const id = group?.id ?? this.#o.newId('grp');
-    const { words: also } = this.#putGroup(t, { id, name, kind: 'scene' }, members);
+    const { words: also } = this.#putGroup(t, { id, name, kind: 'scene' }, [...elsewhere, ...members]);
     const of = members.flatMap((m) => readPart(t, m.part) ?? []);
     const line = words.saved(name, of, group !== undefined);
     return { group: this.#groupOf(t, id), words: also === undefined ? line : `${line} ${also}` };

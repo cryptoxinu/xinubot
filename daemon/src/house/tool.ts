@@ -31,7 +31,7 @@ import { calledIn, hasTitle, labelsOf } from './cards.ts';
 import { classOf, hasChoice, isEasy, needsItsWord } from './classes.ts';
 import { type Describing, descriptionForm } from './describing.ts';
 import type { Edited } from './edits.ts';
-import { type OneHouse, chosen, housesIn, readIn } from './far/which.ts';
+import { type OneHouse, type There, chosen, housesIn, nameOfHouse, thereIn } from './far/which.ts';
 import { OWN, homeName, houseOfOwner } from './far/where.ts';
 import type { House } from './house.ts';
 import { originOf } from './describe/near.ts';
@@ -47,6 +47,7 @@ import {
   isTheirWish,
   namedByOwner,
   orderOf,
+  houseOfOrder,
   ownWords,
   signatureOrder,
 } from './orders.ts';
@@ -127,7 +128,17 @@ interface LookArgs {
 /** What an act does, as the owner allows it: from the rows of the house and nothing a model said of them. */
 interface Aim extends JsonObject {
   what: string;
-  parts: { id: string; name: string; kind: string; class: string; ability: string; value: Value }[];
+  parts: {
+    id: string;
+    name: string;
+    kind: string;
+    class: string;
+    ability: string;
+    value: Value;
+    /** Where it stands, beside other houses: the id of that house, and its name for whoever reads the order. */
+    home?: string;
+    house?: string;
+  }[];
   /** The owner has ordered it in their own words, so nobody asks them once more (R-709). */
   ordered?: true;
 }
@@ -152,19 +163,22 @@ const MOST_NORTH = 900;
 export function houseTool(p: HouseToolParts): Tool {
   const read = <T>(fn: (r: Reader) => T): T => p.store().readTx(fn);
   const { house, talk } = p;
-  const sceneOf = (r: Reader, args: unknown) => {
+  /** The scenes of this name, as each house can have one. A run that nobody watches means the one of the server's house. */
+  const scenesOf = (r: Reader, args: unknown, { attended }: Pick<ToolContext, 'attended'>) => {
     const name = asWords((args as { name: string }).name);
-    return readGroups(r).find((g) => g.kind === 'scene' && asWords(g.name) === name);
+    const all = readGroups(r).filter((g) => g.kind === 'scene' && asWords(g.name) === name);
+    if (attended || all.length < 2) return all;
+    return all.filter((g) => g.members.some((m) => (readPart(r, m.part)?.home ?? OWN) === OWN));
   };
 
   /**
    * What is meant in the one house of which the owner speaks, or in which they are. Null: there is one house, and nothing
    * to choose. Throws where nobody can tell which one it is.
    */
-  function inOneHouse<T>(r: Reader, ctx: ToolContext, means: (home: OneHouse) => T | null): T | null {
+  function inOneHouse<T>(r: Reader, ctx: ToolContext, find: (home: OneHouse) => There<T> | null): T | null {
     const homes = housesIn(house.view(r));
     if (homes.length < 2) return null;
-    const { readings } = readIn(ownWords(r, ctx.runId), homes, (_, home) => means(home));
+    const { readings } = thereIn(ownWords(r, ctx.runId), homes, find);
     const selected = chosen(r, readings, {
       device: deviceOf(r, ctx.runId),
       last: talk.last.in(ctx.threadId),
@@ -176,14 +190,17 @@ export function houseTool(p: HouseToolParts): Tool {
   /** What an act is, checked. Throws for what no signature can allow yet, before anything is asked (R-475). */
   function targetsOf(r: Reader, op: string, args: unknown, ctx: ToolContext): Target[] {
     let targets: Target[];
+    let names: string[] = [];
     if (op === 'scene') {
-      const scene = sceneOf(r, args);
-      if (scene === undefined) throw new XinuError('invalid_argument', 'no scene of the house has this name');
-      targets = house.targetsOf(r, scene.id);
+      const scenes = scenesOf(r, args, ctx);
+      if (scenes.length === 0) throw new XinuError('invalid_argument', 'no scene of the house has this name');
+      names = scenes.map((g) => g.name);
+      targets = scenes.flatMap((g) => house.targetsOf(r, g.id));
     } else {
       const { parts, group, ability, value } = args as ActArgs;
       if ((parts === undefined) === (group === undefined))
         throw new XinuError('invalid_argument', 'name parts or a group');
+      names = readGroups(r).flatMap((g) => (g.id === group ? [g.name] : []));
       targets =
         group === undefined
           ? [...new Set(parts)].map((part) => ({ part, ability, value }))
@@ -195,7 +212,7 @@ export function houseTool(p: HouseToolParts): Tool {
         inOneHouse(r, ctx, ({ view }) => {
           const ids = new Set<string>(view.parts.map((part) => part.id));
           const here = all.filter((x) => ids.has(x.part));
-          return here.length === 0 ? null : here;
+          return here.length === 0 ? null : { means: here, names };
         }) ?? targets;
     }
     for (const { part, ability, value } of targets) {
@@ -263,8 +280,20 @@ export function houseTool(p: HouseToolParts): Tool {
       return 'asks';
     }
     if (requiresProof(r) && target !== undefined && row.choice === 'always' && row.standing !== undefined)
-      return isCarriedOut(r, ctx.runId, target) ? 'asks' : 'runs';
+      return isInMeantHouse(r, row, ctx) && !isCarriedOut(r, ctx.runId, target) ? 'runs' : 'asks';
     return order === 'ordered' && row.choice === 'always' && row.standing !== undefined ? 'runs' : 'asks';
+  }
+
+  /**
+   * Two houses can each have a front door, and whoever reads the owner's words judges a thing by its name. So code holds
+   * the house first. False: nobody can say which one is meant.
+   */
+  function isInMeantHouse(r: Reader, { home = OWN }: { home?: string }, ctx: ToolContext): boolean {
+    if (housesIn(house.view(r)).length < 2) return true;
+    const meant = houseOfOrder(house, r, ctx.runId);
+    if (meant !== null && meant !== home)
+      throw new XinuError('invalid_argument', 'the owner means a thing in another house');
+    return meant === home;
   }
 
   /**
@@ -315,6 +344,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const rows = targets.map((x) => ({ ...x, row: readPart(r, x.part) }));
     const names = [...new Set(rows.map((x) => x.row?.name ?? ''))];
     const [first] = targets;
+    const isBeside = housesIn(house.view(r)).length > 1;
     const isWatched = rows.some(
       (x) => x.row !== null && needsItsWord(x.row.kind, x.ability, x.value, x.row.limits),
     );
@@ -330,9 +360,20 @@ export function houseTool(p: HouseToolParts): Tool {
       parts: rows.map(({ part, ability, value, row }) => ({
         ...{ id: part, name: row?.name ?? '', kind: row?.kind ?? 'other', ability, value },
         class: row === null ? 'guarded' : classOf(row.kind, ability, value, row.limits),
+        ...(isBeside ? { home: row?.home ?? OWN, house: nameOfHouse(r, row?.home ?? OWN) } : {}),
       })),
     };
   }
+  /** Whether what was allowed still stands in the same house. What opens a way in still has its name, too. */
+  const isAsAllowed = (r: Reader, { parts }: Aim): boolean =>
+    parts.every((x) => {
+      const row = readPart(r, x.id);
+      return (
+        (row?.home ?? OWN) === (x.home ?? OWN) &&
+        (x.house === undefined || nameOfHouse(r, x.home ?? OWN) === x.house) &&
+        (x.class !== 'guarded' || row?.name === x.name)
+      );
+    });
 
   /** `house_guarded` stands on the floor of the policy, for an act that neither a card nor a choice of the owner covers. */
   function aimAt(
@@ -384,7 +425,8 @@ export function houseTool(p: HouseToolParts): Tool {
       });
     }
     // What was allowed, and nothing that has come since.
-    const targets = (ctx.approved.target as unknown as Aim).parts.map((x) => ({
+    const allowed = ctx.approved.target as unknown as Aim;
+    const targets = allowed.parts.map((x) => ({
       ...{ part: x.id, ability: x.ability as Ability, value: x.value },
     }));
     // They all go out together, so this is the one place to look.
@@ -392,10 +434,13 @@ export function houseTool(p: HouseToolParts): Tool {
     const started = p.store().tx((t) => {
       const cause = `bot:${ctx.runId}` as const;
       // The run may have read something since, or the owner may have taken their choice back.
-      if (guardOf(t, op, args, targets, ctx) === 'asks')
+      if (!isAsAllowed(t, allowed) || guardOf(t, op, args, targets, ctx) === 'asks')
         throw new XinuError('house_refused', 'this asks the owner now; ask for it once more');
       const done = talk.do(t, at, targets, cause);
-      const scene = op === 'scene' ? sceneOf(t, args) : undefined;
+      const scene =
+        op === 'scene'
+          ? scenesOf(t, args, ctx).find((g) => g.members.some((m) => targets.some((x) => x.part === m.part)))
+          : undefined;
       if (scene !== undefined) house.sceneRan(t, scene.id, cause);
       return done;
     });
@@ -444,7 +489,9 @@ export function houseTool(p: HouseToolParts): Tool {
       const there = ctx.attended
         ? inOneHouse(r, ctx, ({ id }) => {
             const here = everywhere.filter((x) => (x.home ?? OWN) === id);
-            return here.length === 0 ? null : here;
+            const rooms = readRoomRows(r).filter((room) => here.some((x) => x.room === room.id));
+            const names = [...here.filter((x) => x.nameBy === 'owner'), ...rooms].map((x) => x.name);
+            return here.length === 0 ? null : { means: here, names };
           })
         : null;
       const parts = there ?? everywhere;
@@ -753,6 +800,12 @@ export function houseTool(p: HouseToolParts): Tool {
     });
   }
 
+  /** What a scene of one house keeps. */
+  const lightsThere = ({ view }: OneHouse): There<string[]> | null => {
+    const means = view.parts.filter((x) => !x.leaveAlone).map((x) => x.id);
+    return means.length === 0 ? null : { means, names: [] };
+  };
+
   /** A name, a room, a group: only in words that the owner said himself in this run (R-470). */
   function write(op: string, args: unknown, ctx: ToolContext): ToolResult {
     return p.store().tx((t) => {
@@ -790,7 +843,8 @@ export function houseTool(p: HouseToolParts): Tool {
         }
         const { name, parts } = args as { name: string; parts?: string[] };
         if (op === 'group') return edits.group(t, his(name), parts ?? []);
-        const { group, words } = edits.saveScene(t, his(name), parts);
+        const only = parts ?? (ctx.attended ? inOneHouse(t, ctx, lightsThere) : null) ?? undefined;
+        const { group, words } = edits.saveScene(t, his(name), only);
         if (group === null) throw new XinuError('conflict', words);
         return { words };
       };

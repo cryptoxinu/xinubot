@@ -240,6 +240,45 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
+  /// "In which house?" goes at once and past the outbox, and is proved like typed words. No other button of the house is.
+  @Test(arguments: ["open", "closed", "forgotten", "undo"])
+  func theChoiceOfAHouseIsProvedByTheOpenApp(_ state: String) async throws {
+    let device = try await phone()
+    let card = "crd_1"
+    let path = "/cards/\(card)/answer"
+    let lake = "dev_01JZ0000000000000000000066"
+    let ask = HouseAsk(
+      kind: .house, message: "msg_1",
+      homes: [HouseAskHome(name: "Home"), HouseAskHome(home: lake, name: "Lake house")],
+      parts: [], set: [])
+    await daemon.add(
+      card: CardRecord(
+        id: card, threadId: thread, state: .open, createdBy: .engine,
+        body: .house(HouseCard(line: "In which house?", parts: [], ask: ask))))
+    let workspace = try await device.open()
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    if state == "closed" { device.client.lock.close() }
+    if state == "forgotten" { await daemon.turn { $0.lock?.sessions = [:] } }
+    let answer: JSONValue =
+      state == "undo"
+      ? .object(["action": .string("undo")])
+      : .object(["action": .string("house"), "home": .string(lake)])
+    try await workspace.atHome(
+      Mutation(
+        kind: .answer, route: "POST \(path)", body: ["answer": answer], threadId: thread,
+        cardId: card))
+    let sent = try await daemon.seen.filter { $0.path == path }.map {
+      try JSONDecoder().decode(CardAnswerRequest.self, from: $0.body)
+    }
+    #expect(sent.allSatisfy { $0.answer == answer })
+    // An opening that the daemon does not know proves nothing, and the choice goes once more as it is.
+    let isProved = ["open": [true], "forgotten": [true, false]][state] ?? [false]
+    #expect(sent.map { $0.session != nil } == isProved)
+    #expect(Set(sent.map(\.clientOpId)).count == sent.count)
+    #expect(faces(device).count == 1)
+    await workspace.close()
+  }
+
   @Test func aWatchMessageNeverBorrowsThePhonesOpening() async throws {
     let device = try await phone()
     let workspace = try await device.open()

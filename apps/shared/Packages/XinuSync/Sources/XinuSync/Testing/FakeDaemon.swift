@@ -1355,7 +1355,7 @@
         return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
-        if case .question = card.body, fields["session"] != nil {
+        if card.body.isProvable, fields["session"] != nil {
           let reply = try read(CardAnswerRequest.self, body)
           if let proof = reply.session {
             try check(proof, op: op, thread: card.id, words: reply.answer, device)
@@ -2557,6 +2557,17 @@
     }
     /// By the app. The daemon ends one with `end`.
     var isClosed: Bool { closed.withLock { $0 } }
+  }
+
+  extension CardRecord.Body {
+    /// Whose answer the daemon holds to the proof of an open app: a question, and in which house something is meant.
+    fileprivate var isProvable: Bool {
+      switch self {
+      case .question: true
+      case .house(let card): card.ask?.kind == .house
+      default: false
+      }
+    }
   }
 
   extension FeatureState {

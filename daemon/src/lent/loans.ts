@@ -83,8 +83,12 @@ const WHY: Readonly<Record<EndedBy, string>> = {
 /** After these the run may not lend again by the yes that it had. */
 const NEEDS_NEW_YES: ReadonlySet<EndedBy> = new Set(['owner', 'taken_back', 'held']);
 
-const keyOf = (mac: string, { see, folder }: Wish): string =>
-  JSON.stringify([mac, see === null ? null : see === 'screen' ? '*' : see.app.toLowerCase(), folder]);
+/** All that stands on the sheet of a loan. Another piece of work is another sheet, also with the same program. */
+const keyOf = (mac: string, { see, folder, work }: Wish): string =>
+  JSON.stringify([
+    ...[mac, see === null ? null : see === 'screen' ? '*' : see.app.toLowerCase(), folder],
+    work.replace(/\s+/g, ' ').trim().toLowerCase(),
+  ]);
 export const lendingsOf = ({ see, folder }: Wish): Lending[] => [
   ...(see === null ? [] : (['desk'] as const)),
   ...(folder === null ? [] : (['shell'] as const)),

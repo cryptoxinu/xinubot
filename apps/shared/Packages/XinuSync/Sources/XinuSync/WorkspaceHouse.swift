@@ -82,8 +82,30 @@ extension Workspace {
 
   /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
   public func atHome(_ mutation: Mutation) async throws {
-    _ = try await askData(
-      mutation, times: TapTimes(tapped: .now, fields: ["until": Self.houseEnd]))
+    let times = TapTimes(tapped: .now, fields: ["until": Self.houseEnd])
+    let op = UUID()
+    if let proved = await provingHouse(mutation, op) {
+      do {
+        _ = try await askData(proved, as: op, times: times)
+        return
+      } catch HouseError.refused(let code) where code == .needsApproval || code == .badSignature {
+        // The server knows this opening no more. The choice counts without it, and what opens a way in is signed then.
+      }
+    }
+    _ = try await askData(mutation, times: times)
+  }
+  /// "In which house?" says which door is meant, so the open app proves the choice, over the card and the whole answer.
+  /// Nil: it is another button, or the app is closed.
+  private func provingHouse(_ item: Mutation, _ op: UUID) async -> Mutation? {
+    guard let card = item.cardId, item.route == "POST /cards/\(card)/answer",
+      let answer = item.body["answer"], case .object(let fields) = answer,
+      fields["action"] == JSONValue.string("house")
+    else { return nil }
+    let session = await proof(of: op, in: card, answer, by: .app)
+    guard !session.isEmpty else { return nil }
+    return Mutation(
+      kind: item.kind, route: item.route, body: item.body.merging(session) { $1 },
+      expiresAt: item.expiresAt, threadId: item.threadId, cardId: card)
   }
 
   /// Asks the device once what it is.

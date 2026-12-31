@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { HousePart, HouseView } from '@xinu/proto';
 import { houseCommands } from '../../src/house/commands.ts';
 import { OWN } from '../../src/house/far/where.ts';
-import { housesIn, readIn, without } from '../../src/house/far/which.ts';
+import { housesIn, readIn, thereIn, without } from '../../src/house/far/which.ts';
 
 const LAKE = `dev_${'1'.padStart(26, '0')}`;
 const part = (id: string, name: string, room: string, home?: string): HousePart =>
@@ -74,6 +74,27 @@ test('house.which: a room with the name of a house keeps its own meaning, and a 
   assert.deepEqual(read('turn off the kitchen lamp at the summer home', two('Summer home')), {
     lake: ['lake_kitchen'],
   });
+});
+
+test('house.which: for a look a named house comes first, and a room of its name only where the thing is there', () => {
+  type Has = Record<string, string[]>;
+  const look = (words: string, has: Has, name = 'Office'): string[] =>
+    thereIn(words, housesIn(two(name)), ({ id }) => {
+      const names = has[id === OWN ? 'own' : 'lake'];
+      return names === undefined ? null : { means: true, names };
+    }).readings.map((x) => (x.house.id === OWN ? 'own' : 'lake'));
+  const both: Has = { own: ['Porch camera', 'Office'], lake: ['Porch camera'] };
+  assert.deepEqual(look('look through the porch camera at the office', both), ['lake']);
+  // The house that is named has no camera, and that room has one.
+  assert.deepEqual(look('who is in the office', { own: ['Office'] }), ['own']);
+  // No camera in that house, and none in a room of that name: cameras elsewhere are not meant.
+  assert.deepEqual(look('look through the camera at the office', { own: ['Porch camera'] }), []);
+  // A longer name that is said whole is that thing.
+  assert.deepEqual(look('look through the office door camera', { ...both, own: ['Office door camera'] }), [
+    'own',
+  ]);
+  assert.deepEqual(look('look through the porch camera', both), ['own', 'lake']);
+  assert.deepEqual(look('the porch camera at home and at the office', both), []);
 });
 
 test('house.which: a name is text and no pattern, and with one house nothing is looked for', () => {

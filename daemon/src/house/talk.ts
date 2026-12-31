@@ -132,7 +132,7 @@ export class HouseTalk {
     });
   }
   /** He has said which house: his own words count again, for that one, and the same card says what came of it. */
-  #inHouse(t: Tx, card: CardRecord, message: string, { home, cause }: { home: string; cause: Cause }) {
+  #inHouse(t: Tx, card: CardRecord, message: string, { home, c }: { home: string; c: CallContext }) {
     const end = (line: string): { final: HouseCard } => ({ final: { line, parts: [] } });
     const words = saidBefore(t, message);
     if (words === null) return end(NOT_THERE_ANY_MORE);
@@ -141,11 +141,14 @@ export class HouseTalk {
     const row = t.prepare('SELECT bot FROM threads WHERE id = ?').get([card.threadId]);
     this.last.keep(card.threadId, home);
     const at = { threadId: card.threadId, card: card.id };
-    const { isTheirs } = originOf(t, { id: message, threadId: card.threadId, words });
+    const { at: saidAt, isTheirs } = originOf(t, { id: message, threadId: card.threadId, words });
+    // The choice is part of the order, so it is held to the same proof.
+    const isSure = isTheirs && isOwners(t, c.deviceId) && (!requiresProof(t) || c.provedAnswer === true);
     this.#carryOut(t, one, at, {
-      cause,
+      cause: `you:${c.deviceId}`,
+      // The tap is of now, and enough for what one tap sets back. What needs a signature goes by when it was ordered.
       age: 0,
-      order: isTheirs ? directOrder(words, 0) : 'not',
+      order: isSure ? directOrder(words, this.#p.clock.now() - saidAt) : 'not',
       isFree: worksByMode(t, { bot: String(row?.['bot']) }),
     });
     return 'stays' as const;
@@ -390,7 +393,7 @@ export class HouseTalk {
         const home = typeof said['home'] === 'string' ? said['home'] : undefined;
         if (ask?.kind !== 'house' || ask.message === undefined) break;
         if (ask.homes?.some((h) => h.home === home) !== true) break;
-        return this.#inHouse(t, card, ask.message, { home: home ?? OWN, cause });
+        return this.#inHouse(t, card, ask.message, { home: home ?? OWN, c });
       }
       default:
     }
@@ -461,6 +464,10 @@ function originOf(
     ownWordsIn({ blocks: row['blocks'], kind: row['kind'] })?.trim() === words.trim();
   return { device: String(row?.['device_id']), at: Number(row?.['created_at'] ?? 0), isTheirs };
 }
+const isOwners = (r: Reader, device: string): boolean =>
+  r
+    .prepare("SELECT 1 AS n FROM devices WHERE id = ? AND state = 'enrolled' AND is_owners = 1")
+    .get([device]) !== undefined;
 /** Of one house beside others, what a scene of it keeps. Undefined: there is one house, and all of it counts. */
 const lightsOf = ({ view }: OneHouse): string[] | undefined =>
   view.homes === undefined ? undefined : view.parts.filter((p) => !p.leaveAlone).map((p) => p.id);

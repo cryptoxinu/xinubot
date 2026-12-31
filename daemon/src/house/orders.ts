@@ -10,7 +10,7 @@ import { ownerSaid } from '../policy/owner-said.ts';
 import { GIVEN_BACK } from '../tools/labels.ts';
 import type { Target } from './acts.ts';
 import { houseCommands, languageOf } from './commands.ts';
-import { chosen, housesIn, readIn } from './far/which.ts';
+import { chosen, housesIn, readIn, thereIn } from './far/which.ts';
 import { Phrases, type Words, wordsOf } from './grammar.ts';
 import type { House } from './house.ts';
 import { Names } from './names.ts';
@@ -309,6 +309,20 @@ export function namedByOwner(house: House, r: Reader, runId: string, last: strin
   const choices = readings.length > 0 ? readings : readIn(said, homes, (): string[] => []).readings;
   const one = chosen(r, choices, { device: deviceOf(r, runId), last });
   return { home: one?.house.id, named: new Set(one?.means) };
+}
+/**
+ * The house in which the owner's own words want something that opens a way in. What the talk was about before does not
+ * tell it. Null: nobody can say, and their signature on a card that names the house settles it.
+ */
+export function houseOfOrder(house: House, r: Reader, runId: string): string | null {
+  const { said } = wordsAround(r, runId);
+  const { readings, isNamed } = thereIn(said, housesIn(house.view(r)), ({ view }) => ({
+    means: namedBy(new Names(view, languageOf('en')), wordsOf(said)).size > 0,
+    names: view.parts.filter((p) => p.nameBy === 'owner').map((p) => p.name),
+  }));
+  const called = readings.filter((x) => x.means);
+  const among = isNamed || called.length === 0 ? readings : called;
+  return chosen(r, among, { device: deviceOf(r, runId), last: null })?.house.id ?? null;
 }
 /** The device on which the owner said it. */
 export const deviceOf = (r: Reader, runId: string): string =>
