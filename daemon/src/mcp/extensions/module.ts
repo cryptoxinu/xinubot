@@ -38,10 +38,16 @@ declare module '../../host.ts' {
   }
 }
 
-/** The key of a part that runs code, which nobody can sign yet: `extension:<id>:<part>`. */
+/** The key of a part that runs code, which nobody can sign by itself: `extension:<id>:<part>`. */
 const PARTS = 'extension:';
 
-const notBuilt = (): never => {
+const notByItself = (): never => {
+  if (WORK.open)
+    throw new XinuError(
+      'unsupported',
+      "Not by itself: a program of a plug-in runs in the bot's own Mac alone, once you turn its skill on or add its tools",
+      { kind: 'not_allowed' },
+    );
   throw new XinuError(
     'unsupported',
     'Not yet: programs that come with a plug-in run only once the bot has a Mac of its own',
@@ -58,10 +64,10 @@ function skillOf(r: Reader, key: string): { id: string; name: string } | null {
 function checkSkill(r: Reader, { key, value }: ChangedItem): void {
   const at = skillOf(r, key);
   if (at === null || value === null) return;
-  if (scriptIn(key) !== null) return notBuilt();
+  if (scriptIn(key) !== null) return notByItself();
   const set = settingIn(value);
   if (set === null) return; // the rule of the skills refuses it
-  if (!WORK.open && Object.keys(set.scripts).length > 0) return notBuilt();
+  if (!WORK.open && Object.keys(set.scripts).length > 0) return notByItself();
   if (!set.enabled) return;
   const p = currentOf(r, at.id);
   if (p?.state !== 'installed')
@@ -204,8 +210,8 @@ export function extensionsModule(o: {
       // While the skills are off, the policy itself refuses such a key: nobody would carry it out.
       onPolicyChange('thing_setting', { check: checkSkill, words: wordsOf }, SKILL_KEY);
       // Nothing with such a key is ever in force: whoever asks for it hears why.
-      onPolicyChange('thing_setting', { check: notBuilt }, PARTS);
-      onPolicyConfirm('thing_setting', PARTS, notBuilt);
+      onPolicyChange('thing_setting', { check: notByItself }, PARTS);
+      onPolicyConfirm('thing_setting', PARTS, notByItself);
       mountExtensions({
         plugIns: made,
         proposals: () => h.optional('proposals'),

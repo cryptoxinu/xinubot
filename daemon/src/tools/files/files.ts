@@ -211,9 +211,14 @@ export function filesTool(p: FileParts): Tool {
         lane: 'L45',
       },
       sound: {
-        kind: 'not_built',
-        what: 'Xinu Bot cannot listen to sound or watch film yet.',
+        kind: 'needs_you',
+        what: 'The part of Xinu Bot that listens to recordings is off. The health page shows it.',
         nearest: 'Paste what is said in it as text.',
+      },
+      recording: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot open a recording or a film of this kind yet.',
+        nearest: 'What is said in a copy saved as .m4a, .mp3, .wav, .mp4 or .mov can be written down.',
       },
     },
     run: (op, given, ctx) => readOnce(ctx, () => answered(op, given as Args, ctx)),
