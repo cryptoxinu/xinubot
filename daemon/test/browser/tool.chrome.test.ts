@@ -160,7 +160,12 @@ describe('the tool browser', { skip: noChrome }, () => {
       .port('blobs')
       .put(Readable.from([Buffer.from('a picture')]), { ...about, labels });
     const claims = (): unknown[] =>
-      x.p.read((r) => r.prepare('SELECT state, browser_content FROM x_holds').all([]));
+      x.p.read((r) =>
+        r
+          .prepare('SELECT state, browser_content FROM x_holds')
+          .all([])
+          .map((h) => ({ ...h })),
+      );
     const w = await x.p.atWork();
     const { facts, outline } = await x.open(w, COMPOSE);
     const file = refIn(outline, 'button', 'Add photos or video');
@@ -366,24 +371,35 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.match(r.told ?? '', /Send it\?/);
   });
 
-  test('orders, signatures and passwords are refused, and a hidden trick asks', async () => {
+  test('orders, signatures and a change of a password are refused, and a new account and a hidden trick ask', async () => {
     x.web.set('/cart', {
       body: `<title>Cart</title><form method=post action="/paid"><button>Buy now</button></form>
       <form method=post action="/signed"><button>Sign the contract</button></form>
+      <form method=post action="/changed"><input type=password aria-label="Next password"><button>Change password</button></form>
       <form method=post action="/new"><input type=password aria-label="New password"><button>Create account</button></form>
       <div role=button tabindex=0 onclick="fetch('/paid',{method:'POST'})">✨</div>`,
     });
     const w = await x.p.atWork();
     const { facts, outline } = await x.open(w, at('/cart'));
-    for (const name of ['Buy now', 'Sign the contract', 'Create account']) {
+    for (const name of ['Buy now', 'Sign the contract', 'Change password']) {
       const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', name) });
+      assert.equal(c.isError, true, `${name}: ${words(c)}`);
       refusedWith(c, 'policy_blocked', /./);
     }
     refusedWith(await x.act(w, facts, { kind: 'key', key: 'Enter' }), 'invalid_argument', /name the ref/);
-    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', '✨') });
-    assert.equal(c.wait?.needs, 'approval', words(c));
-    assert.equal(x.web.hits('/paid') + x.web.hits('/signed') + x.web.hits('/new'), 0);
     await w.end();
+    // A new account is a write like any other: it waits for the owner's yes.
+    for (const name of ['Create account', '✨']) {
+      const asks = await x.p.atWork();
+      const cart = await x.open(asks, at('/cart'));
+      const c = await x.act(asks, cart.facts, { kind: 'click', ref: refIn(cart.outline, 'button', name) });
+      assert.equal(c.wait?.needs, 'approval', `${name}: ${words(c)}`);
+      await asks.end();
+    }
+    assert.deepEqual(
+      ['/paid', '/signed', '/changed', '/new'].map((path) => x.web.hits(path)),
+      [0, 0, 0, 0],
+    );
   });
 
   test('nav.blocked: control sites, private hosts and other schemes, by address, link and script', async () => {
