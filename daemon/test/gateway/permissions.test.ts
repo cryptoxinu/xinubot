@@ -140,7 +140,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   });
   const cli = await add('cli');
   // The decision and mandate routes use only approval, grant or mandate. All other K routes are tried here.
-  assert.equal(own.length, 34);
+  assert.equal(own.length, 36);
   assert.deepEqual(
     ALL.filter((entry) => (entry.route.approvalKey?.length ?? 0) > 0 && !own.includes(entry))
       .map(({ id }) => id)
