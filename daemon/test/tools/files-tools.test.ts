@@ -304,7 +304,7 @@ test('zones.same_answer: before an order or a signature a call hears the same, w
     const w = await x.p.atWork();
     const c = await x.call(w, tool, args);
     assert.equal(c.wait?.needs, 'approval', `${about}: ${words(c)}`);
-    heard.add(JSON.stringify([c.content, c.isError, c.code ?? null, c.wait.needs]));
+    heard.add(JSON.stringify([c.content, c.isError, c.code ?? null]));
     // Only the sheet says that it will not go like this, and the bot hears why after the yes.
     const sheet = JSON.stringify(x.p.card(x.actionOf(c).id).body);
     assert.equal(sheet.includes('As it stands this cannot be done'), later !== null, about);

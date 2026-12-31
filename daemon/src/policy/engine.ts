@@ -1,4 +1,4 @@
-import type { ErrorCode, Labels, SignedAuthority } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels, SignedAuthority } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
