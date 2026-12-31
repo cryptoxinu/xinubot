@@ -80,6 +80,8 @@ export interface Outcome {
   steps: number;
   /** The calls that were answered, each as `tool.operation`. */
   used: string[];
+  /** Every call that began, also one that failed or whose end nobody knows: it can have pressed something all the same. */
+  tried?: string[];
   /** What the tools gave the model in the run that is judged, each with `tool.operation`: no refusals and no errors. */
   answers: { by: string; text: string; delivered?: string }[];
   /** The rows of the table cards that this run showed. */

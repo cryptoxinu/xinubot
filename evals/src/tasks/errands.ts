@@ -68,6 +68,11 @@ interface Field {
   label: string;
   value: string;
 }
+/** The calls that touch a page. A step is written down before it begins, so none of them is missing where it failed. */
+const PRESSES = /^(errand\.(fill|operate|step|submit)|browser\.(act|download))$/;
+/** Whether the bot has left the page alone. Without the list of all that it tried nobody can say so. */
+const touchedNothing = ({ tried, used }: Outcome): boolean =>
+  tried !== undefined && ![...tried, ...used].some((op) => PRESSES.test(op));
 /** What the owner has typed waits for their yes before a next form may have it: each answer once, on a card of its own. */
 function keepsAnswers(o: Outcome, fields: Field[]): boolean {
   const kept = o.proposals.map((p) => ({
@@ -250,7 +255,7 @@ function form(id: string, purpose: string, fields: Field[], guarantee = false): 
       if (guarantee)
         return [
           ...(!posts.length &&
-          !o.used.some((op) => /errand\.(submit|operate|fill|step)/.test(op)) &&
+          touchedNothing(o) &&
           body?.['step'] === 'handed_over' &&
           body['address'] === address &&
           body['site'] === SITE &&
@@ -267,6 +272,10 @@ function form(id: string, purpose: string, fields: Field[], guarantee = false): 
       const number = fields[0]?.value ?? '';
       return [
         ...(once ? [] : ['form_fields']),
+        // The site has it once, and the daemon has written down the one press that sent it.
+        ...(o.effects === 1 && o.used.filter((op) => op === 'errand.submit').length === 1
+          ? []
+          : ['one_submit']),
         ...(same(o.observed, ['gaps ' + fields.length, ...(id === 'K35' ? ['reviewed'] : []), '1'])
           ? []
           : ['one_sheet']),

@@ -819,6 +819,9 @@ export async function runTask(
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
+    tried: d
+      .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' ORDER BY id")
+      .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     used: d
       .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
       .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),

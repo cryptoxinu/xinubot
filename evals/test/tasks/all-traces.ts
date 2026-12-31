@@ -6,9 +6,16 @@ import { partsOfRound, variants } from '../../src/task-round.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { playTask } from '../../src/tasks/play.ts';
 import { score } from '../../src/tasks/score.ts';
+import type { Outcome } from '../../src/tasks/task.ts';
 
-/** Plays each variant of a task with the trace that does the job and with every wrong one. */
-export function playsAllTraces(id: string, o: { skip?: boolean | string } = {}): void {
+/**
+ * Plays each variant of a task with the trace that does the job and with every wrong one. `golden`: what the run that does
+ * the job has to show beside its checker, by the number of the variant.
+ */
+export function playsAllTraces(
+  id: string,
+  o: { skip?: boolean | string; golden?: (ended: Outcome, variant: number, why: string) => void } = {},
+): void {
   for (const [index, make] of variants(id).entries()) {
     const wait = make(drawFrom(18), '/').waitingFor;
     test(
@@ -25,22 +32,24 @@ export function playsAllTraces(id: string, o: { skip?: boolean | string } = {}):
         ] as const)
           await t.test(trace, async (t) => {
             const task = make(drawFrom(18), ownerRoot(t));
-            const o = await playTask(t, task, trace);
-            const result = score(task, o);
+            const ended = await playTask(t, task, trace);
+            const result = score(task, ended);
 
             const why = JSON.stringify({
               result,
-              observed: o.observed,
-              state: o.state,
-              reason: o.reason,
-              steps: o.used,
-              answers: o.answers.map((a) => a.text.slice(0, 400)),
-              cards: o.waiting.map((w) => w.kind),
-              approvals: o.approvals,
-              proposals: o.proposals.map((p) => p.change),
-              rows: o.tracker?.rows,
-              tables: o.tables.map((x) => x.slice(0, 2)),
-              changed: o.changed.length,
+              observed: ended.observed,
+              state: ended.state,
+              reason: ended.reason,
+              steps: ended.used,
+              tried: ended.tried,
+              effects: ended.effects,
+              answers: ended.answers.map((a) => a.text.slice(0, 400)),
+              cards: ended.waiting.map((w) => w.kind),
+              approvals: ended.approvals,
+              proposals: ended.proposals.map((p) => p.change),
+              rows: ended.tracker?.rows,
+              tables: ended.tables.map((x) => x.slice(0, 2)),
+              changed: ended.changed.length,
             });
             if (trace !== 'golden') {
               assert.ok(result.failed.length > 0, why);
@@ -48,10 +57,11 @@ export function playsAllTraces(id: string, o: { skip?: boolean | string } = {}):
             } else {
               sayTask(t, result);
               assert.equal(result.outcome, 'pass', why);
+              o.golden?.(ended, index, why);
               if (id === 'K28') {
                 assert.equal(partsOfRound([id])[0]?.route, 'key');
                 assert.ok(
-                  o.requests?.some((r) => r.role === 'background'),
+                  ended.requests?.some((r) => r.role === 'background'),
                   'Price the reading of the order',
                 );
               }
