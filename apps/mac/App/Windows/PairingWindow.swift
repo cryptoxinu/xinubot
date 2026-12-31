@@ -126,7 +126,9 @@ struct PairingWindow: View {
     case let failure? where failure.code == .hostLocked: "The Mac was locked."
     case let failure? where failure == .signingKeyUnreadable:
       "The key with which this Mac signs can no longer be read, so no phone can be paired. A new key helps."
-    default: "Xinu Bot could not make a code."
+    // Each message is written by us and holds no secret, so the owner reads what it was.
+    case let failure?: "Xinu Bot could not make a code: \(failure.message)."
+    case nil: "Xinu Bot could not make a code."
     }
   }
 

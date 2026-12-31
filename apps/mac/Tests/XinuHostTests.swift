@@ -454,6 +454,9 @@ import XinuProtocol
     let failure = HelperFailure(.conflict, "This Mac looks for a relay.")
     #expect(PairingWindow.words(failure) == "This Mac looks for a relay.")
     #expect(PairingWindow.words(HelperFailure(.hostLocked, "x")) == "The Mac was locked.")
+    #expect(
+      PairingWindow.words(HelperFailure(.timeout, "nobody answered in time"))
+        == "Xinu Bot could not make a code: nobody answered in time.")
     #expect(PairingWindow.words(CancellationError()) == "Xinu Bot could not make a code.")
     #expect(PairingWindow.words(HelperFailure.signingKeyUnreadable).contains("A new key helps"))
   }
