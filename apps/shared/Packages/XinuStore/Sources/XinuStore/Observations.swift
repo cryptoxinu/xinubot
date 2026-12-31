@@ -555,6 +555,8 @@ private func content(
   } else {
     content.isKnown = try Bool.fetchOne(db, sql: "SELECT needs_snapshot FROM link") == false
   }
+  // One more than the page is asked for, and whoever wants all of them names the largest number there is.
+  let limit = min(limit, .max - 1)
   let messages: [MessageRecord] = try rows(
     """
     SELECT id, opened(json) AS json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?

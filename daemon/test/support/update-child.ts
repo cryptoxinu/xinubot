@@ -4,7 +4,8 @@
  * argument of a test, so they also come by `XINU_TEST_ARGS`.
  */
 import { provesWith } from './update-proof.ts';
-import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { StoredAuditLog } from '../../src/audit/log.ts';
 import { errorFields } from '../../src/errors.ts';
@@ -47,6 +48,8 @@ if (values.falls !== undefined) {
 try {
   const { data = '', port, rescue = false } = values;
   const address = port === undefined ? null : { port: Number(port) };
+  mkdirSync(join(data, 'run'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(data, 'run', 'update-reader'), 'fixture_reader_only', { mode: 0o600 });
   await runProgram({ dir: dataDir(data), address, outside, rescue, toTrash: trashIn(data) });
 } catch (e) {
   console.error(errorFields(e));

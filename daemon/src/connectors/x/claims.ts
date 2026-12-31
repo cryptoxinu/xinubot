@@ -1,5 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { XTarget } from '@xinu/proto';
+import { parseSignedBody } from '@xinu/proto/signing';
+import { isOrdered } from '../../engine/registry.ts';
+import type { Action } from '../../engine/types.ts';
 import { type Reader, meta } from '../../engine/rows.ts';
 import { keysUnder } from '../../engine/send-keys.ts';
 import { XinuError } from '../../errors.ts';
@@ -12,8 +15,15 @@ import type { Row, Store, Tx } from '../../store/index.ts';
 export type From = 'action' | 'handoff' | 'browser';
 // The editor could not be read, or a picture stands alone in it. That may be any post of its own order, and no other one.
 export const UNKNOWN_TEXT = 'unknown';
+export type BrowserContent = 'text' | 'link' | 'media' | 'media_link';
 /** What makes two posts the same one: what they say, or what they answer or correct. One order can be for several. */
 export interface Like {
+  browserContent?: BrowserContent;
+  pollDigest?: string;
+  /** Only the owner can send a separately drafted post or name a copy that may have gone. */
+  writtenAt?: number;
+  despite?: readonly string[];
+  afterPosts?: readonly string[];
   intentId: string;
   textDigest: string;
   answers?: string | undefined;
@@ -31,6 +41,9 @@ export interface Hold extends Ref {
   state: 'claimed' | 'unresolved' | 'ended';
   ended?: 'posted' | 'refused' | 'there' | 'not_there';
   at: number;
+  textDigest: string;
+  textOnly: boolean;
+  pollDigest: string | null;
   answers?: string;
   postId?: string;
 }
@@ -40,7 +53,9 @@ function holdOf(r: Row): Hold {
   return {
     ...{ id: String(r['id']), from: String(r['from']) as From, ref: String(r['ref']) },
     ...{ account: maybe(r['account_id']) ?? null, state: String(r['state']) as Hold['state'] },
-    at: Number(r['opened_at']),
+    pollDigest: maybe(r['poll_digest']) ?? null,
+    textOnly: r['browser_content'] === 'text' && r['poll_digest'] === null,
+    ...{ at: Number(r['opened_at']), textDigest: String(r['text_digest']) },
     ...(ended === undefined ? {} : { ended: ended as NonNullable<Hold['ended']> }),
     ...(answers === undefined ? {} : { answers }),
     ...(postId === undefined ? {} : { postId }),
@@ -50,6 +65,11 @@ function holdOf(r: Row): Hold {
 /** The digest by which two posts that a reader takes for the same are found, wherever the text comes from. */
 export const digestOfPost = (r: Reader, text: string): string =>
   keysUnder(meta(r, 'digest_key') ?? '', { channel: 'x', account: '', attachments: [] }, text).textDigest;
+// Unlike a caption, each choice has to match exactly, including its case and its place in the list.
+export const digestOfPoll = (r: Reader, choices: readonly string[]): string =>
+  createHmac('sha256', meta(r, 'digest_key') ?? '')
+    .update(JSON.stringify(['x-poll', ...choices]))
+    .digest('hex');
 export const likeOf = (t: XTarget, intentId: string, textDigest: string): Like => ({
   ...{ intentId, textDigest, answers: t.replyTo?.postId, edits: t.edits },
 });
@@ -68,6 +88,59 @@ function alike(h: Hold, isOnItsWay: boolean): never {
       : `one like this ${WHO[h.from]}, and nobody knows whether it stands there. Look at X, and say on its card whether it is there`,
     { hold: { from: h.from, ref: h.ref, at: h.at } },
   );
+}
+
+/** One press in the browser can send a whole thread. The first post has the id of the press, and each other one its own. */
+export const partOf = (press: string, n: number): string => (n === 0 ? press : `${press}:post:${n}`);
+export const pressOf = (ref: string): string => ref.split(':post:', 1)[0] ?? ref;
+
+/** A post that is about to go: for which order, what it says, and since when it says that. */
+export interface OtherWords {
+  intentId: string;
+  /** In a browser the approval can precede the lookup. */
+  despite?: readonly string[];
+  /** The digests of its text. Of a thread each post has its own. */
+  texts: readonly string[];
+  writtenAt: number;
+}
+
+/** An order follows the owner across accounts, workers and restarts. Only a definite no frees it.
+ * Separate drafts the owner already had before the send can go independently. A live claim always counts. */
+export function forOrder(r: Reader, intentId: string, writtenAt?: number): Hold[] {
+  if (intentId === '') return [];
+  return r
+    .prepare(
+      `SELECT * FROM x_holds WHERE answers IS NULL AND edits IS NULL
+         AND (intent_id = :intent OR (intent_id >= :series AND intent_id < :past))
+         AND (state <> 'ended' OR ended IN ('posted', 'there'))
+         AND (state = 'claimed' OR :written IS NULL OR opened_at <= :written)
+       ORDER BY opened_at, rowid`,
+    )
+    .all({
+      intent: intentId,
+      // ':' and ';' are adjacent. This range includes every :post: suffix and uses the intent index.
+      series: `${intentId}:post:`,
+      past: `${intentId}:post;`,
+      written: writtenAt ?? null,
+    })
+    .map(holdOf);
+}
+
+// Dispatch verified this action. A further post can pass only the receipts the reader saw,
+// or the copies named on the approval. Neither permission applies to a new claim.
+export function permissionFor(r: Reader, a: Action): Pick<Like, 'despite' | 'afterPosts' | 'writtenAt'> {
+  if (isOrdered(a) && a.facts.own?.isSet === true && a.facts.own.afterPosts !== undefined)
+    return { afterPosts: a.facts.own.afterPosts };
+  if (a.authorisedBy?.startsWith('approval:') !== true) return {};
+  const row = r
+    .prepare('SELECT body FROM approvals WHERE id = ? AND action_id = ?')
+    .get([a.authorisedBy.slice('approval:'.length), a.id]);
+  if (typeof row?.['body'] !== 'string') return {};
+  const body = parseSignedBody(row['body'], ['approval', 'approval_series']);
+  return {
+    despite: body.despite ?? [],
+    ...(a.facts.writtenAt === undefined ? {} : { writtenAt: a.facts.writtenAt }),
+  };
 }
 
 // Compare the full decimal ids as text. Neither JS numbers nor SQLite integers cover every X id.
@@ -280,18 +353,34 @@ export class Claims {
     const row = r.prepare('SELECT * FROM x_holds WHERE "from" = ? AND ref = ?').get([from, ref]);
     return row === undefined ? null : holdOf(row);
   }
+  /** All that one press has claimed. */
+  ofPress(r: Reader, press: string): Hold[] {
+    return r
+      .prepare(
+        `SELECT * FROM x_holds WHERE "from" = 'browser' AND (ref = :press OR substr(ref, 1, length(:more)) = :more)
+         ORDER BY rowid`,
+      )
+      .all({ press, more: `${press}:post:` })
+      .map(holdOf);
+  }
   /** Throws while one like it is on its way or may stand there, on whatever account and by whatever way. */
   mustBeFree(r: Reader, like: Like, self: Ref | null): void {
+    // The same press is checked twice. Its claimed positions may repeat one another.
+    const press = self?.from === 'browser' ? pressOf(self.ref) : null;
     const versions = like.answers === undefined ? [] : this.versionsOf(r, like.answers);
     const row = r
       .prepare(
         `SELECT * FROM x_holds WHERE state <> 'ended' AND NOT ("from" = :from AND ref = :ref)
+           AND NOT ("from" = 'browser' AND state = 'claimed' AND :press IS NOT NULL
+             AND (ref = :press OR substr(ref, 1, length(:more)) = :more))
            AND (edits = :edits OR answers IN (SELECT value FROM json_each(:answers))
                 OR CASE WHEN :unknown IN (text_digest, :text) THEN intent_id = :intent ELSE text_digest = :text END)
          ORDER BY state = 'unresolved' DESC, opened_at LIMIT 1`,
       )
       .get({
         ...{ from: self?.from ?? '', ref: self?.ref ?? '', intent: like.intentId, text: like.textDigest },
+        press,
+        more: `${press ?? ''}:post:`,
         unknown: UNKNOWN_TEXT,
         answers: JSON.stringify([...versions, ...(like.versions ?? [])]),
         edits: like.edits ?? null,
@@ -299,6 +388,29 @@ export class Claims {
     if (row === undefined) return;
     const hold = holdOf(row);
     alike(hold, hold.state === 'claimed' && this.#own.has(hold.id));
+  }
+  /** The last check is in the transaction that writes the claim, after any lookups or approvals. */
+  #mustBeFirst(r: Reader, self: Ref, like: Like): void {
+    if (like.answers !== undefined || like.edits !== undefined) return;
+    for (const h of forOrder(r, like.intentId)) {
+      if (
+        h.from === self.from &&
+        (h.ref === self.ref || (self.from === 'browser' && pressOf(h.ref) === pressOf(self.ref)))
+      )
+        continue;
+      if (h.state !== 'claimed' && h.textDigest !== like.textDigest) {
+        if (like.writtenAt !== undefined && like.writtenAt < h.at) continue;
+        // Hand-offs compare the complete list in this transaction before returning the address.
+        if (self.from === 'handoff' || like.despite?.includes(pressOf(h.ref))) continue;
+        if (h.state === 'ended' && like.afterPosts?.includes(h.ref)) continue;
+      }
+      if (h.state === 'ended')
+        throw new XinuError(
+          'duplicate_unresolved',
+          'This post is already on X. Check the earlier post on its card.',
+        );
+      alike(h, h.state === 'claimed' && this.#own.has(h.id));
+    }
   }
   /** Whether a program has answered this post already. X lets it do that once. */
   hasAnswered(r: Reader, postId: string): boolean {
@@ -356,18 +468,35 @@ export class Claims {
    */
   claim(t: Tx, self: Ref, account: string | null, like: Like): void {
     this.mustBeFree(t, like, self);
+    this.#mustBeFirst(t, self, like);
     const own = this.of(t, self);
-    if (own?.state === 'claimed') return;
+    if (own?.state === 'claimed') {
+      if (
+        self.from === 'browser' &&
+        (own.textDigest !== like.textDigest ||
+          own.pollDigest !== (like.pollDigest ?? null) ||
+          own.textOnly !== (like.browserContent === 'text' && like.pollDigest === undefined))
+      )
+        throw new XinuError('conflict', 'the post changed before it was sent');
+      return;
+    }
     if (own !== null)
       throw new XinuError('conflict', 'this one has been tried already', { state: own.state });
     const [id, now] = [randomUUID(), this.#clock.now()];
     this.#own.add(id);
     t.prepare(
-      `INSERT INTO x_holds (id, account_id, "from", ref, intent_id, text_digest, answers, edits, state, opened_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?)`,
+      `INSERT INTO x_holds (id, account_id, "from", ref, intent_id, text_digest, answers, edits, state, opened_at, created_at, browser_content, poll_digest)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?, ?, ?)`,
     ).run([
       ...[id, account, self.from, self.ref, like.intentId, like.textDigest],
-      ...[like.answers ?? null, like.edits ?? null, now, now],
+      ...[
+        like.answers ?? null,
+        like.edits ?? null,
+        now,
+        now,
+        like.browserContent ?? null,
+        like.pollDigest ?? null,
+      ],
     ]);
   }
   /** The owner has said of something that nobody here has sent that it stands there. */

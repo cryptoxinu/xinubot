@@ -344,10 +344,11 @@ describe('the browser service', { skip: noChrome }, () => {
   });
 
   test('lifecycle.pause_in_page: a pause ends also when the library forgets the page that it was to open', async () => {
-    // One with the pages of nobody, and one with those of the profile.
+    // One with the pages of nobody, and one with those of an account, which has a profile of its own.
     const club = { account: x.site('club', 'shop.example.com') };
     for (const as of ['public', club] as const) {
-      const { profile } = await x.browser.running.need('work');
+      const key = as === 'public' ? 'work' : `work/${as.account}`;
+      const { profile } = await x.browser.running.need(key);
       const asked = Promise.withResolvers<void>();
       const forgets = (c: BrowserContext): BrowserContext => {
         c.newPage = () => {
@@ -437,6 +438,33 @@ describe('the browser service', { skip: noChrome }, () => {
       await held.release();
       assert.equal(o.hold, null, does);
       if (does === 'fails') await x.browser.drop(o);
+    }
+  });
+
+  test('press.to: a window that a page opens with its form in the address never gets there', async () => {
+    const elsewhere = 'https://shop.example.net/taken';
+    x.web.set('shop.example.net/taken', { body: 'taken' });
+    for (const [n, how] of ['', ", '_blank', 'noopener'"].entries()) {
+      const opens = `window.open('${elsewhere}?n=' + encodeURIComponent(this.n.value)${how})`;
+      x.web.set(`/window/${n}`, {
+        body: `<title>Request</title><form method=post action=/send onsubmit="event.preventDefault(); ${opens}">
+          <label>Name <input name=n value="Robin Lark"></label><button>Send</button></form>`,
+      });
+      const o = await own('work');
+      await x.browser.visit(o, `${SHOP}/window/${n}`);
+      const lease = x.browser.tabs.view(o);
+      const { controls, snapshotId } = await x.browser.form(lease);
+      const ref = controls.find((c) => c.name === 'Send')?.ref ?? assert.fail('no button');
+      await x.browser.press(
+        lease,
+        snapshotId,
+        { kind: 'click', ref },
+        { check: () => Promise.resolve(), to: [SHOP], sends: true },
+      );
+      assert.equal(x.web.hits('/taken'), 0, how);
+      const { pressed } = await x.browser.form(lease);
+      assert.ok(pressed === 'held' || pressed === 'nothing', `${how}: ${pressed}`);
+      await x.browser.drop(o);
     }
   });
 

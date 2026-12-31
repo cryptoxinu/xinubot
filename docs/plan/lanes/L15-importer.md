@@ -209,9 +209,10 @@ defaults.
 16. Text over a cap is never cut without a trace. A long `SOUL.md` keeps whole paragraphs in order up to the cap. The
     rest goes to a note, and the report says how much.
 17. Slugs are made from folder names. A slug that exists gets `-imported`, then `-imported-2`. A bot is merged into an
-    existing one only when the owner names it as `targetBot`. The path of an imported note is used again only for the
-    same file of the same folder, and the line says that it takes the place of the older one; a note of any other source
-    gets a new name.
+    existing one only when the owner names it as `targetBot`. A newer export of the same assistant can replace an
+    unchanged imported note or a waiting proposal for the same file. The list says which it replaces. A different
+    note at that source path gets its own name if the owner edited the first, the export is older, or the match is
+    uncertain. The list shows the earlier words beside it and leaves it unticked (CHANGES 1424).
 18. **Repeat.** The key of an item is (path, part, SHA-256 of its text, target). A second run of the same source gives
     `unchanged` for all of them and no new proposal. Changed text gives one new proposal. A rejected key is
     `previously_rejected`; one whose proposal lapsed is proposed again. An entry for which `isTombstoned` answers yes is
@@ -241,7 +242,7 @@ defaults.
 |---|---|
 | 29 | **Started by a sentence or a drop.** "Import my old assistant", in his own words in a chat, or a folder or a zip dropped on a chat of the Mac app, opens the system's own picker and nothing else. The space is the thread's. The zone is the owner's own, filled by the daemon and never asked. A bot to merge into is named in words ("into Atlas") and is `targetBot`. In the Mac app on the host itself the picker gives `root`; on any other device the app packs the folder as a zip and uploads it as `archive`. Either way he sees the same one step, and rule 1 holds: only his own act on a paired app starts it. |
 | 30 | **The dry run is the first step by itself.** After the pick, one card says what was found, one sentence for each kind: "2 bots, 41 things it knew about you, 3 tasks, 6 routines. 14 files not read", with "Why" for the skipped ones, "Import" and "Not now". The words are the four of R-386: an imported skill is a task and a schedule a routine. "Not now" keeps the report and makes no proposal. |
-| 31 | **One list to tick.** After "Import" the facts and notes stand as one list, by bot, each line with the file it came from. Ticked from the start: every line that contradicts no fact in force, is not sensitive, does not read as an order to whoever reads it, holds no characters that nobody sees and stands on the list as a whole (CHANGES 1383, 1405); such a line says why it has no tick, and the owner can set it. Each line shows what the report remarks on it, and one that is cut opens in full. What reads as an order is found by its words, which never finds all of them: that is a help for the eye, and the guard is the label `untrusted`, under which nothing goes outside without his yes. "Keep ticked" is one tap and accepts each ticked line under rule 11. A sensitive line and a contradiction are never ticked for him: each is ticked by itself, the second beside the fact it would replace. What stays unticked waits under rule 27. Pasted memory (R-293) ends in the same list. |
+| 31 | **One list to tick.** After "Import" the facts and notes stand in one list, by bot, with the file each came from. The list leaves a line unticked if it is sensitive, contradicts a fact in force, differs from another note under rule 17, reads as an order, holds invisible characters or is too long to show in full. It says why, shows the remarks from the report and opens a long line in full. A date field with extra words is shown. Two or more consecutive variation selectors count as invisible text. Checking words misses some orders. Every imported line keeps the label `untrusted` even after the owner ticks it. A turn that has read one asks before sending mail to others. Some changes to the owner's own things, including archiving mail or writing reminders, may go ahead without asking. "Keep ticked" accepts the ticked lines under rule 11. A sensitive line or a contradiction needs a separate decision, with the fact it would replace shown beside it. Unticked lines wait under rule 27. Pasted memory (R-293) ends in this list too (CHANGES 1383, 1405, 1424). |
 | 32 | **Bots, tasks and routines** stand below the list, one card each: a bot with its signature (rule 12), a task that is off until he turns it on, a routine that is off with its time in words. None is ticked for him, and "Keep ticked" touches none of them. |
 
 ### L15b: old conversations as history (R-518)
@@ -252,8 +253,8 @@ defaults.
 | 35 | **Only what was said.** Messages of the person and of the assistant are kept, each with its time where the file gives one. System text, tool calls, tool results and attachments are dropped and counted. Every message passes the redactor and the vault's intake (R-312) before it is stored, and a conversation that is only secrets is `secret_only`. |
 | 36 | **Stored apart, as history.** Rows of `imported_chats` (conversation, position, speaker, time, text, the import), content, in the space of the import, labelled `private` and `untrusted`, origin `imported`. Each conversation is given to L12's `indexer` (its rule 47) in parts of at most 1,200 characters: found by words alone, with no vector and no model request. |
 | 37 | **Never a fact, never by itself.** L12's pass does not read them. Nothing of them becomes a proposal for a fact, a rule or a task, a wiki source, a finder's input or a line of a prefix, and automatic recall never returns one. A bot reaches them only through `memory.search` in a turn in which the owner asks about the past, and each result begins with a line written by code: "From your earlier assistant, [day]." Reading one taints the context as any text from outside does. He searches them himself in the memory sheet, under "Earlier conversations". |
-| 38 | **Limits.** A conversation file up to 20 MB, read as a stream; 200 MB and 50,000 conversations in all. Past that the oldest are left out and counted in the report. Of the 200,000 entries of L12's index these go first when room is needed, and a conversation is indexed again when a search opens it. |
-| 39 | **Taking out.** The slice registers a `PurgePlace`: one message, one conversation or the whole import is forgotten or purged through L12's routes, and "Remove the earlier conversations" in the sheet purges the import with one signature. A second import of the same files adds nothing: the key is the digest of each conversation (rule 18), by its id and its first message where the file gives it an id, else by the file and that message (R-603). Its name goes with it from every report. |
+| 38 | **Limits.** A conversation file up to 100 MB, taken apart entry by entry (CHANGES 1760); 200 MB and 50,000 conversations in all. Beyond that room a file of more than 5 MB is not opened and counts as one. A text that is nested deeper than 200 levels is no conversation (CHANGES 1763). Past that the oldest are left out and counted in the report. Of the 200,000 entries of L12's index these go first when room is needed, and a conversation is indexed again when a search opens it. |
+| 39 | **Taking out.** The slice registers a `PurgePlace`: one message, one conversation or the whole import is forgotten or purged through L12's routes, and "Remove the earlier conversations" in the sheet purges the import with one signature. A conversation is recognised by its id and first message. Without a message time the day in the file name distinguishes sessions. Without an id or any date, the path distinguishes them. Files with different continuations of the same first message can be separate conversations. A purge also remembers the opening messages of path-based conversations by keyed digests, so renaming a folder does not bring them back. The name of a purged conversation leaves the reports. After the last conversation of a file goes, its file name leaves the reports and the copy in the chat. Purging the import removes the report file and its list card (R-603, CHANGES 1424). It also takes back all that the owner had kept of it: facts, notes, tasks, routines, audiences and what still waits. A bot that it made loses the words of the import and is put away. What the owner wrote into such a note stays, and a fact that an imported line had replaced holds again (CHANGES 1758). One rule holds for all of it: what this import wrote goes, and what anybody else has written or said, before it or after it, stays. So nothing goes by the name of its file. A task or routine that the owner made later under the same name stays. What a second import says as well belongs to that one from then on. The note of an earlier export is back when the later one that took its place goes. A fact that the owner has said themselves is their own, also where they said less of it than the import: of a medicine, an allergy or an illness the row with the dose or the detail holds as long as the import is there, their own word stands behind it, and that word holds once the import is taken back. A dose that they say beside one of an import is asked on a card, and only their tap changes the row. The same goes for who somebody is to them, when they have said it again themselves. An imported task or routine goes whole, and the sheet names the lines written in it since and the owner's own routines in a bot that is put away (CHANGES 1763). |
 | 40 | **Free.** No model is called for any of it (rule 21), and a day on which he searches nothing reads nothing. |
 
 ## Files
@@ -307,7 +308,7 @@ reason.
 | `import.same_source`, `notes.whose` | integration | Rule 17: a second assistant takes no note of the first. Rule 11: an imported note stays `imported` when the owner changes a letter, at the next start and when a change is taken back |
 | `import.orders`, `import.report` | unit, integration | Rule 31: an order has no tick, by a table of ways to give one; kept with a tick of the owner's own it is data in every later answer, and a tool that may act by itself elsewhere waits for a yes there. Two names that differ only in their spaces look different in the report |
 | `chats.history_only` | integration | Rule 37: after 300 conversations with hostile and wrong sentences, 0 proposals, 0 facts, 0 lines in any recall block or prefix, 0 wiki sources and 0 finds came from them; `memory.search` finds a sentence by its words when the owner asks, the result begins with the code-written line, and the next send from that context asks |
-| `chats.limits`, `chats.purge` | integration | Rule 38: a file of 21 MB and the 50,001st conversation are left out and counted. Rule 39: one message, one conversation and the whole import are gone from the table, the index, the database file and the WAL; a second import of the same files adds nothing; a purged conversation stays away |
+| `chats.limits`, `chats.purge` | integration | Rule 38: a file that is too large and the 50,001st conversation are left out and counted. Rule 39: one message, one conversation and the whole import are gone from the table, the index, the database file and the WAL; a second import of the same files adds nothing; a purged conversation stays away |
 | `daemon.import_chats` | integration, the whole daemon | Through a running daemon on the fakes: the import with conversations, one tap, "what did we decide about the lease last spring?" answered from one of them with its day, and 0 model requests for the import |
 | `schedule.convert`, `memory.split` | unit | Each row of the conversion table, clock changes included; each separator, nested lists and code blocks |
 
@@ -334,6 +335,28 @@ reason.
 | SEC-101 | Tombstones stop a forgotten or purged entry from coming back; rule 18 |
 | SEC-142 | Fixtures are synthetic and use reserved domains; the leak check runs over them; the real export stays private; rule 23 |
 | SEC-146 | An imported bot gets the rights of a new bot and names no tools; rule 12 |
+
+## Before it is switched on
+The module is loaded only with `importer: true` (`daemon/src/modules.ts`), and no shipped start sets it. All of these come
+first:
+1. An independent audit of the whole importer says GO, with nothing open that loses data, leaks it or keeps what was purged.
+2. All of `daemon/test/import/` and `daemon/test/memory/purge*.test.ts` are green on the commit that switches it on, and so
+   are `evals/test/import-long/` (200 MB of conversations within five minutes, with a chat beside them) and one file of
+   100 MB.
+3. An update from the version before, and a restore of a backup from before a purge, both with imports in them: the program
+   starts, and nothing that was purged comes back.
+4. On a Mac `ImportTests`, `MemoryTests` and `ImportUITests` are green, and somebody has looked at the pictures of the
+   list, the page of what is known and the sheet of the purge, also with the largest text.
+5. The owner brings over one real export in the app. The counts of the report are held against the export, three old
+   conversations are found by a search, nothing holds that was not ticked, and then the import is taken back and none of its
+   words is found. No name, value or text of that export leaves their Mac (rule 23).
+6. Only then does the start set the option, in a commit of its own that a single revert takes back.
+
+Done: a medicine, an allergy or an illness that the owner names themselves, without what the import knew of it, holds after
+the import is taken back (`take_back.health`). An import with many of them is one list on one card; what is not tapped
+waits there as it was brought.
+
+Not built: the template adapter (rules 23 to 26): "template adapter: not built, no export".
 
 ## Audit notes
 1. Find a file that is in the source and not in the report.

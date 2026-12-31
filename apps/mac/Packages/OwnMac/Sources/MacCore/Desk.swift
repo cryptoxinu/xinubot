@@ -57,6 +57,10 @@ public enum Touch: Codable, Equatable, Sendable {
 public enum DeskFault: String, Codable, Error, Sendable {
   case unsupported, conflict, invalid, timeout, failed
   case notFound = "not_found"
+  /// The owner has control, so nothing begins there.
+  case owner = "owner_in_control"
+  /// A limit was reached.
+  case tooLarge = "too_large"
 }
 
 /// What the view and the one folder need of `xinu-vm`. Each has a number, and gets one answer.
@@ -75,6 +79,11 @@ public enum DeskAsk: Codable, Equatable, Sendable {
   /// The same for one file on its way, over a connection of its own, which goes with the file.
   case file(number: Int, ask: InsideAsk)
   case dropFile(number: Int)
+  /// For the helper of the account for work (L60c).
+  case work(WorkAsk)
+  /// The same for one file on its way.
+  case workFile(number: Int, ask: InsideAsk)
+  case dropWorkFile(number: Int)
 }
 
 public enum DeskAnswer: Codable, Equatable, Sendable {
@@ -96,7 +105,7 @@ public enum DeskValue {
       return (byte < 16 ? "0" : "") + String(byte, radix: 16)
     }.joined()
   }
-  static func isOne(_ text: String) -> Bool {
+  public static func isOne(_ text: String) -> Bool {
     text.utf8.count == 2 * bytes
       && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
@@ -132,6 +141,8 @@ public enum InsideAsk: Codable, Equatable, Sendable {
   /// the answer to the last piece. When the connection ends before, nothing of it is left.
   case lay(name: String, bytes: Int, sha256: String)
   case piece(Data, isLast: Bool)
+  /// At `LinkPort.work` alone.
+  case work(WorkAsk)
 }
 
 /// One entry of `~/Xinu`, as the guest says it.
@@ -156,7 +167,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
   public static let longest = 8 * 1024 * 1024
   static let mostNames = 100
   static let nameLength = 1000
-  static let mostFiles = 1000
+  public static let mostFiles = 1000
   static let fileNameLength = 1024
 
   case done
@@ -166,6 +177,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
   case files([InsideFile])
   case piece(Data, isLast: Bool)
   case refused(DeskFault)
+  case work(WorkSays)
 
   /// Whether this answers that, and holds the measures of the contract.
   public func isAnswer(to ask: InsideAsk) -> Bool {
@@ -175,7 +187,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
     case (.left, .left): true
     case (.note, .apps(let before, let after)):
       [before, after].allSatisfy { $0.count <= Self.mostNames && $0.allSatisfy(Self.isName) }
-    case (.files, .files(let all)):
+    case (.files, .files(let all)), (.work(.files), .files(let all)):
       all.count <= Self.mostFiles
         && all.allSatisfy {
           $0.name.utf16.count <= Self.fileNameLength && (0...(1 << 50)).contains($0.bytes)
@@ -184,6 +196,10 @@ public enum InsideSays: Codable, Equatable, Sendable {
       // One without an end or without a byte would never be over.
       data.count <= Self.largestPiece && (isLast || !data.isEmpty)
     case (.closeOwnerItems, .done), (.type, .done), (.open, .done), (.lay, .done), (.piece, .done):
+      true
+    case (.work(let asked), .work(let says)): says.isAnswer(to: asked)
+    case (.work(.start), .done), (.work(.say), .done), (.work(.end), .done),
+      (.work(.freeze), .done), (.work(.open), .done), (.work(.lay), .done):
       true
     default: false
     }

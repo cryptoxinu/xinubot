@@ -165,7 +165,10 @@ export class HandoffBook implements Handoffs {
     // Before the copies that a yes can name: past what may stand there already no yes leads.
     way.begin?.(t, { id, d, target, text, textDigest: keys.textDigest });
     const named = Array.isArray(answer['despite']) ? answer['despite'] : [];
-    const send = { ...keys, send: target, bare: keys.textDigest, intentId: d.intentId, actionId: null };
+    const send = {
+      ...{ ...keys, send: target, bare: keys.textDigest, intentId: d.intentId, actionId: null },
+      writtenAt: d.editedAt,
+    };
     const copies = earlierCopies(t, send, now);
     if (copies.length !== named.length || copies.some(({ id }) => !named.includes(id)))
       throw new XinuError('duplicate_unresolved', 'an earlier copy may have gone', {

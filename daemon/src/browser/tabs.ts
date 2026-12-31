@@ -2,9 +2,10 @@ import type { Labels } from '@xinu/proto';
 import type { ComputerId } from '../computers/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { ResourceLeases } from '../engine/types.ts';
+import { sourceRef } from '../connections/registry.ts';
 import type { Clock } from '../ports.ts';
 import { NONE } from '../tools/labels.ts';
-import { type Keeps, Line, type Want } from './line.ts';
+import { type Keeps, Line, TABS_A_RUN, type Want } from './line.ts';
 import type { Tab } from './page/tab.ts';
 import type { HoldReason, PinReason, TabAs, TabLease } from './types.ts';
 
@@ -47,6 +48,8 @@ export interface OpenTab {
   readonly as: TabAs;
   /** The profile folder that it needs. */
   readonly chrome: string;
+  /** The `binding` of its account when it was opened: of whoever is another one since it shows nothing. */
+  bound: number | null;
   page: PageView | null;
   /** Where it stands, or stood when its page went. Empty: it was never anywhere. */
   address: string;
@@ -73,7 +76,7 @@ export interface OpenTab {
 
 /** Of whatever comes from this tab: strangers wrote it, and a signed-in site shows what is the owner's. */
 export function labelsOfTab({ as, space }: Pick<OpenTab, 'as' | 'space'>): Labels {
-  const mine = as === 'public' ? {} : { private: true, privateSources: [`account:${as.account}`] };
+  const mine = as === 'public' ? {} : { private: true, privateSources: [sourceRef(as.account)] };
   return { ...NONE, spaces: [space], untrusted: true, ...mine };
 }
 
@@ -126,10 +129,16 @@ export class Tabs {
   ofRun(runId: string | null): OpenTab[] {
     return this.all.filter((o) => o.runId === runId);
   }
+  /** A page being closed still takes a place in the line, but the run need do nothing to free it. */
+  isFullOf(runId: string): boolean {
+    const held = this.line.held;
+    const mine = held.filter((h) => h.runId === runId && this.#all.has(h.id));
+    return held.every((h) => h.runId === runId) && mine.length >= Math.min(this.#p.most(), TABS_A_RUN);
+  }
 
   /** Waits in the line and answers when the tab may open. */
   async lease(
-    w: { runId: string | null; space: string; as: TabAs; chrome: string },
+    w: { runId: string | null; space: string; as: TabAs; chrome: string; bound?: number | null },
     o: { wait: boolean; signal: AbortSignal },
   ): Promise<OpenTab> {
     const { runId } = w;
@@ -138,7 +147,17 @@ export class Tabs {
       ...(runId === null ? {} : { runId }),
     });
     const mine: OpenTab = {
-      ...{ ...w, id, page: null, address: '', title: '', pin: null, hold: null, reopened: false },
+      ...{
+        bound: null,
+        ...w,
+        id,
+        page: null,
+        address: '',
+        title: '',
+        pin: null,
+        hold: null,
+        reopened: false,
+      },
       ...{
         above: [],
         ...{ keepsOut: null, covered: null, isEnding: false },
@@ -309,11 +328,11 @@ export class Tabs {
    * has a lease, since its document can come long after the act that opened it.
    */
   async adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean> {
-    const { runId, space, as, chrome } = from;
+    const { runId, space, as, chrome, bound } = from;
     let mine: OpenTab | null = null;
     try {
       const signal = new AbortController().signal;
-      mine = await this.lease({ runId, space, as, chrome }, { wait: false, signal });
+      mine = await this.lease({ runId, space, as, chrome, bound }, { wait: false, signal });
       from.opened.push(mine.id);
       const adopted = mine;
       await this.#made(adopted, () => make(adopted));
@@ -363,6 +382,11 @@ export class Tabs {
       throw new XinuError('lease_limit', 'two tabs wait for the owner already', { reason: 'pin_limit' });
     this.#p.leases().pin(id, until);
     o.pin = { why, until };
+  }
+  /** What the owner did there is not lost while the run waits elsewhere: the tab stays as long as it would have waited. */
+  keep(id: string): void {
+    const o = this.#all.get(id);
+    if (o?.pin != null) o.pin = { ...o.pin, why: 'solved' };
   }
   unpin(id: string): void {
     const o = this.#all.get(id);

@@ -7,7 +7,7 @@ import type { JSONSchema } from '../models/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { effectOf, writeFacts, writeOnce } from '../tools/files/document-writes.ts';
 import { type FileParts, facts, joined } from '../tools/files/parts.ts';
-import { untilAnswer } from '../tools/cards/for-answer.ts';
+import { NO_END } from '../tools/cards/answer-time.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { MadeBody, Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { whyOf } from './handoff.ts';
@@ -159,7 +159,7 @@ export function fileJobTool(p: ToolParts): Tool {
   function waiting(
     row: JobRow,
     ctx: ToolContext,
-    { expiresAt }: { expiresAt: number } = { expiresAt: untilAnswer(ctx) },
+    { expiresAt }: { expiresAt: number } = { expiresAt: NO_END },
   ): ToolResult {
     const { id, review, handoff } = row;
     let card = review?.card ?? handoff?.card;

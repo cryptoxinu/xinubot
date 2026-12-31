@@ -21,6 +21,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const PLACES =
+  'Look at the places of a task you taught it and compare what they show. It books and pays nothing there';
 const SOUND =
   'Write down what is said in recordings you send or that lie in those folders. That happens on your Mac';
 const BROWSE =
@@ -54,6 +56,8 @@ const FORMS = 'Read a web form that you name, and put one sheet with every line 
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
+const OWN_MAC =
+  'Work in its own Mac, which holds nothing of yours: run programs, build things, try out what others wrote and start Codex on your plan while you are there';
 const ANSWERING =
   'Put one sheet before you to answer one conversation for you until it is done, tell you of it, and stop. Nothing is answered without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
@@ -112,6 +116,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
+  'lookup.open': PLACES,
+  'lookup.search': PLACES,
+  'lookup.read': PLACES,
+  'lookup.close': PLACES,
+  'lookup.compare': PLACES,
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'skills.learned': TOOLS,
@@ -251,6 +260,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.close': FORMS,
   'calls.propose': CALLS,
   'calls.status': CALLS,
+  ...Object.fromEntries(
+    ['open', 'run', 'look', 'stop', 'give', 'take', 'skill', 'agent'].map((x) => [`ownmac.${x}`, OWN_MAC]),
+  ),
   'answers.start': ANSWERING,
   'answers.status': ANSWERING,
   'answers.stop': ANSWERING,

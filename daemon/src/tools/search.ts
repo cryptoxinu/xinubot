@@ -107,7 +107,7 @@ export function answerOf(query: string, all: readonly FoundTool[], limit: number
   const more = new Set(all.filter((f) => !shown.has(f.name)).map((f) => serverOf(f) ?? f.name));
   return {
     ...{ found, tools },
-    ...(isShort ? { note: 'To see all of one of `others` search for its tool and its name.' } : {}),
+    ...(isShort ? { note: 'For one of `others` in full search its tool and its name.' } : {}),
     ...(more.size === 0 ? {} : { more: [...more].join(', ') }),
   };
 }
@@ -150,7 +150,7 @@ export function toolSearch(o: {
   return {
     name: TOOL_SEARCH,
     description:
-      'Find more tools by words for what they do: finding a file or document, writing to somebody for the owner, mail, calendar, a tracker. For the weather, opening hours or a place near by it finds a better one than web_search. Then use tool_call.',
+      'Find tools by task (files, documents, writing, mail, calendar, trackers). For weather, hours and nearby places look here before web_search. Then use tool_call.',
     load: 'always',
     operations: {
       search: {

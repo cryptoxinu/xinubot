@@ -22,6 +22,7 @@
         "capabilities": { "type": "json", "mark": "metadata" },
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "last_seen_at": { "type": "integer", "mark": "metadata" },
+        "file_offer_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "time_zone": { "type": "text", "optional": true, "mark": "metadata" },
         "build_expires_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "last_owner_act_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -1558,6 +1559,50 @@
       },
       "primaryKey": ["thread_id", "source", "tag"]
     },
+    "desk_projects": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "repository": { "type": "text", "optional": true, "mark": "content" },
+        "hosts": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "desk_jobs": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "project_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["command", "part", "agent", "sign_in"], "mark": "metadata" },
+        "command": { "type": "text", "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": ["starting", "running", "over", "lost"],
+          "mark": "metadata"
+        },
+        "attempt": { "type": "integer", "mark": "metadata" },
+        "way": { "type": "json", "optional": true, "mark": "metadata" },
+        "ended_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "exit_code": { "type": "integer", "optional": true, "mark": "metadata" },
+        "left_over": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "until_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "stop_requested": { "type": "text", "values": ["stopped", "paused", "input_failed"], "optional": true, "mark": "metadata" },
+        "can_retry": { "type": "flag", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "file_jobs": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1618,7 +1663,9 @@
         "source_blob": { "type": "text", "optional": true, "mark": "content" },
         "report": { "type": "json", "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "archive": { "type": "text", "optional": true, "mark": "metadata" }
+        "archive": { "type": "text", "optional": true, "mark": "metadata" },
+        "known_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "came_from": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -1654,7 +1701,9 @@
         "proposal_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "said_count": { "type": "integer", "optional": true, "mark": "metadata" },
-        "said_digest": { "type": "text", "optional": true, "mark": "metadata" }
+        "said_digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "said_begins": { "type": "text", "optional": true, "mark": "metadata" },
+        "said_family": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["key"]
     },
@@ -1679,7 +1728,8 @@
         "chat": { "type": "text", "mark": "metadata" },
         "from_position": { "type": "integer", "mark": "metadata" },
         "to_position": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "is_alias": { "type": "flag", "mark": "metadata" }
       },
       "primaryKey": ["tombstone_id", "chat", "from_position"]
     },
@@ -1801,6 +1851,13 @@
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "post_id": { "type": "text", "optional": true, "mark": "metadata" },
         "taken_back_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "browser_content": {
+          "type": "text",
+          "optional": true,
+          "values": ["text", "link", "media", "media_link"],
+          "mark": "metadata"
+        },
+        "poll_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -1917,6 +1974,41 @@
       },
       "primaryKey": ["id"],
       "unique": [["run_id", "task"]]
+    },
+    "task_offers": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "source": { "type": "text", "mark": "metadata" },
+        "account": { "type": "text", "optional": true, "mark": "metadata" },
+        "seen_at": { "type": "integer", "mark": "metadata" },
+        "age": { "type": "integer", "optional": true, "mark": "metadata" },
+        "kind": { "type": "text", "mark": "content" },
+        "fields": { "type": "json", "mark": "content" },
+        "total": { "type": "json", "optional": true, "mark": "content" },
+        "points": { "type": "integer", "optional": true, "mark": "content" },
+        "cash": { "type": "json", "optional": true, "mark": "content" },
+        "code": { "type": "text", "optional": true, "values": ["yes", "no", "unknown"], "mark": "metadata" },
+        "link": { "type": "text", "optional": true, "mark": "content" },
+        "capture": { "type": "text", "optional": true, "mark": "metadata" },
+        "fresh_until": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "site_pace": {
+      "columns": {
+        "person": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "mark": "content" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "last_at": { "type": "integer", "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "count": { "type": "integer", "mark": "metadata" },
+        "in_work": { "type": "flag", "mark": "metadata" },
+        "refusals": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["person", "origin", "run_id"]
     },
     "run_legs": {
       "columns": {
@@ -2139,6 +2231,7 @@
         "created_at": { "type": "integer", "mark": "metadata" },
         "reason": { "type": "text", "optional": true, "mark": "metadata" },
         "tapped": { "type": "text", "optional": true, "mark": "metadata" },
+        "begun_as": { "type": "text", "optional": true, "mark": "metadata" },
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "optional": true, "mark": "metadata" },
@@ -3612,6 +3705,7 @@
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },
     "run/mac-files/": { "mark": "content", "tools": "none" },
+    "run/mac-work/": { "mark": "content", "tools": "none" },
     "previous/": { "mark": "content", "tools": "none" },
     "try/": { "mark": "content", "tools": "none" },
     "update/": { "mark": "content", "tools": "none" },

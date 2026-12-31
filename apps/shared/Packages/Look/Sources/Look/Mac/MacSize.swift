@@ -10,6 +10,10 @@ extension Size {
     public static let smallestWindow = CGSize(width: 900, height: 600)
     /// The sheet with the things of the house that are connected.
     public static let connected = CGSize(width: 520, height: 440)
+    /// The sheet that says what Today may read. It grows with what is in it.
+    public static var dayChoices: CGSize {
+      CGSize(width: Compat.grown(440), height: Compat.grown(470))
+    }
     /// The window with the keys of the app.
     public static var keys: CGSize {
       CGSize(width: Compat.grown(460), height: Compat.grown(560))

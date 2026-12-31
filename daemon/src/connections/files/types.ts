@@ -89,7 +89,7 @@ export interface CloudFiles {
   /** Who they are, each time asked anew as well. */
   people(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<NamedReaders>;
   /**
-   * Who beside the owner has written a version of it after the state `since`, as `stateIn` says that. A service that keeps
+   * Who beside the owner has written a version of it after the revision or change time `since`. A service that keeps
    * no such list, or none with addresses, answers `unknown`, and so does one that has not kept that state.
    */
   writers(a: CloudAccount, fileId: string, since: string, signal?: AbortSignal): Promise<NamedReaders>;
@@ -280,10 +280,7 @@ const folded = (text: string): string =>
  * change stands for it, which a program can set and two changes can share.
  */
 export const stateIn = (f: CloudFile): string =>
-  // One of which its service names no version has at least the time of its last change.
-  f.version === '' || (f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.'))
-    ? `changed ${f.dates.changed}`
-    : f.version;
+  f.version === '' ? `changed ${f.dates.changed}` : f.version;
 /** The time that such a state has in the place of a version. */
 export function changedIn(state: string): number | null {
   const at = /^changed (\d+)$/.exec(state)?.[1];

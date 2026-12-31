@@ -135,6 +135,11 @@ import XinuSync
       "never to one that trains on it or may", "It asks you before every message it sends.",
     ] { #expect(before.contains { $0.contains(limit) }, "\(limit)") }
     #expect(await scene.asked("/accounts").isEmpty)
+    // The list is short: what it reads. Of a service that lets no program in it says why.
+    #expect(Words.line(service) == "The Telegram chats you choose")
+    var closed = service
+    closed.available = false
+    #expect(Words.line(closed) == service.note)
     // Where a sign-in follows, the set-up is said as before, and a short note stays whole.
     let google = DemoConnections.google(.once)
     #expect(Words.before(google) == [Words.setup(google), google.note].compactMap(\.self))

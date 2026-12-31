@@ -1,7 +1,7 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
 import { bare } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { type Amount, COUNT, amountsIn } from '../teach/checks.ts';
+import { type Amount, COUNT, amountsIn, priceOf } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
 import { anotherField, countNoun, numericText } from './labels.ts';
@@ -46,6 +46,22 @@ function spanIn(words: string, today: Day): string | null {
     ? `${from} to ${plus(from, long[2] === 'week' ? 7 * n : long[2] === 'day' ? n - 1 : n)}`
     : from;
 }
+
+const SHIFT =
+  /(?<!\p{L})(?:a|an|one|(\d{1,2}|\p{L}+)) (day|week)s? (earlier|before|sooner|later|after)(?!\p{L})/iu;
+/** "And a day earlier?": by how many days the owner moves what they asked for before. Null: by none. */
+export function shiftIn(words: string): number | null {
+  const m = SHIFT.exec(words);
+  // "The day before the 12th" names a day of its own.
+  if (m === null || /^\s+(?:the|my|our|\d)/iu.test(words.slice(m.index + m[0].length))) return null;
+  const n = m[1] === undefined ? 1 : (COUNT.get(m[1].toLowerCase()) ?? Number(m[1]));
+  if (!Number.isInteger(n)) return null;
+  const days = n * (m[2]?.toLowerCase() === 'week' ? 7 : 1);
+  return /^(?:later|after)$/iu.test(m[3] ?? '') ? days : -days;
+}
+/** Days or a day, all of it moved by so many. */
+export const movedBy = (value: string, days: number): string =>
+  value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => plus(day, days));
 
 const NO_PLACE = new RegExp(
   `^(?:${MONTH}|monday|tuesday|wednesday|thursday|friday|saturday|sunday|i|me|my|the|a|an|it|you|this|that|next|today|tomorrow|please|find|check|look|compare|book|show|give|what|when|where|how|can|could|and|or|for|business|economy|first)$`,
@@ -264,6 +280,7 @@ const FOR_OR_AT = /(?<!\p{L})(?:for|at|für|um) $/iu;
  */
 function moneyIn(words: string, today: Day): Reading {
   const text = withoutDays(words, today);
+  if (amountsIn(text).some((a) => a.unclear)) return { value: null, isDoubtful: true };
   const possible = amountGroups(text).filter(
     (g) => g.signed || (!g.counted && g.amounts.every((a) => /\d/u.test(text[a.start] ?? ''))),
   );
@@ -274,9 +291,7 @@ function moneyIn(words: string, today: Day): Reading {
   );
   const bounded = (of: typeof all) => of.filter((g) => g.bounded);
   const strongest = [bounded(withSign), withSign, bounded(all), free].find((x) => x.length > 0) ?? [];
-  const values = strongest.flatMap((g) =>
-    g.amounts.map((a) => [a.value, a.currency].filter(Boolean).join(' ')),
-  );
+  const values = strongest.flatMap((g) => g.amounts.map(priceOf));
   if (!values.length && possible.some((g) => g.refused)) return { value: null, isDoubtful: true };
   return readingOf(values, strongest);
 }

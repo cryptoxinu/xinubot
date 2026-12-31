@@ -4,11 +4,15 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
-import { NOT_KEPT } from '../../src/backup/without-health.ts';
+import { NOT_KEPT, withoutHealth } from '../../src/backup/without-health.ts';
+import { putTombstone } from '../../src/memory/tombstones.ts';
+import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
+import { HEALTH } from '../../src/tools/labels.ts';
 import { openSet, setsIn } from '../support/backup-lab.ts';
 import { everythingIn } from '../support/everything-in.ts';
+import { ledgerLab } from '../support/memory-lab.ts';
 import { newMac } from '../support/new-mac.ts';
-import { tempRoot } from '../support/temp-store.ts';
+import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 import { onNewMac, pairAgain, rested } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -27,6 +31,32 @@ import {
 } from './support/lab.ts';
 
 const ASKS = 'How many steps did I walk?';
+
+test('health.copy: a fact due for purge leaves the copy without a live memory service', (t) => {
+  const s = ledgerLab(t);
+  const other = s.keep({ value: 'sailmaker' });
+  const labels = { ...NO_LABELS, private: true, privateSources: [HEALTH] };
+  const gone = s.keep({ subject: 'Walk', predicate: 'note', value: String(STEPS), labels });
+  // The copy was taken between recording the purge and removing the row.
+  const match = { refs: [gone.id], keyDigests: [], valueDigests: [] };
+  s.store.tx((tx) =>
+    putTombstone(tx, { id: s.newId('tmb'), kind: 'fact', match, reason: 'asked', mode: 'purge', at: 1 }),
+  );
+  s.close();
+  const db = openDatabase(s.dir.database, { waitMs: 0 });
+  try {
+    assert.doesNotThrow(() => withoutHealth(db));
+    assert.deepEqual(
+      db
+        .prepare('SELECT id FROM facts')
+        .all()
+        .map((r) => r['id']),
+      [other.id],
+    );
+  } finally {
+    db.close();
+  }
+});
 
 test('health.no_backup, health.restored: a set that was really made and restored has the number nowhere, the talk has its line, and the switch is off', async (t) => {
   const disk = join(dirname(tempRoot(t)), 'disk');

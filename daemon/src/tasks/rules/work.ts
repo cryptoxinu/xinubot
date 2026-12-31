@@ -25,6 +25,7 @@ import type { Proposed } from './acts.ts';
 import { rowsAtWork } from './at-work.ts';
 import { type HeldTask, verdictOf } from './before.ts';
 import { isInOrder } from './order.ts';
+import { isAt, placesOf } from './places.ts';
 import { type NotClosed, closedByWord, reachedAfter } from './progress.ts';
 import { standing } from './so-far.ts';
 
@@ -54,6 +55,23 @@ const unsureIn = (part: string | undefined): string | undefined => {
 
 /** In the place of a rule: the step that has to be over first, and the one that may be done already. */
 const AGAIN = 'again';
+/** In the place of a rule: what a lookup keeps from every tool. Behind it a digest of the place that sent the bot away. */
+const OVER = 'over';
+const ERRAND = 'errand';
+const digestOf = (origin: string): string => sha256Hex(origin).slice(0, 16);
+/** A place that sent the browser away in this run is opened by no tool again, and a lookup begins no errand (rules 61, 105). */
+function keptFromLookup(tasks: readonly AtWork[], p: Proposed): string | null {
+  for (const { row, json, isLater } of tasks) {
+    if (isLater === true || row.look === undefined) continue;
+    if (p.tool === ERRAND) return `${WORK}${row.id}.${OVER}.${ERRAND}`;
+    const { over } = row.look;
+    const places = over.length === 0 ? [] : placesOf(p, json.sources);
+    const origins = json.sources.flatMap((s) => (over.includes(s.id) ? (s.origin ?? []) : []));
+    const origin = origins.find((o) => places.some((x) => isAt(x, o)));
+    if (origin !== undefined) return `${WORK}${row.id}.${OVER}.${digestOf(origin)}`;
+  }
+  return null;
+}
 const ofStep = (row: TaskRun, what: typeof FIRST | typeof AGAIN, n: number): string =>
   `${WORK}${row.id}.${what}.${n}`;
 const SAYS: Readonly<Record<typeof FIRST | typeof AGAIN, (n: string, text: string) => string>> = {
@@ -233,6 +251,8 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
     of(r, a, now): WorkSays | null {
       const tasks = tasksAt(r, a.runId, now, true);
       if (tasks.length === 0) return null;
+      const kept = keptFromLookup(tasks, a);
+      if (kept !== null) return { answer: 'block', ruleIds: [kept] };
       const { rootId } = readRun(r, a.runId);
       const rowOf = (task: string): TaskRun => {
         const row = tasks.find((x) => x.json.id === task)?.row;
@@ -286,6 +306,16 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
       if (rule === FIRST || rule === AGAIN) {
         const step = task.steps.find((s) => String(s.n) === n);
         return step === undefined ? null : { work, sentence: SAYS[rule](n ?? '', flat(step.text)) };
+      }
+      if (rule === OVER) {
+        if (n === ERRAND)
+          return {
+            work,
+            sentence: 'this work looks things up and compares them. It fills in and sends no form',
+          };
+        const site = task.sources.find((s) => s.origin !== undefined && digestOf(s.origin) === n);
+        const sentence = `${flat(site?.label ?? 'this site')} sent the browser away in this run, so nothing opens it again now. Say so in the result`;
+        return { work, sentence };
       }
       const words = task.rules.find((x) => x.id === rule)?.words;
       const unsure = unsureIn(n);

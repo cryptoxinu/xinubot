@@ -213,9 +213,19 @@ final class FakeHost: HostSystem {
   func isRootsAlone(app: String) throws -> Bool { rootsApp }
   func room() throws -> HostRoom { nowRoom }
   func homeMB(_ account: HostAccount) throws -> Int { homes[account.uid] ?? 100 }
+  var proofRequests = 0
+  var proofUnavailable = false
+  func confirmPlacement(
+    app: String, account: HostAccount, build: InstallationStatus.Ready, commit: String, checked: Int
+  ) throws {
+    proofRequests += 1
+    if proofUnavailable { throw ActFault("waiting for a current proof") }
+  }
   func check(build app: String) throws -> InstallationStatus.Ready {
     if let one = builds[app] { return one }
-    guard let bytes = FileManager.default.contents(atPath: "\(app)/build") else {
+    guard
+      let bytes = FileManager.default.contents(atPath: app.hasSuffix(".dmg") ? app : "\(app)/build")
+    else {
       throw ActFault("that is no build of Xinu Host that is signed as this one is")
     }
     return try JSONDecoder().decode(InstallationStatus.Ready.self, from: bytes)
@@ -313,6 +323,10 @@ extension FakeHost {
       daemonKeyHash: String(repeating: "d", count: 43), linkId: String(repeating: "e", count: 64),
       startedAt: clock, actsWritten: 0)
     change(&status)
+    if status.ready != nil {
+      status.proofAt = clock
+      status.proofCommit = String(repeating: "a", count: 40)
+    }
     try StatusWriter(paths, generation: n).write(status)
   }
 

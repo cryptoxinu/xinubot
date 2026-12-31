@@ -123,6 +123,12 @@
       "maxLength": 30,
       "examples": ["trn_01JZ0000000000000000000000"]
     },
+    "OfferId": {
+      "type": "string",
+      "pattern": "^ofr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["ofr_01JZ0000000000000000000000"]
+    },
     "ErrandId": {
       "type": "string",
       "pattern": "^ern_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -296,6 +302,18 @@
       "pattern": "^fjb_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["fjb_01JZ0000000000000000000000"]
+    },
+    "DeskProjectId": {
+      "type": "string",
+      "pattern": "^dpr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dpr_01JZ0000000000000000000000"]
+    },
+    "DeskJobId": {
+      "type": "string",
+      "pattern": "^djb_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["djb_01JZ0000000000000000000000"]
     },
     "DocId": {
       "type": "string",

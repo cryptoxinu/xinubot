@@ -475,13 +475,14 @@ function build(h: Host, o: MemoryOptions) {
       return t.prepare('SELECT thread_id, source FROM runs WHERE id = ?').get([runId]);
     });
     if (run?.['source'] !== 'owner') return;
+    // Count the quiet time from the end of the run. Capture queues the second reading behind the first.
+    later(String(run['thread_id']));
     void capture()
       .run(runId)
       .then(() => {
         store().tx((t) => offerSharing(t, reviewed()));
       })
-      .catch(failed('capture'))
-      .finally(() => later(String(run['thread_id'])));
+      .catch(failed('capture'));
   }
   /** Rounds of runs that ended while nobody listened, counted from the last one and not from today: a stop can be long. */
   function missedRounds(t: Tx): void {

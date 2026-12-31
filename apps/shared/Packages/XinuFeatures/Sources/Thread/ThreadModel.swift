@@ -152,8 +152,9 @@ public final class ThreadModel {
         return id
       }.first
       if latestOffer != offer { latestOffer = offer }
-      // What is new at the end comes in with a short movement. The first rows and older ones are simply there.
-      if isLoaded, !isOtherStart {
+      // What is new at the end comes in with a short movement. The first rows and older ones are simply there. After a
+      // lock the first rows can come late, and an animation would show the talk as known before its rows are in it.
+      if isLoaded, !isOtherStart, !self.items.isEmpty {
         withAnimation(Motion.calm(Motion.move)) { self.items = items }
       } else {
         self.items = items

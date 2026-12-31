@@ -4,7 +4,7 @@ import type { Action } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { IN_FORCE } from '../unlock/ordered-work.ts';
 import { LOCK } from '../unlock/open.ts';
-import { type Case, handleOf } from './case.ts';
+import { type Case, handleOf, sameJson } from './case.ts';
 import { sessionKeyOf } from './session-key.ts';
 import { type Asking, deletes, goesOut, peopleOf, siteOf } from './owner-order.ts';
 import { isWithin } from './ordered-sum.ts';
@@ -28,6 +28,24 @@ export interface Routine {
   automation: string;
 }
 
+/**
+ * "Decline whatever clashes with my gym" names nobody, so its right has no people and covers the bare answer to whoever
+ * invites. An answer with words in it tells them something, and asks.
+ */
+export const INVITED = { tool: 'calendar', operation: 'respond' } as const;
+const isAnswer = ({ tool, operation }: Pick<StandingAct, 'tool' | 'operation'>): boolean =>
+  tool === INVITED.tool && operation === INVITED.operation;
+
+/** Whether a routine can have such a right in this build. */
+export const givesStanding = (): boolean => LOCK.open;
+
+/** The owner has signed a change of its bot, and with it this very plan under another digest. */
+export function moveStanding(t: Tx, { bot, automation }: Routine, from: string, to: string): void {
+  t.prepare(
+    'UPDATE standing_orders SET digest = ? WHERE bot = ? AND automation = ? AND digest = ? AND revoked_at IS NULL',
+  ).run([to, bot, automation, from]);
+}
+
 /** The routines that were ordered on this device and do something by such a right. */
 export const orderedOn = (r: Reader, deviceId: string): Routine[] =>
   r
@@ -37,8 +55,8 @@ export const orderedOn = (r: Reader, deviceId: string): Routine[] =>
 
 const peopleIn = (people: readonly string[]): string[] => [...new Set(people.map(handleOf))].sort();
 /** The same ones and nobody else. A part of a right can be a mark (`standing-marks.ts`). */
-const isAll = (c: Case, stored: readonly string[], now: readonly string[]): boolean => {
-  const isSame = sameAs(c.t);
+const isAll = (r: Reader, stored: readonly string[], now: readonly string[]): boolean => {
+  const isSame = sameAs(r);
   return (
     stored.length === now.length &&
     now.every((x) => stored.some((s) => isSame(s, x))) &&
@@ -51,14 +69,47 @@ const isAll = (c: Case, stored: readonly string[], now: readonly string[]): bool
  * the owner had the routine made or changed; its facts named these acts, so their people stood in the owner's words. The
  * rights of an earlier version end. False: no order in an open app made it, so its acts ask as before.
  */
-export function giveStanding(t: Tx, routine: Routine, made: Action, now: number): boolean {
+export function giveStanding(
+  t: Tx,
+  routine: Routine,
+  made: Action,
+  now: number,
+  kept: readonly StandingAct[] = [],
+): boolean {
   endStanding(t, routine, now);
   const key = sessionKeyOf(t, made);
   const acts = made.facts.standing ?? [];
-  if (key === null || acts.length === 0) return false;
+  if (key === null) return false;
   const { message = '', places = [] } = made.facts.own ?? {};
   const words = wordsOf(t, message);
   const named = acts.filter(({ only = {} }) => isInWords(only, words, places));
+  return writeOrders(t, routine, [...kept, ...named], key, message, now);
+}
+
+/** The sheet the owner signed lists the acts of the whole version, including any kept from the earlier version. */
+export function giveSignedStanding(
+  t: Tx,
+  routine: Routine,
+  { acts, key, message = '' }: { acts: readonly StandingAct[]; key: string | undefined; message?: string },
+  now: number,
+): void {
+  endStanding(t, routine, now);
+  if (key !== undefined) writeOrders(t, routine, acts, key, message, now);
+}
+
+// The subject was for the reader. The words about it are different each time.
+const limits = (only: StandingOnly = {}): StandingOnly => ({
+  ...only,
+  ...(only.tells === undefined ? {} : { tells: { ...only.tells, what: '' } }),
+});
+function writeOrders(
+  t: Tx,
+  routine: Routine,
+  named: readonly StandingAct[],
+  key: string,
+  message: string,
+  now: number,
+): boolean {
   for (const { tool, operation, account, people, only = {} } of named)
     t.prepare(
       `INSERT INTO standing_orders (bot, automation, own_id, digest, tool, operation, account, people, only_this, key_id,
@@ -67,13 +118,7 @@ export function giveStanding(t: Tx, routine: Routine, made: Action, now: number)
        WHERE bot = ?1 AND slug = ?2 AND approved_digest IS NOT NULL`,
     ).run([
       ...[routine.bot, routine.automation, tool, operation, account, JSON.stringify(peopleIn(people))],
-      // What is told is private and other each time: the bot alone stands here.
-      ...[
-        JSON.stringify({
-          ...only,
-          ...(only.tells === undefined ? {} : { tells: { ...only.tells, what: '' } }),
-        }),
-      ],
+      JSON.stringify(limits(only)),
       ...[key, message, now],
     ]);
   return named.length > 0;
@@ -121,7 +166,7 @@ function isOnly(c: Case, only: StandingOnly): boolean {
   return (
     only.pays !== undefined &&
     isSame(only.pays.currency, pays.currency) &&
-    isAll(c, only.pays.names, pays.names) &&
+    isAll(c.t, only.pays.names, pays.names) &&
     pays.minor > 0 &&
     pays.minor <= only.pays.minor
   );
@@ -147,6 +192,29 @@ export const standingOf = (r: Reader, { bot, automation }: Routine): StandingAct
       ...(row['only_this'] === '{}' ? {} : { only: readable(onlyIn(row['only_this'])) }),
     }));
 
+/** A narrower right does not grant a wider one. */
+export function hasStanding(r: Reader, routine: Routine, act: StandingAct): boolean {
+  if (!LOCK.open) return false;
+  const people = peopleIn(act.people);
+  return r
+    .prepare(
+      `SELECT s.people, s.only_this FROM ${IN_FORCE} AND s.bot = ? AND s.automation = ? AND s.tool = ?
+ AND s.operation = ? AND s.account IS ?`,
+    )
+    .all([routine.bot, routine.automation, act.tool, act.operation, act.account])
+    .some(
+      (row) =>
+        isAll(r, JSON.parse(String(row['people'])) as string[], people) &&
+        sameJson(onlyIn(row['only_this']), limits(act.only)),
+    );
+}
+
+export function isStanding(r: Reader, runId: string, act: StandingAct): boolean {
+  if (!LOCK.open) return false;
+  const { bot, automation } = readRun(r, readRun(r, runId).rootId);
+  return automation !== undefined && hasStanding(r, { bot, automation }, act);
+}
+
 /** The order behind this very act of a routine, given when the routine was made. Null: there is none. */
 export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | null {
   const { t, run, a } = c;
@@ -154,14 +222,16 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | 
     return null;
   const root = readRun(t, run.rootId);
   if (root.automation === undefined) return null;
-  const people = peopleIn(peopleOf(c));
+  const answers = isAnswer(a);
+  if (answers && a.target['comment'] !== undefined) return null;
+  const people = answers ? [] : peopleIn(peopleOf(c));
   const order = t
     .prepare(
       `SELECT s.message_id, s.people, s.only_this FROM ${IN_FORCE} AND s.bot = ? AND s.automation = ? AND s.tool = ? AND s.operation = ?
          AND s.account IS ?`,
     )
     .all([root.bot, root.automation, a.tool, a.operation, a.account])
-    .filter((row) => isAll(c, JSON.parse(String(row['people'])) as string[], people))
+    .filter((row) => isAll(c.t, JSON.parse(String(row['people'])) as string[], people))
     .map((row) => ({ message: String(row['message_id']), only: onlyIn(row['only_this']) }))
     .find(({ only }) => isOnly(c, only));
   if (order === undefined) return null;
@@ -171,7 +241,7 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | 
   const places = site === undefined ? [] : [site];
   const isOnce =
     c.sends || people.length > 0 || a.pays !== undefined || a.installs !== undefined || goesOut(c);
-  if (isOnce && isDoneHere(c, message, JSON.stringify(people), places)) return null;
+  if (!answers && isOnce && isDoneHere(c, message, JSON.stringify(people), places)) return null;
   return { message, receivers: [], ...(places.length === 0 ? {} : { places }) };
 }
 

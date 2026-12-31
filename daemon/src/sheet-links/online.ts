@@ -118,7 +118,9 @@ export class OnlineSheets {
     this.#turns.set(key, { at: this.#p.clock.now() + this.#every, fails, sight: null });
     try {
       const file = await this.#soon(signal, (s) => cloud.meta({ id: at.account, space }, at.fileId, s));
-      return this.#found(key, { is: 'there', file, seen: stateIn(file) });
+      // A native Google sheet has a Drive version but no head revision id to look up in its writers' history.
+      const seen = file.nativeSheet ? `changed ${file.dates.changed}` : stateIn(file);
+      return this.#found(key, { is: 'there', file, seen });
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
       if (e.code === 'not_found') return this.#found(key, { is: 'gone' });

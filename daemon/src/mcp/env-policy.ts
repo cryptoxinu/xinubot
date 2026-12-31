@@ -13,6 +13,13 @@ export function isRefusedEnv(name: string): boolean {
   return NAMES.has(upper) || FAMILIES.some((f) => f.test(upper));
 }
 
+/** In the bot's own Mac nothing is there that a program could load or trust by mistake. These are what we set there. */
+const OURS_THERE = new Set(['PATH', 'HOME', 'SHELL', 'TMPDIR', 'USER', 'LOGNAME']);
+export function isRefusedThere(name: string): boolean {
+  const upper = name.toUpperCase();
+  return OURS_THERE.has(upper) || upper.endsWith('_PROXY');
+}
+
 /** Headers that belong to the connection, and those that the protocol itself sets. */
 const HEADERS = new Set([
   ...['host', 'cookie', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer'],

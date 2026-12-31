@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { Reach } from '../../src/vault/reach.ts';
+import { whereItStands } from '../../src/vault/space-scan.ts';
+import { rewriteSpace } from '../../src/vault/withdraw-space.ts';
 import { inventory } from '../support/canary.ts';
+import { fake, tempStore } from '../support/temp-store.ts';
 
 /*
  * R-545: a value that is noticed late goes out of what was made of it. Every column that the inventory marks as content
@@ -22,6 +26,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   denials: ['subject'],
   tasks: ['title', 'body'],
   task_runs: ['plan'],
+  task_offers: ['kind', 'fields', 'total', 'cash', 'link'],
   taught: ['wish'],
   views: ['title', 'body', 'name'],
   view_revs: ['body', 'change'],
@@ -46,8 +51,11 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
+  desk_projects: ['name', 'repository', 'hosts'],
+  desk_jobs: ['command', 'left_over'],
   documents: ['title'],
   doc_versions: ['tree', 'fields', 'findings'],
+  apple_lists: ['snapshot', 'pending'],
   finds: ['title', 'why', 'quote', 'fields', 'evidence', 'prepared'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
   audit_log: ['body', 'salt'],
@@ -151,6 +159,8 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   extracted_items: { content: 'a digest, by which the same mail is known again' },
   tombstones: { reason: 'one of a few words of ours, and never what somebody said' },
   wishes: { tool: TOOL, operation: TOOL },
+  task_offers: { points: 'a number of points, and no words of anybody' },
+  site_pace: { origin: 'the address of a site of a task, and gone after a week' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
   house_devices: { maker: DEVICE, model: DEVICE },
   house_seen: { key: DEVICE },
@@ -207,4 +217,61 @@ test('late.places: the code of the late catch names each table of the first list
   const byDoor: Readonly<Record<string, string>> = { owner_state: 'ownerState', tasks: 'tasksWhere' };
   const missing = Object.keys(TAKEN_OUT).filter((t) => !new RegExp(`\\b${byDoor[t] ?? t}\\b`).test(code));
   assert.deepEqual(missing, []);
+});
+
+test('late.places: only Personal changes the Apple copy and only the affected edit leaves the queue', async (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread({ space: 'personal' });
+  const [seen, queued] = [fake('seen', 20), fake('queued', 20, 2)];
+  const edit = (key: string, title: string) => ({ key, list: 'a', title });
+  const first = edit('first', 'Milk');
+  const last = edit('last', 'Bread');
+  s.store.tx((tx) =>
+    tx
+      .prepare("INSERT INTO apple_lists(device_id, snapshot, pending, created_at) VALUES ('mac', ?, ?, 1)")
+      .run([
+        JSON.stringify({ lists: [{ id: 'a', title: seen }], items: [] }),
+        JSON.stringify([first, edit('second', queued), last]),
+      ]),
+  );
+  for (const words of [seen, queued]) {
+    const reach = new Reach({ swaps: [{ words, standIn: '[hidden]', item: 'item' }], since: 0 }, [threadId]);
+    assert.deepEqual((await whereItStands(s, 'work', reach)).rows, []);
+    const { rows } = await whereItStands(s, 'personal', reach);
+    assert.deepEqual(
+      rows.map((x) => x.table),
+      ['apple_lists'],
+    );
+    s.store.tx((tx) =>
+      rewriteSpace(
+        {
+          t: tx,
+          blobs: s.blobs,
+          clock: s.clock,
+          space: 'personal',
+          indexer: null,
+          threadId,
+          threads: [threadId],
+          tombstone: 'test',
+          seqs: [],
+          reworded: [],
+        },
+        rows,
+        reach,
+      ),
+    );
+  }
+  s.store.readTx((r) => {
+    const row = r.prepare('SELECT snapshot, pending FROM apple_lists').get();
+    assert.deepEqual(JSON.parse(String(row?.['snapshot'])), {
+      lists: [{ id: 'a', title: '[hidden]' }],
+      items: [],
+    });
+    assert.deepEqual(JSON.parse(String(row?.['pending'])), [first, last]);
+    assert.ok(
+      r
+        .prepare("SELECT id FROM cards WHERE thread_id = ? AND body ->> '$.code' = 'vault_apple_edit'")
+        .get([threadId]),
+    );
+  });
 });

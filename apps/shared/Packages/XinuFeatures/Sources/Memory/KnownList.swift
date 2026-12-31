@@ -17,6 +17,9 @@ enum KnownAct {
   case openEarlier(EarlierTalk)
   /// All that came with these imports.
   case purgeEarlier([String])
+  case openImport(BroughtOver)
+  /// All that came of an earlier assistant.
+  case takeBack(BroughtOver)
   case more
 }
 
@@ -80,6 +83,39 @@ struct KnownList: View {
         .accessibilityIdentifier("memory.said")
       }
       earlier
+      cameOver
+    }
+  }
+
+  /// The list of an import can be opened from here also when its card in the chat is long gone.
+  @ViewBuilder private var cameOver: some View {
+    if !model.imports.isEmpty { GroupLabel("Brought over") }
+    ForEach(model.imports) { one in
+      VStack(alignment: .leading, spacing: Space.s) {
+        Button {
+          run(.openImport(one), on: one.id)
+        } label: {
+          VStack(alignment: .leading, spacing: Space.hair) {
+            Text("Your earlier assistant").font(Letters.message).foregroundStyle(Tint.ink)
+            Text(verbatim: "Since \(Words.when(Date(millis: one.at), now: now))")
+              .font(Letters.small).foregroundStyle(Tint.text2)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the list of what came with it")
+        .accessibilityIdentifier("memory.import")
+        if canPurge {
+          Text(ImportWords.takesBack).font(Letters.small).foregroundStyle(Tint.text2)
+            .fixedSize(horizontal: false, vertical: true)
+          WordButton(ImportWords.takeBack, .danger, id: "memory.import.take_back") {
+            run(.takeBack(one), on: one.id)
+          }
+          .disabled(!isLive)
+        }
+      }
+      .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
     }
   }
 

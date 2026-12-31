@@ -2,6 +2,7 @@ import AppIntents
 import BackgroundTasks
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuFeatures
 import XinuLink
 import XinuPlatform
@@ -199,6 +200,9 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       time.end()
     }
   }
+
+  /// Whether a workspace is there to answer for. Nothing is asked over a closed app or before a pairing.
+  var isOpen: Bool { if case .open = client.phase { true } else { false } }
 
   /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
   func cameToFront() {

@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { serverWaits } from '../desk/work-rows.ts';
 import { ConnectionError } from '../connections/oauth.ts';
 import { isDead, probe } from '../connections/probe.ts';
 import { changeRow, findRow, stateOf } from '../connections/rows.ts';
@@ -84,6 +85,8 @@ export interface HubParts extends Omit<Beginning, 'settle' | 'keep' | 'document'
   calls: McpCalls;
 }
 
+/** So many places that a server wanted to go to are kept for the owner to see. */
+const MOST_REFUSED = 20;
 const WORDS = 200;
 const HOUR_MS = 60 * 60_000;
 /** So many weekly looks in a row may find nobody (rule 39 of L36). */
@@ -529,12 +532,30 @@ export class McpHub implements DeferredSource, HubPart {
         continue;
       }
       if (!isInForce(t, s)) continue;
+      this.#replaces(t, s);
       const isSeen = s.tools !== undefined && (hasWorked(s) || isStaged(s));
       if (isSeen && this.#isAllConfirmed(t, s, tools) && s.toolsBinding !== s.account.binding)
         changeServer(t, this.#p.clock, s.id, { toolsBinding: s.account.binding });
       if (isStaged(s)) openOf(t).afterCommit.push(() => this.#begin(() => this.#take(s.id, deviceId)));
       else if (isReady(s) || isUnread(s))
         openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
+    }
+  }
+  /** The same server of the same plug-in, added before with other files or for other places, ends with this signature. */
+  #replaces(t: Tx, { id, space, definition: d }: Server): void {
+    const { plugIn } = d.kind === 'local' ? d : {};
+    if (plugIn === undefined) return;
+    this.#ends(t, plugIn.id, (s, server) => s.id !== id && s.space === space && server === plugIn.server);
+  }
+  /** The plug-in is removed, and so are the connections of its servers. */
+  withoutPlugIn(t: Tx, id: string): void {
+    this.#ends(t, id, () => true);
+  }
+  #ends(t: Tx, id: string, which: (s: Server, server: string) => boolean): void {
+    for (const s of allServers(t)) {
+      const { plugIn } = s.definition.kind === 'local' ? s.definition : {};
+      if (plugIn?.id === id && s.account.state !== 'removing' && which(s, plugIn.server))
+        this.#p.connections().remove(t, s.id);
     }
   }
   /** "Always" was said of what the tool was, and so was every question that still waits (R-539). */
@@ -736,7 +757,14 @@ export class McpHub implements DeferredSource, HubPart {
       if (s.definition.kind === 'local' && !(await this.#isIntact(s))) continue;
       // A crash can have come between the signature and the first connection.
       const isOff = s.account.paused || stateOf(s.account).reason === 'interrupted';
-      if ((isReady(s) || isUnread(s)) && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
+      if (isOff || !(isReady(s) || isUnread(s))) continue;
+      if (
+        s.definition.kind === 'local' &&
+        s.definition.plugIn !== undefined &&
+        serverWaits(this.#p.store(), this.#p.clock)
+      )
+        continue;
+      this.#begin(() => this.#connect(s.id, 'host'));
     }
   }
   /** Rule 8. What was signed is these files and no others. */
@@ -777,6 +805,15 @@ export class McpHub implements DeferredSource, HubPart {
   }
   changed(server: string): void {
     this.#p.lists.flag(server);
+  }
+  /** One that came with a plug-in asked for this place. The page of the plug-in shows it. */
+  refused(server: string, host: string): void {
+    this.#p.store().tx((t) => {
+      const s = findServer(t, server);
+      const { refused = [] } = s ?? {};
+      if (s === null || refused.includes(host) || refused.length >= MOST_REFUSED) return;
+      changeServer(t, this.#p.clock, s.id, { refused: [...refused, t.clean(host, null)] });
+    });
   }
   noted(server: string, what: string, details: Record<string, string> = {}): void {
     this.#p.store().tx((t) => this.#audit(t, server, what, details));

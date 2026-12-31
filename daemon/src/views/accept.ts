@@ -27,7 +27,11 @@ export function accepted(
     return report.fault('', 'wrong_type', 'a view is an object with `title` and `blocks`');
   given = new Names(given, report).view(given);
   // Who it is, which version, how old it is, whether it is the simple form and which part composes it are for code to say.
-  const out: JsonObject = { v: 1, ...ids, ...omit(given, 'v', 'id', 'rev', 'asOf', 'simple', 'ready') };
+  const out: JsonObject = {
+    v: 1,
+    ...ids,
+    ...omit(given, 'v', 'id', 'rev', 'asOf', 'simple', 'ready', 'free', 'sketch'),
+  };
   if (Array.isArray(out['lead'])) out['lead'] = report.mended('lead', 'lead', out['lead'][0] ?? null);
   if (Array.isArray(out['actions']))
     out['actions'] = out['actions'].map((a, i) => withId(a, `action${i + 1}`));

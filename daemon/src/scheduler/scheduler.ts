@@ -12,9 +12,11 @@ import { Contexts } from '../runtime/context.ts';
 import { type EventRow, type OwnerStateRow, type Tx, openOf } from '../store/index.ts';
 import { type Automation, type AutomationId, isTimed, nameOf } from './automation.ts';
 import { WAIT_MS, askSections, isGathering } from './brief.ts';
+import { NEWER, isAtWork, isBusy, overtakenAsks } from './beside.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
 import { opened, openedIn } from './delivery.ts';
 import { type Form, formOf, isTaskOver } from './forms.ts';
+import { restsUntil, tellLate } from './goes-on.ts';
 import { type StoredHolds, inForce, isOfAccount } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
 import {
@@ -34,6 +36,7 @@ import {
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
+import { OUTDATED, outdatedAsks, tellOutdated, tellQuestions } from './questions.ts';
 import {
   type Over,
   awayOf,
@@ -57,7 +60,7 @@ import {
   readOccurrence,
 } from './rows.ts';
 import type { RunLog } from './run-log.ts';
-import { type Ended, endedRuns, isWithoutTools } from './runs.ts';
+import { type Ended, endedRuns, isWithoutTools, keepAsked } from './runs.ts';
 import type { Versions } from './versions.ts';
 import { LIMITS } from './view.ts';
 import { type WorkParts, type WorkResult, doWork } from './works.ts';
@@ -89,6 +92,7 @@ const WAKES_IT = new Set([
 export interface SchedulerParts extends WorkParts {
   probe: () => HostProbe;
   notify: (threadId: string) => void;
+  cancel: (runId: string, by: string) => void;
   firstCost: () => FirstCost | null;
   runLog: Pick<RunLog, 'open' | 'more' | 'close'>;
   /** This Mac has no network now. */
@@ -192,7 +196,7 @@ export class Scheduler {
     if (found.ids.length + found.cards.length > 0)
       queueMicrotask(() => {
         try {
-          store.tx((t) => opened(this.#p, t, this.#holds, found));
+          store.tx((t) => opened(this.#p, t, found));
         } catch (e) {
           this.#p.log().error('scheduler.opened', e);
         }
@@ -239,6 +243,13 @@ export class Scheduler {
     this.#wakeAt = null;
     if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
     store.tx((t) => noteWrongClock(t, now));
+    const triggerOf = (r: Reader) => (id: AutomationId) => inForce(this.#p, r, id)?.trigger;
+    for (const runId of store.readTx((r) => overtakenAsks(r, triggerOf(r)))) this.#p.cancel(runId, NEWER);
+    for (const o of store.readTx((r) => outdatedAsks(this.#p, r))) {
+      store.tx((t) => tellOutdated(t, o));
+      for (const runId of o.runs) this.#p.cancel(runId, OUTDATED);
+    }
+    store.tx((t) => tellQuestions(this.#p, t));
     for (const e of store.readTx(endedRuns)) {
       // Without what others know of it the run is over all the same.
       const more = await this.#askedFor(e).catch((error: unknown): Asked => {
@@ -376,7 +387,8 @@ export class Scheduler {
     if (s.holds.length > 0 || !isBotThere(this.#p, t, s)) return;
     if (a.expiresAt !== undefined && a.expiresAt <= now) return this.#versions.disable(t, id, 'expired');
     const { nextDueAt: dueAt } = s;
-    if (advance(this.#p, t, s, a, owner) && isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
+    if (!advance(this.#p, t, s, a, owner)) tellLate(this.#p, t, this.#holds, s, a);
+    else if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
   }
 
   // -- What may start
@@ -387,9 +399,7 @@ export class Scheduler {
       r
         .prepare(
           `SELECT o.*, min(o.due_at) FROM occurrences o
-           WHERE o.state = 'due' AND o.started_at IS NULL AND o.due_at <= ? AND NOT EXISTS (
-             SELECT 1 FROM occurrences b WHERE b.bot = o.bot AND b.automation = o.automation
-               AND (b.state = 'running' OR (b.state = 'due' AND b.started_at IS NOT NULL)))
+           WHERE o.state = 'due' AND o.started_at IS NULL AND o.due_at <= ? AND NOT ${isBusy('o')}
            GROUP BY o.bot, o.automation ORDER BY o.due_at, o.id`,
         )
         .all([this.#p.clock.now()])
@@ -530,6 +540,9 @@ export class Scheduler {
       if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
       return gone;
     }
+    const rests = isManual || isOnTime(a) || isImmediate(a.trigger) ? 0 : restsUntil(t, s);
+    if (now < rests)
+      return { go: false, again: rests, why: 'It failed many times in a row, so it is tried less often.' };
     if (a.brief === true && now < dueAt + WAIT_MS && isGathering(this.#p, t, dueAt))
       return {
         go: false,
@@ -622,7 +635,9 @@ export class Scheduler {
     try {
       f = store.tx((t) => {
         const v = this.#look(t, occurrence);
-        return v.go && begin(this.#p, t, occurrence) ? v.f : null;
+        if (!v.go) return null;
+        keepAsked(this.#p, t, v.f.s, v.f.a);
+        return begin(this.#p, t, occurrence) ? v.f : null;
       });
     } catch (e) {
       return this.#broken(occurrence, e);
@@ -784,13 +799,6 @@ export class Scheduler {
 /** Code may wait a little for a quieter Mac (rule 59). */
 const mayWaitForRoom = (a: Automation): boolean =>
   (a.prompt === undefined || a.gate !== undefined) && !isOnTime(a) && !isImmediate(a.trigger);
-/** One of them has begun, and the next waits until it has ended. */
-const isAtWork = (r: Reader, { bot, slug }: AutomationId): boolean =>
-  occurrencesWhere(
-    r,
-    "bot = ? AND automation = ? AND (state = 'running' OR (state = 'due' AND started_at IS NOT NULL))",
-    [bot, slug],
-  ).length > 0;
 const limitWords = (limit: LimitName | 'clock'): string =>
   `It waits for ${limit === 'clock' ? '' : 'room under '}${LIMITS[limit]}.`;
 

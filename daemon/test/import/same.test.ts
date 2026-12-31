@@ -271,3 +271,22 @@ test('chats.names: a key in the place of a name is in no report and no file, who
   assert.match(itemOf(report, EXPORT).notes.join(), /The mooring list/);
   assert.deepEqual(isKept(x, CHAT_KEY.slice(0, 14)), []);
 });
+
+test('chats.same: an untimed id kept before days were distinguished still honours a purge', async (t) => {
+  const x = await importStart(t);
+  const path = 'sessions/2026-04-01.jsonl';
+  const entry = JSON.stringify({ sessionId: 'main', role: 'user', content: A });
+  const root = oldFolder(t, { [path]: entry });
+  await bringAgain(x, { root });
+  assert.deepEqual(here(x), [[A]]);
+  const begins = JSON.stringify(['main', null, 'owner', A]);
+  const old = x.d.store.readTx((r) => new Keys('', () => 0).of(r, '', begins, 'chat:work'));
+  x.d.store.tx((tx) => {
+    tx.prepare('UPDATE imported_chats SET chat = ?').run([old]);
+    tx.prepare('UPDATE import_items SET key = ?').run([old]);
+  });
+  await purge(x, 'och:' + old);
+  const next = await x.bring({ root });
+  assert.equal(await offered(x, next.id), undefined);
+  assert.equal(next.report.bySkip.forgotten, 1);
+});

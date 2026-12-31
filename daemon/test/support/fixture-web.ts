@@ -61,7 +61,7 @@ const SERVICES = [
   'openai.com',
 ];
 /** Where releases lie, and where a download is sent on to. */
-export const RELEASE_HOSTS = ['github.com', 'objects.githubusercontent.com'];
+export const RELEASE_HOSTS = ['github.com', 'objects.githubusercontent.com', 'api.github.com'];
 /** Where packages come from, and only for the daemon itself (`package-web.ts`). */
 const PACKAGE_HOSTS = ['registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org'];
 /** Where the sign-ins of the big providers are (`fake-auth`). */
@@ -78,7 +78,7 @@ const SIGN_INS = [
   'icloud.com',
 ];
 /** Where GitHub is asked, and where it keeps the logs of its runners. */
-const GITHUB_HOSTS = ['api.github.com', 'sample.blob.core.windows.net'];
+const GITHUB_HOSTS = ['sample.blob.core.windows.net'];
 const ISSUE_HOSTS = ['api.linear.app', 'sentry.io', 'api.trello.com'];
 /** The makers of things whose accounts the house can use. */
 const MAKERS = ['api.lifx.com', 'api.smartthings.com'];

@@ -15,8 +15,8 @@ import {
 import type { JSONSchema } from '../../models/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { questionEnded } from '../cards/ask-owner.ts';
-import { forAnswer } from '../cards/for-answer.ts';
 import { facts } from '../files/parts.ts';
 import type { ToolContext, ToolResult, WaitEnd } from '../types.ts';
 
@@ -176,7 +176,7 @@ export function designing(o: { store: () => Store; clock: Clock; redactor: () =>
     }));
     return {
       ...{ origin: 'system', content: facts({ interview: id, cardId, status: 'waiting' }) },
-      wait: forAnswer(ctx, cardId),
+      wait: forAnswer(cardId),
     };
   }
 

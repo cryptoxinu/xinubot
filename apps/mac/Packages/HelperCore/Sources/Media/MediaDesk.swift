@@ -212,7 +212,8 @@ struct MediaTool: MediaSteps {
       step != .hear ? patience : words.contains("load") ? Self.loading : Self.hearing
     let command = RunningCommand(
       isOutside ? "/usr/bin/sandbox-exec" : path,
-      isOutside ? ["-p", Self.sandbox, "-D", "TOOL=\(path)", path] + arguments : arguments,
+      isOutside
+        ? ["-p", Self.sandbox(for: step), "-D", "TOOL=\(path)", path] + arguments : arguments,
       grace: 0, input: input, largest: MediaDesk.largestOut, mergesErrors: false)
     guard let ended = await command.result(patience: patience), ended.status == 0 else {
       return nil
@@ -220,12 +221,16 @@ struct MediaTool: MediaSteps {
     return ended.output
   }
 
+  static func sandbox(for step: MediaStep) -> String {
+    step == .sound ? soundSandbox : pictureSandbox
+  }
+
   /// The program, the frameworks of the system and the two ends that it is given: no file of the owner, no network and
-  /// no other program. The one service is the decoder of the system for HEIC and AVIF, which has a sandbox of its own.
+  /// no other program. Each reader can look up just the service it needs.
   /// `(deny default)` says nothing of `process-info`: without its lines it would read what other programs of the account
   /// were started with, keys among it (R-534). They are those of `ONLY_OWN_PROCESSES` in the shell of the daemon, and
   /// stand behind the rule that allows `sysctl-read`.
-  static let sandbox = """
+  private static let common = """
     (version 1)
     (deny default)
     (allow process-exec (literal (param "TOOL")))
@@ -239,7 +244,18 @@ struct MediaTool: MediaSteps {
     (deny sysctl-read (sysctl-name-prefix "kern.proc"))
     (deny process-info*)
     (allow process-info* (target same-sandbox))
+    """
+
+  /// The system decoder for HEIC and AVIF has a sandbox of its own.
+  private static let pictureSandbox = """
+    \(common)
     (allow iokit-open (iokit-user-client-class "IOSurfaceRootUserClient"))
     (allow mach-lookup (global-name "com.apple.coremedia.videodecoder"))
+    """
+
+  /// AudioToolbox asks the registrar for the decoder when it sets the output format of a compressed recording.
+  private static let soundSandbox = """
+    \(common)
+    (allow mach-lookup (global-name "com.apple.audio.AudioComponentRegistrar"))
     """
 }

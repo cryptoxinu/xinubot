@@ -9,6 +9,7 @@ import { runProgram } from './program.ts';
 import { dataDir } from './store/datadir.ts';
 import { ownersTrash } from './tools/files/trash.ts';
 import { runTry } from './try/program.ts';
+import { checkPlacement } from './update/placement.ts';
 
 /**
  * Xinu Host says where the data lies. Without that a release takes the usual place, and a development build never
@@ -61,10 +62,17 @@ const { values } = parseArgs({
     key: { type: 'string' },
     as: { type: 'string' },
     try: { type: 'boolean' },
+    placement: { type: 'string' },
   },
 });
 if (values.version === true) {
   console.log(versionLine('xinud'));
+} else if (values.placement !== undefined) {
+  try {
+    process.exitCode = await checkPlacement(dataFolder(values.data), values.placement);
+  } catch {
+    process.exitCode = 1;
+  }
 } else if (values.try === true) {
   // Nobody reads what it says, and what it could say is of the copy.
   await runTry(values).catch(() => process.exit(1));

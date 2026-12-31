@@ -64,8 +64,7 @@ public enum MarkedText {
   static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
     case 0x09, 0x0A, 0x0D: false
-    // Variation selectors belong to emoji; the long range of them can carry hidden text.
-    case 0xFE00...0xFE0F: false
+    case 0xFE00...0xFE0F: true
     case 0xE0100...0xE01EF, 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x034F: true
     default:
       switch scalar.properties.generalCategory {
@@ -75,12 +74,22 @@ public enum MarkedText {
     }
   }
 
-  /// The joiner inside a family or a flag, and the tags of the flags of parts of a country.
+  /// A presentation selector belongs to its picture, never to another selector. ASCII bases need a keycap.
+  private static func selectsEmoji(_ scalars: [Unicode.Scalar], _ index: Int) -> Bool {
+    guard index > 0, scalars[index].value == 0xFE0F else { return false }
+    let base = scalars[index - 1]
+    guard base.properties.isEmoji else { return false }
+    return !base.isASCII || (index + 1 < scalars.count && scalars[index + 1].value == 0x20E3)
+  }
+
+  /// The selector of a picture, the joiner inside a family or a flag, and the tags of regional flags.
   private static func joinsEmoji(_ scalars: [Unicode.Scalar], _ index: Int) -> Bool {
+    if selectsEmoji(scalars, index) { return true }
     if scalars[index].value == 0x200D, index > 0, index + 1 < scalars.count {
       let before = scalars[index - 1]
-      return (before.properties.isEmoji || before.value == 0xFE0F)
-        && scalars[index + 1].properties.isEmoji
+      let after = scalars[index + 1]
+      return ((!before.isASCII && before.properties.isEmoji) || selectsEmoji(scalars, index - 1))
+        && !after.isASCII && after.properties.isEmoji
     }
     guard (0xE0020...0xE007F).contains(scalars[index].value) else { return false }
     let start = scalars[..<index].lastIndex { !(0xE0020...0xE007F).contains($0.value) }

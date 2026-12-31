@@ -1,4 +1,5 @@
 import type { Json } from '@xinu/proto';
+import { WORK } from '../desk/work-open.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { writeMeta } from '../gateway/meta.ts';
@@ -57,11 +58,12 @@ export function checkSetting(key: string, value: Json): void {
     if (!own) wrong('vouched', 'is only for a skill of your own bots, not for one that came as it is');
     if (s.vouched !== s.digest) wrong('vouched', 'is for the text that is on the sheet');
   }
-  if (!own && Object.keys(s.scripts).length > 0)
+  // With the bot's own Mac its programs run there, whatever stands here: never on this Mac (`mayCopy`).
+  if (!own && !WORK.open && Object.keys(s.scripts).length > 0)
     throw new XinuError(
       'unsupported',
-      'a script that came with a skill of somebody else is not run before Xinu Bot has containers (L31)',
-      { kind: 'not_built', lane: 'L31' },
+      'a script that came with a skill of somebody else is not run before the bot has a Mac of its own (L60c)',
+      { kind: 'not_built', lane: 'L60c' },
     );
 }
 

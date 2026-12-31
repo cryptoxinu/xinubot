@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Json, JsonObject, Labels, QuestionCard } from '@xinu/proto';
+import { audienceFrom } from '../../bots/import/brought.ts';
 import type { Proposals } from '../../bots/proposals.ts';
 import type { ContactsConnector } from '../../connectors/contacts/index.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
@@ -13,7 +14,7 @@ import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { plain } from '../../voices/normalise.ts';
 import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
-import { forAnswer } from '../cards/for-answer.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
 import type { Operation, Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
@@ -77,7 +78,7 @@ export function contactsTool(p: ContactsParts): Tool {
     );
     const [first] = unread;
     const before = read((r) => people.find(r, { space: ctx.space }, query));
-    if (first !== undefined && got.length === 0 && before.length === 0) return notGiven(p, first, ctx);
+    if (first !== undefined && got.length === 0 && before.length === 0) return notGiven(p, first);
     return ctx.commit((t) => {
       const shared: FromCard['shared'] = [];
       const maybe = new Map<string, string[]>();
@@ -174,7 +175,12 @@ export function contactsTool(p: ContactsParts): Tool {
     if (ownerWords === undefined) return null;
     const asked = read((r) => {
       const person = inSpace(r, ctx, a.entityId);
-      if (person.audienceConfirmed || !p.audiences(r, ctx.space).includes(audience)) return null;
+      if (!p.audiences(r, ctx.space).includes(audience)) return null;
+      if (
+        person.audienceConfirmed &&
+        (person.audience !== audience || audienceFrom(r, person.entityId, audience) === null)
+      )
+        return null;
       const found = ownersWords(r, ctx.runId, ownerWords);
       return found === null ? null : { ...found, name: person.name, entityId: person.entityId };
     });
@@ -202,8 +208,6 @@ export function contactsTool(p: ContactsParts): Tool {
       const choices = p.audiences(t, ctx.space);
       if (!choices.includes(a.audience))
         throw new XinuError('invalid_argument', `say one of: ${choices.join(', ')}`, { field: 'audience' });
-      if (person.audienceConfirmed && person.audience === a.audience)
-        return { ...said({ done: 'the owner has said so already' }), labels: own(ctx) };
       // The reader heard a name, not an id. Check it here in case a namesake arrived while it read.
       const hasNamesake = t
         .prepare(
@@ -220,6 +224,8 @@ export function contactsTool(p: ContactsParts): Tool {
           ...said({ done: 'it holds from now on', note: 'The owner sees one line about it, with Undo' }),
           labels: own(ctx),
         };
+      if (person.audienceConfirmed && person.audience === a.audience)
+        return { ...said({ done: 'the owner has said so already' }), labels: own(ctx) };
       const [first] = person.handles;
       if (first === undefined) throw new XinuError('unsupported', 'no address of this person is known');
       const change = {
@@ -300,7 +306,7 @@ export function contactsTool(p: ContactsParts): Tool {
     return {
       ...said({ status: 'waiting', cardId }),
       labels: own(ctx),
-      wait: { ...forAnswer(ctx, cardId), shown: asked.shown },
+      wait: { ...forAnswer(cardId), shown: asked.shown },
     };
   }
   /**

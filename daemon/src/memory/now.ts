@@ -54,6 +54,7 @@ export function standingOf(
     const isBack = inDoubt(r, [first.f.id]).size > 0;
     return [{ ...first, isOpen: isBack || sides.some(isOther) || unanswered(r, line).length > 0 }];
   });
+  // Keep the recorded value for comparisons. Recall and the owner's sheet show any pause separately.
   return found.sort(newest).map(({ f, isOpen }) => ({ f, isOpen }));
 }
 

@@ -13,7 +13,7 @@ struct WorkPart: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.card) {
       if let site = ComputerWords.site(model.picture?.meta.origin) {
-        Text(verbatim: site).font(Letters.small).foregroundStyle(Tint.text2).exactly()
+        Text(address: site).font(Letters.small).foregroundStyle(Tint.text2)
           .accessibilityIdentifier("computer.site")
       }
       VStack(alignment: .leading, spacing: Space.m) {

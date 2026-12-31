@@ -181,7 +181,7 @@ export function telegramTool(p: TelegramToolParts): Tool {
     if (accounts.length === 0) return noAccount();
     const { got, unread } = await askEach(accounts, ctx, ask);
     const [first] = unread;
-    if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+    if (first !== undefined && got.length === 0) return notGiven(p, first);
     return answer(
       got.flatMap((x) => x.value),
       got.map((x) => x.account),
@@ -296,7 +296,7 @@ export function telegramTool(p: TelegramToolParts): Tool {
   }
   const ended = (account: Account, error: unknown, ctx: ToolContext): ToolResult => {
     if (ctx.signal.aborted) throw error;
-    return notGiven(p, { account, error }, ctx);
+    return notGiven(p, { account, error });
   };
 
   const run = (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> => {

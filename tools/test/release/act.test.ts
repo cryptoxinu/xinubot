@@ -44,7 +44,7 @@ function offers({ remote, there }: Lab, version: string): void {
   publishes({ remote }, version);
   remote.ends(offerOf(there, version), 'green');
 }
-/** Its last step makes the draft public before it reads it back. */
+/** The desk copies the approved draft into the private list. */
 function publishes({ remote }: Pick<Lab, 'remote'>, version: string): void {
   const draft = remote.shown.find((r) => r.version === version);
   if (draft === undefined) remote.shown.unshift({ version, isDraft: false });
@@ -151,7 +151,7 @@ test('release.goes_on: from a green commit to the offer, one step each time and 
   for (const [state, says] of [
     ['running', /^GitHub checks it with the trials by hand: https/],
     ['waits', /^Every check passed\. It waits for your word: https/],
-    ['red', /^It was not offered: release_check\. The log says what is missing: https/],
+    ['red', /^It was not offered: release_check\. Check the failed step: https/],
   ] as const) {
     remote.ends(offerOf(there, '0.1.0'), state, state === 'red' ? ['release_check'] : []);
     hears(await go(desk), says);
@@ -489,8 +489,17 @@ test('release.draft: going back offers the version before, and deletes nothing',
   l.lands({ 'releases/next/table.md': NOTE });
   await release(l, '0.1.0');
   const first = goBack(l.desk, '0.1.0');
-  assert.equal(first.isRefused, true);
-  hears(first, /No earlier proven version remains/);
+  assert.equal(first.isRefused, false);
+  hears(first, /No version is offered/);
+  assert.equal(l.remote.offered(), undefined);
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
+  hears(await go(l.desk), /^Release 0\.2\.0 begins\.$/);
+});
+
+test('release.withdraw: the version before returns when there is one', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await release(l, '0.1.0');
   l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   assert.equal(goBack(l.desk, '0.1.0').isRefused, true);
@@ -551,7 +560,7 @@ for (const command of ['state', 'release', 'anew', 'repair']) {
   });
 }
 
-test('release.withdraw: a public version needs a successful readback of its own tag and commit', (t) => {
+test('release.withdraw: a private version needs a successful readback of its own tag and commit', (t) => {
   const l = releaseLab(t);
   for (const version of ['0.1.0', '0.2.0', '0.3.0']) {
     l.there.git('tag', `mac-v${version}`);
@@ -680,7 +689,7 @@ test('release.anew: a fault that the trials find lets go too, and nothing older 
   hears(await go(l.desk), /^Release 0\.3\.0 begins\.$/);
 });
 
-test('release.anew: nothing is let go of while its offer goes on, or once it is public', async (t) => {
+test('release.anew: nothing is let go of while its offer goes on, or once the private copy is offered', async (t) => {
   const l = releaseLab(t);
   l.lands({ 'releases/next/table.md': NOTE });
   for (const state of ['running', 'waits'] as const) {
@@ -763,7 +772,7 @@ test('release.anew: a draft that somebody has deleted holds up neither a repair 
   hears(goRepair(l.desk, [l.lands({ 'daemon/src/two.ts': '2' })]), /It repairs 0\.1\.0/);
 });
 
-test('release.proven: a version that is public and was not read back is called so until it was', async (t) => {
+test('release.proven: a version that was copied without approval is called so until it was', async (t) => {
   const l = releaseLab(t);
   l.lands({ 'releases/next/table.md': NOTE });
   await signed(l, '0.1.0');
@@ -771,7 +780,8 @@ test('release.proven: a version that is public and was not read back is called s
   const { remote, desk, there } = l;
   publishes(l, '0.1.0');
   const count = remote.did.length;
-  const NOT_PROVEN = /^0\.1\.0 is published, not proven: nobody has seen yet that a Mac gets it\.$/;
+  const NOT_PROVEN =
+    /^0\.1\.0 is in the private list but its approval is unconfirmed: nobody has seen yet that a Mac gets it\.$/;
   hears(await go(desk), /No run of the offer is known\. Hand in the trials: scripts\/owner-setup\.sh/);
   remote.ends(offerOf(there, '0.1.0'), 'running');
   const runs = await go(desk);
@@ -784,7 +794,10 @@ test('release.proven: a version that is public and was not read back is called s
     hears(said, /^Failed: offer\. Start the failed jobs again: https/);
     hears(said, /pnpm release withdraw 0\.1\.0$/);
   }
-  hears(goRepair(desk, [there.git('rev-parse', 'HEAD')]), /0\.1\.0 is published, not proven/);
+  hears(
+    goRepair(desk, [there.git('rev-parse', 'HEAD')]),
+    /0\.1\.0 is in the private list but its approval is unconfirmed/,
+  );
   // GitHub may not call it the newest yet.
   remote.latest = undefined;
   assert.match((await go(desk)).says[0] ?? '', NOT_PROVEN);
@@ -809,10 +822,16 @@ test('release.proven: one that was not proven can be taken back, and holds nothi
   // GitHub shows it, and still offers the one before.
   l.remote.latest = '0.1.0';
   l.remote.ends(offerOf(l.there, '0.2.0'), 'running');
-  assert.match((await go(l.desk)).says[0] ?? '', /^0\.2\.0 is published, not proven/);
+  assert.match(
+    (await go(l.desk)).says[0] ?? '',
+    /^0\.2\.0 is in the private list but its approval is unconfirmed/,
+  );
   l.remote.latest = '0.2.0';
   l.remote.ends(offerOf(l.there, '0.2.0'), 'red', ['offer']);
-  assert.match((await go(l.desk)).says[0] ?? '', /^0\.2\.0 is published, not proven/);
+  assert.match(
+    (await go(l.desk)).says[0] ?? '',
+    /^0\.2\.0 is in the private list but its approval is unconfirmed/,
+  );
   hears(goBack(l.desk, '0.2.0'), /0\.1\.0 is offered again/);
   l.lands({ 'releases/next/third.md': noteOf('plants') });
   hears(await go(l.desk), /^Release 0\.3\.0 begins\.$/);
@@ -922,4 +941,29 @@ test('release.goes_on: one that ended right after it had started a build starts 
   await go(l.desk);
   assert.equal(looks, 2);
   assert.equal(startsOf(l, 'release-mac.yml'), 1);
+});
+
+test('only the green approval on the tagged commit lets the desk deliver the draft', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await signed(l, '0.1.0', 'waits');
+  const run = offerOf(l.there, '0.1.0');
+  await go(l.desk);
+  assert.equal(l.remote.latest, undefined);
+  l.remote.ends(run, 'green');
+  await go(l.desk, { isLook: true });
+  assert.equal(l.remote.latest, undefined);
+  hears(await go(l.desk), /is offered privately/);
+  assert.equal(l.remote.latest, '0.1.0');
+  assert.ok(last(l)?.startsWith('deliver 0.1.0 ' + l.there.git('rev-parse', 'mac-v0.1.0') + ' '));
+});
+
+test('the operator can abandon an approved draft before delivery', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await signed(l, '0.1.0');
+  l.remote.ends(offerOf(l.there, '0.1.0'), 'green');
+  hears(await go(l.desk, { isAnew: true }), /is let go of/);
+  assert.equal(l.remote.offered(), undefined);
+  assert.equal(last(l), 'end mac-v0.1.0');
 });

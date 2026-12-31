@@ -808,6 +808,19 @@ private func isAnswer(_ line: Data) -> Bool {
     _ = await run.value
   }
 
+  /// Without the guard the first write ends the program that runs the tests.
+  @Test func aSideThatWasGoneBeforeTheChannelBeganEndsIt() async throws {
+    for _ in 0..<50 {
+      var ends: [Int32] = [0, 0]
+      #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+      close(ends[1])
+      let channel = LineChannel(descriptor: ends[0])
+      channel.send(Data("late".utf8))
+      for await _ in channel.lines {}
+      #expect(channel.ended == .exit)
+    }
+  }
+
   @Test func aSideThatDoesNotReadEndsTheChannel() async throws {
     var ends: [Int32] = [0, 0]
     #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)

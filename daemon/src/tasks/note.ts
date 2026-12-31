@@ -75,7 +75,10 @@ export function blockOf(
       ...(task.sources.length === 0
         ? []
         : hasPlaces
-          ? [`Where: ${task.sources.map((s) => flat(s.label, 80)).join('; ')}`]
+          ? [
+              `Where: ${task.sources.map((s) => flat(s.label, 80)).join('; ')}`,
+              ...(isLookedUp(task) ? [LOOK_UP] : []),
+            ]
           : []),
       ...(steps.length === 0 || words === 0
         ? []
@@ -145,6 +148,11 @@ export function rulesToGive(tasks: readonly TaskJson[]): string | null {
     );
   return rules;
 }
+/** Code types what the owner said and reads the figures, so a comparison of sites goes that way (R-380). */
+const isLookedUp = ({ result, sources }: TaskJson): boolean =>
+  result.form === 'comparison' && sources.some((s) => s.origin !== undefined);
+const LOOK_UP =
+  'Look the places up with the tool lookup and not with browser: open, search and read for each, then compare.';
 /** How a step that cannot be done is closed, so that the end says why. */
 const GIVE_UP = 'A step that cannot be done: close it with skill.close (step, why).';
 /** The rules that the last rows did not keep, as code has checked them. */

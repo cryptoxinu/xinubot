@@ -67,7 +67,9 @@ private struct Lifted<Outline: InsettableShape>: ViewModifier {
             .shadow(color: shadow.colour(layer, scheme), radius: layer.blur / 2, y: layer.y)
         }
         // Half of the stroke lies under the shape, so the line stands just outside its edge.
-        outline.stroke(shadow.line(scheme), lineWidth: Size.line * 2)
+        // At the two ends of a pill a sharp join would stand out as a stroke of its own.
+        outline.stroke(
+          shadow.line(scheme), style: StrokeStyle(lineWidth: Size.line * 2, lineJoin: .round))
         outline.fill(fill)
       }
     }

@@ -104,6 +104,7 @@ export async function updating(
   } as const;
   const web = { net: shelf.web.net, ca: shelf.web.ca };
   const d = await wholeDaemon(t, turns, { ...o, web, update });
+  shelf.enable(d.root);
   let runs = d;
   const { entry } = shelf.put('1.1.0');
   const status = async (): Promise<UpdateStatus> =>
@@ -116,9 +117,13 @@ export async function updating(
     more: Parameters<typeof wholeDaemon>[2] = {},
   ): Promise<WholeDaemon> => {
     await d.stop();
-    runs = await wholeDaemon(t, turns, {
+    // The model has already played the first requests, including a tool call awaiting approval.
+    const script = runs.script.script.turns;
+    const remaining = script.slice(script.length - runs.script.left);
+    runs = await wholeDaemon(t, remaining, {
       ...{ ...o, ...more, web, update: { ...update, version } },
-      again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+      // The same Mac, with the test provider now listening at the restarted fixture's port.
+      again: { root: d.root, mac: d.mac, secrets: Object.fromEntries(d.mac.secrets) },
     });
     return runs;
   };
@@ -157,4 +162,31 @@ export function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
   Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
   // The chance of the test begins anew with each daemon, and this one knows what the phone has signed with before.
   for (let i = 0; i < 200; i += 1) n.phone.nonce();
+}
+
+/** The same private feed for an operator-managed host without a local placer. */
+export async function hostedOffer(t: TestContext) {
+  const shelf = await Shelf.open(t);
+  const { entry, image } = shelf.put('9.9.9');
+  const { version, commit, sha256: digest } = entry;
+  const options = {
+    web: { net: shelf.web.net, ca: shelf.web.ca },
+    update: {
+      version: '0.0.0',
+      proves: provesWith(shelf.pub),
+      fixtures: {
+        'system.update.state': { state: 'none', updater: false, repository: REPOSITORY },
+      },
+    },
+  };
+  return {
+    options,
+    shelf,
+    restoreProof: () => shelf.lay(entry, image),
+    release: { kind: 'release' as const, version, commit, digest },
+    offer: async (d: WholeDaemon) => {
+      shelf.enable(d.root);
+      await d.host.port('updates').look(true);
+    },
+  };
 }

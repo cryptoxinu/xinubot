@@ -7,6 +7,8 @@ public final class SocketStream: ByteStream {
   private let descriptor: Int32
   private let canRead: Readiness
   private let canWrite: Readiness
+  /// The system refuses the option where the other side has already gone. A write there would end this whole program.
+  private let isQuiet: Bool
   private let isOver = Mutex(false)
 
   /// Takes the descriptor over.
@@ -15,7 +17,9 @@ public final class SocketStream: ByteStream {
     _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
     _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
     var on: Int32 = 1
-    setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    isQuiet =
+      setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+      == 0
     let queue = DispatchQueue(label: "link.socket")
     let closing = Closing(descriptor)
     canRead = Readiness(
@@ -54,6 +58,7 @@ public final class SocketStream: ByteStream {
   }
 
   public func write(_ data: Data) async throws {
+    guard isQuiet else { throw LinkError.cut }
     var rest = data[...]
     while !rest.isEmpty {
       try check()

@@ -102,6 +102,11 @@ test('update.signed_only: an older release is no offer, and a Mac without the pa
   assert.equal(s.available, undefined);
   const { entry } = shelf.put('1.1.0');
   await assert.rejects(old.sign(entry), { code: 'approval_mismatch' });
-  assert.equal((await bare.status()).ways, 'no_updater');
+  // A hosted installation needs the exact offer to ask its operator, even without a local placer.
+  const offer = await bare.offered(entry.version);
+  assert.equal(offer.ways, 'no_updater');
+  assert.equal(offer.available?.digest, entry.sha256);
   await assert.rejects(bare.sign(entry), { code: 'unsupported' });
+  assert.equal(shelf.images(), 0);
+  assert.deepEqual(bare.calls, []);
 });

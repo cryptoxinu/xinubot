@@ -8,10 +8,11 @@ import { watchFaults } from '../../src/engine/fault.ts';
 import { nextLocal, ownerZone } from '../../src/engine/zone.ts';
 import { isQuiet } from '../../src/update/night.ts';
 import { because, readRelease } from '../../src/update/release.ts';
+import { automationApp } from '../support/automation-app.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { type Updating, isGood, updating } from '../support/updating.ts';
+import { type Updating, isGood, metaOf, updating } from '../support/updating.ts';
 import { says } from '../support/used-daemon.ts';
 import { inTwoHalves } from '../support/whole-daemon.ts';
 import { fileWork } from './file-work.ts';
@@ -265,6 +266,89 @@ test('tonight: a line that is down is tried again while the night lasts', async 
   assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
 });
 
+for (const during of ['backup', 'pause'] as const)
+  test(`tonight: stopping during the ${during} leaves the original order to the next start`, async (t) => {
+    const u = await atNoon(t);
+    const { d } = u;
+    await signsForTonight(u);
+    const signed = metaOf(d, 'update_night');
+    let stopped: Promise<void> | undefined;
+    function interrupt(): never {
+      stopped = d.host.port('updates').stop();
+      throw new Error('the process stopped');
+    }
+    t.after(() => watchFaults(null));
+    watchFaults((at) => {
+      if (during === 'backup' && at === 'before_update_backed_up') {
+        const backup = d.host.port('backupService');
+        t.mock.method(backup, 'state', () => 'ok');
+        t.mock.method(backup, 'run', interrupt);
+      }
+      if (during === 'pause' && at === 'after_update_paused') interrupt();
+    });
+    await goesTo(u, 2, 1);
+    await looks(u);
+    await until('the interrupted update', () => stopped !== undefined);
+    await stopped;
+    watchFaults(null);
+    assert.deepEqual(notices(u, 'update_refused'), []);
+    assert.equal(metaOf(d, 'update_night'), signed);
+    assert.equal(metaOf(d, 'paused'), during === 'pause' ? '1' : '0');
+    const again = Promise.withResolvers<void>();
+    u.check.hold = again.promise;
+    const n = await u.asBefore(Promise.resolve(), now(u) - Date.now());
+    try {
+      await n.host.settled(['update']);
+      assert.equal(metaOf(n, 'paused'), '0');
+      assert.equal(metaOf(n, 'update_night'), signed);
+      assert.doesNotMatch(String(metaOf(n, 'update_state')), /refused/);
+      assert.deepEqual(
+        n.rows("SELECT id FROM cards WHERE json_extract(body, '$.code') = 'update_refused'"),
+        [],
+      );
+    } finally {
+      again.resolve();
+    }
+    await u.asksToInstall();
+    assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'verify', 'install, paused 1']);
+    assert.equal(metaOf(n, 'update_night'), undefined);
+  });
+
+test('tonight: a proof outage after copying resumes the parked run and due reminder immediately', async (t) => {
+  const u = await atNoon(
+    t,
+    [inTwoHalves('The first ', 'and the last word.'), says('Finished.')],
+    new FakeClock(),
+  );
+  const { d } = u;
+  const thread = await d.thread();
+  const app = automationApp(d.phone);
+  await signsForTonight(u);
+  let run = '';
+  let copied = false;
+  t.after(() => watchFaults(null));
+  watchFaults(async (at) => {
+    if (at === 'before_update_paused') {
+      await app.remind({ text: 'Water the plants', at: '2m' });
+      run = (await d.phone.send(thread, 'Say it.'))['runId'] as string;
+      await until('the first half', () => d.script.seen.length === 1);
+    }
+    if (at === 'after_update_copied') {
+      assert.equal(d.rows('SELECT lease_owner FROM runs WHERE id = ?', run)[0]?.['lease_owner'], 'parked');
+      d.later(121_000);
+      u.shelf.proofStatus(u.entry.version, 503);
+      copied = true;
+    }
+  });
+  await goesTo(u, 2, 1);
+  await looks(u);
+  await until('the night still has time', () => copied && u.state() === 'tonight');
+  assert.equal(metaOf(d, 'paused'), '0');
+  assert.equal(await d.settled(run), 'succeeded');
+  await until('the due reminder', () => d.rows("SELECT 1 FROM cards WHERE kind = 'reminder'").length === 1);
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify']);
+});
+
 /** Looks until so many images were asked for, and that try has ended too. */
 async function tries(u: Updating, images: number): Promise<void> {
   for (let n = 0; n < 500 && u.shelf.images() < images; n += 1) {
@@ -368,7 +452,9 @@ test('quiet_line: a repair of a fault in safety is told on the day it is out, an
   const { d, shelf } = u;
   const offered = async (): Promise<string | undefined> => (await u.status()).available?.version;
   const asked = (): string[] =>
-    shelf.web.asked.filter((a) => a.host === 'github.com').map((a) => a.path.replace(/^.*\/releases/, ''));
+    shelf.web.asked
+      .filter((a) => a.host === 'api.github.com')
+      .map((a) => a.path.replace(/^.*\/contents/, ''));
   const jobs = d.rows("SELECT schedule FROM system_jobs WHERE name = 'update-safety'");
   assert.deepEqual(
     jobs.map((job) => job['schedule']),
@@ -378,10 +464,7 @@ test('quiet_line: a repair of a fault in safety is told on the day it is out, an
   shelf.put('1.2.0');
   const before = asked().length;
   await d.host.port('updates').lookForSafety();
-  assert.deepEqual(asked().slice(before), [
-    '/latest/download/release.json',
-    '/download/mac-v1.2.0/release.json',
-  ]);
+  assert.deepEqual(asked().slice(before), ['/release.json?ref=main']);
   assert.deepEqual([line(u), notices(u, 'update_safety')], [[], []]);
   assert.equal(await offered(), '1.1.0', 'what is no repair waits for the look of the week');
 

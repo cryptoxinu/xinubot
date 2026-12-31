@@ -1,11 +1,21 @@
-import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord, Json } from '@xinu/proto';
+import type {
+  ErrandButton,
+  ErrandChange,
+  ErrandConsent,
+  ErrandGap,
+  ErrandLine,
+  ErrandRecord,
+  Json,
+} from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 import { namesOn } from './along.ts';
-import { digestOfWords, keyOfMac } from './app-key.ts';
+import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
 import { proposedLine } from './meaning.ts';
 import { type SourceParts, type Value, digestOfValue, questionOf, shownOf, valueOf } from './sources.ts';
+import { buttonOn, keptOn } from './verify.ts';
 import type { Errand, KeptField, KeptPage, Plan, PlanLine } from './types.ts';
 import { MOST_FIELDS, MOST_NAMES, MOST_PAGES, MOST_RECIPIENTS, MOST_TARGETS } from './types.ts';
 import { isNoChoice } from './words.ts';
@@ -30,6 +40,7 @@ export interface Sheet {
 /** What a page brings with it: its own answer to a field, a box that is cleared, terms that the owner agrees to. */
 function ownOfPage(p: SourceParts, f: KeptField): PlanLine | null {
   if (f.refused !== undefined) return null;
+  if (f.isNew === true) return { field: f.id, source: { kind: 'new_password', field: f.id } };
   if (f.consent === 'terms') return { field: f.id, source: { kind: 'terms', field: f.id } };
   // What the page has ticked and does not need is cleared, whatever its words are (rule 10).
   if (f.kind === 'check' && !f.required)
@@ -37,7 +48,7 @@ function ownOfPage(p: SourceParts, f: KeptField): PlanLine | null {
   if (isEmptyValue(f.kind, f.value) || f.kind === 'password' || f.kind === 'code') return null;
   // "Please choose" is no choice.
   if (f.options !== undefined && isNoChoice(shownOf(f, f.value))) return null;
-  const digest = digestOfWords(keyOfMac(p.r), f.value);
+  const digest = digestOfWords(p.key(), f.value);
   return { field: f.id, source: { kind: 'default', field: f.id, digest } };
 }
 
@@ -92,7 +103,7 @@ function stepsOf({ pages, isWhole }: Plan): number {
  */
 export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?: true } = {}): Sheet {
   const { plan } = e;
-  if (e.by === null) throw new Error('nobody has named this address yet');
+  if (e.by === null) throw new Error('nobody has ordered this form yet');
   const lines: ErrandLine[] = [];
   const consents: ErrandConsent[] = [];
   const gaps: ErrandGap[] = [];
@@ -101,7 +112,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
   const planned = new Map((o.isLaidOut === true ? plan.lines : linesFor(p, plan)).map((l) => [l.field, l]));
   for (const { page, field: f } of fieldsOf(plan)) {
     const line = planned.get(f.id);
-    if (f.kind === 'password' || f.kind === 'code') continue;
+    if ((f.kind === 'password' && f.isNew !== true) || f.kind === 'code') continue;
     const v: Value | null = line === undefined ? null : valueOf(p, f, line);
     if (v === null || 'why' in v || line === undefined) {
       const isOpen = line !== undefined || f.required;
@@ -117,7 +128,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
       continue;
     }
     if (line.source.kind === 'draft') gaps.push(gapOf(p, { page, f, line }));
-    else editors.push(gapOf(p, { page, f, line }));
+    else if (f.isNew !== true) editors.push(gapOf(p, { page, f, line }));
     values.set(f.id, v.value);
     lines.push({
       ...{ field: f.id, page, label: cut(f.label, 2000), shown: cut(v.shown, 20_000), source: v.source },
@@ -131,6 +142,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
   }
   const { pages, files, submit, again } = plan;
   const steps = stepsOf(plan);
+  const buttons = buttonsOn(pages);
   const whole = pages.filter((x) => x.isPart !== true).length;
   const { said, count, digest } = moneyIn(pages);
   const scripts = [...new Set(pages.flatMap((x) => x.scripts.origins))];
@@ -151,8 +163,9 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
     obligation: worstOf(pages.map((x) => x.obligation)),
     puzzle: pages.some((x) => x.puzzle !== 'none'),
     carries: {
-      to: [...new Set(pages.flatMap((x) => x.to))].sort(),
+      to: targetsOn(pages),
       names: namesOn(pages),
+      ...(buttons.length === 0 ? {} : { buttons }),
     },
     ...(count === 0 ? {} : { money: { said, count, digest } }),
     ...(again === undefined ? {} : { again }),
@@ -161,6 +174,25 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
   const isOpen = gaps.some((g) => g.draft === undefined && g.required);
   return { record, gaps, editors, values, isReady: !isOpen && again?.ticked !== false };
 }
+const numbersOf = (pages: readonly KeptPage[]): number[] =>
+  [...new Set(pages.map((x) => x.page))].sort((a, b) => a - b);
+/** The one button of each page that is pressed, with its word, what it adds and where it sends the page. */
+const buttonsOn = (pages: readonly KeptPage[]): ErrandButton[] =>
+  numbersOf(pages).flatMap((page) => {
+    const b = buttonOn(keptOn({ pages: [...pages], more: [] }, page));
+    if (b === undefined) return [];
+    const { label, to, sends } = b;
+    return [{ page, label, ...(to === undefined ? {} : { to }), ...(sends === undefined ? {} : { sends }) }];
+  });
+/** Where the form is sent. Of a page whose button is another one since, only where that one sends it. */
+const targetsOn = (pages: readonly KeptPage[]): string[] => {
+  const all = numbersOf(pages).flatMap((page) => {
+    const kept = keptOn({ pages: [...pages], more: [] }, page);
+    const to = buttonOn(kept)?.to;
+    return to === undefined ? kept.flatMap((x) => x.to) : [to];
+  });
+  return [...new Set(all)].sort();
+};
 /** What the pages say of money. Of a page that has changed since only what it says now. */
 function moneyIn(pages: readonly KeptPage[]): MoneyLines {
   const now = [...new Map(pages.map((x) => [x.page, x.money])).values()].filter((m) => m.count > 0);
@@ -192,6 +224,12 @@ function instructionOf(e: Errand, by: NonNullable<Errand['by']>): ErrandRecord['
   };
 }
 
+const pressed = ({ page, label, to, sends }: ErrandButton): string =>
+  [
+    `“${insideQuotes(label)}” on page ${page}`,
+    ...(to === undefined ? [] : [`to ${to}`]),
+    ...(sends === undefined ? [] : [`adding ${sends}`]),
+  ].join(', ');
 /** What is new against the revision that the owner signed last (rule 14). */
 export function changesOf(before: ErrandRecord, now: ErrandRecord): ErrandChange[] {
   const old = new Map(before.lines.map((l) => [l.field, l]));
@@ -208,6 +246,11 @@ export function changesOf(before: ErrandRecord, now: ErrandRecord): ErrandChange
   return [
     ...added('Typed into', before.receives, now.receives),
     ...added('Sent to', before.carries?.to ?? [], now.carries?.to ?? []),
+    ...added(
+      'Pressed',
+      (before.carries?.buttons ?? []).map(pressed),
+      (now.carries?.buttons ?? []).map(pressed),
+    ),
     ...added('Sent along by the page', before.carries?.names ?? [], now.carries?.names ?? []),
     ...(before.money?.digest === now.money?.digest
       ? []

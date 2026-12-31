@@ -240,7 +240,7 @@ test('pictures: what the tests lay down is what the action sorts, and nothing is
     join(ROOT, 'apps/shared/Packages/Look/Sources/Look/Testing/LookPicture.swift'),
     'utf8',
   );
-  for (const name of ['host', 'shared']) {
+  for (const name of ['host', 'shared', 'mac_client']) {
     const step = jobs[name]?.steps.find((s) => /xcodebuild test /.test(s.run ?? ''));
     for (const [key, value] of [
       ['XINU_PICTURES', '${{ runner.temp }}/pictures'],
@@ -252,6 +252,9 @@ test('pictures: what the tests lay down is what the action sorts, and nothing is
   }
   assert.match(action, /pictures\.ts gather "\$RUNNER_TEMP\/pictures"/);
   for (const state of ['missing', 'alike', 'differs']) assert.ok(swift.includes(`"${state}"`), state);
+  // What the Mac app shows outside its window lies with the pages of the window, where `gather` looks for them.
+  const outside = readFileSync(join(ROOT, 'apps/mac-client/Tests/PresencePictures.swift'), 'utf8');
+  assert.ok(outside.includes('appending(path: "screen/XinuMac")'));
   const phone = jobs['phone']?.steps ?? [];
   const bundle = phone.find((s) => s.uses === './.github/actions/pictures')?.with?.['results'];
   assert.equal(bundle, '${{ runner.temp }}/phone.xcresult');

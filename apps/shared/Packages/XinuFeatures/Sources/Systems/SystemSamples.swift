@@ -61,6 +61,8 @@
       failing.health = .failing
       failing.healthWords = "The last 3 runs failed: the page has no prices any more."
       failing.steps[0].failures = 3
+      failing.steps[0].lastResult = .failed
+      failing.steps[0].line = "Failed at 7:00"
 
       var paused = system("garden", "Frost watch", "Says when a night goes under zero.", now: now)
       (paused.state, paused.health) = (.paused, .paused)
@@ -72,11 +74,13 @@
       return SystemsAnswer(systems: [log, picker, paused, failing, gone])
     }
 
-    static func systemRuns(now: Date = .now) -> [SystemRun] {
+    static func systemRuns(for step: SystemStep? = nil, now: Date = .now) -> [SystemRun] {
       (0..<24).map { day in
-        SystemRun(
-          step: "pull", at: now.millis - Millis(day) * 86_400_000,
-          result: day == 9 ? .failed : day % 8 == 2 ? .report : .nothing)
+        let failures = step?.failures ?? 0
+        let failed = failures > 0 ? day < failures : day == 9
+        return SystemRun(
+          step: step?.name ?? "pull", at: now.millis - Millis(day) * 86_400_000,
+          result: failed ? .failed : day % 8 == 2 ? .report : .nothing)
       }
     }
 

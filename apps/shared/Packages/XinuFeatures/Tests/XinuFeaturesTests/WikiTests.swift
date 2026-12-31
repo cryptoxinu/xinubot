@@ -90,8 +90,10 @@ import XinuSync
       on: true, kinds: [.mail], pages: [], unplaced: [],
       night: WikiNight(calls: 0, costMicro: 0, waiting: 0, refused: 0, failed: 0, nights: 0))
     static func all(_ s: State) -> WikiAnswer {
-      WikiAnswer(
-        on: s.on, kinds: s.on ? [.mail, .slack, .said, .added, .found] : [], offer: s.offered,
+      let kinds = s.offered.map { offer in offer.kinds.filter { !offer.adds.contains($0) } }
+      return WikiAnswer(
+        on: s.on, kinds: s.on ? (kinds ?? [.mail, .slack, .said, .added, .found]) : [],
+        offer: s.offered,
         pages: [
           WikiRow(id: "wpg_2", kind: .person, title: "Dana Reed", lines: 0),
           WikiRow(id: "wpg_3", kind: .company, title: "Reed *Yard*", lines: 1, writtenAt: day),
@@ -179,6 +181,7 @@ import XinuSync
     let model = WikiModel(open.workspace, open.stage, space: "personal")
     await model.read()
     #expect(model.shown?.offer == offer)
+    #expect(model.shown?.kinds.contains(.slack) == false)
     await model.keep(from: offer.kinds)
     #expect(open.stage.signing != nil, "it reads more only once it is signed")
     #expect(open.stage.problem == nil)
@@ -331,7 +334,8 @@ import XinuSync
   @Test(arguments: Self.sizes) func thePages(size: DynamicTypeSize) {
     var state = Wiki.State()
     state.offered = WikiOffer(
-      kinds: [.mail, .slack], adds: [.slack], title: "Your wiki could take in Slack too",
+      kinds: [.mail, .slack, .said, .added, .found], adds: [.slack],
+      title: "Your wiki could take in Slack too",
       why: "What people write to you there goes on their pages. A model reads it at night.")
     let answer = Wiki.all(state)
     let view = VStack(alignment: .leading, spacing: Space.l) {

@@ -1,10 +1,10 @@
-import CryptoKit
 import Look
 import SwiftUI
 import UniformTypeIdentifiers
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuSigning
 import XinuSync
 
 /// A choice carries a reference until it is picked. The attachment pipeline then owns the bytes,
@@ -75,8 +75,7 @@ enum MentionedFile: Sendable {
         }
         data.append(next)
       } while data.count < file.size
-      let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-      if digest == actual { return data }
+      if digest == sha256Hex(data) { return data }
     }
     throw PickedItem.Unreadable()
   }

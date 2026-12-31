@@ -81,6 +81,8 @@ export interface SkillLibrary {
   resolve(bot: string, space: string, name: string): Promise<SkillRef>;
   /** Reads the bytes once, holds them against the pinned digest, and copies these bytes for the run. */
   materialise(ref: SkillRef, runId: string, pinned?: { task: TaskJson; space: string }): Promise<Loaded>;
+  /** All of one that is on, with its programs, for the bot's own Mac. */
+  whole(bot: string, space: string, name: string): Promise<{ skill: SkillRef; files: SkillFiles }>;
   /** What the words of the owner ask for; nothing when it is not clear. */
   find(bot: string, space: string, said: string): Promise<Finding[]>;
   /** Every skill there is for this bot, also those that are off and folders that are none. */
@@ -300,6 +302,27 @@ export class Library implements SkillLibrary {
     runId: string,
     pinned?: { task: TaskJson; space: string },
   ): Promise<Loaded> {
+    const { skill, files, bot } = await this.#read(ref);
+    if (pinned === undefined) return this.#take(skill, files, runId);
+    // The body and both files in the workspace must describe the same version as the run's rules.
+    const saved = new Map(
+      filesOf(bot, pinned.task, pinned.space).map((f) => [
+        f.path.split('/').at(-1) ?? '',
+        Buffer.from(f.text ?? ''),
+      ]),
+    );
+    return this.#take(skill, saved, runId);
+  }
+  /**
+   * All of a skill with its programs, for the bot's own Mac (L28b). It is on, so the owner's word is about these very bytes,
+   * and there they reach nothing of the owner's. Nothing of it is copied for a run here.
+   */
+  async whole(bot: string, space: string, name: string): Promise<{ skill: ListedSkill; files: SkillFiles }> {
+    const { skill, files } = await this.#read(await this.resolve(bot, space, name));
+    return { skill, files };
+  }
+
+  async #read(ref: SkillRef): Promise<{ skill: ListedSkill; files: SkillFiles; bot: string }> {
     const skill = ref as ListedSkill;
     const source = this.#sources.find((s) => s.origin === skill.origin);
     const bot = this.#botOf.get(ref);
@@ -317,17 +340,7 @@ export class Library implements SkillLibrary {
       this.#o.external.forget(skill);
       throw this.#changed(skill);
     }
-    if (pinned !== undefined) {
-      // The body and both files in the workspace must describe the same version as the run's rules.
-      const saved = new Map(
-        filesOf(bot, pinned.task, pinned.space).map((f) => [
-          f.path.split('/').at(-1) ?? '',
-          Buffer.from(f.text ?? ''),
-        ]),
-      );
-      return this.#take(skill, saved, runId);
-    }
-    return this.#take(skill, files, runId);
+    return { skill, files, bot };
   }
 
   async #take(skill: ListedSkill, files: SkillFiles, runId: string): Promise<Loaded> {
