@@ -15,6 +15,7 @@ import { NeverBegun, requireGoing } from '../tools/limits.ts';
 import { argsText } from '../tools/schema.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } from './client.ts';
+import { movesMoney } from './financial.ts';
 import type { Lists } from './lists.ts';
 import { type Reach, connectionReason } from './reach.ts';
 import { Challenge, Forgotten } from './remote.ts';
@@ -133,6 +134,7 @@ export class McpCalls {
             account: s.id,
             machine: 'host',
           },
+          ...(movesMoney(s, offered.name) ? { reach: 'money' as const, risks: ['purchase' as const] } : {}),
           target: { ...targetOf(s, offered.name, offered.digest) },
           payload: Buffer.from(argsText(args as Json)),
         }),
