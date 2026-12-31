@@ -493,7 +493,13 @@ for (const [what, dayLimit] of [
   ['the day has too little left meanwhile', 0.0005],
 ] as const)
   test(`mac_room.places: long work waits for room on the Mac by that name while every place is taken: ${what}`, async (t) => {
-    const plan: RunPlan = { mode: 'ask', model: 'main', lane: 'native', budgetMicro: 1_000_000, inLegs: true };
+    const plan: RunPlan = {
+      mode: 'ask',
+      model: 'main',
+      lane: 'native',
+      budgetMicro: 1_000_000,
+      inLegs: true,
+    };
     const x = await engineStart(t, { wire: (h) => h.provide('planner', { plan: () => plan }) });
     x.limit('day', 10);
     x.limit('month', 100);
