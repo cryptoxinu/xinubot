@@ -15,6 +15,7 @@ import {
   endOfHold,
   claimsAgain,
   hasAsked,
+  isBudgetWait,
   hold,
   isOverdue,
   limitReason,
@@ -65,10 +66,6 @@ export const GRACE_MS = 2000;
 export const PARK_MS = 30_000;
 /** A worker that waits again and again for what is over, and does nothing in between, would never stop by itself. */
 const MAX_IDLE_WAITS = 3;
-
-// Plan availability and room on the Mac each have their own wake-up condition.
-const isBudgetWait = (wait: Pick<Wait, 'needs' | 'ref'>): boolean =>
-  wait.needs === 'limit' && !isPlanWait(wait.ref) && !wait.ref.startsWith('mac_room:');
 
 interface Resumed {
   ref: string;
@@ -265,8 +262,8 @@ export class Workers {
     const e = this.#e;
     e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state === 'needs_owner' && !isPlanWait(waiting.waitRef) && !isPaused(t))
-        lookAgain(e, t, waiting);
+      const wait = { needs: waiting.needs ?? 'question', ref: waiting.waitRef ?? '' };
+      if (waiting.state === 'needs_owner' && isBudgetWait(wait) && !isPaused(t)) lookAgain(e, t, waiting);
     });
   }
 
