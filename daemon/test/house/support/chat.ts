@@ -87,12 +87,16 @@ export async function chatHouse(
     return id;
   };
 
-  /** A message of his with its run, as the engine has it once the run has taken it. */
-  function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD) {
+  /**
+   * A message of his with its run, as the engine has it once the run has taken it. `proof`: how it came in, which only the
+   * store writes, and only with the message.
+   */
+  function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD, proof?: string) {
     n += 1;
     return h.store.tx((x) => {
       x.prepare("UPDATE runs SET state = 'succeeded'").run([]);
-      const said = { deviceId: PHONE, clientOpId: `op_${n}`, threadId, blocks };
+      const from = { deviceId: PHONE, clientOpId: `op_${n}`, threadId, blocks };
+      const said = proof === undefined ? from : { ...from, proof };
       const { messageId: id, runId } = x.acceptOwnerMessage(said);
       x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, id]);
       return { id, runId, threadId };

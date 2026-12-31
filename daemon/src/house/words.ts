@@ -131,9 +131,9 @@ const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
   alarm: 'Only you disarm it, on its own page in Rooms.',
   any: 'This needs your signature, on its own page in Rooms.',
 };
-/** R-488: the choice of the owner for bots and rules. */
+/** R-488: the choice of the owner for bots and rules. Their own order still brings a card to sign (R-709). */
 export const isNeverOpened = (name: string): string =>
-  `You set ${outsideName(name)} to Never. Only your own tap opens it.`;
+  `You set ${outsideName(name)} to Never. Only your own tap or order opens it, and you sign it.`;
 /** For the owner, the moment a rule of theirs has opened something. */
 export const isOpenedBy = (
   { name, kind }: Pick<Wish, 'name' | 'kind'>,

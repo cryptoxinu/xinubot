@@ -230,8 +230,8 @@ test('house.guard: only the owner’s current order can put the act first over N
   await assert.rejects(h.calls('act', page, pasted), refused);
   h.says(PLAIN, { at: pasted });
   assert.equal(h.last().body.ask, undefined);
-  const closed = h.wrote(PLAIN);
-  h.store.tx((x) => x.prepare("UPDATE messages SET proof = 'closed:1' WHERE id = ?").run([closed.id]));
+  assert.match(h.last().body.line, /Only your own tap or order opens it, and you sign it\./);
+  const closed = h.wrote(PLAIN, undefined, undefined, 'closed:siri');
   h.says(PLAIN, { at: closed });
   assert.equal(h.last().body.ask, undefined);
   await assert.rejects(h.calls('act', page, closed), refused);
