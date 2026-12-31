@@ -200,7 +200,7 @@ struct TextOrdersList: View {
   }
 
   private func read() async {
-    do { try await workspace.refreshTextOrders() } catch is CancellationError {} catch {
+    do { try await workspace.checkTextOrders() } catch is CancellationError {} catch {
       if !orders.couldNotRead { stage.problem = Words.problem(error) }
     }
   }

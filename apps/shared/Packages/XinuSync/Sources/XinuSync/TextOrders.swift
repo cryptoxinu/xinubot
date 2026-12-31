@@ -17,7 +17,7 @@ public final class TextOrders {
 
   /// The active order and its renewal stop together, whichever ID the owner uses.
   public enum StopState: Equatable { case sending, retry }
-  private struct Work: Hashable {
+  fileprivate struct Work: Hashable {
     let device, bot, space, scope, id, message: String
     /// A routine that is made again under the same name is other work.
     let ownId: String?
@@ -34,37 +34,60 @@ public final class TextOrders {
       revision = order.revision
     }
   }
-  private var stops: [Work: StopState] = [:]
+  /// A stop that Xinu Host has not confirmed. Its order can lose its words and leave the list while it still ends, so the
+  /// ID by which the stop is asked for again is kept here. Only the answer to a stop takes it away.
+  private struct Stop {
+    let order: String
+    var state: StopState
+  }
+  private var stops: [Work: Stop] = [:]
 
   public func stopState(_ card: TextWorkCard) -> StopState? {
-    stops[Work(card.order)] ?? (card.state == .ending ? .retry : nil)
+    stops[Work(card.order)]?.state ?? (card.state == .ending ? .retry : nil)
   }
 
   /// A list update can arrive before the stop reply. Do not keep showing terms the Mac withheld.
   public var unlistedStop: StopState? {
-    guard !stops.isEmpty else { return nil }
-    let visible = Set(cards.map { Work($0.order) })
-    let missing = stops.filter { !visible.contains($0.key) }.values
+    let missing = unlisted.values.map(\.state)
     return missing.contains(.retry) ? .retry : missing.first
+  }
+
+  private var unlisted: [Work: Stop] {
+    guard !stops.isEmpty else { return [:] }
+    let visible = Set(cards.map { Work($0.order) })
+    return stops.filter { !visible.contains($0.key) }
   }
 
   fileprivate func beginStop(_ card: TextWorkCard) throws {
     let work = Work(card.order)
-    guard stops[work] != .sending else { throw WorkspaceError.askedNoLonger }
+    let before = stops[work]
+    guard before?.state != .sending else { throw WorkspaceError.askedNoLonger }
     generation += 1
-    stops[work] = .sending
+    stops[work] = Stop(order: before?.order ?? card.order.orderId, state: .sending)
   }
 
-  fileprivate func failedStop(_ card: TextWorkCard) {
-    stops[Work(card.order)] = .retry
+  /// The stops to ask for again although the list no longer has their orders.
+  fileprivate func beginUnlistedStops() -> [(work: Work, order: String)] {
+    let again = unlisted.filter { $0.value.state == .retry }
+    for work in again.keys { stops[work]?.state = .sending }
+    return again.map { ($0.key, $0.value.order) }
+  }
+
+  fileprivate func failedStop(_ work: Work) { stops[work]?.state = .retry }
+
+  fileprivate func confirmedStop(_ work: Work) {
+    stops.removeValue(forKey: work)
+    generation += 1
+    if work.device == device { receipts.removeAll { $0.message == work.message } }
+    for card in cards where Work(card.order) == work { interrupted.remove(card.order.orderId) }
+    cards.removeAll { Work($0.order) == work }
+    changes += 1
   }
 
   fileprivate func received(_ latest: [TextWorkCard]) {
-    let visible = Set(latest.map { Work($0.order) })
-    stops = stops.filter { $0.value == .sending || visible.contains($0.key) }
     for card in latest where card.state == .ending {
-      let key = Work(card.order)
-      if stops[key] == nil { stops[key] = .retry }
+      let work = Work(card.order)
+      if stops[work] == nil { stops[work] = Stop(order: card.order.orderId, state: .retry) }
     }
     cards = latest
     couldNotRead = false
@@ -109,20 +132,16 @@ public final class TextOrders {
     return true
   }
 
-  fileprivate func finished(_ card: TextWorkCard, revoked: Bool = false) {
+  fileprivate func finished(_ card: TextWorkCard) {
     let work = Work(card.order)
-    if revoked {
-      stops.removeValue(forKey: work)
-    } else if stops[work] != nil {
-      return
-    }
+    guard stops[work] == nil else { return }
     generation += 1
     let order = card.order
     if order.deviceId == device { receipts.removeAll { $0.message == order.messageId } }
     interrupted.remove(order.orderId)
     cards.removeAll {
       $0.order.orderId == order.orderId
-        || (Work($0.order) == work && (revoked || card.renewal == true || $0.renewal == true))
+        || (Work($0.order) == work && (card.renewal == true || $0.renewal == true))
     }
     changes += 1
   }
@@ -229,16 +248,36 @@ extension Workspace {
     guard !isTryOut, card.state == .active || card.state == .pending || card.state == .ending
     else { throw WorkspaceError.askedNoLonger }
     let route = try textRoute(card.order.orderId, "revoke")
+    let work = TextOrders.Work(card.order)
     try textOrders.beginStop(card)
     do {
-      let result = try await now(Mutation(kind: .other, route: route))
-      guard case .object(let fields) = result, fields["active"] == .bool(false) else {
-        throw DaemonError.unreadable
-      }
-      textOrders.finished(card, revoked: true)
+      try await stopText(route)
+      textOrders.confirmedStop(work)
     } catch {
-      textOrders.failedStop(card)
+      textOrders.failedStop(work)
       throw error
+    }
+  }
+
+  /// Reads the list, then asks again for every unconfirmed stop whose order is no longer in it. What fails stays
+  /// `unlistedStop`, where the page tells it and offers this again.
+  public func checkTextOrders() async throws {
+    try await refreshTextOrders()
+    guard !isTryOut else { return }
+    for (work, order) in textOrders.beginUnlistedStops() {
+      do {
+        try await stopText(textRoute(order, "revoke"))
+        textOrders.confirmedStop(work)
+      } catch {
+        textOrders.failedStop(work)
+      }
+    }
+  }
+
+  private func stopText(_ route: String) async throws {
+    let result = try await now(Mutation(kind: .other, route: route))
+    guard case .object(let fields) = result, fields["active"] == .bool(false) else {
+      throw DaemonError.unreadable
     }
   }
 

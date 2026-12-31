@@ -1032,6 +1032,59 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
+  /// A purge takes the words of an order that still ends, and with them its row. `asked`: the stop was asked for here,
+  /// or the list only said that the order ends.
+  @Test(arguments: [true, false]) func aStopStaysUntilTheHostConfirmsIt(asked: Bool) async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    let orders = workspace.textOrders
+    let work = TextWorkOrder(
+      orderId: "one", workId: "weekly", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("plan"), scope: .routine, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: slept.date.millis,
+      expiresAt: slept.date.millis + 60_000, epoch: 1, deviceId: "dev_1", ownId: "own_1")
+    let card = TextWorkCard(ordered: true, order: work, state: asked ? .active : .ending)
+    func answers(_ list: [TextWorkCard], stopped: Bool) async {
+      await daemon.turn {
+        $0.beside = { _, path, _ in
+          switch path {
+          case "/text-orders": return try JSONEncoder().encode(TextWorkList(orders: list))
+          case "/text-orders/one/revoke":
+            return try JSONEncoder().encode(TextWorkResult(active: !stopped))
+          default: return nil
+          }
+        }
+      }
+    }
+    func stops() async -> Int { await daemon.seen.count { $0.path == "/text-orders/one/revoke" } }
+
+    await answers([card], stopped: false)
+    try await workspace.refreshTextOrders()
+    if asked {
+      await #expect(throws: DaemonError.unreadable) { try await workspace.takeBackText(card) }
+    }
+    let first = asked ? 1 : 0
+    #expect(orders.stopState(card) == .retry && orders.unlistedStop == nil)
+
+    await answers([], stopped: false)
+    for _ in 0..<2 {
+      try await workspace.refreshTextOrders()
+      #expect(orders.cards.isEmpty && orders.unlistedStop == .retry)
+    }
+    #expect(await stops() == first)
+    try await workspace.checkTextOrders()
+    #expect(orders.unlistedStop == .retry, "the Host has not confirmed it")
+    #expect(await stops() == first + 1)
+
+    await answers([], stopped: true)
+    try await workspace.checkTextOrders()
+    #expect(orders.unlistedStop == nil)
+    try await workspace.checkTextOrders()
+    #expect(await stops() == first + 2, "a confirmed stop is not asked for again")
+    await workspace.close()
+  }
+
   // MARK: One look for several signatures
 
   /// Even in an open app, confirming the home network asks at the tap (R-464).
