@@ -25,6 +25,23 @@ Nothing reads Passwords: every step is the owner's own act in the system's own w
 - Installing the test build on both devices and removing it at the end.
 - Approval of the push.
 
+## The build for the trial
+
+The app itself is the test app: what the spike was to try stands in it (L52a, L52b, R-728).
+
+1. Make a profile for the extension's identifier (`XINU_CREDENTIALS_ID`) with the entitlement for AutoFill credential
+   providers, and set `XINU_CREDENTIALS_PROFILE`. Without it `device-build.sh` makes the usual build, which has no door.
+2. `XINU_TRANSFER=YES node tools/src/xcode-generate.ts`, then `apps/ios/Tools/device-build.sh` for the iPhone and the scheme
+   `XinuMac` for the Mac.
+3. In Passwords the owner makes the two test logins, chooses "Export Data to Another App" and only one of the two, and picks
+   Xinu Bot. The list in the app names one entry; the owner leaves it ticked and saves it.
+4. It is passed when that one entry is in the vault at "Ask me", the other one is nowhere, the list is gone after "Save" and
+   after a lock of the device, and both hold on the iPhone and on the Mac.
+5. If Passwords does not offer Xinu Bot, look at the settings for AutoFill (Q5). If it stays away with the extension switched
+   on, set `ProvidesPasswords` to true in both `transfer.yml` and try once more. If that fails as well, the answer to Q2 is no.
+6. "Yes" opens it: `XINU_TRANSFER` becomes YES for every build. "No" takes the target out again, and single logins and the
+   import of a file stay.
+
 ## Questions
 
 | # | Question | Settled by |

@@ -9,7 +9,9 @@ import type { SiteConnections, SiteIdentity } from '../../src/browser/sites.ts';
 import { SITE, SITES, SiteAccounts, siteIdentityKey } from '../../src/connections/sites.ts';
 import type { Host } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { Tx } from '../../src/store/index.ts';
+import { refOf } from '../../src/tools/outcome.ts';
 import type { Called, Resumed } from '../../src/tools/types.ts';
 import { CHROME_APP, type Ends, HEADLESS, spki } from './chrome-lab.ts';
 import { onRealTime, said, words } from './core-tools.ts';
@@ -122,15 +124,19 @@ export async function browserLab(
     ads,
     headless,
     wire,
+    readOwner,
     ...o
   }: Partial<BrowserOptions> & {
     ads?: readonly string[];
     headless?: boolean;
     wire?: () => void;
+    /** Plays the model that reads what the owner has ordered. */
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<BrowserLab> {
   const made: { connections?: WatchedSites } = {};
   const x = (await webLab(given as TestContext, {
+    ...(readOwner === undefined ? {} : { readOwner }),
     wire: (h) => {
       made.connections = watchedSites(h);
       h.provide('siteConnections', made.connections);
@@ -151,7 +157,7 @@ export async function browserLab(
   };
   x.act = (w, { tab, snapshotId }, action) => x.b(w, 'act', { tab, snapshotId, action });
   x.goOn = async (w, c, by) => {
-    w.ctx = { ...w.ctx, resumed: { ref: c.stepId, by } };
+    w.ctx = { ...w.ctx, resumed: { ref: c.wait === undefined ? c.stepId : refOf(c.stepId, c.wait), by } };
     const all: Resumed[] = await x.executor.resume(w.ctx);
     w.ctx = { ...w.ctx };
     return all.find((r) => r.result.stepId === c.stepId)?.result ?? assert.fail('the call did not go on');

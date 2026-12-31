@@ -1,4 +1,5 @@
 /** The Claude plan at the owner's page of the sign-ins (R-563, R-579). */
+import { noteSignIn } from '../../installation/payer.ts';
 import type { PlanDoor } from '../../models/plan-door.ts';
 import { forgetRefusals } from '../../models/plan-refusals.ts';
 import { needsSignIn, signedInAgain } from '../../models/profiles.ts';
@@ -55,6 +56,8 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
       ask: 'The use of my chats for training is off in my Claude account',
       where: 'It is a switch in the settings of claude.ai, among those for privacy. Only you can see it.',
     },
+    unasked:
+      "Anthropic's terms bar automated access unless it expressly allows it, and it has not said so for a scheduler like this one. It could limit or close your Claude account. An API key has no such doubt.",
   };
 }
 
@@ -63,7 +66,10 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
  * account, so it has to be signed anew (LN-4).
  */
 export function signedInAs(
-  o: Pick<ClaudeDoorParts, 'store' | 'provider' | 'holds'> & { clock: Clock },
+  o: Pick<ClaudeDoorParts, 'store' | 'provider'> & {
+    clock: Clock;
+    holds: Pick<PlanHolds, 'signInOk' | 'heardSignIn'>;
+  },
   profile: string,
   { wasThere, ...who }: Who & { wasThere: boolean },
 ): void {
@@ -75,9 +81,12 @@ export function signedInAs(
     const isOther = before !== null && !isSame && !(wasThere && before.email === undefined);
     if (isOther) lapseBilling(t, profile, now);
     signedInAgain(t, profile);
+    // Another account has another bill, also when it came in at the program itself.
+    if (!wasThere || isOther) noteSignIn(t, profile, now);
     forgetRefusals(t, profile);
     closeSignInCards(t, profile);
     rememberAccount(t, profile, who, now, isOther ? null : before);
   });
-  o.holds.signInOk({ provider: o.provider(profile), profile });
+  const key = { provider: o.provider(profile), profile };
+  o.holds.signInOk(key, wasThere ? o.holds.heardSignIn(key) : undefined);
 }

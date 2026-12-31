@@ -59,7 +59,7 @@ import XinuProtocol
     let earlier = KeyBundle(
       ageIdentity: "a", macKey: "b", fingerprint: "c", vaultPoint: "earlier")
     try host.secrets.keepBackupKey(earlier)
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "host.sign"] {
+    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "host.sign", "backup.incoming"] {
       try host.vault.write(name, Data(name.utf8))
     }
     try host.state.change {
@@ -69,6 +69,7 @@ import XinuProtocol
     let (own, items, state) = (try host.ownPub, host.vault.items.withLock { $0 }, host.state.now)
     _ = try host.service.prepareRestore(bundle)
     #expect(try host.secrets.backupKey() == bundle)
+    #expect(!names.contains("backup.incoming"), "it is in force now, and lies nowhere else")
     try host.vault.write("hook.new", Data("of the restored one".utf8))
     try host.service.undoRestore()
     #expect(host.vault.items.withLock { $0 } == items)
@@ -130,9 +131,15 @@ import XinuProtocol
     let stays: Set = [
       "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
       "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",
+      // A text that has left has left, also for older data, and what proved the way is this Mac's own macOS.
+      "textsSent", "textsProvenOn",
       // Set aside, an "Always" that was signed before could be told once more after a "Never".
       "vaultChosen",
+      // The owner chose them in the window of this Mac, on this volume, and sees them there.
+      "chosenFolders",
       "lossPagePrinted",
+      // The hosted installation, its approved build and the owner's incoming copy stay with this Mac.
+      "binding", "agreed", "ownersCopy",
     ]
     #expect(parts(HelperState()) == aside.union(stays))
     #expect(aside.isDisjoint(with: stays))

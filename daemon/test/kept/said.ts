@@ -17,9 +17,12 @@ const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault 
 /** The lock of the owner's apps (R-703). */
 export const NO_LOCK = 'the lock of the apps is switched off in this build';
 export const UNASKED: Readonly<Record<string, string>> = {
-  'GET /entities/{id}/parts': 'nobody in the kept installation has two addresses yet',
-  ...{ 'GET /lock': NO_LOCK, 'GET /lock/held': NO_LOCK, 'GET /lock/attempts': NO_LOCK },
+  ...{ 'GET /lock': NO_LOCK, 'GET /lock/requests': NO_LOCK },
+  'GET /backup/relay': 'only where the computer is that of another person',
+  'GET /restore/staging': 'only where the computer is that of another person',
   'GET /pair/status': 'only for a device that is not paired yet',
+  'GET /secrets/once/{id}':
+    'only while a coding agent waits for its sign-in in the own Mac of the bots, which is off',
   'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
   'GET /vault/items/{id}/words': NO_VAULT_KEY,
   'GET /vault/locks': NO_VAULT_KEY,
@@ -91,6 +94,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /library/files': ['/library/files?space=personal'],
+    'GET /folders': ['/folders?space=personal'],
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
     'GET /vault/items/{id}': of(
@@ -100,8 +104,21 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /trackers/{space}/{slug}': ['/trackers/personal/answers'],
     'GET /systems/{bot}/{slug}': ['/systems/primary/counter'],
+    'GET /systems/{bot}/{slug}/pages/{page}': ['/systems/primary/counter/pages/book'],
     'GET /records/{id}/history': of('SELECT id FROM records', (id) => `/records/${id}/history`),
+    'GET /wiki/{space}': ['/wiki/work'],
+    'GET /wiki/{space}/pages/{id}': of('SELECT id FROM wiki_pages', (id) => `/wiki/work/pages/${id}`),
+    'GET /wiki/{space}/sources/{id}': of('SELECT id FROM wiki_sources', (id) => `/wiki/work/sources/${id}`),
     'GET /entities': ['/entities?space=personal'],
+    // Of everybody with two addresses, what a split would make of the first of them.
+    'GET /entities/{id}/parts': d
+      .rows(
+        `SELECT e.id, iif(h.type = 'object', h.value ->> '$.value', h.value) AS handle
+         FROM entities e, json_each(e.handles) h
+         WHERE e.kind = 'person' AND e.merged_into IS NULL AND h.key = 0 AND json_array_length(e.handles) > 1`,
+      )
+      .map((r) => `/entities/${String(r['id'])}/parts?handles=${q(JSON.stringify([r['handle']]))}`),
+    'GET /ways': ['/ways?space=personal'],
     'GET /models': ['/models?provider=fake&spaces=personal'],
     'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };

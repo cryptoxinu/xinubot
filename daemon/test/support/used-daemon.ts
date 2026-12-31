@@ -11,6 +11,7 @@ import type { Tool } from '../../src/tools/types.ts';
 import { flip, openSet } from './backup-lab.ts';
 import { startDaemon } from './daemon-process.ts';
 import { Gone } from './fake-helper.ts';
+import { hostedBy } from './hosted.ts';
 import { until } from './model-lab.ts';
 import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
@@ -178,6 +179,9 @@ export async function resume(phone: ScriptedDevice): Promise<JsonObject> {
   return resumeUnread(phone);
 }
 
+/** One start on a hosted computer takes some seconds. A hang is then said with its last lines, and not as a test that ran too long. */
+const START_MS = 90_000;
+
 /** Starts the real program in the folder of a new Mac: until it is killed, or the restore has ended or been refused. */
 export async function tryRestore(
   t: TestContext,
@@ -190,10 +194,16 @@ export async function tryRestore(
     ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
     env,
   });
+  if (mac.hosted !== undefined) run.helper.hosted = hostedBy(mac.hosted);
   let over = false;
   void run.ended.then(() => (over = true));
   let status: Tried['status'] = null;
+  const end = performance.now() + START_MS;
   while (!over) {
+    if (performance.now() > end) {
+      run.child.kill('SIGKILL');
+      throw new Error(`a start did not end its restore: ${run.lines().slice(-6).join('\n')}`);
+    }
     if (!run.lines().some((l) => l.includes('"step":"work"'))) {
       await setTimeout(20);
       continue;

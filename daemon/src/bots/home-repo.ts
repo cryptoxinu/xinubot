@@ -79,8 +79,11 @@ export interface HomeChange {
   isOwed?: true;
 }
 export type Checked = { ok: true } | { ok: false; reason: string };
-/** `inForce`: what the file holds now, null for a new one. */
-export type Check = (path: string, text: string, inForce: string | null) => Checked;
+/**
+ * `inForce`: what the file holds now, null for a new one. `verb`: what the change is; a look before there is one, as at an
+ * editor, has none.
+ */
+export type Check = (path: string, text: string, inForce: string | null, verb?: Verb) => Checked;
 /** `home/` at one commit. It reads objects and never the working files. */
 export interface HomeView {
   readonly commit: string;
@@ -264,13 +267,13 @@ export class Home implements HomeRepo {
     return this.#o.store().readTx((r) => this.view(r)?.read(path) ?? null);
   }
   /** Throws `invalid_argument` with the name of the field for a text that cannot stand at this path. */
-  check(path: string, text: string, inForce = this.#inForce(path)): void {
+  check(path: string, text: string, inForce = this.#inForce(path), verb?: Verb): void {
     requirePath(path);
     requireLength(path, text);
     if (/\0|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text))
       throw new XinuError('invalid_argument', `${path} is no text`, { field: 'text', path });
     for (const { form, check } of this.#checks) {
-      const found = form.test(path) ? check(path, text, inForce) : { ok: true as const };
+      const found = form.test(path) ? check(path, text, inForce, verb) : { ok: true as const };
       if (!found.ok) throw new XinuError('invalid_argument', found.reason, { field: 'text', path });
     }
   }
@@ -292,7 +295,8 @@ export class Home implements HomeRepo {
     // A file is of no conversation: a word of one that goes out of it was cleaned with the call that brings it.
     // As it was given: what the redactor would take out is refused, and not lost without a word.
     const view = head === null ? null : this.#viewAt(head);
-    for (const { path, text } of c.files) if (text !== null) this.check(path, text, view?.read(path) ?? null);
+    for (const { path, text } of c.files)
+      if (text !== null) this.check(path, text, view?.read(path) ?? null, c.verb);
     const files = c.files.map((f) => ({ ...f, text: f.text === null ? null : t.clean(f.text, null) }));
     if (files.length === 0 || new Set(files.map((f) => f.path)).size < files.length)
       throw new XinuError('invalid_argument', 'a change names each of its files once');

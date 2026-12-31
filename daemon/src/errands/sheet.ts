@@ -9,6 +9,7 @@ import type {
 } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 import { namesOn } from './along.ts';
 import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
@@ -39,6 +40,7 @@ export interface Sheet {
 /** What a page brings with it: its own answer to a field, a box that is cleared, terms that the owner agrees to. */
 function ownOfPage(p: SourceParts, f: KeptField): PlanLine | null {
   if (f.refused !== undefined) return null;
+  if (f.isNew === true) return { field: f.id, source: { kind: 'new_password', field: f.id } };
   if (f.consent === 'terms') return { field: f.id, source: { kind: 'terms', field: f.id } };
   // What the page has ticked and does not need is cleared, whatever its words are (rule 10).
   if (f.kind === 'check' && !f.required)
@@ -101,7 +103,7 @@ function stepsOf({ pages, isWhole }: Plan): number {
  */
 export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?: true } = {}): Sheet {
   const { plan } = e;
-  if (e.by === null) throw new Error('nobody has named this address yet');
+  if (e.by === null) throw new Error('nobody has ordered this form yet');
   const lines: ErrandLine[] = [];
   const consents: ErrandConsent[] = [];
   const gaps: ErrandGap[] = [];
@@ -110,7 +112,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
   const planned = new Map((o.isLaidOut === true ? plan.lines : linesFor(p, plan)).map((l) => [l.field, l]));
   for (const { page, field: f } of fieldsOf(plan)) {
     const line = planned.get(f.id);
-    if (f.kind === 'password' || f.kind === 'code') continue;
+    if ((f.kind === 'password' && f.isNew !== true) || f.kind === 'code') continue;
     const v: Value | null = line === undefined ? null : valueOf(p, f, line);
     if (v === null || 'why' in v || line === undefined) {
       const isOpen = line !== undefined || f.required;
@@ -126,7 +128,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
       continue;
     }
     if (line.source.kind === 'draft') gaps.push(gapOf(p, { page, f, line }));
-    else editors.push(gapOf(p, { page, f, line }));
+    else if (f.isNew !== true) editors.push(gapOf(p, { page, f, line }));
     values.set(f.id, v.value);
     lines.push({
       ...{ field: f.id, page, label: cut(f.label, 2000), shown: cut(v.shown, 20_000), source: v.source },
@@ -224,7 +226,7 @@ function instructionOf(e: Errand, by: NonNullable<Errand['by']>): ErrandRecord['
 
 const pressed = ({ page, label, to, sends }: ErrandButton): string =>
   [
-    `“${label}” on page ${page}`,
+    `“${insideQuotes(label)}” on page ${page}`,
     ...(to === undefined ? [] : [`to ${to}`]),
     ...(sends === undefined ? [] : [`adding ${sends}`]),
   ].join(', ');

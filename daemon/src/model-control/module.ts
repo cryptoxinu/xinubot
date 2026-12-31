@@ -4,6 +4,7 @@ import type { Run, RunContext } from '../engine/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { isHosted } from '../installation/payer.ts';
 import { idMaker } from '../ids.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { planDoors } from '../models/plan-door.ts';
@@ -17,6 +18,7 @@ import { answeredBy, shownName } from './automatic-words.ts';
 import { takeBackBounds } from './bounds.ts';
 import { Changes } from './changes.ts';
 import { chosenAt } from './chosen-at.ts';
+import { mountLeaveRoutes } from './leaves.ts';
 import { registerModelCard } from './for-bots.ts';
 import { namedOfSignIns } from './disowned.ts';
 import { Places } from './places.ts';
@@ -78,10 +80,11 @@ export function modelControlModule(): DaemonModule {
       const roster = () => h.optional('roster');
       const facts = (): ModelFacts | null => h.optional('modelFacts');
       const policy = () => h.port('policyChanges');
-      const places = new Places({ clock, home: () => h.optional('homeRepo'), roster });
+      const wake = (): void => h.optional('signals')?.limitChanged();
+      const places = new Places({ clock, home: () => h.optional('homeRepo'), roster, wake });
       // R-637: the one place that decides whether a leave covers a run. The gates and the resolver only ask it; its
       // `look` reads through the caller's own reader and writes nothing.
-      const planLeaves = new PlanLeaves({ store: () => h.store, clock });
+      const planLeaves = new PlanLeaves({ store: () => h.store, clock, isHosted: () => isHosted(h) });
       const leaveCovers = (r: Reader, run: { id: string; attended: boolean }): boolean =>
         planLeaves.look(r, run);
       const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts, leaveCovers });
@@ -104,7 +107,8 @@ export function modelControlModule(): DaemonModule {
           h.store.readTx((r: Reader) =>
             resolver.resolve(r, role, where, given === undefined ? {} : { policy: given }),
           ),
-        answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
+        answered: (ctx, a) =>
+          noteStandIn(ctx, { clock, control: maybeControl, facts, store: () => h.store }, a),
         answeredBy: (a) => answeredBy(facts()?.all() ?? [], a),
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
         otherMaker: (r, where, o) =>
@@ -129,6 +133,7 @@ export function modelControlModule(): DaemonModule {
         connections: () => h.port('connections'),
         audit: () => h.optional('audit'),
         isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
+        isHosted: () => isHosted(h),
       });
       h.provide('keyDoor', signIns.openFor);
       mountPickerRoutes({
@@ -137,6 +142,13 @@ export function modelControlModule(): DaemonModule {
         store: () => h.store,
         log: () => h.log,
         plansKnown,
+      });
+      mountLeaveRoutes({
+        ...{ clock, control, facts: need, resolver, planLeaves, plansKnown },
+        labels: () => h.port('labels'),
+        automations: () => h.optional('automations'),
+        isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
+        wake,
       });
       mountProgramRoutes({ plansKnown, audit: () => h.optional('audit') });
       registerConnectionSource(
@@ -152,6 +164,7 @@ export function modelControlModule(): DaemonModule {
         d.onDisowned((t, gone) => [
           ...changes.takeBack(t, gone),
           ...takeBackBounds(t, gone, clock.now()),
+          ...planLeaves.takeBackIn(t, gone.devices),
           ...namedOfSignIns(t, gone.devices),
         ]),
       );

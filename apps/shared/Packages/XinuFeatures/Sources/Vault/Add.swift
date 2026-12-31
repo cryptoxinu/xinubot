@@ -19,26 +19,39 @@ struct VaultAdd: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.botFaces) private var bots
 
+  /// `dropped`: what was dropped on the vault, which is read at once.
+  init(
+    workspace: Workspace, dropped: PickedItem? = nil, done: @escaping (ItemId?) -> Void,
+    review: @escaping () -> Void
+  ) {
+    (self.workspace, self.done, self.review) = (workspace, done, review)
+    _photo = State(initialValue: dropped.map { ScannedPhoto(item: $0) })
+  }
+
   var body: some View {
     ScrollView {
-      if let photo {
-        ScanPage(photo: photo.item) { scan, original in
-          try await workspace.secrets.add(scan, original: original)
-        } close: {
-          self.photo = nil
-        }
-        .id(photo.id)
-      } else {
-        VaultAddView(kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil)
-        { given in
-          let saved = try await workspace.secrets.add(given) { item in
-            VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+      Group {
+        if let photo {
+          ScanPage(photo: photo.item) { scan, original in
+            try await workspace.secrets.add(scan, original: original)
+          } close: {
+            self.photo = nil
           }
-          workspace.secrets.refresh()
-          if let chip = saved.chip {
-            done(chip.item)
-          } else {
-            (isElsewhere, isUnseen) = (!saved.isUnseen, saved.isUnseen)
+          .id(photo.id)
+        } else {
+          VaultAddView(
+            kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil,
+            bringsFile: LoginsFile.isOn && !workspace.isTryOut
+          ) { given in
+            let saved = try await workspace.secrets.add(given) { item in
+              VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+            }
+            workspace.secrets.refresh()
+            if let chip = saved.chip {
+              done(chip.item)
+            } else {
+              (isElsewhere, isUnseen) = (!saved.isUnseen, saved.isUnseen)
+            }
           }
         }
       }
@@ -84,6 +97,8 @@ struct VaultAddView: View {
   @Binding var kind: VaultKind?
   /// Takes a photo to read it instead. Nil while that is switched off.
   var photo: ((PickedItem) -> Void)?
+  /// Whether the export of another password manager can be read here.
+  var bringsFile = false
   let save: (VaultGivenItem) async throws -> Void
   @State private var typed = Typed()
   @State private var title = ""
@@ -102,6 +117,7 @@ struct VaultAddView: View {
   private var kinds: some View {
     VStack(spacing: 0) {
       if let photo { ScanSources(pick: photo) }
+      if bringsFile { OtherManager() }
       ForEach(VaultKind.known, id: \.rawValue) { kind in
         Button {
           self.kind = kind

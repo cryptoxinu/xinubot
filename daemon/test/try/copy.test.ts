@@ -3,11 +3,14 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileS
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { sha256Hex } from '@xinu/proto/signing';
 import { putMeta } from '../../src/backup/claim.ts';
 import { WorkerLink } from '../../src/backup/worker-link.ts';
+import { WorkRows } from '../../src/desk/work-rows.ts';
 import { dataDir } from '../../src/store/datadir.ts';
+import { NONE } from '../../src/tools/labels.ts';
 import { type CopyParts, copyForTry, speaksAs } from '../../src/try/copy.ts';
 import { TRY_MS, TryFolder } from '../../src/try/folder.ts';
 import { noRoom } from '../../src/try/room.ts';
@@ -70,6 +73,8 @@ test('try.stripped: every column that can hold a key is in a table that goes, or
   // They hold no key in a column of such a name. That they go was decided one by one, so it stands here a second time.
   for (const table of [
     'alarms',
+    'desk_jobs',
+    'desk_projects',
     'extensions',
     'import_parts',
     'online_reads',
@@ -96,6 +101,29 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
     ).run([d.phone.id, NOW + TRY_MS]);
   });
   assert.equal(d.rows('SELECT 1 FROM alarms').length, 1);
+  const work = new WorkRows(() => d.store);
+  const projectId = 'dpr_' + '1'.repeat(26);
+  const jobId = 'djb_' + '2'.repeat(26);
+  const common = {
+    threadId: thread,
+    runId: 'run_' + '3'.repeat(26),
+    bot: 'primary',
+    space: 'personal',
+    labels: NONE,
+    createdAt: NOW,
+  };
+  work.open({ ...common, id: projectId, name: 'clock', repository: null, hosts: [] });
+  work.add({
+    ...common,
+    id: jobId,
+    projectId,
+    kind: 'command',
+    command: 'date',
+    attempt: 1,
+    canRetry: true,
+    untilAt: NOW + TRY_MS,
+    way: null,
+  });
   const folder = await copied(t, d);
   const data = folder.data(ID);
 
@@ -110,6 +138,10 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
   assert.equal(all('SELECT id FROM threads').length, d.rows('SELECT id FROM threads').length);
   for (const table of Object.keys(GOES)) assert.deepEqual(all(`SELECT 1 FROM ${table} LIMIT 1`), [], table);
   assert.deepEqual(all('SELECT 1 FROM alarms'), []);
+  assert.deepEqual(all('SELECT 1 FROM desk_jobs'), []);
+  assert.deepEqual(all('SELECT 1 FROM desk_projects'), []);
+  assert.equal(work.read(jobId)?.canRetry, true);
+  assert.equal(work.project(projectId)?.name, 'clock');
   const guards = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name";
   assert.deepEqual(all(guards), d.rows(guards));
   // By these it knows what the owner has signed. How each came in is not there.
@@ -159,6 +191,9 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
   const d = await wholeDaemon(t, [says('By night train then.')]);
   const thread = await d.thread();
   await d.ask(thread, 'How do I get to Lisbon?');
+  await d.phone.change('PUT', '/owner-place', {
+    authority: d.phone.own({ kind: 'owner_place' }) as unknown as JsonObject,
+  });
   d.store.tx((tx) => {
     tx.prepare("UPDATE runs SET state = 'needs_owner', ended_at = NULL WHERE thread_id = ?").run([thread]);
     // It works for long, and in its second stretch it keeps money back.
@@ -185,7 +220,9 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
     kept.map((row) => row['reserved_from']),
     [null],
   );
-  const meta = db.prepare("SELECT key, value FROM meta WHERE key = 'expected_back_at' OR key GLOB 'paused*'");
+  const meta = db.prepare(
+    "SELECT key, value FROM meta WHERE key IN ('expected_back_at', 'owner_place') OR key GLOB 'paused*'",
+  );
   assert.deepEqual(
     meta.all().map((row) => ({ ...row })),
     [{ key: 'paused', value: '0' }],

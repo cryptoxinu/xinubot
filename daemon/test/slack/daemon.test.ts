@@ -27,7 +27,7 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   // A mention starts the work once, and its draft is an answer in that very thread.
   await x.sign('starts_work', true);
   const app = automationApp(d.phone);
-  const made = await app.put(
+  await app.on(
     automation({
       ...{
         slug: 'named',
@@ -41,7 +41,6 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
       },
     }),
   );
-  if (!made.free) await app.enable(made.ref);
   const looks = (): number => there.asked.filter((a) => a.method === 'users.conversations').length;
   const looked = async (): Promise<void> => {
     const before = looks();
@@ -218,6 +217,8 @@ test('slack.post_once: an answer that was lost is looked for by its mark, and no
   await until('it was found', () => x.now(first).state === 'sent');
   assert.equal(there.posted.length, 1);
   assert.equal(there.writes().length, 1);
+  // Any app in the workspace can read the mark.
+  assert.doesNotMatch(JSON.stringify(there.posted[0]?.post.metadata), /xinu|claude|assistant|bot/i);
   // Its receipt has what the answer would have had.
   const [post] = there.posted;
   const [row] = x.d.rows('SELECT receipt FROM actions WHERE id = ?', actionId);
@@ -307,6 +308,10 @@ test('slack.delete_own: a post that had to be looked for can be taken back too, 
   }
   await until('the owner is asked', () => x.notices('outcome_unknown').length === 1);
   d.later(50 * MINUTE);
+  // Its mark has the name that it had before.
+  const late = there.posted.at(-1)?.post;
+  assert.ok(late !== undefined);
+  late.metadata = { ...(late.metadata as JsonObject), event_type: 'xinu_post' };
   there.refusals.length = 0;
   await d.phone.answer(s.cardId, { action: 'check_again', actionId });
   await until('it is found', () => stateOf(actionId) === 'confirmed');

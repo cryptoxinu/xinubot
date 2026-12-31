@@ -29,6 +29,12 @@ public final class BackupModel {
     case tryKey
   }
 
+  /// On the computer of another person the key is made on their own device, and this window never shows one or asks for
+  /// one (R-252). Here only the folder is chosen.
+  var isHosted: Bool { parts.service.installation.isHosted }
+  /// The folder stands, and their key has not come yet.
+  var waitsForKey: Bool { isHosted && stage == .start && place != nil }
+
   /// Longer than a careful hand needs.
   nonisolated static let shownFor: Double = 900
   static let asked = 3
@@ -207,7 +213,9 @@ public final class BackupModel {
           .conflict,
           isPaperLost
             ? "a new key needs a folder without backups"
-            : "this folder holds backups under another key. To bring them back, choose “Restore from a Backup…”"
+            : isHosted
+              ? "this folder holds backups under another key. Choose an empty one"
+              : "this folder holds backups under another key. To bring them back, choose “Restore from a Backup…”"
         )
       }
       if stage == .tryKey { drill.clear() }
@@ -229,11 +237,12 @@ public final class BackupModel {
     let turn = turns
     do {
       guard
-        try await parts.service.confirm(.backUp(to: choice.name, newKey: choice.isNewKey)),
+        try await parts.service.confirm(
+          .backUp(to: choice.name, newKey: choice.isNewKey && !isHosted)),
         turn == turns
       else { return }
       chosen = choice.root
-      if choice.isNewKey { return show(.make()) }
+      if choice.isNewKey { return try await isHosted ? keepFolder() : show(.make()) }
       if let own = try parts.service.secrets.backupKey() { try await keep(own) }
     } catch { fault = sentence(error) }
   }
@@ -278,20 +287,7 @@ public final class BackupModel {
   /// The owner has said yes to this folder, and to a new key when it is one. The disk may take a while. Whoever left the
   /// page meanwhile, or was told that the key on it was not used, has changed nothing.
   private func keep(_ bundle: KeyBundle) async throws {
-    guard let chosen else { return }
-    let turn = turns
-    let place: BackupPlace
-    do {
-      place = try await parts.disk.ask {
-        try FileManager.default.createDirectory(
-          at: chosen, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        return try BackupPlace(chosen).owing(true)
-      }
-    } catch {
-      guard turn == turns else { return }
-      throw error
-    }
-    guard turn == turns else { return }
+    guard let place = try await made() else { return }
     if try parts.service.secrets.backupKey() != bundle {
       // First, as a new key in the place of before is news too, should this end in between.
       if let before = parts.memory.load() { parts.memory.save(before.owing(true)) }
@@ -304,6 +300,34 @@ public final class BackupModel {
     try parts.service.switches.turnOnBackup()
     if let daemon = try? parts.control.daemon() { try await tell(daemon, place, bundle) }
     await look()
+  }
+
+  /// The daemon is told of it once the key is here as well.
+  private func keepFolder() async throws {
+    guard let place = try await made() else { return }
+    parts.memory.save(place)
+    forget()
+    (self.place, stage, fault) = (place, .start, nil)
+    try parts.service.switches.turnOnBackup()
+    await look()
+  }
+
+  /// The folder that was chosen. Nil when its page was left meanwhile.
+  private func made() async throws -> BackupPlace? {
+    guard let chosen else { return nil }
+    let turn = turns
+    let place: BackupPlace
+    do {
+      place = try await parts.disk.ask {
+        try FileManager.default.createDirectory(
+          at: chosen, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return try BackupPlace(chosen).owing(true)
+      }
+    } catch {
+      guard turn == turns else { return nil }
+      throw error
+    }
+    return turn == turns ? place : nil
   }
 
   /// It makes the first backup and tries it out. One at a time, as each is news on every device.
@@ -346,14 +370,14 @@ public final class BackupModel {
   // -- The drill
 
   var mayTryKey: Bool {
-    drillSince == nil && isPresent && diskFault == nil && status?.sets.isEmpty == false
+    !isHosted && drillSince == nil && isPresent && diskFault == nil && status?.sets.isEmpty == false
       && !isRunning
   }
   private var isRunning: Bool { status?.state == "running" }
   var isDrillDue: Bool { status?.drillDueAt.map { $0 <= parts.clock.millis() } ?? false }
 
   func askForKey() {
-    guard stage == .kept else { return }
+    guard stage == .kept, !isHosted else { return }
     (fault, stage) = (nil, .tryKey)
   }
   func leaveKey() {

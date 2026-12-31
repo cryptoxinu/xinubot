@@ -5,7 +5,10 @@ import { OLD_CHAT } from '../../../memory/old-chats.ts';
 import type { PlaceItem, PurgePlace } from '../../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../../store/index.ts';
 import { purgeArchives } from '../archives.ts';
+import { forgetAudiences, handOver } from '../brought.ts';
 import { dropParts } from '../parts.ts';
+import { namesByKey } from './begins.ts';
+import { recoverReports } from './earlier-reports.ts';
 import { type Gone, digestsOf, goneBy, goneIn, isDigest, isShort, putGone, shortOf } from './gone.ts';
 import { dropFromIndex, indexAgain } from './index.ts';
 import { forgetNames } from './names.ts';
@@ -37,10 +40,13 @@ function forget(t: Tx, chats: readonly string[], imports: string): void {
   for (const chat of chats) gone.run([imports, chat]);
 }
 
-/** The list from which these have kept conversations remembers that they are gone, and does not offer them once more. */
+/** Close the tap immediately. With several earlier attempts, the keys decide when the whole list is gone. */
 function markLists(t: Tx, imports: string): void {
   t.prepare(
-    `UPDATE imports SET report = json_set(report, '$.chatsGone', json('true')) WHERE report ->> '$.chatsBy' IN ${REFS}`,
+    `UPDATE imports SET report = json_set(report,
+       iif(json_array_length(report, '$.earlierKeys') > 0 AND json_array_length(report, '$.chatsWere') > 0,
+         '$.chatsClosed', '$.chatsGone'), json('true'))
+     WHERE report ->> '$.chatsBy' IN ${REFS} AND ifnull(report ->> '$.chatsGone', 0) = 0`,
   ).run([imports]);
 }
 /** One that is still read ends at its next write: from the tombstone on it brings nothing more. */
@@ -59,7 +65,7 @@ function endReading(t: Tx, imports: readonly string[]): void {
 const forgetMarks = (t: Tx): void =>
   void t
     .prepare(
-      `UPDATE import_items SET said_count = NULL, said_digest = NULL WHERE said_digest IS NOT NULL
+      `UPDATE import_items SET said_count = NULL, said_digest = NULL, said_begins = NULL WHERE said_digest IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM imported_chats x WHERE x.chat = import_items.key)`,
     )
     .run();
@@ -67,7 +73,9 @@ const forgetMarks = (t: Tx): void =>
 /** What goes with an import, also while the module that reads such folders is off. The keys stay: nothing comes back. */
 export function purgeImports(t: Tx, imports: string[]): void {
   const mark = t.prepare(
-    `UPDATE imports SET source_blob = NULL, report = '{}', state = iif(state = 'reading', 'failed', state) WHERE id = ?`,
+    `UPDATE imports SET source_blob = NULL, report = '{}', known_by = NULL, came_from = NULL,
+       state = iif(state = 'reading', 'failed', state)
+     WHERE id = ?`,
   );
   const refs = JSON.stringify(imports);
   markLists(t, refs);
@@ -77,6 +85,7 @@ export function purgeImports(t: Tx, imports: string[]): void {
   }
   forget(t, chatsWhere(t, OF_IMPORTS, refs), refs);
   forgetMarks(t);
+  handOver(t, imports);
 }
 
 /**
@@ -114,6 +123,18 @@ function goneWith(r: Reader, refs: readonly string[]): Gone[] {
   return [...all.values(), ...some].filter(({ chat }) => isShort(chat));
 }
 const wholeOf = (chat: string): [string, Gone] => [chat, { chat, from: 0, to: null }];
+
+/** The same is gone under all of these names, so it does not come back from a folder that is called something else. */
+function whereverItStands(r: Reader, all: readonly Gone[]): Gone[] {
+  const lengths: Gone[] = [];
+  const names = namesByKey(
+    r,
+    all.map((g) => g.chat),
+    lengths,
+  );
+  const aliases = all.flatMap((g) => (names.get(g.chat) ?? []).map((chat) => ({ ...g, chat })));
+  return [...all, ...[...lengths, ...aliases].map((g) => ({ ...g, alias: true }))];
+}
 
 /**
  * In an older copy of the database the same message can stand under another id, or have come with another import. So what
@@ -182,7 +203,9 @@ export function chatPlace(o: {
     bars(t, refs, tombstoneId, digests) {
       // Before the import is ended, as what it has brought by now stands in its rows. A line that is done again says it by
       // itself: an older database may not know that another import had brought the rest.
-      const gone = digests === null ? goneWith(t, refs) : goneIn(digests);
+      if (refs.some((ref) => ref.startsWith('imp_') || ref.startsWith(OLD_CHAT) || ref.startsWith('och_')))
+        recoverReports(t, o.blobs());
+      const gone = digests === null ? whereverItStands(t, goneWith(t, refs)) : goneIn(digests);
       if (gone.length > 0) putGone(t, tombstoneId, gone, o.now());
       const imports = refs.filter((ref) => ref.startsWith('imp_'));
       if (imports.length > 0) endReading(t, imports);
@@ -194,7 +217,8 @@ export function chatPlace(o: {
       const { store, blobs, indexer } = o;
       store().tx((t) => {
         // Before the rows go that say what came out of which.
-        purgeArchives(t, blobs(), given);
+        purgeArchives(t, blobs(), given, tombstoneId);
+        forgetAudiences(t, given);
         const chats = touched(t, refs);
         t.prepare(`DELETE FROM imported_chats WHERE '${OLD_CHAT}' || chat IN ${REFS}`).run([refs]);
         // An empty row holds the place of a message, so that no later import brings it back.

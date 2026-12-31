@@ -3,23 +3,13 @@ import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
-import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { Belongs, type BelongsOptions } from './belongs.ts';
 import { type Earlier, earlier, saidBefore } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { endOfWords } from './doubt.ts';
-import {
-  type Elsewhere,
-  type Other,
-  elsewhere,
-  keysOf,
-  openIn,
-  rewritten,
-  swapsOf,
-  wordsOf,
-} from './elsewhere.ts';
+import { type Other, type Value, elsewhere, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
 import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
 import { Holding, type Repeats } from './holding.ts';
@@ -55,7 +45,7 @@ export interface Taken {
   /** The net was asked as well. */
   net: boolean;
   /** Each value that was taken, by the item that has it. */
-  values: Swap[];
+  values: Value[];
   /** Other words of the owner in the space in which one of them stands, as they are from here on (R-545). */
   others: Other[];
   /** Whether those are all of them, asked in the transaction that writes them. */
@@ -118,6 +108,12 @@ export interface IntakeOptions extends Pick<BelongsOptions, 'itemOfTask' | 'name
   reader?: () => VaultReader | null;
   /** Another recogniser, for a test that makes it blind. */
   recognise?: typeof recognise;
+}
+
+interface TypedMore {
+  file?: SealedFile;
+  isAttached?: boolean;
+  isNew?: boolean;
 }
 
 /** "And a 6 at the end": a piece of what the message before gave is kept with it, in a field of its own. */
@@ -210,10 +206,11 @@ export class Intake {
     const look =
       file !== undefined || isWhole || another?.isNone === true
         ? null
-        : (how.look ?? (await this.#look(input, { texts, found: byCode, closed: codes, said }, before)));
+        : (how.look ?? (await this.#look({ texts, found: byCode, closed: codes, said }, before)));
     const [more, drop] = look?.how === 'read' ? [look.more, look.drop] : [[], []];
     const found = texts.map((text, i) => {
       const own = withReader(
+        text,
         // What the reader read may be of an earlier try, so a find is told by its place.
         (byCode[i] ?? []).filter((f) => !drop[i]?.some((d) => d.start === f.start && d.end === f.end)),
         (more[i] ?? []).filter((f) => isOpen(text, f)).map((f) => endOfWords(text, f)),
@@ -252,16 +249,14 @@ export class Intake {
       };
     // What stands in a file is nowhere compared with what the owner has said.
     const open = file === undefined && input.isInQuestion !== true ? openIn(groups, texts) : [];
-    const find = (r: Pick<SqlDriver, 'prepare'>): Elsewhere[] =>
-      elsewhere(
-        r,
-        { threadId: input.thread, space: input.space, source: input.source ?? null },
-        { open, groups },
-        (text, at, thread) => redactor().isKept(text, at, thread),
-      );
     if (open.length > 0)
       await input.found?.(open.map((v) => ({ words: v.words, title: groups[v.group]?.title ?? '' })));
-    const others = this.#o.store().readTx(find);
+    const { others, isStill } = await elsewhere(
+      this.#o.store(),
+      { threadId: input.thread, space: input.space, source: input.source ?? null },
+      { open, groups },
+      (text, at, thread) => redactor().isKept(text, at, thread),
+    );
     const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, groups, {
       ...{ isFile: file !== undefined, elsewhere: wordsOf(others, groups) },
       apart: [...(input.source === undefined ? [] : [input.source]), ...others.map((o) => o.source)].map(
@@ -272,9 +267,9 @@ export class Intake {
     const taken = {
       threadId: input.thread,
       ...{ ...written, codes: gone.length, renamed, net, stamp, ...again },
-      values: swapsOf(open, sealed, written),
-      others: rewritten(this.#sealing, others, groups, sealed),
-      isStill: (r: Pick<SqlDriver, 'prepare'>) => repeats.isAll() && keysOf(find(r)) === keysOf(others),
+      values: swapsOf(open, groups, sealed, written),
+      others: await rewritten(this.#sealing, others, groups, sealed),
+      isStill: (r: Pick<SqlDriver, 'prepare'>) => repeats.isAll() && isStill(r),
       ...(back === undefined ? {} : heldIn(back, texts, input.space)),
       ...(repeats.places.length === 0 ? {} : { repeats: repeats.over }),
     };
@@ -283,23 +278,22 @@ export class Intake {
     return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };
   }
 
-  /** One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. */
+  /**
+   * One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. `isNew`: it is an item
+   * of its own, whatever the vault holds already.
+   */
   async takeTyped(
     input: Omit<TakeInput, 'blocks'>,
     typed: Typed,
-    /** Its file. `isAttached`: the file itself is what the owner gave, so it alone is put back, and it is always a new item. */
-    kept?: { file: SealedFile; isAttached: boolean },
+    /** `isAttached`: the file itself is what the owner gave, so it alone is put back, and it is always a new item. */
+    { file: kept, isAttached = false, isNew = isAttached }: TypedMore = {},
   ): Promise<Taken> {
-    const all = [
-      ...typed.fields,
-      ...(kept === undefined ? [] : [{ name: FILE_FIELD, value: kept.file.field }]),
-    ];
+    const all = [...typed.fields, ...(kept === undefined ? [] : [{ name: FILE_FIELD, value: kept.field }])];
     const texts = all.map((f) => f.value);
     const fields = all.map((f, block) => ({
       ...{ name: f.name, secret: isSecretField(typed.kind, f.name) },
       ...{ block, start: 0, end: f.value.length },
     }));
-    const isAttached = kept?.isAttached === true;
     const places = fields
       .filter((f) => !isAttached || f.name === FILE_FIELD)
       .map(({ block, start, end }) => ({ block, start, end }));
@@ -307,9 +301,9 @@ export class Intake {
     // The site is read as it would be in a message, from words that hold no value.
     const words = [...texts.map(() => ''), typed.site ?? ''];
     const blocks = words.map((text): MessageBlock => ({ type: 'text', text, inputKind: 'typed' }));
-    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group], { isFile: isAttached });
+    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group], { isFile: isNew });
     const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
-    const file = kept === undefined ? {} : { file: kept.file };
+    const file = kept === undefined ? {} : { file: kept };
     return {
       threadId: input.thread,
       ...{ blocks: [], items: sealed.map((s) => ({ ...s, ...file, at })) },
@@ -346,14 +340,12 @@ export class Intake {
   }
 
   async #look(
-    input: TakeInput,
     m: Pick<LookInput, 'texts' | 'found' | 'closed' | 'said'>,
     open: Earlier | undefined,
   ): Promise<Look | null> {
     const look = await this.#second.look({
       ...m,
       ...(open === undefined ? {} : { open }),
-      isAnswer: input.asked !== undefined,
     });
     if (look !== null) this.#read[look.how] += 1;
     if (look?.how === 'read') this.#read.added += look.more.flat().length;
@@ -417,6 +409,7 @@ export class Intake {
     const anew = m.groups.filter((g) => !isNone(g) && isAnew(g)).flatMap((g) => g.fields);
     const more = names.map((list, block) =>
       withReader(
+        m.texts[block] ?? '',
         (m.byCode[block] ?? []).filter((f) => anew.some((x) => x.block === block && x.start === f.start)),
         list,
       ),

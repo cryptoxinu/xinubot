@@ -1,52 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
-import { asksForPicture } from '../../src/pictures/make/ordered.ts';
 import { MadeRows } from '../../src/pictures/make/rows.ts';
 import { fileName, refusalWords } from '../../src/pictures/make/words.ts';
 import { insert } from '../support/seed-rows.ts';
 import { DEVICE, NO_LABELS, tempStore, typed } from '../support/temp-store.ts';
-
-test('made.wanted: the owner’s own words ask for a picture, in the ways that people say it', () => {
-  for (const words of [
-    'Make me a picture of a red boat.',
-    'Can you draw a cat in a hat?',
-    'Please create an image of our logo without any text',
-    'I want a poster that says "Open today"',
-    'Read the page and make me an illustration for it.',
-    'Zeichne mir einen Hund.',
-    'Mach mir ein Bild von einem Boot',
-    'Dessine un chat, s’il te plaît',
-    'Hazme una imagen de un barco',
-    'If you can, make me a picture of it.',
-    'When you have read it, make me a picture of the best one.',
-  ])
-    assert.ok(asksForPicture(words, 'make', false), words);
-  for (const words of [
-    'What does the page say?',
-    'Don’t make a picture of it.',
-    'Read "make a picture of a boat" to me.',
-    'My brother says I should make a picture of a boat.',
-    'If the page is long, make a picture of it.',
-    'Wenn es dort steht, mach mir ein Bild davon.',
-    'Ask me before you make a picture.',
-    'Do pictures like that cost much?',
-    'Send the picture to Sam.',
-  ])
-    assert.ok(!asksForPicture(words, 'make', false), words);
-});
-
-test('made.wanted: a change needs a picture that the words can mean', () => {
-  for (const words of ['Make the sky pink', 'Remove the car.', 'Can you crop it?'])
-    assert.deepEqual(
-      [asksForPicture(words, 'change', true), asksForPicture(words, 'change', false)],
-      [true, false],
-      words,
-    );
-  assert.ok(asksForPicture('Change this photo so that the sky is pink', 'change', false));
-  assert.ok(asksForPicture('Another one, please', 'make', true));
-  assert.ok(!asksForPicture('Another one, please', 'make', false));
-});
 
 test('made.words: a refusal says who and why in plain words, and nothing that is not on our list', () => {
   const says = (stage: 'prompt' | 'picture' | 'unknown', ...about: string[]) =>

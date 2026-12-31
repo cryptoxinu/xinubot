@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Request } from 'playwright-core';
+import type { Sent } from '../types.ts';
+import type { Going } from './guard.ts';
 
 /** The form that a press is to send. */
 export interface Sending {
@@ -55,7 +57,14 @@ function fateOf({ hops }: PressRequest): 'taken' | 'refused' | 'unsure' {
   return status >= 400 && status < 500 && !OPEN.has(status) ? 'refused' : 'unsure';
 }
 
-/** One answer to a form from everything that the press has sent. Null: nobody can say what it is. */
+const placeOf = (address: string): string => {
+  const url = URL.parse(address);
+  return url === null ? address : `${url.origin}${url.pathname}`;
+};
+/**
+ * One answer to a form from everything that the press has sent. Null: nobody can say what it is, also where the form went
+ * to one address more than once with something else in it each time, for then nobody knows how often the site has it.
+ */
 export function answerTo(
   form: Sending,
   sent: readonly PressRequest[],
@@ -63,7 +72,7 @@ export function answerTo(
   const all = sent.filter((s) => s.isOwn);
   const mine = all.filter((s) => s.kind !== 'other' && isOfForm(s.request, form));
   const last = mine.at(-1);
-  if (last === undefined || !mine.every((s) => s.isOver)) return null;
+  if (last === undefined || !mine.every((s) => s.isOver) || isRepeated(form, sent)) return null;
   const fates = new Set(mine.map(fateOf));
   const [fate] = fates;
   if (fates.size > 1 || fate === 'unsure') return null;
@@ -72,6 +81,68 @@ export function answerTo(
   if (fate === 'taken' && beside.some((s) => s.status === null || isNo(s.status))) return null;
   const at = fate === 'taken' ? last.hops.at(-1) : last.hops.find((h) => isNo(h.status));
   return { status: at?.status ?? 0, method: last.request.method() };
+}
+
+/** The form has left more than once for one and the same address. */
+export function isRepeated(form: Sending, sent: readonly PressRequest[]): boolean {
+  const to = sent
+    .filter((s) => s.isOwn && s.kind !== 'other' && isOfForm(s.request, form))
+    .map((s) => placeOf(s.request.url()));
+  return new Set(to).size < to.length;
+}
+
+type Asked = Pick<Going, 'url' | 'method' | 'body'>;
+/** The names and values of a form that is sent in parts. Whoever sends it makes up the line between them each time. */
+function partsOf(body: string): [string, string][] | null {
+  const line = /^--([^\r\n]+)\r\n/.exec(body)?.[1];
+  if (line === undefined) return null;
+  return body.split(`--${line}`).flatMap((part): [string, string][] => {
+    const end = part.indexOf('\r\n\r\n');
+    const name = end < 0 ? undefined : /name="([^"]*)"/.exec(part.slice(0, end))?.[1];
+    return name === undefined ? [] : [[name, part.slice(end + 4).replace(/\r\n$/, '')]];
+  });
+}
+/**
+ * A digest of what a request says, so that the same is known again in another of the two ways in which a page sends a form.
+ * What was typed is not kept by it.
+ */
+export function contentOf({ url, method, body = '' }: Asked): string {
+  const isPairs = /^[^\s{}[\]"<>=&]+=[^\s{}[\]"<>]*$/.test(body);
+  const pairs = partsOf(body) ?? (isPairs ? [...new URLSearchParams(body)] : null);
+  return digest('sha256', JSON.stringify([method, url.replace(/#.*$/s, ''), pairs ?? body]), 'hex');
+}
+/** Without those that were held back, of which the site has nothing: the last ones to that address. */
+export function withoutHeld(sent: readonly PressRequest[], held: readonly Asked[]): PressRequest[] {
+  const left = [...sent];
+  for (const h of held) {
+    const isIt = (s: PressRequest): boolean => s.request.url() === h.url && s.request.method() === h.method;
+    const at = left.findLastIndex(isIt);
+    // The first one has left.
+    if (at > left.findIndex(isIt)) left.splice(at, 1);
+  }
+  return left;
+}
+
+/** What is known of the answers to a press. A page that comes is the answer to all that went before it. */
+export function answersOf(sent: readonly PressRequest[], form: Sending | null): Sent {
+  const page = sent.findLast((s) => s.kind === 'page');
+  const forms = sent.filter((s) => s.kind === 'form');
+  const own = forms.filter((s) => s.isOwn);
+  const status = [...(page === undefined ? [] : [page]), ...own].find((s) => isNo(s.status))?.status;
+  if (status != null) return { is: 'refused', status };
+  const asked = page === undefined ? own : [page];
+  if (asked.some((s) => !s.isOver)) return { is: 'waiting' };
+  // A download that nobody asked for breaks off too, and so does a page that another one overtakes.
+  const isLost = asked.some((s) => s.status === null || LED_ON.has(s.status));
+  if (isLost) {
+    // The site had taken the form before the page that came after it broke off.
+    if (form !== null && answerTo(form, sent) !== null) return { is: 'taken' };
+    return { is: page?.request.method() === 'GET' ? 'unseen' : 'lost' };
+  }
+  if (asked.length > 0) return { is: 'taken' };
+  if (forms.length === 0) return { is: sent.length === 0 ? 'nothing' : 'asked' };
+  const no = forms.find((s) => isNo(s.status))?.status;
+  return { is: 'unseen', ...(no == null ? {} : { status: no }) };
 }
 
 export const flat = (s: string): string => s.normalize('NFC').replace(/\s+/gu, ' ').trim();

@@ -8,7 +8,16 @@ import { putNotice } from './health.ts';
 import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
 import { dropPlanWait } from './plan-busy.ts';
 import { writeOrigin } from './origin.ts';
-import { byOwner, endHooks, linkHooks, overHooks, sentByEngine, workHooks } from './registry.ts';
+import {
+  byOwner,
+  endHooks,
+  goesByItself,
+  isOrdered,
+  linkHooks,
+  overHooks,
+  sentByEngine,
+  workHooks,
+} from './registry.ts';
 import { OF_ACTIVE, actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
 import { dropWordWaits } from './word-waits.ts';
@@ -25,22 +34,30 @@ export interface End {
 /** For `readTo`: whatever there is. */
 export const ALL_READ = Number.MAX_SAFE_INTEGER;
 
-/** Allowed without the owner, so only the run that asked may send it. */
-const byPolicy = (a: Action): boolean => a.state === 'approved' && !byOwner(a);
+/** Allowed without the owner, so only the run that asked may send it. What they ordered waits for its undo time. */
+const byPolicy = (a: Action): boolean => a.state === 'approved' && !byOwner(a) && !goesByItself(a);
 
 /**
  * Ends the live actions of a run and the steps it was in the middle of; the only place that does. What waits for the owner
- * on a card stays. `ends`: the run is over. `winds_down`: it was cancelled and its worker still ends its step. `goes_on`:
- * another worker takes it over, and only what the last one was allowed to send is void.
+ * on a card stays. `ends`: the run is over. `stopped`: it was cancelled, and that takes back what they ordered in it and has
+ * not left yet. `winds_down`: the same while its worker still ends its step. `goes_on`: another worker takes it over, and only
+ * what the last one was allowed to send is void.
  */
-export function endWork(e: Engine, t: Tx, run: Run, how: 'ends' | 'winds_down' | 'goes_on'): void {
+export function endWork(
+  e: Engine,
+  t: Tx,
+  run: Run,
+  how: 'ends' | 'stopped' | 'winds_down' | 'goes_on',
+): void {
+  const isStopped = how === 'stopped' || how === 'winds_down';
   for (const a of actionsWhere(t, "run_id = ? AND state IN ('proposed', 'approved')", [run.id]))
-    if (byPolicy(a) || (how !== 'goes_on' && !sentByEngine(a))) e.states.supersede(t, a.id, 'run_ended');
+    if (byPolicy(a) || (isStopped && isOrdered(a)) || (how !== 'goes_on' && !sentByEngine(a)))
+      e.states.supersede(t, a.id, 'run_ended');
   if (how !== 'winds_down')
     t.prepare(
       "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
     ).run([...[e.clock.now(), run.id]]);
-  if (how !== 'ends') return;
+  if (how !== 'ends' && how !== 'stopped') return;
   for (const hook of endHooks())
     try {
       hook(t, run.id);
@@ -98,15 +115,19 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     e.budget.settleLeft(t, run.id);
   });
   tried(() => {
+    settlePlanTurns(t, run.id);
+  });
+  tried(() => {
     e.leases.endOf(t, run.id);
   });
   const wasMeant = end !== undefined && (end.state === 'cancelled' || end.reason === RESTORE);
   const state = inDoubt ? 'outcome_unknown' : wasMeant ? end.state : 'failed';
-  lastWords(e, t, run, { state, reason: wasMeant ? end.reason : BROKEN });
+  lastWords(e, t, run, 'before', { state, reason: wasMeant ? end.reason : BROKEN });
   const ended = moveRun(t, run, state, {
     ...(wasMeant ? (end.reason === undefined ? {} : { reason: end.reason }) : { reason: BROKEN }),
     set: { ...OVER, ended_at: e.clock.now() },
   });
+  lastWords(e, t, run, 'after', { state, reason: ended.stateReason });
   tried(() => {
     if (readUpTo(t, run, end?.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq)))
       queueNext(e, t, run.threadId);
@@ -159,12 +180,17 @@ function lastWords(
   e: Engine,
   t: Tx,
   run: Run,
+  when: 'before' | 'after',
   { state, reason }: { state: EndState; reason?: string | undefined },
 ): void {
-  for (const hook of overHooks())
+  for (const hook of overHooks(when))
     try {
       t.savepoint(() => {
-        hook(t, run.id, { state, ...(reason === undefined ? {} : { reason }) });
+        hook(t, run.id, {
+          state,
+          ...(reason === undefined ? {} : { reason }),
+          ...(when === 'after' && run.waitRef !== undefined ? { waitRef: run.waitRef } : {}),
+        });
       });
     } catch (error) {
       if (isElsewhere(error)) throw error;
@@ -188,17 +214,27 @@ function leftOver(ended: Run, news: StoredInput[]): StoredInput[] {
   return !isSilent(ended) && goesOn ? news : [];
 }
 
+/** A failed answer write can leave the turn held even though its worker has finished.
+ * A marked prompt went to the vendor. Only an unsent one can give its turn back. */
+function settlePlanTurns(t: Tx, runId: string): void {
+  t.prepare(
+    `UPDATE plan_turns SET state = CASE WHEN marked_at IS NULL THEN 'released' ELSE 'used' END
+             WHERE run_id = ? AND state = 'held'`,
+  ).run([runId]);
+}
+
 function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   const now = e.clock.now();
   const inDoubt = isInDoubt(t, run);
   // First, so that no hook and no parent sees an ended run with a live action.
-  endWork(e, t, run, 'ends');
+  endWork(e, t, run, end.state === 'cancelled' ? 'stopped' : 'ends');
   e.budget.settleLeft(t, run.id);
+  settlePlanTurns(t, run.id);
   e.leases.endOf(t, run.id);
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
   const inputs = storedInputs(t, run.id);
   const news = inputs.filter((i) => isNewsOf(t, i));
-  lastWords(e, t, run, { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
+  lastWords(e, t, run, 'before', { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
   const ended = moveRun(t, run, inDoubt ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
     set: {
@@ -206,6 +242,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
       ...(end.handledBy === undefined ? {} : { handled_by: end.handledBy }),
     },
   });
+  lastWords(e, t, run, 'after', { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
   if (unread) queueNext(e, t, run.threadId);
   dropWordWaits(t, ended.id);
   dropPlanWait(t, ended.id);
@@ -268,7 +305,9 @@ export function queueNext(e: Engine, t: Tx, threadId: string, rootId?: string): 
 
 const isWell = (run: Run): boolean => run.state === 'succeeded' || run.state === 'nothing_to_do';
 const isNewsOf = (t: Tx, i: StoredInput): boolean =>
-  i.kind === 'task' || (i.kind === 'child' && findRun(t, i.runId)?.link !== undefined);
+  i.kind === 'task' ||
+  i.kind === 'mac_job' ||
+  (i.kind === 'child' && findRun(t, i.runId)?.link !== undefined);
 
 /** The run above hears of the end, unless a call of its own waits for it. */
 function tellAbove(e: Engine, t: Tx, run: Run): void {

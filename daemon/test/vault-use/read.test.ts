@@ -31,6 +31,14 @@ const kept = (x: UseLab): Map<string, Buffer | string> => {
   all.delete('the requests to the model');
   return all;
 };
+/** The last answer in this talk, as it is stored. */
+const said = ({ d }: UseLab, thread: string): string =>
+  String(
+    d.rows(
+      "SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY n DESC LIMIT 1",
+      thread,
+    )[0]?.['blocks'],
+  );
 const send = async ({ d }: UseLab, thread: string, text: string): Promise<string> =>
   (await d.phone.send(thread, text))['runId'] as string;
 
@@ -64,7 +72,7 @@ test('read.asked: one tap lets the model that asks read it once, and the chat ke
   await x.allow();
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
   assert.ok(x.heard().includes(CODE), 'the model had it');
-  assert.match(x.d.said(thread).text, /It is \[vault: Door code[^\]]*\], and it has two dashes\./);
+  assert.match(said(x, thread), /It is \[vault: Door code[^\]]*\], and it has two dashes\./);
   const [use] = x.uses();
   assert.deepEqual([use?.['item_id'], use?.['phase'], use?.['outcome']], [item, 'over', 'ok']);
 
@@ -123,31 +131,37 @@ test('read.on_plan: the program of a plan gets it in the news of its call and in
   const base = mkdtempSync(join(tmpdir(), 'xinu-read-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const at = { item: '' };
-  const heard: string[] = [];
+  const heard: boolean[] = [];
+  const answer = (received: boolean) => [say(received ? `It is ${CODE}.` : 'I am waiting.'), resultOk()];
   const reads: Step = async (opts, user) => {
-    heard.push(JSON.stringify(user));
+    heard.push(JSON.stringify(user).includes(CODE));
     const tool = opts.mcpServers['xinu']?.tools.find((d) => d.name === 'vault');
     assert.ok(tool !== undefined);
-    heard.push(JSON.stringify(await tool.handler({ op: 'read', item: at.item })));
-    return [say(`It is ${CODE}.`), resultOk()];
+    const received = JSON.stringify(await tool.handler({ op: 'read', item: at.item })).includes(CODE);
+    heard.push(received);
+    // A waiting call has no value yet. Only echo what this turn actually received.
+    return answer(received);
   };
   const last: Step = (_, user) => {
-    heard.push(JSON.stringify(user));
-    return Promise.resolve([say(`It is ${CODE}.`), resultOk()]);
+    const received = JSON.stringify(user).includes(CODE);
+    heard.push(received);
+    return Promise.resolve(answer(received));
   };
   const x = await useLab(t, [], { swap: onPlan(new PlanProbe([reads, last, reads]), base) });
   at.item = await x.keepKey({ value: CODE, title: 'Door code' });
   const thread = await x.d.thread();
   const run = await send(x, thread, 'How many dashes has my door code?');
   assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
+  assert.deepEqual(heard, [false, false], 'neither the request nor the waiting call has it');
+  assert.deepEqual(finds(CODE, kept(x)), [], 'nothing has said it before approval');
   await x.allow();
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
-  const has = (): boolean[] => heard.map((s) => s.includes(CODE));
-  assert.deepEqual(has(), [false, false, true], 'the news of the call has it');
+  assert.deepEqual(heard, [false, false, true], 'the news of the call has it');
+  assert.deepEqual(finds(CODE, kept(x)), []);
 
   await x.owner.choose(at.item, 'always', { places: [FAKE] });
   assert.equal(await x.d.ask(thread, 'Once more, please.'), 'succeeded', x.d.lines.slice(-6).join(''));
-  assert.deepEqual(has().slice(3), [false, true], 'the answer of the call has it');
+  assert.deepEqual(heard.slice(3), [false, true], 'only the fresh call has it');
   assert.deepEqual(finds(CODE, kept(x)), []);
 });
 

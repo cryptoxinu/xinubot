@@ -1,4 +1,4 @@
-import type { Labels, ReminderAnswer, ReminderChange } from '@xinu/proto';
+import type { Json, Labels, ReminderAnswer, ReminderChange } from '@xinu/proto';
 import { putNotice } from '../../engine/health.ts';
 import type { Clock } from '../../ports.ts';
 import type { AutomationId } from '../../scheduler/automation.ts';
@@ -10,6 +10,8 @@ import type { ToolContext } from '../types.ts';
 export const REMINDER_MADE = 'reminder_made';
 /** One that a bot thought of while it read something from outside. */
 export const REMINDER_UNASKED = 'reminder_unasked';
+/** From now on a kind of reminder is a real alarm, or is none any more. */
+export const ALARM_KIND = 'alarm_kind';
 export const AUTOMATION_STOPPED = 'automation_stopped';
 /** A bot has put another version in force, or switched one on again, while it read something from outside. */
 export const AUTOMATION_REPLACED = 'automation_replaced';
@@ -59,12 +61,24 @@ export function otherBehind(t: Tx, cardId: string): OtherKept | null {
 
 type Where = { ctx: Pick<ToolContext, 'threadId' | 'runId'>; labels: Labels };
 
-/** The line of ours that says when it comes, with Undo (rule 48). From outside text it says what was being read. */
-export function tellMade(t: Tx, clock: Clock, made: ReminderAnswer, o: Where & { source?: string }): void {
-  const isUnasked = o.source !== undefined;
-  const text = isUnasked
-    ? `${made.line} Nobody asked for it: it was made while reading ${o.source}.`
-    : made.line;
+/**
+ * The line of ours that says when it comes and what it will say, with Undo (rule 48, R-689). From outside text it says what
+ * was being read. `isOrdered`: an alarm, in work that the owner ordered by a message or by signing the routine.
+ */
+export function tellMade(
+  t: Tx,
+  clock: Clock,
+  made: ReminderAnswer,
+  o: Where & { text: Json | undefined; source?: string; isOrdered?: boolean },
+): void {
+  const isUnasked = o.source !== undefined && o.isOrdered !== true;
+  const line = typeof o.text === 'string' ? `${made.line} It says: “${o.text.trim()}”.` : made.line;
+  const text =
+    o.source === undefined
+      ? line
+      : isUnasked
+        ? `${line} Nobody asked for it: it was made while reading ${o.source}.`
+        : `${line} It was made while reading ${o.source}.`;
   const card = putNotice(t, {
     ...{ code: isUnasked ? REMINDER_UNASKED : REMINDER_MADE, text },
     ...(made.other === undefined
@@ -75,17 +89,48 @@ export function tellMade(t: Tx, clock: Clock, made: ReminderAnswer, o: Where & {
   remember(t, clock, made, card);
   if (made.other !== undefined) rememberOther(t, clock, made, card, { change: made.other.change });
 }
+/** What Undo needs of the line about a kind: the very order, to be turned round. */
+export interface KindKept {
+  kind: string;
+  on: boolean;
+  runId: string;
+}
+export function tellKind(
+  t: Tx,
+  clock: Clock,
+  { kind, on, ctx, labels }: Where & Omit<KindKept, 'runId'>,
+): void {
+  const card = putNotice(t, {
+    code: ALARM_KIND,
+    text: on
+      ? `From now on reminders for “${kind}” are real alarms.`
+      : `Reminders for “${kind}” are usual ones again.`,
+    ...{ actions: ['undo', 'ack'], threadId: ctx.threadId, runId: ctx.runId, labels },
+  });
+  if (card === null) return;
+  const kept: KindKept = { kind, on, runId: ctx.runId };
+  t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)').run([
+    ...[ALARM_KIND, stream(card), JSON.stringify(kept), clock.now()],
+  ]);
+}
+export function kindBehind(t: Tx, cardId: string): KindKept | null {
+  const row = t
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([ALARM_KIND, stream(cardId)]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as KindKept);
+}
 type About = Where & { s: AutomationId; name: string };
 const DONE = {
   [AUTOMATION_STOPPED]: 'was stopped',
   [AUTOMATION_REPLACED]: 'was changed',
   [AUTOMATION_STARTED]: 'was switched on again',
 } as const;
+const WHILE_READING = 'while something from outside was being read';
 /** The owner sees it, and one tap takes it back (rule 5). What the bot had read may have told it to. */
-function tell(t: Tx, clock: Clock, code: keyof typeof DONE, o: About, kept: string): void {
+function tell(t: Tx, clock: Clock, code: keyof typeof DONE, o: About, kept: string, text?: string): void {
   const card = putNotice(t, {
     code,
-    text: `“${o.name}” ${DONE[code]} ${o.labels.untrusted ? 'while something from outside was being read' : 'by your bot'}.`,
+    text: text ?? `“${o.name}” ${DONE[code]} ${o.labels.untrusted ? WHILE_READING : 'by your bot'}.`,
     ...{ actions: ['undo', 'ack'], threadId: o.ctx.threadId, runId: o.ctx.runId, labels: o.labels },
   });
   remember(t, clock, o.s, card, kept);
@@ -100,3 +145,8 @@ export interface Replaced {
 }
 export const tellReplaced = (t: Tx, clock: Clock, o: About & Replaced): void =>
   tell(t, clock, AUTOMATION_REPLACED, o, JSON.stringify({ digest: o.digest, before: o.before }));
+/** Only its time is another. `when`: the new one in words. */
+export const tellMoved = (t: Tx, clock: Clock, o: About & Replaced & { when: string }): void => {
+  const text = `“${o.name}” now runs ${o.when}${o.labels.untrusted ? `. It was moved ${WHILE_READING}` : ''}.`;
+  tell(t, clock, AUTOMATION_REPLACED, o, JSON.stringify({ digest: o.digest, before: o.before }), text);
+};

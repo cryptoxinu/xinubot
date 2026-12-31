@@ -1,12 +1,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { PageView } from '../../src/browser/tabs.ts';
+import { ordersOf } from '../../src/checkout/buttons.ts';
 import type { RawBill } from '../../src/checkout/bill-in-page.ts';
 import { type Cart, billText, cartKey, cartOf } from '../../src/checkout/cart.ts';
 import { dayOf, isService, valueFor } from '../../src/checkout/fields.ts';
 import { orderIn } from '../../src/checkout/lookup.ts';
-import { moneyOf, moneyText, signsOf } from '../../src/checkout/money.ts';
-import { isDeclined, isPlaced, saysPlaced } from '../../src/checkout/said.ts';
+import { moneyOf, moneyText, signsOf, sumsIn } from '../../src/checkout/money.ts';
+import { isBankCheck, isDeclined, isPlaced, saysPlaced } from '../../src/checkout/said.ts';
 import { billOf, mug } from '../support/checkout-lab.ts';
+
+test('bank.post: a challenge contains no other fields', () => {
+  const challenge = {
+    messageType: 'CReq',
+    messageVersion: '2.2.0',
+    challengeWindowSize: '05',
+    acsTransID: '10000000-0000-4000-a000-000000000000',
+    threeDSServerTransID: '20000000-0000-4000-a000-000000000000',
+  };
+  const form = (more: object) =>
+    'creq=' + Buffer.from(JSON.stringify({ ...challenge, ...more })).toString('base64url');
+  assert.ok(isBankCheck(form({})));
+  for (const body of [
+    form({}) + '&another=field',
+    form({ card: 'extra' }),
+    form({ messageType: 'other' }),
+    form({ acsTransID: 'not an id' }),
+    'creq=bad',
+  ])
+    assert.equal(isBankCheck(body), false);
+});
 
 const ORDER = 'Place order';
 const read = (page: RawBill, button = ORDER): Cart => {
@@ -118,6 +141,12 @@ test('cart.key: a title buys nothing, and each thing that is bought or paid does
 
 test('money.read: one number of one currency, or nothing', () => {
   const signs = signsOf([], 'https://shop.example.com');
+  for (const space of [' ', '\u00a0', '\u202f', '\u2009']) {
+    const whole = '1' + space + '234.50 EUR';
+    assert.deepEqual(sumsIn('Pay ' + whole), [whole], 'keep the thousands');
+    assert.equal(moneyOf(whole, signs)?.minor, 123450);
+    assert.equal(moneyOf('1' + space + '23.50 EUR', signs), null);
+  }
   const all: [string, string | null][] = [
     ['€1.234,50', '1,234.50 EUR'],
     ['1,234.50 EUR', '1,234.50 EUR'],
@@ -135,6 +164,16 @@ test('money.read: one number of one currency, or nothing', () => {
   }
   assert.equal(moneyOf('$5.00', signsOf([], 'https://shop.example.ca'))?.currency, 'CAD');
   assert.equal(moneyOf('$5.00', signsOf(['Prices in AUD'], 'https://shop.example.com'))?.currency, 'AUD');
+});
+
+test('buttons.plan: disabled until filled is a possible order only at the first look', () => {
+  const origin = 'https://shop.example.com';
+  const known = { facts: { origin }, line: { name: 'Pay', states: ['disabled'] }, raw: null };
+  const page = { origin, controls: () => [{ ref: 'pay', class: 'order', known }] } as unknown as PageView;
+  assert.deepEqual(ordersOf(page, true), [{ ref: 'pay', name: 'Pay' }]);
+  assert.deepEqual(ordersOf(page), []);
+  known.line.states = [];
+  assert.deepEqual(ordersOf(page), [{ ref: 'pay', name: 'Pay' }]);
 });
 
 test('frame.list: only the exact origins of a service that the build names', () => {
@@ -174,6 +213,9 @@ test('said.after: only a new and plain sentence says that it was paid or refused
   assert.equal(isPlaced(thanks, said), true);
   assert.equal(isPlaced(thanks, thanks), false, 'it stood there before');
   assert.equal(isDeclined({ ...said, declined: ['Your card was declined.'] }, said), true);
+  for (const line of ['If your card was declined.', 'Insurance declined.', 'Payment declined?'])
+    assert.equal(isDeclined({ ...said, declined: [line] }, said), false, line);
+  assert.equal(isDeclined({ ...said, declined: ['Payment declined.'], isBank: true }, said), false);
   for (const [text, is] of [
     ['Your order has been placed.', true],
     ['Once your order is confirmed we write to you.', false],
@@ -189,6 +231,10 @@ test('unknown.lookup: a mail counts with its number and this very sum alone', ()
     `${first}\nOrder number: A-10294\nTotal ${sum}`;
   assert.equal(orderIn(mail('€18.40'), bought), 'A-10294');
   assert.equal(orderIn(mail('€18.41'), bought), null);
+  for (const extra of ['\nTotal €99.00', '\nOrder #A-12345', '\nPayment pending'])
+    assert.equal(orderIn(mail('€18.40') + extra, bought), null, extra);
+  assert.equal(orderIn(mail('€18.40').replace('Total', 'Subtotal') + '\nTotal €99.00', bought), null);
+  assert.equal(orderIn(mail('€18.40'), { ...bought, ref: 'A-54321' }), null);
   assert.equal(orderIn(mail('$18.40'), bought), null);
   assert.equal(orderIn(mail('€18.40', 'You left something in your cart.'), bought), null);
 });

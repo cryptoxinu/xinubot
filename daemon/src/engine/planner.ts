@@ -35,8 +35,8 @@ export class Planning {
     const { budgetMicro } = run;
     return {
       ...plan,
-      // What another run began is one leg, and its limit ends it (R-506, point 5).
-      inLegs: false,
+      // A question or a child is one leg, and its limit ends it (R-506, point 5). A task goes on (R-707).
+      inLegs: run.link === 'handoff' && plan.inLegs === true,
       mode: strictest(strictest(mode, run.mode), 'ask'),
       budgetMicro: budgetMicro === 0 ? plan.budgetMicro : Math.min(plan.budgetMicro, budgetMicro),
     };

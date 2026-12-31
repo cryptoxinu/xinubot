@@ -27,6 +27,8 @@ export type Value =
     }
   | { why: string };
 
+/** What the sheet, the rows and every release say of a new password. What it is stands in the vault alone. */
+export const NEW_PASSWORD = 'A new password, kept in your vault';
 /** A question as the answers know it. */
 export const questionOf = (f: Pick<KeptField, 'label' | 'kind' | 'options'>): AnswerQuestion => ({
   ...{ label: f.label, kind: f.kind },
@@ -36,7 +38,7 @@ export const digestOfValue = (kind: ErrandFieldKind, value: string): string =>
   kind === 'file' ? value : sha256Hex(value);
 
 /** A pattern of a page can take for ever, so it gets a moment. Null: nobody can say. */
-function matches(pattern: string, value: string): boolean | null {
+export function matches(pattern: string, value: string): boolean | null {
   try {
     const is: unknown = runInNewContext(
       `new RegExp('^(?:' + p + ')$', 'v').test(v)`,
@@ -171,13 +173,15 @@ function fromAnswer(
 export function valueOf(p: SourceParts, f: KeptField, line: PlanLine): Value {
   if (f.refused !== undefined) return { why: f.refused };
   const got = fromSource(p, f, line);
-  if ('why' in got || got.source.kind === 'file' || got.source.kind === 'blank') return got;
+  if ('why' in got || ['file', 'blank', 'new_password'].includes(got.source.kind)) return got;
   const why = misfit(f, got.value);
   return why === null ? got : { why };
 }
 function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
   const { source: s, text = '' } = line;
   if ('field' in s && s.field !== f.id) return { why: 'this was said of another field' };
+  if (f.isNew === true && s.kind !== 'new_password')
+    return { why: 'a new password is made for this, and your vault keeps it' };
   switch (s.kind) {
     case 'answer':
     case 'figure':
@@ -206,6 +210,10 @@ function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
     case 'blank':
       if (f.required) return { why: 'the page wants something here' };
       return { value: f.kind === 'check' ? 'false' : '', shown: '', source: s, held: false };
+    case 'new_password':
+      return f.isNew === true
+        ? { value: NEW_PASSWORD, shown: NEW_PASSWORD, source: s, held: true }
+        : { why: 'the page does not ask for this' };
     case 'known':
       return { why: 'this page is there to be read' };
   }

@@ -206,6 +206,21 @@ public enum ProposalModule: CardModule {
         CardAction(id: "drop", title: no, effect: decide("reject")),
       ]
     }
+    if let rule = model.rule, model.contradicts == nil {
+      let isOffer = rule.offer != nil
+      let tries = RuleText.tries(rule).map {
+        CardAction(id: "try", title: "Try it now", effect: .atHome($0))
+      }
+      return [
+        CardAction(
+          id: "keep", title: isOffer ? "Make it" : "Turn it on", style: .main,
+          effect: decide("accept"))
+      ] + (tries.map { [$0] } ?? []) + [
+        // The no to an offer has no end, so it says that.
+        CardAction(
+          id: "drop", title: isOffer ? "Do not offer again" : "Not now", effect: decide("reject"))
+      ]
+    }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       let title: LocalizedStringResource =
@@ -241,7 +256,9 @@ public enum ProposalModule: CardModule {
         .disabled(context.stage.busy.contains(context.card.id))
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        if let line = model.oneLine, !line.isEmpty {
+        if let rule = model.rule {
+          RuleCard(rule: rule, context: context)
+        } else if let line = model.oneLine, !line.isEmpty {
           Text(MarkedText.attributed(line))
         } else if model.task == nil {
           content(model)
@@ -270,7 +287,11 @@ public enum ProposalModule: CardModule {
         .disabled(context.stage.busy.contains(context.card.id))
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
+        if let rule = model.rule {
+          RuleCard(rule: rule, context: context)
+        } else if let line = model.oneLine, !line.isEmpty {
+          Text(MarkedText.attributed(line))
+        }
         if let items = model.items {
           ProposalTicks(model: model, items: items, limit: nil, context: context)
         } else {
@@ -356,6 +377,8 @@ public enum NoticeModule: CardModule {
   static let ownMacPace = "own_mac_pace"
   /// The connection to the model broke before the answer was complete. The tap sends the same order again.
   static let connectionBroke = "connection_broke"
+  /// Tries of others share this notice, so a tap says which of them the owner had before them.
+  static let whoTried = "who_tried"
   /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
   static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
@@ -372,6 +395,11 @@ public enum NoticeModule: CardModule {
         return CardAction(
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
+      }
+      if action == .open, model.code == "folder_moved" {
+        return CardAction(
+          id: action.rawValue, title: "Share folder", style: .main,
+          effect: .open(surface: Stage.folderSurface, [:]))
       }
       if action == .open, let place = model.opens {
         return Self.way(to: place).map {
@@ -412,6 +440,7 @@ public enum NoticeModule: CardModule {
         case .lookAgain: "Look again"
         case .notThere: "It is not there"
         case .notDone: "It was not done"
+        case .iKnowThem: "I know them"
         case .notMe, .readCodes, .unknown: nil
         }
       return title.map {
@@ -422,11 +451,17 @@ public enum NoticeModule: CardModule {
             : action == main && !ofConnections.contains(model.code) && !opensPage(model)
               && model.codes == nil
               ? .main : .plain,
-          effect: .answer(CardAnswerBody(action: action.rawValue)),
+          effect: .answer(CardAnswerBody(action: action.rawValue, about(model, action))),
           confirm: action == .stopHere ? "End this job? What is done stays done." : nil,
-          afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
+          afterAnswer: (model.code == filesChanged && [.undo, .undoAll].contains(action))
+            || (model.code == whoTried && action == .undo))
       }
     }
+  }
+
+  private static func about(_ model: NoticeCard, _ action: NoticeAction) -> JSONObject {
+    guard model.code == whoTried, action != .ack, let id = model.opens?.id else { return [:] }
+    return ["about": .string(id)]
   }
 
   /// One tap signs all that stands in the way of the work. The button names one amount, and the sheet each of several.
@@ -453,6 +488,10 @@ public enum NoticeModule: CardModule {
     switch place.place {
     case .connectionSheet:
       guard case .string(let service)? = place.values?["service"] else { return nil }
+      // This one is about the newest posts of an account that is connected already.
+      if service == "x", case .string(let account)? = place.values?["account"] {
+        return XLookSurface.open(account)
+      }
       var parameters = ["service": service]
       if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
       return .open(surface: ConnectionsSurface.id, parameters)
@@ -495,8 +534,16 @@ public enum NoticeModule: CardModule {
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
     case .vaultItem: return place.id.map { open(VaultItemSheet.route($0)) }
-    // Their pages come with the lane of the PIN. Until then the notice has no button, and says so.
-    case .heldRequests, .attempts, .unknown: return nil
+    case .closedRequests: return open(ClosedRequestsSurface.page)
+    case .attempts: return open(AttemptsSurface.page)
+    case .routines: return open(RoutinesSurface.route())
+    case .wiki:
+      guard case .string(let space)? = place.values?["space"] else { return nil }
+      guard case .string(let page)? = place.values?["page"] else {
+        return open(WikiSurface.route(space))
+      }
+      return open(WikiPageSurface.route(page, in: space))
+    case .unknown: return nil
     }
   }
   private static func open(_ route: SurfaceRoute) -> ActionEffect {

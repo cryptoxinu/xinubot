@@ -2,6 +2,7 @@ import type { Json, MessageBlock, QuestionCard } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { readMeta, writeMeta } from '../../gateway/meta.ts';
+import { THEIR_DEVICE, THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { ownWords } from '../../memory/pass/own-words.ts';
 import type { Tx } from '../../store/index.ts';
 
@@ -87,14 +88,12 @@ function requireKept(r: Reader, id: string, { threadId }: Pick<In, 'threadId'>):
   return i;
 }
 
-/** A phone or Mac of the owner. A command line is a program, and says nothing for them. */
-const OWNERS = "d.kind IN ('phone', 'mac') AND d.is_owners = 1";
 /** What the owner typed or spoke from this message on, by its id, the newest first. */
 const typedSince = (r: Reader, threadId: string, from: number): { id: string; n: number; text: string }[] =>
   r
     .prepare(
-      `SELECT m.id, m.n, m.blocks FROM messages m JOIN devices d ON d.id = m.device_id AND ${OWNERS}
-       WHERE m.thread_id = ? AND m.n >= ? AND m.role = 'owner' AND m.origin = 'owner' ORDER BY m.n DESC`,
+      `SELECT m.id, m.n, m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
+       WHERE m.thread_id = ? AND m.n >= ? AND ${THEIR_MESSAGE} ORDER BY m.n DESC`,
     )
     .all([threadId, from])
     .map((m) => ({
@@ -105,7 +104,7 @@ const typedSince = (r: Reader, threadId: string, from: number): { id: string; n:
 function heardIn(r: Reader, i: Kept): Map<string, string> {
   const answers = r
     .prepare(
-      `SELECT c.id, c.body FROM cards c JOIN devices d ON d.id = c.resolved_by AND ${OWNERS}
+      `SELECT c.id, c.body FROM cards c JOIN devices d ON d.id = c.resolved_by AND ${THEIR_DEVICE}
        WHERE c.id IN (SELECT value FROM json_each(?)) AND c.state = 'resolved' ORDER BY c.rowid DESC`,
     )
     .all([JSON.stringify(i.asked)])

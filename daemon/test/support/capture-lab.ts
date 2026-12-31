@@ -1,16 +1,56 @@
 import type { TestContext } from 'node:test';
 import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import { amountsIn, besideAmounts } from '../../src/memory/predicates.ts';
 import { Capture, type OwnerWords, type Teaching } from '../../src/memory/pass/capture.ts';
+import { REPLACE, question } from '../../src/memory/pass/apply.ts';
+import type { AnswerSink } from '../../src/memory/pass/on-cards.ts';
 import { matchOf, putTombstone } from '../../src/memory/tombstones.ts';
+import type { Tx } from '../../src/store/index.ts';
+import type { Fact } from '../../src/memory/types.ts';
 import type { ModelClient, ModelRef, ModelRequest } from '../../src/models/types.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { secondReading } from './care-readings.ts';
 import { type RecallLab, recallLab } from './memory-lab.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
+
+// The short form used by fixtures that give just the predicate and the value.
+function fields(i: JsonObject): JsonObject | null {
+  const [kind = '', key] = (typeof i['predicate'] === 'string' ? i['predicate'] : '').split('/');
+  if (!['medication', 'allergic_to', 'condition'].includes(kind)) return null;
+  const value = typeof i['value'] === 'string' ? i['value'] : '';
+  const amount = amountsIn(value)[0] ?? '';
+  const name = key ?? (amount === '' ? value : besideAmounts(value));
+  const schedule = value
+    .replace(amount, '')
+    .replace(name, '')
+    .replace(/^[, ]+/, '')
+    .trim();
+  const is =
+    i['stance'] === 'denied'
+      ? 'stops'
+      : i['stance'] === 'guessed'
+        ? 'maybe'
+        : i['stance'] === 'past'
+          ? 'past'
+          : 'now';
+  return {
+    kind,
+    whose: i['subject'] ?? 'owner',
+    name,
+    name_words: name,
+    only: false,
+    amount,
+    schedule,
+    is,
+    how: 'all',
+  };
+}
 
 /** One thing that the scripted writer finds, with what most of them have left out. */
 export const item = (i: JsonObject): JsonObject => ({
   ...{ kind: 'fact', by: 'owner', about: 'person', subject: 'owner', predicate: 'note', reason: null },
   ...{
+    care: fields(i),
     due: null,
     stance: 'affirmed',
     sensitive: false,
@@ -68,6 +108,8 @@ export interface CaptureLab extends RecallLab {
   /** What the writer is asked: the whole text of each request. */
   requests: string[];
   /** What it answers: items, words that are no items, or an error. */
+  judge?: (said: string, request: string) => JsonObject[] | null;
+  judgments: string[];
   writer: (said: string, request: string) => JsonObject[] | string | Error;
   /** What it answers when it is asked whether something known is over, and those requests. */
   settles: Settles;
@@ -78,6 +120,8 @@ export interface CaptureLab extends RecallLab {
   taught: Teaching[];
   heard: OwnerWords[];
   forgotten: string[][];
+  /** Whoever keeps which answers on cards the other bots may know. */
+  onCards: AnswerSink | null;
   sharedKinds: Set<string>;
   /** The places of messages that another part has taken. */
   taken: Map<string, { start: number; end: number }[]>;
@@ -94,6 +138,22 @@ export interface CaptureLab extends RecallLab {
   again(): Capture;
 }
 
+/** A card of an earlier version: it asked before what the owner said after outside text took the place of a value. */
+export function asksToReplace(s: CaptureLab, threadId: string, there: Fact, value: string): string {
+  const { messageId } = s.sent(threadId, `It is ${value} now`);
+  const { kind, scope, space, subject, predicate, sensitive, knownTo, knownBy } = there;
+  const fact = {
+    ...{ kind, scope, space, subject, predicate, sensitive, knownTo, knownBy, value, unsure: false },
+    ...{ validFrom: s.clock.now(), origin: 'owner' as const, labels: NO_LABELS, source: messageId },
+    ...{ beside: [there.id], instead: there.id },
+  };
+  const prompt = `I know of "${there.value}". Replace it with "${value}"?`;
+  const g = { threadId, labels: NO_LABELS };
+  return s.store.tx((t) =>
+    question(t, s.ledger, g, prompt, [REPLACE, 'Leave it'], { do: 'replace', fact, messageId }),
+  );
+}
+
 /** The pass over the real store, with a writer that a test scripts, or with a real one in its place. */
 export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] } = {}): CaptureLab {
   const s = recallLab(t) as CaptureLab;
@@ -101,6 +161,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
   let sent = 0;
   Object.assign(s, {
     ...{
+      judgments: [],
       overs: [],
       settles: NOT_SAID,
       requests: [],
@@ -108,7 +169,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       chain: [{ provider: 'fake', model: 'background' }],
       why: [],
     },
-    ...{ taught: [], heard: [], forgotten: [], sharedKinds: new Set(), taken: new Map() },
+    ...{ taught: [], heard: [], forgotten: [], onCards: null, sharedKinds: new Set(), taken: new Map() },
   });
   const client = {
     catalogue: () => Promise.resolve([]),
@@ -133,11 +194,17 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
         };
         return;
       }
-      s.requests.push(text);
+      const judge =
+        req.output?.['properties'] !== undefined &&
+        Object.hasOwn(req.output['properties'] as JsonObject, 'statements');
+      (judge ? s.judgments : s.requests).push(text);
       const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
-      const answer = s.writer(said, text);
+      const answer = judge ? ((s.judge ?? secondReading)(said, text) ?? '') : s.writer(said, text);
       if (answer instanceof Error) throw answer;
-      const words = typeof answer === 'string' ? answer : JSON.stringify({ items: namedIn(text, answer) });
+      const words =
+        typeof answer === 'string'
+          ? answer
+          : JSON.stringify(judge ? { statements: answer } : { items: namedIn(text, answer) });
       const ref = s.chain[0] ?? { provider: '', model: '' };
       yield { type: 'text' as const, index: 0, text: words, done: true };
       yield { type: 'stop' as const, ref, reason: 'end' as const };
@@ -147,6 +214,13 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
     reserve: () => ({ ok: true as const, id: 'res_1' }),
     settle: () => undefined,
     ratio: () => null,
+  };
+  const forgetIn = (tx: Tx, refs: string[]): void => {
+    putTombstone(tx, {
+      ...{ id: s.newId('tmb'), kind: 'fact', reason: '', mode: 'suppress', at: s.clock.now() },
+      match: matchOf(tx, refs),
+    });
+    s.forgotten.push(refs);
   };
   s.again = () =>
     new Capture({
@@ -161,17 +235,16 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
         teaching: (_, m) => void s.taught.push(m),
         ownerWords: (_, m) => void s.heard.push(m),
         elsewhere: (_, messageId) => s.taken.get(messageId) ?? [],
+        answers: {
+          due: (r, threadId) => s.onCards?.due(r, threadId) ?? [],
+          read: (tx, answers, everyday) => s.onCards?.read(tx, answers, everyday),
+        },
         promises: null,
       },
       shared: (space, predicate) => s.sharedKinds.has(`${space}/${predicate}`),
+      forgetIn,
       forget: (refs) => {
-        s.forgotten.push(refs);
-        s.store.tx((tx) =>
-          putTombstone(tx, {
-            ...{ id: s.newId('tmb'), kind: 'fact', reason: '', mode: 'suppress', at: s.clock.now() },
-            match: matchOf(tx, refs),
-          }),
-        );
+        s.store.tx((tx) => forgetIn(tx, refs));
         return Promise.resolve();
       },
       note: () => undefined,

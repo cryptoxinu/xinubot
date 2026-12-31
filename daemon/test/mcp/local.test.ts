@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFil
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
@@ -16,11 +17,15 @@ import { developerTools } from '../../src/tools/shell/developer.ts';
 import type { JobResult, SandboxRunner } from '../../src/tools/shell/runner.ts';
 import type { EgressProxy } from '../../src/web/egress/proxy.ts';
 import { writeStdioServer } from '../fakes/mcp-server.ts';
+import { coreTools, words } from '../support/core-tools.ts';
+import { FakeClock, settle } from '../support/fake-clock.ts';
+import { ownerRoot } from '../support/folders.ts';
 import { until } from '../support/model-lab.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { isSecret } from '../support/real-redactor.ts';
 import { onMac } from '../../../tools/src/skips.ts';
 
+const BAD_KEEPER = join(import.meta.dirname, '../support/bad-keeper.ts');
 const CANARY = 'canary-of-a-token-0123456789';
 const o = (timeoutMs = 20_000) => ({ signal: new AbortController().signal, timeoutMs });
 
@@ -31,6 +36,9 @@ function lab(
     ready?: () => Promise<unknown>;
     isLinked?: boolean;
     sandbox?: SandboxRunner;
+    clock?: Clock;
+    /** Where the folders of the programs lie, in place of the lab's own. */
+    jobs?: string;
   } = {},
 ) {
   // The programs end before their folder goes: one that still starts would write into it, and then nobody would end them.
@@ -56,10 +64,10 @@ function lab(
     },
   };
   const told: string[] = [];
-  const jobs = join(root, 'ws/connectors/jobs');
+  const jobs = more.jobs ?? join(root, 'ws/connectors/jobs');
   const servers = (made = new LocalServers({
     ...{
-      clock,
+      clock: more.clock ?? clock,
       sandbox: () => more.sandbox ?? box.sandbox,
       ready: more.ready ?? (() => Promise.resolve()),
       jobs,
@@ -68,7 +76,13 @@ function lab(
     },
     log: { error: (what: string) => void told.push(what), info: () => undefined },
     proxy: () =>
-      more.proxy ?? { issue: () => Promise.reject(new Error('no network')), revoke: () => undefined },
+      more.proxy ?? {
+        deviceAt: () => Promise.resolve(null),
+        issue: () => Promise.reject(new Error('no network')),
+        revoke: () => undefined,
+      },
+    there: () => null,
+    onRefused: (s, host) => void told.push(`refused ${s} ${host}`),
     onChanged: (s) => void told.push(`changed ${s}`),
     onStopped: (s, why) => void told.push(`${why} ${s}`),
     audit: (s, what) => void told.push(`${what} ${s}`),
@@ -81,7 +95,7 @@ function lab(
         { isSecret, folder: { folderId: 'f', relPath: '' } },
       )[0]?.definition as LocalServer;
       return Promise.resolve({
-        ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', definition },
+        ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', account: 'acc_1', definition },
         ...{ owner: { layers: [], data: join(root, 'data') } },
         hold: () => ({ signal: new AbortController().signal, release: () => undefined }),
         ...about,
@@ -156,6 +170,52 @@ const withoutRules: SandboxRunner = {
   },
 };
 
+test('work.review: a replacement waits for confirmed exit even after another caller times out', async (t) => {
+  const clock = new FakeClock();
+  const stopped = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const sandbox: SandboxRunner = {
+    ...withoutRules,
+    async serve(job, signal) {
+      const child = await withoutRules.serve(job, signal);
+      return {
+        ...child,
+        async kill() {
+          stopped.resolve();
+          await release.promise;
+          await child.kill();
+        },
+      };
+    },
+  };
+  const { servers, spec } = lab(t, { clock, sandbox });
+  const make = t.mock.fn(spec({}));
+  const use = () => servers.use('s', make, t.signal, () => Promise.resolve());
+  await use();
+  const ending = servers.stop('s', 'test');
+  await stopped.promise;
+  const attempt = use();
+  try {
+    await settle();
+    assert.equal(make.mock.callCount(), 1);
+    const late = assert.rejects(attempt, /still stopping/);
+    await clock.advance(30_000);
+    await late;
+    const cancelled = assert.rejects(use(), refusal('tool_failed'));
+    const stoppedAgain = servers.stop('s', 'pause');
+    await cancelled;
+    const next = use();
+    await settle();
+    assert.equal(make.mock.callCount(), 1);
+    release.resolve();
+    await Promise.all([ending, stoppedAgain, next]);
+    assert.equal(make.mock.callCount(), 2);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([ending, attempt]);
+  }
+});
+
 test('local.lifecycle: a server that comes up when nobody waits for it any more rests, and then ends', async (t) => {
   const start = Promise.withResolvers<undefined>();
   const { servers, spec, told, later, left } = lab(t, { ready: () => start.promise, sandbox: withoutRules });
@@ -178,6 +238,44 @@ test('local.lifecycle: a server that comes up when nobody waits for it any more 
     return c.tools(o());
   });
 });
+
+test('local.lifecycle: what is left of a server is handed on, and the folder with its note stays for it', async (t) => {
+  const handedOn: string[] = [];
+  const sandbox = { ...withoutRules, isAlive: () => true, leave: (x: string) => void handedOn.push(x) };
+  const { servers, spec, left, jobs } = lab(t, { sandbox });
+  await servers.use('s', spec({}), t.signal, () => Promise.resolve());
+  await servers.stop('s', 'test');
+  assert.deepEqual(
+    handedOn,
+    left().map((name) => join(jobs, name)),
+  );
+  assert.equal(handedOn.length, 1);
+});
+
+test(
+  'local.lifecycle: a server that leaves something closes the shell until that is gone',
+  ON_MAC,
+  async (t) => {
+    const beside = ownerRoot(t);
+    const x = await coreTools(t, {
+      ...{ againMs: 1000, canary: () => Promise.resolve([]), keeper: [BAD_KEEPER, beside] as const },
+    });
+    const w = await x.p.atWork();
+    const run = () => x.call(w, 'shell', { op: 'run', command: 'echo done' });
+    assert.match(words(await run()), /done/);
+    const jobs = join(x.p.f.dir.root, 'workspaces/.connectors/jobs');
+    const { servers, evaluate, left } = lab(t, { sandbox: x.p.port('sandbox'), jobs });
+    // The keeper of the server reads it as it starts.
+    writeFileSync(join(beside, 'bad'), 'end names');
+    await evaluate('s', 'return process.pid');
+    await servers.stop('s', 'test');
+    const open = () => x.p.cards('notice').flatMap((c) => (c.state === 'open' ? [c.body['code']] : []));
+    await until('the owner is told', () => open().includes('job_alive'));
+    for (let n = 0; n < 600 && !(await x.p.port('sandbox').available()); n++) await wait(100);
+    assert.deepEqual([open(), left()], [[], []]);
+    assert.match(words(await run()), /done/);
+  },
+);
 
 for (const mode of ['legacy', 'mute', 'greets'])
   test(`local.lifecycle: a server that is ${mode} works as well`, ON_MAC, async (t) => {

@@ -1,14 +1,16 @@
-import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
 import type { Audience } from '../../../src/engine/automation-visibility.ts';
+import { readLook } from '../../../src/policy/owner-order.ts';
+import type { ReadOwner } from '../../../src/policy/owner-reader.ts';
+import { enrol, newSigner } from '../../support/signer.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { Describing } from '../../../src/house/describing.ts';
 import type { Fault } from '../../../src/house/rules/check.ts';
 import type { RanBy, Wished } from '../../../src/house/rules/maker.ts';
 import type { Place } from '../../../src/house/rules/types.ts';
 import { HouseTalk } from '../../../src/house/talk.ts';
-import { houseTool } from '../../../src/house/tool.ts';
+import { type HouseToolParts, houseTool } from '../../../src/house/tool.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
 import { signed } from '../../support/engine-start.ts';
 import { NO_LABELS, typed } from '../../support/temp-store.ts';
@@ -26,8 +28,14 @@ export interface Shown {
 }
 
 /** The house in a chat of the owner's: what he writes, what a bot calls, and the cards that come of it. */
-export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
+export async function chatHouse(
+  t: TestContext,
+  has: (d: FakeDriver) => void,
+  reader: ReadOwner | null = null,
+  eyes: HouseToolParts['eyes'] = () => null,
+) {
   const h = await fakeHouse(t, { has });
+  if (reader !== null) h.store.tx((tx) => enrol(tx, newSigner(PHONE), { at: h.clock.now() }));
   const parts = { house: h.house, clock: h.clock, log: () => h.log, store: () => h.store };
   const talk = new HouseTalk(parts);
   /** What this talk has read, as the engine keeps it. */
@@ -38,6 +46,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     redactor: () => ({ redact: (text) => ({ text, hits: [], edits: [] }), isKept: () => false }),
     copy: () => undefined,
     thingAtHome: () => Promise.resolve({ shown: '' }),
+    code: () => null,
   });
   /** Stands for what makes the rules: it keeps what it was given, and finds wrong what a test says. */
   const rules = {
@@ -57,6 +66,9 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   const tool = houseTool({
     ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },
+    log: parts.log,
+    eyes,
+    judgeLook: (act) => readLook(h.store, h.clock.now(), reader, act),
   });
   let n = 0;
   const opens = (id: string, space: string): void =>
@@ -67,18 +79,44 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
       ).run([id, space, JSON.stringify(NO_LABELS)]);
     });
   opens(THREAD, 'personal');
+  let threads = 1_000;
+  /** A talk in which nothing was said yet. */
+  const fresh = (): string => {
+    const id = `thr_${pad((threads += 1))}`;
+    opens(id, 'personal');
+    return id;
+  };
 
-  /** A message of his with its run, as the engine has it once the run has taken it. */
-  function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD) {
+  /**
+   * A message of his with its run, as the engine has it once the run has taken it. `proof`: how it came in, which only the
+   * store writes, and only with the message.
+   */
+  function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD, proof?: string) {
     n += 1;
     return h.store.tx((x) => {
       x.prepare("UPDATE runs SET state = 'succeeded'").run([]);
-      const said = { deviceId: PHONE, clientOpId: `op_${n}`, threadId, blocks };
+      const from = { deviceId: PHONE, clientOpId: `op_${n}`, threadId, blocks };
+      const said = proof === undefined ? from : { ...from, proof };
       const { messageId: id, runId } = x.acceptOwnerMessage(said);
       x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, id]);
       return { id, runId, threadId };
     });
   }
+  /** The run has read what somebody else wrote, with this tool. */
+  const readsWith = (
+    runId: string,
+    name: string,
+    operation = 'fetch',
+    labels: Labels = { ...NO_LABELS, untrusted: true },
+  ): void =>
+    h.store.tx((x) => {
+      const stepId = `stp_${pad(100 + n)}`;
+      x.prepare(
+        `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, started_at, created_at)
+         VALUES (?, ?, 1, 'tool', ?, ?, ?, 'succeeded', 1, 1)`,
+      ).run([stepId, runId, name, operation, JSON.stringify(labels)]);
+      read = { labels, sources: ['untrusted', 'outside'].map((label) => ({ label, tool: name, stepId })) };
+    });
   const cards = (): Shown[] =>
     h.store
       .readTx((r) => r.prepare('SELECT id, body, labels FROM cards ORDER BY rowid').all([]))
@@ -97,8 +135,8 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
     ...{ clock: h.clock, progress: () => undefined },
     cards: { create: () => '', update: () => undefined },
-    blobs: undefined as never,
-    commit: () => assert.fail('the house writes with a transaction of its own'),
+    blobs: h.blobs,
+    commit: (fn) => h.store.tx(fn),
     ...o,
   });
   const effectOf = (op: string, args: unknown, ctx: ToolContext): string => {
@@ -107,7 +145,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   return {
     ...h,
-    ...{ talk, tool, rules, opens, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
+    ...{ talk, tool, rules, opens, fresh, wrote, readsWith, cards, last, ctxOf, effectOf, thread: THREAD },
     /** The owner writes. True: code has answered, and no model is asked. */
     says(words: string, o: { at?: ReturnType<typeof wrote>; space?: string } = {}): boolean {
       const { at = wrote(words) } = o;
@@ -133,9 +171,11 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     async calls(
       op: string,
       args: unknown,
-      o: { said?: string; attended?: boolean; stopping?: AbortSignal } = {},
+      /** `runId`: once more in a run that is there. */
+      o: { said?: string; attended?: boolean; stopping?: AbortSignal; reads?: string; runId?: string } = {},
     ) {
-      const { runId } = wrote(o.said ?? 'hello');
+      const runId = o.runId ?? wrote(o.said ?? 'hello').runId;
+      if (o.reads !== undefined) readsWith(runId, o.reads);
       const ctx = ctxOf(runId, {
         attended: o.attended ?? true,
         ...(o.stopping === undefined ? {} : { stopping: o.stopping }),

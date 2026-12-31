@@ -3,7 +3,6 @@ import type { Helper } from '../helper/client.ts';
 import type { MacCredential, MacMachine, MachineStatus } from './ports.ts';
 import type { MacFacts } from './precheck.ts';
 import type { MacWord } from './settings.ts';
-import type { MacSize } from './types.ts';
 
 /** A Xinu Host without `xinu-vm` says one of these: it does not know the operation, or has no switch of that name. */
 const NOT_HERE: ReadonlySet<string> = new Set(['unsupported', 'permission_missing']);
@@ -34,16 +33,17 @@ export class HostMac implements MacMachine {
         ...(said.diskBytes === undefined ? {} : { length: said.diskBytes }),
       },
       ...{ hostOs: said.hostOs, imageOs: said.imageOs ?? null, guestOs: said.guestOs ?? null },
-      guestFits: said.guestFits ?? false,
+      ...{ guestFits: said.guestFits ?? false, hostInUse: said.hostInUse ?? false },
     };
   }
 
-  async start(o: { space: string; attempt: number; size: MacSize; proxy: MacCredential }): Promise<void> {
+  async start(o: Parameters<MacMachine['start']>[0]): Promise<void> {
     const { username, password } = o.proxy;
     await this.#ask(() =>
       this.#helper.call('vm.start', {
         ...{ space: o.space, attempt: o.attempt, size: o.size },
         proxy: { username, password },
+        ...(o.copyFirst ? { copyFirst: true } : {}),
       }),
     );
   }
@@ -67,12 +67,16 @@ export class HostMac implements MacMachine {
 
   async status(): Promise<MachineStatus> {
     try {
-      const { attempt, stage, volumeFree, resting, inside } = await this.#helper.call('vm.status', {});
+      const { attempt, stage, volumeFree, resting, inside, hostInUse } = await this.#helper.call(
+        'vm.status',
+        {},
+      );
       return {
         ...{ attempt: attempt ?? null, stage },
         ...(volumeFree === undefined ? {} : { volumeFree }),
         ...(resting === undefined ? {} : { isResting: resting }),
         ...(inside === undefined ? {} : { inside }),
+        ...(hostInUse === true ? { hostInUse } : {}),
       };
     } catch (error) {
       if (isNotHere(error)) return { attempt: null, stage: 'off' };

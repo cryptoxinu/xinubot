@@ -24,6 +24,23 @@ private func home() -> HouseView {
 
 private let on = HouseSetting(ability: .power, value: .string("on"))
 
+/// Signals from the engine itself, before it can get back to the main actor.
+private final class WakeSignal: Transport {
+  let inner: any Transport
+  let next = Mutex<DispatchSemaphore?>(nil)
+
+  init(_ inner: any Transport) { self.inner = inner }
+  var path: PathState { inner.path }
+  var pathChanges: AsyncStream<PathState> { inner.pathChanges }
+  func send(_ request: WireRequest) async throws -> WireAnswer { try await inner.send(request) }
+  func open(_ request: WireRequest) async throws -> any Socket { try await inner.open(request) }
+  func woke() {
+    inner.woke()
+    _ = next.withLock { $0?.signal() }
+  }
+  func rested() { inner.rested() }
+}
+
 /// What is told of a part, without its times.
 private struct Heard: Equatable {
   let reach: HouseReach
@@ -64,9 +81,9 @@ private struct Story: Decodable {
 @MainActor @Suite(.timeLimit(.minutes(5))) struct HouseTests {
   private let daemon = FakeDaemon()
 
-  private func open() async throws -> Workspace {
+  private func open(clock: any Clock<Duration> = QuickClock()) async throws -> Workspace {
     await daemon.turn { $0.house = FakeHouse(home()) }
-    return try await Device(daemon, id: "dev_01JZ0000000000000000000001").open()
+    return try await Device(daemon, id: "dev_01JZ0000000000000000000001", clock: clock).open()
   }
 
   @Test func aTapIsDoneOnceAndTheStreamSaysWhatIsSo() async throws {
@@ -84,6 +101,236 @@ private struct Story: Decodable {
     #expect(states.map(\.source) == [.assumed, .set])
     #expect(try await workspace.readHouse().parts[0].state[0].value == .string("on"))
     #expect(await daemon.house?.acts.count == 1)
+  }
+
+  /// The yes is signed for the network that was read of, and the server refuses it in another one.
+  @Test func theHomeNetworkIsSignedForAndANoIsNot() async throws {
+    let workspace = try await open()
+    let network = HouseNetwork(mark: "one", link: .wifi, since: 5, asks: .first)
+    await daemon.turn {
+      $0.house!.view.place = .unknown("unknown")
+      $0.house!.view.network = network
+    }
+    try await workspace.isNoHome(network)
+    #expect(try await workspace.readHouse().network?.asks == .no)
+    var other = network
+    other.mark = "two"
+    await #expect(throws: HouseError.refused(.conflict)) {
+      try await workspace.isHome(other, reason: "Say that the server is at your home")
+    }
+    try await workspace.isHome(network, reason: "Say that the server is at your home")
+    let house = try await workspace.readHouse()
+    #expect(house.place == .here && house.network == nil && house.homeMark == network.mark)
+    await #expect(throws: HouseError.refused(.conflict)) {
+      try await workspace.forgetHome("two")
+    }
+    try await workspace.forgetHome(network.mark)
+    #expect(try await workspace.readHouse().network?.asks == .no)
+    #expect(
+      await daemon.house?.changes.map(\.route) == [
+        "POST /house/network/no", "POST /house/network", "POST /house/network",
+        "POST /house/network/no", "POST /house/network/no",
+      ])
+  }
+
+  /// A scene goes the way of a tap: once, with its end. What is changed of it is asked for by its own route.
+  @Test func aSceneIsSavedSetNamedAndRemoved() async throws {
+    let workspace = try await open()
+    let saved = try await workspace.saveScene("Reading")
+    #expect(saved.group.kind == .scene && saved.words == "Saved: Reading.")
+    let answer = try await workspace.act(group: saved.group.id, on)
+    #expect(answer.outcomes.map(\.result) == [.confirmed])
+    let asked = try #require(await daemon.house?.acts.last)
+    #expect(asked.group == saved.group.id && asked.part == nil)
+    #expect(asked.until != nil && asked.tTap != nil)
+    #expect(try await workspace.change(group: saved.group.id, ["name": .string("Evening")]) == nil)
+    #expect(try await workspace.readHouse().groups.map(\.name) == ["Evening"])
+    try await workspace.remove(group: saved.group.id)
+    #expect(try await workspace.readHouse().groups.isEmpty)
+    let id = saved.group.id
+    #expect(
+      await daemon.house?.changes.map(\.route)
+        == ["POST /house/scenes", "PATCH /house/groups/\(id)", "DELETE /house/groups/\(id)"])
+  }
+
+  /// A tap goes with the time of the daemon and is asked for once. What the camera shows comes to who listens to this
+  /// look, and with its end nothing follows.
+  @Test func aLookAtACameraIsAskedForOnceAndEnds() async throws {
+    let clock = HoldingClock()
+    clock.holdsNext(Workspace.idleAfter)
+    defer { clock.letGo() }
+    let workspace = try await open(clock: clock)
+    await daemon.houseChanged {
+      $0.parts[0].look = HouseLookable(rev: 3, picture: true, sound: false)
+    }
+    let id = "look-of-this-test-1"
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
+    var frames = workspace.house.frames(of: id).makeAsyncIterator()
+    let answer = try await workspace.look(lamp, rev: 3, view: "view", id: id)
+    #expect(answer.id == id && answer.refused == nil)
+    let asked = try #require(await daemon.house?.looks.first)
+    #expect(asked.requestId == id && asked.partRev == 3 && asked.at > 0)
+    #expect(asked.lookScreen == screen)
+    await daemon.show(HouseFrame(look: "another", n: 1, picture: "AAAA"))
+    await daemon.show(HouseFrame(look: id, n: 1, picture: "BBBB"))
+    #expect(await frames.next()?.picture == "BBBB")
+    try await workspace.keepLooking(id)
+    await workspace.endLook(id)
+    #expect(
+      await daemon.house?.lookWords == ["POST /house/look/\(id)/open", "DELETE /house/look/\(id)"])
+    await daemon.show(HouseFrame(look: id, n: 2, over: .closed))
+    #expect(await frames.next()?.over == .closed)
+    #expect(await frames.next() == nil)
+    let old = try await workspace.look(lamp, rev: 2, view: "view", id: "look-of-this-test-2")
+    #expect(old.refused == .conflict)
+  }
+
+  @Test func repeatingActiveOnOneSocketGrantsNoSecondScreen() async throws {
+    let workspace = try await open(clock: StoppedClock())
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let active = try #require(await daemon.presence.last)
+    let frame = String(decoding: try JSONEncoder().encode(active), as: UTF8.self)
+    let after = await daemon.log.last?.seq ?? 0
+    let socket = try await workspace.engine.daemon.stream(epoch: 1, after: after)
+    defer { socket.close() }
+    _ = try await socket.receive()  // The greeting.
+    try await socket.send(frame)
+    let ping = try JSONDecoder().decode(
+      StreamPing.self, from: Data(try await socket.receive().utf8))
+    #expect(ping.lookScreen != nil)
+    try await socket.send(frame)
+    let marker = #"{"type":"ping","at":1}"#
+    await daemon.pushRaw(marker)
+    #expect(try await socket.receive() == marker)
+    await workspace.close()
+  }
+
+  @Test func inputWhilePlaybackEndsStillBeginsANewScreen() async throws {
+    let way = WakeSignal(daemon.transport)
+    let device = try await Device(daemon, id: "dev_1", clock: StoppedClock(), way: way)
+    let workspace = try await device.open()
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
+    let engine = workspace.engine
+    var input: Task<Void, Never>?
+    let frames = workspace.house.frames(of: "one-look") { reason in
+      #expect(reason == nil)
+      // Do not return from endLooks until the engine has taken the next input. Its wake runs
+      // independently of the main actor, even though its house notification must wait here.
+      let woke = DispatchSemaphore(value: 0)
+      way.next.withLock { $0 = woke }
+      input = Task.detached { await engine.set(presence: .active) }
+      #expect(woke.wait(timeout: .now() + 5) == .success)
+    }
+    await workspace.left()
+    await input?.value
+    var reader = frames.makeAsyncIterator()
+    #expect(await reader.next() == nil)
+    try #require(await daemon.presence.map(\.presence) == [.active, .idle, .active])
+    try await eventually("a new screen is granted") { workspace.house.lookScreen != nil }
+    #expect(workspace.house.lookScreen != screen)
+    await workspace.close()
+  }
+
+  @Test func aHeldPresenceCannotDelayPlaybackEndingOrFollowARetry() async throws {
+    let workspace = try await open(clock: StoppedClock())
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
+    await daemon.turn { $0.holdsNextPresence = true }
+    let away = Task { await workspace.left() }
+    try await eventually("idle is on its way") { await daemon.waiting == 1 }
+    var news = workspace.house.news.makeAsyncIterator()
+    let back = Task { await workspace.touched() }
+    #expect(await news.next() == .doubtful)
+    var ended = false
+    let frames = workspace.house.frames(of: "another-look", onLoss: { ended = true })
+    let again = Task { await workspace.left() }
+    try await eventually("playback stops before the write returns") { ended }
+    #expect(await daemon.presence.map(\.presence) == [.active])
+    await workspace.retry()
+    try await eventually("the new stream starts idle") {
+      await daemon.presence.last?.presence == .idle
+    }
+    await daemon.letGo()
+    await away.value
+    await back.value
+    await again.value
+    var reader = frames.makeAsyncIterator()
+    #expect(await reader.next() == nil)
+    #expect(workspace.house.lookScreen == nil)
+    await workspace.touched()
+    try await eventually("a new screen is granted") { workspace.house.lookScreen != nil }
+    #expect(workspace.house.lookScreen != screen)
+    #expect(await daemon.presence.map(\.presence) == [.active, .idle, .active])
+    await workspace.close()
+  }
+
+  @Test func aNewLinkCannotResumeACameraFeed() async throws {
+    let clock = HoldingClock()
+    clock.holdsNext(Workspace.idleAfter)
+    defer { clock.letGo() }
+    let workspace = try await open(clock: clock)
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
+    let id = "one-look"
+    var frames = workspace.house.frames(of: id).makeAsyncIterator()
+    var news = workspace.house.news.makeAsyncIterator()
+    await daemon.show(HouseFrame(look: id, n: 1, picture: "AAAA"))
+    #expect(await frames.next()?.n == 1)
+    await daemon.cut()
+    #expect(await news.next() == .linked)
+    try await eventually("the new stream answered") { workspace.house.lookScreen != nil }
+    #expect(workspace.house.lookScreen != screen)
+    await #expect(throws: HouseError.notSent) {
+      _ = try await workspace.look(lamp, rev: 3, view: "view", id: id, screen: screen)
+    }
+    #expect(await daemon.house?.looks.isEmpty == true)
+    await daemon.show(HouseFrame(look: id, n: 2, picture: "BBBB"))
+    #expect(await frames.next() == nil)
+  }
+
+  /// "Unlock" asks for the face with its own words, and what is signed is this act, of this moment, for this door.
+  @Test func anUnlockIsSignedAndSentAtOnce() async throws {
+    let door = lamp
+    let locked = HouseState(ability: .lock, value: .string("locked"), at: 0, source: .told)
+    await daemon.turn {
+      $0.house = FakeHouse(home())
+      $0.houseChanged { view in
+        (view.parts[0].name, view.parts[0].kind, view.parts[0].class) = (
+          "Front door", .lock, .guarded
+        )
+        (view.parts[0].abilities, view.parts[0].state) = ([.lock], [locked])
+      }
+    }
+    let device = try await Device(daemon, id: "dev_01JZ0000000000000000000001")
+    let workspace = try await device.open()
+    let unlocked = HouseSetting(ability: .lock, value: .string("unlocked"))
+    var signed = 0
+    // Without a signature the server moves nothing.
+    #expect(try await workspace.act(door, unlocked).outcomes.map(\.result) == [.refused])
+    let answer = try await workspace.open(
+      door, named: "Front door", unlocked, reason: "Unlock Front door", card: "crd_1"
+    ) { signed += 1 }
+    #expect(answer.outcomes.map(\.result) == [.confirmed] && signed == 1)
+    #expect(device.vault.state.withLock { $0.prompts } == ["Unlock Front door"])
+    let body = try #require(await daemon.house?.opened.first)
+    #expect(body.part == door && body.name == "Front door" && body.ability == "lock")
+    #expect(body.value == .string("unlocked") && body.at > 0)
+    #expect(await daemon.house?.openedOn == ["crd_1"])
+    #expect(try await workspace.readHouse().parts[0].state[0].value == .string("unlocked"))
+
+    // With no way to the server nobody is asked for a face.
+    await daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !workspace.link.isLive }
+    await #expect(throws: HouseError.notSent) {
+      try await workspace.open(door, named: "Front door", unlocked, reason: "Unlock Front door")
+    }
+    #expect(device.vault.state.withLock { $0.prompts.count } == 1)
+    #expect(await daemon.house?.opened.count == 1)
   }
 
   @Test func aChangeAndANewLinkAreSaid() async throws {

@@ -145,10 +145,29 @@ extension ComposerState {
     if file.isLive { leftOut = "The moving part of a live photo is not sent." }
   }
 
+  /// The owner means this place in the picture. Of a computer it stays known which one it shows.
+  func mark(_ place: CGPoint, at index: Int) {
+    guard attachments.indices.contains(index) else { return }
+    var files = attachments
+    files[index].point = PicturePoint(
+      x: place.x, y: place.y, computer: files[index].point?.computer)
+    replaceFiles(files)
+  }
+
+  /// A still of a computer with the place that the owner means there. It goes when they send what they say of it.
+  func point(at place: CGPoint, in still: Data, of computer: ComputerId) async throws {
+    await hydrate()
+    guard room > 0 else {
+      problem = "One message takes \(Self.mostFiles) files at most."
+      return
+    }
+    var block = try await keep(PickedFile(data: still, name: "Screen.jpg", type: .jpeg))
+    block.point = PicturePoint(x: place.x, y: place.y, computer: computer)
+    try await add(block)
+  }
+
   private func keep(_ file: PickedFile) async throws -> AttachmentBlock {
-    try await workspace.attach(
-      file.data, name: file.name,
-      mediaType: file.type.preferredMIMEType ?? "application/octet-stream")
+    try await workspace.attach(file)
   }
 
   private func know(_ picked: PickedOriginal) async throws {
@@ -228,7 +247,9 @@ extension ComposerState {
   func send(original: Bool, at index: Int) {
     guard let both = picked(at: index), let copy = both.copy else { return }
     var files = attachments
+    let point = files[index].point
     files[index] = original ? both.original : copy
+    files[index].point = point
     replaceFiles(files)
   }
 

@@ -97,6 +97,32 @@ export function mergedTaking(base: string, mine: string, theirs: string): string
   return written(lines, [...stays, ...right]);
 }
 
+/**
+ * What both have left of `base`, with all that either has put in. No two changes stand against each other here: a line that
+ * one of them took away is gone, and nothing that somebody wrote is lost. What both have put in at one place stands once.
+ */
+export function mergedKeeping(base: string, mine: string, theirs: string): string {
+  const lines = linesOf(base);
+  const taken = new Set<number>();
+  const [left, right] = [mine, theirs].map((text) => {
+    const put = new Map<number, readonly string[]>();
+    for (const h of hunksOf(lines, linesOf(text))) {
+      put.set(h.from, h.lines);
+      for (let n = h.from; n < h.to; n++) taken.add(n);
+    }
+    return put;
+  }) as [Map<number, readonly string[]>, Map<number, readonly string[]>];
+  const parts: string[] = [];
+  for (let n = 0; n <= lines.length; n++) {
+    const [own, news] = [left.get(n) ?? [], right.get(n) ?? []];
+    parts.push(...own, ...news.filter((line) => line.trim() === '' || !own.includes(line)));
+    const line = lines[n];
+    if (line !== undefined && !taken.has(n)) parts.push(line);
+  }
+  // A line that ended the one text stands in the middle of the other.
+  return parts.map((x, n) => (n < parts.length - 1 && !x.endsWith('\n') ? `${x}\n` : x)).join('');
+}
+
 function written(lines: readonly string[], hunks: readonly Hunk[]): string {
   const out: string[] = [];
   const put = (some: readonly string[]): void => {

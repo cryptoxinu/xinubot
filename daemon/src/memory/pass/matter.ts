@@ -1,14 +1,14 @@
 import { type Predicate, amountsIn, besideAmounts, predicateOf, secondOf, shownKey } from '../predicates.ts';
-import { UNSPACED, holds, plain } from '../tombstones.ts';
+import { UNSPACED, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type Place, saysLittle } from './phrases.ts';
 
-/** Of health only the owner says whether something has changed or is over, on a card. */
+import { isOfCare } from './care.ts';
+
 export const isCared = (key: string): boolean => predicateOf(key)?.sensitive === 'health';
-/** Nor does a reading settle what is protected and of a kind that code does not know: it may be health. */
 export const isTheirs = (f: Pick<Fact, 'predicate' | 'sensitive'>): boolean =>
-  isCared(f.predicate) || (f.sensitive && predicateOf(f.predicate) === undefined);
+  predicateOf(f.predicate) === undefined ? f.sensitive : isOfCare(f.predicate);
 /** No reading settles anything about money. */
 export const isMoney = (key: string): boolean => predicateOf(key)?.sensitive === 'money';
 export const isDebt = (key: string): boolean => predicateOf(key)?.slug === 'debt';
@@ -28,15 +28,10 @@ function namesOf({ predicate, value }: Named): string[] {
   );
   return [...new Set(words)];
 }
-const isWithin = (a: readonly string[], b: readonly string[]): boolean => a.every((w) => b.includes(w));
-/** Whether a row names something that the other does not: "metformin instead of ramipril" is no new dose of ramipril. */
 export const isOtherThing = (now: Named, row: Named): boolean => !isWithin(namesOf(now), namesOf(row));
+const isWithin = (a: readonly string[], b: readonly string[]): boolean => a.every((w) => b.includes(w));
 /** Whether words say nothing beside an amount of a kind of thing: "the dose is 10 mg now". */
 export const namesNothing = (of: Named): boolean => namesOf(of).length === 0;
-/** Whether something said has the name of what a row is about, whatever else it says. */
-export const isNameIn = (row: Named, said: Named): boolean =>
-  namesOf(row).length > 0 && isWithin(namesOf(row), namesOf(said));
-
 /**
  * Whether two sayings may be about one matter, so that they are told together. Whom somebody owes is part of a debt, and
  * where somebody lives says nothing of where they work.
@@ -59,30 +54,6 @@ export function endedBy(said: Valued, rows: readonly Fact[]): Fact[] {
   if (isDebt(said.predicate)) return own.filter((f) => isOneMatter(said, f));
   const names = namesOf(said);
   return own.filter((f) => names.length > 0 && (isWithin(names, namesOf(f)) || isWithin(namesOf(f), names)));
-}
-/**
- * The medicines, allergies or illnesses that the owner is asked about when something new is said: a new amount of one, and
- * what the reading names. An illness beside another that the owner's `words` do not mention is only told with it.
- */
-export function changedBy(
-  said: Valued,
-  named: Fact | undefined,
-  rows: readonly Fact[],
-  words: string,
-): Fact[] {
-  const isAmount = amountsIn(said.value).length > 0;
-  const isBare = isAmount && namesOf(said).length === 0;
-  const isMentioned = (f: Fact): boolean => namesOf(f).some((w) => holds(plain(words), w));
-  const isOne = (f: Fact): boolean => {
-    if (headOf(f.predicate) !== headOf(said.predicate)) return false;
-    // "The dose of Quokkaril" is about a medicine that somebody takes.
-    if (!isOneSubject(f.subject, said.subject)) return isAmount && namesOf(f).includes(plain(said.subject));
-    const isMeant = isAmount || predicateOf(f.predicate)?.many !== true || isMentioned(f);
-    if ((f.id === named?.id && isMeant) || (isBare && amountsIn(f.value).length > 0)) return true;
-    return (isAmount || predicateOf(f.predicate)?.many !== true) && endedBy(said, [f]).length > 0;
-  };
-  const all = [...(named === undefined ? [] : [named]), ...rows].map((f): [string, Fact] => [f.id, f]);
-  return [...new Map(all).values()].filter(isOne);
 }
 /** "I take the ramipril with breakfast" says nothing that is not known. */
 export function isKnownOf(said: Valued, rows: readonly Fact[]): boolean {

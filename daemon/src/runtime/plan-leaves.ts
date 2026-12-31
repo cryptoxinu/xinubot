@@ -21,9 +21,16 @@
 import { randomUUID } from 'node:crypto';
 import type { SignInCard } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
-import { openPeriods, periodAt, timeFor } from '../engine/periods.ts';
-import { beginPlanWait, dropPlanWait, ownerBusyOn } from '../engine/plan-busy.ts';
+import { type Doubt, openPeriods, periodAt, periodsNow, timeFor } from '../engine/periods.ts';
+import {
+  PLAN_BUSY_WAIT_MS,
+  beginPlanWait,
+  beginShareWait,
+  dropPlanWait,
+  ownerBusyOn,
+} from '../engine/plan-busy.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 
@@ -75,7 +82,30 @@ interface Leave {
   turnsADay: number;
 }
 
+const NO_LEAVE_HERE = 'on the computer of another person a plan answers its owner and does no work by itself';
+export const TODAY = 'today:';
 const HELD_OR_USED = "('held', 'used')";
+const NOTICING_SHARE = 5;
+
+/** Read the same daily ledger in Today and Health. No event, card or message is needed. */
+export function noticingLimits(r: Reader, now: number): { account: string; title: string; detail: string }[] {
+  const { day } = periodsNow(r, now, false);
+  if (day.unsure !== null) return [];
+  return r
+    .prepare(
+      `SELECT l.account_id, a.label FROM plan_leaves l JOIN accounts a ON a.id = l.account_id
+      JOIN plan_turns p ON p.account_id = l.account_id AND p.day = ? AND p.work = 'all'
+      AND p.step_id GLOB 'today:*' AND p.state = 'used'
+      WHERE l.work = 'all' AND l.mandate_id IS NULL AND l.ended_at IS NULL
+      GROUP BY l.account_id HAVING count(*) >= CAST(l.turns_a_day / ? AS INTEGER) ORDER BY l.account_id`,
+    )
+    .all([day.name, NOTICING_SHARE])
+    .map((row) => ({
+      account: String(row['account_id']),
+      title: String(row['label']),
+      detail: 'I have used my share for noticing today; I go on tomorrow. What you ordered is not affected.',
+    }));
+}
 
 /** The stable code of the one card that tells the owner work-without-them on a plan sign-in has stopped. */
 const STOPPED_CODE = (account: string): string => `plan_leave_stopped:${account}`;
@@ -91,9 +121,20 @@ const WHY: Readonly<Record<EndCause, string>> = {
   vendor: 'the plan would not cover it',
   sign_in: 'this plan sign-in is gone',
 };
+/** The code of the one card that says for a sign-in that work waits for the next day (R-718). */
+const USED_UP_CODE = (account: string): string => `plan_share_used:${account}`;
+/** What a leave of the owner's allows, as the page of the models shows it. */
+export interface LeaveNow {
+  account: string;
+  /** `all` or `<bot>/<slug>`. */
+  work: string;
+  turnsPerDay: number;
+  usedToday: number;
+}
+
 /** The sentence folded into an open sign-in card (exception b) rather than posting a card of its own. */
 const ALSO_STOPPED =
-  ' Work Xinu Bot did for you on this plan without you has stopped too; sign a new leave to let it run again.';
+  ' Work Xinu Bot did for you on this plan without you has stopped too; allow it again on the Models page to let it run.';
 
 /**
  * Tell the owner, once for a sign-in, that work Xinu Bot did for them on this plan without them has stopped and how to
@@ -116,15 +157,40 @@ export function notePlanLeaveStopped(t: Tx, account: string, cause: EndCause): v
       t.updateCard(String(signIn['id']), { body: { ...body, reason: body.reason + ALSO_STOPPED } });
     return;
   }
-  const open = t
+  if (isOpen(t, STOPPED_CODE(account))) return;
+  putNotice(t, {
+    code: STOPPED_CODE(account),
+    text: `Work Xinu Bot did for you on this plan without you has stopped, because ${WHY[cause]}. Allow it again on the Models page to let it run.`,
+  });
+}
+
+/** Whether a card with this code is open. */
+const isOpen = (t: Tx, code: string): boolean =>
+  t
     .prepare(
       "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? LIMIT 1",
     )
-    .get([STOPPED_CODE(account)]);
-  if (open !== undefined) return;
+    .get([code]) !== undefined;
+function closeNotice(t: Tx, code: string): void {
+  const open = t
+    .prepare(
+      "SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+    )
+    .all([code]);
+  for (const { id } of open) t.updateCard(String(id), { state: 'superseded' });
+}
+/** Says once for a sign-in that its turns of today are used up and that the work goes on by itself. */
+function noteUsedUp(t: Tx, account: string, unsure: Doubt | null): void {
+  if (isOpen(t, USED_UP_CODE(account))) return;
+  const label = t.prepare('SELECT label FROM accounts WHERE id = ?').get([account])?.['label'];
   putNotice(t, {
-    code: STOPPED_CODE(account),
-    text: `Work Xinu Bot did for you on this plan without you has stopped, because ${WHY[cause]}. Sign a new leave on this sign-in to let it run again.`,
+    code: USED_UP_CODE(account),
+    text:
+      unsure === 'restore'
+        ? `After the restore, the number of turns used today on “${String(label ?? 'your plan')}” is unknown. Work waits for the next day.`
+        : unsure === 'clock'
+          ? `Work on “${String(label ?? 'your plan')}” is waiting because the date on this computer is uncertain. Check its clock. Work resumes when the daily count is certain again.`
+          : `Work in the background has used its turns for today on “${String(label ?? 'your plan')}”, and no other model may take over. It goes on by itself when the next day begins. To let it go on now, allow more turns on the Models page.`,
   });
 }
 
@@ -167,6 +233,7 @@ export function endPlanLeavesIn(
   ];
   if (accounts.length === 0) return [];
   t.prepare(`UPDATE plan_leaves SET ended_at = ?, ended_by = ? WHERE ${sql}`).run([o.now, o.by, ...where]);
+  for (const a of accounts) closeNotice(t, USED_UP_CODE(a));
   if (o.cause !== undefined) for (const a of accounts) notePlanLeaveStopped(t, a, o.cause);
   return accounts;
 }
@@ -180,6 +247,7 @@ export function endPlanLeavesIn(
  */
 export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: number): void {
   if (accounts.length === 0) return;
+  for (const a of accounts) closeNotice(t, USED_UP_CODE(a));
   const ids = JSON.stringify(accounts);
   const inAccounts = 'account_id IN (SELECT value FROM json_each(?))';
   // A marked turn's prompt reached the vendor, so it counts as used; an unmarked one sent nothing and is released.
@@ -207,6 +275,7 @@ export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: numbe
 export class PlanLeaves {
   readonly #store: () => Store;
   readonly #clock: Clock;
+  readonly #isHosted: () => boolean;
   readonly #queuedBusy: ((account: string, exceptRunId: string) => boolean) | undefined;
 
   constructor(deps: {
@@ -220,10 +289,13 @@ export class PlanLeaves {
      * counted. Unsure which account of the company → counted (the error is a short wait the deadline still ends).
      */
     queuedBusy?: (account: string, exceptRunId: string) => boolean;
+    /** On the computer of another person no leave counts (R-248), also one that came along with a copy. */
+    isHosted?: () => boolean;
   }) {
     this.#store = deps.store;
     this.#clock = deps.clock;
     this.#queuedBusy = deps.queuedBusy;
+    this.#isHosted = deps.isHosted ?? (() => false);
   }
 
   /**
@@ -267,9 +339,24 @@ export class PlanLeaves {
    * routine names it before the owner signs: whatever today has used. The caller vouches that the work is the owner's own.
    */
   coversWork(r: Reader, work: Work, account?: string): boolean {
+    return this.#covers(r, work, account);
+  }
+
+  /** The same day and remaining turns as look(), before the routine has a run of its own. */
+  availableForWork(r: Reader, work: Work, account: string): boolean {
+    const day = periodAt(r, 'day', timeFor(r, this.#clock.now(), false));
+    return day.unsure === null && this.#covers(r, work, account, day.name);
+  }
+
+  #covers(r: Reader, work: Work, account?: string, day?: string): boolean {
+    const seen = new Set<string>();
     for (const cand of this.#candidates(work)) {
-      const leaves = this.#leavesFor(r, cand, account);
-      if (leaves.length > 0) return leaves.some((l) => l.turnsADay > 0);
+      for (const leave of this.#leavesFor(r, cand, account)) {
+        if (seen.has(leave.accountId)) continue;
+        seen.add(leave.accountId);
+        const used = day === undefined ? 0 : this.#usedToday(r, leave.accountId, cand.work, day);
+        if (used < leave.turnsADay) return true;
+      }
     }
     return false;
   }
@@ -279,16 +366,34 @@ export class PlanLeaves {
     if (o === null || o.origin !== 'owner') return false;
     const day = periodAt(r, 'day', timeFor(r, this.#clock.now(), run.attended));
     if (day.unsure !== null) return false;
-    for (const cand of this.#candidates(o)) {
-      const leaves = this.#leavesFor(r, cand, account);
-      if (leaves.length === 0) continue;
-      // The narrowest scope that has any leave counts, and it alone: a used-up narrow leave is never topped up by a
-      // wider one (point 7), so a scope with a leave ends the search whether or not it still has room.
-      return leaves.some(
-        (l) => this.#usedToday(r, account ?? l.accountId, cand.work, day.name) < l.turnsADay,
-      );
-    }
-    return false;
+    return this.#covers(r, o, account, day.name);
+  }
+
+  /** Today can use at most one fifth of the blanket share. Other work gets the last turn and goes first. */
+  canNotice(r: Reader, account: string, except = ''): boolean {
+    if (this.#isHosted()) return false;
+    const leave = this.#leaveForScope(r, account, 'all');
+    const day = periodAt(r, 'day', timeFor(r, this.#clock.now(), false));
+    if (leave === null || day.unsure !== null) return false;
+    const counts = r
+      .prepare(
+        `SELECT count(*) AS n, count(*) FILTER (WHERE step_id GLOB 'today:*') AS quiet
+      FROM plan_turns WHERE account_id = ? AND day = ? AND work = 'all' AND state IN ${HELD_OR_USED} AND id <> ?`,
+      )
+      .get([account, day.name, except]);
+    if (
+      Number(counts?.['n']) + 1 >= leave.turnsADay ||
+      Number(counts?.['quiet']) >= Math.floor(leave.turnsADay / NOTICING_SHARE)
+    )
+      return false;
+    return (
+      r
+        .prepare(
+          `SELECT 1 FROM plan_turns WHERE account_id = ? AND state = 'held' AND id <> ?
+      UNION ALL SELECT 1 FROM plan_waits WHERE account_id = ? AND opens_at IS NULL LIMIT 1`,
+        )
+        .get([account, except, account]) === undefined
+    );
   }
 
   /**
@@ -297,6 +402,7 @@ export class PlanLeaves {
    * run falls to its next model.
    */
   reserve(input: ReserveInput): ReserveResult {
+    if (this.#isHosted()) return { refused: 'no_leave' };
     return this.#store().tx((t) => {
       const had = t
         .prepare(
@@ -326,9 +432,21 @@ export class PlanLeaves {
       const found = this.#governing(t, o, input.account);
       if (found === null) return { refused: 'no_leave' };
       const { leave, work } = found;
+      if (input.stepId.startsWith(TODAY) && (work !== 'all' || !this.canNotice(t, input.account)))
+        return { refused: 'share_used' };
       if (this.#usedToday(t, input.account, work, day.name) >= leave.turnsADay)
         return { refused: 'share_used' };
 
+      // It goes on, so what said that it waits is over.
+      if (!input.stepId.startsWith(TODAY)) {
+        closeNotice(t, USED_UP_CODE(input.account));
+        if (
+          t
+            .prepare('SELECT 1 FROM plan_waits WHERE run_id = ? AND opens_at IS NOT NULL')
+            .get([input.runId]) !== undefined
+        )
+          dropPlanWait(t, input.runId);
+      }
       const id = `plt_${randomUUID()}`;
       const automation = o.automation === null ? null : `${o.bot}/${o.automation}`;
       const at = this.#clock.now();
@@ -379,7 +497,7 @@ export class PlanLeaves {
     return this.#store().tx((t) => {
       const turn = t
         .prepare(
-          `SELECT account_id AS acc, work, day, state, marked_at AS marked, run_id AS run, leave_id AS leave
+          `SELECT account_id AS acc, work, day, state, marked_at AS marked, run_id AS run, leave_id AS leave,step_id AS step
              FROM plan_turns WHERE id = ?`,
         )
         .get([turnId]);
@@ -390,7 +508,11 @@ export class PlanLeaves {
         this.#release(t, turnId);
         return { refused: 'account_changed' };
       }
-      if (this.#inFlightOther(t, account, String(turn['run']))) return { refused: 'waits' };
+      if (
+        ownerBusyOn(t, account, String(turn['run'])) ||
+        this.#queuedBusy?.(account, String(turn['run'])) === true
+      )
+        return { refused: 'waits' };
       const o = this.#originRun(t, String(turn['run']));
       if (o === null || o.origin !== 'owner') {
         this.#release(t, turnId);
@@ -403,6 +525,8 @@ export class PlanLeaves {
         this.#release(t, turnId);
         return { refused: 'share_used' };
       }
+      if (String(turn['step']).startsWith(TODAY) && !this.canNotice(t, account, turnId))
+        return { refused: 'waits' };
       const work = String(turn['work']);
       // The narrowest leave in force for this run now: it must be the very leave the turn reserved against, by its id.
       const gov = this.#governing(t, o, account);
@@ -424,9 +548,11 @@ export class PlanLeaves {
 
   /** The request got its answer: the turn is used. */
   settle(turnId: string): void {
-    this.#store().tx((t) =>
-      t.prepare("UPDATE plan_turns SET state = 'used' WHERE id = ? AND state = 'held'").run([turnId]),
-    );
+    this.#store().tx((t) => this.settleIn(t, turnId));
+  }
+
+  settleIn(t: Tx, turnId: string): void {
+    t.prepare("UPDATE plan_turns SET state = 'used' WHERE id = ? AND state = 'held'").run([turnId]);
   }
 
   /** Nothing was sent: the turn is given back. */
@@ -472,23 +598,144 @@ export class PlanLeaves {
     endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), work: `${bot}/${slug}` });
   }
 
-  /** Writes a signed leave (the route behind the sheet calls this once it has verified the body). */
-  grant(o: {
-    account: string;
-    /** `all` or `<bot>/<slug>`. */
-    work: string;
-    turnsPerDay: number;
-    mandateId?: string;
-  }): string {
+  /** What prevents this installation from granting a leave, also shown on the Models page. */
+  get unavailable(): string | undefined {
+    return this.#isHosted() ? NO_LEAVE_HERE : undefined;
+  }
+
+  /** Writes a signed leave, in its own transaction. */
+  grant(o: { account: string; work: string; turnsPerDay: number; mandateId?: string }): string {
+    return this.#store().tx((t) => this.grantIn(t, o));
+  }
+
+  /**
+   * Writes a leave that the owner has signed (the route behind the sheet has verified the body). The one before it for the
+   * same sign-in and the same work ends with it, as `look` counts every live one and a larger old one would go on. What
+   * the day has used already stays used (point 7).
+   */
+  grantIn(
+    t: Tx,
+    o: {
+      account: string;
+      /** `all` or `<bot>/<slug>`. */
+      work: string;
+      turnsPerDay: number;
+      mandateId?: string;
+      /** The device whose key signed it. */
+      by?: string;
+    },
+  ): string {
+    const why = this.unavailable;
+    if (why !== undefined) throw new XinuError('unsupported', why);
+    const id = `pll_${randomUUID()}`;
+    const now = this.#clock.now();
+    const mandate = o.mandateId ?? null;
+    t.prepare(
+      `UPDATE plan_leaves SET ended_at = ?, ended_by = 'owner'
+         WHERE account_id = ? AND work = ? AND mandate_id IS ? AND ended_at IS NULL`,
+    ).run([now, o.account, o.work, mandate]);
+    t.prepare(
+      `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, mandate_id, signed_at, created_at, signed_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run([id, o.account, o.work, o.turnsPerDay, mandate, now, now, o.by ?? null]);
+    closeNotice(t, USED_UP_CODE(o.account));
+    closeNotice(t, STOPPED_CODE(o.account));
+    return id;
+  }
+
+  /** Fewer turns than were signed, or with 0 none any more, which needs no signature (point 3). */
+  narrowIn(t: Tx, o: { account: string; work: string; turnsPerDay: number }): void {
+    const leave = this.#leaveForScope(t, o.account, o.work);
+    // It is taken back already, by another device or by an end of its own.
+    if (leave === null && o.turnsPerDay === 0) return;
+    if (leave === null) throw new XinuError('not_found', 'nothing is allowed there any more');
+    if (o.turnsPerDay > leave.turnsADay)
+      throw new XinuError('needs_approval', 'more turns than were signed need the signature of the owner');
+    if (o.turnsPerDay === 0)
+      endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), account: o.account, work: o.work });
+    else t.prepare('UPDATE plan_leaves SET turns_a_day = ? WHERE id = ?').run([o.turnsPerDay, leave.id]);
+  }
+
+  /** What stands for each sign-in by the owner's own signature on the page of the models, all of their work first. */
+  standing(r: Reader): LeaveNow[] {
+    if (this.#isHosted()) return [];
+    const { day } = periodsNow(r, this.#clock.now());
+    return r
+      .prepare(
+        `SELECT account_id AS acc, work, turns_a_day AS turns FROM plan_leaves
+           WHERE ended_at IS NULL AND mandate_id IS NULL ORDER BY work <> 'all', signed_at, rowid`,
+      )
+      .all()
+      .map((row) => {
+        const [account, work] = [String(row['acc']), String(row['work'])];
+        const usedToday = this.#usedToday(r, account, work, day.name);
+        return { account, work, turnsPerDay: Number(row['turns']), usedToday };
+      });
+  }
+
+  /**
+   * Whether a leave of the owner's covers this run on this sign-in and allows it nothing more today. Null: it has turns
+   * left, or none covers it. A day in doubt counts as used up (point 8). `opensAt`: when the next day begins.
+   */
+  usedUp(
+    r: Reader,
+    run: { id: string; attended: boolean },
+    account: string,
+  ): { opensAt: number; unsure: Doubt | null } | null {
+    const o = this.#originRun(r, run.id);
+    if (o === null || o.origin !== 'owner') return null;
+    const now = this.#clock.now();
+    const day = periodAt(r, 'day', timeFor(r, now, run.attended));
+    const found = this.#governing(r, o, account);
+    if (found === null || found.leave.turnsADay === 0) return null;
+    if (day.unsure === null && this.#usedToday(r, account, found.work, day.name) < found.leave.turnsADay)
+      return null;
+    // The clock may be in doubt for longer than the day by it lasts, and then it is looked at again now and then.
+    return { opensAt: Math.max(day.to, now + PLAN_BUSY_WAIT_MS), unsure: day.unsure };
+  }
+
+  /**
+   * No model is left for this run but a plan that it may use and that it cannot have now (R-718): the owner is still on it,
+   * or its share of today is used up. It waits, and of the second the owner is told once. `accounts`: the plans that it may
+   * ask, in their order. Null: it waits for none of them.
+   */
+  waitForPlan(run: { id: string; attended: boolean }, accounts: readonly string[]): { until: number } | null {
+    const busy = this.#busyOf(run, accounts);
+    if (busy !== undefined) return { until: this.beginWait(run.id, busy) + PLAN_BUSY_WAIT_MS };
     return this.#store().tx((t) => {
-      const id = `pll_${randomUUID()}`;
-      const now = this.#clock.now();
-      t.prepare(
-        `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, mandate_id, signed_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run([id, o.account, o.work, o.turnsPerDay, o.mandateId ?? null, now, now]);
-      return id;
+      for (const account of accounts) {
+        const used = this.usedUp(t, run, account);
+        if (used === null) continue;
+        const { opensAt } = used;
+        beginShareWait(t, { runId: run.id, account, now: this.#clock.now(), opensAt });
+        noteUsedUp(t, account, used.unsure);
+        return { until: opensAt };
+      }
+      return null;
     });
+  }
+  /** Whether `waitForPlan` finds one to wait for. Writes nothing. */
+  wouldWait(run: { id: string; attended: boolean }, accounts: readonly string[]): boolean {
+    return (
+      this.#busyOf(run, accounts) !== undefined ||
+      this.#store().readTx((r) => accounts.some((a) => this.usedUp(r, run, a) !== null))
+    );
+  }
+  /** The first plan that it may use and that the owner is on. */
+  #busyOf(run: { id: string; attended: boolean }, accounts: readonly string[]): string | undefined {
+    return accounts.find((a) => this.probe(run, a) && this.ownerBusy(a, run.id));
+  }
+
+  /** Ends what devices that were never the owner's have signed (R-718), and says so in one line. */
+  takeBackIn(t: Tx, devices: readonly string[]): string[] {
+    const ended = t
+      .prepare(
+        `UPDATE plan_leaves SET ended_at = ?, ended_by = 'owner'
+           WHERE ended_at IS NULL AND signed_by IN (SELECT value FROM json_each(?)) RETURNING account_id`,
+      )
+      .all([this.#clock.now(), JSON.stringify(devices)]);
+    for (const row of ended) closeNotice(t, USED_UP_CODE(String(row['account_id'])));
+    return ended.length === 0 ? [] : ['It let work in the background use a plan of yours. That has ended.'];
   }
 
   /** Gives back a still-reserved turn only. A marked turn's prompt is on its way, so it is never released (point 9). */
@@ -531,6 +778,7 @@ export class PlanLeaves {
 
   /** The governing leave for this run and sign-in: the narrowest scope that has a live leave, and that leave (point 7). */
   #governing(r: Reader, o: OriginRun, account: string): { leave: Leave; work: string } | null {
+    if (this.#isHosted()) return null;
     for (const cand of this.#candidates(o)) {
       const leave = this.#leaveForScope(r, account, cand.work);
       if (leave !== null) return { leave, work: cand.work };
@@ -561,11 +809,12 @@ export class PlanLeaves {
 
   /** Every live leave of a scope (any sign-in, or one), for the account-less gate. */
   #leavesFor(r: Reader, cand: Candidate, account?: string): (Leave & { accountId: string })[] {
+    if (this.#isHosted()) return [];
     const where = account === undefined ? cand.where : `account_id = ? AND ${cand.where}`;
     const params = account === undefined ? cand.params : [account, ...cand.params];
     return r
       .prepare(
-        `SELECT id, account_id AS acc, turns_a_day AS turns FROM plan_leaves WHERE ${where} AND ended_at IS NULL`,
+        `SELECT id, account_id AS acc, turns_a_day AS turns FROM plan_leaves WHERE ${where} AND ended_at IS NULL ORDER BY signed_at DESC, rowid DESC`,
       )
       .all(params)
       .map((row) => ({

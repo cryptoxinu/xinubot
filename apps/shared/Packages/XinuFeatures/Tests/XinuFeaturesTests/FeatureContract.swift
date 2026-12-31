@@ -74,8 +74,9 @@ import XinuProtocol
     }
   }
 
-  /// Rule 29: the app has no web view. A file that may hold one is named here, and today there is none.
-  private static let withWebView: Set<String> = []
+  /// Rule 29: the app has no web view. A file that may hold one is named here. `FreePage` is off in every build until its
+  /// system was verified (`FreeRelease`), and then opens only the page that lies in the app itself.
+  private static let withWebView: Set<String> = ["FreePage.swift"]
 
   @Test func thereIsNoWebView() throws {
     let folders = [
@@ -116,7 +117,7 @@ import XinuProtocol
       }
       let own = [
         "Place.swift", "LinkBanner.swift", "List.swift", "Unpair.swift", "MemoryPage.swift",
-        "OtherDevices.swift",
+        "OtherDevices.swift", "WikiAsks.swift",
       ]
       if !own.contains(file.name) {
         #expect(!file.text.contains(".sheet("), "\(file.name) has a sheet")

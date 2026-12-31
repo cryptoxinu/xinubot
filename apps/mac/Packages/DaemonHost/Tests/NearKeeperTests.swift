@@ -20,6 +20,7 @@ private struct Bench {
   let now = Now()
   final class Now: Sendable {
     let isOurs = Mutex(true)
+    let checks = Mutex(0)
     let isBuilt = Mutex(true)
     let network = Mutex(NetworkNow(mark: Bench.mark))
   }
@@ -35,7 +36,11 @@ private struct Bench {
       plan: { port in
         now.isBuilt.withLock { $0 }
           ? LaunchPlan(near: ["/bin/x", String(port)], profile: "(version 1)", data: data) : nil
-      }, isOurs: { now.isOurs.withLock { $0 } }, run: run, table: launcher.table, clock: clock,
+      },
+      isOurs: {
+        now.checks.withLock { $0 += 1 }
+        return now.isOurs.withLock { $0 }
+      }, run: run, table: launcher.table, clock: clock,
       network: { now.network.withLock { $0 } }, log: { _ in })
     parts.launcher = launcher
     keeper = NearKeeper(parts)
@@ -70,6 +75,21 @@ private func value(_ line: Data?) throws -> JSONValue {
 }
 
 @Suite("near.keeper", .timeLimit(.minutes(1))) struct NearKeeperTests {
+  @Test func aConnectionBelongsToOneStartAndOneRequest() async throws {
+    let b = try await Bench()
+    try await b.start(1)
+    func connect(_ word: String) async throws -> JSONValue {
+      let q = NearConnectParams(
+        slot: 1, word: word, id: 1, address: "192.0.2.8", interface: "en0",
+        by: Int(Date.now.timeIntervalSince1970 * 1000) + 5000)
+      return try await b.keeper.handle(.nearConnect, jsonValue(q))
+    }
+    #expect(await b.fault { _ = try await connect(Bench.other) } == .conflict)
+    #expect(try await connect(Bench.word) == .object(["state": .string("ways_unknown")]))
+    #expect(await b.fault { _ = try await connect(Bench.word) } == .conflict)
+    await b.keeper.stop()
+  }
+
   @Test func eachDeviceHasAProgramOfItsOwnInASlotOfItsOwn() async throws {
     let b = try await Bench()
     try await b.start(1, 80)
@@ -98,7 +118,7 @@ private func value(_ line: Data?) throws -> JSONValue {
   @Test func itRunsInsideItsProfileAndIsToldNothingOfThisMac() {
     let data = URL(filePath: "/tmp/x", directoryHint: .isDirectory)
     let plan = NearSandbox.plan(node: "/n/node", script: "/n/xinu-near.mjs", port: 81, data: data)
-    #expect(plan.program == "/usr/bin/sandbox-exec" && plan.environment.isEmpty)
+    #expect(plan.program == "/usr/bin/sandbox-exec" && plan.environment == ["NODE_CHANNEL_FD": "4"])
     #expect(plan.keepsResponsibility)
     #expect(
       plan.arguments.suffix(5)
@@ -164,6 +184,24 @@ private func value(_ line: Data?) throws -> JSONValue {
     #expect(await b.fault { try await b.start(2) } == .conflict)
     #expect(b.launcher.count == 1)
     await b.keeper.stop()
+  }
+
+  /// It reads every file of the app, and what counts is how they are when the program starts.
+  @Test func theSignatureIsCheckedOnceForEachStart() async throws {
+    let b = try await Bench(obeys: [SIGKILL])
+    let checks = { b.now.checks.withLock { $0 } }
+    try await b.start(1)
+    #expect(checks() == 1)
+    let next = Task { await b.fault { try await b.start(1) } }
+    await until { b.clock.waits(NearKeeper.orderly) }
+    #expect(checks() == 1, "the one before has not ended")
+    b.now.isOurs.withLock { $0 = false }
+    b.clock.advance(NearKeeper.orderly)
+    #expect(await next.value == .toolFailed)
+    #expect(checks() == 2 && b.launcher.count == 1)
+    // What is refused for another reason costs no check.
+    #expect(await b.fault { try await b.start(1, in: Bench.other) } == .conflict)
+    #expect(checks() == 2)
   }
 
   @Test func withoutADaemonThatWaitsNothingStarts() async throws {

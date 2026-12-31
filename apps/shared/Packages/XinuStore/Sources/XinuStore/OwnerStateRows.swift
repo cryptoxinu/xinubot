@@ -148,10 +148,14 @@ extension Store {
     }
   }
 
-  /// Words that the owner gave outside the app, below what stands here now. It takes no word away.
-  public func write(_ words: String, in thread: ThreadId) async throws {
+  /// Words that the owner gave outside the app, below what stands here now. It takes no word away. What is quoted comes
+  /// from elsewhere and is no order of theirs.
+  public func write(_ words: String, quoted: String = "", in thread: ThreadId) async throws {
+    let mark = TextRange(start: 0, end: quoted.utf16.count, kind: .quoted)
+    let new = UnsentText(text: words, ranges: [], attachments: []).followed(
+      by: UnsentText(text: quoted, ranges: quoted.isEmpty ? [] : [mark], attachments: []))
     try await change(thread) {
-      $0.text = $0.text.followed(by: UnsentText(text: words, ranges: [], attachments: []))
+      $0.text = $0.text.followed(by: new)
       $0.dirty = true
     }
   }

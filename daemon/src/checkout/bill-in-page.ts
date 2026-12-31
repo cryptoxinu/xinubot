@@ -31,6 +31,10 @@ export interface RawBill {
   path: string;
   title: string;
   sums: RawSum[];
+  /** Selected payment controls, compared in memory only. */
+  method?: string;
+  /** The shop is set to charge something other than the card fields, or does not say which. */
+  requiresNewCard?: true;
   /** Where it goes to, as the page says it. */
   delivery: string | null;
   text: string;
@@ -71,7 +75,7 @@ interface World {
     documentElement: { scrollWidth: number };
   };
   Document: { prototype: object };
-  location: { origin: string; pathname: string };
+  location: { origin: string; pathname: string; search: string; hash: string };
   origin: string;
   scrollX: number;
   scrollY: number;
@@ -91,13 +95,83 @@ export function readBill({ codes }: BillAsk): RawBill {
   };
   const body = own('body') as El | null;
   const page: RawBill = {
-    ...{ origin: w.origin === w.location.origin ? w.origin : '', path: w.location.pathname },
+    ...{
+      origin: w.origin === w.location.origin ? w.origin : '',
+      path: w.location.pathname + w.location.search + w.location.hash,
+    },
     ...{ title: String(own('title')).slice(0, 200), sums: [], delivery: null, text: '', isCut: false },
   };
   if (body === null) return page;
 
+  // Only choice controls. Never inspect typed values or the options of a card expiry field.
+  const choices = own(
+    'querySelectorAll',
+    'input[type=radio], [role=radio], [role=tab], [aria-pressed], select, input[type=hidden]',
+  ) as ArrayLike<{
+    tagName: string;
+    name?: string;
+    id: string;
+    type?: string;
+    checked?: boolean;
+    selectedIndex?: number;
+    labels?: ArrayLike<{ textContent: string | null }>;
+    getAttribute(name: string): string | null;
+    textContent: string | null;
+    options?: ArrayLike<{ text: string; value: string }>;
+  }>;
+  const chooser =
+    /pay(?:ment)?[ _-]?(?:method|option|type|source|card)|billing[ _-]?method|wallet|(?:^|\s)(?:payment|card)(?:\s|$)|(?:stored|saved)[ _-]?card/i;
+  const card = /^cc$|\b(?:new|credit|debit)?card\b/i;
+  const stored =
+    /\b(?:ending|stored|saved|existing|on\s*file|last\s*(?:four|4))(?:card)?\b|[•●·.*]{2,}|\b\d{4}\b|^pm\s/i;
+  const other = /\b(?:pay\s*pal|klarna|(?:apple|google|samsung)\s*pay|bank\s*transfer|wallet|gift\s*card)\b/i;
+  const controls = Array.from(choices).flatMap((e) => {
+    const spoken = e.getAttribute('aria-label')?.trim() ?? '';
+    const key = [e.name ?? '', e.id, spoken].join(' ');
+    const list = e.tagName === 'SELECT';
+    const hidden = e.type === 'hidden';
+    const method = /(?:^|\s)method(?:\s|$)/i.test(key);
+    if ((list || hidden) && !chooser.test(key) && !method) return [];
+    const option = e.options?.[e.selectedIndex ?? -1];
+    const value = (option?.value ?? e.getAttribute('value') ?? '').trim();
+    const label = list
+      ? (option?.text ?? '').trim()
+      : [e.textContent, ...Array.from(e.labels ?? []).map((l) => l.textContent)].join(' ').trim();
+    const selected =
+      list ||
+      hidden ||
+      e.checked ||
+      ['aria-checked', 'aria-selected', 'aria-pressed'].some((a) => e.getAttribute(a) === 'true');
+    // Digits alone also name a delivery time or a shipping service. Only identify
+    // a group by an explicit payment name or by one of its payment options.
+    const parts = [value, label, spoken].map((part) => part.replace(/[_-]+/g, ' '));
+    const words = parts.join(' ');
+    const payment =
+      chooser.test(key) ||
+      parts.some((part) => card.test(part)) ||
+      /\b(?:visa|mastercard|amex)\b/i.test(words) ||
+      other.test(words) ||
+      /^pm_/i.test(value) ||
+      (method && /\b(?:ending|stored|saved|existing)\b|[•*]{2,}/i.test(words));
+    const group = e.type === 'radio' ? e.name : undefined;
+    return [{ key, group, payment, selected, value, label, parts }];
+  });
+  const groups = new Set(controls.flatMap((c) => (c.payment && c.group ? [c.group] : [])));
+  const selected = controls.flatMap(({ key, group, payment, selected, value, label, parts }) => {
+    if (!selected || (!payment && (!group || !groups.has(group)))) return [];
+    // IDs and logo names say nothing either way. A saved card or a different
+    // payment choice contradicts even an explicit card-entry value.
+    if (
+      !parts.some((part) => card.test(part) || /^new$/i.test(part)) ||
+      parts.some((part) => stored.test(part) || other.test(part))
+    )
+      page.requiresNewCard = true;
+    return [[key, value, label]];
+  });
+  if (selected.length > 0) page.method = JSON.stringify(selected);
+
   const unit = `(?:(?:US|CA|AU|NZ|HK|SG|MX|S|C|A|R)?\\$|[€£¥₹₩₪₫₱฿₺₴₦]|\\b(?:${codes.join('|')})\\b|zł|Kč|\\bkr\\b\\.?|\\bCHF\\b|\\bFr\\.)`;
-  const digits = `[-−–]?\\s?\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?`;
+  const digits = `[-−–]?\\s?\\d(?:[\\d.,'’ \\u00a0\\u2009\\u202f]*\\d)?`;
   const money = new RegExp(
     `[-−–]?\\s?${unit}\\s?${digits}(?:\\s?\\b(?:${codes.join('|')})\\b)?|${digits}\\s?${unit}`,
     'gu',
@@ -267,7 +341,7 @@ export function readBill({ codes }: BillAsk): RawBill {
       const from = at === 0 ? 0 : (all[at - 1]?.index ?? 0) + (all[at - 1]?.[0].length ?? 0);
       const to = here?.index ?? whole.length;
       const label = all.length === 1 ? whole.replace(text, ' ') : whole.slice(from, to);
-      let odd = here?.[0] === text || all.length === 1 ? oddOf(e, text) : 'in parts';
+      let odd = here?.[0].trim() === text.trim() ? oddOf(e, text) : 'in parts';
       const unseen = odd !== null && UNSEEN.has(odd);
       if (odd === null && !struck && /total|due|pay/i.test(label) && isCovered(e)) odd = 'covered';
       page.sums.push({

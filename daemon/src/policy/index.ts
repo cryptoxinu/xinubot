@@ -31,6 +31,7 @@ export {
   registerGrantLimit,
   registerHelperGated,
   registerPurchase,
+  registerNames,
   registerRepliedTo,
   registerServerTools,
   registerStoreAccess,
@@ -42,6 +43,7 @@ export {
 export { dropSettings, settingKeysOf } from './setting-rows.ts';
 
 export { siteOfLookup } from './errand.ts';
+export { siteOfDevice } from './hard-blocks.ts';
 export { purgeRule } from './closed.ts';
 export { blankDenial } from './untold.ts';
 
@@ -79,4 +81,3 @@ declare module '../host.ts' {
     hostRules: Pick<HostRules, 'ask' | 'tell' | 'heard'>;
   }
 }
-export { setClosedHold } from './closed-app.ts';

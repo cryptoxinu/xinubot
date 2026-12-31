@@ -2,6 +2,7 @@ import AppIntents
 import BackgroundTasks
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuFeatures
 import XinuLink
 import XinuPlatform
@@ -34,8 +35,9 @@ struct XinuPhoneApp: App {
       if scene == .active { phone.cameToFront() }
       guard scene == .background else { return }
       phone.surfaces.rest()
+      phone.leavesHouse()
       PhoneDelegate.askForRefresh()
-      // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
+      // Siri knows the bots and the things at home by the names that they have now, and none after this phone was unpaired.
       BotShortcuts.updateAppShortcutParameters()
     }
     .backgroundTask(.appRefresh(PhoneDelegate.refresh)) { await phone.refreshed() }
@@ -45,11 +47,15 @@ struct XinuPhoneApp: App {
 
   private var root: some View {
     AppView(client: phone.client, scanner: scanner)
+      .environment(\.newDevices, PhonePairing.ofThisBuild)
       .modifier(ShareLayer(desk: phone.shares, client: phone.client))
-      .onChange(of: phone.isOpen, initial: true) { phone.cameToFront() }
+      // SwiftUI can see two open workspaces in a row, without drawing the closed phase between them.
+      .onChange(of: phone.follows.connection, initial: true) { phone.cameToFront() }
       .environment(\.runFollower, phone.follows.follower)
+      .environment(\.hasWidgets, SharedFolder.standard != nil)
       .environment(\.attachmentSources, .phone)
       .environment(\.talkGear, .phone)
+      .modifier(PlaceChoice(isOpen: phone.isOpen))
   }
 
   private var scanner: CodeScanner {
@@ -60,6 +66,26 @@ struct XinuPhoneApp: App {
       }
     #endif
     return CodeScanner { CodeCamera(found: $0) }
+  }
+}
+
+private struct PlaceChoice: ViewModifier {
+  let isOpen: Bool
+  @Bindable var phone = PhoneBoundaries.shared
+  func body(content: Content) -> some View {
+    content.alert(
+      "Where is " + (phone.asking ?? "this place") + "?",
+      isPresented: Binding(get: { isOpen && phone.asking != nil }, set: { _ in })
+    ) {
+      TextField("Address", text: $phone.address)
+      Button("Set reminder") { Task { await phone.confirm() } }
+      Button("Later", role: .cancel) { phone.later() }
+    } message: {
+      Text(
+        phone.retry
+          ? "I couldn’t set this place. Check the address and allow location and notifications."
+          : "Apple Maps will look up this address. Your phone will alert you here.")
+    }
   }
 }
 
@@ -98,7 +124,9 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main),
-        whereabouts: PhoneWhereabouts(), alarms: alarms),
+        whereabouts: PhoneWhereabouts(), alarms: alarms, health: PhoneHealth(),
+        home: HomeWatch(
+          region: PhoneRegion(), records: KeychainHomeRecords(service: PhoneKeychain.service))),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
     shares = ShareDesk(
@@ -106,16 +134,23 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     surfaces = SurfaceDesk(client: client, folder: SharedFolder.standard)
     follows = FollowDesk(client: client)
     super.init()
-    // The system can start the app for an intent alone, and looks for this before any screen is there.
-    let intents = IntentDesk(client: client, shares: shares)
-    AppDependencyManager.shared.add(dependency: intents)
+    #if SURFACES
+      // The system can start the app for an intent alone, and looks for this before any screen is there.
+      let intents = IntentDesk(client: client, shares: shares)
+      AppDependencyManager.shared.add(dependency: intents)
+    #endif
+    let door = HouseDoor(client: client, surfaces: surfaces)
+    AppDependencyManager.shared.add(dependency: door)
   }
 
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    if DayServices.enabled { PhoneBoundaries.shared.resume() }
     desk.open()
+    // The system starts the app when its owner leaves or comes home, and tells it only when this listens.
+    client.home?.open()
     return true
   }
 
@@ -145,6 +180,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
 
   func refreshed() async {
     Self.askForRefresh()
+    await client.home?.look().value
     await wake()
   }
 
@@ -153,16 +189,29 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       await catalog.wake($0)
       await surfaces.write(from: $0)
     }
+    await surfaces.writeHouse()
   }
 
+  /// The widgets of the house show how it was when the app was left. The system gives the app a moment for it.
+  func leavesHouse() {
+    let time = AwakeTime("widgets")
+    Task {
+      await surfaces.writeHouse()
+      time.end()
+    }
+  }
+
+  /// Whether a workspace is there to answer for. Nothing is asked over a closed app or before a pairing.
   var isOpen: Bool { if case .open = client.phase { true } else { false } }
 
   /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
   func cameToFront() {
-    guard isOpen else { return surfaces.rest() }
+    client.home?.look()
+    guard case .open = client.phase else { return surfaces.rest() }
     surfaces.follow()
     follows.look()
     Task { await shares.look() }
+    Task { await surfaces.writeHouse() }
   }
 
   /// A push without words: notices that were answered elsewhere go.

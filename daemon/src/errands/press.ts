@@ -1,12 +1,15 @@
+import { pressGateFor } from '../browser/press-gate.ts';
 import type { ActResult } from '../browser/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
+import { NONE } from '../tools/labels.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isProvedUndone } from './fill.ts';
 import { end, requireFirst, sourcesIn } from './flow.ts';
-import { type Said, outcomeOf, wentOn } from './outcome.ts';
+import { type Said, outcomeOf, saidOn, wentOn } from './outcome.ts';
 import { withNew, withPage } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
+import { givenBy } from './password.ts';
 import { change, endRelease, readErrand, releasesOf } from './store.ts';
 import type { Tx } from '../store/index.ts';
 import { type ErrandTabs, type Look, click } from './tab.ts';
@@ -26,14 +29,18 @@ export interface PressOrder {
 export function controlFor(look: Look, ref: string, is: 'step' | 'final'): Control {
   const c = look.map.controls.find((x) => x.ref === ref);
   if (c === undefined) throw new XinuError('stale_reference', 'there is no such control on this page');
-  if (c.class === is) return c;
+  if (c.class === is || (is === 'final' && c.orders !== undefined)) return c;
   const say = {
-    order: 'this one is only for the owner to press',
+    order:
+      c.orders === undefined
+        ? 'this one is only for the owner to press'
+        : 'this one orders or signs: use `submit`, and the owner sees a card first',
     unknown: 'nobody knows what this one does: use `ask` with `control`, and the owner says it',
     step: 'this one goes on to the next page: use `step`',
     final: 'this one sends the form: use `submit`',
   }[c.class];
-  throw new XinuError(c.class === 'order' ? 'policy_blocked' : 'invalid_argument', `${say} (${c.why})`);
+  const isTheirs = c.class === 'order' && c.orders === undefined;
+  throw new XinuError(isTheirs ? 'policy_blocked' : 'invalid_argument', `${say} (${c.why})`);
 }
 
 /**
@@ -44,9 +51,13 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
   const { e, snapshotId, ref, is, ctx } = o;
   tabs.mark(e, was);
   const target = ctx.approved?.target ?? {};
+  const { orders, money } = target;
   return p.browser().press(tabs.lease(e), snapshotId, click(ref), {
     async check(now) {
       const map = await tabs.again(e, now);
+      // What is posted there is claimed before it goes, and a form that is filled in says nothing of that.
+      if (pressGateFor(map.url) !== null)
+        throw new XinuError('unsupported', 'work on this site in `browser`, or draft the post');
       const { lines, e: got } = p.store().readTx((r) => {
         // The row says `pressed` since its dispatch, and that was allowed by what was signed.
         const found = signedLines(p, r, e.id, target);
@@ -55,11 +66,16 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
         return found;
       });
       if (e.record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
-      requireAsSigned(got, { record: e.record, map, lines, given: (f) => tabs.file(e, f), ref, is });
+      requireAsSigned(got, {
+        ...{ record: e.record, map, lines, given: givenBy(tabs, got, lines), ref, is },
+        ordered: { orders, money },
+      });
       requireGoing(ctx);
     },
     // While it is sent, what stands in it leaves for nobody else, wherever the page or the site leads it.
     ...{ to: e.record?.receives ?? [], sends: true, signal: ctx.signal },
+    ...(was.map.wants === 'account' ? { makesAccount: true } : {}),
+    ...(orders === undefined ? {} : { orders: true }),
   });
 }
 /**
@@ -108,6 +124,44 @@ const lookAfter = async (tabs: ErrandTabs, e: Errand, page?: number): Promise<Lo
   }
 };
 
+/**
+ * A receipt that code has found on the page counts only when a model that reads the whole page finds nothing against it:
+ * no list of words knows every way to say "thank you, but". It never makes a receipt of what code did not take for one.
+ */
+export async function unlessTakenBack(
+  p: ErrandParts,
+  { e, ctx }: { e: Errand; ctx?: Pick<ToolContext, 'runId' | 'stepId' | 'signal'> },
+  look: Look | null,
+  said: Said,
+): Promise<Said> {
+  if (said.state !== 'accepted' || look === null) return said;
+  const { bot, space, threadId } = e;
+  const runId = ctx?.runId ?? e.runId;
+  const read = await p
+    .reads(
+      {
+        ...{ of: { runId, bot, space, threadId }, ...(ctx === undefined ? {} : { stepId: ctx.stepId }) },
+        labels: { ...NONE, spaces: [space], untrusted: true },
+        text: saidOn(look.facts, e.record?.receives ?? []).join('\n'),
+      },
+      ctx?.signal ?? new AbortController().signal,
+    )
+    // The form is out, whatever becomes of the question.
+    .catch((error: unknown) => {
+      p.log().info('errands.read', {
+        errand: e.id,
+        code: error instanceof XinuError ? error.code : 'failed',
+      });
+      return null;
+    });
+  if (read === 'received') return said;
+  const why =
+    read === null
+      ? 'nobody could check whether the page after it takes back its word of receipt'
+      : 'the page after it thanks for the form and also says that something of it is not there';
+  return { state: 'unconfirmed', said: why };
+}
+
 export interface Stepped {
   look: Look | null;
   /** `stays`: nothing has left the page. `refused`: the site did not take it. `sent`: what was to lead on has sent the form. */
@@ -135,7 +189,10 @@ export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Pro
   }
   if (went.is === 'unknown') return { look, is: 'unclear' };
   const said = outcomeOf(look, { ...about, before: tabs.before(e) });
-  if (look.map.fields.length === 0 && said.state === 'accepted') return { look, is: 'sent', said };
+  if (look.map.fields.length === 0 && said.state === 'accepted') {
+    const held = await unlessTakenBack(p, o, look, said);
+    return held.state === 'accepted' ? { look, is: 'sent', said: held } : { look, is: 'unclear' };
+  }
   // Without a word of the site for it, the page after this one is the next.
   if (look.map.page === e.plan.at) look = (await lookAfter(tabs, e, e.plan.at + 1)) ?? look;
   const { map } = look;
@@ -168,11 +225,12 @@ export async function submit(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): P
   }
   const look = await lookAfter(tabs, e);
   requireLetOut(p, e, look);
-  const said = outcomeOf(look, {
+  const found = outcomeOf(look, {
     sent: before.map.fields.map((f) => f.id),
     receives: e.record?.receives ?? [],
     before: tabs.before(e),
   });
+  const said = await unlessTakenBack(p, o, look, found);
   const after = look === null ? undefined : await printOf(p, tabs, e);
   p.store().tx((t) => {
     const now = readErrand(t, e.id);

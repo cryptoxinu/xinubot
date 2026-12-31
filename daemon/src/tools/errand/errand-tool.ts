@@ -10,6 +10,8 @@ import { TOOL, keyOf } from '../../errands/parts.ts';
 import { shownErrand, shownMap, shownPlan } from '../../errands/words-of.ts';
 import { isProvedUndone, isSentByItself } from '../../errands/fill.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
+import type { OwnerOrder } from '../../policy/types.ts';
+import { domainOf } from '../../connectors/shared/handles.ts';
 import { result } from '../browser/browser-tool.ts';
 import { NONE } from '../labels.ts';
 import { NeverBegun } from '../limits.ts';
@@ -25,6 +27,7 @@ export interface ErrandToolParts {
   parts: ErrandParts;
   errands: Errands;
   addresses(): AddressRecord;
+  ownerOrder(): OwnerOrder;
 }
 interface IdArgs {
   errandId: string;
@@ -51,7 +54,12 @@ const AGAIN = 'the site did not take it: change the plan and `ask` the owner to 
 const NEEDS_KEY: ReadonlySet<string> = new Set([
   ...['open', 'plan', 'ask', 'fill', 'operate', 'step', 'submit'],
 ]);
-const OUTSIDE = { effect: 'external_effect', reach: 'others', labels: 'per_result' } as const;
+const OUTSIDE = {
+  effect: 'external_effect',
+  reach: 'others',
+  deletes: false,
+  labels: 'per_result',
+} as const;
 
 /** Web forms for the owner: the bot plans, the owner signs one sheet, and code types and sends what stands on it (L46a). */
 export function errandTool(o: ErrandToolParts): Tool {
@@ -85,16 +93,38 @@ export function errandTool(o: ErrandToolParts): Tool {
           : 'nothing is typed yet: first name the one button of each page in `undecided`, with `plan` and `buttons`, or with `ask` and `control` where its class is unknown',
     });
   };
+  // A mail gives this exact link to the form tool alone. It still needs the owner's order before navigation.
+  const formSource = async (threadId: string, url: string) => {
+    const record = o.addresses();
+    const facts = await record.facts(threadId, url);
+    const mail = await record.formMail(threadId, url);
+    const address =
+      mail === undefined
+        ? facts
+        : { ...facts, unchanged: true, siteGiven: true, composedLength: 0, learnedFrom: mail.from };
+    return { address, mail };
+  };
   const open = async (args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const a = args as { address: string; purpose: string; for?: string };
-    const { learnedFrom } = await o.addresses().facts(ctx.threadId, a.address);
-    const e = errands.begin(a, ctx, learnedFrom);
+    const { address, mail } = await formSource(ctx.threadId, a.address);
+    const sender = mail?.sender;
+    const origin = URL.parse(a.address)?.origin ?? '';
+    const order = await o.ownerOrder().of({
+      ...{ runId: ctx.runId, stepId: ctx.stepId, tool: TOOL, operation: 'open', effect: 'read' },
+      ...{ subject: null, risks: [], machine: 'host', account: null },
+      target: { url: a.address, origin, ...(sender === undefined ? {} : { sender: domainOf(sender) }) },
+      address,
+      payload: new TextEncoder().encode(
+        `Open the form ${a.address}${sender === undefined ? '' : ` from ${sender}`}`,
+      ),
+    });
+    const from = mail === undefined ? address.learnedFrom : (sender ?? 'a mail');
+    const e = errands.begin(a, ctx, {
+      ...(from === undefined ? {} : { from }),
+      ...(mail !== undefined || order.answer !== 'nobody could say' ? { order } : {}),
+    });
     if (e.state === 'proposed')
-      return waits(
-        ctx,
-        e,
-        'the owner did not name this address: they decide on the card whether it is opened',
-      );
+      return waits(ctx, e, 'the owner did not ask for this: they decide on the card whether it is opened');
     if (e.state !== 'planning') return status(e, ctx);
     return readForm(e.id, ctx);
   };
@@ -200,7 +230,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     name: TOOL,
     about: 'a form on the web',
     description:
-      'Fills in and sends a form on a web page for the owner: applications, sign-ups, requests, free bookings. `open` reads it, `plan` says what goes into each field, `ask` gets one signature, then `fill`, `step` and `submit`. It types only what the owner signed, and sends once.',
+      'Fills in and sends a form on a web page for the owner: applications, sign-ups, requests, bookings, orders. `open` reads it, `plan` says what goes into each field, `ask` gets one signature, then `fill`, `step` and `submit`. It types only what the owner signed, and sends once.',
     load: 'deferred',
     localSummary: 'Fills in web forms from one sheet that the owner signs, and sends each once',
     operations: {
@@ -220,11 +250,17 @@ export function errandTool(o: ErrandToolParts): Tool {
           },
           ['errandId'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result', maxChars: MOST_CHARS },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result', maxChars: MOST_CHARS },
       },
       ask: {
         schema: object({ errandId: id, control: text(20) }, ['errandId']),
-        ...{ effect: 'internal_write', labels: 'per_result', waits: true, maxChars: MOST_CHARS },
+        ...{
+          effect: 'internal_write',
+          deletes: false,
+          labels: 'per_result',
+          waits: true,
+          maxChars: MOST_CHARS,
+        },
       },
       fill: { schema: ONE, ...OUTSIDE, timeoutMs: FILL_MS, maxChars: MOST_CHARS },
       operate: {
@@ -245,7 +281,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       step: { schema: PRESS, ...OUTSIDE, timeoutMs: PRESS_MS, maxChars: MOST_CHARS },
       submit: { schema: PRESS, ...OUTSIDE, timeoutMs: PRESS_MS, maxChars: MOST_CHARS },
       status: { schema: ONE, effect: 'read', labels: 'per_result' },
-      close: { schema: ONE, effect: 'internal_write', labels: 'per_result' },
+      close: { schema: ONE, effect: 'internal_write', deletes: false, labels: 'per_result' },
     },
     summary: (op) =>
       ({
@@ -268,7 +304,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       return {
         ...{ ...plain, target: { url: address, origin } },
         payload: new TextEncoder().encode(`Open the form ${address}`),
-        address: await o.addresses().facts(ctx.threadId, address),
+        address: (await formSource(ctx.threadId, address)).address,
       };
     },
 

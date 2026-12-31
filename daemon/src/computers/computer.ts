@@ -9,11 +9,13 @@ import type {
 import { ACTIVE } from '../engine/rows.ts';
 import type { EngineSignals } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { ownerPressed } from '../gateway/owner-act.ts';
 import type { OwnerSignedCheck } from '../gateway/ports.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, EngineControl, Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { GIVEN_BACK } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { Gate, type Change } from './gate.ts';
 import { proves } from './proof.ts';
@@ -92,8 +94,21 @@ export class Computer {
       ...{ id, source, clock, log, from: row, recording: this.#recording },
       info: () => this.info(),
       signed: (v, s, then) =>
-        this.#keep((t) => this.#put(t, then(parts.signed().check(t, s, ['takeover'], v.deviceId)))),
+        this.#keep((t) => {
+          const change = then(parts.signed().check(t, s, ['takeover'], v.deviceId));
+          if (change.holds !== undefined)
+            ownerPressed(t, { kind: 'takeover', ref: change.holds, deviceId: v.deviceId });
+          return this.#put(t, change);
+        }),
       write: (c) => this.#keep((t) => this.#put(t, c)),
+      thawed: (gen) => {
+        if (!this.#row.thawPending || this.#row.gen !== gen) return;
+        this.#keep(() => {
+          const row = { ...this.#row };
+          delete row.thawPending;
+          return row;
+        });
+      },
       proves: (p) => proves(id, p),
       changed: () => {
         this.steps.clear();
@@ -143,9 +158,12 @@ export class Computer {
       if (before.closed) this.#helped(t);
     }
     this.#announce(t, state);
+    // Commit the pending hand-back with the owner's decision. A new take supersedes it.
+    const thawPending = this.source.source === 'mac' && !closed && (before.closed || before.thawPending);
     const bot = info?.work?.bot ?? (closed ? before.bot : undefined);
     return {
       ...{ gen: state.gen, since: state.since, barred, closed, runs, name: info?.name ?? before.name },
+      ...(thawPending ? { thawPending: true as const } : {}),
       ...(paused === undefined ? {} : { paused }),
       ...(closed && state.holder !== 'owner' && before.asked === true ? { asked: true as const } : {}),
       ...(bot === undefined ? {} : { bot }),
@@ -174,7 +192,7 @@ export class Computer {
       privateSources: [`computer:${this.id}`],
     };
     const step = t.prepare('SELECT id FROM steps WHERE run_id = ? ORDER BY n DESC LIMIT 1').get([runId]);
-    this.#p.labels().add(t, threadId, labels, String(step?.['id'] ?? ''));
+    this.#p.labels().add(t, threadId, labels, String(step?.['id'] ?? ''), GIVEN_BACK);
     const line = back.line?.trim().slice(0, LINE) ?? '';
     const said = line === '' ? '' : this.#p.redactor().redact(line, 'store', { thread: threadId }).text;
     this.#p.signals().handedBack(t, runId, {

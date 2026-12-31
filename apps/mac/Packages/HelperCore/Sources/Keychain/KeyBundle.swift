@@ -1,28 +1,22 @@
 import Foundation
+import XinuProtocol
+import XinuSigning
 
-/// The Keychain item `backup.key`: what seals and opens the backups. It follows from the key on the owner's paper, which
-/// is never stored, and does not lead back to it.
-public struct KeyBundle: Codable, Sendable, Equatable {
-  /// An X25519 secret in the form of the program `age`.
-  public let ageIdentity: String
-  /// 32 bytes, base64url.
-  public let macKey: String
-  /// Of the public half. It may be shown.
-  public let fingerprint: String
-  /// The public half of the pair that opens the vault when no device is left (R-315).
-  public let vaultPoint: String?
-  /// The public half of the second lock of an export (R-532), in the form of the program `age`.
-  public let exportPub: String?
+public typealias KeyBundle = XinuSigning.KeyBundle
 
-  public init(
-    ageIdentity: String, macKey: String, fingerprint: String, vaultPoint: String? = nil,
-    exportPub: String? = nil
-  ) {
-    self.ageIdentity = ageIdentity
-    self.macKey = macKey
-    self.fingerprint = fingerprint
-    self.vaultPoint = vaultPoint
-    self.exportPub = exportPub
+extension KeyBundle {
+  /// As a device of the owner made it from their key and sent it: the JSON of a bundle, in a text.
+  init(sent value: JSONValue) throws {
+    guard let text = value.text, text.utf8.count <= 4096,
+      let bundle = try? JSONDecoder().decode(KeyBundle.self, from: Data(text.utf8)),
+      bundle.ageIdentity.hasPrefix("AGE-SECRET-KEY-1"), !bundle.fingerprint.isEmpty,
+      // 32 bytes as base64url.
+      bundle.macKey.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+    else {
+      // What was wrong with it could quote it.
+      throw HelperFailure(.invalidArgument, "this is no working key of a recovery key")
+    }
+    self = bundle
   }
 
   /// Whether both came from one recovery key.
@@ -31,19 +25,20 @@ public struct KeyBundle: Codable, Sendable, Equatable {
   }
 }
 
-extension KeyBundle: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-  public var description: String { "the backup key \(fingerprint)" }
-  public var debugDescription: String { description }
-  public var customMirror: Mirror { Mirror(self, children: ["fingerprint": fingerprint]) }
-}
-
 extension Secrets {
   static let backupKey = "backup.key"
   static let vaultPoint = "vault.recovery_pub"
+  static let incomingKey = "backup.incoming"
 
   /// Nil when no key was made on this Mac or typed in.
-  public func backupKey() throws -> KeyBundle? {
-    guard let data = try vault.read(Self.backupKey) else { return nil }
+  public func backupKey() throws -> KeyBundle? { try bundle(Self.backupKey) }
+  /// Of the copy that is on its way back here. Nothing is sealed or opened with it before the copy is in place.
+  public func incomingKey() throws -> KeyBundle? { try bundle(Self.incomingKey) }
+  public func keepIncomingKey(_ bundle: KeyBundle) throws {
+    try vault.write(Self.incomingKey, JSONEncoder().encode(bundle))
+  }
+  private func bundle(_ name: String) throws -> KeyBundle? {
+    guard let data = try vault.read(name) else { return nil }
     guard let bundle = try? JSONDecoder().decode(KeyBundle.self, from: data) else {
       throw HelperFailure(.toolFailed, "the backup key in the Keychain cannot be read")
     }

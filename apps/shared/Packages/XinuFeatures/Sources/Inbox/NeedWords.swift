@@ -40,7 +40,9 @@ enum NeedWords {
     case .question(let question): return first(question.prompt) ?? "A question for you"
     case .draft(let draft): return "A draft to \(recipient(draft) ?? "look at")"
     case .challenge(let challenge): return "A check on \(challenge.site)"
-    case .secretForm(let form): return "Fill in: \(VaultWords.kind(form.itemKind).lowercased())?"
+    case .secretForm(let form):
+      if let company = form.once { return "Sign in at \(company)?" }
+      return "Fill in: \(VaultWords.kind(form.itemKind).lowercased())?"
     case .signIn(let ask):
       // The address says whose page it is. A name that somebody gave it could say anything.
       return SiteAsk(card.id, ask).map { "Sign in to \($0.name)?" } ?? "Sign in again?"
@@ -59,6 +61,9 @@ enum NeedWords {
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .screenHelp(let help): return first(help.question) ?? "Your bot needs your hand"
+    case .redactReview: return "Are these all the places to black out?"
+    case .fileHandoff(let handoff): return handoff.wanted
+    case .find(let find): return find.title
     case .file(let file): return file.name
     case .files(let files): return FilesModule.title(files)
     case .notice(let notice): return notice.text
@@ -84,9 +89,12 @@ enum NeedWords {
         $0.sheet.purpose + (all.count == 1 ? "" : ", and \(all.count - 1) more")
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
+    case .find(let find): return find.why
     case .errand(let errand): return "\(errand.purpose) (\(ErrandWords.site(errand.site)))"
     case .call(let call): return "\(CallWords.line(call)): \(call.asks)"
     case .files(let files): return files.request
+    case .redactReview(let review): return RedactReviewModule.line(review)
+    case .fileHandoff(let handoff): return handoff.name
     case .signIn(let account) where account.of == .site: return SiteWords.card(account.reason)
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }

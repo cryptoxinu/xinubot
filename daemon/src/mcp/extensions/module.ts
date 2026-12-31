@@ -1,11 +1,13 @@
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import type { Importer, Importers } from '../../bots/import/registry.ts';
+import { WORK } from '../../desk/work-open.ts';
 import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
 import { mountExtensions } from '../../gateway/routes/extensions.ts';
 import type { DaemonModule } from '../../host.ts';
-import { onPolicyChange, onPolicyConfirm } from '../../policy/index.ts';
+import { registerSystemJob } from '../../engine/registry.ts';
+import { onPolicyChange, onPolicyConfirm, registerFacts } from '../../policy/index.ts';
 import type { ChangedItem } from '../../policy/registries.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { scriptIn } from '../../skills/scripts.ts';
@@ -13,10 +15,13 @@ import { SKILL_KEY, settingIn } from '../../skills/settings.ts';
 import { InstalledSkills } from '../../skills/sources/installed.ts';
 import type { Store } from '../../store/index.ts';
 import type { Folders } from '../../tools/paths/folders.ts';
+import { PLUG_IN_TOOL, plugInLinks, plugInTool } from '../../tools/plug-in/index.ts';
+import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { ServerIds } from '../begin.ts';
+import type { PlugInServers } from '../from-plug-in.ts';
 import { PinnedCopies } from '../pinned-copy.ts';
-import { requireNoKey } from './git/address.ts';
+import { requireNoKey, requireNoKeyIn } from './git/address.ts';
 import { GitFetcher } from './git/fetch.ts';
 import { PlugIns } from './plug-ins.ts';
 import { currentOf, reportOf, versionsOf } from './rows.ts';
@@ -24,13 +29,22 @@ import { filesOfSource, inputOf } from './source.ts';
 import { CONTAINERS, notNow } from './types.ts';
 import { outsideName } from '../../policy/outside-name.ts';
 
+declare module '../../host.ts' {
+  interface PortMap {
+    extensions: {
+      /** Looks whether a repository has something newer under the name that the owner gave, and asks them. */
+      lookForNewer(): Promise<void>;
+    };
+  }
+}
+
 /** The key of a part that runs code, which nobody can sign yet: `extension:<id>:<part>`. */
 const PARTS = 'extension:';
 
 const notBuilt = (): never => {
   throw new XinuError(
     'unsupported',
-    'Not yet: programs that come with a plug-in run only once Xinu Bot has containers',
+    'Not yet: programs that come with a plug-in run only once the bot has a Mac of its own',
     { kind: 'not_built', lane: CONTAINERS },
   );
 };
@@ -47,7 +61,7 @@ function checkSkill(r: Reader, { key, value }: ChangedItem): void {
   if (scriptIn(key) !== null) return notBuilt();
   const set = settingIn(value);
   if (set === null) return; // the rule of the skills refuses it
-  if (Object.keys(set.scripts).length > 0) return notBuilt();
+  if (!WORK.open && Object.keys(set.scripts).length > 0) return notBuilt();
   if (!set.enabled) return;
   const p = currentOf(r, at.id);
   if (p?.state !== 'installed')
@@ -74,7 +88,14 @@ function blobOf(body: JsonObject): string | null {
   return files?.kind === 'archive' ? files.blob : null;
 }
 
-/** Plug-ins of somebody else (L28b): imported as data, installed and turned on by two signatures, and never run. */
+declare module '../../host.ts' {
+  interface PortMap {
+    /** The servers that came with the plug-ins that are installed (R-729). */
+    plugInServers: PlugInServers;
+  }
+}
+
+/** Plug-ins of somebody else (L28b): imported as data. Their programs run only in the bot's own Mac after approval. */
 export function extensionsModule(o: {
   /** The data folder. */
   folder: string;
@@ -89,6 +110,7 @@ export function extensionsModule(o: {
     core: false,
     // Only what is always there. The others can be off, and Xinu Bot starts without them: what needs one says so.
     requires: ['policy', 'audit', 'quotas', 'redactor', 'blobs'],
+    wants: ['mcpHub'],
     wire(h) {
       const store = (): Store => h.store;
       const folders = (): Folders => h.optional('folders') ?? notNow('folders');
@@ -99,10 +121,12 @@ export function extensionsModule(o: {
       const clean = (text: string): string => h.port('redactor').redact(text, 'store', { thread: null }).text;
       const made = new PlugIns({
         ...{ store, clock: h.clock, log: () => h.log, copies },
+        nameOf: (r, bot) => h.optional('roster')?.find(r, bot)?.file?.name ?? bot,
         ids: new ServerIds(store, (id) => copies.isOfOther(id, 'plugIn')),
         ...{ blobs: () => h.port('blobs'), folders },
         ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
         clean,
+        disconnect: (t, id) => h.optional('mcpHub')?.withoutPlugIn(t, id),
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
         git: new GitFetcher(
           new Http({
@@ -113,6 +137,7 @@ export function extensionsModule(o: {
         ),
       });
       plugIns = made;
+      h.provide('plugInServers', made);
       const importer: Importer = {
         kind: 'extension',
         // It can wait for a server on the web.
@@ -121,6 +146,10 @@ export function extensionsModule(o: {
         check(r, body, deviceId) {
           const { source, space } = inputOf(body);
           if (source.kind === 'git') requireNoKey(source, clean);
+          if (source.kind === 'link') {
+            requireNoKeyIn('link', source.link, clean);
+            requireNoKeyIn('version', source.version ?? '', clean);
+          }
           const files = filesOfSource(source);
           if (files?.kind === 'archive') {
             const seen = new Files({ store: h.store, r, deviceId, now: h.clock.now() });
@@ -147,6 +176,16 @@ export function extensionsModule(o: {
         i.register(importer);
         imports = i;
       });
+      h.extend('toolRegistry', (r) =>
+        r.register(
+          plugInTool({
+            ...{ store, importers: () => imports ?? notNow('importers') },
+            addresses: () => h.optional('addressRecord') ?? notNow('addressRecord'),
+          }),
+        ),
+      );
+      registerFacts(PLUG_IN_TOOL, '*', ['address']);
+      registerLinks(PLUG_IN_TOOL, plugInLinks);
       h.extend('proposals', (p) =>
         p.addApplier({
           kind: 'extension',
@@ -157,13 +196,21 @@ export function extensionsModule(o: {
           refused: (t, proposal) => made.refuse(t, proposal),
         }),
       );
+      const lookForNewer = (): Promise<void> =>
+        made.lookForNewer((input) => imports?.begin('extension', input));
+      h.provide('extensions', { lookForNewer });
+      registerSystemJob('plug-ins.newer', 'daily@03:50', lookForNewer);
       h.extend('skills', (s) => s.addSource(new InstalledSkills(made)));
       // While the skills are off, the policy itself refuses such a key: nobody would carry it out.
       onPolicyChange('thing_setting', { check: checkSkill, words: wordsOf }, SKILL_KEY);
       // Nothing with such a key is ever in force: whoever asks for it hears why.
       onPolicyChange('thing_setting', { check: notBuilt }, PARTS);
       onPolicyConfirm('thing_setting', PARTS, notBuilt);
-      mountExtensions({ plugIns: made, proposals: () => h.optional('proposals') });
+      mountExtensions({
+        plugIns: made,
+        proposals: () => h.optional('proposals'),
+        home: () => h.optional('homeRepo'),
+      });
     },
     async work(h) {
       unhook ??= h.store.onCommit((events) => {

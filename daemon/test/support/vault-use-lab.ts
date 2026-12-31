@@ -6,11 +6,11 @@ import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
 import type { CheckoutOptions } from '../../src/checkout/module.ts';
 import { findRow } from '../../src/connections/rows.ts';
-import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
+import { type CodeReader, type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { documentsModule } from '../../src/documents/module.ts';
-import type { DaemonModule } from '../../src/host.ts';
+import type { DaemonModule, Host } from '../../src/host.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
 import { vaultUseModule } from '../../src/vault/use/module.ts';
@@ -175,6 +175,7 @@ export async function useLab(
   turns: Turn[] | ((seen: Seen) => Turn | undefined),
   o: {
     isOpen?: boolean;
+    background?: boolean;
     again?: UseLab;
     shows?: () => string | Promise<string>;
     web?: FixtureWeb;
@@ -229,6 +230,7 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
+    background: o.background ?? false,
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
     ...(o.messages === undefined
@@ -247,17 +249,21 @@ export async function useLab(
                       ...{ isOpen: o.isOpen ?? true, fill: played(page) },
                       ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
                     })
-                  : m.name === 'credentials_codes' && o.texts !== undefined
-                    ? withTexts(m, o.texts)
-                    : o.channel === undefined
-                      ? (o.swap?.(m) ?? m)
-                      : withInvented(m, o.channel),
+                  : o.channel === undefined
+                    ? (o.swap?.(m) ?? m)
+                    : withInvented(m, o.channel),
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined
       ? {}
       : { again: { root: before.root, secrets: Object.fromEntries(before.mac.secrets), mac: before.mac } }),
   });
+  if (o.texts !== undefined) {
+    const codes = d.host.port('textCodes');
+    const reader = withTexts(d.host, o.texts);
+    t.mock.method(codes, 'latestCode', reader.latestCode.bind(reader));
+    t.mock.method(codes, 'codesSince', reader.codesSince.bind(reader));
+  }
   const { phone, mac } = d;
   if (o.messages !== undefined) {
     o.messages.vault = mac.vault;
@@ -332,32 +338,28 @@ function withInvented(m: DaemonModule, channel: FixtureChannel): DaemonModule {
 }
 
 /** The seam at which a Mac with the owner's messages hangs (`textCodes`). */
-const withTexts = (m: DaemonModule, sent: readonly SentCode[]): DaemonModule => ({
-  ...m,
-  wire(h) {
-    const asked = (may: (r: Reader) => boolean): readonly SentCode[] => (h.store.readTx(may) ? sent : []);
-    const now = (): number => h.clock.now();
-    h.provide('textCodes', {
-      latestCode: (q, proof) => {
-        const its = asked(
-          (r) =>
-            signInOf(r, q, proof, { now: now(), over: false }) !== null && codeRule()?.reads(r, q) === true,
-        );
-        return Promise.resolve(its.find((c) => c.sender === q.sender)?.code ?? null);
-      },
-      codesSince: ({ space, account }, proof) =>
-        Promise.resolve([
-          ...asked((r) => {
-            // Every place of the space is asked, a key of a model too: only the chats have texts.
-            if (findRow(r, account)?.kind !== 'messages') return false;
-            const signIn = signInOf(r, { space }, proof, { now: now(), over: true });
-            return signIn !== null && codeRule()?.compares(r, { space, account: signIn.account }) === true;
-          }),
-        ]),
-    });
-    m.wire(h);
-  },
-});
+function withTexts(h: Host, sent: readonly SentCode[]): CodeReader {
+  const asked = (may: (r: Reader) => boolean): readonly SentCode[] => (h.store.readTx(may) ? sent : []);
+  const now = (): number => h.clock.now();
+  return {
+    latestCode: (q, proof) => {
+      const its = asked(
+        (r) =>
+          signInOf(r, q, proof, { now: now(), over: false }) !== null && codeRule()?.reads(r, q) === true,
+      );
+      return Promise.resolve(its.find((c) => c.sender === q.sender)?.code ?? null);
+    },
+    codesSince: ({ space, account }, proof) =>
+      Promise.resolve([
+        ...asked((r) => {
+          // Every place of the space is asked, a key of a model too: only the chats have texts.
+          if (findRow(r, account)?.kind !== 'messages') return false;
+          const signIn = signInOf(r, { space }, proof, { now: now(), over: true });
+          return signIn !== null && codeRule()?.compares(r, { space, account: signIn.account }) === true;
+        }),
+      ]),
+  };
+}
 
 /** Every place that the daemon leaves something in, what the model was told, and the log. */
 export const placesOf = ({ d }: UseLab): Map<string, Buffer | string> =>

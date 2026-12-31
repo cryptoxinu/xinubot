@@ -121,7 +121,7 @@ test('manifest.local_wins: what the owner set, and what is closed at the Mac, ho
   p.item('thing_setting', key, 'block');
   assert.equal(await answer(call()), 'block');
   p.item('thing_setting', key, null);
-  assert.equal(await answer(call({ risks: ['purchase'] })), 'block', 'a hard block');
+  assert.equal(await answer(call({ risks: ['purchase'] })), 'ask', 'a purchase never goes by itself');
   p.item('bot_permission', 'primary.tools.allow', ['fixture_read']);
   assert.equal(await answer(call()), 'block', 'the tools of the bot');
   p.item('bot_permission', 'primary.tools.allow', null);
@@ -156,6 +156,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     async docs({ answer }) {
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'docs'));
       return answer(other({ operation: 'steer_app', target: { path: '/apps' } }));
+    },
+    // A folder on the Mac must be picked and signed even when this space has full access.
+    async files({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'files'));
+      return answer(other({ operation: 'choose_folder', target: { path: '/folder' } }));
     },
     // Nor does one reach the copies that models see.
     async media({ answer }) {
@@ -205,9 +210,14 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     ),
     // The owner's own hand signs in, and what is stored for it goes out only on a yes.
     async 'sign_in.sign_in'({ answer, call }) {
-      assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
+      assert.equal(isOn('sign_in', 'sign_in'), false);
       return answer(call(risk('credential_release')));
     },
+    'sign_in.sign_out': ({ answer }) => (
+      assert.equal(isOn('sign_in', 'sign_out'), false),
+      answer(other({ operation: 'sign_out', target: { path: '/login' } }))
+    ),
+    // The same for what a bot has put into a request or a command without seeing it.
     // Each item of the vault has its own choice, and so has each card. `always.*` in `test/vault-use`, `pay.*` in `test/checkout`.
     async 'vault.use'({ answer, call }) {
       assert.equal(isOn('vault', 'use'), false);
@@ -249,7 +259,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   };
   // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`,
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
-  // `leave.asks` in `test/mail/leave.test.ts`.
+  // `leave.asks` in `test/mail/leave.test.ts`, `x.delete_own` in `test/x/correct.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   // `system.full_access` in `test/systems/daemon.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable', 'system.propose'];
@@ -262,6 +272,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     'browser.act',
     'calendar.respond',
     'mail.leave_list',
+    'x.delete_own',
     ...planning,
   ];
   assert.deepEqual(

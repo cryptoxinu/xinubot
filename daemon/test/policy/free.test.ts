@@ -25,6 +25,10 @@ import { NO_LABELS } from '../support/temp-store.ts';
 const ITEMS: readonly [tool: string, op: string, rule: string][] = [
   ['mail', 'label', 'free.label'],
   ['mail', 'archive', 'free.archive'],
+  ['mail', 'save_draft', 'free.draft'],
+  ['things', 'add', 'free.todo'],
+  ['bear', 'add', 'free.note'],
+  ['bear', 'change', 'free.note'],
   ['calendar', 'create', 'free.event'],
   ['reminders', 'create', 'free.reminder'],
 ];
@@ -279,10 +283,11 @@ test('free.claims', async (t) => {
       }
     },
   );
-  await t.test('one that says it is about money is blocked, whoever says it', async (t) => {
+  await t.test('one that says it is about money needs a yes even when no reader is available', async (t) => {
     const { judge } = await table(t);
     const d = await judge(other({ reach: 'money' }));
-    assert.deepEqual([d.answer, ruleIds(d)], ['block', ['hard.purchase']]);
+    assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, ['once', 'deny']]);
+    assert.ok(ruleIds(d).includes('hard.purchase'));
   });
 });
 

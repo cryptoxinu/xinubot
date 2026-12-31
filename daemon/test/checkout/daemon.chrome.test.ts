@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Browser } from '../../src/browser/service.ts';
 import { browser, cardComes, cards } from '../support/browser-turns.ts';
 import { CODE, NUMBER, buys } from '../support/checkout-lab.ts';
 import { noChrome } from '../support/chrome-lab.ts';
@@ -72,7 +73,14 @@ test(
   async (t) => {
     const web = await startFixtureWeb(t);
     const paid: URLSearchParams[] = [];
-    web.set('/checkout', { body: shopPage() });
+    web.set('/checkout', {
+      body: shopPage()
+        .replace('<button>', '<button disabled>')
+        .replace(
+          '<form method',
+          '<form oninput="this.querySelector(\'button\').disabled = !this.elements.cvc.value" method',
+        ),
+    });
     web.set('/pay', (_n, r) => {
       paid.push(new URLSearchParams(r.body));
       return { body: THANKS };
@@ -108,6 +116,58 @@ test(
     assert.deepEqual([...finds(NUMBER, everywhere(lab)), ...finds(BARE, everywhere(lab))], []);
     await d.stop();
     assert.deepEqual(finds(BARE, filesIn(d.root)), [], 'when all has ended');
+  },
+);
+
+test('cart.stored: a shop card selected throughout never gets charged', { skip: noChrome }, async (t) => {
+  const web = await startFixtureWeb(t);
+  const controls =
+    '<label><input type=radio name=payment_method value=pm_old checked>Visa ending 4321</label><label><input type=radio name=payment_method value=new_card>New card</label>';
+  web.set('/checkout', { body: shopPage(BILL, controls + FIELDS) });
+  web.set('/pay', { body: THANKS });
+  const lab = await start(t, web, (x) => [
+    browser({ op: 'open', url: SHOP + '/checkout' }),
+    paysIn(x),
+    says('I stopped.'),
+  ]);
+  const { d } = lab;
+  assert.equal(await d.ask(await d.thread(), 'Buy the mug at ' + SHOP + '/checkout.'), 'succeeded');
+  assert.match(lab.heard(), /choose New card/i);
+  assert.equal(web.hits('/pay'), 0);
+  assert.equal(d.mac.vault.releases.asked.length, 0);
+});
+
+test(
+  'cart.method: a changed payment option stops a grouped total before submission',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    const bill = BILL.replace('€14.50', '1\u202f230.60 EUR').replace('€18.40', '1\u00a0234.50 EUR');
+    const controls =
+      '<label><input type=radio name=method value=card checked>Card</label><label><input type=radio name=method value=other>Account</label>';
+    web.set('/checkout', {
+      body: shopPage(
+        bill,
+        controls + FIELDS,
+        '<script>document.forms[0].elements.cvc.oninput=()=>{document.forms[0].elements.method.value="other"}</script>',
+      ),
+    });
+    web.set('/pay', { body: THANKS });
+    const lab = await start(t, web, (x) => [
+      browser({ op: 'open', url: SHOP + '/checkout' }),
+      paysIn(x),
+      says('Please check the selection.'),
+    ]);
+    const { d } = lab;
+    const run = (await d.phone.send(await d.thread(), 'Buy the mug at ' + SHOP + '/checkout.'))[
+      'runId'
+    ] as string;
+    assert.equal(await d.settled(run), 'needs_owner');
+    assert.match(lab.card().payload, /^Pay 1,234\.50 EUR/);
+    await lab.allow();
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded');
+    assert.equal(web.hits('/pay'), 0);
+    assert.match(lab.heard(), /Nothing was paid/);
   },
 );
 
@@ -216,16 +276,25 @@ test(
   { skip: noChrome },
   async (t) => {
     const web = await startFixtureWeb(t);
-    let isContent = false;
+    const creq = Buffer.from(
+      JSON.stringify({
+        messageType: 'CReq',
+        messageVersion: '2.2.0',
+        challengeWindowSize: '05',
+        acsTransID: '10000000-0000-4000-a000-000000000000',
+        threeDSServerTransID: '20000000-0000-4000-a000-000000000000',
+      }),
+    ).toString('base64url');
     web.set('/checkout', { body: shopPage() });
     web.set('/pay', {
-      body: `<title>Bank</title><script>location.href = '${FRAMES}/3ds'</script>`,
+      body: `<title>Bank</title><form method=post action="${FRAMES}/3ds"><input type=hidden name=creq value="${creq}"></form><script>document.forms[0].submit()</script>`,
     });
-    web.set('/3ds', () => ({
-      body: isContent
-        ? `<script>location.href = '${SHOP}/thanks'</script>`
-        : '<title>Your bank</title><h1>Confirm this payment in the app of your bank</h1><script>setTimeout(() => location.reload(), 1500)</script>',
-    }));
+    web.set('/3ds', {
+      body: '<title>Your bank</title><form method=post action="/verify"><button name=choice value=yes>Confirm at bank</button></form>',
+    });
+    web.set('/verify', {
+      body: `<form method=post action="${SHOP}/thanks"><input type=hidden name=result value=confirmed></form><script>document.forms[0].submit()</script>`,
+    });
     web.set('/thanks', { body: THANKS });
     const lab = await start(t, web, (x) => [
       browser({ op: 'open', url: `${SHOP}/checkout` }),
@@ -237,9 +306,22 @@ test(
     assert.equal(await d.settled(run), 'needs_owner', lab.heard().slice(-900));
     await lab.allow();
     await cardComes(d, 'challenge', () => lab.heard().slice(-400));
-    isContent = true;
+    const sent = web.asked.find((r) => r.path === '/3ds');
+    assert.deepEqual([sent?.method, sent?.body], ['POST', 'creq=' + creq]);
+    const bank = (d.host.port('browser') as Browser).tabs.all.find((o) => o.hold === 'owner_sign_in')?.page;
+    assert.ok(bank);
+    await bank.page.getByRole('button', { name: 'Confirm at bank' }).click({ timeout: 5000 });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     assert.match(lab.heard(), /A-10294/);
+    assert.deepEqual(
+      web.asked
+        .filter((r) => r.path === '/verify' || r.path === '/thanks')
+        .map((r) => [r.method, r.path, r.body]),
+      [
+        ['POST', '/verify', 'choice=yes'],
+        ['POST', '/thanks', 'result=confirmed'],
+      ],
+    );
     assert.equal(web.hits('/pay'), 1);
   },
 );

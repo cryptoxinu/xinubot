@@ -28,9 +28,11 @@ export function whereabouts(b: Attached): string {
   const at = `at in/${placedName(b)}`;
   const kind = unreadKind(b.name, b.mediaType);
   if (kind === null) return at;
-  if (kind === 'sound')
-    return `${at}, not read: nothing here can watch a film or listen to a recording yet. Say so, and ask for a still picture of it or for its words`;
   const by = readerOf(extname(b.name));
+  if (kind === 'sound')
+    return by === undefined
+      ? `${at}, not read: nothing here can watch a film or listen to a recording yet. Say so, and ask for a still picture of it or for its words`
+      : `${at}, not read; ${by} writes down what is said in it. Nothing here sees the pictures of a film`;
   return `${at}, not read${by === undefined ? ': no tool here can read this kind yet' : `; ${by} reads it`}`;
 }
 
@@ -44,12 +46,19 @@ export function heldFile(
   digest: string,
   { runId, threadId }: { runId?: string; threadId: string },
 ): KnownFile | null {
-  const isOnlyChosen =
-    runId !== undefined &&
-    isOfOtherPick(r, digest, { runId, threadId }) &&
-    !(linkedInput()?.files(r, runId) ?? []).some((f) => f.blob === digest);
-  return isOnlyChosen ? null : givenFile(r, digest, { ...(runId === undefined ? {} : { runId }), threadId });
+  if (runId === undefined) return givenFile(r, digest, { threadId });
+  return isOnlyChosen(r, digest, { runId, threadId }) ? null : givenFile(r, digest, { runId, threadId });
 }
+/**
+ * Whether these bytes are here only because the owner chose them for another run, and this one goes on without them (L47,
+ * rule 16). Whoever takes a file by a digest that a model names asks this, wherever else the file was shown.
+ */
+export const isOnlyChosen = (
+  r: Pick<Tx, 'prepare'>,
+  digest: string,
+  at: { runId: string; threadId: string },
+): boolean =>
+  isOfOtherPick(r, digest, at) && !(linkedInput()?.files(r, at.runId) ?? []).some((f) => f.blob === digest);
 /** The same without a look at who chose it, for a search that only names it on a card. */
 export function givenFile(
   r: Pick<Tx, 'prepare'>,

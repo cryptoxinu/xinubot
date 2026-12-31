@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
+import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp, isMine, typed } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -18,7 +19,7 @@ interface Lab extends Paired {
   proof: () => unknown;
 }
 async function lab(t: TestContext): Promise<Lab> {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   return {
     ...p,
     thread: p.g.thread(),
@@ -40,57 +41,90 @@ test('unlock.session: one look opens the app, and every order in it is proved', 
   }
   await phone.send(thread, 'said to Siri', { way: 'siri' });
   assert.equal(proof(), 'closed:siri', 'without the key of the session the app counts as closed');
+  await a.say(thread, 'Siri with the app open', { way: 'siri' });
+  assert.equal(proof(), 'session:' + a.id);
+  // The iPhone hands on what was said to the Watch. Its open app is no proof of who wears that.
+  for (const by of [app(), a]) {
+    await by.say(thread, 'said to the Watch', { way: 'watch' });
+    assert.equal(proof(), 'closed:watch');
+  }
   // The daemon keeps the public half alone.
   const [row] = g.rows('SELECT * FROM unlock_sessions');
   assert.equal(row?.['pub'], a.key.publicKey);
   assert.ok(!JSON.stringify(row).includes(a.key.privateText()));
 });
 
-test('unlock.session: it ends when the app closes, and what was on its way still counts for a quarter of an hour', async (t) => {
-  const { app, thread, proof, g } = await lab(t);
+test('unlock.session: a host Mac with approval off can still unlock, but cannot sign settings', async (t) => {
+  const { app, g, add } = await lab(t);
+  const mac = await add('mac');
+  isMine({ g }, mac);
+  g.host.store.tx((x) => x.prepare('UPDATE devices SET host_installed = 1 WHERE id = ?').run([mac.id]));
+  const a = app(mac);
+  assert.equal((await a.open())['state'], 'open');
+  await assert.rejects(
+    mac.change('POST', '/resume', { authority: mac.own({ kind: 'resume' }) as unknown as JsonObject }),
+    { code: 'policy_blocked' },
+  );
+});
+
+test('unlock.session: an order that found no network counts for a day after it was signed', async (t) => {
+  const { app, thread, proof, phone, g } = await lab(t);
   const a = app();
   await a.open();
-  await a.end();
-  await g.clock.advance(14 * MINUTE);
-  await a.say(thread, 'sent as the phone went dark');
+  const signed = (text: string): JsonObject => {
+    const op = randomUUID();
+    const blocks = typed(text);
+    return { clientOpId: op, blocks, session: a.proof(op, thread, blocks) } as unknown as JsonObject;
+  };
+  const [first, second] = [signed('on the train'), signed('much later')];
+  // The app is closed since: it has dropped the key, and nobody has to tell the daemon.
+  await g.clock.advance(23 * 60 * MINUTE);
+  await phone.call('POST', `/threads/${thread}/messages`, first);
   assert.equal(proof(), `session:${a.id}`);
-  await g.clock.advance(2 * MINUTE);
-  // The app has the owner in front of it, so it hears that a look is missing. Nothing is stored and nothing is held.
+  await g.clock.advance(61 * MINUTE);
+  // The app has the owner in front of it, so it hears that a look is missing. Nothing is stored.
   const before = g.rows('SELECT id FROM messages').length;
-  await assert.rejects(a.say(thread, 'much later'), OVER);
+  await assert.rejects(phone.call('POST', `/threads/${thread}/messages`, second), OVER);
   assert.equal(g.rows('SELECT id FROM messages').length, before);
-  assert.equal(g.rows('SELECT id FROM held_requests').length, 0);
-  assert.deepEqual(await a.device.change('POST', '/lock/used', { sessionId: a.id }), { open: false });
 });
 
-test('unlock.session: without use it is over, also for an app that was killed and said nothing', async (t) => {
-  const { app, thread, g } = await lab(t);
-  const a = app();
-  await a.open();
-  for (let i = 0; i < 4; i++) {
-    await g.clock.advance(10 * MINUTE);
-    assert.deepEqual(await a.device.change('POST', '/lock/used', { sessionId: a.id }), { open: true });
+test('unlock.session: a phone whose clock is days off orders as any other', async (t) => {
+  const { thread, proof, phone, g } = await lab(t);
+  for (const off of [-3 * 24 * 60 * MINUTE, 3 * 24 * 60 * MINUTE]) {
+    const a = new OpenApp(phone, () => g.clock.now() + off);
+    await a.open();
+    await a.say(thread, 'on a wrong clock');
+    assert.equal(proof(), `session:${a.id}`);
+    await g.clock.advance(25 * 60 * MINUTE);
+    await assert.rejects(a.say(thread, 'a day later'), OVER);
   }
-  await g.clock.advance(17 * MINUTE + 1);
-  assert.deepEqual(await a.device.change('POST', '/lock/used', { sessionId: a.id }), { open: false });
-  await g.clock.advance(16 * MINUTE);
-  await assert.rejects(a.say(thread, 'from the grave'), OVER);
 });
 
-test('unlock.session: a clock that is set back makes none longer', async (t) => {
-  const { app, thread, g } = await lab(t);
+test('unlock.session: correcting the host clock keeps the open app proved without another look', async (t) => {
+  const { phone, thread, g, proof } = await lab(t);
+  const at = g.clock.now();
+  const a = new OpenApp(phone, () => at);
+  await a.open();
+  g.clock.set(48 * 60 * MINUTE);
+  await a.say(thread, 'first order');
+  await a.say(thread, 'another order');
+  assert.equal(proof(), 'session:' + a.id);
+  await g.clock.advance(25 * 60 * MINUTE);
+  await assert.rejects(a.say(thread, 'expired'), OVER);
+});
+
+test('unlock.session: a clock that is set back gives nobody a session', async (t) => {
+  const { app, thread, proof, phone, g } = await lab(t);
   // The daemon takes no request from before its own start.
   await g.clock.advance(180 * MINUTE);
   const a = app();
   await a.open();
   g.clock.set(-60 * MINUTE);
-  await assert.rejects(a.say(thread, 'an hour ago'), OVER);
-  const b = app();
-  await b.open();
-  // Time passes and the time of day is turned back by as much, so that by it no time has passed.
-  await g.clock.advance(40 * MINUTE);
-  g.clock.set(-40 * MINUTE);
-  assert.deepEqual(await b.device.change('POST', '/lock/used', { sessionId: b.id }), { open: false });
+  await a.say(thread, 'the same app');
+  assert.equal(proof(), `session:${a.id}`);
+  await phone.send(thread, 'without the key', { way: 'siri' });
+  assert.equal(proof(), 'closed:siri');
+  await assert.rejects(app().say(thread, 'a session that nobody opened'), OVER);
 });
 
 test('unlock.session: it outlives a restart of the daemon, and no restore', async (t) => {
@@ -101,10 +135,8 @@ test('unlock.session: it outlives a restart of the daemon, and no restore', asyn
   await a.say(thread, 'after the restart');
   assert.equal(proof(), `session:${a.id}`);
   g.host.store.bumpEpoch('restore', 2);
-  assert.equal(
-    g.host.store.readTx((r) => g.host.port('ownerSessions').anyOpen(r)),
-    false,
-  );
+  // As after the first answer of a daemon that was restored, which names its new epoch.
+  a.device.epoch = 2;
   // One look, and the order that was refused goes out as it stands.
   const op = randomUUID();
   const words = typed('after the restore');
@@ -120,15 +152,16 @@ test('unlock.session: it outlives a restart of the daemon, and no restore', asyn
   assert.equal(proof(), `session:${b.id}`);
 });
 
-test('unlock.session: at minute sixteen one look in the open app is enough, and the same order goes on', async (t) => {
-  const { app, thread, proof, g } = await lab(t);
+test('unlock.session: the daemon keeps the newest openings of a device, and one look sends a refused order on', async (t) => {
+  const { app, thread, proof, phone, g } = await lab(t);
   const a = app();
   await a.open();
-  await g.clock.advance(34 * MINUTE);
+  for (let i = 0; i < 20; i++) await app().open();
+  assert.equal(g.rows('SELECT id FROM unlock_sessions').length, 20);
   const op = randomUUID();
   const words = typed('send Anna the times');
   const send = (from: OpenApp): Promise<JsonObject> =>
-    a.device.call('POST', `/threads/${thread}/messages`, {
+    phone.call('POST', `/threads/${thread}/messages`, {
       ...{ clientOpId: op, blocks: words as unknown as JsonObject[] },
       session: from.proof(op, thread, words),
     });
@@ -138,7 +171,6 @@ test('unlock.session: at minute sixteen one look in the open app is enough, and 
   await send(b);
   assert.equal(proof(), `session:${b.id}`);
   assert.equal(g.rows("SELECT id FROM messages WHERE role = 'owner'").length, 1);
-  assert.equal(g.rows('SELECT id FROM held_requests').length, 0);
 });
 
 test('unlock.session: a copied session, a replayed proof and changed words do nothing', async (t) => {
@@ -191,7 +223,6 @@ test('unlock.session: what opens one is a fresh signature of the approval key of
   isMine({ g }, mac);
   await assert.rejects(open(opened, mac), { code: 'bad_signature' });
   await open(opened);
-  await a.end();
   await assert.rejects(open(opened), { code: 'conflict' }, 'the same signature opens nothing again');
   const cli = await add('cli');
   await assert.rejects(open(opened, cli), { code: 'policy_blocked' });
@@ -209,13 +240,13 @@ test('unlock.session: two devices at once, and a lost one ends in the same momen
   await b.say(thread, 'from the Mac');
   assert.equal(proof(), `session:${b.id}`);
   await mac.change('POST', `/devices/${phone.id}/revoke`);
-  const [lost] = g.rows('SELECT ended_at, why FROM unlock_sessions WHERE id = ?', a.id);
-  assert.deepEqual(lost, { ended_at: g.clock.now(), why: 'revoked' });
+  assert.deepEqual(g.rows('SELECT device_id FROM unlock_sessions'), [{ device_id: mac.id }]);
   await assert.rejects(a.say(thread, 'from the thief'), { code: 'device_revoked' });
   await b.say(thread, 'still me');
   assert.equal(proof(), `session:${b.id}`);
-  // A second opening on the same device ends the first.
+  // Opened once more there: what was signed before it still arrives.
   const c = app(mac);
   await c.open();
-  assert.equal(g.rows('SELECT id FROM unlock_sessions WHERE ended_at IS NULL').length, 1);
+  await b.say(thread, 'signed a moment ago');
+  assert.equal(proof(), `session:${b.id}`);
 });

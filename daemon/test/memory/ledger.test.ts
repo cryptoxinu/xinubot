@@ -69,6 +69,33 @@ test('facts.same: said three times, in other casing and with another way to writ
   assert.equal(s.facts().length, 1);
 });
 
+test('facts.same: what came from elsewhere is the owner’s own as soon as they say it, and only then', (t) => {
+  const s = ledgerLab(t);
+  const about = { predicate: 'hobby', value: 'rowing' };
+  // Brought by an import, and one to which the owner has only said yes.
+  for (const [subject, origin] of [
+    ['Nora Blum', 'imported'],
+    ['Idris Kane', 'owner'],
+  ] as const) {
+    const brought = s.keep({ ...about, subject, origin, source: 'prp_1', direct: true });
+    assert.equal(brought.status, 'applied');
+    const unsure = s.keep({ ...about, subject, origin: 'agent', source: 'msg_1', direct: true });
+    assert.deepEqual([unsure.status, unsure.id], ['duplicate', brought.id]);
+    const said = s.keep({ ...about, subject, source: 'msg_2' });
+    assert.deepEqual([said.status, said.replaced], ['applied', brought.id]);
+    const open = s.facts(`subject = '${subject}' AND valid_to IS NULL`);
+    assert.deepEqual(
+      open.map((f) => [f.id, f.origin, f.source]),
+      [[said.id, 'owner', 'msg_2']],
+    );
+    assert.equal(
+      s.keep({ ...about, subject, source: 'msg_3' }).status,
+      'duplicate',
+      'their own word already',
+    );
+  }
+});
+
 test('facts.history: what is stated as over leaves the row in force alone', (t) => {
   const s = ledgerLab(t);
   s.keep({ subject: 'owner', predicate: 'uses/office', value: 'the south office' });
@@ -144,7 +171,8 @@ test('audience.one_writer: no code but the ledger names the column', async () =>
   const { globSync, readFileSync } = await import('node:fs');
   const cwd = join(import.meta.dirname, '../../src');
   const writers = globSync('**/*.ts', { cwd }).filter((f) =>
-    /SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(join(cwd, f), 'utf8')),
+    // An import has a column of its own of that name.
+    /UPDATE (?!imports\b)[^;`'"]*SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(join(cwd, f), 'utf8')),
   );
   assert.deepEqual(writers, ['memory/ledger.ts']);
 });
@@ -183,4 +211,15 @@ test('predicates: a synonym is its predicate, and no word stands for two of them
   assert.equal(predicateKey('lease renewal', 'x'), 'lease_renewal');
   assert.equal(new Set(PREDICATES.map((p) => p.slug)).size, PREDICATES.length);
   assert.ok(PREDICATES.every((p) => !(p.everywhere && p.sensitive !== null)));
+});
+
+test('facts.guess: an uncertain repetition with a reason cannot renew a restored fact', (t) => {
+  const s = ledgerLab(t);
+  const home = { predicate: 'lives_in', value: 'Porto' };
+  const { id } = s.keep(home);
+  s.store.tx((tx) => s.ledger.audit(tx, { op: 'in_doubt', target: id, origin: 'system' }));
+  s.clock.set(1);
+  const guess = s.keep({ ...home, unsure: true, reason: 'I might move back', source: 'msg_2' });
+  assert.deepEqual(guess, { status: 'duplicate', id });
+  assert.equal(s.facts().length, 1);
 });

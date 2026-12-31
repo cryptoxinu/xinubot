@@ -1,11 +1,12 @@
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { isLocalOnly } from '../policy/settings.ts';
+import type { OrderAnswer } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { appKeyOf, canonicalAddress, formDigestOf } from './app-key.ts';
 import { drawCard } from './card.ts';
-import { namedBy } from './instruction.ts';
+import { orderedBy } from './instruction.ts';
 import type { ErrandParts } from './parts.ts';
 import { errandsWhere, putErrand, readErrand } from './store.ts';
 import type { Errand } from './types.ts';
@@ -15,6 +16,10 @@ export interface Asked {
   address: string;
   purpose: string;
   for?: string;
+}
+export interface Instruction {
+  from?: string;
+  order?: OrderAnswer;
 }
 export interface Who {
   runId: string;
@@ -31,10 +36,10 @@ function requireRow(r: Reader, space: string, id: string): void {
 }
 
 /**
- * Writes down whom the owner has asked for what, before any page is read (rule 1). An address that they never named stays a
- * proposal: nothing is opened before they press "Start".
+ * Writes down whom the owner has asked for what, before any page is read (rule 1). What a run wants that began by itself
+ * stays a proposal: nothing is opened before they press "Start".
  */
-export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | undefined): Errand {
+export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, { from, order }: Instruction): Errand {
   if (isLocalOnly(t, who.space))
     throw new XinuError('policy_blocked', 'this space stays on this Mac, and a form sends to others');
   const canonical = canonicalAddress(a.address);
@@ -51,7 +56,7 @@ export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | 
   const there = mine.find((e) => !OVER.has(e.state) && e.state !== 'interrupted');
   if (there !== undefined) return there;
   const now = p.clock.now();
-  const by = namedBy(t, { runId: who.runId, origin: url.origin });
+  const by = orderedBy(t, who.runId, order);
   const id = p.newId('ern');
   putErrand(t, {
     ...{ id, ...who, appKey, formDigest, address: a.address, origin: url.origin, purpose: a.purpose, by },

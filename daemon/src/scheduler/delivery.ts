@@ -6,16 +6,16 @@ import type { EngineContent, EventRow, OwnerStateRow, Tx } from '../store/index.
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
+import { goesOnThere } from '../voices/reply-to.ts';
 import type { Automation, AutomationId } from './automation.ts';
+import { freeTalks, isTaken } from './beside.ts';
+import { askIfWanted } from './goes-on.ts';
 import type { StoredHolds } from './holds.ts';
 import { labelsOfAll } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { isOnTime } from './registries.ts';
 import { REMINDER } from './reminder-job.ts';
 import { type Occurrence, type Stored, audienceOf, findAutomation, patchStored, readStored } from './rows.ts';
 
-/** So many deliveries in a row that nobody opened, and it stops (rule 27). */
-const MOST_UNREAD = 3;
 const LONGEST_TITLE = 60;
 /** The cards of a run that are a result. Any other asks something, or says how the work went. */
 export const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
@@ -29,13 +29,27 @@ function isFor(r: Reader, threadId: string, its: Audience): boolean {
 }
 /**
  * The thread of an automation: the one it has, unless the owner has put that away or others see it too, else a new one for
- * the same devices as the talk that asked. Reminders that were made in no chat share one. One that was
- * removed while it was at work may still have a last word.
+ * the same devices as the talk that asked. Reminders that were made in no chat share one. `isRun`: a run is to begin there,
+ * and one whose question still stands has its talk for itself.
  */
-export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name' | 'job'>): string {
+export function threadFor(
+  p: Parts,
+  t: Tx,
+  s: Stored,
+  a: Pick<Automation, 'name' | 'job'>,
+  { isRun = false }: { isRun?: boolean } = {},
+): string {
   const now = findAutomation(t, s) ?? s;
   const [own, its] = [now.threadId, audienceOf(t, now)];
-  if (own !== null && isOpenThread(t, own) && isFor(t, own, its)) return own;
+  const isMine = (id: string): boolean => isOpenThread(t, id) && isFor(t, id, its);
+  if (own !== null && isMine(own)) {
+    if (!isRun || !isTaken(t, own)) return own;
+    const free = freeTalks(t, s).find(isMine);
+    if (free !== undefined) {
+      patchStored(t, s, { threadId: free });
+      return free;
+    }
+  }
   const privateTo = its === 'space' ? null : its === 'nobody' ? NOBODY : its.device;
   const whose = privateTo === null ? '' : `/${privateTo}`;
   const shared = a.job?.runner === REMINDER ? `reminders_thread:${s.bot}/${s.space}${whose}` : null;
@@ -55,6 +69,8 @@ export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'
     shared === null ? t.clean(titleInShort(a.name, LONGEST_TITLE), null) : 'Reminders',
     ...[JSON.stringify(NONE), privateTo, p.clock.now()],
   ]);
+  // The one that all reminders share is of no work, and no model runs there.
+  if (shared === null) goesOnThere(t, id, now.originThread, p.clock.now());
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
   t.append({ type: 'thread.created', threadId: id, payload: { thread } });
   patchStored(t, s, { threadId: id });
@@ -114,6 +130,14 @@ export const openResults = (r: Reader, runId: string): string[] =>
   resultsOf(r, runId)
     .filter((c) => c.state === 'open')
     .map((c) => c.id);
+/** Whether a message of this run that was to go by itself waits for the owner. It is no result, and not nothing either. */
+export const leftWaiting = (r: Reader, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM drafts d JOIN runs r ON r.id = d.run_id
+       WHERE r.root_id = ? AND d.state = 'open' AND d.context ->> '$.toGo.held' = 1`,
+    )
+    .get([runId]) !== undefined;
 /** What a run has shown the owner, by the cards. */
 export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): string[] {
   const cards = resultsOf(t, runId);
@@ -121,7 +145,7 @@ export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): stri
   return cards.map((c) => c.id);
 }
 
-/** After results went out: they count until the owner opens one, and towards the number after which it stops. */
+/** After results went out: they count until the owner opens one, and towards the number that the owner gave it. */
 export function count(
   t: Tx,
   h: StoredHolds,
@@ -131,10 +155,9 @@ export function count(
 ): 'enough' | null {
   const s = readStored(t, id);
   const isTold = a.delivery.notify === 'push' || a.delivery.notify === 'inbox';
-  const mayBeUnread = a.priority === 'high' || isOnTime(a);
   const unread = isTold ? s.unread + 1 : s.unread;
   patchStored(t, id, { results: s.results + results, unread });
-  if (unread >= MOST_UNREAD && isTold && !mayBeUnread) h.add(t, id, 'unread');
+  if (isTold) askIfWanted(t, h, { ...s, unread }, a);
   return a.stopAfterResults !== undefined && s.results + results >= a.stopAfterResults ? 'enough' : null;
 }
 
@@ -166,18 +189,12 @@ export function openedIn(
     .map((x) => ({ bot: String(x['bot']), slug: String(x['slug']) }));
   return { ids, cards };
 }
-export function opened(
-  p: Parts,
-  t: Tx,
-  h: StoredHolds,
-  found: { ids: AutomationId[]; cards: string[] },
-): void {
+export function opened(p: Parts, t: Tx, found: { ids: AutomationId[]; cards: string[] }): void {
   t.prepare(
     'UPDATE deliveries SET seen_at = ? WHERE seen_at IS NULL AND card_id IN (SELECT value FROM json_each(?))',
   ).run([p.clock.now(), JSON.stringify(found.cards)]);
   for (const id of found.ids) {
     if (findAutomation(t, id) === null) continue;
     patchStored(t, id, { unread: 0 });
-    h.end(t, id, 'unread');
   }
 }

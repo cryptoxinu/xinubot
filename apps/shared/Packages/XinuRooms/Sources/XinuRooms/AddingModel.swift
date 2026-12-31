@@ -30,6 +30,10 @@ final class AddingModel {
   /// Rooms keeps an adding whose page was closed, so the adding does not keep Rooms.
   @ObservationIgnored private weak var rooms: RoomsModel?
   private let clock: any Clock<Duration>
+  /// What is being added, where it was heard.
+  private(set) var thing: HouseCandidate?
+  /// The iPhone took it in, and iOS keeps it in a list of its own.
+  private(set) var isByPhone = false
   /// What was there before the adding.
   private var before: Set<PartId> = []
   @ObservationIgnored private var work: Task<Void, Never>?
@@ -64,7 +68,12 @@ final class AddingModel {
 
   /// "6 things can be heard at home."
   var sentence: String {
-    if rooms?.view?.place == .away { return rooms?.view?.line ?? HouseWords.notHome }
+    if rooms?.view?.discoveryOff == true {
+      return "Device discovery is off. Add an account in Connections."
+    }
+    if rooms?.view?.place == .away || rooms?.network != nil {
+      return rooms?.view?.line ?? HouseWords.notHome
+    }
     let count = candidates.count
     if count > 0 {
       return count == 1 ? "1 thing can be heard at home." : "\(count) things can be heard at home."
@@ -74,7 +83,9 @@ final class AddingModel {
 
   /// Asks the server to listen, and returns when it has done so.
   func listen() async {
-    guard rooms?.view?.place == .here, !isListening else { return }
+    guard rooms?.view?.discoveryOff != true, rooms?.view?.place == .here, !isListening else {
+      return
+    }
     isListening = true
     problem = nil
     do {
@@ -125,6 +136,8 @@ final class AddingModel {
   func add(_ thing: HouseCandidate?, code: String?) {
     let shows: HomeApp? = if case .code(_, let app) = step { app } else { nil }
     before = Set(rooms?.view?.parts.map(\.id) ?? [])
+    self.thing = thing
+    isByPhone = false
     step = .adding
     work = Task {
       do {
@@ -145,6 +158,33 @@ final class AddingModel {
       step = .added
     }
   }
+
+  /// The iPhone takes it in with the pages of the system, and the server joins with the code that comes out of them. It
+  /// begins only while the server is at home, for nobody else could join.
+  func takeNew(_ way: any NewDevices) {
+    problem = nil
+    guard let view = rooms?.view, view.place == .here else {
+      problem = rooms?.view?.line ?? HouseWords.notHome
+      return
+    }
+    Task {
+      do {
+        try await way.take { [self] given in
+          guard let code = Self.code(in: given) else { return false }
+          add(nil, code: code)
+          isByPhone = true
+          await work?.value
+          return step == .added
+        }
+      } catch {
+        // Whoever has begun to join says itself how that ends.
+        if step == .list { problem = "The iPhone did not take it in, so nothing was added." }
+      }
+    }
+  }
+
+  /// The server waits for a button on the thing itself, for half a minute.
+  var isForButton: Bool { thing?.sign == "hue" }
 
   /// How it ended. Once it has left, only the server knows: the same question goes until it says so, and adds nothing
   /// twice.

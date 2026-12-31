@@ -2,6 +2,7 @@ import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { intentOrNone } from '../../engine/intent.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
+import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { XinuError } from '../../errors.ts';
 import { messageParts } from '../../runtime/input.ts';
 import { labelsOfParts } from '../../runtime/history.ts';
@@ -11,10 +12,8 @@ import { NONE } from '../../tools/labels.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../../tools/types.ts';
 import { cycle, modeBelow, requireBot, requireTaskRoom, requireTop } from './limits.ts';
 import { callerOf, labelsOfCaller, nameOfBot, openThread, originOf, requireModel, say } from './links.ts';
-import { lastBy } from './ordered.ts';
 import type { DelegationParts } from './parts.ts';
-import type { Passed } from './sensitive.ts';
-import { asksToSendOn } from './sent-on.ts';
+import type { Said } from './sensitive.ts';
 import type { Told } from './told.ts';
 import { type Task, FORWARDED, findTask, firstLine, isHandedOn, notesOf, writeTask } from './tasks.ts';
 
@@ -44,18 +43,15 @@ interface Parcel {
   existing: Task | null;
   /** They stay in their space: what the other one needs stands in the text, which the owner sees. */
   notes: Task['body']['notes'];
+  /** The owner's rules for the work of which this is a part. Code tells them, and here they are shown and judged. */
+  rules: string | null;
   labels: Labels;
   origin: Task['origin'];
   /** Something other than the owner's own words goes from one space to another. */
   crosses: boolean;
-  /** Something sensitive that the other bot has not been told, and the owner has not asked for just that (R-543). */
-  tells: boolean;
-  /** The facts that it tells. */
-  about: string[];
-  /** What may as well mean something else: told, with an undo. */
-  doubts: string[];
-  /** What it surely tells by an order or an earlier yes: shown once, with an undo. */
-  passed: Passed[];
+  /** What it tells of something sensitive, held against what that bot has been told (R-543). */
+  told: Pick<Said<object>, 'tells' | 'about' | 'doubts' | 'passed'>;
+  forOrder: ActionFacts['tells'] | null;
 }
 
 /** Work goes on with another bot, in a run and a thread of its own (rules 7, 13, 15, 27, 42). */
@@ -74,12 +70,19 @@ export class Handoff {
     // Before the owner is asked about something that could not be done.
     await requireModel(this.#p, { role: 'talk', bot: a.bot, space: parcel.space, labels: parcel.labels });
     const target = targetOf(a.bot, run.space, parcel);
-    if (parcel.tells)
-      return this.#p.telling.asks({ bot: a.bot, space: parcel.space }, wholeOf(parcel), parcel.about, target);
+    const { told, forOrder } = parcel;
+    if (told.tells)
+      return this.#p.telling.asks(
+        { bot: a.bot, space: parcel.space },
+        wholeOf(parcel),
+        { about: told.about, forOrder },
+        target,
+      );
     return {
       ...{ subject: null, risks: [], account: null, machine: 'host' },
       target,
       payload: payloadOf(parcel),
+      ...(forOrder == null ? {} : { tells: forOrder }),
     };
   }
   #read<T>(fn: (r: Reader) => T): T {
@@ -94,9 +97,12 @@ export class Handoff {
       const run = callerOf(t, ctx);
       requireTop(run);
       const parcel = this.#pack(t, a, ctx);
-      if (parcel.crosses || parcel.tells) requireSame(parcel, ctx);
-      if (parcel.tells)
-        p.telling.requireStands(t, ctx.stepId, { from: run, to: { bot: a.bot, space: parcel.space } });
+      const { told } = parcel;
+      if (parcel.crosses || told.tells) requireSame(parcel, ctx);
+      const to = { bot: a.bot, space: parcel.space };
+      const saying = { from: run, to, attended: ctx.attended, parts: wholeOf(parcel) };
+      const said =
+        ctx.approved === undefined ? { ...told, isSeen: false } : p.telling.allowed(t, ctx.stepId, saying);
       requireTaskRoom(t, run);
       const { forwarded, existing, title, text } = parcel;
       const mode = modeBelow(t, run.mode, a.bot);
@@ -124,10 +130,8 @@ export class Handoff {
       });
       const origin = originOf(parcel.labels);
       say(p, t, { threadId, runId, text: wordsOf(parcel), origin });
-      const to = `${nameOfBot(p, t, a.bot)}${parcel.space === run.space ? '' : ` in ${parcel.space}`}`;
-      say(p, t, { threadId: run.threadId, runId, text: `Gave to ${to}: ${title}`, origin: 'agent' });
-      // On the card stood the whole text.
-      const said = { doubts: parcel.doubts, passed: parcel.passed, isSeen: ctx.approved !== undefined };
+      const name = `${nameOfBot(p, t, a.bot)}${parcel.space === run.space ? '' : ` in ${parcel.space}`}`;
+      say(p, t, { threadId: run.threadId, runId, text: `Gave to ${name}: ${title}`, origin: 'agent' });
       this.#told.note(t, { from: run, runId, bot: a.bot, space: parcel.space, said, labels: parcel.labels });
       return {
         content: facts({ taskId: task.id, state: 'open' }),
@@ -154,46 +158,27 @@ export class Handoff {
     const isPure = alone && forwarded.isPure;
     const from = isPure ? NONE : labelsOfCaller(r, run);
     const notes = crossing ? [] : (existing?.body.notes ?? []);
+    const rules = this.#p.taskBlock()?.(r, run.id) ?? null;
     const labels = unionLabels(
       unionLabels(from, forwarded?.labels ?? NONE),
-      unionLabels(existing?.labels ?? NONE, { ...NONE, spaces: [space] }),
+      unionLabels(existing?.labels ?? NONE, {
+        ...{ ...NONE, spaces: rules === null || !crossing ? [space] : [run.space, space] },
+      }),
     );
     const what = { title: named, text, notes, forwarded };
-    const saying = { from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) };
-    return {
-      ...{ ...what, space, existing, labels },
-      origin: isPure ? 'owner' : originOf(labels),
-      crosses: crossing && !isPure,
-      ...(isPure && this.#isWished(r, run, saying.to, forwarded)
-        ? this.#p.telling.asWished(r, saying)
-        : this.#p.telling.whole(r, saying)),
+    const saying = {
+      from: run,
+      to: { bot: a.bot, space },
+      attended: ctx.attended,
+      parts: wholeOf({ ...what, rules }),
     };
-  }
-
-  /**
-   * "Tell Post this" is the owner's yes for these words and that bot (R-543): said in what this run was given, of that
-   * message itself or of the one right before it.
-   */
-  #isWished(r: Reader, run: Run, to: { bot: string; space: string }, { id }: Forwarded): boolean {
-    const names = [to.bot, nameOfBot(this.#p, r, to.bot)];
-    const since = this.#p.keptBack.since(r, run.threadId, to);
-    const from = lastBy(r, run.threadId, since);
-    const given = r
-      .prepare(
-        `SELECT id, n FROM messages
-         WHERE thread_id = ? AND run_id = ? AND role = 'owner' AND source = 'owner'`,
-      )
-      .all([run.threadId, run.id]);
-    const before = r.prepare(
-      "SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND n < ? ORDER BY n DESC LIMIT 1",
-    );
-    return given.some((m) => {
-      // What refuses wins over a wish of the same moment: "Tell Post this: … Actually, don't tell Post."
-      if (Number(m['n']) <= from) return false;
-      if (m['id'] !== id && before.get([run.threadId, m['n'] ?? 0])?.['id'] !== id) return false;
-      const said = forwardedIn(r, run, String(m['id']));
-      return said.isPure && asksToSendOn(said.text, names);
-    });
+    const { forOrder, ...told } = this.#p.telling.whole(r, saying);
+    const crosses = crossing && (!isPure || rules !== null);
+    return {
+      ...{ ...what, rules, space, existing, labels, crosses, told },
+      origin: isPure ? 'owner' : originOf(labels),
+      forOrder: told.tells || !crosses ? forOrder : this.#p.telling.forOrder(r, saying, saying.parts),
+    };
   }
 }
 
@@ -205,8 +190,12 @@ const targetOf = (bot: string, from: string, x: Parcel): JsonObject => ({
 });
 const wordsOf = (x: Pick<Parcel, 'text' | 'forwarded'>): string =>
   [x.text, ...(x.forwarded === null ? [] : [x.forwarded.text])].filter((s) => s !== '').join('\n\n');
-const wholeOf = (x: Pick<Parcel, 'title' | 'text' | 'notes' | 'forwarded'>): string =>
-  [...[x.title, wordsOf(x)], ...(x.notes.length === 0 ? [] : [notesOf(x.notes)])].join('\n\n');
+const wholeOf = (x: Pick<Parcel, 'title' | 'text' | 'notes' | 'forwarded' | 'rules'>): string =>
+  [
+    ...[x.title, wordsOf(x)],
+    ...(x.notes.length === 0 ? [] : [notesOf(x.notes)]),
+    ...(x.rules === null ? [] : [x.rules]),
+  ].join('\n\n');
 const payloadOf = (x: Parcel): Uint8Array => new TextEncoder().encode(JSON.stringify({ text: wholeOf(x) }));
 
 /** The owner has allowed these words for that bot and that space, and nothing that has come since. */
@@ -221,7 +210,7 @@ function requireSame(x: Parcel, { approved }: Pick<ToolContext, 'approved'>): vo
     );
   const { space, tells } = approved.target;
   const isSame = Buffer.compare(approved.payload, payloadOf(x)) === 0 && space === x.space;
-  if (!isSame || (x.tells && tells !== true))
+  if (!isSame || (x.told.tells && tells !== true))
     throw new XinuError('conflict', 'it has changed since it was allowed, so nothing was handed on');
 }
 
@@ -229,7 +218,7 @@ function requireSame(x: Parcel, { approved }: Pick<ToolContext, 'approved'>): vo
 function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
   const row = r
     .prepare(
-      `SELECT m.id, m.source, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.source, m.blocks, ${THEIR_MESSAGE} AS theirs FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ?1 AND m.role = 'owner' AND (m.id = ?2 OR (?2 = 'last' AND m.run_id = ?3))
        ORDER BY m.n DESC LIMIT 1`,
     )
@@ -255,7 +244,7 @@ function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
   return {
     ...{ id, text: textOf(blocks), labels: labelsOfParts(messageParts(blocks)) },
     // A program can write as a command line (R-264), and a device that another one let in may not be theirs (R-541).
-    isPure: own && row['is_owners'] === 1 && (row['kind'] === 'phone' || row['kind'] === 'mac'),
+    isPure: own && row['theirs'] === 1,
   };
 }
 const textOf = (blocks: readonly MessageBlock[]): string =>

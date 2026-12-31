@@ -7,6 +7,8 @@ import { SHOP, type UseLab, useLab } from './vault-use-lab.ts';
 
 /** An invented card: its number passes the check of the form and belongs to nobody. */
 export const NUMBER = '4242 4242 4242 4242';
+/** Another one of the same kind. */
+export const SECOND_NUMBER = '4111 1111 1111 1111';
 export const CODE = '847';
 const PLACE = { kind: 'site', origin: SHOP } as const;
 
@@ -84,7 +86,7 @@ export const buys = (more: JsonObject = {}): Turn => ({
 export interface PayLab extends UseLab {
   shop: PlayedShop;
   /** Keeps the card, and gives its item. */
-  keepCard(): Promise<string>;
+  keepCard(expiry?: string, number?: string): Promise<string>;
   /** "Always" at this shop, with these sums in cents. */
   always(item: string, limit?: { perPurchase?: number; perMonth?: number }): Promise<void>;
   /** The approval cards that wait. */
@@ -94,25 +96,27 @@ export interface PayLab extends UseLab {
 /** The whole daemon with a vault, and a shop in its browser. */
 export async function payLab(
   t: TestContext,
-  turns: Turn[],
-  o: { isOpen?: boolean; shop?: PlayedShop; again?: UseLab } = {},
+  turns: Parameters<typeof useLab>[1],
+  o: { background?: boolean; isOpen?: boolean; vaultOpen?: boolean; shop?: PlayedShop; again?: UseLab } = {},
 ): Promise<PayLab> {
   const shop = o.shop ?? new PlayedShop();
   const x = await useLab(t, turns, {
+    isOpen: o.vaultOpen ?? true,
+    background: o.background ?? false,
     checkout: { isOpen: o.isOpen ?? true, till: shop },
     ...(o.again === undefined ? {} : { again: o.again }),
   });
   const { d } = x;
   return {
     ...{ ...x, shop },
-    async keepCard() {
+    async keepCard(expiry = '2031-04', number = NUMBER) {
       const { chip } = await d.phone.change('POST', '/secrets/vault', {
         item: {
           ...{ space: 'personal', kind: 'card', title: 'Travel card' },
           fields: [
-            { name: 'number', value: NUMBER },
+            { name: 'number', value: number },
             { name: 'code', value: CODE },
-            { name: 'expiry', value: '2031-04' },
+            { name: 'expiry', value: expiry },
           ],
         },
       });

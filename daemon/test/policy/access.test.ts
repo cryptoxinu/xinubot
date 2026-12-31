@@ -77,14 +77,15 @@ test('access.words: the sheet keeps apart what asks and what stays off, and leav
   const { diff } = await stage(p, setting({ choice: 'on', manifest: digestOf(PRESENT) }, 'full_access'));
   const [asks, off] = [under(diff, 'What still asks you first:'), under(diff, 'What stays off:')];
   // No tool of a bot does these, or a block stops them, whatever the owner answers.
-  const blocked = ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'];
+  const blocked = ['money', 'backup', 'vm', 'docs', 'files', 'media', 'house', 'near', 'house_guarded'];
   assert.deepEqual([...off].sort(), blocked.map((what) => wordsOfNever(what)).sort());
   assert.deepEqual([...asks, ...off].sort(), [...lists.sheet().off].sort());
   assert.ok(asks.some((l) => l.startsWith('Sending a message') && l.includes('from outside')));
 });
 
 test('access.words: the mode of the bot is named where it lets something go, and not where it lets nothing', () => {
-  const byMode = /own mode is to work without asking .*, until it has read something from outside/;
+  const byMode =
+    /own mode is to work without asking .* Once it has read something from outside it asks before what you did not order/;
   // `manifest.never_real` has the policy say the same of each.
   for (const what of ['mcp:*.*', 'house.act', 'house.scene'])
     assert.match(wordsOfNever(what) ?? '', byMode, what);
@@ -126,10 +127,13 @@ test('access.words: a choice to send says what it does in this version, and what
   assert.match(none, /each message that a bot writes waits for your Send/);
   // What a bot whose mode is to work without asking does get done outside: `BY_MODE` in access/words.ts.
   assert.match(none, /at home or through a tool of an outside service, .* can send something too/);
-  assert.match(none, /own mode is to work without asking: then only .* while you are there, and until/);
+  assert.match(
+    none,
+    /own mode is to work without asking: then only .* while you are there, and once it has read/,
+  );
   const sends = await said(t, FIXTURES, 'send');
   assert.doesNotMatch(sends, /lets no bot send/);
-  assert.match(sends, /After a bot has read .* its message still asks you first/);
+  assert.match(sends, /After a bot has read .* a message that you did not order still asks you first/);
   assert.match(await said(t, FIXTURES, 'show'), /People you have written to: show me first\.$/);
 });
 
@@ -308,12 +312,17 @@ test('access.never: what is never free stays so with everything on', async (t) =
     other({ target: { path: '/x', audience: audience(o) }, ...more });
   const someone = { recipients: [{ account: p.mail, handle: KNOWN }] };
   assert.equal((await p.judge(w.ctx, to(someone))).answer, 'allow');
-  const risks = ['install_extension', 'permanent_delete', 'credential_release', 'lint_failed_twice'] as const;
+  const risks = [
+    'install_extension',
+    'permanent_delete',
+    'credential_release',
+    'lint_failed_twice',
+    'purchase',
+  ] as const;
   for (const risk of [...risks, 'something_new' as (typeof risks)[number]]) {
     const d = await p.judge(w.ctx, to(someone, { risks: [risk] }));
     assert.deepEqual([d.answer, d.floor], ['ask', true], risk);
   }
-  assert.equal((await p.judge(w.ctx, to(someone, { risks: ['purchase'] }))).answer, 'block');
   const spaces = { labels: { spaces: ['personal'], private: true, untrusted: false, privateSources: [] } };
   assert.equal((await p.judge(w.ctx, to(someone), spaces)).answer, 'ask');
 });

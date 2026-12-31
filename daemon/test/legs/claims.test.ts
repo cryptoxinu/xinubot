@@ -398,9 +398,9 @@ test('legs.wakes: money that was held and not spent wakes the work that waits fo
 });
 
 test('legs.one_tap: the button does what the card says, also when two things stand in the way', async (t) => {
-  /** Its time is over, and it has spent so much. */
+  /** The hour that the owner has named is over, and it has spent so much. No hour of ours ends it (R-707). */
   const late = async (x: LegsTest, dollars: number): Promise<AtWork> => {
-    const w = await atWork(x);
+    const w = await atWork(x, () => x.say(x.thread(), 'Sort the archive. Work until four pm.'));
     x.spend(w.ctx, dollars * DOLLAR);
     await x.clock.advance(8 * HOUR);
     const outcome = x.leg(w.ctx);

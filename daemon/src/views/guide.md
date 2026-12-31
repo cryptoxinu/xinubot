@@ -1,6 +1,6 @@
 # Views
 
-Typed data that the app draws: no colours, sizes or places. A sentence stays a sentence.
+The app chooses layout and colour. Use plain text for a sentence.
 
 {"title":"Heat pumps","lead":"pumps","blocks":[
 {"type":"table","id":"pumps","columns":[{"key":"name","title":"Pump"},{"key":"price","title":"Price","unit":"EUR"}],"rows":[{"cells":{"name":"Vera 8","price":9400}}]},
@@ -43,8 +43,8 @@ Send numbers bare: 1240. An empty cell is not known; for none write 0. A total, 
 
 `pick` stands out and needs `means`: why. `keep` is never cut: what failed or was not checked.
 
-Times on a card are the next ones, in order. A comparison shows what it ranks by.
+Show upcoming times in order and name the comparison metric.
 
 {"local":{"op":"sort",…}} changes the view. The app itself asks for paying, sending and signing in.
 
-`help` with words: fields, examples; with "sources": rows from trackers, files or reminders; with "kept": kept views. `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.
+Ask `help` for fields, examples, "sources", "kept", "sketch" (editable diagrams and formulas) or "free" (offline app). `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.

@@ -2,6 +2,7 @@ import Foundation
 import XinuCards
 import XinuProtocol
 import XinuSync
+import XinuVerify
 
 /// "Send" on a draft (L13b, rule 39). The sheet has the Mac freeze the message, checks on this device that it is the one
 /// that stood in the editor, and signs that. Nothing goes without it.
@@ -20,6 +21,7 @@ enum DraftSend: CardPart {
     let state = status.draft ?? draft.state
     guard [.open, .prepared].contains(draft.state), [.open, .prepared].contains(state),
       draft.held != true, draft.undoUntil == nil, draft.handoff == nil,
+      draft.x?.mustLook != true, draft.actOnX == nil,
       AfterSend(draft, status) == nil
     else {
       return false
@@ -40,11 +42,11 @@ enum DraftSend: CardPart {
   /// What the owner sees, as it is to be frozen: their own words, and the signature block that the card shows. Nil when
   /// there is nothing to send.
   private static func request(_ draft: DraftCard) -> SigningRequest? {
-    let words = trimmed(draft.text)
+    let words = cutEnds(draft.text)
     guard !words.isEmpty else { return nil }
     var place = draft.target
     if case .mail(var mail) = place, mail.replyTo == nil {
-      mail.subject = trimmed(mail.subject)
+      mail.subject = cutEnds(mail.subject)
       place = .mail(mail)
     }
     return .draft(
@@ -59,13 +61,6 @@ enum DraftSend: CardPart {
     return block
   }
 
-  /// Match String.trim() on the Mac, including the byte order mark but keeping zero-width spaces.
-  private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: ends) }
-  private static let ends = CharacterSet(
-    charactersIn:
-      "\t\n\u{0B}\u{0C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}"
-  ).union(CharacterSet(charactersIn: "\u{2000}"..."\u{200A}"))
-
   /// Why it could not be made ready, in words for a message.
   static func problem(_ error: any Error) -> String {
     guard case DaemonError.refused(let body) = error else { return Words.problem(error) }
@@ -79,6 +74,16 @@ enum DraftSend: CardPart {
       return "A message from this draft was already sent."
     case .conflict, .superseded:
       return "This draft has changed. Look at it once more, and then send it."
+    case .policyBlocked where body.details?["why"] == .string("x_must_look"):
+      return Stage.lookFirst
+    case .duplicateUnresolved where body.details?["hold"] != nil:
+      return
+        "One like this may be on X already. Look there, and say on its card whether it is there."
+    case .duplicateUnresolved where body.details?["stands"] != nil:
+      return
+        "The first post of this order is on X already, so this one was not sent. Tap Send again to post this one as well."
+    case .priceUnknown:
+      return "It is not known what this costs, so nothing was sent."
     case .policyBlocked where body.details?["why"] == .string("secret"):
       return "There is a password or a key in this message. Take it out to send the rest."
     case .tooLarge:

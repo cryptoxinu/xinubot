@@ -106,7 +106,8 @@ export class Learning {
   #withdraw(bot: string): void {
     this.#o.store().tx((t) => {
       const open = this.#o.automations()?.offers(t) ?? [];
-      for (const o of open) if (o.id.bot === bot) this.#o.automations()?.withdraw(t, o.proposalId);
+      for (const o of open)
+        if (o.id.bot === bot && o.id.slug === LEARN_LOOP) this.#o.automations()?.withdraw(t, o.proposalId);
     });
   }
 

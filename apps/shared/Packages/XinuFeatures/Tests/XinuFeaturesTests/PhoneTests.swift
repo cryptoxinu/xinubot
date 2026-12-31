@@ -613,15 +613,20 @@ import XinuVerify
   /// The row "Your first question" is done with a finished answer, and the page stops opening by itself.
   @Test func theFirstAnswerEndsIt() async throws {
     let (demo, workspace) = try await open(.fresh)
+    let before = workspace.news.health
     await demo.daemon.set {
       $0.limits = ["day": .init(10), "month": .init(100)]
       $0.answers = ["personal"]
     }
+    // That moves rows as well, and is told of a moment later. Else it is taken for the news of the first answer.
+    try await eventually("the limits are told of") { workspace.news.health > before }
     let (roster, end) = follow(workspace)
     defer { end() }
     try await eventually("a bot") { !(roster.pinned + roster.others).isEmpty }
     let bot = try #require((roster.pinned + roster.others).first).bot
     let thread = try await roster.newThread(with: bot, in: "personal")
+    await roster.setUp.read(from: workspace)
+    #expect(roster.setUp.isUnfinished)
     let news = workspace.news.health
     try await workspace.send([.text(TextBlock(text: "hello", inputKind: .typed))], in: thread)
     try await eventually("told") { workspace.news.health > news }
@@ -648,13 +653,22 @@ import XinuVerify
     let goes = try after(
       Samples.draft(state: .prepared, action: action, undoUntil: until), status)
     #expect(goes.0 == .goes(action, at: until))
-    #expect(goes.0?.isCounting == true, "and nothing else runs a clock on the card")
+    #expect(goes.0?.countdownUntil == Date(millis: until), "only a sending draft counts down")
     #expect(goes.0?.title(at: now) == "Goes in 10 s")
     #expect(goes.1 == ["undo"])
     // The time is over, and the Mac has not said yet that it went. "Undo" would be a promise.
     let late = try after(
       Samples.draft(state: .prepared, action: action, undoUntil: now.millis - 1), status)
     #expect(late.0 == .sending && late.1.isEmpty)
+    // A Mac that is locked takes it later, and as long as that lasts it can be taken back.
+    for until in [until, now.millis - 600_000] {
+      let waits = try after(
+        Samples.draft(
+          state: .prepared, canSend: .hostLocked, action: action, undoUntil: until), status)
+      #expect(waits.0 == .waits(action) && waits.1 == ["undo"])
+      #expect(waits.0?.countdownUntil == nil && waits.0?.title(at: now) == "Waits for your Mac")
+      #expect(waits.0?.line(thisDevice: nil)?.contains("once you unlock it") == true)
+    }
 
     let held = try after(Samples.draft(state: .prepared, action: action, held: true), status)
     #expect(held.0?.title(at: now) == "Not sent yet")
@@ -747,6 +761,26 @@ import XinuVerify
         notice: "crd_1", category: category.id, action: other, actionId: action)
       #expect(catalog.mutation(for: reply) == nil, "\(other)")
     }
+  }
+
+  /// Somebody asks who is writing: the owner answers in their own words on the notice, or takes the talk over.
+  @Test func theQuestionWhoWritesIsAnsweredOnItsNotice() throws {
+    let catalog = Catalog(registrations)
+    let category = try #require(catalog.categories.first { $0.id == "who_writes" })
+    #expect(category.actions.map(\.title) == ["Answer", "Take over"])
+    #expect(category.actions.map(\.takesText) == [true, false])
+    #expect(category.actions.count { !$0.needsUnlock } == 0)
+    func said(_ action: String, _ text: String? = nil) -> Mutation? {
+      catalog.mutation(
+        for: NoticeReply(notice: "crd_1", category: category.id, action: action, text: text))
+    }
+    let words = "No, it is me.  Sam"
+    #expect(said("answer", words)?.route == "POST /cards/crd_1/answer")
+    #expect(said("answer", words)?.body == ["answer": .object(["text": .string(words)])])
+    #expect(said("take_over")?.body == ["answer": .object(["option": .string("Take over")])])
+    #expect(said("answer", " \n") == nil)
+    #expect(said("answer") == nil)
+    #expect(said("open") == nil)
   }
 
   /// "Deny" on the lock screen while the app is closed: it goes once, without a face, and the app stays locked.

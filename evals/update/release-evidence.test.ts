@@ -516,7 +516,7 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
     [OFFER, '\njobs:\n', '\ndefaults:\n  run:\n    shell: bash {0} || true\n\njobs:\n'],
     [OFFER, '  release_check:\n', '  release_check:\n    continue-on-error: true\n'],
     // The check would read the log of a job that may still write into it, and nobody that of a new one.
-    [MAC, '    needs: publish\n', '    needs: host_app\n'],
+    [MAC, '    needs: host_app\n', '    needs: host_app_build\n'],
     [OFFER, '  release_check:\n', `${ONE_MORE}  release_check:\n`],
     // A second way out.
     [
@@ -560,7 +560,7 @@ test('release_evidence: every job of both workflows is in the evidence, or has a
     flowOf(flow).replace('  release_check:\n', () => `${ONE_MORE}  release_check:\n`);
   const workflow = (flow: string): string =>
     flow === 'release-mac.yml'
-      ? more(flow).replace('    needs: publish\n', '    needs: [publish, one_more]\n')
+      ? more(flow).replace('    needs: host_app\n', '    needs: [host_app, one_more]\n')
       : flowOf(flow);
   await blocks(t, 'logs', 'NOT PROVEN', { tree: { workflow } }, /^nobody read the log of one_more$/);
 });
@@ -678,11 +678,16 @@ test('release_evidence: the script answers no, line by line, when there is no ev
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const head = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const PATH = `${dirname(process.execPath)}${delimiter}${process.env['PATH'] ?? ''}`;
-  const asks = (...args: string[]) =>
+  const check = (publicJob: boolean, ...args: string[]) =>
     spawnSync(join(ROOT, 'scripts/release-check.sh'), args, {
-      ...{ encoding: 'utf8', env: { ...process.env, PATH } },
+      encoding: 'utf8',
+      env: { ...process.env, PATH, GITHUB_ACTIONS: publicJob ? 'true' : '' },
     });
-  const { status, stdout, stderr } = asks(root, join(root, 'nothing'), TAG, head, 'example/xinubot');
+  const asks = (...args: string[]) => check(false, ...args);
+  const inputs = [root, join(root, 'nothing'), TAG, head, 'example/xinubot'];
+  const run = check(true, ...inputs);
+  assert.deepEqual([run.status, run.stdout, run.stderr], [1, '', '']);
+  const { status, stdout, stderr } = asks(...inputs);
   assert.equal(status, 1, stderr);
   const lines = stdout.trimEnd().split('\n');
   assert.equal(lines.length, REQUIREMENTS.length + 1);

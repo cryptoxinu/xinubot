@@ -76,6 +76,14 @@ final class MemoryUITests: DemoCase {
   func testMemoryWithTheLargestLetters() {
     app.launchArguments = Self.largestText
     memory()
+    comesToRest("memory.ways")
+    let page = app.frame
+    for link in ["ways", "profile", "standing", "voices", "people", "wiki"] {
+      let frame = see("memory.\(link)").frame
+      XCTAssertFalse(frame.isEmpty, link)
+      XCTAssertGreaterThanOrEqual(frame.minX, page.minX, link)
+      XCTAssertLessThanOrEqual(frame.maxX, page.maxX, link)
+    }
     openThing("Allergic to peanuts")
     picture("memory-largest")
   }

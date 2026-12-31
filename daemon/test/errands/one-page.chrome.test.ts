@@ -83,20 +83,6 @@ test('walk.box_empty: without the tick the last press waits for a yes of its own
   assert.equal(sentTo(d, '/apply/sent').length, 1);
 });
 
-test(
-  'instruction.proposed: a form that the owner did not name is not opened before they say so',
-  skip,
-  async (t) => {
-    const d = await errandDay(t, (bot) => [bot.open(`${SITE}/apply`), bot.ask(), says('Your turn.')]);
-    assert.equal(await d.ask(await d.thread(), 'Find me a job'), 'needs_owner', why(d));
-    assert.equal(d.card().step, 'proposed');
-    assert.equal(d.web.hits('/apply'), 0);
-    await d.answers({ kind: 'start' });
-    await d.comes('the sheet', () => d.card().step === 'sheet');
-    assert.ok(d.web.hits('/apply') >= 1);
-  },
-);
-
 for (const [name, state, count] of [
   ['quiet', 'unconfirmed', 1],
   ['login', 'unconfirmed', 1],
@@ -146,7 +132,7 @@ test('fill.read_back: a field that the page changes stops the press', skip, asyn
 });
 
 test(
-  'controls.class: "Continue" without a word of what follows waits, and an order is never pressed',
+  'controls.class: an unclear button waits, and an order is pressed once after its own yes',
   skip,
   async (t) => {
     const d = await errandDay(t, (bot) => [
@@ -156,7 +142,10 @@ test(
       bot.press('submit', 'Continue'),
       says('I do not know what it does.'),
       bot.open(`${SITE}/order`, 'Order one'),
-      says('The last press is yours.'),
+      bot.ask(),
+      bot.fill(),
+      bot.press('submit', 'Order now'),
+      says('It is sent.'),
     ]);
     const thread = await d.thread();
     // Nobody has said what it does, so there is no sheet to sign, and without one nothing is typed or pressed.
@@ -164,8 +153,17 @@ test(
     assert.match(why(d), /nobody knows which button sends page 1/);
     assert.deepEqual([d.rows('SELECT 1 FROM errands WHERE record IS NOT NULL'), d.releases()], [[], []]);
     assert.equal(d.web.hits('/unclear/sent'), 0);
-    assert.equal(await d.ask(thread, `Fill in ${SITE}/order for me`), 'succeeded', why(d));
-    assert.equal(d.errand()['state'], 'handed_over', why(d));
+    assert.equal(await d.ask(thread, `Fill in ${SITE}/order for me`), 'needs_owner', why(d));
+    await d.fills(ANSWERS, true);
+    const run = d.run();
+    await d.signs();
+    await d.comes(
+      'the order',
+      () => d.rows("SELECT 1 FROM cards WHERE kind = 'approval' AND state = 'open'").length === 1,
+    );
     assert.equal(d.web.hits('/order/sent'), 0);
+    await d.approve();
+    assert.equal(await d.ends(run), 'succeeded', why(d));
+    assert.equal(d.web.hits('/order/sent'), 1);
   },
 );

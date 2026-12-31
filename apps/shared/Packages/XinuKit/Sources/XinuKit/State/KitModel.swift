@@ -47,7 +47,7 @@ public final class KitModel {
     let sound = view.sound
     sent = sound
     self.view = sound
-    self.state = Rules.fitting(sound, state)
+    self.state = Self.localState(sound, state)
     isOfEngine = ofEngine
     unnamed = Rules.unnamed(sound)
     work()
@@ -57,7 +57,7 @@ public final class KitModel {
   public func take(_ view: KitView) {
     sent = view.sound
     unnamed = Rules.unnamed(sent)
-    state = Rules.fitting(sent, state)
+    state = Self.localState(sent, state)
     reading = [:]
     work()
   }
@@ -97,6 +97,19 @@ public final class KitModel {
     }
     move(
       to: Rules.tapped(sent, state: state, op: local, seed: shuffles + sent.rev * 1000))
+  }
+
+  /// The entry of a form has gone out, so its fields are free for the next one. One that was typed in since then stays.
+  public func entered(_ act: KitAct) {
+    let now = standing
+    let sent = view.blocks.flatMap { block -> [BlockId] in
+      guard case .section(let form) = block else { return [] }
+      let isIts = blocks(form.blocks).contains { part in
+        if case .button(let button) = part { button.action == act.action } else { false }
+      }
+      return isIts ? form.blocks : []
+    }
+    move(to: state.filter { !sent.contains($0.key) || now[$0.key] != act.values[$0.key] })
   }
 
   /// Opens the fields of an entry that is there already.

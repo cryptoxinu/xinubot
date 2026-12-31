@@ -8,6 +8,8 @@ struct RestoreStatus: Decodable, Equatable {
 
 public struct RestoreReport: Decodable, Sendable, Equatable {
   let kind: String
+  /// The name of the backup.
+  let set: String?
   let setAt: Int
   let epoch: Int
   let ledgerCopy: String

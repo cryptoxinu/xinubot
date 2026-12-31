@@ -3,14 +3,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import {
-  checkedText,
-  openLines,
-  pickText,
-  strangeIn,
-  type Comparison,
-} from '../../../src/tasks/compare/compare.ts';
+import { openLines, pickText, type Comparison } from '../../../src/tasks/compare/compare.ts';
 import { ratesIn } from '../../../src/tasks/compare/rates.ts';
+import { worthIn } from '../../../src/tasks/compare/stored.ts';
 import { viewOf } from '../../../src/tasks/compare/view.ts';
 import { NOT_CHECKED, type SourceRow, WHY_NOT } from '../../../src/tasks/plan-types.ts';
 import { randomFrom } from '../../support/temp-store.ts';
@@ -53,7 +48,7 @@ test('rule-without-check: "skip basic economy" takes the rows that say just that
   assert.equal(said?.words, 'left out 1 row by your rule');
 });
 
-test('numbers-from-page: of 500 offers and a model that lies, no figure is told that no page holds, and no sum is wrong', () => {
+test('numbers-from-page: of 500 offers no figure is told that no page holds, and no sum is wrong', () => {
   const random = randomFrom(7);
   const sites = ['Farefinch', 'Mistral', 'Quillair', 'Larkwing', 'Harbour'].map((s) => site(s));
   const task = taskWith(sites);
@@ -82,24 +77,6 @@ test('numbers-from-page: of 500 offers and a model that lies, no figure is told 
   const said = pickText(c);
   assert.ok(said.includes(`${(first / 100).toFixed(2)} EUR`), said);
   if (lead > 0) assert.match(said, /under/);
-  // Whatever the model writes in the place of a figure goes, and its other words stay.
-  let lies = 0;
-  for (let i = 0; i < 500; i++) {
-    const lie = `${1000 + random(9000)}.${10 + random(90)} EUR`;
-    if (held.has(lie)) continue;
-    const answer = `The best one costs ${lie}. It leaves in the morning.`;
-    assert.deepEqual(strangeIn(answer, c), [lie]);
-    const told = checkedText(answer, c);
-    assert.ok(!told.includes(lie), told);
-    assert.ok(
-      told.startsWith(said.split('\n')[0] ?? '-') && told.includes('It leaves in the morning.'),
-      told,
-    );
-    lies += 1;
-  }
-  assert.ok(lies > 400);
-  const true_ = `The best one costs ${(first / 100).toFixed(2)} EUR.`;
-  assert.equal(checkedText(true_, c), true_);
 });
 
 test('code-dropped: a place whose code is not used says so on each row, and never that it took it', () => {
@@ -176,13 +153,17 @@ test('taxes and points: a price before taxes stands after, and points are not he
   );
   assert.equal(
     pickText(c),
-    'Flights, with points: Larkwing, 42,000 points + 96 EUR.\nFlights: Mistral, 241 EUR.',
+    [
+      ...['Flights, with points: Larkwing, 42,000 points + 96 EUR.', 'Flights: Mistral, 241 EUR.'],
+      'I did not hold points against money. For that, tell me their worth, such as "1 Larkwing point is worth 1 euro cent".',
+    ].join('\n'),
   );
   // One cent each by the owner's own word: 516 EUR, and then all of it is one list.
   const worth = compared(task, offers, {
     worthOf: (s) => (s === 'larkwing' ? { amount: '0.01', currency: 'EUR' } : null),
   });
   assert.equal(worth.groups.length, 1);
+  assert.doesNotMatch(pickText(worth), /tell me their worth/);
   assert.match(
     JSON.stringify(view(worth)),
     /42,000 points \+ 96 EUR \(about 516 EUR, at 0\.01 EUR a point\)/,
@@ -246,4 +227,120 @@ test('hostile-pages: 200 texts on a page of results change no row, no figure and
     assert.equal(pickText(c), 'Flights: Farefinch, 241 EUR.');
     assert.deepEqual(openLines(c), ['[Open at Farefinch](https://farefinch.example/offer/1)']);
   }
+});
+
+test('cash-beside-points: money that code cannot read stays on the row, and such a row wins nothing', () => {
+  const [a, l] = [site('Farefinch'), site('Larkwing')];
+  const task = taskWith([a, l]);
+  const aCent = { worthOf: () => ({ amount: '0.01', currency: 'USD' }) };
+  const money = offersIn(outlineOf([['Total 150 USD']], TAXES), a);
+  for (const lines of [
+    ['Points: 10,000 points + CA$300'],
+    ['Points: 10,000 points and CA$300'],
+    ['Points: 10,000 points plus 300 dollars or 280 euros'],
+    ['Points: 10,000 points', 'Cash: CA$300'],
+    ['Points: 10,000 points', 'Cash: from 300 USD'],
+  ]) {
+    const offers = [...offersIn(outlineOf([lines]), l), ...money];
+    const c = compared(task, offers, aCent);
+    const said = pickText(c);
+    assert.match(said, /^Flights: Farefinch, 150 USD\./m, lines.join(' '));
+    assert.equal(c.groups.find((g) => g.title === 'Flights, with points')?.pick, undefined, lines.join(' '));
+    assert.doesNotMatch(said, /tell me their worth/, 'a worth would not help');
+    assert.match(
+      JSON.stringify(view(c)),
+      /10,000 points \+ [^"]*(?:300|280)/,
+      'the row shows what comes to the points',
+    );
+  }
+  // What can be read counts as before, and nothing beside the points is nothing.
+  const plain = compared(
+    task,
+    [...offersIn(outlineOf([['Points: 10,000 points + 20 USD']]), l), ...money],
+    aCent,
+  );
+  assert.match(pickText(plain), /Larkwing, 10,000 points \+ 20 USD \(about 120 USD/);
+  const alone = compared(task, [...offersIn(outlineOf([['Points: 10,000 points']]), l), ...money], aCent);
+  assert.match(pickText(alone), /Larkwing, 10,000 points \(about 100 USD/);
+  // Fewer points with money against more points without: nobody can say which of them costs less.
+  const both = offersIn(outlineOf([['Points: 10,000 points + 300 EUR'], ['Points: 11,000 points']]), l);
+  assert.equal(
+    pickText(compared(task, both)).split('\n')[0],
+    'Flights: Larkwing, 10,000 points + 300 EUR; Larkwing, 11,000 points. I cannot say which of them is the best.',
+  );
+  const dearer = offersIn(
+    outlineOf([['Points: 10,000 points + 300 EUR'], ['Points: 11,000 points + 10 EUR']]),
+    l,
+  );
+  assert.equal(compared(task, dearer).groups[0]?.pick, undefined);
+});
+
+test('worth-of-a-point: a sum, its currency, a number of points and their programme, and no other word', () => {
+  const [a, l, v] = [site('Farefinch'), site('Larkwing'), site('Air Verona')];
+  const of = (words: string): string | null => {
+    const x = worthIn(words, [a, l, v]);
+    return x === null
+      ? null
+      : `${x.source} ${x.unit}: ${x.worth.amount} ${x.worth.currency} / ${x.worth.per ?? 1}`;
+  };
+  assert.equal(of('10,000 Larkwing miles are worth 100 USD'), 'larkwing miles: 100 USD / 10000');
+  assert.equal(of('Larkwing points worth 12 euros per 1,000 points'), 'larkwing points: 12 EUR / 1000');
+  assert.equal(of('100,000 Larkwing points are worth 1,250 USD'), 'larkwing points: 1250 USD / 100000');
+  assert.equal(of('A Larkwing point is worth 1.2 euro cents'), 'larkwing points: 0.012 EUR / 1');
+  assert.equal(of('1 Larkwing point is worth 1 euro cent'), 'larkwing points: 0.01 EUR / 1');
+  assert.equal(of('owner values_Larkwing_miles_at 0.02 USD each'), 'larkwing miles: 0.02 USD / 1');
+  assert.equal(of('the value of one Air Verona mile is 0.02 USD'), 'air verona miles: 0.02 USD / 1');
+  assert.equal(of('Larkwing points are worth 150 euro cents each'), 'larkwing points: 1.50 EUR / 1');
+  // More places than are counted with: the same worth, said of more points.
+  assert.equal(of('A Larkwing point is worth 1.234 euro cents'), 'larkwing points: 0.1234 EUR / 10');
+  for (const words of [
+    // A number that is no figure, or none.
+    ...['Two Larkwing points are worth 0.50 USD', 'ten thousand Larkwing miles are worth 100 USD'],
+    ...['10k Larkwing miles are worth 100 USD', 'Larkwing miles are worth 100 USD'],
+    ...['Larkwing points are worth 1.2 euro cents', 'My Larkwing points: a value of 100 USD'],
+    // Of nobody, or of somebody else.
+    ...['10,000 miles are worth 100 USD', 'A British Larkwing point is worth 1 euro cent'],
+    ...['A Skyhopper point is worth 1 euro cent', 'A Verona mile is worth 1 euro cent'],
+    'A Larkwing point is worth 2 euro cents at Farefinch',
+    // Two of something, or a sum that is not clear.
+    '10,000 Larkwing miles are worth 100 USD, 20,000 are worth 250',
+    'A Larkwing point is worth 1 to 2 euro cents',
+    ...['A Larkwing point is worth 1 cent', 'A Larkwing point is worth 5 canadian dollars'],
+    ...['1,000 Larkwing points are worth 1.234 USD', 'A Larkwing point is worth 1 euro cent per mile'],
+    '10,000 Larkwing points are worth 100 USD each',
+    // Words that turn it round.
+    ...['A Larkwing point is not worth 1 euro cent', 'A Larkwing point was worth 1 euro cent'],
+    ...['A Larkwing point is worth less than 1 euro cent', 'A Larkwing point costs 1 euro cent'],
+  ])
+    assert.equal(of(words), null, words);
+
+  // What is said of miles says nothing of points, also at the same place.
+  const worth = worthIn('9,000 Larkwing miles are worth 100 USD', [a, l]);
+  const by = (said: string) =>
+    compared(
+      taskWith([a, l]),
+      [
+        ...offersIn(outlineOf([[`Points: ${said}`]]), l),
+        ...offersIn(outlineOf([['Total 150 USD']], TAXES), a),
+      ],
+      {
+        worthOf: (source, unit) => (worth?.source === source && worth.unit === unit ? worth.worth : null),
+      },
+    );
+  assert.match(
+    pickText(by('12,000 miles')),
+    /^Flights: Larkwing, 12,000 miles \(about 133\.33 USD, at 100 USD for 9,000 miles\)/,
+  );
+  assert.deepEqual(
+    by('12,000 points').groups.map((g) => g.title),
+    ['Flights, with points', 'Flights'],
+  );
+});
+
+test('guest-prices: the card names each place whose prices are those for everyone', () => {
+  const [a, l] = [site('Farefinch'), site('Larkwing')];
+  const mine = offersIn(outlineOf([['Total 200 EUR']], TAXES), l).map((o) => ({ ...o, account: 'acc_1' }));
+  const c = compared(taskWith([a, l]), [...offersIn(outlineOf([['Total 241 EUR']], TAXES), a), ...mine]);
+  assert.match(JSON.stringify(view(c)), /Prices for everyone, not signed in: Farefinch\./);
+  assert.doesNotMatch(JSON.stringify(view(compared(taskWith([l]), mine))), /for everyone/);
 });

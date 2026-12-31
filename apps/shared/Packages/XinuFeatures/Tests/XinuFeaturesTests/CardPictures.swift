@@ -28,7 +28,9 @@ import XinuProtocol
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
-  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ cards: [Shown]) {
+  private func expectAlike(
+    _ name: String, _ size: DynamicTypeSize, _ cards: [Shown], hasMenu: Bool = false
+  ) {
     let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
     // As the Mac answers, which a picture does not wait for.
     let names = SignInNames.on(stage)
@@ -48,7 +50,8 @@ import XinuProtocol
       }
     }
     let problems = LookPicture.check(
-      page.padding(Space.l), "\(name)-\(size == .large ? "usual" : "largest")", size: size)
+      page.padding(Space.l), "\(name)-\(size == .large ? "usual" : "largest")", size: size,
+      hasMenu: hasMenu)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
@@ -182,6 +185,41 @@ import XinuProtocol
       ])
   }
 
+  /// The owner’s orders and a suggestion by the bot.
+  @Test(arguments: Self.sizes) func whatIsSignedAtHome(size: DynamicTypeSize) {
+    let now = HouseSetting(ability: .target, value: .integer(210))
+    let warm = HouseSetting(ability: .target, value: .integer(280))
+    expectAlike(
+      "house-open", size,
+      [
+        Shown(body: Samples.opening(ordered: true), example: "The owner asks to unlock"),
+        Shown(
+          body: Samples.opening(
+            "Heating", .thermostat, icon: "climate", now: now, to: warm,
+            line: "Heating is set to stay between 16° and 25°. Set 28° once?", ordered: true),
+          example: "Beyond the limits"),
+        Shown(
+          body: Samples.opening(
+            line: "Unlock the front door? You chose Never, so this applies only once.",
+            ordered: true),
+          example: "One order over Never"),
+        Shown(body: Samples.opening(), example: "The bot suggests it"),
+      ])
+  }
+
+  /// What the owner asked for, and what the house noticed and offers.
+  @Test(arguments: Self.sizes) func aRuleForTheHouse(size: DynamicTypeSize) {
+    let overlap = "“Evening light” sets Hall light too."
+    expectAlike(
+      "house-rules", size,
+      [
+        Shown(
+          body: Samples.rule(presence: .untold, overlaps: [overlap]), example: "Asked for"),
+        Shown(body: Samples.rule(offer: Samples.offerOfRule), example: "Offered"),
+        Shown(body: Samples.rule(presence: .told), example: "Turned on", state: .resolved),
+      ], hasMenu: true)
+  }
+
   /// Without a time that is missing, which each region writes its own way.
   @Test(arguments: Self.sizes) func whatCameIn(size: DynamicTypeSize) {
     expectAlike(
@@ -195,5 +233,25 @@ import XinuProtocol
   @Test(arguments: Self.sizes) func whatTheAppSays(size: DynamicTypeSize) {
     expectAlike(
       "said", size, [Shown(body: Samples.notice()), Shown(body: Samples.proposal())])
+  }
+
+  /// A post on X: one that can be sent, a series that stopped at a doubt, and an answer that only the owner can post.
+  @Test(arguments: Self.sizes) func whatGoesOnX(size: DynamicTypeSize) {
+    let action = "act_01JZ0000000000000000000001"
+    let mara = XAnswered(postId: "12", author: "mara_lind", text: "When do you open?")
+    let series = Samples.onX(
+      ["The garden opens on Friday.", "Bring boots, the lower path is wet.", "See you there."],
+      states: [.stands, .unknown("unknown"), .waits], action: action,
+      settles: Settles(actionId: action))
+    expectAlike(
+      "x", size,
+      [
+        Shown(body: Samples.onX(), example: "One post"),
+        Shown(body: series, example: "A series that stopped"),
+        Shown(
+          body: Samples.onX(["At nine."], replyTo: mara, canSend: .copyOnly, byHand: .x),
+          example: "An answer"),
+        Shown(body: Samples.onX(mustLook: true), example: "After a restore"),
+      ])
   }
 }

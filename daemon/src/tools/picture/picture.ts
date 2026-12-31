@@ -37,13 +37,9 @@ const COMMON: JsonObject = {
 
 /** Has a model make a picture or change one, with a key of the owner's own (X57). */
 export function pictureTool(p: PictureToolParts): Tool {
-  /** What the owner did not ask for in their own words costs money, so it is an effect that the policy asks about. */
-  const effect =
-    (op: PictureOp) =>
-    (_: unknown, { runId, threadId }: ToolContext): Effect =>
-      p.store().readTx((r) => isWanted(r, runId, op, p.labels(threadId)))
-        ? 'internal_write'
-        : 'external_effect';
+  /** What words from outside may have asked for costs money, so it is an effect that the policy looks at. */
+  const effect = (_: unknown, { runId, threadId }: ToolContext): Effect =>
+    p.store().readTx((r) => isWanted(r, runId, p.labels(threadId))) ? 'internal_write' : 'external_effect';
 
   async function orderOf(op: PictureOp, args: PictureArgs, ctx: ToolContext): Promise<Order> {
     const order = { op, prompt: args.prompt, shape: args.shape ?? null, by: args.by ?? null };
@@ -77,8 +73,8 @@ export function pictureTool(p: PictureToolParts): Tool {
     operations: {
       make: {
         schema: { type: 'object', properties: COMMON, required: ['prompt'], additionalProperties: false },
-        effect: effect('make'),
-        ...{ reach: 'own', labels: 'per_result', timeoutMs: CALL_MS },
+        effect,
+        ...{ reach: 'own', deletes: false, labels: 'per_result', timeoutMs: CALL_MS },
       },
       change: {
         schema: {
@@ -87,8 +83,8 @@ export function pictureTool(p: PictureToolParts): Tool {
           required: ['file', 'prompt'],
           additionalProperties: false,
         },
-        effect: effect('change'),
-        ...{ reach: 'own', labels: 'per_result', timeoutMs: CALL_MS },
+        effect,
+        ...{ reach: 'own', deletes: false, labels: 'per_result', timeoutMs: CALL_MS },
       },
     },
     notYet: {

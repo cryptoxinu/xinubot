@@ -1,6 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { FORWARDED, ownWords } from '../memory/pass/own-words.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
+import { FORWARDED, ownWords, sentencesOf } from '../memory/pass/own-words.ts';
 import { ownWordsIn, picturesIn } from '../runtime/input.ts';
 
 /**
@@ -31,7 +32,7 @@ function sentIn(r: Reader, messageId: string, space: string): Sent | null {
     .prepare(
       `SELECT m.blocks, m.device_id, d.kind FROM messages m JOIN threads t ON t.id = m.thread_id
          JOIN devices d ON d.id = m.device_id
-       WHERE m.id = ? AND m.role = 'owner' AND t.space = ? AND d.is_owners = 1`,
+       WHERE m.id = ? AND t.space = ? AND ${THEIR_MESSAGE}`,
     )
     .get([messageId, space]);
   if (row === undefined) return null;
@@ -49,6 +50,46 @@ function isTheirWord(blocks: readonly MessageBlock[], words: string | null): boo
   return letters(own) === letters(words);
 }
 
+/** Words of the owner by which a bot does what they said, with the message in which they stand. */
+export interface Order {
+  id: string;
+  words: string;
+  deviceId: string;
+  /** The card on which they said yes to it, when no words of theirs did. */
+  card?: string;
+}
+const bare = (text: string): string =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+/** Whether these are whole sentences of a text that follow each other, with nothing cut off before or behind them. */
+function areSentencesOf(text: string, quote: string): boolean {
+  const all = sentencesOf(text).map((s) => bare(s.text));
+  return all.some((_, from) => {
+    let words = '';
+    for (const next of all.slice(from)) {
+      words = `${words} ${next}`.trim();
+      if (words === quote) return true;
+      if (words.length > quote.length) return false;
+    }
+    return false;
+  });
+}
+/**
+ * The message of the owner that this run answers and in which these words stand as whole sentences, typed or spoken by
+ * themselves (rule 38), or null. What a page or a mail says is no order, neither is what a clock starts, and what the
+ * owner said earlier in the talk was about something else. What the words mean the model has read.
+ * This gives way to the judge of orders (`ownerOrder`) once that has joined.
+ */
+export function orderIn(r: Reader, runId: string, quote: string): Order | null {
+  const wanted = bare(quote);
+  if (wanted === '') return null;
+  const from = askedBy(r, runId).findLast((m) => m.isTheirs && areSentencesOf(m.words, wanted));
+  return from?.deviceId == null ? null : { id: from.id, words: from.words, deviceId: from.deviceId };
+}
+
 /** What the owner typed or spoke in this message, and nothing that another hand wrote in it. */
 export function wordsOf(r: Reader, messageId: string): string {
   const row = r.prepare("SELECT blocks FROM messages WHERE id = ? AND role = 'owner'").get([messageId]);
@@ -59,10 +100,10 @@ export function wordsOf(r: Reader, messageId: string): string {
 export function askedBy(
   r: Reader,
   runId: string,
-): { id: string; blocks: MessageBlock[]; words: string; isTheirs: boolean }[] {
+): { id: string; blocks: MessageBlock[]; words: string; isTheirs: boolean; deviceId: string | null }[] {
   return r
     .prepare(
-      `SELECT m.id, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, m.device_id, ${THEIR_MESSAGE} AS theirs FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND m.role = 'owner' ORDER BY m.n`,
     )
     .all([runId])
@@ -71,7 +112,8 @@ export function askedBy(
       const words = ownWords(blocks);
       return {
         ...{ id: String(m['id']), blocks, words: QUOTATION.test(words) ? '' : words },
-        isTheirs: m['is_owners'] === 1 && (m['kind'] === 'phone' || m['kind'] === 'mac'),
+        isTheirs: m['theirs'] === 1,
+        deviceId: typeof m['device_id'] === 'string' ? m['device_id'] : null,
       };
     });
 }

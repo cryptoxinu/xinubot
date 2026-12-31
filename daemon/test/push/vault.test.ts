@@ -53,6 +53,9 @@ test('push: a form for the vault that a bot waits for is told, as a question is'
   const id = x.g.host.store.tx((t) => t.putCard({ ...card, labels: NO_LABELS }));
   const [said] = await x.told(1);
   assert.deepEqual([said?.cardId, said?.body], [id, 'To book the flight.']);
+  // One that waits at the page of a company goes into no vault, and does not say so.
+  x.g.host.store.tx((t) => t.putCard({ ...card, body: { ...body, once: 'Claude' }, labels: NO_LABELS }));
+  assert.match((await x.told(2)).at(-1)?.title ?? '', / needs you to sign in$/);
 });
 
 /** A phone shows one notice for each conversation, so a newer one takes the place of the older. */

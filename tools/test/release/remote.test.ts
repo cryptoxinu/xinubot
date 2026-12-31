@@ -11,6 +11,21 @@ const AT = 'repos/someone/thebot';
 function remote(answers: Record<string, unknown>): { it: GitHubRemote; sent: string[] } {
   const sent: string[] = [];
   const it = new GitHubRemote((args, input) => {
+    if (args.includes(AT + '-updates'))
+      return JSON.stringify({
+        private: true,
+        fork: false,
+        visibility: 'private',
+        full_name: 'someone/thebot-updates',
+      });
+    if (args.includes(AT + '-updates/commits/main'))
+      return JSON.stringify({ sha: 'a'.repeat(40), commit: { tree: { sha: 'b'.repeat(40) } } });
+    if (args.includes(AT + '-updates/contents/release.json?ref=' + 'a'.repeat(40)))
+      return JSON.stringify({ sha: 'a'.repeat(40) });
+    if (args.includes(AT + '-updates/contents/index.json?ref=' + 'a'.repeat(40))) {
+      if (answers['index'] instanceof Error) throw answers['index'];
+      return JSON.stringify(answers['index'] ?? { lists: {}, withdrawn: [] });
+    }
     const path = args.find((a) => a.startsWith(AT)) ?? '';
     if (input !== undefined) sent.push(`${args[2] ?? ''} ${path.slice(AT.length + 1)} ${input}`);
     const answer = answers[(input === undefined ? '' : `${args[2] ?? ''} `) + path.slice(AT.length + 1)];
@@ -125,37 +140,6 @@ test('release.remote: a run that has passed is found behind a later one that has
   assert.equal(it.run('release-offer.yml', { ...PUSHED, hasPassed: true })?.id, 5);
 });
 
-test('release.remote: a withdrawal survives a fresh reader and a failed change of latest', () => {
-  const one = { id: 1, tag_name: 'mac-v0.1.0', name: 'Xinu Host 0.1.0', draft: false };
-  const two = { id: 2, tag_name: 'mac-v0.2.0', name: 'Xinu Host 0.2.0', draft: false };
-  const answers = {
-    'releases/latest': two,
-    'releases/tags/mac-v0.1.0': one,
-    'releases/tags/mac-v0.2.0': two,
-    'PATCH releases/2': {},
-    'PATCH releases/1': new Error('interrupted'),
-  };
-  const { it, sent } = remote(answers);
-  assert.throws(() => it.withdraw('0.2.0', '0.1.0'), /interrupted/);
-  assert.deepEqual(sent, [
-    'PATCH releases/2 {"name":"Xinu Host 0.2.0 (withdrawn)"}',
-    'PATCH releases/1 {"make_latest":"true"}',
-  ]);
-  const marked = { ...two, name: 'Xinu Host 0.2.0 (withdrawn)' };
-  const fresh = remote({
-    ...answers,
-    'releases?per_page=100': [marked, one],
-    'releases/tags/mac-v0.2.0': marked,
-    'PATCH releases/1': {},
-  });
-  assert.deepEqual(
-    fresh.it.releases().map((r) => r.isWithdrawn),
-    [true, undefined],
-  );
-  fresh.it.withdraw('0.2.0', '0.1.0');
-  assert.deepEqual(fresh.sent, sent);
-});
-
 test('release.remote: every draft of a tag is marked as let go of, and what is public is left as it is', () => {
   const lies = (...drafts: boolean[]) => ({
     'releases?per_page=100': [
@@ -177,7 +161,7 @@ test('release.remote: every draft of a tag is marked as let go of, and what is p
   const named = (draft: boolean) =>
     remote({ 'releases?per_page=100': [{ id: 1, tag_name: 'mac-v0.1.0', name, draft }] }).it.releases();
   assert.deepEqual(named(true), [{ version: '0.1.0', isDraft: true, isEnded: true }]);
-  assert.deepEqual(named(false), [{ version: '0.1.0', isDraft: false, isEnded: false }]);
+  assert.throws(() => named(false), /is public/);
 
   for (const drafts of [[true, false], [false], []]) {
     const other = remote(lies(...drafts));
@@ -187,10 +171,10 @@ test('release.remote: every draft of a tag is marked as let go of, and what is p
 });
 
 test('release.remote: an error that is no "not found" is never read as nothing', () => {
-  const { it } = remote({ 'releases/latest': new Error('gh: Bad credentials (HTTP 401)') });
+  const { it } = remote({ index: new Error('gh: Bad credentials (HTTP 401)') });
   assert.throws(() => it.offered(), /401/);
   assert.equal(remote({}).it.offered(), undefined);
-  const latest = remote({ 'releases/latest': { tag_name: 'mac-v0.3.1' } });
+  const latest = remote({ index: { current: '0.3.1', lists: { '0.3.1': 'a'.repeat(40) }, withdrawn: [] } });
   assert.equal(latest.it.offered(), '0.3.1');
 });
 

@@ -62,10 +62,10 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
   return {
     name: 'vault_use',
     core: false,
-    requires: ['audit', 'policy', 'spaceContext'],
+    requires: ['audit', 'policy', 'spaceContext', 'toolRegistry'],
     wants: [
-      ...['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands', 'addressRecord'],
-      ...['documentWork', 'vaultFiles', 'blobs', 'redactor'],
+      ...(['signInBrowser', 'guardedDialer', 'commands', 'addressRecord'] as const),
+      ...(['documentWork', 'vaultFiles', 'blobs', 'redactor'] as const),
     ],
     wire(h) {
       begun = h.clock.now();
@@ -115,6 +115,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       });
 
       h.provide('vaultUse', {
+        isOpen,
         uses(tool, by) {
           others.add(tool, by);
         },

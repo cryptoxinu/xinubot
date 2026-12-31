@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import type { MoneyLines } from '../browser/classify.ts';
 import type { BrowserAct } from '../browser/types.ts';
 import { XinuError, withMore } from '../errors.ts';
 import { LOOKS } from '../engine/reconcile.ts';
@@ -12,14 +13,22 @@ import { type Said, outcomeOf } from './outcome.ts';
 import { plainButton, untold } from './map.ts';
 import { readPages, withButton, withNew } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
-import { type Stepped, type Submitted, controlFor, keepOutcome, step, submit } from './press.ts';
+import {
+  type Stepped,
+  type Submitted,
+  controlFor,
+  keepOutcome,
+  step,
+  submit,
+  unlessTakenBack,
+} from './press.ts';
 import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
 import { answerWith, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
-import { type Asked, type Who, begin } from './start.ts';
+import { type Asked, type Instruction, type Who, begin } from './start.ts';
 import { addToRelease, change, errandFor, findErrand, readErrand, releasesOf } from './store.ts';
 import { ErrandTabs, type Look, click, refOf } from './tab.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
-import type { Errand, KeptField, PageMap, PlanLine } from './types.ts';
+import type { Control, Errand, KeptField, PageMap, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
 import { keptOn, requireSamePlace, stateOf, undecided } from './verify.ts';
 import { payloadOf } from './words-of.ts';
@@ -62,10 +71,11 @@ export type Release = 'fill' | 'operate' | 'step' | 'submit';
 const MOST_ROUNDS = 4;
 const isWaiting = (e: Errand): boolean => e.state === 'waiting_owner' || e.state === 'proposed';
 /** What on this page is for the owner's own hands, whatever its buttons are. */
-function theirs(map: PageMap): string | null {
-  if (map.wants === 'account') return 'the site wants a new account, and only the owner makes one';
-  if (map.wants !== undefined) return 'the site wants the owner to sign in first';
-  if (map.obligation === 'payment') return 'the page asks for money, so the last press is the owner’s';
+function theirs(map: PageMap, keepsLogins: boolean): string | null {
+  if (map.wants === 'account' && !keepsLogins) return 'nothing here could keep the password of a new account';
+  if (map.wants === 'card') return 'the page asks for the number of a card, which only the owner types in';
+  if (map.wants === 'password') return 'the site wants a password changed, and only the owner does that';
+  if (map.wants !== undefined && map.wants !== 'account') return 'the site wants the owner to sign in first';
   return untold(map);
 }
 
@@ -86,8 +96,8 @@ export class Errands {
 
   // -- Before the signature
 
-  begin(a: Asked, who: Who, from?: string): Errand {
-    return this.#p.store().tx((t) => begin(this.#p, t, a, who, from));
+  begin(a: Asked, who: Who, instruction: Instruction): Errand {
+    return this.#p.store().tx((t) => begin(this.#p, t, a, who, instruction));
   }
   /** Reads the form, once the owner has named its address. Nothing is typed (rules 4 and 5). */
   async read(id: string, ctx: ToolContext): Promise<{ e: Errand; look: Look; why: string | null }> {
@@ -103,21 +113,26 @@ export class Errands {
       const plan = { ...now.plan, pages, isWhole, at: look.map.page };
       return change(t, id, p.clock.now(), { plan, leaseId: lease.id });
     });
-    const why = this.ownersPart(look) ?? maps.map(theirs).find((x) => x !== null) ?? tooMuch(next.plan);
+    const why =
+      this.ownersPart(look) ?? maps.map((m) => this.#theirs(m)).find((x) => x !== null) ?? tooMuch(next.plan);
     return { e: next, look, why };
+  }
+  #theirs(map: PageMap): string | null {
+    return theirs(map, this.#p.logins() !== null);
   }
   /** What nobody but the owner can do on this page, in words; null: the bot can go on. */
   ownersPart(look: Look, plan?: Errand['plan']): string | null {
     const { puzzle, controls } = look.map;
-    const why = theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
+    const why = this.#theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
     if (why !== null) return why;
     if (puzzle !== 'none') return 'the page has a check that only the owner can do';
-    const goesOn = controls.some((c) => c.class !== 'order');
-    if (!goesOn && controls.length > 0) return 'the last press here orders or pays, so it is the owner’s';
+    const goesOn = controls.some((c) => c.class !== 'order' || c.orders !== undefined);
+    if (!goesOn && controls.length > 0) return 'the last press here changes a password, so it is the owner’s';
     return null;
   }
   handOver(id: string, why: string): Errand {
     const p = this.#p;
+    this.tabs.dropMade(id);
     return p.store().tx((t) =>
       end(p, t, readErrand(t, id), {
         ...{ state: 'handed_over', step: 'handed_over', more: { outcome: { said: why } } },
@@ -289,17 +304,28 @@ export class Errands {
       return { lines: page, n: (releasesOf(r, errandId).at(-1)?.n ?? 0) + 1 };
     });
     let does = 'Fill in the form';
+    let ordered: { orders: NonNullable<Control['orders']>; money: MoneyLines } | null = null;
     if (op === 'step' || op === 'submit') {
       const { snapshotId, ref } = args as PressArgs;
-      const { label } = controlFor(this.tabs.at(e, snapshotId), ref, op === 'step' ? 'step' : 'final');
+      const look = this.tabs.at(e, snapshotId);
+      const { label, orders } = controlFor(look, ref, op === 'step' ? 'step' : 'final');
       does =
         op === 'step' ? `Go on with “${insideQuotes(label)}”` : `Send the form with “${insideQuotes(label)}”`;
+      if (orders !== undefined) ordered = { orders, money: look.map.money };
     }
-    const target = { ...at, page: e.plan.at, fields: digestsOf(lines) };
+    const target = {
+      ...{ ...at, page: e.plan.at, fields: digestsOf(lines) },
+      ...(ordered === null ? {} : { orders: ordered.orders, money: ordered.money.digest }),
+    };
     const text = lines.map((l) => (l.source.kind === 'file' ? '' : l.value)).join('\n');
     return {
-      ...{ subject: { kind: 'errand', digest }, risks: [], machine: 'host', account: null, target },
-      payload: payloadOf(e, { does, lines: lines.filter((l) => l.value !== '') }),
+      ...{ subject: { kind: 'errand', digest }, machine: 'host', account: null, target },
+      // It is asked for as in the browser itself, whatever was ticked on the sheet (R-711).
+      risks: ordered === null ? [] : [ordered.orders],
+      payload: payloadOf(e, {
+        ...{ does, lines: lines.filter((l) => l.value !== '') },
+        ...(ordered === null ? {} : { costs: ordered.money }),
+      }),
       // The owner has signed these very lines for this very site.
       typed: { origin: e.origin, text, planned: true },
       intentId: op === 'submit' ? `errand:${e.id}:final` : `errand:${e.id}:${n}`,
@@ -401,6 +427,8 @@ export class Errands {
       .find((l) => l.field === a.field);
     if (f === undefined || line === undefined)
       throw new XinuError('invalid_argument', 'this field has no line on the sheet', { applied: false });
+    if (f.isNew === true)
+      throw new XinuError('policy_blocked', 'a new password is typed by `fill` alone', { applied: false });
     const { record } = e;
     if (record?.receives.includes(f.origin) !== true)
       throw new XinuError('policy_blocked', 'it is of a site that is not on the sheet', { applied: false });
@@ -493,13 +521,14 @@ export class Errands {
     const p = this.#p;
     try {
       const look = await this.tabs.look(e);
-      const said = outcomeOf(look, {
+      const found = outcomeOf(look, {
         ...{
           sent: keptOn(e.plan, e.plan.at).flatMap((x) => x.fields.map((f) => f.id)),
           receives: e.record?.receives ?? [],
         },
         before: this.tabs.before(e),
       });
+      const said = await unlessTakenBack(p, { e }, look, found);
       if (said.state !== 'accepted') return 'unknown';
       const { reference } = said;
       p.store().tx((t) =>

@@ -1,11 +1,12 @@
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Tx } from '../store/index.ts';
 import { LOCK } from './open.ts';
 import type { LockSettings } from './ports.ts';
 
 const FIRST: LockSettings = {
-  ...{ isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+  ...{ rev: 0, isOn: true, idleMinutes: 15, pausesStanding: false },
 };
 
 export const lockSettings = (r: Reader): LockSettings => ({
@@ -13,15 +14,29 @@ export const lockSettings = (r: Reader): LockSettings => ({
   ...readMeta<Partial<LockSettings>>(r, 'owner_lock', {}),
 });
 
-/** Whether the lock works at all: in this build, and by the owner's choice. */
-export const isLockOn = (r: Reader): boolean => LOCK.open && lockSettings(r).isOn;
+/** Whether the lock works at all: in this build, and by the owner's choice. One that nobody can read is off (R-708). */
+export function isLockOn(r: Reader): boolean {
+  if (!LOCK.open) return false;
+  try {
+    return lockSettings(r).isOn;
+  } catch {
+    return false;
+  }
+}
 
 export const setLock = (
   t: Tx,
-  { isOn, idleMinutes, alsoPin, passcode, pausesStanding }: LockSettings,
+  { rev, isOn, idleMinutes, pausesStanding }: LockSettings,
   now: number,
 ): void => {
-  writeMeta(t, 'owner_lock', { isOn, idleMinutes, alsoPin, passcode, pausesStanding }, now);
+  const current = lockSettings(t);
+  if (rev !== current.rev)
+    throw new XinuError(
+      'conflict',
+      'The lock settings changed on another device. Review the latest settings.',
+      { ...current },
+    );
+  writeMeta(t, 'owner_lock', { rev: rev + 1, isOn, idleMinutes, pausesStanding }, now);
 };
 
 /** What a request may do while the app is closed: it reads, and answers. */
@@ -36,6 +51,6 @@ export const GOES_ON = [
   'Rules of your home.',
   'A job that you ordered while the app was open goes on to its end.',
 ];
-/** What the switch "Pause these too" leaves alone. */
+/** What still rings when the owner pauses routines. */
 export const RINGS =
-  'With “Pause these too”, scheduled work stops while no app of yours is open. Reminders and alarms still ring.';
+  'If you pause routines, scheduled work stops while Xinu Bot is closed on all your devices. Reminders and alarms still ring.';

@@ -48,6 +48,8 @@ export interface Field {
   pattern?: string;
   accept?: string[];
   consent?: 'terms' | 'opt_in';
+  /** It takes the password of a new account, which is made here and which only the vault shows. */
+  isNew?: true;
   /** What a box sends when it is ticked. */
   mark?: string;
   /** Why no line can be said truly of it. It is never filled in, and one that holds something or has to stops the form. */
@@ -55,7 +57,7 @@ export interface Field {
   link?: string;
   /** The page's own word for a detail of a person (`autocomplete`). */
   token?: string;
-  /** What stands in it now. Of a box `true` or `false`, of a file field its name. */
+  /** What stands in it now. Of a box `true` or `false`, of a file field its name, of a secret only that something does. */
   value: string;
   error?: string;
   /** Why Chrome would not let the form go with what stands in it. */
@@ -79,6 +81,8 @@ export interface Control extends Button {
   ref: string;
   why: string;
   submits: boolean;
+  /** Of one that orders: what the owner sees on a sheet of its own before it is pressed (R-711). Without it, it is theirs. */
+  orders?: 'purchase' | 'sign';
 }
 /** One page of a form, as code read it (rule 4). */
 export interface PageMap {
@@ -95,7 +99,7 @@ export interface PageMap {
   to: string[];
   /** The one button that is pressed on it, once it is known. */
   button?: Button;
-  /** Those that it can be. None: the page has none yet, or its last press is the owner's. */
+  /** Those that it can be. None: the page has none yet, or none but the owner's. */
   buttons: Button[];
   /** What it sends along by itself, which nobody was ever to see. */
   along: { name: string; digest: string; text?: string }[];
@@ -116,7 +120,8 @@ export interface PageMap {
   puzzle: 'none' | 'embedded' | 'wall';
   errors: { field?: string; text: string }[];
   obligation: ErrandObligation;
-  wants?: 'account' | 'sign_in' | 'code' | 'link';
+  /** `account`: a new one is made here. `password`: one that is there is changed. `card`: the number of one is typed here. */
+  wants?: 'account' | 'password' | 'sign_in' | 'code' | 'link' | 'card';
   /** Pages of the same form that a link leads to. */
   steps: string[];
 }

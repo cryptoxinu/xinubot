@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { Labels } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import { ownerZone } from '../engine/zone.ts';
 import type { Tx } from '../store/index.ts';
 import { UNKNOWN } from '../runtime/history.ts';
 import { dayIn } from './dates.ts';
-import { spoken } from './predicates.ts';
+import { spoken, spokenToOwner } from './predicates.ts';
 import { type Stems, isStop, wordsOf } from './retrieve/stems.ts';
 import type { Reader, SpaceContext } from './types.ts';
 
@@ -111,6 +111,32 @@ export function putProposal(t: Tx, id: string, at: { threadId: string; runId?: s
     },
   });
 }
+/**
+ * These facts are gone, and what stood against one of them stands against nothing now. Its cards are written again without
+ * the words of the fact. Gives the ids of those cards.
+ */
+export function withoutKnown(t: Tx, facts: readonly string[]): string[] {
+  const rows = t
+    .prepare(
+      `UPDATE proposals SET contradicts = NULL WHERE target <> '' AND contradicts IN (SELECT value FROM json_each(?))
+         AND contradicts NOT IN (SELECT id FROM facts) RETURNING *`,
+    )
+    .all([JSON.stringify(facts)]);
+  return rows.flatMap((row) =>
+    t
+      .prepare(
+        "SELECT id, body FROM cards WHERE kind = 'proposal' AND json_extract(body, '$.proposalId') = ?",
+      )
+      .all([String(row['id'])])
+      .map((c) => {
+        const body = JSON.parse(String(c['body'])) as JsonObject;
+        const left = Object.entries(body).filter(([key]) => key !== 'contradicts' && key !== 'known');
+        const now = { ...Object.fromEntries(left), oneLine: lineOf(t, row) };
+        t.updateCard(String(c['id']), { body: now as never });
+        return String(c['id']);
+      }),
+  );
+}
 /** What the fact says that it stands against. */
 function believed(r: Reader, p: Record<string, unknown>): string | null {
   const there = r
@@ -127,7 +153,7 @@ function lineOf(t: Reader, p: Record<string, unknown>): string {
   const from = `${FROM[String(p['origin'])] ?? 'Noted by the bot'} on ${day}`;
   if (p['kind'] !== 'fact') return `${from}, for its notes: ${String(p['diff']).slice(0, 200)} Keep?`;
   const { subject = '', predicate = '' } = JSON.parse(String(p['target'])) as Record<string, string>;
-  const about = `${subject === 'owner' ? 'your' : `${subject},`} ${spoken(predicate)}`;
+  const about = `${subject === 'owner' ? 'your' : `${subject},`} ${spokenToOwner(predicate)}`;
   const known = believed(t, p);
   return known === null
     ? `${from}: ${about}: ${String(p['diff'])}. Keep?`

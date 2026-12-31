@@ -33,23 +33,31 @@ final class HostModel {
   @ObservationIgnored private let watch: DaemonWatch
   /// The backups, and a restore.
   @ObservationIgnored let backup: BackupModel
+  /// The copy that the owner of a hosted installation has sent back (R-725).
+  @ObservationIgnored private let ownersCopy: OwnersCopy
   /// An export of the owner that is opened here. It needs nothing of the daemon.
   @ObservationIgnored let exports: ExportFlow
   /// The bot's own Mac.
   @ObservationIgnored let mac: OwnMacModel
+  @ObservationIgnored private let login: LoginStart
+  /// It belongs to another person than this computer.
+  var isHosted: Bool { core.service.installation.isHosted }
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   /// Ends the app and has it started anew. Set by the part that knows how the app ends.
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
   init(
-    core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel
+    core: HostCore, watch: DaemonWatch, backup: BackupModel, ownersCopy: OwnersCopy,
+    exports: ExportFlow, mac: OwnMacModel, login: LoginStart
   ) {
     self.core = core
     self.watch = watch
     self.backup = backup
+    self.ownersCopy = ownersCopy
     self.exports = exports
     self.mac = mac
+    self.login = login
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
@@ -74,21 +82,41 @@ final class HostModel {
   func refresh() async {
     await looks.run { [self] in
       let view = await core.look()
-      let login = await Task.detached {
-        SMAppService.agent(plistName: HostConfig.agentFile).status
-      }.value
+      let login = await Task.detached { [login] in await login.status() }.value
       await show(view, login)
+      await core.followHost(view.state)
       await followBackup()
     }
   }
 
   /// A restore has changed things that the owner reads before Xinu Bot goes on, or before a signature counts again.
   private func followBackup() async {
+    if !isStopped { await ownersCopy.look(isDown: isDown) }
     guard state == .serving else { return }
     await backup.follow(isPaused: isPaused)
   }
 
+  /// The daemon does not run and will not by itself.
+  private var isDown: Bool {
+    switch state {
+    case .down, .waitsForOwner: true
+    default: false
+    }
+  }
+
+  private func warnBeforeExpiry() {
+    let defaults = UserDefaults.standard
+    let expiry = defaults.double(forKey: "privateUpdatesExpire")
+    let today = Calendar.current.startOfDay(for: .now).timeIntervalSince1970
+    guard expiry > 0, defaults.double(forKey: "privateUpdatesWarned") < today,
+      let warning = UpdateReader.warning(until: Date(timeIntervalSince1970: expiry))
+    else { return }
+    defaults.set(today, forKey: "privateUpdatesWarned")
+    tell(warning)
+  }
+
   private func show(_ view: HostView, _ login: SMAppService.Status) {
+    if view.state == .serving { warnBeforeExpiry() }
     state = view.state
     // Only a fresh answer counts; the last one says nothing about now.
     isPaused = view.state == .serving && view.status?.paused == true

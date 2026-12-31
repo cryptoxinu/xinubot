@@ -111,6 +111,10 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
       return { title: `A draft, ${DRAFT[card.body.state]}`, words: quoted(card.body.text) };
     case 'file':
       return { title: 'A file', words: `> File: ${inLine(card.body.name)}` };
+    case 'file_handoff':
+      return { title: 'A file for you to work on', words: `> File: ${inLine(card.body.name)}` };
+    case 'document':
+      return { title: 'A document', words: `> ${inLine(card.body.title)}, version ${card.body.version}` };
     // Of the files that were found only the one that the owner took. The names of the others are no part of the talk.
     case 'files': {
       const { request, candidates, chosen } = card.body;
@@ -142,6 +146,8 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
       return { title: 'A trip', words: quoted(card.body.trip) };
     case 'reminder':
       return { title: 'A reminder', words: quoted(card.body.text) };
+    case 'find':
+      return { title: 'Noticed', words: quoted(`${card.body.title}\n${card.body.why}`) };
     // Its lines are for the site that they went to, and stay in the app.
     case 'errand': {
       const { purpose, site, step } = card.body;
@@ -172,6 +178,8 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
         title: 'You were asked for a decision',
         words: `It ${ENDS[card.state]}. This file only says that it was asked. Decisions are made in the app alone.`,
       };
+    // What was blacked out is nobody else's business.
+    case 'redact_review':
     case 'progress':
     case 'screen_help':
     case 'secret_form':

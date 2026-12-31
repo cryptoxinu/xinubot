@@ -84,6 +84,28 @@ test('attach.sealed_text: a text file with a key in it is taken as a whole, and 
   assert.ok(!JSON.stringify(d.server.calls()).includes(key));
 });
 
+test('attach.all_or_none: when the second of two files cannot be sealed, nothing is sent and the first is forgotten', async (t) => {
+  const { d } = await started(t, []);
+  const { vault } = d.mac;
+  const seal = vault.seal.bind(vault);
+  const made: string[] = [];
+  vault.seal = (o) => {
+    if (made.length > 0) throw new Error('the Mac is busy');
+    const given = seal(o);
+    made.push(...given.items.map((x) => x.item));
+    return given;
+  };
+  const file = (letter: string, name: string): { bytes: Buffer; name: string } => ({
+    bytes: Buffer.from(`ANTHROPIC_API_KEY=sk-ant-api03-${`${letter}x9`.repeat(31)}AA\n`),
+    name,
+  });
+  const forgotten = vault.forgets.length;
+  await assert.rejects(d.sends(await d.thread(), 'Two files', file('Q', 'one.txt'), file('R', 'two.txt')));
+  assert.equal(made.length, 1);
+  assert.deepEqual(vault.forgets.slice(forgotten), made, 'Xinu Host keeps no trace of the first');
+  assert.deepEqual([items(d), d.rows("SELECT 1 FROM messages WHERE role = 'owner'")], [[], []]);
+});
+
 test('attach.plain_goes_on: a file without a secret stays what it is, and so does one that nobody can read', async (t) => {
   const { d } = await started(t, ['Nice.']);
   const files = [
@@ -115,6 +137,8 @@ test('scan.sealed_file: a scan is kept with what stood on it, and a later value 
   const opened = await owner.open(item);
   assert.deepEqual(openFile(fileKeyOf(opened['file'] ?? '') ?? its, await sealedBytes(d, its.blob)), picture);
 
+  // With "Always" Xinu Host can open it, so it builds the next version on this one.
+  await owner.choose(item, 'always');
   const later = await scan({ text: CARD.replace('12/31', '11/35'), space: 'work' });
   assert.equal((later['chip'] as { item: string }).item, item);
   const now = await owner.open(item);
@@ -122,7 +146,9 @@ test('scan.sealed_file: a scan is kept with what stood on it, and a later value 
   assert.equal(refs(d, its.blob), 2, 'both versions hold it');
   await d.phone.change('POST', `/vault/items/${item}/forget`);
   assert.equal(refs(d, its.blob), 0);
-  await assert.rejects(d.phone.call('GET', `/blobs/${its.blob}`), { code: 'not_found' });
+  // The phone that sent it may fetch it for a while, and nobody else.
+  const other = await d.device('phone').pair(d.host.port('pairing').begin().qr);
+  await assert.rejects(other.call('GET', `/blobs/${its.blob}`), { code: 'not_found' });
 });
 
 test('files.closed: with the switch as it ships nothing is taken and no scan brings a file', async (t) => {

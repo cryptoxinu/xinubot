@@ -124,7 +124,7 @@ struct SignInParts {
     HeroWords(title: door.title, line: nil)
     if door.asks.contains(.plan) {
       Say(
-        "You sign in at the company itself, and your Mac never sees your password. The plan answers when you write. Timers and routines use another way."
+        "You sign in at the company itself, and your Mac never sees your password. The plan answers when you write. Whether routines may use it too, you say on the page Models."
       )
     }
     if door.asks.contains(.name) {
@@ -237,8 +237,26 @@ struct SignInParts {
     }
   }
 
+  /// A sign-in that is somebody else's never goes in, so there is no answer for it here (R-248).
+  @ViewBuilder private var payers: some View {
+    if flow.asksPayer {
+      let host = flow.hostName ?? "The one who runs the computer"
+      AnswerRow(
+        Text("This is my own account, and I pay for it").exactly(), isPicked: flow.payer == .`self`,
+        prominentCheck: true, id: "sign_in.payer.self"
+      ) { flow.payer = .`self` }
+      AnswerRow(
+        Text(verbatim: "This is my own account, and \(host) pays for it").exactly(),
+        line: Text(verbatim: "\(host) may then see what it costs, at the company itself.")
+          .exactly(),
+        isPicked: flow.payer == .`operator`, prominentCheck: true, id: "sign_in.payer.operator"
+      ) { flow.payer = .`operator` }
+    }
+  }
+
   @ViewBuilder private func questions(_ signIn: ModelSignIn) -> some View {
     VStack(alignment: .leading, spacing: 0) {
+      payers
       if signIn.paid == .plan || flow.picked.count < 2 {
         AnswerRow(
           Text(address: Self.trainingAsk(signIn)),
@@ -288,7 +306,7 @@ struct SignInParts {
 }
 
 /// A key, or a code of the company. It goes from here to the Mac and stays nowhere on this device.
-private struct OnceField: View {
+struct OnceField: View {
   @Binding var text: String
   let prompt: LocalizedStringResource
   let send: () async -> Void

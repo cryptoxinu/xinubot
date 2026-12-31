@@ -22,13 +22,14 @@ import type { Disowned } from '../../gateway/ports.ts';
 import type { Row, Store, Tx } from '../../store/index.ts';
 import { findAccount, omit } from '../case.ts';
 import { type OfMandates, accountOf, readGrant, toolDigestOf } from '../grants.ts';
-import { type For, forDraft, isShownTo, talkFor } from './audience.ts';
+import { type For, forDraft, isShownTo, openTalkFor } from './audience.ts';
 import { type Work, bind, choose, settleChoices } from './binding.ts';
 import { commit } from './commit.ts';
 import { perDayOf, usedToday } from './counts.ts';
 import { type Draft, closeDraft, draftsWhere, openDraft, settleCard } from './drafts.ts';
 import { finite } from './draw.ts';
 import { dropTold, readAllGroups, readGroupsOf } from './groups.ts';
+import { isFirstLookDue, lookAtTerms, lookWhose } from './first-look.ts';
 import { type FromNowOn, fromNowOn } from './from-now-on.ts';
 import type { MandateParts } from './parts.ts';
 import { type Proposer, propose } from './propose.ts';
@@ -303,6 +304,8 @@ export class StoredMandates implements Mandates, OfMandates {
    */
   upkeep(t: Tx): void {
     const now = this.#p.clock.now();
+    lookWhose(t);
+    lookAtTerms(this.#p, t);
     noteWrongClock(t, now);
     dropTold(t);
     if (isSetBack(t, now)) return;
@@ -324,7 +327,7 @@ export class StoredMandates implements Mandates, OfMandates {
     const m = readMandate(t, id);
     const { purpose, everyday } = m;
     const { work } = this.#end(t, id, { deviceId: null, reason: 'time', state: 'suspended', isKnown: true });
-    const threadId = talkFor(t, m) ?? (m.privateTo === undefined ? noticeThread(t) : null);
+    const threadId = openTalkFor(this.#p, t, m) ?? (m.privateTo === undefined ? noticeThread(t) : null);
     if (threadId === null) return;
     const what = everyday
       ? 'What you allowed from now on has reached its end, so the bot asks again'
@@ -333,6 +336,14 @@ export class StoredMandates implements Mandates, OfMandates {
   }
   refresh(t: Tx): void {
     refresh(this.#p, t);
+  }
+  /** After the update that keeps for whom a mandate is. The rest is done when the bots are there. */
+  firstLook(t: Tx): void {
+    lookWhose(t);
+  }
+  /** Whether that waits for the bots still. */
+  isLooking(r: Reader): boolean {
+    return isFirstLookDue(r);
   }
   withdraw(t: Tx, pendingId: string): void {
     this.#lapse(t, draftsWhere(t, "state = 'open' AND id = ?", [pendingId]));
@@ -370,8 +381,9 @@ export class StoredMandates implements Mandates, OfMandates {
     const [open] = draftsWhere(t, "state = 'open' AND why = 'more' AND run_id IS NULL AND mandate_id = ?", [
       m.id,
     ]);
-    const threadId = talkFor(t, m);
-    if (open !== undefined || threadId === null) return;
+    if (open !== undefined) return;
+    const threadId = openTalkFor(this.#p, t, m);
+    if (threadId === null) return;
     const [id, cardId] = [this.#p.newId('prp'), this.#p.newId('crd')];
     const { offer } = draw(this.#p, t, {
       ...{ id, why: 'more', labels: NO_LABELS, bot: m.bot, space: m.space, untrusted: false, cardId },
@@ -425,7 +437,7 @@ export class StoredMandates implements Mandates, OfMandates {
   }
   purgeRow(t: Tx, what: 'mandate' | 'term' | 'draft', id: string, tombstoneId: string): void {
     if (what === 'mandate') purgeRow(this.#purging(t), t, id, tombstoneId);
-    else if (what === 'term') purgeTerm(this.#p, t, id);
+    else if (what === 'term') purgeTerm(this.#purging(t), t, id);
     else purgeDraft(t, id);
   }
   #purging(t: Tx): Purging {

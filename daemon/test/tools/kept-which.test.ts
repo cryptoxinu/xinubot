@@ -23,9 +23,15 @@ test('kept.runs_later: only a document that nothing runs or obeys is kept', asyn
       assert.equal(isKept(`/Users/example/Papers/${name}`), true, name);
   });
   await t.test('no other kind', () => {
-    const others = ['a', 'a.sh', 'a.command', 'a.html', 'a.json', 'a.yaml', 'a.py', 'a.plist', 'a.txt.sh'];
+    const others = ['a', 'a.sh', 'a.command', 'a.yaml', 'a.py', 'a.plist', 'a.txt.sh'];
     for (const name of [...others, 'Makefile', 'a.txt ', 'a.md.', 'a.rtf', 'a.webloc', '.txt'])
       assert.equal(isKept(`/Users/example/Papers/${name}`), false, name);
+    for (const name of ['a.html', 'a.json'])
+      assert.equal(
+        isKept(`/Users/example/Papers/${name}`, 'x', { was: 'y' }),
+        false,
+        `${name}, there already`,
+      );
   });
   await t.test('nothing that an agent reads as its orders', () => {
     for (const name of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'SKILL.md'])
@@ -77,10 +83,15 @@ test('kept.runs_later: only a document that nothing runs or obeys is kept', asyn
       ...['"a\n=A1"', '-A1'],
     ]) {
       assert.equal(isKept('/p/a.csv', `${row}x,${cell}\n`, { was: row }), false, JSON.stringify(cell));
-      assert.equal(isKept('/p/a.tsv', `x\t${cell}\n`), false, JSON.stringify(cell));
-      assert.equal(isKept('/p/a.csv', `x;${cell}\n`), false, JSON.stringify(cell));
-      assert.equal(isKept('/p/a.csv', `${cell}\n`), false, JSON.stringify(cell));
+      assert.equal(isKept('/p/a.tsv', `x\t${cell}\n`, { was: 'x\n' }), false, JSON.stringify(cell));
+      assert.equal(isKept('/p/a.csv', `x;${cell}\n`, { was: 'x\n' }), false, JSON.stringify(cell));
+      assert.equal(isKept('/p/a.csv', `${cell}\n`, { was: 'x\n' }), false, JSON.stringify(cell));
     }
+    // A new one goes again with Undo, so only a formula that hands something on is asked about.
+    for (const fine of ['=1+1', '=SUM(B1:B2)', '@ann', '- see mail', '"=IF(A1>2,""a"",""b"")"'])
+      assert.equal(isKept('/p/a.csv', `x,${fine}\n`), true, fine);
+    for (const out of ["=cmd|'/c x'!A1", '=WEBSERVICE(A1)', '=SUM(1,IMPORTXML(A1))', '"=IF(1,IMAGE(A1),2)"'])
+      assert.equal(isKept('/p/a.csv', `x,${out}\n`), false, out);
     assert.equal(isKept('/p/a.csv', '=A1', { was: 'x', untrusted: false }), true, 'it is the owner who asks');
     assert.equal(isKept('/p/a.md', '- a point\n+ another\n'), true, 'a text is no table');
     assert.equal(isKept('/p/a.csv', 'sep=|\nx|=A1'), false, 'with a sign of its own between the cells');

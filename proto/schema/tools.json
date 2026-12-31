@@ -86,6 +86,18 @@
       "labels": ["per_result", "untrusted"],
       "operations": { "check": { "effect": "read" } }
     },
+    "feeds": {
+      "load": "deferred",
+      "lane": "W41",
+      "labels": ["untrusted"],
+      "operations": { "find": { "effect": "read" } }
+    },
+    "transcript": {
+      "load": "deferred",
+      "lane": "W37",
+      "labels": ["per_result", "untrusted"],
+      "operations": { "link": { "effect": "read" }, "file": { "effect": "read" } }
+    },
     "browser": {
       "load": "always",
       "lane": "L17",
@@ -104,7 +116,12 @@
       "lane": "L17",
       "labels": [],
       "operations": {
-        "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" }
+        "sign_in": {
+          "effect": "external_effect",
+          "floor": "when a stored credential is released, and at a site where the bot has no login yet"
+        },
+        "sign_out": { "effect": "internal_write", "floor": "always" },
+        "sites": { "effect": "read" }
       }
     },
     "vault": {
@@ -140,7 +157,8 @@
       "operations": {
         "search": { "effect": "read" },
         "save": { "effect": "internal_write" },
-        "forget_request": { "effect": "internal_write" }
+        "forget_request": { "effect": "internal_write" },
+        "risk": { "effect": "internal_write" }
       }
     },
     "find_file": {
@@ -162,7 +180,10 @@
       "operations": {
         "index": { "effect": "read" },
         "page": { "effect": "read" },
-        "source": { "effect": "read" }
+        "source": { "effect": "read" },
+        "start": { "effect": "internal_write" },
+        "name": { "effect": "internal_write" },
+        "add": { "effect": "internal_write" }
       }
     },
     "task": {
@@ -247,6 +268,36 @@
         "save": { "effect": "by_zone" }
       }
     },
+    "own_mac": {
+      "load": "deferred",
+      "lane": "L60c",
+      "labels": ["per_result", "untrusted"],
+      "operations": {
+        "open": { "effect": "by_call" },
+        "run": { "effect": "by_call" },
+        "look": { "effect": "read" },
+        "stop": { "effect": "internal_write" },
+        "give": { "effect": "by_call" },
+        "take": { "effect": "internal_write" },
+        "skill": { "effect": "by_call" },
+        "agent": { "effect": "by_call" }
+      }
+    },
+    "document": {
+      "load": "deferred",
+      "lane": "L51a",
+      "labels": ["per_result"],
+      "operations": {
+        "start": { "effect": "internal_write" },
+        "write": { "effect": "internal_write" },
+        "set_field": { "effect": "internal_write" },
+        "render": { "effect": "read" },
+        "versions": { "effect": "read" },
+        "compare": { "effect": "read" },
+        "restore": { "effect": "internal_write" },
+        "deliver": { "effect": "by_zone" }
+      }
+    },
     "look": {
       "load": "deferred",
       "lane": "L48b",
@@ -269,7 +320,8 @@
         "upsert": { "effect": "internal_write" },
         "remove": { "effect": "internal_write" },
         "define": { "effect": "internal_write" },
-        "fill": { "effect": "internal_write" }
+        "fill": { "effect": "internal_write" },
+        "aim": { "effect": "internal_write" }
       }
     },
     "schedule": {
@@ -411,7 +463,9 @@
       "labels": [],
       "operations": {
         "propose_edit": { "effect": "internal_write" },
+        "set_picture": { "effect": "internal_write" },
         "export": { "effect": "internal_write" },
+        "bring_over": { "effect": "internal_write" },
         "create": { "effect": "external_effect", "floor": "always" }
       }
     },
@@ -422,6 +476,8 @@
       "operations": {
         "list": { "effect": "read" },
         "show": { "effect": "read" },
+        "learned": { "effect": "read" },
+        "learn": { "effect": "internal_write" },
         "propose": { "effect": "internal_write" }
       }
     },
@@ -433,13 +489,15 @@
     },
     "computer": {
       "load": "deferred",
-      "lane": "L29",
-      "labels": ["private", "untrusted"],
+      "lane": "L60b",
+      "labels": ["per_result"],
       "operations": {
-        "observe": { "effect": "read" },
-        "apps": { "effect": "read" },
-        "stop": { "effect": "read" },
-        "act": { "effect": "external_effect" }
+        "see": { "effect": "read" },
+        "programs": { "effect": "read" },
+        "open": { "effect": "by_program" },
+        "act": { "effect": "by_step" },
+        "files": { "effect": "by_call" },
+        "stop": { "effect": "read" }
       }
     },
     "vault_catch": {
@@ -463,6 +521,16 @@
       "labels": ["per_result"],
       "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
     },
+    "finds": {
+      "load": "deferred",
+      "lane": "L91b",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "why": { "effect": "read" },
+        "act": { "effect": "internal_write" }
+      }
+    },
     "house": {
       "load": "deferred",
       "lane": "L92a",
@@ -471,6 +539,7 @@
         "find": { "effect": "read" },
         "read": { "effect": "read" },
         "explain": { "effect": "read" },
+        "look": { "effect": "by_keep" },
         "act": { "effect": "by_parts" },
         "scene": { "effect": "external_effect" },
         "name": { "effect": "internal_write" },
@@ -480,6 +549,12 @@
         "save": { "effect": "internal_write" },
         "rule": { "effect": "internal_write" }
       }
+    },
+    "health_numbers": {
+      "load": "deferred",
+      "lane": "L25e",
+      "labels": ["per_result"],
+      "operations": { "read": { "effect": "read" } }
     }
   }
 }

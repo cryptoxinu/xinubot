@@ -39,11 +39,11 @@ test('expiry.line: one line before the day and one after it, on the morning card
     () => says('Then not.'),
   ];
   const x = await useLab(t, () => turns[at.n++]?.());
-  const keep = async (title: string, expiry: string, kind = 'identity'): Promise<string> => {
+  const keep = async (title: string, number: string, expiry: string, kind = 'identity'): Promise<string> => {
     const item: JsonObject = {
       ...{ space: 'personal', kind, title },
       fields: [
-        { name: 'number', value: kind === 'card' ? '4111111111111111' : 'L898902C36' },
+        { name: 'number', value: number },
         { name: 'expiry', value: expiry },
       ],
     };
@@ -52,9 +52,9 @@ test('expiry.line: one line before the day and one after it, on the morning card
   };
   const now = x.d.host.clock.now();
   const iso = (days: number): string => new Date(now + days * DAY).toISOString().slice(0, 10);
-  at.item = await keep('Passport', iso(-3));
-  await keep('Identity card', iso(400));
-  const hidden = await keep('Badge', iso(-3));
+  at.item = await keep('Passport', 'L898902C36', iso(-3));
+  await keep('Identity card', 'EXAMPLE-2', iso(400));
+  const hidden = await keep('Badge', 'EXAMPLE-3', iso(-3));
   onlyIn(x, hidden, await x.d.thread());
 
   const { card } = await x.d.host.port('brief').compose();

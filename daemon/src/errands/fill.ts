@@ -2,17 +2,19 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserAct, Sent } from '../browser/types.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isEmptyValue } from './canonical.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
+import { givenBy, passwordFor } from './password.ts';
 import type { ErrandTabs, FileGiven, Look } from './tab.ts';
-import { click, refOf } from './tab.ts';
+import { MADE_HERE, click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
 import { signedLines } from './typed.ts';
 import type { Errand, ErrandRecord, Field } from './types.ts';
 import { isOpenStatus } from './outcome.ts';
-import { type FieldNow, type Given, requireSamePlace, stateOf } from './verify.ts';
+import { type FieldNow, requireSamePlace, stateOf } from './verify.ts';
 
 /** A choice can bring further fields, so the page is read again after each round. */
 const ROUNDS = 4;
@@ -63,6 +65,14 @@ function actFor(look: Look, f: Field, l: LineRow): BrowserAct | null {
       return { kind: 'type', ref, text: l.value, replace: true };
   }
 }
+async function newPassword(
+  p: ErrandParts,
+  tabs: ErrandTabs,
+  { e, lines, look, f }: { e: Errand; lines: readonly LineRow[]; look: Look; f: Field },
+): Promise<BrowserAct> {
+  const text = await passwordFor(p, tabs, { e, lines, map: look.map });
+  return { kind: 'type', ref: f.ref, text, replace: true };
+}
 async function bytesOf(ctx: ToolContext, l: LineRow): Promise<{ name: string; data: Uint8Array }> {
   const parts: Uint8Array[] = [];
   for await (const piece of ctx.blobs.open(l.value)) parts.push(piece);
@@ -82,7 +92,7 @@ export async function fillPage(
   let stopped: string | undefined;
   let sendsItself = false;
   let refused: string | undefined;
-  const given: Given = (field) => tabs.file(e, field);
+  const given = givenBy(tabs, e, lines);
   let look = await tabs.look(e);
   const { record } = e;
   if (record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
@@ -112,21 +122,24 @@ export async function fillPage(
         problems.set(f.id, 'the site has this file already and does not show it: it is not sent once more');
         continue;
       }
-      const act = actFor(look, f, l);
-      if (act === null) {
+      const isNew = f.isNew === true && l.source.kind === 'new_password';
+      const known = isNew ? undefined : actFor(look, f, l);
+      if (known === null) {
         problems.set(f.id, 'the page draws this field itself: use `operate`');
         continue;
       }
       try {
+        const act = known ?? (await newPassword(p, tabs, { e, lines, look, f }));
         const sent = await put(p, tabs, { ...o, look, act, f, l });
         touched = true;
+        if (isNew) tabs.gave(e, f.id, { digest: MADE_HERE, is: 'stands' });
         if (f.kind === 'file') {
           look = await tabs.look(e);
           const { file, why } = afterFile(sent, look, l.value);
           tabs.gave(e, f.id, file);
           if (why !== undefined) problems.set(f.id, why);
           if (file.is === 'refused') {
-            refused = `the site refused the file for “${f.label.slice(0, 100)}”`;
+            refused = `the site refused the file for “${outsideName(f.label, 100)}”`;
             break;
           }
           stopped = otherPlace(e, record, look) ?? undefined;
@@ -258,6 +271,7 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<Sent | und
         return Promise.resolve();
       },
       to: e.record?.receives ?? [],
+      ...(f.isNew === true ? { makesAccount: true } : {}),
       signal: ctx.signal,
     }));
   } catch (error) {

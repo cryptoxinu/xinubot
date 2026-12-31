@@ -165,7 +165,11 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
        AND NOT ${UNSENT}
        AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
        SELECT j.value ->> 'blob' FROM messages m, json_each(m.blocks) j WHERE m.id IN ${REFS}
-       UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
+       UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind IN ('file', 'file_handoff')
+       UNION SELECT body ->> '$.returned.blob' FROM cards WHERE id IN ${REFS} AND kind = 'file_handoff'
+       UNION SELECT body ->> 'digest' FROM cards WHERE id IN ${REFS} AND kind = 'document'
+       UNION SELECT ifnull(p.value ->> 'picture', p.value) FROM cards c, json_each(c.body, '$.pages') p
+         WHERE c.id IN ${REFS} AND c.kind IN ('redact_review', 'document')))`,
     [ids, JSON.stringify(ofRows)],
   );
   const talks = conversations(r, refs);
@@ -669,6 +673,8 @@ export async function removeFromHome(
     blocks: readonly string[];
     /** What a version of a file with fields says now; undefined for every other file. */
     says?: (path: string, text: string) => string | null | undefined;
+    /** The same of a file that an import wrote in, before anything else is taken out of it. */
+    without?: (path: string, text: string) => string | null | undefined;
   },
   also: (t: Tx, r: Rewritten) => void,
 ): Promise<void> {
@@ -677,8 +683,16 @@ export async function removeFromHome(
   const ticked = tickedIn(o.refs, digest);
   const [lines, blocks] = [takenIn(o.lines, 'line', digest), takenIn(o.blocks, 'block', digest)];
   const paths = new Set<string>();
+  const [goneWithout, still] = [new Set<string>(), new Set<string>()];
   await home.rebuildHistory(
-    (path, blobId, text) => {
+    (path, blobId, whole) => {
+      const kept = o.without?.(path, whole);
+      if (kept === null) {
+        goneWithout.add(path);
+        return null;
+      }
+      still.add(path);
+      const text = kept ?? whole;
       const folder = skillOf(path);
       if (refs.has(pathRef(digest, path)) || (folder !== null && refs.has(pathRef(digest, folder)))) {
         paths.add(path);
@@ -708,7 +722,9 @@ export async function removeFromHome(
       return stillASkill(path, text, left);
     },
     (t, r) => {
-      for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
+      // A name can hold words too. One under which somebody else's version stays is theirs.
+      for (const path of [...paths, ...goneWithout.difference(still)])
+        t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
       also(t, r);
     },
   );
@@ -758,6 +774,7 @@ export const FOLDERS: readonly FolderPlace[] = [
   { name: 'work/file-jobs/' },
   // Files between a bot's own Mac and this one, and the names of those that runs have laid down there.
   { name: 'run/mac-files/' },
+  { name: 'run/mac-work/' },
   { name: 'logs/', emptied: true },
   // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
   { name: 'update/', always: /[/\\]listener[/\\]/ },

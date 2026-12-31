@@ -149,6 +149,13 @@ export class Drives implements CloudFiles {
   people(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<NamedReaders> {
     return this.#asks(a, { fileId, signal }, (drive, line) => drive.people(line, fileId));
   }
+  writers(a: CloudAccount, fileId: string, since: string, signal?: AbortSignal): Promise<NamedReaders> {
+    return this.#asks(
+      a,
+      { fileId, signal },
+      async (drive, line) => (await drive.writers?.(line, fileId, since)) ?? 'unknown',
+    );
+  }
   #asks<T>(
     a: CloudAccount,
     o: { fileId: string; signal: AbortSignal | undefined },
@@ -234,8 +241,7 @@ export class Drives implements CloudFiles {
     signal?: AbortSignal,
   ): Promise<{ account: FilesAccount; file: CloudFile }> {
     const named = namedIn(fileId);
-    const services = new Map(this.#drives.map((d) => [d.id, d.suite]));
-    const all = this.#p.store().readTx((r) => filesAccounts(r, space, services));
+    const all = this.#accountsIn(space);
     const look = (a: CloudAccount): Promise<CloudFile> =>
       this.#work(a, { signal }, async (drive, line) => {
         if ('id' in named) return drive.meta(line, named.id);
@@ -259,6 +265,20 @@ export class Drives implements CloudFiles {
     if (first === undefined) throw missed;
     if (found.length > 1) throw several(found.map((f) => f.account));
     return first;
+  }
+
+  #accountsIn(space: string): FilesAccount[] {
+    const services = new Map(this.#drives.map((d) => [d.id, d.suite]));
+    return this.#p.store().readTx((r) => filesAccounts(r, space, services));
+  }
+  suiteOf(accountId: string): string | null {
+    const row = this.#p.store().readTx((r) => findRow(r, accountId));
+    if (row === null || row.connection === null) return null;
+    const { service } = stateOf(row);
+    return this.#drives.find((d) => d.id === service)?.suite ?? null;
+  }
+  others(a: CloudAccount, suite: string | null): CloudAccount[] {
+    return this.#accountsIn(a.space).filter((x) => x.id !== a.id && (suite === null || x.suite === suite));
   }
 
   read(

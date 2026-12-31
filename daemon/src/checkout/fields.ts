@@ -4,6 +4,7 @@ import SERVICES from './processors.json' with { type: 'json' };
 /** What a page asks for of a card, by the names that the vault has for its parts. `name` is no secret. */
 export type CardPart = 'number' | 'expiry' | 'month' | 'year' | 'code' | 'name';
 export interface CardField {
+  origin?: string;
   is: CardPart;
   ref: string;
   isList: boolean;
@@ -94,7 +95,8 @@ export async function cardFields(
     return { why: 'two' };
   const hasDay = count('expiry') === 1 || (count('month') === 1 && count('year') === 1);
   if (count('number') === 0 || !hasDay) return { why: 'incomplete' };
-  return found.map(({ is, ref, isList, isFilled, hint, most }) => ({
+  return found.map(({ is, ref, isList, isFilled, hint, most, origin }) => ({
+    origin,
     is,
     ref,
     isList,

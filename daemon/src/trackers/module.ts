@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { CardRecord, Labels } from '@xinu/proto';
 import type { Actor } from '../bots/home-repo.ts';
 import { trackerBehind } from '../capture/behind.ts';
 import { ENTRY } from '../capture/mark.ts';
@@ -10,6 +10,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onSent } from '../outbound/senders.ts';
 import { registerFacts } from '../policy/index.ts';
+import { registerSystemJob } from '../engine/registry.ts';
 import { switchedOff } from '../routes.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerGate, registerJob } from '../scheduler/registries.ts';
@@ -17,6 +18,9 @@ import { registerBehindKey, registerTriggerSource } from '../scheduler/triggers/
 import type { EventRow, Tx } from '../store/index.ts';
 import { callParts } from '../tasks/teach/call-parts.ts';
 import { FILLED, trackerTool } from '../tools/tracker/index.ts';
+import { registerReadyView } from '../views/ready.ts';
+import { AIM_DROPPED, AIM_SET, Aims } from './aims/aims.ts';
+import { AIMS_VIEW, aimsView } from './aims/view.ts';
 import { type Answers, answersOf } from './answers.ts';
 import { BOOKING_GATE, bookingGate } from './booking-gate.ts';
 import { metricClaimsOf } from './claims.ts';
@@ -29,6 +33,7 @@ import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
 import { LIST_JOB, listJob, listParts } from './list-job.ts';
+import { purgeFigures } from './metric-document.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields } from './proposals.ts';
 import { query, viewIn } from './query.ts';
@@ -43,7 +48,7 @@ import { shippedTemplates } from './templates.ts';
 import { ROW_KEY, runBehindRow, trackerSource } from './trigger.ts';
 import { onWhichTrip } from './trip-rows.ts';
 import type { Condition, RowOf, SortBy, Template, WriteRequest, WriteResult } from './types.ts';
-import { Undo, type UndoneChange } from './undo.ts';
+import { Undo, type UndoneChange, type UndoneHearer, whatStayed } from './undo.ts';
 
 /** The rows of the trackers for the other parts of the daemon. */
 export interface Trackers {
@@ -51,6 +56,8 @@ export interface Trackers {
   writeRecord(t: Tx, w: WriteRequest): WriteResult;
   /** Takes back all that one change wrote. Only a hand on a device of the owner does. */
   undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
+  /** The same for the notice that offers it, which goes by the name of the change. It then says what stayed. */
+  undoCard(t: Tx, card: CardRecord, deviceId: string): void;
   /** One id for all that one change writes. */
   newChange(): string;
   /** Lets a change go by the name of the card that offers its Undo. */
@@ -58,7 +65,7 @@ export interface Trackers {
   /** Those that ship and are made with their first row. */
   templates(): readonly Template[];
   /** Told in the transaction that has taken back all that one change wrote. */
-  onUndone(fn: (t: Tx, changeId: string) => void): void;
+  onUndone(fn: UndoneHearer): void;
   /** For the part that keeps trackers in step with sheets of the owner (L94), and the one that joins two rows of a payment. */
   sheet: SheetWriter;
   /** Another part of the daemon checks the rows of the trackers whose template names it. */
@@ -158,6 +165,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     },
     proposals,
   });
+  const aims = new Aims({ clock, keepers });
   const undo = new Undo(store, (t, { space, slug }, { deviceId }) =>
     files.put(t, {
       ...{ space, slug, schema: null, origin: 'owner' },
@@ -165,14 +173,25 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     }),
   );
 
+  const undoCard: Trackers['undoCard'] = (t, card, deviceId) => {
+    const stayed = whatStayed(undo.change(t, card.id, deviceId));
+    if (stayed !== null && card.kind === 'notice')
+      t.updateCard(card.id, { body: { ...card.body, text: `${card.body.text} ${stayed}` } });
+  };
+
   h.provide('trackers', {
     writeRecord: (t, w) => store.write(t, w),
     undoChange: (t, changeId, deviceId) => undo.change(t, changeId, deviceId),
+    undoCard,
     newChange: () => store.newChange(),
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
     onUndone: (fn) => undo.onChange(fn),
-    sheet: sheetWriter(() => store, proposals),
+    sheet: sheetWriter(
+      () => store,
+      proposals,
+      () => clock.now(),
+    ),
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
@@ -208,6 +227,13 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     if (events.some((e) => e.type === 'record.changed')) h.optional('sourceChanged')?.('tracker');
     // The hours before a car follow its row, and what waits for the owner about a journey of tomorrow is told at once.
     if (events.some(isOfTrips)) h.optional('sourceChanged')?.(`registered:${REMINDERS}`);
+    if (events.some((e) => e.type === 'record.changed'))
+      try {
+        h.store.tx((t) => aims.came(t, events));
+      } catch (e) {
+        // The daily look finds what was missed.
+        h.log.error('trackers.aims', e);
+      }
     if (!events.some(isOfContacts)) return;
     try {
       contacts();
@@ -234,12 +260,18 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       applierOfFields(
         () => store,
         () => clock.now(),
+        proposals,
       ),
     ),
   );
   h.extend('devices', (d) => d.onDisowned(takeBackRows));
   // The words of a file may have gone with a purge, so what stands in it now is read again.
-  h.extend('purger', (p) => p.onDone((t) => files.loadAll(t)));
+  h.extend('purger', (p) => {
+    p.onDone((t) => files.loadAll(t));
+    p.onRecord((t, refs) => {
+      purgeFigures(t, proposals(), refs);
+    });
+  });
 
   h.extend('toolRegistry', (r) =>
     r.register(
@@ -247,9 +279,10 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
         ...{ files, home, proposals, clock, roster: () => h.port('roster') },
         ...{ store: () => h.store, records: () => store, blobs: () => h.port('blobs') },
         labels: () => h.port('labels'),
-        keepers,
+        ...{ keepers, aims },
         links: () => h.optional('sheetLinks'),
         pictures: () => h.optional('pictures'),
+        rates: () => h.optional('dayRates'),
         extracting: {
           call: callParts(h, 'background'),
           mail: () => h.optional('mail')?.connector ?? null,
@@ -292,6 +325,21 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     listJob(() => h.store),
     listParts(() => clock.now()),
   );
+  registerReadyView(
+    AIMS_VIEW,
+    aimsView(() => aims),
+  );
+  registerSystemJob('trackers.aims', 'daily@09:00', () => Promise.try(() => h.store.tx((t) => aims.look(t))));
+  for (const code of [AIM_SET, AIM_DROPPED])
+    onNoticeAction(
+      code,
+      (t, card, action) => {
+        if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+        aims.undo(t, card.id, code);
+        return 'final';
+      },
+      { alsoSettled: true },
+    );
   mountTrackers({ store: () => store, undo: () => undo, clock, proposals });
   onNoticeAction(FILLED, (t, card, action, c) => {
     if (action === 'follow') {
@@ -301,14 +349,14 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       return 'stays';
     }
     if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
-    undo.change(t, card.id, c.deviceId);
+    undoCard(t, card, c.deviceId);
     return 'final';
   });
   onNoticeAction(
     ENTRY,
     (t, card, action, c) => {
       if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
-      undo.change(t, card.id, c.deviceId);
+      undoCard(t, card, c.deviceId);
       return 'final';
     },
     { alsoSettled: true },

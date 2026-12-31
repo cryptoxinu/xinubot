@@ -6,11 +6,19 @@ import type { AllowedChain, ModelClient, ModelRef, ModelRequest, SystemBlock } f
 import type { Clock, Redactor } from '../../ports.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
+import { unionLabels } from '../../store/tx.ts';
+import { labelled } from '../retrieve/block.ts';
 import { PREDICATES, shownKey } from '../predicates.ts';
 import type { About } from '../place.ts';
 import type { Fact } from '../types.ts';
+import { ANSWERS, type CardAnswer, MORE_OUTPUT, ON_CARDS, answersText, everydayIn } from './on-cards.ts';
 
-const MOST_OUTPUT = 400;
+import { CARE, CARE_WORDS, type Care, careIn } from './care.ts';
+
+export const includingRows = (labels: Labels, rows: readonly Fact[]): Labels =>
+  rows.reduce((all, f) => unionLabels(all, labelled(f.labels, f.space, f.sensitive)), labels);
+
+const MOST_OUTPUT = 700;
 const MOST_MS = 60_000;
 /** The end of what the bot had said, where its question stands. */
 const PREVIOUS = 2_000;
@@ -53,6 +61,7 @@ export interface PassItem {
   who?: Who;
   updates?: string;
   span: string;
+  care?: Care;
 }
 
 export interface Asked {
@@ -71,6 +80,8 @@ export interface Asked {
   shown: readonly Fact[];
   /** The talk is over, and all of it is read once more. */
   isEnd?: boolean;
+  /** Read in the same request: whether the other bots may know them. */
+  onCards?: readonly CardAnswer[];
 }
 export interface AskParts {
   clock: Clock;
@@ -80,8 +91,8 @@ export interface AskParts {
   budget: () => Budget;
   chain: (of: { bot: string; threadId: string; space: string }) => Promise<ModelRef[]>;
 }
-/** `items`: null when no model answered as it should; `why` says so. */
-export type Read = { items: PassItem[] } | { items: null; why: string };
+/** `items`: null when no model answered as it should; `why` says so. `everyday`: of the answers on cards. */
+export type Read = { items: PassItem[]; everyday: ReadonlySet<string> } | { items: null; why: string };
 
 const text = { type: ['string', 'null'] };
 const one = (...values: string[]): JsonObject => ({ type: 'string', enum: values });
@@ -95,11 +106,12 @@ const ITEM: JsonObject = {
     ...{ reason: text, due: text },
     stance: one('affirmed', 'guessed', 'asked', 'past', 'denied', 'done', 'forget'),
     ...{ sensitive: { type: 'boolean' }, updates: text, span: { type: 'string' } },
+    care: { anyOf: [CARE, { type: 'null' }] },
     who: { type: ['string', 'null'], enum: ['only_you', 'everyone', 'every_space', null] },
   },
   required: [
     ...['kind', 'by', 'about', 'subject', 'predicate', 'value', 'reason', 'due', 'stance', 'sensitive'],
-    ...['who', 'updates', 'span'],
+    ...['who', 'updates', 'span', 'care'],
   ],
   additionalProperties: false,
 };
@@ -109,7 +121,15 @@ const OUTPUT: JsonObject = {
   required: ['items'],
   additionalProperties: false,
 };
+const WITH_ANSWERS: JsonObject = {
+  type: 'object',
+  properties: { items: { type: 'array', items: ITEM }, answers: ANSWERS },
+  required: ['items', 'answers'],
+  additionalProperties: false,
+};
 const SYSTEM = `${readFileSync(join(import.meta.dirname, 'prompt.md'), 'utf8').trim()}
+
+${CARE_WORDS}
 
 Known words for \`predicate\`: ${PREDICATES.map((p) => p.slug).join(', ')}.`;
 
@@ -123,10 +143,11 @@ export const weekday = (day: string): string =>
 
 /** Quoted text cannot end its own marks. */
 export const marked = (name: string, body: string): string =>
-  `<${name}>\n${body.replace(/<(?=\/?\s*(?:assistant_said|stored_rows|owner_said|stored_notes|new_words))/gi, '(')}\n</${name}>`;
+  `<${name}>\n${body.replace(/<(?=\/?\s*(?:assistant_said|stored_rows|owner_said|stored_notes|new_words|card_answers))/gi, '(')}\n</${name}>`;
 
 /** One request without tools for what is worth keeping. Its cost is quiet: nobody waits for it. */
 export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Promise<Read> {
+  const { onCards = [] } = q;
   const rows = q.shown.map(
     (f) => `[${f.id}] ${f.kind} | ${f.subject} | ${shownKey(f.predicate)} | ${f.value}`,
   );
@@ -135,19 +156,37 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
     ...(rows.length === 0 ? [] : [marked('stored_rows', rows.join('\n'))]),
     `Today is ${weekday(q.today)}, ${q.today}.`,
     marked('owner_said', q.words),
+    ...(onCards.length === 0 ? [] : [marked('card_answers', answersText(onCards))]),
   ].join('\n\n');
-  const system: SystemBlock[] = [{ text: SYSTEM, cacheMark: true }, ...(q.isEnd ? [{ text: AT_END }] : [])];
-  const read = await request(p, q, { system, body, output: OUTPUT }, signal);
+  const system: SystemBlock[] = [
+    { text: SYSTEM, cacheMark: true },
+    ...(q.isEnd ? [{ text: AT_END }] : []),
+    ...(onCards.length === 0 ? [] : [{ text: ON_CARDS }]),
+  ];
+  const how = onCards.length === 0 ? { output: OUTPUT } : { output: WITH_ANSWERS, more: MORE_OUTPUT };
+  const read = await request(
+    p,
+    { ...q, labels: includingRows(q.labels, q.shown) },
+    { system, body, ...how },
+    signal,
+  );
   if ('why' in read) return { items: null, why: read.why };
   const items = itemsIn(read.said);
-  return items === null ? { items: null, why: 'no_items' } : { items };
+  if (items === null) return { items: null, why: 'no_items' };
+  const whole = parsed(read.said.slice(read.said.indexOf('{'), read.said.lastIndexOf('}') + 1));
+  return { items, everyday: everydayIn(whole, onCards) };
 }
 
 /** What a model of the pass answers to one request, or why there is no answer. */
 export async function request(
   p: AskParts,
   q: Pick<Asked, 'runId' | 'key' | 'bot' | 'space' | 'threadId' | 'labels'>,
-  { system, body, output }: Pick<ModelRequest, 'system'> & { body: string; output: JsonObject },
+  {
+    system,
+    body,
+    output,
+    more = 0,
+  }: Pick<ModelRequest, 'system'> & { body: string; output: JsonObject; more?: number },
   signal: AbortSignal,
 ): Promise<{ said: string } | { why: string }> {
   const policy = contextPolicy(q.labels, q.space);
@@ -162,7 +201,7 @@ export async function request(
   try {
     const answer = p.client().stream(
       {
-        ...{ threadId: q.threadId, chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT },
+        ...{ threadId: q.threadId, chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT + more },
         ...{ cacheTtl: 'long', attempts: gate, system, output },
         messages: [{ role: 'user', content: [{ type: 'text', text: content }] }],
       },
@@ -188,7 +227,7 @@ export function itemsIn(said: string): PassItem[] | null {
   if (start < 0) return null;
   const whole = parsed(said.slice(start, said.lastIndexOf('}') + 1));
   if (isRecord(whole) && Array.isArray(whole['items'])) return whole['items'].flatMap(itemOf);
-  const list = said.indexOf('[', start);
+  const list = said.indexOf('[', Math.max(start, said.indexOf('"items"')));
   if (list < 0) return null;
   const found: PassItem[] = [];
   let [depth, from, quoted] = [0, 0, false];
@@ -222,6 +261,7 @@ function itemOf(v: Json): PassItem[] {
     const s = v[k];
     return typeof s === 'string' ? s.trim() : '';
   };
+  const care = careIn(v['care']);
   const { kind, stance, about, by, who } = v;
   if (typeof kind !== 'string' || !KINDS.includes(kind)) return [];
   if (typeof stance !== 'string' || !STANCES.includes(stance)) return [];
@@ -234,6 +274,7 @@ function itemOf(v: Json): PassItem[] {
       ...(words('due') === '' ? {} : { due: words('due') }),
       ...(typeof who === 'string' && WHO.includes(who) ? { who: who as Who } : {}),
       ...(words('updates') === '' ? {} : { updates: words('updates') }),
+      ...(care === null ? {} : { care }),
       // Without a clear no, it is.
       ...{ sensitive: v['sensitive'] !== false, span: words('span') },
     },

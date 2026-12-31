@@ -33,9 +33,9 @@ test('gather: values that belong together are one thing, with the name that the 
       'the company card: *, please',
     ],
     [
-      'gym membership number 40718829',
+      'use gym membership number 40718829',
       ['membership Gym membership number: number=40718829'],
-      'gym membership number *',
+      'use gym membership number *',
     ],
     ['the door code is 4471.', ['code Door code: code=4471'], 'the door code is *.'],
     ['Door 4471, alarm 9902', ['code Door: code=4471', 'code Alarm: code=9902'], 'Door *, alarm *'],

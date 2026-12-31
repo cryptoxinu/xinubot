@@ -11,6 +11,17 @@ type Right = (t: Tx) => void;
 const rights = new Registry<string, Right>('listener for a clock that is right');
 /** In `wire`. Runs in the transaction in which the owner says that the clock is right as it is. */
 export const onClockRight = (fn: Right): void => rights.add('right', fn);
+/** `undo`: the button on a card. `takeover`: a run whose computer they took. */
+export interface Press {
+  kind: 'undo' | 'takeover';
+  /** The card, or the run. */
+  ref: string;
+  deviceId: string;
+}
+const presses = new Registry<string, (t: Tx, p: Press) => void>('listener for a press of the owner');
+/** In `wire`. What it writes holds together with what the press did, or not at all. */
+export const onOwnerPress = (fn: (t: Tx, p: Press) => void): void => presses.add('press', fn);
+export const ownerPressed = (t: Tx, p: Press): void => presses.get('press')?.(t, p);
 /** So long without a sign is a while. */
 const AWAY_MS = 24 * 60 * 60_000;
 /**
@@ -27,12 +38,17 @@ export const isInTheirHand = (r: Pick<Tx, 'prepare'>, messageId: string): boolea
     )
     .get([messageId]) !== undefined;
 
+/** When the last sign of the owner came. */
+export function lastOwnerAct(r: Pick<Tx, 'prepare'>): number | null {
+  const at = r.prepare(`SELECT max(last_owner_act_at) AS at FROM devices WHERE ${IN_HAND}`).get()?.['at'];
+  return typeof at === 'number' ? at : null;
+}
+
 /** A sign of the owner: a message, an answer, a decision. Work that nobody attends goes on for so long after the last. */
 export function ownerActed(t: Tx, deviceId: string, now: number): void {
-  const last = t.prepare(`SELECT max(last_owner_act_at) AS at FROM devices WHERE ${IN_HAND}`).get()?.['at'];
+  const last = lastOwnerAct(t);
   t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([now, deviceId]);
-  if (typeof last === 'number' && now - last >= AWAY_MS && isInHand(t, deviceId))
-    backs.get('back')?.(t, last);
+  if (last !== null && now - last >= AWAY_MS && isInHand(t, deviceId)) backs.get('back')?.(t, last);
 }
 
 /**

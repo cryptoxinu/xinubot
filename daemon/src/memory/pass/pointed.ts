@@ -1,7 +1,15 @@
 import { withIsoDays } from '../dates.ts';
 import { type Ledger, factOf } from '../ledger.ts';
 import { type Stems, isStop } from '../retrieve/stems.ts';
-import { PREDICATES, amountsIn, nameOf, predicateOf, secondOf, spoken } from '../predicates.ts';
+import {
+  PREDICATES,
+  amountsIn,
+  nameOf,
+  predicateOf,
+  secondOf,
+  spoken,
+  spokenToOwner,
+} from '../predicates.ts';
 import { HIDDEN, holds, plain } from '../tombstones.ts';
 import type { Fact, Reader } from '../types.ts';
 
@@ -165,12 +173,14 @@ export function choicesOf(rows: readonly Fact[], bot: string): Record<string, st
     ...namesOf(mine),
     ...Object.fromEntries(
       others.map((f, i) => [
-        `${spoken(f.predicate)}, known to another bot${others.length > 1 ? ` (${i + 1})` : ''}`,
+        `${kindOf(f)}, known to another bot${others.length > 1 ? ` (${i + 1})` : ''}`,
         f.id,
       ]),
     ),
   };
 }
+// A qualifier may itself be what the other bot alone knows, such as the name of a medicine.
+const kindOf = (f: Fact): string => spokenToOwner(predicateOf(f.predicate)?.slug ?? 'fact');
 const isOf = (f: Fact, bot: string): boolean => f.knownTo === null || f.knownTo.includes(bot);
 /** What a row is about, as people say it: "ramipril", "the allergy to nuts", "Otto's €300". */
 function thingOf(f: Fact): string {
@@ -187,7 +197,7 @@ function thingOf(f: Fact): string {
     return `${own === '' ? 'the ' : own}${second === '' ? 'doctor' : second} ${f.value.slice(0, 60)}`;
   if (kind === 'medication' || kind === 'condition')
     return amountsIn(name).length > 0 ? `${own}${spoken(f.predicate)}, ${name}` : `${own}${name}`;
-  return `${own}${spoken(f.predicate)}, ${f.value.slice(0, 60)}`;
+  return `${own}${spokenToOwner(f.predicate)}, ${f.value.slice(0, 60)}`;
 }
 /**
  * What each of these rows is called on a button of this chat, with its row. Of one that the bot here may not know it says
@@ -200,7 +210,7 @@ export function thingsOf(
   const named = rows.map((row) => {
     const isKnown = isOf(row, bot);
     return {
-      thing: isKnown ? thingOf(row) : `the ${spoken(row.predicate)} known to another bot`,
+      thing: isKnown ? thingOf(row) : `the ${kindOf(row)} known to another bot`,
       row,
       isKnown,
     };
@@ -218,10 +228,11 @@ export function thingsOf(
 export function namesOf(rows: readonly Fact[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const f of rows) {
-    const name = `${f.subject === 'owner' ? '' : `${f.subject}: `}${spoken(f.predicate)}, ${f.value}`.slice(
-      0,
-      90,
-    );
+    const name =
+      `${f.subject === 'owner' ? '' : `${f.subject}: `}${spokenToOwner(f.predicate)}, ${f.value}`.slice(
+        0,
+        90,
+      );
     out[name in out ? `${name} (${f.id.slice(-4)})` : name] = f.id;
   }
   return out;

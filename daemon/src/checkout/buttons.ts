@@ -16,7 +16,7 @@ const wordsOn = (known: {
     .find((x) => x.trim() !== '')
     ?.trim() ?? '';
 /** What orders or pays here, in the page of the shop itself. */
-export function ordersOf(page: PageView): Button[] {
+export function ordersOf(page: PageView, planning = false): Button[] {
   return page
     .controls()
     .filter(
@@ -25,7 +25,7 @@ export function ordersOf(page: PageView): Button[] {
         c.known.facts?.origin === page.origin &&
         c.known.facts.frameOrigin === undefined,
     )
-    .filter((c) => !c.known.line.states.includes('disabled') && c.known.raw?.tag !== 'a')
+    .filter((c) => (planning || !c.known.line.states.includes('disabled')) && c.known.raw?.tag !== 'a')
     .map((c) => ({ ref: c.ref, name: wordsOn(c.known) }))
     .filter((b) => b.name !== '');
 }

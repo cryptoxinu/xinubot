@@ -11,6 +11,8 @@ import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { CALENDAR_CHANGED } from '../../src/tools/calendar/undo.ts';
+import type { ReadAudience } from '../../src/tools/contacts/audience-reader.ts';
+import { refOf } from '../../src/tools/outcome.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import { type ConnectionsTest, type SignInOptions, connectionsStart } from './connections-start.ts';
@@ -63,7 +65,7 @@ export const ZONE = 'Europe/Vienna';
 /** The calendars of made-up people, read and changed by the real module through real Connections, policy, tools and store. */
 export async function calendarStart(
   t: TestContext,
-  o: { zone?: string; wire?: (h: Host) => void } = {},
+  o: { zone?: string; wire?: (h: Host) => void; readAudience?: ReadAudience } = {},
 ): Promise<CalendarTest> {
   let got!: ReturnType<typeof wireTools>;
   const proposed: ProposalDraft[] = [];
@@ -73,10 +75,16 @@ export async function calendarStart(
       got = wireTools(h);
       h.provide('proposals', {
         queue: (_: unknown, d: ProposalDraft) => proposed.push(d) && 'prp_1',
+        open: () => [],
       } as never);
       o.wire?.(h);
     },
-    beside: (_, web) => [calendarModule({ ca: web.ca })],
+    beside: (_, web) => [
+      calendarModule({
+        ca: web.ca,
+        ...(o.readAudience === undefined ? {} : { readAudience: o.readAudience }),
+      }),
+    ],
   });
   const auth = { google: c.auth.google, microsoft: c.auth.microsoft };
   let calls = 0;
@@ -145,7 +153,7 @@ export async function calendarStart(
       inTime(c, x.beginOn(w, called, by)),
     async beginOn(w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
-      const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
+      const ref = wait === undefined ? called.stepId : refOf(called.stepId, wait);
       // As in the engine: what the run does next, it does as the one that went on.
       w.ctx = { ...w.ctx, resumed: { ref, by } };
       const all = await got.executor.resume(w.ctx);

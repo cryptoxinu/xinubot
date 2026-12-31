@@ -26,7 +26,7 @@ export class Reach {
     this.all = o.swaps.filter((s) => s.words !== '');
     const only = (isIt: (words: string) => boolean): Swap[] =>
       (o.isInQuestion === true ? [] : this.all).map((s) =>
-        isIt(s.words) ? s : { ...s, where: namedAs(s.standIn) },
+        isIt(s.words) ? s : { ...s, where: namedAs(s.named ?? s.standIn) },
       );
     [this.#here, this.#there] = [only(isMarked), only(isUnique)];
     this.#since = o.since;

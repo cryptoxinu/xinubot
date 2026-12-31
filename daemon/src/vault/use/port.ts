@@ -11,6 +11,7 @@ export type WantedBy = (r: Reader, a: Action, target: VaultUseTarget) => Offered
 
 /** What the policy, the gateway and the executor know of a use of the vault. */
 export interface VaultUsePort {
+  isOpen(): boolean;
   /** In `wire`: another tool that uses items, whose target is a `VaultUseTarget`. */
   uses(tool: string, wanted: WantedBy): void;
   /** The way to a value, for the part that takes it to its place. */

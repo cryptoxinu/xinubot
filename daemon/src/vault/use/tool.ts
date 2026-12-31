@@ -3,6 +3,7 @@ import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import { provably, wordsOnly } from '../../tools/files/parts.ts';
+import { accountRow } from '../../outbound/effect.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Commands } from '../../tools/shell/tool.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../../tools/types.ts';
@@ -87,6 +88,8 @@ interface Planned {
   url?: URL;
   /** Only looks at something there, or writes only here: then "Always" is all the leave that it needs. */
   isQuiet: boolean;
+  /** Missing: what a place makes of what it is sent, nobody can say. */
+  deletes?: boolean;
   /** What the owner reads, and the way there. For a message a service is asked who gets it. */
   ready: (ctx: ToolContext) => Ready | Promise<Ready>;
 }
@@ -115,6 +118,7 @@ export function vaultTool(p: VaultToolParts): Tool {
       const plan = planRequest(request);
       return {
         ...{ use: useAt(plan.place), url: plan.url, isQuiet: plan.method === 'GET' },
+        ...(plan.method === 'GET' ? { deletes: false } : plan.method === 'DELETE' ? { deletes: true } : {}),
         ready: () => ({
           payload: bytes(requestText(plan, name)),
           sink: (ctx) => requestSink(p.http, plan, ctx),
@@ -124,7 +128,7 @@ export function vaultTool(p: VaultToolParts): Tool {
     if (toPerson !== null) {
       const file = field === FILE_FIELD ? { size: fileSizeOf(r, item, kept.version) } : null;
       return {
-        ...{ use: useAt(toPerson.place), isQuiet: false },
+        ...{ use: useAt(toPerson.place), isQuiet: false, deletes: false },
         async ready() {
           const message = await readyMessage(p.store(), run.space, toPerson, name, file);
           const open = file === null ? null : opened;
@@ -139,7 +143,7 @@ export function vaultTool(p: VaultToolParts): Tool {
       const use = useAt(documentPlace(document), [...new Set(into.map((x) => x.field))]);
       return {
         // What comes of it stays in the vault, so "Always" is all the leave that it needs.
-        ...{ use, isQuiet: true },
+        ...{ use, isQuiet: true, deletes: false },
         ready: (ctx) => readyDocument(p.documents, document, into, name, ctx),
       };
     }
@@ -148,7 +152,7 @@ export function vaultTool(p: VaultToolParts): Tool {
       throw new XinuError('sandbox_unavailable', 'commands are switched off');
     const use = useAt(commandPlace(commands, command));
     return {
-      ...{ use, isQuiet: true },
+      ...{ use, isQuiet: true, deletes: false },
       ready: () => ({
         payload: bytes(commandText(command, name)),
         sink: (ctx) => commandSink(commands, command, ctx),
@@ -281,6 +285,7 @@ export function vaultTool(p: VaultToolParts): Tool {
       },
       show: {
         effect: 'internal_write',
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: false },
         schema: {
           type: 'object',
@@ -290,6 +295,7 @@ export function vaultTool(p: VaultToolParts): Tool {
         },
       },
       read: {
+        deletes: false,
         effect: (args, ctx) => (reading(args, ctx.runId).use.isAlways ? 'internal_write' : 'external_effect'),
         labels: { readsPrivate: true, returnsUntrusted: false },
         schema: {
@@ -304,6 +310,7 @@ export function vaultTool(p: VaultToolParts): Tool {
           const { use, isQuiet } = plan(args, ctx.runId);
           return use.isAlways && isQuiet ? 'internal_write' : 'external_effect';
         },
+        deletes: 'by_call',
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: TIMEOUT_MS,
         maxChars: MAX_CHARS,
@@ -401,10 +408,16 @@ export function vaultTool(p: VaultToolParts): Tool {
       }
       if (op !== 'use') return wordsOnly(args);
       await isReady(args);
-      const { use, url, ready } = plan(args, ctx.runId);
-      const { payload } = await ready(ctx);
+      const { use, url, ready, deletes } = plan(args, ctx.runId);
       const { place } = use;
+      const sending =
+        place.kind === 'person'
+          ? { sendSignIn: p.store().readTx((r) => accountRow(r, place.account).signIn) }
+          : {};
+      const { payload } = await ready(ctx);
       return {
+        ...sending,
+        ...(deletes === undefined ? {} : { deletes }),
         ...(url === undefined
           ? {}
           : {
@@ -424,7 +437,7 @@ export function vaultTool(p: VaultToolParts): Tool {
     async run(op, args, ctx) {
       if (!p.isOpen()) throw new XinuError('unsupported', 'bots cannot use the vault in this build yet');
       if (op === 'find') return find(args as { query?: string }, ctx);
-      if (op === 'show') return show(args as unknown as { item: string }, ctx);
+      if (op === 'show') return show(args as { item: string }, ctx);
       if (op === 'read') return provably(ctx, () => read(args, ctx));
       return provably(ctx, async () => {
         await isReady(args);

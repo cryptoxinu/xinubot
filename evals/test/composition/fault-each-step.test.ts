@@ -28,6 +28,12 @@ const ELSEWHERE = [
   'before_export_made',
   'after_export_made',
   'after_export_ready',
+  // vault.slices.kill finishes cleaning earlier messages after a restart.
+  'withdrawal.slice',
+  'withdrawal.last_slice',
+  // daemon.both_ways_killed_edits and daemon.both_ways_killed_online follow the write in both directions.
+  'sheet_noted',
+  'sheet_written',
 ];
 /**
  * Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, moves, backups, updates,
@@ -44,6 +50,7 @@ const OTHER_PARTS = new RegExp(
 const OF_CONNECTIONS = [
   ...['exchanged', 'proved', 'sign_in_signed'],
   ...['slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
+  ...['removal_stopped', 'removal_forgotten', 'removal_bundle_gone'],
 ];
 /**
  * Of a plug-in that is imported. A kill at the first leaves an import that is still reading and what was laid out in

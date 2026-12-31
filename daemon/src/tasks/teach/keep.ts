@@ -61,6 +61,7 @@ import {
 } from './keepers.ts';
 import {
   type Found,
+  isAskedFirst,
   isLineId,
   isTainted,
   namesIt,
@@ -78,8 +79,9 @@ import {
 } from './keep-parts.ts';
 import { type Last, type Receipt, lastOf } from './last.ts';
 import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
-import { type Places, type Proposal, madeOf } from './proposal.ts';
-import { learntLine, listed } from './receipt.ts';
+import { type Places, type Proposal, madeOf, requireFits } from './proposal.ts';
+import { codesOf } from './codes.ts';
+import { doubtedCodes, learntLine, listed } from './receipt.ts';
 import {
   type RuleLine,
   STANDING,
@@ -151,6 +153,14 @@ export interface KeepParts {
   bots: (r: Reader) => Named[];
   /** "Use this one": what the thread is told of it. */
   useOffered: (t: Tx, item: string, source: Source) => ReplacedLine;
+}
+
+/** One unread part could be the limit on everything else in the message. */
+function requireRead(said: readonly Said[]): void {
+  if (said.some((s) => s.hasUnread === true))
+    throw new XinuError('invalid_argument', 'part of the instruction is still in the vault', {
+      unread: true,
+    });
 }
 
 const reply = (a: Asked | null): Doing | null => (a === null ? null : { reply: a });
@@ -254,8 +264,9 @@ export class Keep {
   ): Reply | null {
     if ('reply' in doing) return doing.reply;
     const { wish } = doing;
-    const asks = doing.asks === true || s.asks === true || (!s.sure && isTainted(t, w.threadId));
-    if (w.tapped !== true && asks) return this.#confirm(t, w, said, wish);
+    if ('messageId' in wish) requireRead(said.filter((s) => s.messageId === wish.messageId));
+    if ((w.tapped !== true && doing.asks === true) || isAskedFirst(t, w, s))
+      return this.#confirm(t, w, said, wish);
     try {
       return t.savepoint(() => this.#do(t, w, said, wish, proposal));
     } catch (e) {
@@ -275,6 +286,15 @@ export class Keep {
     const wish = this.#shownRule(t, w, on.wish, on.option);
     const own = 'messageId' in wish ? said(wish.messageId) : [];
     return this.carryOut(t, { ...w, tapped: true }, own, { sure: true }, { wish }, null);
+  }
+  /** Whether a button still has what it was made for. */
+  isThere(r: Reader, w: Where, { wish, option }: { wish: Wish; option: string }): boolean {
+    if (wish.do === 'drop_rule') {
+      const shown = this.#shownRule(r, w, wish, option);
+      return shown.do === 'drop_rule' && this.#ruleOf(r, w, shown) !== null;
+    }
+    const needs = wish.do === 'say' || wish.do === 'give' || wish.do === 'drop_task' || wish.do === 'rename';
+    return !needs || this.around(r, w).tasks.some((x) => x.id === wish.task);
   }
   /**
    * A card from before rules were called by their words has a name on it that no rule has any more, and the words on its
@@ -391,24 +411,30 @@ export class Keep {
       (known === undefined ? undefined : tasks.find((x) => x.id === known)) ?? this.sameAs(tasks, task);
     if (old != null) {
       const more = joined(old, task);
+      requireFits(more);
       if (same(old, more)) return iDoThat(old);
       const isMore = this.#isBeingTaught(t, w, old);
       const info = this.#write(t, w, more, 'edit');
       const unchecked = uncheckedIn(old, more);
+      const codes = codesOf(t, w.space, more);
+      const open = [...notSure, ...doubtedCodes(codes)];
       if (isMore)
         return {
-          ...{ text: learntLine(more), home: 'task' as const, task: old.id },
-          receipt: receiptOf('learnt', info, more, notSure, unchecked),
+          ...{ text: learntLine(more, codes), home: 'task' as const, task: old.id },
+          receipt: receiptOf('learnt', info, more, open, unchecked),
         };
       return {
-        ...{ text: `Done. ${learntLine(more).replace(/^Learnt as /u, 'I changed ')}`, home: 'task' as const },
-        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure, unchecked) },
+        text: `Done. ${learntLine(more, codes).replace(/^Learnt as /u, 'I changed ')}`,
+        home: 'task' as const,
+        ...{ task: old.id, receipt: receiptOf('changed', info, more, open, unchecked) },
       };
     }
     const info = this.#write(t, w, task, 'create');
+    const codes = codesOf(t, w.space, task);
+    const open = [...notSure, ...doubtedCodes(codes)];
     return {
-      ...{ text: learntLine(task), home: 'task' as const, task: task.id },
-      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
+      ...{ text: learntLine(task, codes), home: 'task' as const, task: task.id },
+      receipt: receiptOf('learnt', info, task, open, uncheckedIn(null, task)),
     };
   }
 
@@ -425,9 +451,11 @@ export class Keep {
     const { task, notSure, old } = this.#fromRun(t, w, did, proposal, 'owner');
     if (old !== null) return iDoThat(old);
     const info = this.#write(t, w, task, 'create');
+    const codes = codesOf(t, w.space, task);
+    const open = [...notSure, ...doubtedCodes(codes)];
     return {
-      ...{ text: learntLine(task), home: 'task' as const, task: task.id },
-      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
+      ...{ text: learntLine(task, codes), home: 'task' as const, task: task.id },
+      receipt: receiptOf('learnt', info, task, open, uncheckedIn(null, task)),
     };
   }
   /**
@@ -449,6 +477,7 @@ export class Keep {
   #fromRun(t: Tx, w: Where, did: Did, proposal: Proposal | null, madeBy: TaskJson['madeBy']) {
     const { view, tasks } = this.around(t, w);
     const now = this.#p.clock.now();
+    requireRead(did.said);
     const made = madeFromRun(proposal ?? draftOf(did.said, []), did, {
       ...{ id: this.#newTask(), places: this.#p.places(t, w.bot, w.space), at: now, madeBy },
       ...{ taken: takenNames(view, w.bot), today: dayIn(now, ownerZone(t)) },
@@ -483,7 +512,7 @@ export class Keep {
       this.#isBeingTaught(r, w, task);
     if (isMore)
       return (t) => ({
-        ...{ ...about, text: learntLine(now) },
+        ...{ ...about, text: learntLine(now, codesOf(t, w.space, now)) },
         receipt: receiptOf('learnt', this.#write(t, w, now, 'edit'), now, stricter, unchecked),
       });
     return (t) => ({

@@ -16,13 +16,27 @@ export interface System {
   /** Whole addresses that the daemon reads before each step. */
   inputs: string[];
   book?: BookPlan;
+  /** What it shows beside its reports: views that its steps write (L41b). */
+  pages?: PagePlan[];
+}
+export interface PagePlan {
+  name: string;
+  title: string;
+  /** The step that draws it anew after a change of the version. Others may write it too. */
+  step: string;
+}
+/** The button of a form on a page, by the id of its action there. */
+export interface FormTrigger {
+  kind: 'form';
+  page: string;
+  form: string;
 }
 export type Delivery = 'none' | 'inbox' | 'push' | 'brief';
 export interface Step {
   name: string;
   /** `["node", "src/pull.mjs"]`, one after the other. */
   run: string[][];
-  trigger: { kind: 'cron'; expr: string; tz: string } | { kind: 'manual' };
+  trigger: { kind: 'cron'; expr: string; tz: string } | { kind: 'manual' } | FormTrigger;
   expects?: Expects;
   timeoutSeconds?: number;
   memoryMb?: number;
@@ -84,7 +98,8 @@ const STEP = only(
     },
     trigger: {
       type: 'object',
-      description: '{kind:"cron", expr, tz: IANA zone or "owner"} | {kind:"manual"}',
+      description:
+        '{kind:"cron", expr, tz: IANA zone or "owner"} | {kind:"manual"} | {kind:"form", page, form: id of the action}',
     },
     expects: only(
       { maxAgeHours: int(1, 24 * 366), minRows: int(1, 500), minMarks: int(1, 50) },
@@ -116,8 +131,16 @@ export const SYSTEM: JSONSchema = only(
       },
       'against',
     ),
+    pages: {
+      ...{ type: 'array', minItems: 1, maxItems: 8 },
+      items: only({
+        name: { type: 'string', pattern: '^[a-z0-9]{1,20}$', maxLength: 20 },
+        title: text(80),
+        step: text(20, 'The step that draws it'),
+      }),
+    },
   },
-  'book',
+  ...['book', 'pages'],
 );
 
 const refuse = (what: string, field: string): never => {
@@ -129,7 +152,6 @@ const LATER: Readonly<Record<string, string>> = {
   feeds: 'files that another job hands over',
   reads: 'reading trackers and folders',
   writes: 'writing into trackers',
-  pages: 'pages of a system',
 };
 export const notBuilt = (what: string, field: string): XinuError =>
   new XinuError('unsupported', `not built yet: ${what}`, { kind: 'not_built', field });
@@ -152,7 +174,9 @@ export function readSystem(v: unknown): System {
   }
   if (Array.isArray(v['steps']) && v['steps'].some((s) => isObject(s) && s['judge'] !== undefined))
     throw notBuilt('a step that asks a model', 'steps.judge');
-  const known = Object.fromEntries(Object.entries(v).filter(([k]) => !(k in LATER)));
+  const known = Object.fromEntries(
+    Object.entries(v).filter(([k, x]) => !(k in LATER) && !(k === 'pages' && isEmpty(x))),
+  );
   const fault = argsFault(SYSTEM, known);
   if (fault !== null) refuse(`manifest: ${fault}`, 'manifest');
   const s = known as unknown as System;
@@ -160,6 +184,7 @@ export function readSystem(v: unknown): System {
   if (new Set(names).size < names.length) refuse('two steps have the same name', 'steps.name');
   s.steps.forEach((x) => checkStep(x, s));
   s.inputs.forEach(checkAddress);
+  checkPages(s);
   const { book } = s;
   if (book?.against !== undefined && !book.instruments.includes(book.against))
     refuse('what the book is measured against is one of its instruments', 'book.against');
@@ -171,8 +196,11 @@ function checkStep(x: Step, s: System): void {
   if (trigger['kind'] === 'cron') {
     if (keys !== 'expr,kind,tz' || typeof trigger['expr'] !== 'string' || typeof trigger['tz'] !== 'string')
       refuse('a time is {kind:"cron", expr, tz}', 'steps.trigger');
+  } else if (trigger['kind'] === 'form') {
+    if (keys !== 'form,kind,page' || typeof trigger['page'] !== 'string' || !isActionId(trigger['form']))
+      refuse('a form is {kind:"form", page, form: the id of its action on that page}', 'steps.trigger');
   } else if (trigger['kind'] !== 'manual')
-    throw notBuilt('starting a step by anything but the clock or by hand', 'steps.trigger');
+    throw notBuilt('starting a step by a message, a file or another job', 'steps.trigger');
   else if (keys !== 'kind') refuse('a step by hand is {kind:"manual"}', 'steps.trigger');
   for (const [program, file = ''] of x.run)
     if (program !== 'node' || !PROGRAM.test(file))
@@ -183,6 +211,17 @@ function checkStep(x: Step, s: System): void {
       `${x.name} is silent when nothing matters, so say in "expects" what a good answer has`,
       'steps.expects',
     );
+}
+const isActionId = (v: Json | undefined): boolean => typeof v === 'string' && /^[\w-]{1,40}$/.test(v);
+function checkPages({ pages = [], steps }: System): void {
+  const names = pages.map((p) => p.name);
+  if (new Set(names).size < names.length) refuse('two pages have the same name', 'pages.name');
+  for (const p of pages)
+    if (!steps.some((x) => x.name === p.step)) refuse(`no step "${p.step}" draws ${p.name}`, 'pages.step');
+  const forms = steps.flatMap(({ trigger: x }) => (x.kind === 'form' ? [`${x.page}/${x.form}`] : []));
+  if (new Set(forms).size < forms.length) refuse('two steps start by the same form', 'steps.trigger');
+  for (const { trigger: x } of steps)
+    if (x.kind === 'form' && !names.includes(x.page)) refuse(`there is no page "${x.page}"`, 'steps.trigger');
 }
 function checkAddress(address: string): void {
   const url = URL.parse(address);
@@ -229,6 +268,3 @@ export const folderOf = ({ bot, slug }: { bot: string; slug: string }): string =
 export const manifestText = (s: System): string => `${JSON.stringify(s, null, 2)}\n`;
 /** The name of the automation of a step. A step has no hyphen, so it can be read in one way alone. */
 export const automationSlug = (slug: string, step: string): string => `sys-${slug}-${step}`;
-export const hostsOf = (s: Pick<System, 'inputs'>): string[] => [
-  ...new Set(s.inputs.map((x) => new URL(x).hostname)),
-];

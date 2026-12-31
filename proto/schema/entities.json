@@ -85,6 +85,16 @@
         "doubtful": {
           "type": "boolean",
           "description": "The password stood in words without quotes, so it may end sooner, or behind the words that were taken. A field `longer` holds the longer reading when there are two."
+        },
+        "edge": {
+          "type": "string",
+          "enum": ["sign", "words"],
+          "description": "There are two readings of the value, and by what the longer one is more: signs at its end, or words or signs around it."
+        },
+        "reads": {
+          "type": "string",
+          "enum": ["shorter", "longer"],
+          "description": "Which of the two the owner said is right. Then nothing is in doubt any more, and the other one is not tried."
         }
       }
     },
@@ -204,6 +214,17 @@
         }
       }
     },
+    "PicturePoint": {
+      "description": "Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" }
+      }
+    },
     "AttachmentBlock": {
       "type": "object",
       "additionalProperties": false,
@@ -215,6 +236,7 @@
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
         "inputKind": { "const": "attached" },
+        "point": { "$ref": "#/$defs/PicturePoint" },
         "lost": {
           "type": "boolean",
           "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)."
@@ -726,7 +748,14 @@
       "properties": {
         "shape": { "type": "string" },
         "colour": { "type": "string" },
-        "picture": { "description": "Of the owner, cut to the shape.", "$ref": "common.json#/$defs/Sha256" },
+        "picture": {
+          "description": "A picture that the owner chose. It is square and is shown round. The drawn figure stands wherever it is missing or still loads.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
+        "small": {
+          "description": "The same picture, at most 256 pixels wide, for places of up to 85 points. Without it `picture` is for all of them.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
         "gone": { "description": "Of a bot that was removed: drawn greyed.", "type": "boolean" }
       }
     },
@@ -1068,7 +1097,7 @@
       }
     },
     "HouseLimits": {
-      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50.",
+      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -1082,8 +1111,8 @@
         "missed": { "type": "boolean" },
         "plays": {
           "type": "array",
-          "items": { "type": "string", "enum": ["next", "radio", "together", "step"] },
-          "maxItems": 4
+          "items": { "type": "string", "enum": ["next", "radio", "together", "step", "favourite"] },
+          "maxItems": 5
         },
         "loudest": { "type": "integer", "minimum": 0, "maximum": 100 }
       }
@@ -1130,9 +1159,30 @@
         "runs": { "type": "string", "maxLength": 40 },
         "asked": { "$ref": "#/$defs/HouseSetting" },
         "untried": {
-          "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
+          "description": "It is reached through a description, and no act was confirmed yet. Until then no bot moves it by itself; an order of the owner and a rule of theirs do.",
           "type": "boolean"
-        }
+        },
+        "ofAccount": {
+          "description": "It came with an account of its maker and leaves with it, in Connections. DELETE /house/devices/{id} is refused for it.",
+          "type": "boolean"
+        },
+        "built": {
+          "description": "It is reached by a program that a bot wrote and the owner signed. That way is slower, and nothing that needs a signature goes through it.",
+          "type": "boolean"
+        },
+        "look": { "$ref": "#/$defs/HouseLookable" }
+      }
+    },
+    "HouseLookable": {
+      "description": "Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "picture", "sound"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "picture": { "type": "boolean" },
+        "sound": { "type": "boolean" },
+        "silent": { "type": "boolean" }
       }
     },
     "HouseRoom": {
@@ -1233,7 +1283,7 @@
       }
     },
     "HouseView": {
-      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.",
+      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1261,7 +1311,23 @@
         "bare": { "type": "array", "items": { "$ref": "#/$defs/HouseDevice" }, "maxItems": 2000 },
         "often": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 20 },
         "counts": { "$ref": "#/$defs/HouseCounts" },
-        "held": { "$ref": "#/$defs/HouseHeld" }
+        "held": { "$ref": "#/$defs/HouseHeld" },
+        "homeMark": { "type": "string", "maxLength": 128 },
+        "discoveryOff": { "type": "boolean" },
+        "network": { "$ref": "#/$defs/HouseNetwork" }
+      }
+    },
+    "HouseNetwork": {
+      "description": "The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mark", "link", "since", "asks"],
+      "properties": {
+        "mark": { "type": "string", "maxLength": 128 },
+        "link": { "type": "string", "enum": ["wifi", "ethernet"] },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "asks": { "type": "string", "enum": ["first", "changed", "no"] },
+        "passing": { "type": "boolean" }
       }
     },
     "HouseHeld": {

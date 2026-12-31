@@ -10,8 +10,8 @@ export type Doing =
   { is: 'looking' } | { is: 'waiting'; place?: number } | { is: 'needs'; what: 'sign_in' | 'challenge' };
 interface At {
   doing: ReadonlyMap<string, Doing>;
-  /** How many rows were read there, and of what. */
-  rows: ReadonlyMap<string, { n: number; kind: string }>;
+  /** How many rows were read there, of what, and whether nobody was signed in. */
+  rows: ReadonlyMap<string, { n: number; kind: string; isGuest: boolean }>;
   /** Where the owner looks themselves. */
   links: ReadonlyMap<string, string>;
 }
@@ -59,7 +59,13 @@ export function runCard(task: TaskJson, row: TaskRun, { doing, rows, links }: At
       ...(now !== undefined
         ? ofDoing(now)
         : read !== undefined && read.n > 0
-          ? { state: 'done', note: `Done · ${counted(read)}${code}`.slice(0, 80) }
+          ? {
+              state: 'done',
+              note: `Done · ${counted(read)}${code}${read.isGuest ? ', prices for everyone' : ''}`.slice(
+                0,
+                80,
+              ),
+            }
           : why !== undefined
             ? ofEnd(why, links.get(s.id))
             : { state: 'todo', note: 'Next' }),

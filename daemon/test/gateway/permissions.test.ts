@@ -36,7 +36,9 @@ const CLI: RouteId[] = [
     'POST /mandates/{id}/stop',
   ] as const),
   ...(['POST /blobs', 'POST /blobs/parts', 'POST /blobs/join', 'WS /stream', 'POST /sync/ledger'] as const),
-  ...(['POST /backup/run', 'POST /backup/test'] as const),
+  ...(['POST /backup/run', 'POST /backup/test', 'POST /health-days/off'] as const),
+  // Taking back that the phone may say where it is, which gives nothing away (R-589).
+  ...(['DELETE /owner-place'] as const),
   // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).
   ...(['POST /runtime/install/{runtime}', 'POST /models/doors/{id}', 'POST /models/sign-ins/{id}'] as const),
 ];
@@ -44,8 +46,14 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
   // Only the device that signed for an export sees it, and a command line has no key to sign with.
   if (kind === 'cli' && id.includes(' /exports')) return false;
+  // Nor is it told a number from Apple Health (R-642).
+  if (kind === 'cli' && id === 'GET /health-days') return false;
+  // A whole copy goes to a device that keeps it for its owner.
+  if (kind === 'cli' && id.includes(' /backup/relay')) return false;
   // Reading, but only a device with a key of its own opens it.
   if (/^GET \/vault\/(keys|locks|items\/\{id\}\/(envelope|words))$/.test(id)) return kind !== 'cli';
+  // The page where the owner signs in to their plan, which only an app opens.
+  if (id === 'GET /secrets/once/{id}') return kind !== 'cli';
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
 };
 
@@ -103,6 +111,8 @@ test('permissions.table: a command line answers questions and notices only, and 
   assert.deepEqual(await cli.call('POST', '/sync/ledger', { entries: [] }), { applied: [], open: [] });
 });
 
+/** What the gateway serves itself. */
+const GATEWAYS: readonly RouteId[] = ['POST /resume', 'PUT /link/relay', 'PUT /owner-place'];
 /** What they do with a right signature has tests of its own: `gateway/pairing` and `vault-screens`. */
 const TESTED: readonly RouteId[] = [
   ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device', 'POST /vault/rekey'] as const),
@@ -118,7 +128,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   const { g, phone, add } = await paired(t, {
     wire: () => {
       for (const { id } of own) {
-        if (['POST /resume', 'PUT /link/relay'].includes(id) || TESTED.includes(id)) continue;
+        if (GATEWAYS.includes(id) || TESTED.includes(id)) continue;
         mount(id, {
           handle: (_t, _q, c) => {
             done.push(`${id} ${c.signed?.kind ?? 'unsigned'}`);
@@ -129,12 +139,19 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 27);
+  // The decision and mandate routes use only approval, grant or mandate. All other K routes are tried here.
+  assert.equal(own.length, 37);
+  assert.deepEqual(
+    ALL.filter((entry) => (entry.route.approvalKey?.length ?? 0) > 0 && !own.includes(entry))
+      .map(({ id }) => id)
+      .sort(),
+    ['POST /actions/{id}/decision', 'POST /mandates/confirm'],
+  );
+  let op = 0;
   for (const { id, route, path } of own) {
-    const byName = ['POST /devices/enrol', 'POST /lock/pin', 'POST /lock/let-back'];
+    const byName = ['POST /devices/enrol', 'POST /lock/pin'];
     const field = byName.includes(id) ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
-    let op = 0;
     const call = async (signed: unknown, from = phone): Promise<unknown> => {
       const body: JsonObject = { ...sampleBody(id), clientOpId: `op-${kind}-${op++}` };
       delete body[field];
@@ -168,8 +185,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     assert.equal(await call(good), 'done', id);
     assert.equal(await call(good), 'conflict', `${id}: a used nonce`);
   }
-  // Those that are tested elsewhere, and the two that the gateway has itself.
-  assert.equal(done.length, own.length - TESTED.length - 2);
+  assert.equal(done.length, own.length - TESTED.length - GATEWAYS.length);
   assert.ok(done.every((d) => !d.endsWith('unsigned')));
   // Used up for good, a restart included.
   const again = phone.own({ kind: 'resume' });
@@ -180,10 +196,8 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
 });
 
 const SIGNED: Record<string, JsonObject> = {
-  lock: { isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+  lock: { rev: 0, isOn: true, idleMinutes: 15, pausesStanding: false },
   pin: { purpose: 'off' },
-  let_back: { lockedDevice: 'dev_1' },
-  unlock_key: { pub: 'x' },
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
   limit: { limit: 'day', ceilingMicro: 1 },
   proposal: { proposalId: 'prp_1', diffDigest: 'ab', confirmReplace: false },
@@ -193,7 +207,15 @@ const SIGNED: Record<string, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  house_network: { mark: 'm', at: 1 },
+  plan_leave: { account: 'acc_01JZ0000000000000000000000', work: { kind: 'all' }, turnsPerDay: 20 },
+  house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
+  house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
+  house_camera: { part: 'prt_1', name: 'Porch', on: true },
+  house_camera_sound: { part: 'prt_1', name: 'Porch', on: true },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
+  health_kinds: { revision: 1, kinds: ['steps'] },
+  owner_place: {},
   site_fill: {
     ...{
       account: 'acc_1',
@@ -227,6 +249,9 @@ const SIGNED: Record<string, JsonObject> = {
   vault_show: { items: 1, digest: 'x' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },
+  hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
+  retire: { choice: 'discard' },
+  restore: { step: 'open', set: 'a-set', fingerprint: 'ab', without: 0 },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

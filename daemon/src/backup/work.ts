@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Checked, checkChain } from '../audit/chain.ts';
 import { importInto } from '../bots/transfer.ts';
@@ -18,7 +17,16 @@ import { sizeToCopy } from '../try/room.ts';
 import { type Stripped, stripCopy } from '../try/strip.ts';
 import { reasonOf, trouble } from './destination.ts';
 import type { KeyBundle } from './recovery-key.ts';
-import { type SealedFile, checkTag, openBytes, openFile, sealBytes, sealFile, withTag } from './seal.ts';
+import {
+  type SealedFile,
+  checkTag,
+  digestOf,
+  openBytes,
+  openFile,
+  sealBytes,
+  sealFile,
+  withTag,
+} from './seal.ts';
 import { type CopyFacts, checkCopy, cleanCopy, readFacts } from './snapshot.ts';
 import { type Whereabouts, whereaboutsIn } from './whereabouts.ts';
 
@@ -122,11 +130,6 @@ export const work: Work = {
   sizeForTry: (p) => sizeToCopy(p),
 };
 
-async function digestOf(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  for await (const part of createReadStream(path)) hash.update(part as Buffer);
-  return hash.digest('hex');
-}
 /** One that cannot be read at all is as bad as one that says something else. */
 const isSound = async (path: string, sha256: string): Promise<boolean> =>
   (await digestOf(path).catch(() => null)) === sha256;

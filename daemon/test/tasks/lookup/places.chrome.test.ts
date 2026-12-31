@@ -8,10 +8,12 @@ import {
   WAYLINE,
 } from '../../../../tools/fixtures/travel-sites/sites.ts';
 import { noChrome } from '../../support/chrome-lab.ts';
+import { until } from '../../support/engine-start.ts';
 import { calls, says } from '../../support/teach-day.ts';
 import {
   ASKS,
   OF_CARS,
+  awards,
   cars,
   compares,
   fares,
@@ -21,6 +23,9 @@ import {
   takesUp,
   travelDay,
 } from '../../support/travel-day.ts';
+
+/** The owner says in the words that taught the task that they sign in there. */
+const SIGNS_IN = { signIn: true };
 
 // Places as they are: one that sends the browser away, one that nobody signs in to, and what a model tries beside the plan.
 
@@ -36,12 +41,13 @@ test(
     });
     const thread = await d.thread();
     const { run, state } = await d.asks(
-      ...[thread, ASKS, takesUp(), opens(LARKWING), opens('Kestrel'), opens('Kestrel', { again: true })],
+      ...[thread, ASKS, takesUp(), opens(LARKWING, SIGNS_IN)],
+      ...[opens('Kestrel'), opens('Kestrel', { again: true })],
       calls('browser', { op: 'open', url: `https://${KESTREL}/` }),
       // Five failures in a row would be work that brings nothing, and that waits for the owner.
       ...cars('Rondo'),
       calls('web_fetch', { op: 'fetch', urls: [`https://${KESTREL}/results`] }),
-      ...[opens('Wayline'), ...fares(), opens(LARKWING), compares()],
+      ...[opens('Wayline'), ...fares(), opens(LARKWING, SIGNS_IN), compares()],
       says('Rondo is the best car.'),
     );
     assert.equal(state, 'needs_owner', d.heard.at(-1)?.slice(-3000));
@@ -112,6 +118,47 @@ test(
     assert.match(d.table(run), /180 EUR/);
     assert.ok(!d.hitsAt(RONDO).includes('/touched'));
     assert.equal(d.rows('SELECT end FROM task_runs WHERE run_id = ?', run)[0]?.['end'], 'partly');
+  },
+);
+
+test(
+  'first-settled: two places wait for the owner, and the run goes on at the one that they do first',
+  { skip: noChrome },
+  async (t) => {
+    const d = await travelDay(t, {
+      sites: (all) => {
+        all[RONDO].asksForPerson = true;
+      },
+    });
+    const [, ...afterwards] = cars('Rondo');
+    const { run, state } = await d.asks(
+      ...[await d.thread(), ASKS, takesUp(), opens(LARKWING, SIGNS_IN), opens('Rondo')],
+      ...[...fares(), ...cars('Kestrel'), ...cars('Wayline'), opens(LARKWING, SIGNS_IN)],
+      // It asked for the sign-in, and what it gets is the page where the owner was first.
+      ...[...afterwards, opens(LARKWING, SIGNS_IN), ...awards(), compares()],
+      says('All five are compared.'),
+    );
+    assert.equal(state, 'needs_owner', d.heard.at(-1)?.slice(-3000));
+    const lineOf = (label: string) => d.cardLines(run).find((x) => x.label === label);
+    assert.equal(lineOf(LARKWING)?.note, 'Needs you: sign in');
+    assert.equal(lineOf('Rondo')?.note, 'Needs you: a puzzle');
+
+    delete d.sites[RONDO].asksForPerson;
+    const tab = d.host.port('signInBrowser').tabs.all.find((x) => x.pin?.why === 'challenge');
+    await (tab?.page?.page ?? assert.fail('no page with the puzzle')).reload();
+    await until('the place that was solved is read, and the run waits for the other one', () => {
+      const [now] = d.rows('SELECT state FROM runs WHERE id = ?', run);
+      return lineOf('Rondo')?.state === 'done' && now?.['state'] === 'needs_owner';
+    });
+    assert.equal(lineOf(LARKWING)?.note, 'Needs you: sign in');
+    await d.signsIn();
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.heard.at(-1)?.slice(-3000));
+    assert.equal(lineOf(LARKWING)?.note, 'Done · 2 flights');
+    assert.match(d.table(run), /180 EUR/);
+    assert.match(d.table(run), /42,000/);
+    // One card for each, and the page of the puzzle was not asked for a second time by the bot.
+    assert.equal(d.rows("SELECT id FROM cards WHERE kind IN ('challenge', 'sign_in')").length, 2);
+    assert.equal(d.hitsAt(RONDO).filter((path) => path === '/').length, 2);
   },
 );
 

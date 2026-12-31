@@ -82,6 +82,18 @@ test('content.fields: each field of an event, a card or a screen is content or f
   );
 });
 
+test('content.find: the quotation and meeting notes are read, while the kind, id and line counts stay', () => {
+  const visitor = { text: () => 'GONE', key: (s: string) => s, numbers: true };
+  const card = {
+    findId: 'fnd_1',
+    kind: 'meeting',
+    quote: 'Meet upstairs',
+    lines: ['With the team', 'Room 2'],
+  };
+  assert.deepEqual(inContent(card, visitor), { ...card, quote: 'GONE', lines: ['GONE', 'GONE'] });
+  assert.deepEqual(inContent({ lines: 1234 }, visitor), { lines: 1234 });
+});
+
 test('content.ready: the name that rebuilds a view stays, while its words and raw input are read', () => {
   const view = { ready: 'money', title: 'Money', blocks: [{ type: 'text', text: 'Savings' }] };
   const visitor = { text: () => 'GONE', key: (s: string) => s };
@@ -103,7 +115,8 @@ const STEP: Record<keyof StoredStep, Place> = {
 };
 const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
   ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
-  ...{ name: 'form', operation: 'form', args: 'content', left: 'form' },
+  ...{ name: 'form', operation: 'form', args: 'content', left: 'form', asked: 'form', made: 'record' },
+  inputStarted: 'number',
 };
 const RESULT: Record<keyof StoredResult, Place> = {
   ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },
@@ -128,6 +141,7 @@ test('content.steps: the same for what a run keeps of its steps', () => {
     operation: 'send',
     args: { text: 'x', op: 'send' },
     callId: 'c',
+    inputStarted: true,
     late: 'over',
   };
   assert.deepEqual(seen(CALL, call), said(CALL));
@@ -144,5 +158,13 @@ test('content.house: the descriptions of a proposed rule are read but its versio
     changes: 'GONE',
     overlaps: ['GONE'],
     version: 3,
+  });
+});
+
+test('content.x: a picture description is read while its origin stays', () => {
+  const picture = { xPicture: { description: 'The garden gate', madeWithAi: true } };
+  const visitor = { text: () => 'GONE', key: (s: string) => s };
+  assert.deepEqual(inContent(picture, visitor), {
+    xPicture: { description: 'GONE', madeWithAi: true },
   });
 });

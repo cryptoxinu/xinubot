@@ -18,6 +18,7 @@ let package = Package(
       name: "XinuRooms",
       dependencies: [
         "Look", "XinuProtocol", "XinuStore", "XinuSync",
+        .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuCompat", package: "XinuPlatform"),
       ]),
     .testTarget(name: "XinuRoomsTests", dependencies: ["XinuRooms"], exclude: ["Pictures"]),

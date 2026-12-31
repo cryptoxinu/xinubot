@@ -199,7 +199,7 @@ test('runner: every computer divides the files alike, in whatever order it finds
 
 test('runner: the parts are even by time, and a file that runs alone counts for the ones it holds up', () => {
   const short = Array.from({ length: 42 }, (_, i) => `daemon/test/a/f${i}.test.ts`);
-  const long = ['daemon/test/backup/destination.test.ts', 'daemon/test/documents/online-killed.test.ts'];
+  const long = ['daemon/test/backup/destination.test.ts', 'daemon/test/documents/online-excel.test.ts'];
   for (const part of allParts([...short, ...long], 2)) {
     assert.equal(part.filter((f) => long.includes(f)).length, 1);
     assert.ok(part.length > 15, `${part.length} files`);

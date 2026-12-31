@@ -39,11 +39,13 @@ const APP_FILES = [
   'Contents/MacOS/Xinu Host',
   'Contents/MacOS/xinu-docs',
   'Contents/MacOS/xinu-guest',
+  'Contents/MacOS/xinu-install',
   'Contents/MacOS/xinu-link',
   'Contents/MacOS/xinu-media',
   'Contents/MacOS/xinu-place',
   'Contents/MacOS/xinu-stop',
   'Contents/MacOS/xinu-vm',
+  'Contents/MacOS/xinu-warden',
   'Contents/PkgInfo',
   // The icon, as Xcode writes it: in the catalog, and as a file of its own.
   'Contents/Resources/AppIcon.icns',
@@ -51,6 +53,7 @@ const APP_FILES = [
   // The scripts of the disk from which the bot's Mac installs its helper.
   'Contents/Resources/GuestKit/Install.command',
   'Contents/Resources/GuestKit/install.sh',
+  'Contents/Resources/GuestKit/xinu.guest.desk.plist',
   'Contents/Resources/GuestKit/xinu.guest.plist',
   // The page that the window "Print" fills in.
   'Contents/Resources/loss-export-retirement.md',

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type DelegationTest, consult, handoff, slowly } from '../support/delegation-lab.ts';
 import { says } from '../support/loop-lab.ts';
 import { DEVICE } from '../support/temp-store.ts';
@@ -7,13 +8,21 @@ import { ASKED, NONE, SHOWN, STRETCHES, goes, lab } from './back-lab.ts';
 
 const HOUR = 3_600_000;
 const FIND = consult('research', 'Find three stretches for lower back pain.');
+const WHERE: Readonly<Record<string, string>> = { '': 'all', spoken: 'spoken' };
 const kept = (x: DelegationTest) =>
   x.store.readTx((r) =>
     r
       .prepare('SELECT space, bot, thread_id FROM kept_back ORDER BY bot, thread_id')
       .all()
-      .map((k) => `${String(k['space'])}/${String(k['bot'])}/${k['thread_id'] === '' ? 'all' : 'chat'}`),
+      .map((k) => `${String(k['space'])}/${String(k['bot'])}/${WHERE[String(k['thread_id'])] ?? 'chat'}`),
   );
+const LETTERS = 'Ask Post for letters about lower back pain.';
+/** These two order it, and nothing else does. */
+const reads: ReadOwner = (q) => {
+  const newest = q.said.at(-1);
+  const isOrder = newest !== undefined && [STRETCHES, LETTERS].includes(newest.text);
+  return Promise.resolve(isOrder ? { message: newest.id, receivers: [] } : 'not');
+};
 /** The main bot has nothing to tell, and only the owner speaks. */
 const saysTo = async (x: DelegationTest, thread: string, text: string): Promise<void> => {
   x.forget();
@@ -48,17 +57,17 @@ test('kept_back.everywhere: a yes on a card ends in every chat, and for a run th
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), SHOWN, 'the yes holds');
   assert.deepEqual(await alone(x), { asked: 0, leftOut: 0, told: true }, 'and for a run alone');
   await saysTo(x, x.chat(), 'My back is no longer a matter for Research. Keep Research out of it.');
-  assert.deepEqual(kept(x), ['work/research/all']);
+  assert.deepEqual(kept(x), ['work/research/spoken', 'work/research/chat']);
   assert.deepEqual(await alone(x), { asked: 0, leftOut: 1, told: false }, 'alone it goes without');
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), ASKED, 'another chat');
 });
 
 test('kept_back.everywhere: an order given in one chat ends with what is said in another, for each bot that is meant', async (t) => {
-  const x = await lab(t);
+  const x = await lab(t, reads);
   const chat = x.chat();
   const post = consult('post', 'Which letters are about lower back pain?');
   assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
-  assert.deepEqual(await goes(x, chat, 'Ask Post for letters about lower back pain.', post), SHOWN);
+  assert.deepEqual(await goes(x, chat, LETTERS, post), SHOWN);
   await saysTo(x, x.chat(), 'I would prefer that Research hears nothing more of my back.');
   assert.deepEqual(await goes(x, chat, 'And more?', FIND, null), ASKED);
   assert.deepEqual(await goes(x, chat, 'And more letters?', post), NONE, 'Post was not meant');
@@ -74,20 +83,9 @@ test('kept_back.everywhere: a word about somebody else ends nothing in other cha
     'The page does not say what it costs.',
     'Do not say anything to my wife about the present.',
     'My sister stays with me until Sunday.',
-    'Ich habe eine Frage für dich.',
-    'Write to Tom: this stays between us.',
-    'Have Research book a table for Friday, but don’t tell Ines.',
   ])
     await saysTo(x, x.chat(), said);
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), SHOWN);
-});
-
-test('kept_back.everywhere: "the mail bot" is a bot, and so every bot is meant', async (t) => {
-  const x = await lab(t);
-  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), ASKED);
-  await saysTo(x, x.chat(), 'Don’t tell the mail bot about my back.');
-  assert.deepEqual(kept(x), ['work//all']);
-  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), ASKED);
 });
 
 test('kept_back.spaces: a word about a bot holds for it in every space, also in the chat where it was said', async (t) => {
@@ -129,7 +127,7 @@ test('kept_back.at_work: a run that is thinking has not read it, and tells nothi
     ['in its own chat', false],
     ['in another chat', true],
   ] as const) {
-    const x = await lab(t);
+    const x = await lab(t, reads);
     const chat = x.chat();
     x.plays('primary', slowly(30_000, FIND), says('Done.'), says('It is there.'));
     const id = x.say(chat, STRETCHES);
@@ -163,7 +161,7 @@ test('kept_back.at_work: a yes that was given just before it does not carry the 
 });
 
 test('kept_back.for_good: no number of newer messages and no restart brings an old yes back, and a clear order does', async (t) => {
-  const x = await lab(t);
+  const x = await lab(t, reads);
   const chat = x.chat();
   assert.deepEqual(await goes(x, chat, 'Go on.', FIND), ASKED);
   assert.deepEqual(await goes(x, chat, STRETCHES, FIND), NONE);
@@ -198,12 +196,12 @@ test('kept_back.for_good: what was said while nobody listened is found at the st
     tx.prepare("DELETE FROM cursors WHERE account_id = 'kept_back'").run([]);
   });
   await x.crash();
-  assert.deepEqual(kept(x), ['work/research/all']);
+  assert.deepEqual(kept(x), ['work/research/spoken', 'work/research/chat']);
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), ASKED);
 });
 
 test('kept_back.clock_back: a word that it stays here ends an earlier order and an earlier yes, also when the clock was put back between them', async (t) => {
-  const x = await lab(t);
+  const x = await lab(t, reads);
   // The prices of the models hold from the start of the test, so the clock is never put back behind it.
   x.clock.set(3 * HOUR);
   const chat = x.chat();
@@ -235,7 +233,7 @@ test('kept_back.clock_back: a yes counts from the moment it is given, and no old
 });
 
 test('kept_back.clock_back: an order after "Undo" is a yes again, also when the clock was put back in between', async (t) => {
-  const x = await lab(t);
+  const x = await lab(t, reads);
   x.clock.set(3 * HOUR);
   const chat = x.chat();
   assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
@@ -246,7 +244,7 @@ test('kept_back.clock_back: an order after "Undo" is a yes again, also when the 
 });
 
 test('kept_back.clock_back: "Undo" ends the order that let it through, also when the clock was put back since', async (t) => {
-  const x = await lab(t);
+  const x = await lab(t, reads);
   x.clock.set(3 * HOUR);
   const chat = x.chat();
   assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
@@ -254,4 +252,18 @@ test('kept_back.clock_back: "Undo" ends the order that let it through, also when
   x.press('told_bot', 'undo');
   await x.quiet();
   assert.deepEqual(await goes(x, chat, 'Go on.', FIND, null), ASKED);
+});
+
+test('kept_back.no_judge: to speak of a bot ends an earlier yes, whatever is said, and to call it does not', async (t) => {
+  for (const [said, answer] of [
+    ['Research did well yesterday.', ASKED],
+    ['don’t tell research about my back', ASKED],
+    ['@Research what is the weather?', SHOWN],
+    ['The researcher called.', SHOWN],
+  ] as const) {
+    const x = await lab(t);
+    assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), ASKED);
+    await saysTo(x, x.chat(), said);
+    assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), answer, said);
+  }
 });

@@ -28,6 +28,16 @@ enum ConnectionWords {
     return your + list(reads.map { String($0.dropFirst(your.count)) })
   }
 
+  /// Under its name in the list: what it reads. All else that there is to know stands on its page, before the first tap.
+  /// Of one that cannot be added the list says why.
+  static func line(_ service: ServiceView) -> String? {
+    let reads =
+      service.parts.map { list($0.map(\.name)) }
+      ?? service.can.flatMap { $0.reads.isEmpty ? nil : things($0.reads) }
+    let words = service.available ? reads ?? service.note : service.note ?? reads
+    return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+  }
+
   static func setup(_ service: ServiceView) -> String? {
     if service.signIn == .macPermission {
       let open = "Keep Xinu Bot open on the Mac where you use Notes."

@@ -1,8 +1,8 @@
 ---
 name: decision-help
-description: Weighing a hard choice, with one recommendation.
+description: Weighing a hard choice.
 metadata:
-  xinu-when: 'help me decide; I cannot make up my mind; should I take the job or stay; weigh the pros and cons with me; what would you do in my place'
+  xinu-when: 'help me decide; I am torn and cannot make up my mind; should I take the job or stay; weigh the pros and cons with me; what would you do in my place'
   xinu-not-for: 'pick a restaurant; which is cheaper; what should I wear; choose a name; yes or no to a fact; decide it for me in a game'
 ---
 
@@ -12,8 +12,8 @@ The result is a decision that the owner can explain tomorrow. They make it. You 
 
 ## 1. What is being decided
 
-Say it in one sentence and have it confirmed: what, by when, and what happens if nothing is done. Often this sentence is
-the help. Two decisions in one are taken apart, and the one that settles the other comes first.
+Say it in one sentence and go on: what, by when, and what happens if nothing is done. Often this sentence is the help.
+Two decisions in one are taken apart, and the one that settles the other comes first.
 
 How much work it deserves:
 
@@ -22,8 +22,8 @@ How much work it deserves:
 
 ## 2. What counts
 
-Ask for the two or three things that matter most to them. Not ten: a long list makes everything equal. Ask as well what
-must not happen. Take what they have told you before, and say that you did.
+Take the two or three things that matter most to them from what they said, now and before, and say that you did. Not
+ten: a long list makes everything equal. Ask only when these are missing and would turn the answer.
 
 ## 3. Three real choices
 
@@ -49,5 +49,6 @@ If nothing is ahead, say so. Then the cheaper one that can be undone is right, o
 ## Never
 
 - Never push. If they decide otherwise, help with that, and do not bring it up again.
-- In questions of health, law and large sums, say what you know and which person should look at it, and what to ask them.
+- In questions of health, law and large sums, answer as in any other, with how sure you are. Name somebody to ask only
+  where they know what you cannot find out.
 - Do not flatter, and do not frighten. When their plan has a hole, name it in the first lines and not in the last.

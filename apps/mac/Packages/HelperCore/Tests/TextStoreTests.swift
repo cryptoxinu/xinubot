@@ -2,6 +2,7 @@ import Foundation
 import HelperTestSupport
 import Testing
 import XinuProtocol
+import XinuSigning
 
 @testable import HelperCore
 
@@ -116,6 +117,21 @@ import XinuProtocol
     #expect(try there.newSince(.init(cursor: .value("x"), limit: 10)).reset)
   }
 
+  /// An edit changes the row that was read already. Its new words are found and its old ones are not, and it is no new text.
+  @Test func anEditedTextIsReadAsItIsNow() throws {
+    let id = w.texts.text("Dinner at six", in: samChat, from: sam, at: w.now)
+    let place = try w.store.newSince(.init(cursor: .null, limit: 10)).cursor
+    w.texts.edit(id, "Dinner at eight")
+    func found(_ text: String) throws -> [String] {
+      try w.store.search(.init(text: text, chat: nil, after: nil, before: nil, limit: 10)).messages
+        .map(\.text)
+    }
+    #expect(try found("dinner") == ["Dinner at eight"] && found("six").isEmpty)
+    let all = try w.store.history(.init(chat: samChat, before: nil, limit: 10)).messages
+    #expect(all.map(\.text) == ["Dinner at eight"] && all.first?.id == id)
+    #expect(try w.store.newSince(.init(cursor: .value(place), limit: 10)).items.isEmpty)
+  }
+
   @Test func readingChangesNothingAndAnUnknownStoreIsRefused() async throws {
     w.texts.text("a", in: samChat, from: sam, at: w.now)
     let line = try w.store.open()
@@ -124,8 +140,10 @@ import XinuProtocol
 
     let none = TextStore(path: w.texts.path + "-none", clock: w.host.clock)
     #expect(code { try none.open() } == .notFound)
-    // Gone between the look and the opening.
-    #expect(code { try StoreLine(none.path) } == .toolFailed)
+    let closed = try InventedTexts()
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: closed.path)
+    #expect(
+      code { try TextStore(path: closed.path, clock: w.host.clock).open() } == .permissionMissing)
     let other = try TextWorld(
       tables: "CREATE TABLE message (ROWID INTEGER PRIMARY KEY, body TEXT);")
     #expect(try await other.state().reading == .unknownLayout)

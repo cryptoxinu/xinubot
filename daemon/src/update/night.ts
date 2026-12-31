@@ -32,6 +32,7 @@ export function isQuiet(r: Reader, now: number): boolean {
     .prepare(
       `SELECT 1 AS n WHERE EXISTS (SELECT 1 FROM runs WHERE state = 'running'
            OR state = 'needs_owner' AND needs = 'owner_takeover')
+         OR EXISTS (SELECT 1 FROM file_jobs WHERE ended_at IS NULL AND state = 'running')
          OR EXISTS (SELECT 1 FROM actions WHERE state = 'dispatched')`,
     )
     .get([]);

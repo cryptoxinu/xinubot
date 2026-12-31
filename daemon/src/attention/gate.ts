@@ -1,13 +1,8 @@
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
-import { canBeExempt, isExempt } from '../gateway/push/gate.ts';
-import type {
-  AttentionChannel,
-  AttentionItem,
-  GateAnswer,
-  PushGate,
-  PushLevel,
-} from '../gateway/push/types.ts';
+import { CHANNEL, canBeExempt, isExempt } from '../gateway/push/gate.ts';
+import type { AttentionChannel, AttentionItem, GateAnswer, PushGate } from '../gateway/push/types.ts';
+import { isWaitingDraft } from '../gateway/asked.ts';
 import { type Decision, Decisions } from './log.ts';
 import { quietUntil } from './quiet.ts';
 
@@ -20,6 +15,10 @@ export interface Behind {
   notify: 'push' | 'inbox' | 'log' | 'brief';
   /** The owner chose the time of it, so nothing makes it wait. */
   isTheirs: boolean;
+  /** Something that the owner has set up stands still until they answer it (R-707). */
+  holdsUp?: boolean;
+  /** Of that: an older question of the same work is open, and one notice speaks for all that came after it. */
+  isFurther?: boolean;
 }
 /** What the scheduler knows of an item. */
 export interface Work {
@@ -28,18 +27,19 @@ export interface Work {
   isMorningNear(r: Reader): boolean;
 }
 
-/** A draft that its work waits for is one of those that nothing holds back (rule 26). */
+/**
+ * A draft that its work waits for is one of those that nothing holds back (rule 26). So is one that waits for the owner's word
+ * on who writes: its run goes on, so nothing else would tell them that it has not gone.
+ */
 const isAwaitedDraft = (r: Reader, i: AttentionItem): boolean =>
   i.kind === 'draft' &&
-  r
-    .prepare(
-      `SELECT 1 AS n FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE c.id = ? AND r.state = 'needs_owner' AND r.needs = 'draft_review'`,
-    )
-    .get([i.id]) !== undefined;
-const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
-  ...{ time_sensitive: 'urgent', active: 'notify', passive: 'row' },
-};
+  (isWaitingDraft(r, i.id) ||
+    r
+      .prepare(
+        `SELECT 1 AS n FROM cards c JOIN runs r ON r.id = c.run_id
+         WHERE c.id = ? AND r.state = 'needs_owner' AND r.needs = 'draft_review'`,
+      )
+      .get([i.id]) !== undefined);
 
 /** Quiet hours, the daily cap and what an automation may do at most, over everything that would speak. */
 export function ownerGate(o: {
@@ -61,6 +61,21 @@ export function ownerGate(o: {
       ) {
         if (before?.channel !== asked) say(asked, 'exempt');
         return send;
+      }
+      if (behind?.holdsUp === true) {
+        if (before?.reason === 'gathered') return { as: 'card' };
+        if (before === null && behind.isFurther === true) {
+          say('card', 'gathered');
+          return { as: 'card' };
+        }
+        // No ceiling and no cap keeps it back, and at night only what may ring rings at once: the rest goes out in the morning.
+        const until = behind.notify === 'push' ? null : quietUntil(r, now);
+        if (until === null) {
+          if (before?.reason !== 'exempt') say(asked, 'exempt');
+          return send;
+        }
+        if (before === null) say(asked, 'quiet', until);
+        return { as: 'hold', until };
       }
       // Asked again after a start or by another device, it is what it was.
       if (before !== null)

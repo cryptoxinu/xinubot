@@ -51,7 +51,7 @@ export function reserve(t: Tx, p: NewPurchase, now: number): boolean {
       `INSERT INTO purchases (id, intent, cart_key, item_id, bot, run_id, root_id, shop, cart, total, currency, state,
          created_at, updated_at, account_id)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'reserved', ?12, ?12, ?13
-       WHERE NOT EXISTS (SELECT 1 FROM purchases WHERE intent = ?2 AND state NOT IN ('failed', 'released'))`,
+       WHERE NOT EXISTS (SELECT 1 FROM purchases WHERE intent = ?2 AND state <> 'released')`,
     )
     .run([
       ...[p.id, p.intent, p.cartKey, p.item, p.bot, p.run, p.root, p.shop, JSON.stringify(p.cart)],
@@ -75,9 +75,7 @@ export const purchaseOf = (r: Reader, id: string): Purchase | null => {
 };
 /** The same purchase in the same work, which is not done twice. */
 export const underWay = (r: Reader, intent: string): Purchase | null => {
-  const row = r
-    .prepare("SELECT * FROM purchases WHERE intent = ? AND state NOT IN ('failed', 'released')")
-    .get([intent]);
+  const row = r.prepare("SELECT * FROM purchases WHERE intent = ? AND state <> 'released'").get([intent]);
   return row === undefined ? null : rowOf(row);
 };
 /** The same cart at the same shop in any other work, lately. */

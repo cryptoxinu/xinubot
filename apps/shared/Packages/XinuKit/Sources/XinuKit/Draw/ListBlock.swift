@@ -463,8 +463,11 @@ struct RowView: View {
       if row.end != nil || row.endNote != nil {
         VStack(alignment: side, spacing: 0) {
           if let end = row.end {
-            Text(verbatim: end).letters(row.endsInWord ? .rowEndNote : .rowEnd)
-              .foregroundStyle(row.endsInWord ? Tint.text2 : Tint.ink)
+            if row.endsInWord {
+              Text(verbatim: end).letters(.rowEndNote).foregroundStyle(Tint.text2)
+            } else {
+              Figure(words: end).letters(.rowEnd).foregroundStyle(Tint.ink)
+            }
           }
           if let note = row.endNote {
             Text(verbatim: note).letters(.rowEndNote).foregroundStyle(Tint.text2)
@@ -477,6 +480,41 @@ struct RowView: View {
         .multilineTextAlignment(side == .trailing ? .trailing : .leading).wraps()
       }
     }
+  }
+}
+
+/// A number with its unit. "250,000.0" over "0 EUR" is read as another number, so in the largest letters the unit goes
+/// below it, then the letters get smaller, and only what fits in none of these ways breaks.
+struct Figure: View {
+  let words: String
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    if size.isAccessibilitySize {
+      ViewThatFits(in: .horizontal) {
+        Text(verbatim: words)
+        lines
+        lines.dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        lines.dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        Text(verbatim: words)
+      }
+    } else {
+      Text(verbatim: words)
+    }
+  }
+
+  private var lines: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(Self.parts(words).enumerated()), id: \.offset) { Text(verbatim: $1) }
+    }
+  }
+
+  /// "250,000.00" and "EUR".
+  static func parts(_ words: String) -> [String] {
+    guard let gap = words.lastIndex(of: " "), words[..<gap].contains(where: \.isNumber) else {
+      return [words]
+    }
+    return [String(words[..<gap]), String(words[words.index(after: gap)...])]
   }
 }
 
@@ -534,9 +572,10 @@ struct Tag: View {
   init(_ words: String) { self.words = words }
 
   var body: some View {
+    // The frame wraps too: one that has only a least height gives way to that height where room is short.
     Text(verbatim: words).letters(.tag).foregroundStyle(Tint.onInk).wraps()
       .padding(.horizontal, KitSpace.tag)
-      .frame(minHeight: KitSize.tag).background(Tint.ink, in: .capsule)
+      .frame(minHeight: KitSize.tag).wraps().background(Tint.ink, in: .capsule)
   }
 }
 

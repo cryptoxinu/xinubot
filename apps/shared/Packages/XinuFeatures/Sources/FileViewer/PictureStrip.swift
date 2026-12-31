@@ -114,6 +114,7 @@ private struct PictureView: View {
         .buttonStyle(.plain)
         .modifier(PictureActions(file: file, stage: stage, message: message))
         .accessibilityLabel(Text("Picture: \(file.name)"))
+        .accessibilityValue(file.point == nil ? Text(verbatim: "") : Text("A place is marked"))
         .accessibilityHint("Opens it")
         .accessibilityIdentifier("picture")
       } else if isFile {
@@ -134,7 +135,9 @@ private struct PictureView: View {
   /// one is cut.
   @ViewBuilder private func drawn(_ image: Image) -> some View {
     if isAlone {
-      image.resizable().scaledToFit().frame(maxHeight: height)
+      image.resizable().scaledToFit()
+        .overlay { if let point = file.point { MarkedPlace(point: point) } }
+        .frame(maxHeight: height)
     } else {
       Color.clear
         .frame(width: height * min(max(shape, Self.narrowest), Self.widest), height: height)

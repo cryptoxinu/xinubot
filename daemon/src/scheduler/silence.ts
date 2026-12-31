@@ -1,15 +1,21 @@
 import { countingTime } from '../engine/periods.ts';
 import { type Reader, meta } from '../engine/rows.ts';
+import { beganAll } from '../engine/links.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import type { Run } from '../engine/types.ts';
 import { forRun } from '../policy/mandates/audience.ts';
 import { everydayOf, readMandate } from '../policy/mandates/rows.ts';
+import { doubtOf, isBegunByOwner } from '../policy/steps.ts';
 import type { Tx } from '../store/index.ts';
+import { findAutomation } from './rows.ts';
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
-/** How long unattended work may have effects outside without a sign of the owner (R-084). */
+/**
+ * How long unattended work that no word of the owner's stands behind may have effects outside without a sign of them (R-084).
+ * What they have ordered, or put in force themself, goes on (R-707).
+ */
 export const SILENCE_MS = 72 * HOUR_MS;
 
 /**
@@ -30,10 +36,25 @@ function limitOf(r: Reader, run: Run): number {
   return Math.min(SILENCE_MS, ...sheets.flatMap((m) => (m === null ? [] : [m.awayDays * DAY_MS])));
 }
 
+/**
+ * Whether the owner's own order stands behind it: a message of theirs that began it, or a routine that they have put in
+ * force. A word that only joined work which began by itself orders none of it.
+ */
+function isOrdered(r: Reader, root: Run): boolean {
+  if (root.automation === undefined) return isBegunByOwner(r, root) && doubtOf(r, root) === null;
+  const by = findAutomation(r, { bot: root.bot, slug: root.automation })?.authority?.by;
+  return by === 'signed' || by === 'full_access';
+}
+
 /** Whether a run that nobody attends may have an effect outside now (rule 31 of L19). */
 export function mayAct(r: Reader, run: Run, now: number): boolean {
   const last = lastSign(r);
-  return last !== null && countingTime(r, now) - last <= limitOf(r, run);
+  if (last === null) return false;
+  const root = beganAll(r, run);
+  const away = countingTime(r, now) - last;
+  if (root.mandate !== undefined && away > limitOf(r, root)) return false;
+  if (run.mandate !== undefined) return away <= limitOf(r, run);
+  return root.mandate !== undefined || isOrdered(r, root) || away <= limitOf(r, run);
 }
 
 export const CODE = 'silence_limit';

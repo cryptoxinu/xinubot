@@ -79,12 +79,14 @@ struct MaskedFields: View {
     VStack(spacing: Space.ten) {
       ForEach(fields) { field in
         let name = VaultWords.entry(field.name)
+        let label = Text(verbatim: name)
+        let prompt = Compat.isPhone ? label.foregroundStyle(Tint.text2) : nil
         Group {
           if field.isSecret {
-            SecureField(text: $typed[field.name]) { Text(verbatim: name) }
+            SecureField(text: $typed[field.name], prompt: prompt) { label }
               .accessibilityLabel(Text(verbatim: "\(name), hidden"))
           } else {
-            TextField(text: $typed[field.name]) { Text(verbatim: name) }.plainEntry()
+            TextField(text: $typed[field.name], prompt: prompt) { label }.plainEntry()
           }
         }
         .modifier(FromPasswords(entry: isLogin ? VaultWords.loginEntry(field.name) : nil))

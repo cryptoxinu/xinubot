@@ -149,8 +149,8 @@ struct SiteSignInParts {
 
   @ViewBuilder private var time: some View {
     if let until = flow.until {
-      TimelineView(.periodic(from: .now, by: 1)) { _ in
-        Text(verbatim: Words.countdown(until: until, now: flow.now()) ?? SiteWords.over)
+      Countdown(until: until, now: flow.now) { time in
+        Text(verbatim: Words.countdown(until: until, now: time) ?? SiteWords.over)
           .font(Letters.small).monospacedDigit().foregroundStyle(Tint.text2)
       }
       .accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("site.time")
@@ -250,10 +250,12 @@ private struct SiteFields: View {
   @ViewBuilder private func entry(_ field: String) -> some View {
     switch field {
     case "username":
-      // It can be read while it is typed, because a wrong letter is seen nowhere else. No voice says it aloud.
-      TextField(text: $flow.username, prompt: hint("Email or name")) { Text("Email or name") }
-        .loginEntry(.username).accessibilityLabel("Email or name")
-        .accessibilityValue(flow.username.isEmpty ? Text("Empty") : Text("Filled in"))
+      // No voice says it aloud.
+      LoginNameField(
+        text: $flow.username, prompt: hint("Email or name"), label: Text("Email or name")
+      )
+      .accessibilityLabel("Email or name")
+      .accessibilityValue(flow.username.isEmpty ? Text("Empty") : Text("Filled in"))
     case "password":
       SecureField(text: $flow.password, prompt: hint("Password")) { Text("Password") }
         .loginEntry(.password).accessibilityLabel("Password")

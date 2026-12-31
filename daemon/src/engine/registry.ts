@@ -34,6 +34,8 @@ export interface AutomationParts {
   work?: (r: Reader, run: AutomationRun) => AutomationWork | null;
   /** Whether a run that the last process left at work ends as held, to begin anew later, instead of going on. */
   takesBack?: (t: Tx, run: Run) => boolean;
+  /** A replaced order must not be resumed or put back on the schedule. */
+  replaced?: (r: Reader, run: Run) => boolean;
 }
 /** Why the system may not go on yet, as a reason and a sentence; null: it may. */
 export type ResumeGuard = (r: Pick<Tx, 'prepare'>) => { reason: string; text: string } | null;
@@ -120,9 +122,25 @@ export function specOf(tool: string, operation: string): EffectSpec {
 /** Whether the owner's card, and not a run, sends it. */
 export const sentByEngine = (a: { tool: string; operation: string }): boolean =>
   findSpec(a.tool, a.operation)?.by === 'engine';
-/** Whether the owner approved it. The policy or a grant allowed any other. */
+/** Whether the owner approved it, or typed it for these very people (`answer:`). The policy or a grant allowed any other. */
 export const byOwner = (a: Pick<Action, 'authorisedBy'>): boolean =>
-  a.authorisedBy?.startsWith('approval:') === true;
+  /^(?:approval|answer):/.test(a.authorisedBy ?? '');
+/**
+ * Whether the engine sends it once its undo time is over: a message that the owner signed, or ordered in their open app. A
+ * model has read that order, and a wrong reading can be taken back so (R-708).
+ */
+export const goesByItself = (a: Action): boolean => sentByEngine(a) && (byOwner(a) || isOrdered(a));
+export const isOrdered = (a: Pick<Action, 'authorisedBy' | 'decision'>): boolean =>
+  a.authorisedBy === 'policy' && a.decision.rules.some((r) => r.ruleId === 'order.session');
+
+/** Asked when the time of a sheet is over: a later end for one that has to wait for the owner, or null. */
+export type LastingSheet = (t: Tx, a: Action) => number | null;
+const lasting = new Registry<string, LastingSheet>('lasting sheet');
+export function onSheetDue(name: string, fn: LastingSheet): void {
+  lasting.add(name, fn);
+}
+export const laterEnd = (t: Tx, a: Action): number | null =>
+  lasting.keys().reduce<number | null>((at, name) => at ?? lasting.get(name)?.(t, a) ?? null, null);
 
 /** Runs in every transition of a matching action, in its transaction; `from` is null for a new one. */
 export function onActionState(tool: string, operation: string, fn: TransitionHook): void {
@@ -163,17 +181,23 @@ export const endHooks = (): ((t: Tx, runId: string) => void)[] =>
 export interface RunIsOver {
   state: RunState;
   reason?: string;
+  /** The last wait, cleared by the update that ends the run. */
+  waitRef?: string;
 }
-const overs = new Registry<string, (t: Tx, runId: string, over: RunIsOver) => void>('hook of the last word');
+type OverHook = (t: Tx, runId: string, over: RunIsOver) => void;
+const overs = {
+  before: new Registry<string, OverHook>('hook of the last word'),
+  after: new Registry<string, OverHook>('hook after the run has ended'),
+};
 /**
- * Runs in the transaction in which a run ends, however it ends, and right before its state says so: what is written here
- * for the owner stands before the end. One that throws is undone and logged, and the run ends all the same.
+ * Runs in the transaction in which a run ends, however it ends, by default before its state says so. Cleanup that reads the
+ * final state runs immediately after the update. One that throws is undone and logged, and the run ends all the same.
  */
-export function onRunOver(fn: (t: Tx, runId: string, over: RunIsOver) => void): void {
-  overs.add(`${overs.keys().length}`, fn);
+export function onRunOver(fn: OverHook, when: keyof typeof overs = 'before'): void {
+  overs[when].add(`${overs[when].keys().length}`, fn);
 }
-export const overHooks = (): ((t: Tx, runId: string, over: RunIsOver) => void)[] =>
-  overs.keys().flatMap((k) => overs.get(k) ?? []);
+export const overHooks = (when: keyof typeof overs = 'before'): OverHook[] =>
+  overs[when].keys().flatMap((k) => overs[when].get(k) ?? []);
 
 const worksOver = new Registry<string, (t: Tx, rootId: string) => void>('hook of the end of a work');
 /**
@@ -200,6 +224,8 @@ export function setAutomationGate(fn: AutomationGate, parts: AutomationParts = {
 }
 export const automationGate = (): AutomationGate | undefined => gates.get('automation')?.fn;
 export const automationAccounts = (): AutomationParts['accounts'] => gates.get('automation')?.accounts;
+export const isReplaced = (r: Reader, run: Run): boolean =>
+  gates.get('automation')?.replaced?.(r, run) === true;
 export const isTakenBack = (t: Tx, run: Run): boolean =>
   run.automation !== undefined && gates.get('automation')?.takesBack?.(t, run) === true;
 const NO_WORK: AutomationWork = {

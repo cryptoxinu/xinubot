@@ -3,13 +3,15 @@ import Foundation
 /// The read-only disk from which our program gets into the guest (L60, rules 6 and 23). It is attached at each start.
 public enum HelperKit {
   /// Of the guest's helper. Raised with every change of what runs in the guest.
-  public static let version = "2"
+  public static let version = "5"
   public static let volume = "Xinu Bot"
   /// What the owner opens, once.
   public static let installer = "Install.command"
   /// Everything else lies in here.
   public static let folder = "xinu"
   public static let program = "xinu-guest"
+  /// Where the two processes of the helper meet, in a folder that is root's alone.
+  public static let meeting = "/var/run/xinu-desk.sock"
   /// The program, as the guest sees it.
   public static let inGuest = "/Volumes/\(volume)/\(folder)/\(program)"
 }

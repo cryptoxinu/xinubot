@@ -44,6 +44,34 @@ struct InTheWay: Equatable {
   }
 }
 
+/// The page of one item, from its chip in a talk. There the owner can have it shown.
+enum VaultItemSurface: Surface {
+  static let id = "vault.item"
+  static let opensAsPage = true
+
+  static func open(_ item: ItemId) -> ActionEffect { .open(surface: id, ["id": item]) }
+
+  static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
+    Group {
+      if let workspace = context.stage.host as? Workspace, let item = parameters["id"] {
+        ItemFromTalk(id: item, workspace: workspace)
+      }
+    }
+  }
+}
+
+private struct ItemFromTalk: View {
+  let id: ItemId
+  let workspace: Workspace
+  @Environment(\.botFaces) private var bots
+  @Environment(\.leave) private var leave
+
+  var body: some View {
+    VaultItemPage(id: id, workspace: workspace, bots: bots) { leave() }
+      .task { workspace.secrets.refresh() }
+  }
+}
+
 /// One thing in the vault: what it is, what bots may do with it, and what they did.
 struct VaultItemPage: View {
   let id: ItemId

@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -10,6 +18,7 @@ import { documentsModule } from '../../src/documents/module.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
+import { sha256 } from '../../src/tools/files/hash.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
@@ -27,6 +36,7 @@ import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { PlainRunner } from './support/runner.ts';
 import { calls, pathIn, seen, sends, then, uses, watch } from './support/talk.ts';
+import { onPlain } from '../support/plain-runner.ts';
 
 /** The March orders with a subtotal in the middle of what a careless reader adds up. */
 const ORDERS = oneSheet([
@@ -55,7 +65,9 @@ async function started(
     // The real sandbox where there is one.
     swap: (m, folder) =>
       m.name === 'documents'
-        ? documentsModule({ folder, ...(runner === undefined ? ON_ANY : { sandbox: runner }) })
+        ? runner === undefined
+          ? documentsModule({ folder, ...ON_ANY })
+          : onPlain((sandbox) => documentsModule({ folder, sandbox }), runner)
         : onOneDisk(m, folder),
   });
   watch(d.script);
@@ -174,7 +186,10 @@ test('daemon.purge: what goes in one space stays in the other, and stays while a
 
   // The same while the module is off: the reference goes, and the words of the file with it.
   await d.stop();
-  const off = await started(t, () => fine, undefined, { root: d.root, without: ['documents', 'file-jobs'] });
+  const off = await started(t, () => fine, undefined, {
+    root: d.root,
+    without: ['documents', 'file-jobs', 'compose'],
+  });
   const left = (): number =>
     off.rows("SELECT id FROM doc_files UNION ALL SELECT id FROM chunks WHERE kind = 'document'").length;
   assert.ok(left() > 1);
@@ -220,7 +235,10 @@ test('daemon.purge: what an account brought goes with it, and what the owner sen
   assert.deepEqual(names(on), ['mail-2.csv', 'trip.pdf']);
 
   await on.stop();
-  const off = await started(t, () => fine, undefined, { root: on.root, without: ['documents', 'file-jobs'] });
+  const off = await started(t, () => fine, undefined, {
+    root: on.root,
+    without: ['documents', 'file-jobs', 'compose'],
+  });
   cameWith(off, account, 3);
   await forgets(off);
   assert.deepEqual(names(off), ['mail-2.csv', 'trip.pdf']);
@@ -256,20 +274,58 @@ test('daemon.addresses: an address read in a PDF or a sheet goes into a document
   const made = 'https://shop.example/x?q=private';
   const sum = { table: 'Data!A1:C3', totals: 'keep', measures: [{ fn: 'sum', column: 'Cost', as: made }] };
   const [good, bad] = [join(folder, 'good.md'), join(folder, 'bad.md')];
-  const writes = (path: string, content: string): Turn => uses('files_write', { op: 'write', path, content });
+  // A new file goes again with Undo. This one stands there already.
+  writeFileSync(bad, 'old');
+  const writes = (path: string, content: string, more: JsonObject = {}): Turn =>
+    uses('files_write', { op: 'write', path, content, ...more });
   const d = await started(t, [
     then((all) => calls('doc', { op: 'read', part: 'text', source: { path: pathIn(all) } })),
     calls('sheet', { op: 'sample', source: { path: sheet }, table: 'Data!A1:C3' }),
     writes(good, `[Shop](${shop}) [Hall](${hall})`),
     calls('sheet', { op: 'query', source: { path: sheet }, query: sum }),
-    writes(bad, `[Shop](${made})`),
+    writes(bad, `[Shop](${made})`, { expectedSha256: sha256(Buffer.from('old')) }),
   ]);
   await openFolder(d, folder);
   const pdf = makePdf([[[50, 800, `The shop is at ${shop} in town`]]]);
   const run = await sends(d.phone, await d.thread(), 'Make a list of the places.', 'offer.pdf', pdf);
   assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
   assert.ok(seen().includes(`"columns":["${made}"]`));
-  assert.deepEqual([existsSync(good), existsSync(bad)], [true, false]);
+  assert.deepEqual([existsSync(good), readFileSync(bad, 'utf8')], [true, 'old']);
+});
+
+test('daemon.edit_unseen: an edit that nobody could read again is looked for before the bot hears that it is done', async (t) => {
+  const folder = ownerRoot(t);
+  const path = join(folder, 'prices.csv');
+  const old = 'Item,Price\nTea,4\n';
+  writeFileSync(path, old);
+  const changes: JsonObject[] = [{ op: 'set', sheet: 'Sheet1', cells: [{ ref: 'B2', value: { n: '5' } }] }];
+  const d = await started(t, [
+    calls('sheet', { op: 'describe', source: { path } }),
+    calls('sheet', { op: 'edit', source: { path }, baseTag: sha256(Buffer.from(old)), changes }),
+    { events: [{ text: 'Tea costs 5 now.' }, { stop: 'end' }] },
+  ]);
+  await openFolder(d, folder);
+  const { kept } = d.host.port('fileParts');
+  const replace = kept.replace.bind(kept);
+  t.mock.method(kept, 'replace', async (c: Parameters<typeof replace>[0]) => {
+    await replace(c);
+    return 'unseen';
+  });
+  const state = await d.ask(await d.thread(), 'Tea costs 5 from today.');
+  assert.equal(state, 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(seen(), /could not be read again/);
+  assert.match(seen(), /it was looked up since: it was done/);
+  assert.deepEqual(
+    d
+      .rows("SELECT state, state_reason, receipt_level FROM actions WHERE tool = 'sheet'")
+      .map((a) => Object.values(a)),
+    [['confirmed', 'lookup', 'read_back']],
+  );
+  assert.deepEqual(
+    d.rows('SELECT state FROM doc_edits').map((r) => r['state']),
+    ['settled'],
+  );
+  d.script.check();
 });
 
 test('the daemon answers while a file is read, and a run that is stopped takes its parser along', async (t) => {

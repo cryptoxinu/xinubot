@@ -41,7 +41,7 @@ final class OwnerWindow: OwnerPrompts {
   }
 
   /// False when the owner cancelled or failed; the reason does not matter to the caller.
-  private nonisolated static func authenticate(_ reason: String) async throws -> Bool {
+  nonisolated static func authenticate(_ reason: String) async throws -> Bool {
     // It may be ended from any thread.
     nonisolated(unsafe) let context = LAContext()
     return try await withTaskCancellationHandler {
@@ -93,6 +93,7 @@ extension OwnerQuestion {
     case .deleteBackup(let at): "delete the backup of \(Self.day(at))"
     case .makeMac: "make a Mac for the bot"
     case .resetMac: "set the bot's Mac back to how it was when it was made"
+    case .rewindMac: "set the bot's Mac back to before it last ran code of others"
     case .deleteMac: "delete the bot's Mac with everything in it"
     case .switchOn(let namespace): "turn on \(namespaceTitle(namespace))"
     }

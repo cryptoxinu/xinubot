@@ -193,6 +193,9 @@ final class TestWindow {
   @Test func theButtonsOfTheHeaderTakeClicks() async throws {
     let app = try await TestWindow()
     #expect(app.desk.isPlain)
+    try await app.wait("the button of the computer is there") {
+      app.place(of: "header.computer") != nil
+    }
     app.click(1280 - 60, 27)
     try await app.wait("the computer opens") { !app.desk.isPlain }
     app.click(307, 27)
@@ -438,11 +441,49 @@ final class TestWindow {
     try await Self.readUp(app, by: 120)
   }
 
+  /// Begin counting pages only once the first page fills the window and the talk has let go of its end.
+  private static func leaveEnd(_ app: TestWindow, _ talk: NSScrollView, by step: CGFloat)
+    async throws
+  {
+    try await app.wait("the first page is at its end") {
+      guard let height = talk.documentView?.frame.height, height > talk.contentView.bounds.height
+      else { return false }
+      return abs(height + talk.contentInsets.bottom - talk.documentVisibleRect.maxY) < 2
+    }
+    // A resize can take back the first few moves. Measure the twelve steps from the current end.
+    func awayFromEnd() -> Bool {
+      guard let height = talk.documentView?.frame.height else { return false }
+      return height + talk.contentInsets.bottom - talk.documentVisibleRect.maxY >= 12 * step
+    }
+    // A talk that still follows its end can take the move back on a later frame. Stop driving
+    // the scroll and require it to stay put, still twelve steps away, for the full 300 ms.
+    var departure: (top: CGFloat, since: ContinuousClock.Instant)?
+    var stays = false
+    for _ in 0..<120 {
+      let top = talk.contentView.bounds.minY
+      if !awayFromEnd() {
+        departure = nil
+        talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - step)))
+        talk.reflectScrolledClipView(talk.contentView)
+      } else if let departure, abs(top - departure.top) < 2 {
+        if ContinuousClock.now - departure.since >= .milliseconds(300) {
+          stays = true
+          break
+        }
+      } else {
+        departure = (top, .now)
+      }
+      try await app.settle(.milliseconds(16))
+    }
+    try #require(stays && awayFromEnd(), "the talk never lets go of its end")
+  }
+
   /// Scrolls up until older words came in a few times. At each look the words have gone as far as the scroll, or have
   /// stayed when it was not taken. The looks that count are those at which a page came in, so there have to be some.
   private static func readUp(_ app: TestWindow, by step: CGFloat) async throws {
     try await app.settle()
     let talk = try #require(app.talk)
+    try await leaveEnd(app, talk, by: step)
     func scrollUp() async throws {
       let top = talk.contentView.bounds.minY
       // At the very top it lies a little above 0, and nothing here may push it down.
@@ -450,17 +491,6 @@ final class TestWindow {
       talk.reflectScrolledClipView(talk.contentView)
       try await app.settle(.milliseconds(16))
     }
-    // While sizes still settle, the talk goes back to its end a few times before it lets go. It has let go once it stays
-    // where it was put, for one that follows its end goes back there within 50 ms.
-    var stays = false
-    for _ in 0..<60 where !stays {
-      let top = talk.contentView.bounds.minY
-      try await scrollUp()
-      try await app.settle(.milliseconds(300))
-      stays = talk.contentView.bounds.minY < top - step / 2
-    }
-    try #require(stays, "the talk never lets go of its end")
-    for _ in 0..<12 { try await scrollUp() }
     var last = app.words()
     var height = talk.documentView?.frame.height ?? 0
     var pages = 0
@@ -479,6 +509,43 @@ final class TestWindow {
       height = length
     }
     #expect(pages >= 2)
+  }
+
+  /// The key Home, right after older words came in. The talk goes to the first of them and is not pulled back.
+  @Test func aJumpToTheTopAfterAPageStaysAtTheTop() async throws {
+    let app = try await TestWindow { demo in await Self.fill(demo, 600) }
+    try await app.settle()
+    let talk = try #require(app.talk)
+    try await Self.leaveEnd(app, talk, by: 60)
+    func go(to y: CGFloat) async throws {
+      talk.contentView.scroll(to: CGPoint(x: 0, y: y))
+      talk.reflectScrolledClipView(talk.contentView)
+      try await app.settle(.milliseconds(16))
+    }
+    func length() -> CGFloat { talk.documentView?.frame.height ?? 0 }
+    /// The number of the first message in view.
+    func first() -> Int? {
+      app.words().keys.compactMap { words in
+        Int(words.drop { !$0.isNumber }.prefix { $0.isNumber })
+      }.min()
+    }
+    let before = length()
+    try #require(before > 0)
+    // Keep the last reading from before the insertion. On the first frame with the new
+    // height, go straight to Home while the page can still have a correction pending.
+    var last: Int?
+    for _ in 0..<120 where length() < before + 1000 {
+      last = first()
+      try await go(to: max(0, talk.contentView.bounds.minY - 60))
+    }
+    let read = try #require(last)
+    let pages = Int(((length() - before) / before).rounded())
+    #expect(pages > 0, "no page came from \(before) to \(length()), first visible \(read)")
+    try await go(to: -talk.contentInsets.top)
+    try await app.settle()
+    // A page has 60 messages, and what was read lay at the end of one.
+    let now = try #require(first())
+    #expect(now <= read - 60 * pages + 10, "from \(read) to \(now) over \(pages) pages")
   }
 
   static func fill(_ demo: Demo, _ count: Int, isUneven: Bool = false) async {

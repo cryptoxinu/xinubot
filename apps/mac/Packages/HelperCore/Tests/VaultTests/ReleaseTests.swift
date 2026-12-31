@@ -532,6 +532,9 @@ private struct Uses {
     let use = try await uses.allowed(content())
     let receipt = try await give(use)
     #expect(sent == ["It is \(password), as you asked."])
+    let readBack = try await w.became("act_1")
+    #expect(readBack.state == .sent)
+    #expect(readBack.receipt?.ref["messageId"] == receipt.ref["messageId"])
     #expect(receipt.level == .readBack)
     #expect(!String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self).contains(password))
     // The same yes opens nothing a second time.

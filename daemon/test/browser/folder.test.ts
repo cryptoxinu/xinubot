@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Chrome } from '../../src/browser/chrome/chrome.ts';
 import { ProfileFolder } from '../../src/browser/chrome/folder.ts';
+import type { ChromeGroup } from '../../src/browser/chrome/group.ts';
 import {
   type Proc,
   familyOf,
@@ -134,6 +135,44 @@ test('folder.group: what has lost its parent is still ours, and a number that so
   const again = g.clear();
   await clock.advance(1000);
   assert.deepEqual([await again, s.ended], ['other', [75]]);
+});
+
+test('folder.birth: a helper that was seen before it had its own program stays ours, and is ended', async (t) => {
+  const { clock, s, now, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never(), chrome, marker);
+  const helper = proc(72, 71, 71);
+  s.ps = [proc(71, process.pid), helper];
+  await f.processes();
+  // The same one, a moment later. The other one only has its number.
+  s.ps = [proc(71, process.pid), { ...helper, executable: '/Apps/Chrome Helper' }];
+  assert.deepEqual(
+    (await f.processes()).map((p) => p.pid),
+    [71, 72],
+  );
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended], ['gone', [71, 72]]);
+
+  const g = folder();
+  g.begins(never(), chrome, marker);
+  s.ps = [proc(81, process.pid), proc(82, 81, 81)];
+  await g.processes();
+  s.ps = [{ ...proc(82, 1, 82, now), startedMicros: 43, executable: '/Apps/Chrome Helper' }];
+  const again = g.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await again, s.ended], ['other', [71, 72]]);
+});
+
+test('folder.unseen: what a Chrome leaves that ended before the first look is ours by the group that we hold', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  const group = { id: 71, forget: () => undefined } as unknown as ChromeGroup;
+  f.begins(Promise.reject(new Error('it ended')), chrome, marker, clock.now(), group);
+  s.ps = [proc(72, 1, 71), proc(80, 1)];
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended, s.ps.map((p) => p.pid)], ['other', [72], [80]]);
 });
 
 test('folder.evidence: that nothing is there is no end of a launch that can still come', async (t) => {

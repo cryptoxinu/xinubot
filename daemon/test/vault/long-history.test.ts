@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import { idMaker } from '../../src/ids.ts';
+import { until } from '../support/model-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { items, older, requests, says } from './catch-lab.ts';
 
@@ -22,6 +24,8 @@ const TALK = [
 ];
 /** So long at most the app waits for the answer that its message is stored. The figures are far below, also on a slow machine. */
 const MOST_MS = 60_000;
+/** So long at most the daemon does nothing else. It works in slices of a few hundredths of a second (rule 27e). */
+const MOST_BUSY_MS = 250;
 
 const texts = (d: WholeDaemon, space: string): Map<string, string> =>
   new Map(
@@ -42,7 +46,9 @@ test(
   'vault.long_history: a password leaves 400 of 20,000 older messages, and the others stay to the letter',
   { timeout: 600_000 },
   async (t) => {
-    const d = await wholeDaemon(t, [says('Kept.'), says('Nothing today.')], { spaces: ['personal', 'work'] });
+    const d = await wholeDaemon(t, [says('Morning.'), says('Kept.'), says('Nothing today.')], {
+      spaces: ['personal', 'work'],
+    });
     const newId = idMaker(systemClock);
     const threads: string[] = [];
     for (let i = 0; i < THREADS; i++) threads.push(await d.thread());
@@ -74,6 +80,12 @@ test(
     assert.equal(before.size, MESSAGES);
     const work = digest(texts(d, 'work').values());
 
+    // The first question of a daemon's life takes half a second longer, whatever it asks: the phrases that memory looks for
+    // are compiled then, and once more for the first text with a sign beyond Latin-1, as the dash here is.
+    const first = 'when does the train on tuesday leave – and who has the folder?';
+    assert.equal(await d.ask(threads[2] ?? '', first), 'succeeded');
+    const loop = monitorEventLoopDelay({ resolution: 5 });
+    loop.enable();
     const from = performance.now();
     assert.equal(
       await d.ask(threads[0] ?? '', `my netflix password is ${VALUE}`),
@@ -82,6 +94,14 @@ test(
     );
     const took = performance.now() - from;
     assert.ok(took < MOST_MS, `it took ${Math.round(took)} ms`);
+
+    const isDone = (): boolean =>
+      d.rows("SELECT key FROM meta WHERE key GLOB 'vault_withdrawal:*' LIMIT 1").length === 0;
+    await until('the older messages are clean', isDone, MOST_MS);
+    loop.disable();
+    const busy = Math.round(loop.max / 1e6);
+    t.diagnostic(`it took ${Math.round(took)} ms, and at most ${busy} ms at once`);
+    assert.ok(busy < MOST_BUSY_MS, `the daemon did nothing else for ${busy} ms`);
 
     const after = texts(d, 'personal');
     assert.equal(items(d).length, 1);

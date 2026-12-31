@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { sha256Hex } from '@xinu/proto/signing';
+import type { Json } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { setMeta } from '../bots/home-log.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { type AutomationId, fileOf, nameOf } from './automation.ts';
+import { type Automation, type AutomationId, fileOf, isTimed, nameOf } from './automation.ts';
 import type { Parts } from './parts.ts';
 import { type Stored, automationsWhere } from './rows.ts';
 
@@ -23,6 +24,19 @@ export function tagOf(p: Pick<Parts, 'home'>, r: Reader, s: Stored): string {
 
 /** What would begin now, for a firing by hand: that version of that routine, by the right that it has. */
 export const tappedOf = (s: Stored): string => JSON.stringify([s.ownId, s.approvedVersion, s.approvedDigest]);
+
+/** What it is called, when it comes, what it may cost and how loudly it tells: none of this makes it other work. */
+const BESIDE: ReadonlySet<string> = new Set([
+  ...['name', 'why', 'provenance', 'priority', 'budget', 'model', 'models'],
+  ...['missed', 'stopAfterResults', 'expiresAt', 'trigger', 'delivery'],
+]);
+/** That routine, and what it does. What its runs ask the owner is of this work and of no other. */
+export function workOf(s: Pick<Stored, 'ownId'>, a: Automation): string {
+  const does = Object.entries(a).filter(([k, v]) => !BESIDE.has(k) && v !== undefined);
+  const { space } = a.delivery;
+  const all = { ...Object.fromEntries(does), space, trigger: isTimed(a.trigger) ? null : a.trigger };
+  return sha256Hex(`${s.ownId} ${canonicalJson(all as unknown as Json)}`);
+}
 
 /** No word of a routine that is gone stays behind with its number. */
 const numberKey = (id: AutomationId): string => `automation_number:${sha256Hex(nameOf(id))}`;

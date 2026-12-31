@@ -13,13 +13,17 @@ public struct ShareEnvelope: Codable, Sendable, Equatable, Identifiable {
   public let items: [SharedItem]
   /// The one that was named already, as through Siri. The owner can still pick another.
   public let bot: Slug?
+  /// It belongs into the vault, in this space, and to no bot. The owner said so in the other app (L84a, rule 7).
+  public let vault: Slug?
   public let createdAt: Date
 
   public init(
-    id: UUID, comment: String, items: [SharedItem], bot: Slug? = nil, createdAt: Date
+    id: UUID, comment: String, items: [SharedItem], bot: Slug? = nil, vault: Slug? = nil,
+    createdAt: Date
   ) {
     self.id = id
     self.bot = bot
+    self.vault = vault
     self.comment = comment
     self.items = items
     self.createdAt = createdAt
@@ -29,6 +33,17 @@ public struct ShareEnvelope: Codable, Sendable, Equatable, Identifiable {
   public static let age: TimeInterval = 48 * 60 * 60
 
   public func isTooOld(at now: Date) -> Bool { now.timeIntervalSince(createdAt) >= Self.age }
+}
+
+/// "Put into the vault" in the share sheet. It opens together with `VAULT_SCAN` and `VAULT_FILES` of the Mac, once on a real
+/// iPhone a made-up card, a text and a PDF came from Photos, Notes and Files into the vault, and the shared container held
+/// one sealed envelope before the unlock and nothing after it.
+public enum SharesToVault {
+  public static let isOn = false
+  /// The two spaces that every installation has (R-1).
+  public static let spaces: [(slug: Slug, name: String)] = [
+    ("personal", "Personal"), ("work", "Work"),
+  ]
 }
 
 public enum SharedItem: Codable, Sendable, Equatable {
@@ -45,6 +60,10 @@ public enum ShareError: Error, Equatable {
   case full
   /// One file is larger than a message may hold.
   case tooLarge
+  /// More things than one message takes.
+  case tooMany
+  /// More words than one message takes.
+  case tooLong
   case nothing
   /// Damaged, or sealed for a key that is gone.
   case unreadable
@@ -94,17 +113,21 @@ struct ShareBox: Sendable {
     Data("\(id.uuidString.lowercased())|\(part)|\(piece)|\(isLast ? "last" : "more")".utf8)
   }
 
-  /// `next` gives the bytes in pieces of `piece`, each but the last one full.
+  /// `next` gives the bytes in pieces of `piece`, each but the last one full. The memory of each piece goes before the next
+  /// one comes: what the system hands out while it reads and seals would else stay until the whole file is through.
   func seal(part: Int, from next: () throws -> Data, to write: (Data) throws -> Void) throws {
-    var (number, now) = (0, try next())
-    while true {
-      let after = now.count == Self.piece ? try next() : Data()
-      let box = try AES.GCM.seal(
-        now, using: key, nonce: nonce(part, number),
-        authenticating: place(part, number, after.isEmpty))
-      try write(box.ciphertext + box.tag)
-      if after.isEmpty { return }
-      (number, now) = (number + 1, after)
+    var number = 0
+    var now: Data? = try autoreleasepool { try next() }
+    while let piece = now {
+      now = try autoreleasepool { () throws -> Data? in
+        let after = piece.count == Self.piece ? try next() : Data()
+        let box = try AES.GCM.seal(
+          piece, using: key, nonce: nonce(part, number),
+          authenticating: place(part, number, after.isEmpty))
+        try write(box.ciphertext + box.tag)
+        return after.isEmpty ? nil : after
+      }
+      number += 1
     }
   }
 
@@ -114,10 +137,13 @@ struct ShareBox: Sendable {
     repeat {
       let (now, isLast) = (rest.prefix(step), rest.count <= step)
       guard now.count >= Self.tag else { throw ShareError.unreadable }
-      opened += try AES.GCM.open(
-        AES.GCM.SealedBox(
-          nonce: nonce(part, number), ciphertext: now.dropLast(Self.tag), tag: now.suffix(Self.tag)
-        ), using: key, authenticating: place(part, number, isLast))
+      try autoreleasepool {
+        opened += try AES.GCM.open(
+          AES.GCM.SealedBox(
+            nonce: nonce(part, number), ciphertext: now.dropLast(Self.tag),
+            tag: now.suffix(Self.tag)
+          ), using: key, authenticating: place(part, number, isLast))
+      }
       rest = rest.dropFirst(step)
       number += 1
     } while !rest.isEmpty

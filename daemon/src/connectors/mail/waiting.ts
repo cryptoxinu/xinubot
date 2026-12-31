@@ -37,6 +37,8 @@ export interface WaitingParts {
   store: () => Store;
   mail: MailConnector;
   log: () => Logger;
+  /** Whether the owner has blocked whoever has this address. */
+  isBlocked?: (r: Reader, who: string) => boolean;
 }
 /** One thread by the ids of its newest mail. `no`: how the model calls it, as an id can be longer than a line. */
 interface Listed extends MailRef {
@@ -91,7 +93,7 @@ export class WaitingMail {
   }
 
   #accountsFor(r: Reader, space: string, given: unknown): Account[] {
-    if (given === undefined) return this.#p.mail.accounts(space);
+    if (given === undefined) return this.#p.mail.ownersAccounts(space);
     const a = typeof given === 'string' ? mailBehind(r, given) : null;
     if (a === null || a.space !== space)
       throw new XinuError('invalid_argument', 'this space has no such mail account', {
@@ -218,7 +220,12 @@ export class WaitingMail {
     o: { since: number; told: ReadonlySet<string>; now: number; days: number },
   ): Found[] {
     const own = ownOf(a);
+    const isBlocked = this.#p.isBlocked ?? ((): boolean => false);
+    const blocked = this.#p
+      .store()
+      .readTx((r) => new Set([...threads.values()].filter((h) => isBlocked(r, h.from?.handle.value ?? ''))));
     return [...threads.values()].flatMap((h) => {
+      if (blocked.has(h)) return [];
       const isTheirs = !h.sent && h.from !== null && !own.includes(h.from.handle.value);
       if (!isTheirs || h.automatic || !h.to.some((p) => own.includes(p.handle.value))) return [];
       const isOld = h.date <= o.now - o.days * DAY;

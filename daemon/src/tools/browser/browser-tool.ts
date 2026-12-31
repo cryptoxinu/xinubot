@@ -1,3 +1,4 @@
+import { forRead } from '../paths/guard.ts';
 import { randomBytes } from 'node:crypto';
 
 import { rm } from 'node:fs/promises';
@@ -5,19 +6,24 @@ import { basename } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { BrowserAct } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
+import { type WatchedPress, pressGateFor } from '../../browser/press-gate.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import { ELSEWHERE, refusalText } from '../../browser/page/refusals.ts';
 import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { QuarantinedFile, Snapshot } from '../../browser/types.ts';
 import { siteOfLookup } from '../../policy/errand.ts';
+import { type HomeDevice, homeDeviceOf, isPrivateHost, siteOfDevice } from '../../policy/hard-blocks.ts';
+import { nameOfFile } from '../../errands/files.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { Quoted, XinuError, withMore } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import type { AddressRecord, Link, ReadStep } from '../../web/address-record.ts';
 import type { Citations } from '../../web/citations.ts';
-import { isGivenByOwner } from '../../web/address-record.ts';
+import { isGivenByOwner, isNamedByOwner } from '../../web/address-record.ts';
+import type { EgressProxy } from '../../web/egress/proxy.ts';
 
+import { isOnlyChosen } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -38,6 +44,11 @@ const DOWNLOAD_MS = 7 * 60_000;
 const MOST_CHARS = 20_000;
 const MB = 1024 ** 2;
 const MOST_UPLOAD = 50 * MB;
+/** Of a device at home. macOS says "no way there" both when it is off and when Xinu Host may not into the home network. */
+const SILENT =
+  'the device gave no page. It may be off or have another address, or it has a certificate of its own: then its http ' +
+  'address may work. If it is on, the owner looks on the host in System Settings, Privacy & Security, Local Network, ' +
+  'whether Xinu Host is allowed there.';
 
 export interface BrowserToolParts {
   browser: Browser;
@@ -47,6 +58,8 @@ export interface BrowserToolParts {
   citations(): Citations | null;
   workspace(): Workspace;
   guard(): PathGuard;
+  /** Which device at home an address means (R-732). */
+  deviceAt: EgressProxy['deviceAt'];
 }
 interface OpenArgs {
   url: string;
@@ -92,6 +105,17 @@ export function browserTool(p: BrowserToolParts): Tool {
     return o;
   };
   const isHttp = (url: string): boolean => URL.parse(url)?.protocol === 'http:';
+  const isInside = (url: string): boolean => isPrivateHost(URL.parse(url)?.hostname ?? '');
+  /** Its name is asked for only where the owner wrote it: what a page made up would tell something by being looked up. */
+  const deviceAt = async (given: string, ctx: ToolContext): Promise<HomeDevice | null> => {
+    const url = URL.parse(given);
+    if (url === null || !isPrivateHost(url.hostname)) return null;
+    const host = url.hostname.replace(/\.$/, '');
+    return p.deviceAt(
+      url,
+      p.store().readTx((r) => isNamedByOwner(r, ctx.threadId, host)),
+    );
+  };
 
   /** An address that a stranger gave does things as the owner by being opened in an account (S3). */
   const isOwn = (account: string, url: string, ctx: ToolContext): boolean =>
@@ -110,16 +134,10 @@ export function browserTool(p: BrowserToolParts): Tool {
     p.store().readTx((r) => {
       const row = r.prepare('SELECT labels FROM blobs WHERE sha256 = ?').get([digest]);
       const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
-      if (labels === null || labels.spaces.some((s) => s !== ctx.space))
+      const isNone = labels === null || labels.spaces.some((s) => s !== ctx.space);
+      if (isNone || isOnlyChosen(r, digest, ctx))
         throw new XinuError('not_found', 'there is no such file in this conversation');
-      const came = r
-        .prepare(
-          `SELECT json_extract(b.value, '$.name') AS name FROM messages m, json_each(m.blocks) b
-           WHERE m.thread_id = ? AND m.blocks LIKE '%"attachment"%' AND json_extract(b.value, '$.blob') = ?
-           ORDER BY m.n DESC LIMIT 1`,
-        )
-        .get([ctx.threadId, digest]);
-      return typeof came?.['name'] === 'string' ? came['name'] : digest.slice(0, 12);
+      return nameOfFile(r, ctx.threadId, digest);
     });
   /** The files of an upload as they are now. */
   const filesOf = async (
@@ -140,7 +158,7 @@ export function browserTool(p: BrowserToolParts): Tool {
         all.push({ name, data: Buffer.concat(parts) });
         continue;
       }
-      const at = p.guard().resolve(given, ctx.runId);
+      const at = forRead(p.guard(), given, ctx.runId);
       if (at.zone !== 'workspace')
         throw new XinuError(
           'invalid_argument',
@@ -160,6 +178,17 @@ export function browserTool(p: BrowserToolParts): Tool {
     // Whoever may not use the site hears it before the owner is asked for anything.
     if (account !== undefined) browser.siteFor(account, ctx);
     const as = account === undefined ? '' : ` as the owner, in ${account}`;
+    const home = account === undefined ? await deviceAt(url, ctx) : null;
+    if (home !== null) {
+      const target = { url, origin, home };
+      const called = home.host === home.address ? '' : `, called ${home.host}`;
+      return {
+        ...{ subject: siteOfDevice(target)[0] ?? null, risks: [], machine: 'host', account: null, target },
+        payload: new TextEncoder().encode(
+          `Open ${url}\nDevice in the home network: ${home.address}, port ${home.port}${called}`,
+        ),
+      };
+    }
     return {
       ...{ subject: null, risks: [], machine: 'host', account: account ?? null },
       target: { url, origin, ...(account === undefined ? {} : { account }) },
@@ -178,13 +207,19 @@ export function browserTool(p: BrowserToolParts): Tool {
     const { origin } = now;
     const planned = text !== null && browser.isPlanned(o, origin, text);
     const leads = (act.kind === 'click' || act.kind === 'key') && now.url !== null ? now.url : null;
-    const isPage = leads !== null && /^https?:/.test(leads);
-    const target = targetOf(now, { account, url });
+    // Inside the device that the owner has let through there is no address to weigh, and its tab leads nowhere else.
+    const isPage = leads !== null && /^https?:/.test(leads) && o.home === undefined;
+    const target: JsonObject = {
+      ...targetOf(now, { account, url }),
+      ...(o.home === undefined ? {} : { home: o.home }),
+    };
+    const xPosts = pressGateFor(url)?.xPosts?.(watched(o, act, now, url, ctx));
     const looksUp = op === 'act' && target['class'] === 'lookup';
     const found = looksUp && act.kind === 'type' && (await p.addresses().holds(ctx.threadId, act.text));
     return {
       ...{ subject: looksUp ? (siteOfLookup(target)[0] ?? null) : null, risks: risksOf(act, now.class) },
       ...{ machine: 'host', account, target },
+      ...(xPosts === undefined ? {} : { xPosts }),
       payload: shownAct({ act, now, url, files, downloads: op === 'download' }),
       ...(text === null
         ? {}
@@ -212,7 +247,9 @@ export function browserTool(p: BrowserToolParts): Tool {
       }
       const { url } = page;
       const seen = shownAct({ act, now, url, files: listed(files), downloads: op === 'download' });
-      if (signedClass(now) !== approved.target['class'] || !Buffer.from(seen).equals(approved.payload))
+      const isSame =
+        signedClass(now) === approved.target['class'] && now.money?.digest === approved.target['money'];
+      if (!isSame || !Buffer.from(seen).equals(approved.payload))
         throw new XinuError(
           'approval_mismatch',
           'the page has changed since the owner was asked; take a new snapshot and ask again',
@@ -267,7 +304,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       'the site asks for a person; the owner has a card for it, and this goes on by itself after that';
     return {
       ...result(browser.labelsOf(o), { ...facts, tab: o.id, waits: 'challenge', note }),
-      wait: { needs: 'challenge', expiresAt: until },
+      wait: { needs: 'challenge', card: cardId, expiresAt: until },
     };
   };
   /** A page as the model reads it, or the wait for whoever has to pass its check. */
@@ -285,7 +322,8 @@ export function browserTool(p: BrowserToolParts): Tool {
     }
     const { outline, ...rest } = s;
     const at = { url: s.url, title: s.title, retrievedAt: ctx.clock.now() };
-    const [source] = /^https?:/.test(s.url) ? ((await p.citations()?.mark(ctx.runId, [at])) ?? []) : [];
+    const marks = /^https?:/.test(s.url) ? p.citations()?.mark(ctx.runId, [at], ctx.stepId) : undefined;
+    const [source] = (await marks) ?? [];
     const said = {
       ...facts,
       ...(source === undefined ? {} : { source }),
@@ -296,8 +334,15 @@ export function browserTool(p: BrowserToolParts): Tool {
 
   const open = async ({ url, account, tab }: OpenArgs, ctx: ToolContext): Promise<ToolResult> => {
     const as = account === undefined ? ('public' as const) : { account };
+    const target = ctx.approved?.target;
+    const home = target === undefined ? null : homeDeviceOf({ tool: BROWSER_TOOL, target });
     let o: OpenTab;
-    if (tab === undefined) o = await browser.take({ runId: ctx.runId, space: ctx.space, as }, ctx);
+    // Each device that the owner lets through has tabs of its own.
+    if (tab === undefined || home !== null)
+      o = await browser.take(
+        { runId: ctx.runId, space: ctx.space, as, ...(home === null ? {} : { home }) },
+        ctx,
+      );
     else {
       o = mine(tab, ctx);
       const has = o.as === 'public' ? undefined : o.as.account;
@@ -308,16 +353,30 @@ export function browserTool(p: BrowserToolParts): Tool {
         );
     }
     try {
+      if (ctx.approved !== undefined) browser.mayControl(o, url);
       const plainText = ctx.approved !== undefined && isHttp(url) ? { plain: true as const } : {};
-      return await page(o, await browser.visit(o, url, { signal: ctx.signal, ...plainText }), ctx);
+      const seen = await browser.visit(o, url, { signal: ctx.signal, ...plainText });
+      // The way out has no page of its own for a device that does not answer.
+      if (home !== null && seen.outline.trim() === '') throw new XinuError('tool_failed', SILENT);
+      return await page(o, seen, ctx);
     } catch (e) {
       const isWall = e instanceof XinuError && e.code === 'challenge' && e.details?.['wall'] === true;
       if (isWall) return await wall(o, ctx, {}, url);
-      if (tab === undefined) await browser.drop(o);
-      throw e;
+      if (tab === undefined || home !== null) await browser.drop(o);
+      const isSilent = home !== null && e instanceof XinuError && ['tool_failed', 'timeout'].includes(e.code);
+      throw isSilent ? new XinuError(e.code, SILENT) : e;
     }
   };
 
+  /** What a page shows after a press. It has been pressed by now, so a page that cannot be looked at only says nothing. */
+  const outlineOf = async (o: OpenTab, seen: Snapshot | undefined, ctx: ToolContext): Promise<string> => {
+    if (seen !== undefined) return seen.outline;
+    try {
+      return (await browser.look(o, { signal: ctx.signal })).outline;
+    } catch {
+      return '';
+    }
+  };
   const act = async (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const { tab, id: snapshotId, act: a } = actOf(op, args);
     const at = { touched: false, origin: '' };
@@ -335,11 +394,25 @@ export function browserTool(p: BrowserToolParts): Tool {
         check: (now: Judged, where: { url: string }) => {
           requireGoing(ctx);
           first(now, where);
+          // Last, so that nothing else can still say no to what is written down as on its way.
+          pressGateFor(where.url)?.before(watched(o, a, now, where.url, ctx));
           at.touched = true;
         },
       };
+      const was = o.page?.url ?? o.address;
+      if (ctx.approved !== undefined)
+        await pressGateFor(was)?.look?.(watched(o, a, browser.judged(o, snapshotId, a), was, ctx));
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
+      const key = ctx.key ?? '';
+      const gate = pressGateFor(was);
+      if (
+        gate?.waits(key) === true &&
+        gate.after(key, was, done, await outlineOf(o, seen, ctx)) === 'unknown'
+      ) {
+        const why = 'it was pressed, and the page does not show whether the post stands there';
+        throw new XinuError('tool_failed', why, { applied: 'unknown', because: why });
+      }
       const { sent, ...shown } = done;
       // A page that has changed says nothing of a request whose answer nobody saw.
       const isUnseen = ctx.approved !== undefined && (sent?.is === 'unseen' || sent?.is === 'lost');
@@ -363,7 +436,7 @@ export function browserTool(p: BrowserToolParts): Tool {
           return { ...out, isError: true, applied: false };
       }
       // That it was pressed is all that is known; what the site made of it is on the page.
-      const ref = { origin: o.page?.origin ?? at.origin, outcome };
+      const ref = { origin: o.page?.origin ?? at.origin, outcome, ...(isUnseen && { answer: 'unseen' }) };
       return { ...out, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     });
   };
@@ -379,7 +452,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       const { name, size, mediaType, sha256: digest } = f;
       const out = result(labels, { path, name, size, mediaType, sha256: digest });
       if (ctx.approved === undefined) return out;
-      return { ...out, receipt: { level: 'submitted', ref: { sha256: digest }, at: ctx.clock.now() } };
+      // The whole file is here, and this is the digest of what is here.
+      return { ...out, receipt: { level: 'read_back', ref: { sha256: digest }, at: ctx.clock.now() } };
     } finally {
       await rm(f.path, { force: true });
     }
@@ -388,7 +462,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   return {
     name: BROWSER_TOOL,
     description:
-      "For what web_fetch cannot read, and to act on sites by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. The last press of an order or signature is the owner's.",
+      'Read beyond web_fetch. Act by outline refs. With account, follow links as owner. Cite source. Only the owner confirms orders or signs.',
     load: 'always',
     operations: {
       open: {
@@ -398,10 +472,11 @@ export function browserTool(p: BrowserToolParts): Tool {
         ),
         effect: (args, ctx) => {
           const { url, account } = args as OpenArgs;
-          if (isHttp(url)) return 'external_effect';
+          if (isHttp(url) || isInside(url)) return 'external_effect';
           return account === undefined || isOwn(account, url, ctx) ? 'read' : 'external_effect';
         },
-        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', waits: true },
+        ...{ timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
       },
       snapshot: {
         schema: object({ tab: id, ref: REF, offset: { type: 'integer', minimum: 0 } }, ['tab']),
@@ -410,7 +485,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       act: {
         schema: object({ tab: id, snapshotId: id, action: ACTION }, ['tab', 'snapshotId', 'action']),
         effect: (args, ctx) => effectOf('act', args, ctx),
-        ...{ labels: 'per_result', waits: true, timeoutMs: ACT_MS, maxChars: MOST_CHARS },
+        // Of a page only its controls say it, by what they are called.
+        ...{ deletes: 'by_call', labels: 'per_result', waits: true, timeoutMs: ACT_MS, maxChars: MOST_CHARS },
       },
       screenshot: {
         schema: object({ tab: id, snapshotId: id, ref: REF }, ['tab']),
@@ -419,7 +495,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       download: {
         schema: object({ tab: id, snapshotId: id, ref: REF }, ['tab', 'snapshotId', 'ref']),
         effect: (args, ctx) => effectOf('download', args, ctx),
-        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
       },
       close: {
         schema: object({ tab: id }, ['tab']),
@@ -537,6 +613,41 @@ const WORDS: Readonly<Record<string, string>> = {
   ...{ scroll: 'Scrolling', upload: 'Uploading a file' },
 };
 const tooMuch = (): XinuError => new XinuError('invalid_argument', 'at most 50 MB are uploaded at once');
+/** One act as a site that is watched has to know it (`PressGate`). */
+export const watched = (
+  o: Pick<OpenTab, 'id'>,
+  a: BrowserAct,
+  now: Pick<Judged, 'class' | 'facts' | 'raw'>,
+  url: string,
+  ctx: Pick<ToolContext, 'runId' | 'key' | 'stepId'>,
+): WatchedPress => {
+  const around = (now.raw?.form?.fields ?? []).flatMap((f) =>
+    f.value === null || /^(?:search|query)$/i.test(f.label) ? [] : [{ label: f.label, value: f.value }],
+  );
+  return {
+    ...{ runId: ctx.runId, tab: o.id, actionId: ctx.key, url },
+    ...{
+      kind: a.kind,
+      control: now.facts?.name ?? '',
+      opensFileChooser: now.facts?.opensFileChooser === true,
+    },
+    ...(a.kind === 'type'
+      ? {
+          typed: {
+            ...{ text: a.text, replace: a.replace === true, stepId: ctx.stepId },
+            field: now.raw?.name || now.facts?.name || a.ref,
+            search:
+              now.facts?.role === 'searchbox' ||
+              now.raw?.inputType === 'search' ||
+              now.raw?.form?.isSearch === true,
+          },
+        }
+      : {}),
+    isHarmless: now.class === 'read' || now.class === 'lookup' || a.kind === 'hover' || a.kind === 'scroll',
+    ...{ fields: around.map((f) => f.value), labels: around.map((f) => f.label) },
+  };
+};
+
 /** Why an approved press has no page to show for it, although the site answered. */
 const noPage = (seen: Snapshot | undefined): string =>
   seen?.refusal === undefined

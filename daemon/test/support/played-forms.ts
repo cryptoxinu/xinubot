@@ -1,5 +1,5 @@
 import { sha256Hex } from '@xinu/proto/signing';
-import { moneyLines } from '../../src/browser/classify.ts';
+import { moneyLines, paymentFacts } from '../../src/browser/classify.ts';
 import type {
   ActResult,
   BrowserAct,
@@ -41,8 +41,18 @@ const ALONG: Readonly<Record<string, [name: string, text: string][]>> = {
 /** One page of a site that a test makes up. What it leaves out is as on every other form here. */
 export interface PlayedPage {
   text: string;
-  /** `type`: `file` or `number`. What is typed can stand there in another way than it was typed. */
-  fields?: readonly { ref: string; label: string; type?: string; shows?: (typed: string) => string }[];
+  cardFields?: number;
+  /**
+   * `type`: `file`, `number`, `email` or `password`. What is typed can stand there in another way than it was typed, and of
+   * a password only that something does.
+   */
+  fields?: readonly {
+    ref: string;
+    label: string;
+    type?: string;
+    token?: string;
+    shows?: (typed: string) => string;
+  }[];
   controls?: FormFacts['controls'];
 }
 export interface PlayedSite {
@@ -80,7 +90,7 @@ interface Page {
 }
 type Played = Pick<
   BrowserService,
-  'lease' | 'release' | 'open' | 'form' | 'press' | 'capture' | 'pin' | 'unpin' | 'letGo'
+  'lease' | 'release' | 'open' | 'form' | 'snapshot' | 'press' | 'capture' | 'pin' | 'unpin' | 'letGo'
 >;
 export interface PlayedForms {
   /** What the site got, one entry for each time that the form was sent. */
@@ -124,10 +134,15 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         { ref: NAME, label: 'Full name' },
         { ref: WHY, label: 'Why do you write?' },
       ]
-    ).map(({ ref, label, type = 'text', shows = (x: string) => x }) => ({
-      ...field(ref, label, label, shows(p.typed.get(ref) ?? '')),
-      inputType: type,
-    }));
+    ).map(({ ref, label, type = 'text', token, shows = (x: string) => x }) => {
+      const now = shows(p.typed.get(ref) ?? '');
+      const isSecret = type === 'password';
+      return {
+        ...{ ...field(ref, label, label, isSecret ? '' : now), inputType: type },
+        ...(token === undefined ? {} : { token }),
+        ...(isSecret && now !== '' ? { isFilled: true as const } : {}),
+      };
+    });
     const to = controls.map((c) => URL.parse(c.to?.replace('POST ', '') ?? '')?.origin ?? FORMS);
     return {
       ...{ snapshotId: `snp_${p.lease.id}_${p.look}`, url: p.url, origin: FORMS, fields, controls },
@@ -138,7 +153,8 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         scripts: [],
       },
       ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
-      ...{ payment: FREE, money: moneyLines([text]), ...pressedIn(p) },
+      payment: paymentFacts({ texts: [text], fields: page.cardFields ?? 0, frames: 0, unreadable: 0 }),
+      ...{ money: moneyLines([text]), ...pressedIn(p) },
     };
   };
   const factsOf = (p: Page): FormFacts => {
@@ -169,10 +185,18 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
           : { pressed: 'seen' as const, lastRequest: { status: 200, method: 'POST' } }),
     };
   };
-  const does = (p: Page, act: BrowserAct, names: readonly string[]): { sent?: Sent } => {
+  const does = (
+    p: Page,
+    act: BrowserAct,
+    { names, makesAccount }: { names: readonly string[]; makesAccount: boolean },
+  ): { sent?: Sent } => {
     const site = sites[p.url];
-    if (act.kind === 'type') p.typed.set(act.ref, act.text);
-    else if (act.kind === 'upload') {
+    if (act.kind === 'type') {
+      const isSecret = site?.pages[p.at]?.fields?.find((f) => f.ref === act.ref)?.type === 'password';
+      // As the real one, which types a secret for nobody else.
+      if (isSecret && !makesAccount) throw new XinuError('policy_blocked', 'this field is for a secret');
+      p.typed.set(act.ref, act.text);
+    } else if (act.kind === 'upload') {
       p.typed.set(act.ref, names[0] ?? '');
       files.push({ ref: act.ref, sha256: act.files[0] ?? '' });
       return { sent: site?.upload?.(files.length - 1) ?? { is: 'nothing' } };
@@ -211,16 +235,27 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         return Promise.resolve({} as Awaited<ReturnType<Played['open']>>);
       },
       form: (l) => Promise.resolve(factsOf(at(l))),
+      snapshot(l) {
+        // After a gesture the browser reports any open list. These pages have none.
+        const { snapshotId, url } = factsOf(at(l));
+        return Promise.resolve({ snapshotId, url, tab: l.id, title: l.title, outline: '', truncated: false });
+      },
       async press(l, _snapshotId, act, o) {
         const p = at(l);
         // As the real one: before the act, and when the pointer is there. A no proves that the page was given nothing.
         try {
-          for (let i = 0; i < 2; i++)
-            await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) });
+          for (let i = 0; i < 2; i++) {
+            const controls = sites[p.url]?.pages[p.at]?.controls;
+            const kind = act.kind === 'click' ? controls?.find((c) => c.ref === act.ref)?.class : undefined;
+            if ((kind === 'order' || kind === 'sign') && o.orders !== true)
+              throw new XinuError('policy_blocked', 'the owner has not allowed this press');
+            await o.check({ class: kind ?? 'write', form: () => Promise.resolve(factsOf(p)) });
+          }
         } catch (e) {
           throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
         }
-        return does(p, act, o.files?.map((f) => f.name) ?? []) as ActResult;
+        const names = o.files?.map((f) => f.name) ?? [];
+        return does(p, act, { names, makesAccount: o.makesAccount === true }) as ActResult;
       },
       capture: () => Promise.reject(new XinuError('unsupported', 'nobody takes a picture here')),
       pin: () => undefined,

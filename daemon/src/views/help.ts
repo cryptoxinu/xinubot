@@ -33,7 +33,7 @@ const WORDS: Record<string, string> = { string: 'text', integer: 'whole number',
 const OURS = /by code\b/;
 const OUR_FIELDS: Record<string, readonly string[]> = {
   Worked: ['result', 'total', 'missing'],
-  View: ['v', 'id', 'rev'],
+  View: ['v', 'id', 'rev', 'free', 'sketch'],
 };
 
 function wordOf(n: Node, used: Set<string>): string {

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
+import { withoutHealth } from '../backup/without-health.ts';
 import { HELD_BY } from '../engine/rows.ts';
 import type { SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
@@ -10,12 +11,15 @@ import { TRY_WANTED, forgottenIn } from './wanted.ts';
  * (R-569, the third wall). A table with such a column that is not here fails `try.stripped`.
  */
 export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
+  unlock_sessions: { why: 'an opening of the real app belongs to that installation alone' },
   push_tokens: { why: 'the addresses to which notices go' },
   pushes: { why: 'notices that are on their way' },
   alarms: { why: 'alarms the real daemon has set on a phone, for which the usual reminder is left out' },
   approvals: { why: 'what the owner has signed for the real bots' },
   leases: { why: 'what the real daemon holds' },
   mac_holds: { why: 'who held the real Mac of the bots' },
+  desk_jobs: { why: 'programs and pending retries belong to the real guest alone' },
+  desk_projects: { why: 'the folders and their network permissions stay in the real guest' },
   vault_files: { why: 'what is in the vault' },
   vault_kept: { why: 'what is in the vault' },
   vault_takes: { why: 'what is in the vault' },
@@ -54,6 +58,8 @@ const META = [
   ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
   // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
   'expected_back_at',
+  // Where the owner is, their phone says to the real bots alone.
+  'owner_place',
   TRY_WANTED,
 ];
 
@@ -61,6 +67,8 @@ const META = [
 export function strip(db: SqlDriver): void {
   // What is taken out is written over, and not only forgotten.
   db.exec('PRAGMA secure_delete = ON');
+  // Before the files are listed, so that none with such a number is cloned.
+  withoutHealth(db);
   db.exec('PRAGMA foreign_keys = OFF');
   db.transaction(() => {
     // Here a row may go that is never deleted elsewhere. What forbids it stands there again afterwards.

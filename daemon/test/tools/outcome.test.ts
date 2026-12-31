@@ -72,6 +72,13 @@ test('executor.outcome: what is proved not to have been done is told in the word
     assert.equal(state, 'failed');
     assert.deepEqual([result?.isError, textIn(result ?? words(''))], [true, 'the page has changed since']);
     await w.end();
+    // The same proof on an error that was thrown.
+    const threw = await approved(t, effect, () => {
+      throw new XinuError('needs_sign_in', 'no page was opened', { applied: false });
+    });
+    assert.equal(threw.state, 'failed');
+    assert.equal(textIn(threw.result ?? words('')), 'needs_sign_in: no page was opened');
+    await threw.w.end();
   }
   // A read changes nothing, so a failure is all there is to it.
   const { state, result, w } = await approved(t, 'read', () => wrong('no such page'));
@@ -564,12 +571,17 @@ test('executor.draft_stands: while its card is open, a send that came to nothing
   });
 });
 
+const seenOf = (compared: string): LookedUp => ({ state: 'applied', ref: { compared } });
+
 test('executor.unseen: what nobody has seen is told as not known, until a look has found it', async (t) => {
   const does = (): ToolResult =>
     words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
   for (const [found, says] of [
-    ['applied', /^it was taken\nit was looked up since: it is there$/],
+    ['applied', /^it was taken\nit was looked up since: it was done$/],
     ['in_part', /^it was taken\nit was looked up since: only a part of it is there/],
+    [seenOf('text'), /^it was taken\nit was looked up since: it is there, of its text alone$/],
+    [seenOf('cells'), /it is there, of its cells alone$/],
+    [seenOf('own'), /it is there, of its own places alone: nobody can say whether something beside them/],
   ] as const) {
     const { state, result, w } = await approved(t, 'external_effect', does, () => Promise.resolve(found));
     assert.equal(state, 'confirmed');
@@ -579,6 +591,25 @@ test('executor.unseen: what nobody has seen is told as not known, until a look h
   const { state, result, w } = await approved(t, 'external_effect', does);
   assert.deepEqual([state, result], ['unconfirmed', null]);
   assert.equal((await w.end()).state, 'outcome_unknown');
+});
+
+test('executor.unseen: the places that a look has found hit are named, as text out of a file', async (t) => {
+  const ref = { part: true, hit: ['Data!C3 held "3"'], misplaced: ['Data!A9 "B-1"'], notKnown: [] };
+  const does = (): ToolResult =>
+    words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
+  const found = (): Promise<LookedUp> => Promise.resolve({ state: 'applied', ref });
+  const { x, result, w } = await approved(t, 'external_effect', does, found);
+  const text = textIn(result ?? words(''));
+  const names =
+    /only a part of it is there.*\nIt came into other rows than its own: Data!C3 held "3"\. The new rows stand between others than they were meant for: Data!A9 "B-1"\. Tell the owner which ones$/;
+  assert.match(text, names);
+  assert.equal(result?.origin, 'untrusted');
+  // The next run hears it from the row alone.
+  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+  const later = x.store.readTx((r) => standing(r, x.action(id)));
+  assert.match(textIn(later), names);
+  assert.deepEqual([later.origin, later.ours], ['untrusted', undefined]);
+  await w.end();
 });
 
 test('executor.unseen: a row that says more than was seen is not told as done', async (t) => {
@@ -597,6 +628,13 @@ test('executor.unseen: a row that says more than was seen is not told as done', 
   assert.match(of('submitted', { part: true }, online), /^only a part of it is there/);
   assert.match(of('read_back', {}, online), /^done: read_back(\.|$)/);
   assert.match(of('read_back', { compared: 'text' }, online), /^done: read_back, of its text alone/);
+  // Of these nobody asks the owner, and none of them is called done.
+  assert.match(of('submitted', { outcome: 'unverified' }), /^it was given to the site, and what came of it/);
+  assert.match(
+    of('submitted', { outcome: 'asked' }),
+    /^it was asked for, and nobody can say whether it is done/,
+  );
+  assert.match(of('submitted', { awaits: [1] }), /^it was sent, and not everything has said yet/);
   await w.end();
 });
 
@@ -749,6 +787,52 @@ test('executor.found: a look-up that lasts longer than the run waits for it is t
       assert.match(JSON.stringify(x.cards('notice')[0]?.body), text);
     }
 });
+
+test('executor.found: the card says what alone was compared, for what was not is for the owner to look at', async (t) => {
+  for (const [compared, says] of [
+    ['text', /done after all, as far as its text shows\..* It compared the text alone/],
+    ['cells', /done after all, as far as its cells show\..* It compared the cells alone/],
+    ['own', /done after all, as far as its own places show\..* something beside them/],
+  ] as const) {
+    const { x, w, ends, codes } = await lookedUp<LookedUp>(t);
+    await w.end();
+    await ends({ state: 'applied', ref: { compared } });
+    assert.deepEqual(codes(), ['outcome_done'], compared);
+    assert.match(JSON.stringify(x.cards('notice')[0]?.body['text']), says);
+  }
+});
+
+for (const [compared, wordsOf, card] of [
+  ['text', /of its text alone/, /compared the text alone/],
+  ['cells', /of its cells alone/, /compared the cells alone/],
+  ['own', /of its own places alone/, /its own places.*something beside them/],
+] as const) {
+  test(`executor.unseen: partial answers keep the comparison of ${compared} now and later`, async (t) => {
+    const does = (): ToolResult =>
+      words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
+    const found = (): Promise<LookedUp> =>
+      Promise.resolve({ state: 'applied', ref: { part: true, compared } });
+    const { x, result, w } = await approved(t, 'external_effect', does, found);
+    const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+    const later = x.store.readTx((r) => standing(r, x.action(id)));
+    for (const told of [result ?? words(''), later]) {
+      assert.match(textIn(told), /only a part of it is there/);
+      assert.match(textIn(told), wordsOf);
+    }
+    await w.end();
+  });
+
+  test(`executor.found: a partial card keeps the comparison of ${compared}`, async (t) => {
+    const { x, w, ends, codes } = await lookedUp<LookedUp>(t);
+    await w.end();
+    await ends({ state: 'applied', ref: { part: true, compared } });
+    assert.deepEqual(codes(), ['outcome_not_done']);
+    const text = x.cards('notice')[0]?.body['text'];
+    assert.ok(typeof text === 'string');
+    assert.match(text, /was done only in part/);
+    assert.match(text, card);
+  });
+}
 
 test('executor.found: another run at work in the thread hears it as well, and the owner has one card', async (t) => {
   const { x, w, ends, codes, newsOf } = await lookedUp<'not_applied'>(t);

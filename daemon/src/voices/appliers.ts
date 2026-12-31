@@ -7,7 +7,7 @@ import type { VoiceBook } from './book.ts';
 import type { VoiceRule } from './learning.ts';
 import { cardOf, cardPath, correctionsPath, exemplarFolder, shippedVoices } from './load.ts';
 import type { AudienceChange } from './people.ts';
-import { type PeopleParts, confirm } from './people-rows.ts';
+import { type PeopleParts, confirm, refreshAudience } from './people-rows.ts';
 import { audiencesIn } from './resolve.ts';
 import type { ExemplarChange, Offered } from './samples.ts';
 
@@ -82,6 +82,9 @@ export function voiceAppliers(o: ApplierParts): ProposalApplier[] {
     },
     {
       kind: 'audience',
+      refresh(t, p) {
+        return refreshAudience(t, p, (space) => audiencesIn(o.book.voices(t), space));
+      },
       apply(t, p, { editedText }) {
         const { audience, ...person } = p.change as unknown as AudienceChange;
         const said = editedText?.trim() ?? audience;
@@ -89,7 +92,7 @@ export function voiceAppliers(o: ApplierParts): ProposalApplier[] {
           throw new XinuError('invalid_argument', 'say who this is: one of the choices', {
             field: 'editedText',
           });
-        confirm(t, o, { ...person, audience: said });
+        confirm(t, o, { ...person, audience: said, proposalId: p.id });
         return {};
       },
     },

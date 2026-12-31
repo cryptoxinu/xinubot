@@ -18,6 +18,11 @@ import Testing
       credentials: credentials)
   }
 
+  /// Both apps must register this value in NSUserActivityTypes to receive the transfer.
+  @Test func theActivityForCredentialExchange() {
+    #expect(PasswordsTransfer.activity == "ASCredentialExchangeActivity")
+  }
+
   @Test func onlyLoginsWithAPasswordAreTaken() {
     let login = ASImportableCredential.basicAuthentication(
       .init(userName: field("robin"), password: field("canary-1")))

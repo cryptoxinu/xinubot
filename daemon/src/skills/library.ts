@@ -79,6 +79,8 @@ export interface SkillLibrary {
   resolve(bot: string, space: string, name: string): Promise<SkillRef>;
   /** Reads the bytes once, holds them against the pinned digest, and copies these bytes for the run. */
   materialise(ref: SkillRef, runId: string): Promise<Loaded>;
+  /** All of one that is on, with its programs, for the bot's own Mac. */
+  whole(bot: string, space: string, name: string): Promise<{ skill: SkillRef; files: SkillFiles }>;
   /** What the words of the owner ask for; nothing when it is not clear. */
   find(bot: string, space: string, said: string): Promise<Finding[]>;
   /** Every skill there is for this bot, also those that are off and folders that are none. */
@@ -226,16 +228,16 @@ export class Library implements SkillLibrary {
   ): Promise<{ found: Finding[]; others: { name: string; line: string }[] }> {
     if (said.trim() === '') return { found: [], others: [] };
     const { skills, settings } = await this.#on(bot, space);
-    const free = skills.filter((s) => s.onlyByName !== true || isCalled(said, s.name));
+    const called = skills
+      .filter((s) => s.onlyByName === true && isCalled(said, s.name))
+      .map(({ name }) => ({ name, named: true }));
+    const free = skills.filter((s) => s.onlyByName !== true);
     const all = free.map((s) => findable(s, settings));
     const { similar, clock, failed } = this.#o;
     const near = await nearness({ similar: similar(), clock, failed }, said, all);
-    const found = findSkills(said, all, near);
-    const lines = new Map(
-      free
-        .filter((s) => s.onlyByName !== true && lack(s.name) && !found.some((f) => f.name === s.name))
-        .map((s) => [s.name, lineOf(s, settings)]),
-    );
+    const meant = findSkills(said, all, near);
+    const found = [...called, ...meant.filter((f) => called.length === 0 || f.named)];
+    const lines = new Map(free.filter((s) => lack(s.name)).map((s) => [s.name, lineOf(s, settings)]));
     const others =
       lines.size === 0 || found.some((f) => f.named)
         ? []
@@ -265,7 +267,8 @@ export class Library implements SkillLibrary {
   }
 
   async resolve(bot: string, space: string, name: string): Promise<ListedSkill> {
-    const wanted = plain(name.trim().replace(/^\//, ''));
+    // "Inbox clean-up" is said for `inbox-clean-up`.
+    const wanted = plain(name.trim().replace(/^\//, '')).replace(/\s+/g, '-');
     const all = await this.#all(bot, space, this.settings());
     const hits = all.filter((s) => isNamed(s, wanted));
     const on = hits.find((h) => h.off === null);
@@ -293,6 +296,18 @@ export class Library implements SkillLibrary {
   }
 
   async materialise(ref: SkillRef, runId: string): Promise<Loaded> {
+    const { skill, files } = await this.#read(ref);
+    return this.#take(skill, files, runId);
+  }
+  /**
+   * All of a skill with its programs, for the bot's own Mac (L28b). It is on, so the owner's word is about these very bytes,
+   * and there they reach nothing of the owner's. Nothing of it is copied for a run here.
+   */
+  async whole(bot: string, space: string, name: string): Promise<{ skill: ListedSkill; files: SkillFiles }> {
+    return this.#read(await this.resolve(bot, space, name));
+  }
+
+  async #read(ref: SkillRef): Promise<{ skill: ListedSkill; files: SkillFiles }> {
     const skill = ref as ListedSkill;
     const source = this.#sources.find((s) => s.origin === skill.origin);
     const bot = this.#botOf.get(ref);
@@ -310,7 +325,7 @@ export class Library implements SkillLibrary {
       this.#o.external.forget(skill);
       throw this.#changed(skill);
     }
-    return this.#take(skill, files, runId);
+    return { skill, files };
   }
 
   async #take(skill: ListedSkill, files: SkillFiles, runId: string): Promise<Loaded> {
@@ -504,8 +519,11 @@ export class SkillChanged extends XinuError {
   }
 }
 
-export const isCalled = (said: string, name: string): boolean =>
-  new RegExp(`(?:^|\\s)/${name}(?![\\w-])`).test(plain(said));
+/** One plain word is a name only behind a slash. "Inbox clean-up" is one as it stands. */
+const isCalled = (said: string, name: string): boolean => {
+  const form = name.includes('-') ? `/?${name.replaceAll('-', '[- ]')}` : `/${name}`;
+  return new RegExp(`(?:^|[^\\w/-])${form}(?![\\w-])`).test(plain(said));
+};
 
 /** A name as the model gave it, without what could be a text of its own. */
 const shown = (name: string): string => `"${name.replace(/[^\w:/ -]/g, '').slice(0, 80)}"`;

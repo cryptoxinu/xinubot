@@ -169,7 +169,7 @@ test('ladder.denied_is_final: a question that was refused is asked nowhere else'
   assert.equal((await x.ask(w, 'the plans of Sam'))['code'], 'policy_blocked');
   x.p.item('thing_setting', '*/*/web_search.search', 'allow');
   const again = await x.call(w, 'web_search', { op: 'search', query: 'Sam: the plans of' });
-  refusedWith(again, 'policy_blocked', /refused before/);
+  refusedWith(again, 'policy_blocked', /the owner said no to this question/);
   assert.equal(x.web.hits(), 0);
   assert.equal((await x.ask(w, 'something else'))['answeredBy'], 'tavily');
 });

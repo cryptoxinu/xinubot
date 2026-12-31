@@ -70,7 +70,12 @@ test('model.choice: a limit is not gone around through another sign-in of it, wh
     const x = await loopLab(t, [refused], talksWith(main(A), main(B)));
     const run = await x.ask(x.thread(), 'hello');
     x.script.check();
-    assert.deepEqual([x.run(run).state, reasonOf(x, run)], ['failed', 'provider_quota']);
+    assert.deepEqual(
+      [x.run(run).state, reasonOf(x, run)],
+      ['needs_owner', 'provider'],
+      'it goes on by itself',
+    );
+    assert.match(x.messages(x.run(run).threadId).at(-1)?.text ?? '', /used up\. This goes on by itself/);
     assert.deepEqual(asked(x), ['A']);
   }
 });

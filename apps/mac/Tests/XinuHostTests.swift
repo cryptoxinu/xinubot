@@ -4,6 +4,7 @@ import DaemonHost
 import Foundation
 import HelperCore
 import HelperTestSupport
+import Installations
 import Testing
 import XinuProtocol
 
@@ -30,6 +31,33 @@ import XinuProtocol
     #expect(refusal(HostConfig.hostPath, testConfig, FakeCode(signed: [:])) != nil)
     let chatApp = FakeCode(signed: [HostConfig.hostPath: testConfig.client])
     #expect(refusal(HostConfig.hostPath, testConfig, chatApp) != nil)
+  }
+
+  /// The copy of another person's installation: root holds each folder down to it, and the link leads to nowhere else.
+  @Test func aCopyOfAReleaseStartsOnlyWhenRootHoldsAllAboveIt() {
+    let root = HostPaths.standard.root
+    let link = "\(root)/releases/2/current/Xinu Host.app"
+    let app = "\(root)/releases/2/1.1.0/Xinu Host.app"
+    let folders = [
+      root, "\(root)/releases", "\(root)/releases/2", "\(root)/releases/2/1.1.0", app,
+    ]
+    let good = FileFacts(mode: 0o755, owner: 0)
+    let refusal = { (path: String, real: String?, bad: String?) in
+      StartGate.refusal(
+        path: path, config: testConfig, code: FakeCode(signed: [path: testConfig.host]),
+        files: { folders.contains($0) && $0 != bad ? good : FileFacts(mode: 0o755, owner: 503) },
+        real: { _ in real })
+    }
+    #expect(refusal(link, app, nil) == nil && refusal(app, app, nil) == nil)
+    for one in folders { #expect(refusal(link, app, one) != nil, "\(one)") }
+    let elsewhere = [
+      nil, "/Users/a/Xinu Host.app", "\(root)/releases/3/1.1.0/Xinu Host.app",
+      "\(root)/releases/2/a/b/Xinu Host.app",
+    ]
+    for one in elsewhere { #expect(refusal(link, one, nil) != nil) }
+    for one in ["\(root)/releases/02/1/Xinu Host.app", "\(root)/releases/2/../Xinu Host.app"] {
+      #expect(refusal(one, one, nil) != nil, "\(one)")
+    }
   }
 
   /// A second copy, in a folder that an administrator made for it.
@@ -92,6 +120,29 @@ import XinuProtocol
     #expect(holds == states.map { .volume($0) } && holds.allSatisfy(\.isQuiet))
     #expect(holds.map(\.sentence) == states.map(\.sentence))
     #expect(Set(holds.map(\.sentence)).count == 3)
+  }
+
+  /// R-242, SEC-270: with a wrong record nothing starts, no folder is made, and nobody has to answer a window.
+  @Test @MainActor func withoutItsRecordAnInstallationOfAnotherPersonDoesNotBegin() throws {
+    let data = URL.forTests.appending(path: UUID().uuidString)
+    let storage = MemoryStorage()
+    try StateBox(storage: storage).change {
+      $0.binding = Binding(generation: 1, volumeUUID: UUID().uuidString)
+    }
+    var outside = Assembly.Outside(vault: MemoryVault(), storage: storage)
+    (outside.data, outside.commands, outside.launchd) = (data, NoCommands(), NoLaunchd())
+    outside.host = HostPaths(
+      root: data.path + "-host", volumes: data.path + "-home", jobs: "/x", homes: "/y")
+    do {
+      _ = try Assembly(config: testConfig, outside: outside)
+      Issue.record("it began without its record")
+    } catch {
+      let hold = StartHold(error)
+      #expect(hold == .registry(.missing) && hold.isQuiet)
+      #expect(hold.sentence.contains("record is missing"))
+    }
+    #expect(!FileManager.default.fileExists(atPath: data.path))
+    #expect(StartHold(StartHold.Resting(why: .stopped(.operator))).isQuiet)
   }
 
   @Test func aLockedKeychainIsNotADamagedOne() throws {
@@ -277,6 +328,7 @@ import XinuProtocol
     #expect(title("provider.xai-search") == "xAI search key")
     #expect(title("push.apns") == "Apple push key")
     #expect(title("backup.key") == "Key of the backups")
+    #expect(title("backup.incoming") == "Key of a copy that comes back")
     #expect(title("errands.key") == "Key of the web forms")
     #expect(title("hook.garden") == "Door for webhooks from garden")
     let labels = [

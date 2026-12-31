@@ -10,7 +10,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { askedBy, placeOf, wordsFor } from './card-words.ts';
 import { findAccount, omit, sameJson, sendTargetOf } from './case.ts';
-import { type Copy, type SendId, earlierCopies, olderCopy } from './duplicates.ts';
+import { type Copy, type SendId, earlierCopies, olderCopy, pressCopies } from './duplicates.ts';
 import { floodOf, holdBehind, noteLimit } from './flood.ts';
 import { DISCLOSE, accountOf, bindingOf, longestGrant, toldServer, toolDigestOf } from './grants.ts';
 import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
@@ -21,6 +21,8 @@ import { openFor } from './mandates/from-now-on.ts';
 import type { StoredMandates } from './mandates/index.ts';
 import { mint } from './minting.ts';
 import { readPayload } from './payload.ts';
+import { STANDING, offersStanding } from './same-yes.ts';
+import { seriesOf } from './series.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
 import type { VaultUsePort } from '../vault/use/port.ts';
 
@@ -37,6 +39,8 @@ interface KeptOffer {
   notAfter?: number;
   /** When the owner was first asked, and by which rule. An action that the policy allowed asks nobody (R-123). */
   asked?: { at: number; rule: string };
+  /** A card that was drawn says so in words (`STANDING`). That is done once for a kind of act. */
+  standing?: true;
 }
 
 export interface ApprovalParts {
@@ -60,7 +64,14 @@ export const sendIdOf = (a: Action): SendId | null =>
     : {
         ...{ targetKey: a.targetKey, textDigest: a.textDigest, intentId: a.intentId ?? '', actionId: a.id },
         ...{ bare: a.facts.bare ?? null, send: sendTargetOf(a.target) },
+        ...(a.facts.writtenAt === undefined ? {} : { writtenAt: a.facts.writtenAt }),
       };
+
+export function copiesOfAction(t: Reader, a: Action, now: number): Copy[] {
+  const send = sendIdOf(a);
+  if (send !== null) return earlierCopies(t, send, now);
+  return a.facts.xPosts === undefined ? [] : pressCopies(t, a.intentId, a.id);
+}
 
 /** The only maker of `approval` cards (rule 12), and of what any surface may offer for an action. */
 export class Approvals {
@@ -126,7 +137,9 @@ export class Approvals {
     const hasNoOffer = isUse && vaultUse?.shown(t, a) === null;
     if (onlyDeny || hasNoOffer || typeof size !== 'number' || size > MAX_SHOWN_BYTES) choices = ['deny'];
     // A copy that turned up since is a condition of the floor.
-    if (earlier.length > 0) choices = choices.filter((c) => c === 'once' || c === 'deny');
+    // One of a series is allowed with all the others or not at all.
+    if (earlier.length > 0 || seriesOf(t, a.id).length > 0)
+      choices = choices.filter((c) => c === 'once' || c === 'deny');
     // A grant for a task that is over would never end.
     const run = findRun(t, a.runId);
     if (run === null || !isActive(run.state)) choices = choices.filter((c) => c !== 'task');
@@ -159,6 +172,7 @@ export class Approvals {
       ...(isTask ? this.#grantOf(t, a, last, offered, now) : {}),
       ...(sheet === null ? {} : { pendingId: sheet.offer.pendingId }),
       ...(asked === undefined ? {} : { asked }),
+      ...(sheet !== null && last?.standing === true ? { standing: true } : {}),
     };
     t.prepare('UPDATE actions SET offer = ? WHERE id = ?').run([JSON.stringify(kept), a.id]);
     return offerOf(t, a) ?? { choices: ['deny'], covers: [], earlier: [] };
@@ -183,8 +197,7 @@ export class Approvals {
 
   /** Those of now, not of the judgement: a copy that did not go leaves the list, and dispatch looks the same way. */
   #copies(t: Tx, a: Action): Copy[] {
-    const send = sendIdOf(a);
-    return send === null ? [] : earlierCopies(t, send, this.#o.clock.now());
+    return copiesOfAction(t, a, this.#o.clock.now());
   }
 
   #where(t: Tx, a: Action): { tool: string; operation: string; kind: string | null } {
@@ -202,6 +215,7 @@ export class Approvals {
         ...{ kind: 'approval', createdBy: 'engine', labels: a.labels, body },
       });
       if (!onlyDeny && !isAsWritten(t, id, body)) throw new Redacted();
+      noteStanding(t, a.id, body);
       return id;
     };
     try {
@@ -241,7 +255,10 @@ export class Approvals {
     const a = readAction(t, actionId);
     const body = this.#body(t, a, this.offer(t, actionId));
     t.updateCard(cardId, { body });
-    if (isAsWritten(t, cardId, body)) return;
+    if (isAsWritten(t, cardId, body)) {
+      noteStanding(t, a.id, body);
+      return;
+    }
     t.updateCard(cardId, { body: this.#body(t, a, this.#offer(t, a, true)) });
   }
 
@@ -254,13 +271,25 @@ export class Approvals {
     );
     const { sources } = labelsAround(t, this.#o.labels(), a.runId);
     const vault = this.#o.vaultUse()?.shown(t, a) ?? null;
+    const words = wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot });
+    const isAgain =
+      offer.choices.includes('always') &&
+      (keptOffer(t, a.id)?.standing === true || offersStanding(t, a, this.#o.clock.now()));
     return {
       ...{ actionId: a.id, target: a.target, machine: a.machine, payload: text ?? '' },
       ...(a.account === undefined ? {} : { account: a.account }),
       ...{ digestInput: canonicalJson({ ...actionContent(a) }), expiresAt: a.expiresAt },
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
-      ...wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot }),
+      ...words,
+      ...(isAgain ? { rule: `${words.rule} ${STANDING}` } : {}),
       ...offer,
+      // A copy that turned up since, and one that can only be refused, is for the owner to look at.
+      ...(vault === null &&
+      a.decision.isOrdered === true &&
+      offer.earlier.length === 0 &&
+      offer.choices.includes('once')
+        ? { ordered: true }
+        : {}),
       ...(vault === null ? {} : { vault }),
     };
   }
@@ -271,6 +300,14 @@ class Redacted extends Error {}
 function isAsWritten(t: Tx, cardId: string, body: ApprovalCard): boolean {
   const kept = t.prepare('SELECT body FROM cards WHERE id = ?').get([cardId])?.['body'];
   return kept === JSON.stringify(body);
+}
+
+/** Only a card that was really drawn with the sentence counts as one that has offered it. */
+function noteStanding(t: Tx, actionId: string, body: ApprovalCard): void {
+  if (!body.rule.endsWith(STANDING)) return;
+  t.prepare("UPDATE actions SET offer = json_set(offer, '$.standing', json('true')) WHERE id = ?").run([
+    actionId,
+  ]);
 }
 
 function keptOffer(t: Reader, actionId: string): KeptOffer | null {

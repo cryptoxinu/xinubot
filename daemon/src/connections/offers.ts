@@ -4,19 +4,20 @@ import { orderRun } from '../engine/again.ts';
 import { putNotice } from '../engine/health.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { type Nameable, isNamedIn } from './names.ts';
 import { allRows, isRoot, stateOf } from './rows.ts';
 
-// The card "Google can be connected to Work." (rules 58 to 60). It is made for words of the owner and for nothing else,
-// and it does nothing by itself: its one button opens the sheet of the service, and there the owner connects it or not.
+// The card "Google can be connected to Work." (rules 58 to 60). It is made in a run of the owner and in no other, and it does
+// nothing by itself: its one button opens the sheet of the service, and there the owner connects it or not.
 
 export const CONNECT_OFFER = 'connect_offer';
 /** An offer that nobody took goes after this time. */
 const LASTS_MS = 24 * 60 * 60_000;
-/** So many messages back, "yes, please" still belongs to the service that the owner has named. */
+/** So many messages back, "yes, please" still belongs to what the owner has said. */
 const MESSAGES_BACK = 3;
 
 interface Offer {
@@ -120,39 +121,9 @@ export function offerNamed(
   return offerCard(t, clock, { run, service, labels: plainIn(run.space), source: null });
 }
 
-export type Named =
-  | 'yes'
-  /** Only on a command line, where any program of that account could have written it (R-264). */
-  | 'on_a_command_line'
-  | 'no';
-
-/**
- * Whether the owner has named the service in words of his own (R-575). What a page, a mail, a tool or the bot itself said
- * counts for nothing here, nor what he pasted, quoted or forwarded, nor a device that is not his.
- *
- * `strict`: something from outside is in this talk. Then only the one message counts that began this run, not what came
- * to it later, for that may answer what was read. And a kind of service ("my mail") names one only when there is no other
- * of that very kind: else whoever wrote the page would choose. That another one has a calendar as well says nothing about
- * mail.
- */
-export function namedByOwner(
-  r: Reader,
-  run: Run,
-  o: { service: Nameable; all: readonly Nameable[]; strict: boolean },
-): Named {
-  const { service, all, strict } = o;
-  const others = strict ? all.filter((n) => n.id !== service.id && n.available) : [];
-  const enough = service.kinds.filter((k) => !others.some((n) => n.kinds.includes(k)));
-  const said = saidBy(r, run, strict);
-  const names = (texts: readonly string[]): boolean => texts.some((x) => isNamedIn(x, service, enough));
-  if (names(said.onScreen)) return 'yes';
-  return names(said.onCommandLine) ? 'on_a_command_line' : 'no';
-}
-
 const BY_OWNER = "m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1";
-/** A command line is no place for it: any program of that account could have written there (R-264). */
 const OF_THE_MESSAGE = `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-  WHERE m.id = ? AND m.thread_id = ? AND ${BY_OWNER} AND d.kind <> 'cli'`;
+  WHERE m.id = ? AND m.thread_id = ? AND ${THEIR_MESSAGE}`;
 /** First which message it is and then whose, so that the next one never takes its place. A repeated order has its own. */
 const BEGAN_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
   WHERE ${BY_OWNER} AND m.id = (SELECT id FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY n LIMIT 1)`;
@@ -169,24 +140,23 @@ const SINCE_THE_RESET = `SELECT m.blocks, d.kind FROM events e
   ORDER BY e.seq DESC LIMIT ?2`;
 
 /**
- * The own words of the owner, by where he said them: messages, and answers to questions of the bot. What he picks there
- * was written by the bot, so in a strict talk it says nothing. A Reset begins anew: what was said before it is over.
+ * The own words of the owner: messages, and answers to questions of the bot. What they pick there was written by the bot, so
+ * in a strict talk it says nothing. Nor does a command line, where any program of that account could have written (R-264).
+ * A Reset begins anew: what was said before it is over.
  */
-function saidBy(r: Reader, run: Run, strict: boolean): { onScreen: string[]; onCommandLine: string[] } {
+export function saidBy(r: Reader, run: Run, strict: boolean): string[] {
   const messages = r
     .prepare(strict ? BEGAN_THE_RUN : SINCE_THE_RESET)
     .all(strict ? [run.id] : [run.threadId, MESSAGES_BACK])
-    .map((m) => ({
-      ...{ kind: String(m['kind']), text: ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]) },
-    }));
+    .filter((m) => m['kind'] !== 'cli')
+    .map((m) => ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]));
   const answers = r
     .prepare(
-      `SELECT c.body ->> '$.answer' AS text, d.kind FROM cards c JOIN devices d ON d.id = c.resolved_by
-       WHERE c.run_id = ? AND ? = 0 AND c.kind = 'question' AND c.state = 'resolved' AND d.is_owners = 1`,
+      `SELECT c.body ->> '$.answer' AS text FROM cards c JOIN devices d ON d.id = c.resolved_by
+       WHERE c.run_id = ? AND ? = 0 AND c.kind = 'question' AND c.state = 'resolved' AND d.is_owners = 1
+         AND d.kind <> 'cli'`,
     )
     .all([run.id, strict ? 1 : 0])
-    .map((c) => ({ kind: String(c['kind']), text: String(c['text'] ?? '') }));
-  const all = [...messages, ...answers];
-  const of = (isCli: boolean): string[] => all.flatMap((x) => ((x.kind === 'cli') === isCli ? [x.text] : []));
-  return { onScreen: of(false), onCommandLine: of(true) };
+    .map((c) => String(c['text'] ?? ''));
+  return [...messages, ...answers];
 }

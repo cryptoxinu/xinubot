@@ -69,7 +69,7 @@ import XinuVerify
     let command = use([
       "kind": .string("command"), "prefix": .array([.string("gpg"), .string("--import")]),
     ])
-    #expect(ActionWords.question(command) == "Give something from your vault to a command?")
+    #expect(ActionWords.question(command) == "Give something from your vault to this command?")
     #expect(ActionWords.place(command.target)?.words == "gpg --import")
     let place = VaultPlace.command(CommandPlace(prefix: ["gpg", "--import"]))
     #expect(UseWords.always(place) == "Always for “gpg --import”")
@@ -117,7 +117,8 @@ import XinuVerify
         "fields": .array([.string("code"), .string("expiry"), .string("number")]),
         "place": .object(["kind": .string("site"), "origin": .string("https://shop.example")]),
         "payment": .object([
-          "intent": .string("cart-1"), "total": .integer(total), "currency": .string(currency),
+          "intent": .string("cart-1"), "total": .integer(Int64(total)),
+          "currency": .string(currency),
         ]),
       ], payload: "Pay 18.40 EUR at shop.example with Card ending 4242.")
   }

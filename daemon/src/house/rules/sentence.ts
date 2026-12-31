@@ -1,5 +1,5 @@
 import type { HousePart, Json } from '@xinu/proto';
-import { type Ability, type Value, isAct } from '../model.ts';
+import { type Ability, type Value, favouriteIn, isAct } from '../model.ts';
 import { degrees, listed, saying } from '../words.ts';
 import type { RuleSpan } from './pills.ts';
 import { can, groupIn, isGuarded, partIn } from './reach.ts';
@@ -95,7 +95,7 @@ export function whenWordsOf(w: HouseWhen, h: RuleHouse): string {
   if ('scene' in w) return `${groupName(h, w.scene)} is set`;
   return `${nameOf(h, w.button)} ${PRESSED[w.press]}`;
 }
-function condWords(c: Cond, h: RuleHouse): string {
+export function condWords(c: Cond, h: RuleHouse): string {
   if ('between' in c) return `it is between ${c.between[0]} and ${c.between[1]}`;
   if ('sun' in c) return `the sun is ${c.sun}`;
   if ('home' in c) return `${c.home} is home`;
@@ -122,6 +122,7 @@ const levels = (ability: Ability, value: Value): Value[] => {
   if (ability === 'white') return [2200, 2700, 3000, 4000, 5000, 6500];
   if (ability === 'vacuum') return ['cleaning', 'paused', 'docked'];
   if (ability === 'media' && typeof value === 'string') return ['playing', 'paused'];
+  if (ability === 'media' && favouriteIn(value) !== undefined) return [value];
   if (ability === 'media') return [10, 20, 30, 40, 50, 60, 70, 80].map((volume) => ({ volume }));
   return [];
 };
@@ -135,9 +136,7 @@ function targetPill(a: RuleAct, field: string, h: RuleHouse): RuleSpan {
   const { ability, value } = a;
   const isOpen = (p: HousePart): boolean =>
     ability !== undefined && value !== undefined && can(p, ability, value) && !isGuarded(p, ability, value);
-  const parts = h.parts
-    .filter((p) => isOpen(p) && p.untried !== true)
-    .map((p) => ({ text: p.name, value: { part: p.id, group: null } }));
+  const parts = h.parts.filter(isOpen).map((p) => ({ text: p.name, value: { part: p.id, group: null } }));
   const text = a.part === undefined ? groupName(h, a.group ?? '') : nameOf(h, a.part);
   const own = a.part === undefined ? { group: a.group ?? '' } : { part: a.part };
   return withChoices(text, field, own, [

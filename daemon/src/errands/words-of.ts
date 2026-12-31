@@ -1,4 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
+import type { MoneyLines } from '../browser/classify.ts';
+import { costOf } from '../browser/cost-words.ts';
 import type { Reader } from '../engine/rows.ts';
 import { sourcesIn } from './flow.ts';
 import type { ErrandParts } from './parts.ts';
@@ -82,13 +84,17 @@ export function payloadOf(
   o: {
     does: string;
     lines: readonly { label: string; value: string; source: { kind: string; name?: string } }[];
+    /** Of a press that orders: what the page says of money at this moment. */
+    costs?: MoneyLines;
   },
 ): Uint8Array {
   const { record } = e;
   const elsewhere = (record?.receives ?? []).filter((x) => x !== e.origin);
   const more = [
     ...(elsewhere.length === 0 ? [] : [`It also reaches: ${elsewhere.join(', ')}`]),
-    ...(record?.money?.said ?? []).map((l) => `The page says of money: ${quoted(l)}`),
+    ...(o.costs === undefined
+      ? (record?.money?.said ?? []).map((l) => `The page says of money: ${quoted(l)}`)
+      : costOf(o.costs)),
     ...(record?.consents ?? []).map((c) => `You agree to: ${quoted(c.label)}`),
   ];
   const lines = o.lines.map((l) => {

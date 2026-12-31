@@ -90,8 +90,8 @@ export function stopRunsOf(
   // A question or a draft of a run that is over has nobody who would hear the answer.
   const open = t
     .prepare(
-      `SELECT id FROM cards WHERE state = 'open' AND kind IN ('question', 'screen_help', 'secret_form', 'draft', 'challenge',
-           'sign_in', 'files')
+      `SELECT id FROM cards WHERE state = 'open' AND kind IN ('question', 'screen_help', 'secret_form', 'redact_review',
+           'file_handoff', 'draft', 'challenge', 'sign_in', 'files')
          AND run_id IN (SELECT value FROM json_each(?))`,
     )
     .all([ofRuns]);
@@ -109,6 +109,8 @@ function doneFor(t: Tx, devices: readonly string[], runs: string): string[] {
        WHERE a.state IN ('dispatched', 'confirmed', 'unconfirmed') AND (a.run_id IN (SELECT value FROM json_each(?1))
          OR EXISTS (SELECT 1 FROM approvals p WHERE a.authorised_by = 'approval:' || p.id
            AND p.device_id IN (SELECT value FROM json_each(?2)))
+         OR EXISTS (SELECT 1 FROM cards k WHERE a.authorised_by = 'answer:' || k.id
+           AND k.resolved_by IN (SELECT value FROM json_each(?2)))
          OR EXISTS (SELECT 1 FROM grants g WHERE a.authorised_by = 'grant:' || g.id
            AND g.device_id IN (SELECT value FROM json_each(?2))))
        GROUP BY a.tool, a.operation ORDER BY min(a.created_at)`,

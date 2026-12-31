@@ -78,11 +78,14 @@ public final class RosterModel {
   let access: AccessModel
   /// What waits for a yes. It outlives a page, for a decision is sent only when the time to take it back is over.
   let suggestions: Suggestions
+  /// The day, for its page and for the line beside the bots.
+  let today: TodayModel
 
   public init(workspace: Workspace) {
     self.workspace = workspace
     access = AccessModel(workspace: workspace)
     suggestions = Suggestions(workspace: workspace)
+    today = TodayModel(workspace: workspace)
   }
 
   public func follow() async {
@@ -90,6 +93,7 @@ public final class RosterModel {
       group.addTask {
         for await content in self.workspace.store.observeRoster() { await self.take(content) }
       }
+      group.addTask { await self.today.follow() }
       group.addTask {
         for await key in await self.workspace.ownerState.lost where key == .roster {
           await self.lose()
@@ -156,9 +160,23 @@ public final class RosterModel {
       (Self.rank($0), $0.endsAt ?? .max, $0.id) < (Self.rank($1), $1.endsAt ?? .max, $1.id)
     }
   }
+
+  /// Never guess between two requests in a run. A card can expire before its update arrives.
+  func waitingApproval(for run: RunId, in thread: ThreadId) -> CardId? {
+    guard workspace.link.isLive else { return nil }
+    let now = workspace.now().millis
+    let waiting = content.waiting.filter {
+      $0.threadId == thread && $0.runId == run && $0.state == .open && ($0.endsAt ?? .max) > now
+    }
+    guard waiting.count == 1, let card = waiting.first, content.pendingApprovals.contains(card.id)
+    else { return nil }
+    return card.id
+  }
+
   private static let order: [CardKind] = [
-    .approval, .challenge, .signIn, .screenHelp, .question, .secretForm, .files, .draft, .reminder,
-    .digest, .proposal, .mandate, .errand, .call, .grantRenewal, .notice,
+    .approval, .challenge, .signIn, .screenHelp, .question, .secretForm, .files, .redactReview,
+    .fileHandoff, .draft, .reminder, .digest, .proposal, .mandate, .errand, .call,
+    .grantRenewal, .find, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count

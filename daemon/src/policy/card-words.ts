@@ -9,12 +9,17 @@ import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
+import { ON_ORDER } from './hard-blocks.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { PROTECTION } from '../protection/open.ts';
+import { likeKnown } from '../protection/who-writes.ts';
 import { OUTSIDE } from '../tools/labels.ts';
+import { amountText } from '../trackers/values.ts';
 import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import type { LabelStore, StoredFacts } from './types.ts';
+import { PURCHASE } from './routine-pays.ts';
+import type { LabelStore, Payment, StoredFacts } from './types.ts';
 import { overAt } from '../vault/expiry.ts';
 import { elsewhere, placeWords } from '../vault/use/elsewhere.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
@@ -31,9 +36,11 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
-  'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
+  'send.replies_per_day': 'By your rules no more messages go out today without being shown to you.',
+  'picture.unasked': 'Words from outside may have asked for this picture, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  while_closed: 'This was asked while your app was closed.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
   'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
   'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
@@ -46,17 +53,30 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
   'full_access.asks.rows':
     'Rows go from this sheet or change places in it, and you see which ones each time.',
+  'full_access.asks.brought': 'This runs something that came from outside. You see what stands in it.',
+  'full_access.asks.place': 'You have opened no folder there for writing, so your yes opens this one place.',
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
   device_cap:
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
-  'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
-  'tight.untrusted': 'This run has read something from outside that you did not write.',
+  'errand.site': 'This asks once before anything is looked up on this site.',
+  'tight.untrusted': 'This run has read something from outside, and it is not certain that you ordered this.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
   'tight.control': 'Code could not tell what this control does.',
+  'tight.place':
+    'This chat holds what lies around you, and the bot wrote this itself. You see all of it before it goes out.',
+  'look.not_asked': 'You have a second model look at this, and it thinks that you did not ask for this.',
+  'look.wrong_receiver':
+    'You have a second model look at this, and it thinks that this goes to somebody else than you meant.',
+  'look.private':
+    'You have a second model look at this, and it thinks that this tells more than the receiver needs.',
+  'look.harm':
+    'You have a second model look at this, and it thinks that this could cost you something that you did not say.',
+  'look.unsure': 'You have a second model look at this, and it was not sure.',
+  'look.nobody': 'You have a second model look at this, and none has answered.',
 };
 
 export type Rules = Action['decision']['rules'];
@@ -84,7 +104,7 @@ function serverIn(r: Reader, ref: string): string | null {
   return `${quoted(outsideName(s.label))} (${visible(s.host)}${as})`;
 }
 /** A tool of a server is named with the server; its own name comes from a stranger. */
-function toolIn(r: Reader, tool: string): string {
+export function toolIn(r: Reader, tool: string): string {
   const server = mcpServer(tool) === null ? null : serverIn(r, tool);
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
@@ -96,15 +116,19 @@ function toolIn(r: Reader, tool: string): string {
 const OF_ITSELF = new Set([
   ...['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows'],
   'picture.unasked',
+  'full_access.asks.brought',
 ]);
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
   // That others can read the place is never left out, whatever else asks.
   const shared = rules.flatMap((r) => (r.ruleId.startsWith('store.') ? [r.ruleId] : []));
+  // What only an order of the owner has brought here is said before all else (R-711).
+  const ordered = rules.filter((r) => r.step === 1).map((r) => r.ruleId);
   const floor = new Set([...copies, ...rules.filter((r) => r.step === 4).map((r) => r.ruleId)]);
   if (floor.size > 0)
     return [
+      ...ordered,
       ...[...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.'))),
       ...shared,
     ];
@@ -113,7 +137,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
-  return first === undefined ? [] : [...new Set([first.ruleId, ...shared])];
+  return [...new Set([...ordered, ...(first === undefined ? [] : [first.ruleId, ...shared])])];
 }
 
 interface Receiver {
@@ -155,6 +179,18 @@ function receiversOf(r: Reader, a: Action): Receiver[] {
 const shown = ({ handle, fields }: Receiver): string =>
   fields.length === 0 ? visible(handle) : `${visible(handle)} (${fields.join(', ')})`;
 
+/** A new address that looks like one the owner knows stands beside that one. */
+function takenFor(r: Reader, a: Action, strangers: readonly Receiver[]): string[] {
+  const space = findRun(r, a.runId)?.space;
+  if (space === undefined || !PROTECTION.open) return [];
+  return strangers.flatMap((x) => {
+    const like = likeKnown(r, space, x.handle);
+    return like === null
+      ? []
+      : [`${visible(x.handle)} looks like ${visible(like)}, whom you know, and it is another address.`];
+  });
+}
+
 /** Those to whom nothing was ever sent stand first and are never cut (SEC-036). */
 function peopleIn(receivers: readonly Receiver[]): string[] {
   const strangers = receivers.filter((x) => x.isNew);
@@ -178,14 +214,16 @@ function ofRule(r: Reader, ruleId: string): string {
     ? 'You gave a rule for this work that asks first.'
     : 'sentence' in said
       ? `For ${quoted(said.work)}: ${said.sentence}.`
-      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+      : [
+          `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+          ...(said.unsure === undefined ? [] : [said.unsure]),
+        ].join(' ');
 }
 
 /** What does not even ask. */
 const BLOCKS: Readonly<Record<string, string>> = {
   'account.paused': 'This account is paused.',
   silence_limit: 'You have not been here for a while, so nothing goes out until you are.',
-  'hold.closed': 'It came while your app was closed, so it waits for you.',
 };
 /** Why the rules left something with the owner that has no card of its own to ask on: a draft lies on its own one. */
 export function whyHeld(r: Reader, { answer, rules }: Pick<Action['decision'], 'answer' | 'rules'>): string {
@@ -198,6 +236,12 @@ export function whyHeld(r: Reader, { answer, rules }: Pick<Action['decision'], '
         : (OTHER_RULES[id] ?? floorSentence(id)),
   );
   return [...new Set(said)].join(' ');
+}
+
+function payingWords({ names, minor, currency, by }: Payment): string {
+  const to = names[0] === undefined ? '' : ` to ${quoted(names[0])}`;
+  const how = by === undefined ? '. Nobody has said with what it is paid' : ` with ${quoted(by)}`;
+  return `This pays ${amountText(BigInt(minor), currency)}${to}${how}.`;
 }
 
 /** What the card says of an action in words of code. What others chose is quoted, and looked at for odd characters. */
@@ -224,9 +268,13 @@ export function wordsFor(
       return `Nothing was ever sent to ${strangers.map(shown).join(', ')} before.`;
     const place = a.facts.store?.ref ?? '';
     const name = place === '' ? 'this place' : quoted(place);
+    if (ruleId === 'late.changed')
+      return `This is different since you were first asked. ${(a.facts.changed ?? []).join(' ')}`.trim();
     if (ruleId === 'store.shared') return `Others can read ${name}, so this asks.`;
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
-    return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
+    const { pays } = a.facts;
+    if (ruleId === PURCHASE.ruleId && pays !== undefined) return payingWords(pays);
+    return OTHER_RULES[ruleId] ?? ON_ORDER[ruleId.replace(/^hard\./, '')] ?? floorSentence(ruleId);
   };
   // The owner's own words say which rule it is. One rule can ask for the act and for the place.
   const ofWork = o.asked.filter((id) => id.startsWith(WORK)).map((id) => ofRule(r, id));
@@ -248,6 +296,7 @@ export function wordsFor(
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
+      ...takenFor(r, a, strangers),
       ...(o.text === null || isErrand || kept !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),

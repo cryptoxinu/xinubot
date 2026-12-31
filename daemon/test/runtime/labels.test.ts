@@ -86,7 +86,7 @@ test('labels.table: what is recalled marks the thread and the step before the re
   const { labels, sources } = x.labels.read(thread);
   assert.deepEqual(labels, MAIL);
   assert.equal(new Set(sources.map((s) => s.stepId)).size, 1);
-  assert.deepEqual(x.asked.at(-1)?.policy, { spaces: BOTH, dataClass: 'work', private: true });
+  assert.deepEqual(x.asked.at(-1)?.policy, { spaces: BOTH, dataClass: 'work', private: true, health: false });
   // One that does not say what it brings may bring anything, and takes nothing away.
   Object.assign(volatile, { recall: 'x', labels: undefined });
   await talk('again', says('fine'));
@@ -161,7 +161,12 @@ test('labels.table: a reset leaves none, and what comes afterwards marks the thr
   await x.route('POST /threads/{id}/reset', { id: thread });
   await talk('hello', says('hi'));
   assert.deepEqual(x.labels.read(thread), { labels: NONE, sources: [] });
-  assert.deepEqual(x.asked.at(-1)?.policy, { spaces: ['work'], dataClass: 'work', private: false });
+  assert.deepEqual(x.asked.at(-1)?.policy, {
+    spaces: ['work'],
+    dataClass: 'work',
+    private: false,
+    health: false,
+  });
   await talk('read it', read, says('done'));
   assert.deepEqual(x.labels.read(thread).labels, MAIL);
 });
@@ -343,7 +348,7 @@ test('provider.whole_context: when the one that may see it fails, no other is as
   const { x, talk } = await lab(t);
   x.allow('personal', 'other', { main: 'primary' }, { dataClasses: ['public'] });
   const run = await talk('read it', read, failing);
-  assert.equal(x.run(run).state, 'failed');
+  assert.deepEqual([x.run(run).state, x.run(run).waitRef], ['needs_owner', 'provider']);
   assert.ok(seenBy(x, 0).every((s) => s === 'fake/main'));
 });
 

@@ -114,8 +114,8 @@ struct RoutinesPage: View {
       model.pick(view, !isPicked)
     } label: {
       ListRow(
-        Text(MarkedText.attributed(view.name)), line: Text(verbatim: view.sheet?.when ?? view.when),
-        isBeside: true
+        Text(MarkedText.attributed(view.name)),
+        line: Text(verbatim: RoutineWords.when(view.sheet?.when ?? view.when)), isBeside: true
       ) {
         Tile("repeat")
       } end: {
@@ -169,7 +169,7 @@ struct RoutineCard: View {
   }
 
   private var when: String {
-    let when = view.when.prefix(1).uppercased() + view.when.dropFirst()
+    let when = RoutineWords.when(view.when)
     return bot.map { "\($0) · \(when)" } ?? when
   }
 }
@@ -205,6 +205,7 @@ struct RoutineSwitch: View {
 struct RoutineFacts: View {
   let view: AutomationView
   let now: Date
+  var isEditing = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
@@ -213,19 +214,44 @@ struct RoutineFacts: View {
       }
       if let last = view.last {
         Text(verbatim: RoutineWords.last(last, now: now))
+        ForEach(last.did ?? [], id: \.self) { Text(MarkedText.attributed($0)) }
         ForEach(last.standIns ?? [], id: \.self) { Text(MarkedText.attributed($0)) }
       }
       if let waitsFor = view.waitsFor {
         Text(MarkedText.attributed("It waits for \(waitsFor).")).foregroundStyle(Tint.ink)
       }
       if let waits = view.waits { Text(MarkedText.attributed(waits)).foregroundStyle(Tint.ink) }
-      Text(verbatim: RoutineWords.cost(view))
+      Text(verbatim: RoutineWords.cost(view, isEditing: isEditing))
       if view.hasChangeWaiting {
         Text(verbatim: RoutineWords.changeWaits).foregroundStyle(Tint.ink)
       }
     }
     .font(Letters.small).foregroundStyle(Tint.text2)
     .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+/// What it does to others each time, as the owner ordered it, and the way to take that back.
+struct RoutineActs: View {
+  let view: AutomationView
+  let model: RoutinesModel
+
+  var body: some View {
+    if let acts = view.acts, !acts.isEmpty {
+      VStack(alignment: .leading, spacing: Space.xs) {
+        ForEach(RoutineWords.acts(acts), id: \.self) { line in
+          Text(verbatim: line).font(Letters.second)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        if acts.contains(where: { !$0.asks }) {
+          WordButton("\(RoutineWords.askFirst)", .ink, id: "routine.ask") {
+            Task { await model.askFirst(view) }
+          }
+          .disabled(!model.canAct || model.busy != nil)
+        }
+      }
+      .accessibilityElement(children: .contain).accessibilityIdentifier("routine.acts")
+    }
   }
 }
 

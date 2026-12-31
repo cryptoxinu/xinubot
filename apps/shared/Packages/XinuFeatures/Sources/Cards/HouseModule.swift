@@ -45,6 +45,16 @@ public enum HouseModule: CardModule {
           CardAction(
             id: "do", title: "\(ask.verb ?? "Do it")", style: .main, effect: now("do")),
         ]
+      case .sign:
+        guard let (stay, open) = sign(model.body, ask) else { return [] }
+        return [
+          CardAction(
+            id: "no", title: "\(stay)", style: ask.ordered == true ? .plain : .main,
+            effect: now("no")),
+          CardAction(
+            id: "open", title: "\(open.words)", style: ask.ordered == true ? .main : .plain,
+            effect: .openAtHome(open.what)),
+        ]
       default: return []
       }
     }
@@ -61,6 +71,24 @@ public enum HouseModule: CardModule {
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
     // The same card may stand in the talk behind this page.
     HouseView(card: model.body, place: "\(model.card.id) whole", context: context)
+  }
+
+  /// Only the owner’s own order makes the signed action primary. Older cards leave it quiet.
+  static func sign(
+    _ card: HouseCard, _ ask: HouseAsk
+  ) -> (stay: String, open: (words: String, what: HouseOpening))? {
+    guard ask.parts.count == 1, ask.set.count == 1, let setting = ask.set.first,
+      let part = card.parts.first(where: { $0.id == ask.parts[0] })
+    else { return nil }
+    let (stay, does) = HouseSigned.words(part.kind, setting)
+    return (
+      ask.ordered == true ? "Not now" : stay,
+      (
+        ask.ordered == true ? does : "\(does) once",
+        HouseOpening(
+          part: part.id, name: part.name, setting: setting, reason: "\(does) \(part.name)")
+      )
+    )
   }
 
   /// What can be taken back now.

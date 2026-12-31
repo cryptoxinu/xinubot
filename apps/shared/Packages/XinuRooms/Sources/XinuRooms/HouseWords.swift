@@ -8,6 +8,9 @@ enum HouseWords {
   static let reconnecting = "Reconnecting to the house"
   static let noWay = "No way to the server."
   static let tooLate = "Not sent: it was too late."
+  /// Under a thing that a program of a bot reaches (rule 93).
+  static let slower = "Slower route: a connector that a bot wrote. It takes up to five seconds."
+  static let cannotSign = "This device cannot sign. Do it on another one."
 
   static func degrees(_ tenths: Int) -> String {
     tenths % 10 == 0
@@ -37,6 +40,7 @@ enum HouseWords {
 
   /// Without `others` only what a speaker does is said, and not what plays.
   private static func facts(_ part: HousePart, with others: [String]? = nil) -> [String] {
+    if let camera = part.look { return [camera.picture ? "Picture on" : "Picture off"] }
     if part.isBlank { return [] }
     if let lock = part.told(.lock)?.word { return [capital(lock)] }
     if let position = part.position { return [part.isMoving ? "Moving" : open(position)] }
@@ -47,6 +51,10 @@ enum HouseWords {
     if let mode = part.told(.mode)?.word { return [capital(mode)] }
     if let play = part.sound["play"]?.word {
       return others.map { music(part, play, $0) } ?? [capital(play)]
+    }
+    if part.isSpeaker, let volume = part.volume {
+      let level = "Volume \(Percent.words(volume))"
+      return part.sound["muted"]?.isTrue == true ? [level, "muted"] : [level]
     }
     if let vacuum = part.told(.vacuum)?.word { return [capital(vacuum)] }
     return readings(part)
@@ -98,7 +106,6 @@ enum HouseWords {
     if let humidity = told["humidity"]?.whole { words.append("\(Percent.words(humidity)) humid") }
     if let light = told["light"]?.whole { words.append("\(light) lx") }
     if words.isEmpty, told["press"]?.word != nil { words.append("Pressed") }
-    if words.isEmpty, part.told(.camera) != nil { words.append("Watching") }
     return Array(words.prefix(2))
   }
 
@@ -160,6 +167,23 @@ enum HouseWords {
     case (.vacuum, "cleaning"): "Start"
     case (.vacuum, "docked"): "Send it back"
     default: nil
+    }
+  }
+
+  /// What the owner allows with one of the three answers, in the words of this thing.
+  static func means(_ choice: HousePart.Choice, _ part: HousePart) -> String {
+    let does =
+      switch part.kind {
+      case .lock: "unlock it"
+      case .garage, .gate, .valve: "open it"
+      case .alarm: "disarm it"
+      default: "turn it on"
+      }
+    return switch choice {
+    case .always: "A bot can \(does) when you ask for it, and a routine when you arrive."
+    case .never:
+      "No bot and no routine can \(does) by itself. When you ask for it, you sign that one time."
+    case .ask, .unknown: "A bot that is asked to \(does) shows you a card, and you sign it."
     }
   }
 
@@ -279,6 +303,29 @@ extension HouseAsk {
   public var verb: String? {
     guard steps == nil, set.count == 1, let only = set.first else { return nil }
     return HouseWords.act(only)
+  }
+}
+
+/// The two answers to a card that asks for the owner's signature.
+public enum HouseSigned {
+  public static func degrees(_ tenths: Int) -> String { HouseWords.degrees(tenths) }
+
+  /// "Keep locked" and "Unlock", "Leave it" and "Set 28°".
+  public static func words(_ kind: HouseKind, _ setting: HouseSetting) -> (
+    stay: String, does: String
+  ) {
+    switch (setting.ability, kind) {
+    case (.lock, _): ("Keep locked", "Unlock")
+    case (_, .alarm): ("Keep armed", "Disarm")
+    case (.cover, _), (.power, .valve): ("Keep closed", "Open")
+    case (.power, _): ("Keep off", "Turn on")
+    default:
+      if setting.ability == .target, case .integer(let degrees) = setting.value {
+        ("Leave it", "Set \(HouseWords.degrees(Int(degrees)))")
+      } else {
+        ("Leave it", "Set")
+      }
+    }
   }
 }
 

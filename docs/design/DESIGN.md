@@ -136,7 +136,7 @@ of 150 ms or happens at once, and avatars hold still (section 7).
 A bot is **one solid shape in one colour with two leaning white eyes**. No face parts beyond the eyes, no outline, no
 gradient, no shadow, no symbol and no letter. The owner picks a shape and a colour when making a bot (16 x 12 = 192
 looks); both are stored in the bot's `look` as names (`shape: "egg"`, `colour: "tomato"`). The owner's own picture may
-stand instead, cut to the bot's shape, with no eyes; the pose of the frame and the word then say the state (later).
+stand instead (below).
 
 ### Shapes
 
@@ -203,6 +203,25 @@ Seven poses. Three parts move: the whole avatar, the body alone, and the pair of
 | `needs` | A question or a signed decision waits for the owner | Body leans -8°. Every 2.4 s a hop: up 10, down, up 4, down. Eyes up (1, -5), 15% taller | Leaning -8°, eyes up |
 | `done` | For 3.4 s after a result, then `idle` | Grows to 1.14, back through 0.96 to 1 in 0.6 s. Eyes up 2, 40% tall: a smile | Eyes up 2, 40% tall |
 | `asleep` | Paused, switched off or the Mac is unreachable | None. Body in `asleep` grey, eyes down 3, 14% tall | The same |
+
+**The owner's picture** fills a circle of 90 in the same box, with a `hairline` edge, so that a white photo ends on white
+and a black one on black. It is not cut to the shape and has no eyes. It lifts, hops and grows with the avatar, and never
+turns or leans. A ring in the bot's colour says the state (`ink` with Increase Contrast): 6 wide on the same circle of
+90, for which the picture shrinks to 70.
+
+| State | The picture |
+|---|---|
+| `idle` | No ring |
+| `heard` | A thin whole ring, 3.6 |
+| `working` | Four pieces with gaps of 26°, turning by a quarter as the shapes with a step do |
+| `waiting` | Four short pieces with gaps of 66°, swaying |
+| `needs` | A whole ring, and a dot of radius 10 at its top right with 3 free around it |
+| `done` | A whole ring |
+| `asleep` | No ring; the picture grey, at 55% |
+
+Up to 85 points the small copy of 256 pixels is loaded, above that the large one. While neither is there, the drawn face
+stands. Where the owner can change it, a round `raised` mark of 28 with a camera lies at its lower right, and at its lower
+left the other face the bot can have, for one tap back. In a widget of one colour the drawn face stands.
 
 - A pose changes to another in 200 ms.
 - **Where it moves.** `working`, `needs`, `heard` and `done` move wherever the avatar is shown. `idle` and `waiting`
@@ -520,6 +539,11 @@ These rules keep what a bot sends apart from what the app asks. They come before
 11. **One act needs no sheet:** the owner's own "Unlock" on a lock's own sheet in Rooms (section 16). He has just
     named the thing and the act himself, so that pill asks for Face ID or Touch ID at once. No bot and no text from
     outside can open that sheet or press that pill.
+12. **An open app signs what its owner has just ordered.** The owner opened the app with their face or finger, and ordered
+    this very act in their own words. Then the app in front signs it once, with that look and without a sheet (R-703, R-708).
+    The card shows what became of it. If the recipients changed, a copy may have gone already, an address looks like
+    another, the app is closed or behind, or the signature fails, the card stays with its pill and the sheet comes as always.
+    An app that was opened with the PIN signs nothing by itself.
 
 ## 12. Words
 
@@ -772,6 +796,8 @@ R-489); the words for every fault are R-488.
 | Home, iPhone | A strip between the pinned bots and the rows, as soon as one device exists: a card of radius 22 with "Rooms" semibold and one `small` line at the right ("5 on · door locked"), then four discs of 44 with their names in 11.5 medium and a fifth with `chevron.right` and "All rooms". The four are the things he switched most in 14 days. A tap on a disc switches; a tap on the card's head opens Rooms |
 | Rooms, iPhone | Its own screen. The header pill says "Rooms"; `plus` and `ellipsis` at the right. One sentence in `heading` that says what is so and names a thing in trouble ("5 things are on. The front door is locked. Desk lamp does not answer."). It starts 128 from the top of the screen, clear of the top bar; the fade under the top bar is drawn only while the page is scrolled. Then the three words Rooms, Routines and History as tabs, then each room: its name in 15 semibold, the count that is on at the right in `small` `text2`, and its tiles two across, 8 apart. At the end one `small` line: "13 things in 6 rooms". Where the page goes on, the next room shows half behind the composer. The composer says "Tell <name> what to do at home", where the name is the bot that keeps the house |
 | Rooms, Mac | A fourth mark at the foot of the sidebar, `square.split.2x2`, before Vault, on `fill` while open. The page has padding 40, the sentence in 24, and tiles four across, 10 apart. Rooms that fit share a line: a room takes as many columns as it has tiles. Command R opens it, and "Add a Device…" in the menu File opens it with the page for a new device |
+| Scenes | Under the sentence, one small pale pill for each scene, 12 apart. A tap sets it, and one line below says what came of it: "Evening is set.", or by name what did not do it. "Rooms and scenes" in `ellipsis` opens a sheet with every scene, group and room. A row opens in its place: what is in it as pills that a tap takes out, "Add a thing", its name, and for a room its place. A change goes out at once. "Save how it is now" makes a scene of the lights, plugs and blinds as they are. |
+| Outside the app | A widget with four tiles, or eight on the medium one, of what is used most: the icon in its disc, the name, and "On", "Off" or "No answer". A tap switches; a tap beside a tile opens Rooms. A door, a lock and an alarm say "Look in Rooms". The time stands below when the house was read more than 15 minutes ago, and what went wrong with the last tap stands there for a short while. Controls: a light or plug as a switch, a lock that only locks, a scene as a button. |
 | In the talk | A card `house`: what was done in semibold, the tiles it touched on `fillSoft` with radius 18, one `text2` sentence for what was left out and why, and "Undo" with `arrow.uturn.backward` |
 
 ### The tile
@@ -809,7 +835,7 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 - **A speaker:** the title that plays in 17 medium and who it is by under it in `text2`, then the bar for the volume,
   then "Pause" or "Play" in black with "Next" and "Radio" beside it on `fill`. Under "Plays together with" stands one
   small pill for each other room: a tap brings it in or lets it go, and one that plays along has `checkmark`. Last a
-  sentence with one pill: "Never louder than 50%". What a speaker cannot do is not drawn. Its tile says what plays and
+  sentence with one pill: "By itself, never louder than 50%". What a speaker cannot do is not drawn. Its tile says what plays and
   with whom ("“Blue Morning” · with Kitchen"). No picture of an album.
 - **A lock:** a disc of 96 with the lock at 40, "Locked since 18:05, by hand at the door", the black pill "Unlock",
   and under "Bots and routines may unlock it" the three-way choice Always, Ask me, Never. It starts at "Ask me".
@@ -825,12 +851,12 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 
 ### A lock, asked for in words
 
-- **His own words** ("unlock the front door"), with nothing from outside in what the bot has read: a card with the
-  app's mark and "Needs you", the question "Unlock Front door?", the room and since when it is locked, and two
-  actions. The black pill is "Keep locked". "Unlock once" is a plain word beside it and asks for Face ID.
-- **Words from outside** (a mail, a page, somebody else's message, a file, the name a device gives itself): no
-  card, no button and no notice, whatever the lock is set to. The bot says in a bubble what the text asked and that
-  it did nothing with it. If he wants the door open, he taps its tile.
+- **The owner asks to unlock the front door.** When a signature is needed, the card says “Unlock the front door?”
+  with the room and how long the door has been locked. The black button says “Unlock” and asks for Face ID.
+  “Not now” sits beside it. A fresh, clear order can be signed once even with Never. The card mentions that
+  choice and leaves it in place. For heating beyond the limits the black button names the temperature, “Set 28°”.
+- **The bot suggests it.** “Keep locked” stays black and “Unlock once” asks for Face ID. When a page or a mail
+  may have prompted the suggestion, the card says so. Neither a suggestion nor a routine can override Never.
 
 ### Routines and History
 
@@ -867,8 +893,9 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 - **No way in** is one bubble in his words ("Halden lets no other app in. I could sign in with your Halden account,
   but Halden may block that."), the black pill "Leave it" and the plain word "Use my account". It is never offered
   for a lock, an alarm or a camera.
-- **The first time:** the question "Is the server Mac at your home right now?" is a signed sheet (section 11) with
-  two facts and no name of any network. What was heard is one sentence ("I can hear 6 things at home."), then rows
+- **The first time:** the question "Is the server Mac at your home right now?" stands in "Add a device" in place of the
+  list, on one card with what code knows and no name of any network. The black pill "Yes, this is home" asks for the
+  face at the tap; there is no second sheet. "No, it is somewhere else" is a plain word. What was heard is one sentence ("I can hear 6 things at home."), then rows
   with an icon tile and no more than each thing says of itself, then under "Share each from the app it lives in"
   one row for each app with its steps and `chevron.right`, and one black pill "Scan a code" ("Type its code" on
   the Mac).
@@ -878,7 +905,9 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 Every room, every tile and the three words stay where they are. A thing that cannot be reached has the pale icon and
 the state "Out of reach"; the reason stands once, in the sentence ("The server is not at home. Radiators still
 answer."). Above the rooms one card asks, once: "The server has been on another network since Monday. Is this your
-new home?" with the plain word "No, just away" and the black pill "Yes", which is signed. A routine that needs a
+new home?" with the plain word "No, just away" and the black pill "Yes", which is signed at the tap. After a no the
+card goes, and the pale pill "This is my home" stays. When the network cannot be known again, the card says that a yes
+counts until the connection breaks and that the question comes again then. A routine that needs a
 thing at home is held, and History says so in two lines: "Evening did not run", "Held: the server is not at home."
 
 ### Outside the app

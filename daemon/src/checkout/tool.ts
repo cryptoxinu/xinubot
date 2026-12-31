@@ -6,7 +6,7 @@ import { localWhen, ownerZone } from '../engine/zone.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
-import type { BlobStore, Store } from '../store/index.ts';
+import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { provably } from '../tools/files/parts.ts';
 import { NONE } from '../tools/labels.ts';
@@ -18,7 +18,6 @@ import { type KeptCard, cardsFor } from '../vault/use/items.ts';
 import type { AddressRecord } from '../web/address-record.ts';
 import { type Cart, type Shown, type Unreadable, billText, cartKey, cartOf, totalText } from './cart.ts';
 import type { CardPart, NoFields } from './fields.ts';
-import { heardOutside } from './heard.ts';
 import { shopsOf, whyAsked, whyOnce } from './limits.ts';
 import { type LookupParts, type MailToRead, lookupPurchase } from './lookup.ts';
 import { PAY, TOOL } from './names.ts';
@@ -29,12 +28,10 @@ import type { Paid, Reading, Till } from './till.ts';
 const TIMEOUT_MS = 15 * 60_000;
 /** The same cart within a day could be a mistake, so the owner is asked and told. */
 const AGAIN_MS = 24 * 60 * 60_000;
-const MOST_ITEMS_NAMED = 10;
 
 export interface BuyParts {
   clock: Clock;
   store: () => Store;
-  blobs: () => BlobStore;
   log: () => Logger;
   till: Till;
   giver: () => Giver;
@@ -58,7 +55,7 @@ interface Planned {
   intent: string;
   payload: Uint8Array;
   target: VaultUseTarget;
-  /** The owner has signed for it with "Always", and nothing speaks against that. */
+  /** The card's limits cover it. The policy separately checks the order. */
   isCovered: boolean;
   isOnly: boolean;
 }
@@ -81,7 +78,6 @@ export function buyTool(p: BuyParts): Tool {
           'invalid_argument',
           `the page asks for ${WORDS[f] ?? f}, and the vault does not have it for this card: ask the owner to add it there`,
         );
-    const hasOutsideText = await heardOutside(p, ctx, cart.shop);
     return p.store().readTx((r) => {
       const { rootId } = readRun(r, ctx.runId);
       const key = cartKey(cart);
@@ -90,7 +86,7 @@ export function buyTool(p: BuyParts): Tool {
       if (there !== null && there.id !== ctx.key) throw notTwice(there);
       const now = p.clock.now();
       const before = boughtBefore(r, key, now - AGAIN_MS);
-      const toPay = { card, cart, hasOutsideText, isAgain: before !== null };
+      const toPay = { card, cart, isAgain: before !== null };
       const why = whyAsked(r, toPay, now);
       const shown: Shown = {
         ...{ cart, button, boxes: reading.boxes },
@@ -106,7 +102,12 @@ export function buyTool(p: BuyParts): Tool {
         target: {
           ...{ item: card.item, version: card.version, fields, place },
           payment: {
-            ...{ intent, total: cart.total, currency: cart.currency },
+            // Bind the page and method to approval. A change to either does not make this a new purchase.
+            intent: sha256Hex(
+              canonicalJson({ intent, path: reading.page.path, method: cart.method ?? null }),
+            ),
+            total: cart.total,
+            currency: cart.currency,
             ...(whyOnce(toPay) === null ? {} : { once: true }),
           },
         },
@@ -158,9 +159,12 @@ export function buyTool(p: BuyParts): Tool {
     let isFirst = true;
     const same = (now: Reading): void => {
       const next = cartIn(now, button);
-      const isPage = now.buttons.includes(button) && isEqual(asCompared(next), asCompared(cart));
+      const isPage =
+        now.page.path === reading.page.path &&
+        now.buttons.includes(button) &&
+        isEqual(asCompared(next), asCompared(cart));
       // Boxes lose their tick and fields are filled in, so only the first look is compared to the letter.
-      const isWhole = !isFirst || (isEqual(partsOf(now), parts) && isEqual(now.boxes, reading.boxes));
+      const isWhole = isEqual(partsOf(now), parts) && (!isFirst || isEqual(now.boxes, reading.boxes));
       isFirst = false;
       if (!isPage || !isWhole) throw changed();
       requireGoing(ctx);
@@ -170,14 +174,21 @@ export function buyTool(p: BuyParts): Tool {
         {
           ...{ use, payload: approved.payload },
           now(r, of) {
+            if (!p.isOpen()) return null;
             const kept = cardsFor(r, of).find((k) => k.item === card.item && k.version === card.version);
             if (kept === undefined) return null;
-            const toPay = { card: kept, cart, hasOutsideText: false, isAgain: false };
+            const toPay = { card: kept, cart, isAgain: false };
             return { isAlways: isAlways && whyAsked(r, toPay, p.clock.now(), cart.total) === null };
           },
           async work(open, sending) {
             const paid = await p.till.pay({
-              ...{ runId: ctx.runId, tab: args.tab, button, same, signal: ctx.signal },
+              ...{
+                runId: ctx.runId,
+                tab: args.tab,
+                button,
+                same,
+                signal: AbortSignal.any([ctx.signal, ctx.stopping]),
+              },
               open: async (): Promise<Fields> => open(),
               filled: () => void go('filled'),
               sending() {
@@ -195,8 +206,7 @@ export function buyTool(p: BuyParts): Tool {
       return result;
     } catch (e) {
       const isUnknown = e instanceof XinuError && e.code === 'outcome_unknown';
-      if (!isUnknown && !go('released')) go('failed');
-      if (isUnknown) go('unknown');
+      if (isUnknown || !go('released')) go('unknown');
       throw e;
     }
   }
@@ -204,14 +214,14 @@ export function buyTool(p: BuyParts): Tool {
   /** What the bot hears of it, and what the owner finds in the chat. */
   async function told(paid: Paid, { cart, button }: Planned, ctx: ToolContext): Promise<ToolResult> {
     const id = ctx.key ?? '';
-    const facts = { url: `${cart.shop}/`, total: totalText(cart) };
+    const facts = { shop: cart.shop, total: totalText(cart) };
     const labels: Labels = { ...NONE, untrusted: true, private: true, privateSources: ['vault'] };
     const now = p.clock.now();
     if (paid.state === 'unknown') throw nobodyKnows(cart, button);
     if (paid.state === 'failed') {
       p.store().tx((t) => move(t, id, 'failed', now));
       const note =
-        'the shop said that the card was not accepted. Nothing was paid. Do not try again unasked: tell the owner';
+        'the shop said that the card was not accepted. Nothing was paid. Ask the owner to check the card and start a new order';
       return {
         content: [{ type: 'text', text: JSON.stringify({ ...facts, state: 'not_paid', note }) }],
         ...{ origin: 'untrusted', labels, isError: true, applied: false },
@@ -253,13 +263,14 @@ export function buyTool(p: BuyParts): Tool {
   return {
     name: TOOL,
     description:
-      'Pay at a shop with a card that the owner keeps in the vault; you never see it. Fill the cart and the address with `browser` first, up to the last page, where the card is asked for and the button orders. Then call this with that `tab`: it reads the bill, types the card and presses the button once. The owner sees the sum before, unless they have allowed this shop and sum. After "nobody knows" never pay again: tell the owner.',
+      'Pay at a shop with a card that the owner keeps in the vault; you never see it. Fill the cart and the address with `browser` first, up to the last page, where the card is asked for and the button orders. Then call this with that `tab`: it reads the bill, types the card and presses the button once. The owner sees the sum before, unless their order and the limits of their card cover it. After "nobody knows" never pay again: tell the owner.',
     localSummary: 'Pay at a shop with a card that the owner keeps in the vault.',
     load: 'deferred',
     isOffered: p.isOpen,
     operations: {
       [PAY]: {
         effect: 'external_effect',
+        deletes: false,
         labels: { readsPrivate: true, returnsUntrusted: true },
         timeoutMs: TIMEOUT_MS,
         schema: {
@@ -279,14 +290,19 @@ export function buyTool(p: BuyParts): Tool {
     },
     summary: () => 'Paying at a shop',
     async facts(_op, args, ctx): Promise<ActionFacts> {
-      const { cart, payload, target, isCovered, isOnly, card } = await plan(args as BuyArgs, ctx);
+      const { cart, payload, target, isCovered, isOnly, card, reading } = await plan(args as BuyArgs, ctx);
       const { shop } = cart;
       return {
         ...{ subject: null, account: null, machine: 'host', payload, target: statedOf(target) },
-        address: await p.addresses().facts(ctx.threadId, `${shop}/`),
+        address: await p.addresses().facts(ctx.threadId, shop + reading.page.path),
         sink: { kind: 'other', names: hostOf(cart) },
         reach: 'money',
-        pays: { names: namesOf(cart), minor: cart.total, currency: cart.currency },
+        pays: {
+          names: cart.items.map((i) => i.name),
+          quantities: cart.items.map((i) => i.quantity),
+          minor: cart.total,
+          currency: cart.currency,
+        },
         kept: { savedFor: shopsOf(card).includes(shop) ? shop : '', at: shop, isOnly, isFilled: true },
         risks: ['purchase', ...(isCovered ? [] : (['credential_release'] as const))],
       };
@@ -295,7 +311,14 @@ export function buyTool(p: BuyParts): Tool {
     run: (_op, args, ctx) => provably(ctx, () => pay(args as BuyArgs, ctx)),
     comesLate: true,
     about: 'your order at the shop',
-    lookup: (_op, action) => lookupPurchase({ ...p, looked }, action),
+    lookup: (_op, action) =>
+      p.isOpen()
+        ? lookupPurchase({ ...p, looked }, action)
+        : Promise.resolve({
+            state: 'unsure' as const,
+            text: 'Checkout is off. Check the shop or your card before buying again.',
+            no: 'not_done' as const,
+          }),
   };
 }
 
@@ -342,6 +365,11 @@ function buttonOf({ buttons }: Reading, asked: string | undefined): string {
   );
 }
 function cartIn(reading: Reading, button: string): Cart {
+  if (reading.page.requiresNewCard)
+    throw new XinuError(
+      'invalid_argument',
+      'Ask the owner to choose New card in the shop before continuing. Nothing was paid',
+    );
   const cart = cartOf(reading.page, button);
   if ('unreadable' in cart)
     throw new XinuError('invalid_argument', `${NOT_READ[cart.unreadable]}. Nothing was paid`);
@@ -387,13 +415,6 @@ function cardOf(kept: readonly KeptCard[], asked: string | undefined, shop: stri
 // -- The words
 
 const hostOf = ({ shop }: Pick<Cart, 'shop'>): string => URL.parse(shop)?.host ?? shop;
-/** One of these has to stand in the owner's own words before their order counts (`owner-order.ts`). */
-function namesOf(cart: Cart): string[] {
-  const host = hostOf(cart).replace(/^www\./, '');
-  const name = host.split('.').at(-2) ?? '';
-  const items = cart.items.slice(0, MOST_ITEMS_NAMED).map((i) => i.name);
-  return [...new Set([host, name, ...items])].filter((x) => /\p{L}{3}/u.test(x));
-}
 function beforeText(r: Reader, { state, createdAt }: Purchase): string {
   const when = localWhen(createdAt, ownerZone(r));
   return state === 'paid'
@@ -406,6 +427,11 @@ const changed = (): XinuError =>
     'the page or the card is not what it was when this was allowed. Nothing was paid: look at the page, then call this again',
   );
 function notTwice({ state, ref }: Purchase): XinuError {
+  if (state === 'failed')
+    return new XinuError(
+      'conflict',
+      'This payment was refused. Ask the owner to check the card and start a new order.',
+    );
   if (state === 'paid')
     return new XinuError(
       'conflict',

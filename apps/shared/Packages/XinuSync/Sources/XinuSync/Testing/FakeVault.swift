@@ -521,7 +521,8 @@
         guard blobs[file.blob] != nil else { throw refusal(.notFound) }
         let key: JSONObject = [
           "v": .integer(1), "blob": .string(file.blob), "key": .string(file.key),
-          "name": .string(file.name), "type": .string(file.mediaType), "size": .integer(file.size),
+          "name": .string(file.name), "type": .string(file.mediaType),
+          "size": .integer(Int64(file.size)),
         ]
         fields.append(VaultGivenField(name: VaultFile.field, value: try canonicalJson(key)))
       }

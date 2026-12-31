@@ -191,9 +191,14 @@ test('plan.held_here: a talk that was set to a plan at its limit says when that 
   const id = await d.thread();
   const choice = fixed({ ...second, profile });
   await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
-  assert.equal(await d.ask(id, 'Hello'), 'failed');
+  const run = (await d.phone.send(id, 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(run), 'needs_owner');
   assert.match(lastWords(d), /the plan limit is reached; resets/);
   assert.equal(d.probe.sessions.length, 0, 'the plan was not asked');
+  await d.waited(3_660_000);
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.match(lastWords(d), /From the plan/);
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
 });
 
 /** A tool whose one act waits for the owner. */
@@ -234,11 +239,11 @@ test('audit N2: an approved action runs after the owner says yes', async (t) => 
 
 // audit N3: a tool call and its result belong in the history, so a later session is told the tool ran.
 test('audit N3: a later session is handed over the earlier tool call', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const lookup = fakeTool('finder', { find: { does: () => words('the answer is 42') } });
   const d = await planDaemon(
     t,
     [
-      callsTool('lookup', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]),
+      callsTool('finder', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]),
       answers('Anything else?'),
     ],
     { tools: [lookup] },
@@ -250,7 +255,7 @@ test('audit N3: a later session is handed over the earlier tool call', async (t)
   assert.equal(d.probe.sessions.length, 2, 'each message opened its own fresh session');
   const handover = handoverOf(d.probe.sessions[1] as ProbeSession);
   assert.match(handover, /used a tool/, 'the second session is told the earlier tool call happened');
-  assert.match(handover, /lookup/, 'and which tool it was');
+  assert.match(handover, /finder/, 'and which tool it was');
 });
 
 // audit N6: the system prompt and tool descriptions pass the same outbound filter as the native lane.
@@ -275,7 +280,7 @@ test('audit N9: a reached plan limit opens a breaker', async (t) => {
     ]);
   const d = await planDaemon(t, [limited]);
   const state = await d.ask(await d.thread(), 'Go.');
-  assert.equal(state, 'failed', `a reached limit ends the turn; got ${state}`);
+  assert.equal(state, 'needs_owner', `a reached limit waits for the plan; got ${state}`);
   const held = d.rows('SELECT provider, until FROM breakers');
   assert.ok(held.length > 0, 'the limit is reported to a breaker so the next message is held back');
   assert.ok(Number(held[0]?.['until']) > Date.now(), 'the breaker holds until the reset time');
@@ -606,12 +611,17 @@ test('pictures.blind_plan: when nobody can look the plan is sent no picture, and
   );
 });
 
-// audit N7: an empty answer must not count as a silent success.
+// audit N7: an empty answer must not count as a silent success. Nor is it a model that is away, for which a run waits.
 test('audit N7: an empty answer does not pass as success', async (t) => {
   const d = await planDaemon(t, [answers()]);
   const runId = (await d.phone.send(await d.thread(), 'Well?'))['runId'] as string;
   const state = await d.settled(runId);
   assert.equal(state, 'failed', `an empty answer must not succeed; got ${state}`);
+  assert.equal(
+    d.rows('SELECT state_reason FROM runs WHERE id = ?', runId)[0]?.['state_reason'],
+    'empty_answer',
+  );
+  assert.equal(d.probe.sessions.length, 1, 'it is not asked again');
 });
 
 // audit N8: an owner stop uses the abort signal to end a turn still in flight (the 5 s/90 s deadlines
@@ -734,17 +744,17 @@ test('BR8-7: an older turn finishing does not clear a newer lost-login card', as
 
 // audit N13: a provider signed "does not train" may receive a private result; it must not be withheld.
 test('audit N13: a private result is allowed for a provider signed as not training', async (t) => {
-  const vault = fakeTool('vault', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });
-  const d = await planDaemon(t, [callsTool('vault', 'peek', { text: 'x' }, [say('Got it.'), resultOk()])], {
-    tools: [vault],
+  const diary = fakeTool('diary', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });
+  const d = await planDaemon(t, [callsTool('diary', 'peek', { text: 'x' }, [say('Got it.'), resultOk()])], {
+    tools: [diary],
   });
-  const state = await d.ask(await d.thread(), 'Peek the vault.');
+  const state = await d.ask(await d.thread(), 'Peek into the diary.');
   assert.equal(
     state,
     'succeeded',
     `the provider_entry is signed trains:no, so a private read is allowed; got ${state}`,
   );
-  assert.equal(vault.ran.length, 1);
+  assert.equal(diary.ran.length, 1);
 });
 
 // N25 (LN-17): a history grown past the between-turns threshold is shortened by L05's compactor before the plan
@@ -1001,11 +1011,11 @@ test('one_message: a plan that the owner picks in a running talk is asked what t
 // wrongly finished as done, which would leave the owner with no answer. RED before the OWN-1 fix: ending on
 // `output !== null` finished the run as done, so no child opened and the owner was never answered.
 test('EN-18: a restart after a tool ran resumes, answers once, and does not run the tool again', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const lookup = fakeTool('finder', { find: { does: () => words('the answer is 42') } });
   let release: () => void = () => undefined;
   const held = new Promise<void>((r) => (release = r));
   const toolThenStall: Step = async (opts) => {
-    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'lookup');
+    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'finder');
     if (def === undefined) throw new Error('the child was given no lookup tool');
     await def.handler({ operation: 'find', args: { text: 'q' } });
     await held;

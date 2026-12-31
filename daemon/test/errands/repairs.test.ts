@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
 import {
@@ -371,6 +371,34 @@ for (const [what, site] of [
     assert.equal(d.forms.sent.length, 1);
   });
 
+for (const [what, page] of [
+  ['takes its thanks back', 'not_received'],
+  ['says two things', 'unclear'],
+  ['is read by nobody', 'nonsense'],
+] as const)
+  test(`outcome.taken_back: a page that ${what} is no receipt, also not in a late look`, async (t) => {
+    const site = after('Thank you for your application. We did not receive your certificate.');
+    const d = await dayOf(t, site, SENDS);
+    d.script.script.page = page;
+    const id = await goesTo(d, ['unconfirmed', 'accepted'], { 'Full name': 'Robin Lark' });
+    assert.equal(formState(d, id), 'unconfirmed', outcomeIn(d, id));
+    // The model was given the page, marked as what somebody else says.
+    const asked = JSON.stringify(d.server.calls());
+    assert.match(asked, /<page_after>[^<]*We did not receive your certificate/);
+    await isOver(d);
+    assert.equal(formState(d, id), 'unconfirmed', 'a late look took it for sent');
+    assert.equal(d.forms.sent.length, 1);
+  });
+
+test('outcome.taken_back: a model makes no receipt where the page has none', async (t) => {
+  const d = await dayOf(t, after('One moment, please.'), SENDS);
+  d.script.script.page = 'received';
+  const id = await goesTo(d, ['unconfirmed', 'accepted'], { 'Full name': 'Robin Lark' });
+  await isOver(d);
+  assert.equal(formState(d, id), 'unconfirmed');
+  assert.doesNotMatch(JSON.stringify(d.server.calls()), /<page_after>/, 'nobody was asked');
+});
+
 test('fill.read_back: a form is not sent with a number that the page has rounded', async (t) => {
   // As a script does that counts with it: the last digit is another one.
   const shows = (typed: string): string => (typed === '' ? '' : String(Number(typed)));
@@ -379,4 +407,108 @@ test('fill.read_back: a form is not sent with a number that the page has rounded
   const d = await dayOf(t, { ...site, pages }, SENDS);
   await goesTo(d, ['interrupted', 'accepted'], { Amount: '9007199254740993' });
   assert.deepEqual([d.forms.sent, releases(d)], [[], ['fill done']], story(d));
+});
+
+const purchase: PlayedPage = {
+  text: 'Total: 20 EUR',
+  fields: [NAME],
+  controls: [{ ...sends('e3', 'Place order', '/buy'), class: 'order' }],
+};
+const approvals = (d: Day) => d.rows("SELECT body, state FROM cards WHERE kind = 'approval'");
+
+async function atLastPress(t: TestContext, page: PlayedPage) {
+  const d = await dayOf(t, { pages: [page, THANKED], press: () => ({ page: 1, status: 200 }) }, SENDS);
+  assert.equal(await d.ask(d.talk, asksFor(AT)), 'needs_owner', story(d));
+  const id = await fillsForm(d, d.talk, { 'Full name': 'Robin Lark' });
+  assert.equal(formCard(d, d.talk).body.record?.releases.submit, true);
+  await signsForm(d, d.talk);
+  await until('the question about the last press', () => approvals(d).length > 0).catch(() =>
+    assert.fail(story(d)),
+  );
+  const rows = approvals(d);
+  assert.deepEqual(
+    rows.map((r) => r['state']),
+    ['open'],
+  );
+  const card = JSON.parse(String(rows[0]?.['body'])) as ApprovalCard;
+  assert.deepEqual(card.choices, ['once', 'deny']);
+  assert.deepEqual(d.forms.sent, []);
+  return { d, id, card };
+}
+
+test('press.order: even with the box ticked the button and price are seen once, then the order goes once', async (t) => {
+  const { d, id, card } = await atLastPress(t, purchase);
+  assert.equal(card.target['orders'], 'purchase');
+  assert.match(card.payload, /Place order/);
+  assert.match(card.payload, /Total: 20 EUR/);
+  const run = await d.approve();
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', story(d));
+  assert.deepEqual(
+    [formState(d, id), approvals(d).length, releases(d)],
+    ['accepted', 1, ['fill done', 'final done']],
+  );
+  assert.deepEqual(d.forms.sent, [{ url: AT, values: ['Robin Lark'], ref: 'e3' }]);
+});
+
+test('press.order: a no leaves the order unsent', async (t) => {
+  const { d, card } = await atLastPress(t, purchase);
+  await d.phone.change('POST', `/actions/${card.actionId}/decision`, { decision: 'deny' });
+  await until('the run ends', () => formState(d, formCard(d, d.talk).body.errandId) !== 'running');
+  assert.deepEqual([releases(d), d.forms.sent], [['fill done'], []]);
+});
+
+for (const change of [{ text: 'Total: 30 EUR' }, { text: '' }, { cardFields: 1 }])
+  test(`press.order: after the yes the site gets nothing if it changes the price or asks for a card (${JSON.stringify(change)})`, async (t) => {
+    const page = { ...purchase };
+    const { d } = await atLastPress(t, page);
+    Object.assign(page, change);
+    const run = await d.approve();
+    await d.settled(run, 'needs_owner');
+    assert.deepEqual([d.forms.sent, releases(d)], [[], ['fill done']], story(d));
+  });
+
+test('press.sign: the signature needs its own yes even on a free form', async (t) => {
+  const { d, card, id } = await atLastPress(t, {
+    text: FREE,
+    fields: [NAME],
+    controls: [{ ...sends('e3', 'Sign agreement', '/sign'), class: 'sign' }],
+  });
+  assert.equal(card.target['orders'], 'sign');
+  assert.match(card.payload, /Sign agreement/);
+  const run = await d.approve();
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', story(d));
+  assert.deepEqual([formState(d, id), approvals(d).length, d.forms.sent.length], ['accepted', 1, 1]);
+});
+
+test('press.order: a field for a card is left to the owner', async (t) => {
+  const d = await dayOf(t, { pages: [{ ...purchase, cardFields: 1 }], press: () => assert.fail() }, [
+    open,
+    ends,
+  ]);
+  assert.equal(await d.ask(d.talk, asksFor(AT)), 'succeeded', story(d));
+  assert.equal(formState(d, formCard(d, d.talk).body.errandId), 'handed_over');
+  assert.deepEqual([approvals(d), releases(d), d.forms.sent], [[], [], []]);
+});
+
+test('press.order: a price on a step does not ask for a press, a new order button goes on a fresh sheet', async (t) => {
+  const d = await dayOf(
+    t,
+    {
+      pages: [
+        { text: 'Step 1 of 2\nTotal: 20 EUR', fields: [NAME], controls: [sends('e3', 'Next', '/2')] },
+        { ...purchase, text: 'Step 2 of 2\nApplying is free of charge.', fields: [] },
+      ],
+      press: () => ({ page: 1, status: 200 }),
+    },
+    [open, goes('ask'), goes('fill'), press('step'), goes('ask'), ends],
+  );
+  assert.equal(await d.ask(d.talk, asksFor(AT)), 'needs_owner', story(d));
+  await fillsForm(d, d.talk, { 'Full name': 'Robin Lark' });
+  await signsForm(d, d.talk);
+  await until('the new sheet', () => formCard(d, d.talk).body.step === 'more').catch(() =>
+    assert.fail(story(d)),
+  );
+  assert.deepEqual([releases(d), approvals(d)], [['fill done', 'step done'], []]);
+  assert.equal(d.forms.sent.length, 1);
+  assert.equal(formCard(d, d.talk).body.record?.carries?.buttons?.at(-1)?.label, 'Place order');
 });

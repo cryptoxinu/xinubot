@@ -163,6 +163,86 @@ import XinuSync
     #expect(house.host.acts.isEmpty)
   }
 
+  private func front(_ house: Followed) throws -> (part: HousePart, opener: HousePart.Act) {
+    let part = try #require(house.model.part(house.id("Front door")))
+    return (part, try #require(part.opener))
+  }
+
+  /// It says "Unlocking" when it was signed and not before, and "Unlocked" when the lock says so.
+  @Test func anUnlockWaitsForTheFaceAndThenForTheLock() async throws {
+    let house = try await open()
+    let (part, opener) = try front(house)
+    #expect(opener.words == "Unlock")
+    house.host.signs = nil
+    house.model.open(part, opener)
+    #expect(house.model.signing == part.id)
+    #expect(house.look("Front door").line == "Locked")
+    // A second press while the face is asked changes nothing.
+    house.model.open(part, opener)
+    house.host.signs = true
+    try await eventually("on its way") { house.look("Front door").line == "Unlocking" }
+    #expect(house.model.signing == nil && house.look("Front door").isWaiting)
+    #expect(house.host.opened.count == 1)
+    #expect(house.host.opened.first?.name == "Front door")
+    #expect(house.host.opened.first?.reason == "Unlock Front door")
+    house.host.ending = .success(.confirmed)
+    try await eventually("unlocked") { house.look("Front door").line == "Unlocked" }
+    #expect(house.host.acts.isEmpty, "never by an act that is not signed")
+  }
+
+  @Test func whoClosesTheFaceHasUnlockedNothing() async throws {
+    let house = try await open()
+    let (part, opener) = try front(house)
+    house.host.signs = false
+    house.model.open(part, opener)
+    try await eventually("closed") { house.model.signing == nil }
+    #expect(house.look("Front door").line == "Locked" && !house.look("Front door").isWaiting)
+    #expect(house.host.opened.isEmpty)
+    house.host.canApprove = false
+    house.model.open(part, opener)
+    #expect(house.model.signing == nil)
+    #expect(house.look("Front door").line == HouseWords.cannotSign)
+    house.host.link = .hostSilent(.now)
+    house.model.open(part, opener)
+    #expect(house.look("Front door").line == "Not sent: no way to the server.")
+  }
+
+  /// "Never" is about what comes of itself. The owner's own order still goes, with one signature (R-709).
+  @Test func neverLeavesTheOwnersOrder() async throws {
+    let (door, _) = try front(try await open())
+    let never = HouseWords.means(.never, door)
+    #expect(never.hasPrefix("No bot and no routine can unlock it by itself."))
+    #expect(never.hasSuffix("When you ask for it, you sign that one time."))
+  }
+
+  /// Less than before is a tap, and more is signed.
+  @Test func moreIsSignedAndLessIsATap() async throws {
+    let house = try await open()
+    var signed: [OwnerHouseChoice] = []
+    house.model.signs = { if case .houseChoice(let body) = $0 { signed.append(body) } }
+    var (door, _) = try front(house)
+    house.model.choose(door, .ask)
+    #expect(signed.isEmpty, "it is so already")
+    house.model.choose(door, .always)
+    #expect(signed.last?.choice == .always && signed.last?.name == "Front door")
+    house.model.choose(door, .never)
+    try await eventually("a tap") { house.host.changes.count == 1 }
+    door.choice = .never
+    house.model.choose(door, .ask)
+    #expect(signed.count == 2 && signed.last?.choice == .ask)
+    door.choice = .always
+    house.model.choose(door, .ask)
+    try await eventually("a tap") { house.host.changes.count == 2 }
+
+    let heating = try #require(house.model.part(house.id("Heating")))
+    #expect(heating.targets == 160...250)
+    house.model.keep(heating, between: 170...250)
+    try await eventually("narrower") { house.host.changes.count == 3 }
+    house.model.keep(heating, between: 170...280)
+    #expect(signed.count == 3 && signed.last?.min == 170 && signed.last?.max == 280)
+    #expect(signed.last?.choice == nil)
+  }
+
   /// What a card opened stands under the tile of that card, and what the page opens next under a tile of the page.
   @Test func anOpenedThingBelongsToTheTileThatOpenedIt() async throws {
     let house = try await open()

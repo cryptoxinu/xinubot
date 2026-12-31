@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HelperCore
+import Installations
 import LinkCore
 import MacCore
 import Synchronization
@@ -40,6 +41,10 @@ public actor MachineKeeper: NamespaceHandling {
     var kit: @Sendable (_ vm: URL) async -> URL?
     /// Keeps the password of the guest's account, or takes it away.
     var keepLogin: @Sendable (_ space: String, _ password: String?) throws -> Void
+    /// What the host says of others at work here. Nil: there is nobody else (R-246).
+    var host: @Sendable () -> HostNotice?
+    /// Gets why a guest failed, and nothing else that `xinu-vm` writes.
+    var log: @Sendable (Data) -> Void
     /// Another launcher, in tests only.
     var launcher: (@Sendable (MachineSandbox) -> any DaemonLaunching)?
 
@@ -47,7 +52,9 @@ public actor MachineKeeper: NamespaceHandling {
       program: String, data: URL, isOurs: @escaping @Sendable () -> Bool, run: RunFolder,
       table: any ProcessTable, clock: any HostClock,
       kit: @escaping @Sendable (_ vm: URL) async -> URL?,
-      keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void
+      keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void,
+      host: @escaping @Sendable () -> HostNotice? = { nil },
+      log: @escaping @Sendable (Data) -> Void
     ) {
       self.program = program
       self.data = data
@@ -57,6 +64,8 @@ public actor MachineKeeper: NamespaceHandling {
       self.clock = clock
       self.kit = kit
       self.keepLogin = keepLogin
+      self.host = host
+      self.log = log
       place = { DataRoot.machines(of: data) }
     }
 
@@ -84,6 +93,8 @@ public actor MachineKeeper: NamespaceHandling {
     /// How long it has to end once its channel is closed.
     var patience = LinkKeeper.orderly
     var limit: Task<Void, Never>?
+    /// So many seconds it goes on without a daemon, for the work in it (L60c).
+    var aloneFor = 0
     /// Of one that is made, how far it is, and how it came out.
     var making: MakingView?
     var made: MakingEnd?
@@ -133,13 +144,13 @@ public actor MachineKeeper: NamespaceHandling {
 
   public init(_ parts: Parts) { self.parts = parts }
 
-  private func launcher(in box: MachineSandbox) -> any DaemonLaunching {
+  /// For one start: each program has its own measure of what it may write.
+  func launcher(in box: MachineSandbox) -> any DaemonLaunching {
     if let launcher = parts.launcher { return launcher(box) }
     let (program, data) = (parts.program, parts.data)
+    let log = MachineLog(parts.log)
     return Launcher(
-      plan: { _ in box.plan(program: program, data: data) },
-      // It writes nothing by itself. What the framework says may name a file of the owner.
-      log: { _ in })
+      plan: { _ in box.plan(program: program, data: data) }, log: { log.take($0) })
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -179,13 +190,34 @@ public actor MachineKeeper: NamespaceHandling {
 
   /// Its channel has ended. The guest is shut down in order, and nobody waits for it here.
   public nonisolated func left() async {
-    daemons.withLock { ($0.isThere, $0.line) = (false, nil) }
-    await letGo()
+    let count = daemons.withLock { all in
+      (all.isThere, all.line) = (false, nil)
+      return all.count
+    }
+    await goesOnAlone(since: count)
+  }
+
+  /// With work in it that goes on, the guest waits for the next daemon for a while.
+  private func goesOnAlone(since count: Int) {
+    guard let run, !run.mayEnd, run.making == nil, run.aloneFor > 0 else { return letGo() }
+    let (attempt, seconds) = (run.attempt, Double(run.aloneFor))
+    asked = nil
+    // Nobody is there who takes them.
+    desk.looks = [:]
+    Task { [clock = parts.clock] in
+      guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
+      // The next one says itself what becomes of it, and this one may have come and gone again.
+      guard self.run?.attempt == attempt, daemons.withLock({ !$0.isThere && $0.count == count })
+      else { return }
+      letGo()
+    }
   }
 
   /// Before Xinu Host ends.
   @discardableResult public func stop() async -> Bool {
-    await left()
+    daemons.withLock { ($0.isThere, $0.line) = (false, nil) }
+    // Without Xinu Host nobody would end it after its time.
+    letGo()
     if let following, !(await following.isOver(within: Self.patience, parts.clock)) { return false }
     return run == nil && parts.run.records().isWhole && !isAnyLeft()
   }
@@ -222,6 +254,7 @@ public actor MachineKeeper: NamespaceHandling {
     guard let os = guest.files.runningOS, guest.files.mayRun(os, on: parts.hostOS) else {
       throw HelperFailure(.unsupported, Self.tooNew)
     }
+    if p.copyFirst == true { try copy(guest.files) }
     let (process, record) = try launch(
       as: .machine,
       in: MachineSandbox(
@@ -239,6 +272,14 @@ public actor MachineKeeper: NamespaceHandling {
       let softening = Task { await self.soften(disk, process) }
       await self.follow(process, record, on: [disk])
       softening.cancel()
+    }
+  }
+
+  /// Code of strangers comes next. It was shut down in order, or it would not be at rest here, and the copy shares its blocks
+  /// with the disk. Without one nothing starts (L60, rule 52).
+  private func copy(_ files: GuestFolder) throws {
+    do { try files.take(.beforeRun) } catch {
+      throw HelperFailure(.toolFailed, "a copy of this Mac to go back to could not be made")
     }
   }
 
@@ -547,7 +588,7 @@ public actor MachineKeeper: NamespaceHandling {
     // Its place and its memory are free only once the process has ended, so until then it is not off.
     return VmStatus(
       attempt: run.attempt, stage: run.stage, volumeFree: free, resting: run.isResting,
-      inside: run.inside)
+      inside: run.inside, hostInUse: parts.host().map(\.inUse))
   }
 
   private func facts() throws -> VmHost {
@@ -565,18 +606,21 @@ public actor MachineKeeper: NamespaceHandling {
     let (guest, info) = (place.guest, ProcessInfo.processInfo)
     let os = parts.hostOS
     let image = image.flatMap { isFresh($0.at) ? $0.os : nil }
+    // Each by itself: in one expression the compiler gives up on their types.
+    let attempt: Int? = run?.attempt ?? asked?.attempt ?? (isAnyLeft() ? 0 : nil)
+    let copies: [VmHost.Copies] = (guest?.files.kept ?? []).map { .init(rawValue: $0.rawValue) }
+    let guestFits: Bool? = guest?.files.runningOS.map { guest?.files.mayRun($0, on: os) == true }
+    let hostInUse: Bool? = parts.host().map { !$0.guestMayRun }
     return VmHost(
-      // Nothing sets Xinu Bot up for another person than the owner of the Mac yet.
-      role: .operator, guestSpace: guest?.space,
-      attempt: run?.attempt ?? asked?.attempt ?? (isAnyLeft() ? 0 : nil),
+      // On the computer of another person nothing of a guest is answered at all, so this one is the operator's own.
+      role: .operator, guestSpace: guest?.space, attempt: attempt,
       memoryMb: Int(info.physicalMemory / (1024 * 1024)), place: place.kind,
       startDiskFree: startFree, volume: volume, diskBytes: guest?.files.diskBytes,
       liveHeld: guest?.files.held ?? 0,
-      copies: (guest?.files.kept ?? []).map { VmHost.Copies(rawValue: $0.rawValue) },
+      copies: copies,
       hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
       guestOs: guest?.files.runningOS,
-      guestFits: guest?.files.runningOS.map { guest?.files.mayRun($0, on: os) == true },
-      shares: shares)
+      guestFits: guestFits, hostInUse: hostInUse, shares: shares)
   }
 }
 

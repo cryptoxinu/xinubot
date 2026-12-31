@@ -71,23 +71,31 @@ public struct BackupWindow: View {
 
   private var start: some View {
     Page(
-      title: "Keep a copy off this Mac",
-      line: "Every night, sealed with a key that only you have. An external disk is best.",
+      title: model.waitsForKey ? "Waiting for their recovery key" : "Keep a copy off this Mac",
+      line: model.waitsForKey
+        ? "The folder is chosen. The first backup is made once the person has made their key on their own device."
+        : model.isHosted
+          ? "Every night, sealed with a key that only the person has. They make it on their own device."
+          : "Every night, sealed with a key that only you have. An external disk is best.",
       fault: fault
     ) {
       ForEach(model.kept) { aside($0) }
     } actions: {
       Button("Choose a Folder…") { purpose = .backUp }.buttonStyle(PillStyle())
-      Button("Restore from a Backup…") { purpose = .restore }.buttonStyle(WordStyle())
+      if !model.isHosted {
+        Button("Restore from a Backup…") { purpose = .restore }.buttonStyle(WordStyle())
+      }
     }
     .disabled(model.restore.isReading)
   }
 
+  private func showsKey(_ choice: BackupModel.Choice) -> Bool { choice.isNewKey && !model.isHosted }
+
   /// What the choice means, before anything is signed.
   private func confirm(_ choice: BackupModel.Choice) -> some View {
     Page(
-      title: choice.isNewKey ? "Get paper and a pen" : "Back up to \(choice.name)?",
-      line: choice.isNewKey
+      title: showsKey(choice) ? "Get paper and a pen" : "Back up to \(choice.name)?",
+      line: showsKey(choice)
         ? "Your recovery key comes next: 14 groups to write down. Close screen sharing and recordings first."
         : nil,
       fault: model.fault
@@ -103,7 +111,7 @@ public struct BackupWindow: View {
         )
       }
     } actions: {
-      Button(choice.isNewKey ? "Show the Key…" : "Use This Folder…") {
+      Button(showsKey(choice) ? "Show the Key…" : "Use This Folder…") {
         Task { await model.confirmChoice() }
       }
       .buttonStyle(PillStyle())
@@ -114,6 +122,11 @@ public struct BackupWindow: View {
   private var kept: some View {
     Page(title: model.headline, line: model.line, fault: fault) {
       if let reason = model.reason { Text(reason) }
+      if model.isDataDamaged && model.isHosted {
+        Text(
+          "Only the person whose Xinu Bot this is can bring a copy back, from their own device, to a new installation."
+        )
+      }
       if model.isPresent && model.goesWithThisMac {
         Label(
           "This folder is on a disk of this Mac and is lost with it.",
@@ -143,7 +156,7 @@ public struct BackupWindow: View {
           .buttonStyle(WordStyle(colour: model.isDrillDue ? Ink.ink : Ink.text2))
       }
     } rest: {
-      if main != .restore {
+      if main != .restore, !model.isHosted {
         Button("Restore from a Backup…") { purpose = .restore }.buttonStyle(WordStyle())
       }
       Button(showsLosses ? "Hide the List" : "If This Mac Is Lost") {
@@ -160,7 +173,7 @@ public struct BackupWindow: View {
   /// One black button at a time, for what matters most. It stands first.
   private var main: Act? {
     if model.stillness != nil { return .again }
-    if model.isDataDamaged { return .restore }
+    if model.isDataDamaged && !model.isHosted { return .restore }
     if model.isSecondCopy { return .goOnHere }
     if model.toPutBack > 0 { return .putBack }
     if model.goesWithThisMac { return .folder }

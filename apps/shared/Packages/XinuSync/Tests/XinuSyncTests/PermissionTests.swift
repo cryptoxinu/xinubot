@@ -31,6 +31,17 @@ import XinuVerify
     }
   }
 
+  /// One that says only that it is there is read with the others, and does not end by itself here.
+  @Test func oneOfAnotherDeviceSaysNoEndAndNoUses() throws {
+    let answer = """
+      {"grants": [{"id": "\(one)", "state": "in_force", "counts": true, "words": "Elsewhere."},
+        {"id": "\(two)", "state": "in_force", "counts": true, "uses": 1, "notAfter": 5, "body": {}}]}
+      """
+    let all = try JSONDecoder().decode(StandingGrants.self, from: Data(answer.utf8)).grants
+    #expect(all.map(\.uses) == [nil, 1])
+    #expect(all.map { $0.hasEnded(at: 9) } == [false, true])
+  }
+
   /// The list is there without the Mac, and what was taken back goes out with the next connection.
   @Test func itWaitsForTheMacAndSaysSo() async throws {
     let (daemon, workspace) = try await open()

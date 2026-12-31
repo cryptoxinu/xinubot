@@ -12,6 +12,7 @@ import { memoryModule } from '../../src/memory/module.ts';
 import { purgeModule } from '../../src/memory/purge/module.ts';
 import type { ModelRequest } from '../../src/models/types.ts';
 import { policyModule } from '../../src/policy/module.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { NOT_SAID, type Settles, namedIn, settledIn } from './capture-lab.ts';
@@ -41,6 +42,7 @@ export interface MemoryTest extends LoopTest {
   /** The embedder is awake: the vectors that are missing are made. */
   woken(): void;
   writer: Writer;
+  silentJudge?: boolean;
   /** What the writer says when it is asked whether something known is over. */
   settles: Settles;
   /** The requests of the pass, as the model layer got them. */
@@ -61,6 +63,8 @@ export interface MemoryTest extends LoopTest {
   /** Taps "undo" on a notice. */
   tapNotice(code: string): Promise<void>;
   openCards(kind: string): { id: string; body: JsonObject }[];
+  /** What proves the next messages of `tell` as the owner's, as the route of an app gives it. */
+  proof?: string;
   /** Copies the data folder as it is now, as a backup does. The answer starts the daemon on that copy. */
   copy(): () => Promise<void>;
   count(sql: string, ...args: (string | number)[]): number;
@@ -83,6 +87,8 @@ export async function memoryStart(
     modules?: DaemonModule[] | ((dir: DataDir) => DaemonModule[]);
     models?: ScriptModel[];
     answer?: (seen: Seen) => Turn | undefined;
+    /** What reads the owner's orders. */
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<MemoryTest> {
   let dir: DataDir | null = null;
@@ -103,7 +109,7 @@ export async function memoryStart(
   const x = (await loopLab(t, [], {
     policy: (d) => {
       dir = d;
-      return policyModule({ dir: d });
+      return policyModule({ dir: d, ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }) });
     },
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.models === undefined ? {} : { models: o.models }),
@@ -164,7 +170,8 @@ export async function memoryStart(
     const from = x.asked.length;
     const blocks: MessageBlock[] =
       typeof text === 'string' ? [{ type: 'text', text, inputKind: 'typed' }] : text;
-    const about = { deviceId: DEVICE, clientOpId: `tell-${++sent}`, threadId, blocks };
+    const proof = x.proof === undefined ? {} : { proof: x.proof };
+    const about = { deviceId: DEVICE, clientOpId: `tell-${++sent}`, threadId, blocks, ...proof };
     const { runId } = x.tx((tx) => tx.acceptOwnerMessage(about));
     x.e.notify(threadId);
     await x.settled(runId);
@@ -259,14 +266,20 @@ async function* written(x: MemoryTest | null, passes: string[], req: ModelReques
   const text = req.messages.map((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')).join()).join();
   const over = settledIn(text, x?.settles ?? NOT_SAID);
   if (over instanceof Error) throw over;
-  if (over === null) passes.push(text);
+  const judge = JSON.stringify(req.output ?? {}).includes('"statements"');
+  if (over === null && !judge) passes.push(text);
   const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
   const items = over === null ? ((await x?.writer(said, text)) ?? []) : [];
   if (items instanceof Error) throw items;
   yield {
     type: 'text' as const,
     index: 0,
-    text: JSON.stringify(over ?? { items: namedIn(text, items) }),
+    text: JSON.stringify(
+      over ??
+        (judge
+          ? { statements: x?.silentJudge ? [] : items.flatMap((i) => i['care'] ?? []) }
+          : { items: namedIn(text, items) }),
+    ),
     done: true,
   };
   yield {

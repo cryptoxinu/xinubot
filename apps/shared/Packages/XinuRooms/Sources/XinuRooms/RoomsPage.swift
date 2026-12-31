@@ -8,15 +8,19 @@ import XinuSync
 public struct RoomsPage: View {
   private let model: RoomsModel
   private let bot: String?
+  private let home: HomeDesk?
   private let talk: () -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
   @State private var fieldHeight: CGFloat = 0
 
-  /// `bot` keeps the house. `talk` leads to the talk with it.
-  public init(model: RoomsModel, bot: String?, talk: @escaping () -> Void) {
+  /// `bot` keeps the house, and `talk` leads to the talk with it. `home`: this device goes where its owner goes.
+  public init(
+    model: RoomsModel, bot: String?, home: HomeDesk? = nil, talk: @escaping () -> Void
+  ) {
     self.model = model
     self.bot = bot
+    self.home = home
     self.talk = talk
   }
 
@@ -38,9 +42,25 @@ public struct RoomsPage: View {
       TitlePill("Rooms")
     } trailing: {
       RoundButton("Add a device", "plus", id: "rooms.add") { model.isAdding = true }
-      if !model.connected.isEmpty {
+      if home != nil || model.hasDevices || !model.connected.isEmpty || model.homeMark != nil {
         Menu {
-          Button("What is connected", systemImage: "wifi.router") { model.showsConnected = true }
+          if home != nil {
+            Button("When I am home", systemImage: "house") { model.showsHome = true }
+          }
+          if model.hasDevices {
+            Button("Rooms and scenes", systemImage: "square.split.2x2") {
+              model.arranging.isOpen = true
+            }
+          }
+          if let mark = model.homeMark {
+            Button("Forget this network", systemImage: "wifi.slash", role: .destructive) {
+              model.forgetHome(mark)
+            }
+            .disabled(model.isSayingHome).accessibilityIdentifier("rooms.forgetNetwork")
+          }
+          if !model.connected.isEmpty {
+            Button("What is connected", systemImage: "wifi.router") { model.showsConnected = true }
+          }
         } label: {
           RoundLabel("More", "ellipsis")
         }
@@ -95,6 +115,17 @@ struct RoomsList: View {
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Self.words).padding(.top, Space.l)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
+    if let network = model.network, network.asks == .changed {
+      HomeQuestion(model: model, network: network)
+        .padding(.horizontal, Compat.isPhone ? Space.l : Self.words).padding(.top, Space.l)
+    } else if let network = model.network, network.asks == .no {
+      HomeAfterAll(model: model, network: network)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
+    if model.network == nil, let problem = model.homeProblem {
+      Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
     if let part = model.unconfirmed {
       CheckAgain(model: model, part: part)
         .padding(.horizontal, Self.words).padding(.top, Space.m)
@@ -104,6 +135,8 @@ struct RoomsList: View {
         .padding(.horizontal, Self.words).padding(.top, Space.m)
     }
     if model.hasDevices {
+      SceneRow(arranging: model.arranging)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
       if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
       Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
         .frame(maxWidth: .infinity).padding(.top, Space.xl)

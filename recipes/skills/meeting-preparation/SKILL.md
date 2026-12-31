@@ -1,6 +1,6 @@
 ---
 name: meeting-preparation
-description: One page before a meeting, on people and what is open.
+description: One page before a meeting.
 metadata:
   xinu-when: 'prepare my meeting with the bank; brief me before I see them; give me the background before the call; who are the people I meet tomorrow; prepare a briefing for the board'
   xinu-not-for: 'when is my next meeting; move the meeting; invite them to a meeting; write the minutes; join the call for me'
@@ -52,5 +52,5 @@ Send it as one card, and leave out each part that is empty:
 ## 5. Offer one thing
 
 The one that helps most: a draft with `draft_message` for something that is overdue, or a look at the same thing before
-each meeting of this kind. For that load the skill `automation-authoring`. Do not write to anybody, and do not move the
-meeting, before they say so.
+each meeting of this kind. For that load the skill `automation-authoring`. Write to somebody or move the meeting when
+they say so.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import {
   type DelegationTest,
   consult,
@@ -16,8 +17,15 @@ import { DEVICE } from '../support/temp-store.ts';
 const DOUBTFUL = 'It is on the Great Depression.';
 const ASKED = `Find three books. ${DOUBTFUL}`;
 
-async function lab(t: TestContext, bots?: Record<string, string[]>): Promise<DelegationTest> {
-  const x = await delegationLab(t, bots === undefined ? {} : { bots });
+async function lab(
+  t: TestContext,
+  bots?: Record<string, string[]>,
+  readOwner?: ReadOwner,
+): Promise<DelegationTest> {
+  const x = await delegationLab(t, {
+    ...(bots === undefined ? {} : { bots }),
+    ...(readOwner === undefined ? {} : { readOwner }),
+  });
   x.tx((tx) => {
     putFact(tx, {
       ...{ id: 'fct_0000000000000000000000DEPR', scope: 'space:work', space: 'work', subject: 'owner' },
@@ -131,8 +139,8 @@ const FACTS = [
   ['epilepsy', 'condition/epilepsy'],
   ['peanuts', 'allergic_to/peanuts'],
 ] as const;
-async function withFacts(t: TestContext): Promise<DelegationTest> {
-  const x = await lab(t, { research: ['work'], post: ['work'] });
+async function withFacts(t: TestContext, readOwner?: ReadOwner): Promise<DelegationTest> {
+  const x = await lab(t, { research: ['work'], post: ['work'] }, readOwner);
   x.tx((tx) => {
     for (const [value, predicate] of FACTS)
       putFact(tx, {
@@ -146,7 +154,10 @@ const ORDER = 'Have Research find a hotel for somebody with epilepsy and without
 const HOTEL = 'Find a hotel by the sea. One guest has epilepsy. The kitchen must do without peanuts.';
 
 test('told.passed: what an order of the owner lets through stands on one notice for each hand-off, the first time', async (t) => {
-  const x = await withFacts(t);
+  const x = await withFacts(t, (q) => {
+    const newest = q.said.at(-1);
+    return Promise.resolve(newest?.text === ORDER ? { message: newest.id, receivers: [] } : 'not');
+  });
   const thread = x.chat();
   const give = async (chat: string, bot = 'research', said = 'Go on.'): Promise<Note[]> => {
     const before = notes(x).length;

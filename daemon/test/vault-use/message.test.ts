@@ -63,6 +63,21 @@ test('sink.message: a mail to one person has the value in it, after a card that 
   assert.deepEqual(finds(MADE_UP, places(x)), []);
 });
 
+test('sink.message: a new sign-in after the card needs its own approval', async (t) => {
+  const { x, service, say } = await sends(t, [LETTER]);
+  const run = await say();
+  assert.equal(await x.d.settled(run), 'needs_owner');
+  x.d.store.tx((tx) => {
+    tx.prepare(
+      `UPDATE accounts SET config = json_set(config, '$.connection',
+        json_object('service', 'mail', 'inForce', 2, 'since', 0, 'deadlines', json_array())) WHERE id = ?`,
+    ).run([accountId('mail', 'personal')]);
+  });
+  await x.allow();
+  await x.d.settled(run, 'needs_owner');
+  assert.deepEqual([service.texts().length, x.d.mac.vault.releases.asked.length], [0, 0]);
+});
+
 test('sink.message: a channel, a second place for the value and a secret in the subject ask nobody and send nothing', async (t) => {
   const wrong: JsonObject[] = [
     { to: '#everyone', text: '{secret}' },

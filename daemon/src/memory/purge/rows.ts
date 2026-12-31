@@ -5,20 +5,28 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
-import { documentRows } from '../../documents/purge.ts';
+import { composeRows } from '../../compose/purge.ts';
+import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
+import { deskWorkRows } from '../../desk/work-purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
+import { findRows } from '../../finders/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
+import { FACTS_ASKED_BY, GOES_WITH_IMPORT } from '../../bots/import/brought.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
-import { systemRows } from '../../systems/purge.ts';
-import { trackerRows } from '../../trackers/purge.ts';
-import { lockRows } from '../../unlock/purge.ts';
+import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
+import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
+import { triedRows } from '../../tries/purge.ts';
+import { orderRows } from '../../policy/standing-purge.ts';
+import { wikiRows } from '../../wiki/purge.ts';
+import { removePeople } from '../people.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
+import type { RefStart } from './starts.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
 
 export type Digest = (text: string) => string;
@@ -29,8 +37,8 @@ export interface RowPlace {
   name: string;
   table: string;
   kind: string;
-  /** How its refs begin. */
-  ids: string;
+  /** How its refs begin. `shown.ts` says of each start which device may hear of it. */
+  ids: RefStart;
   /** The rest of the ref: an expression, or for what is content itself a digest of it. */
   key: string | ((row: Row, digest: Digest) => string);
   at: string;
@@ -60,6 +68,8 @@ export interface Others {
   rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
   mandate(t: Tx, what: 'mandate' | 'draft', id: string, tombstoneId: string): void;
+  /** Only a live purge can restore what an import replaced. A backup copy only loses rows. */
+  restoreFacts?(t: Tx, held: readonly string[], tombstoneId: string): void;
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -94,7 +104,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     isValue: true,
     // What was kept from a message goes with it.
     goes: `SELECT id AS ref FROM facts WHERE source_msg IN ${REFS} AND source_msg GLOB 'msg_*'`,
-    remove: 'DELETE FROM facts WHERE id = :key',
+    remove: (t, keys, tombstoneId, rows) => {
+      const go = t.prepare('DELETE FROM facts WHERE id = ?');
+      for (const key of keys) go.run([key]);
+      const held = rows.flatMap((x) => (x['valid_to'] === null ? [String(x['id'])] : []));
+      o.restoreFacts?.(t, held, tombstoneId);
+    },
   },
   {
     ...{ name: 'chunks.path chunks.heading chunks.text', table: 'chunks', kind: 'note' },
@@ -116,7 +131,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     // A question to the owner, and the line that says what was settled, keep what they are about.
     goes: `SELECT id AS ref FROM memory_audit a WHERE (op IN ('asked', 'settled') AND ${ABOUT})
              OR (op IN ('people_join', 'people_split') AND (target IN ${REFS}
-               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}))`,
+               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}
+               OR iif(json_valid(after), after ->> '$.other', NULL) IN ${REFS}))`,
     remove: "UPDATE memory_audit SET target = '', before = NULL, after = NULL WHERE id = :key",
   },
   {
@@ -127,7 +143,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'proposals.target proposals.diff proposals.diff_blob proposals.source proposals.change' },
     ...{ table: 'proposals', kind: 'proposal', ids: 'prp_', key: 'x.id', at: 'x.created_at' },
     blobs: ['diff_blob'],
-    goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
+    // What somebody else asks for in the place of what an import had brought is still asked for without it (`withoutKnown`).
+    goes: `SELECT id AS ref FROM proposals p WHERE (contradicts IN ${REFS} AND contradicts NOT IN (${FACTS_ASKED_BY}))
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
                AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR j.atom GLOB 'ent_*' OR p.kind = 'tracker_field'))`,
@@ -153,6 +170,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     blobs: ['capture'],
     goes: `SELECT id AS ref FROM task_offers WHERE run_id IN ${READ_BY}`,
     remove: 'DELETE FROM task_offers WHERE id = :key',
+  },
+  // Which sites a run looked at, and when.
+  {
+    ...{ name: 'site_pace.origin', table: 'site_pace', kind: 'log', ids: 'spc:', key: 'x.rowid' },
+    ...{ at: 'x.last_at', shows: 'x.origin', title: "'A site that was looked at'" },
+    goes: `SELECT 'spc:' || rowid AS ref FROM site_pace WHERE run_id IN ${RUNS}`,
+    remove: 'DELETE FROM site_pace WHERE rowid = :key',
   },
   // What was asked for and is not built. No word of the owner is in it, and it goes with what was said there.
   {
@@ -189,6 +213,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'digest' AND EXISTS (
                SELECT 1 FROM json_each(body, '$.items') i WHERE i.value ->> '$.source.kind' = 'tracker'
                  AND i.value ->> '$.source.ref' IN (SELECT id FROM records WHERE id IN ${ROWS})))
+             OR (kind = 'find' AND body ->> 'findId' IN ${REFS})
+             OR (kind = 'digest' AND EXISTS (
+               SELECT 1 FROM json_each(body, '$.items') i WHERE i.value ->> '$.source.kind' = 'find'
+                 AND i.value ->> '$.source.ref' IN ${REFS}))
              OR (kind = 'question' AND id IN (
                SELECT substr(q.stream, 6) FROM cursors q, json_tree(iif(json_valid(q.position), q.position, '{}')) j
                WHERE q.account_id = 'question:trips.which' AND j.atom IN ${ROWS}))
@@ -202,9 +230,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR ${TELLS_OF_LINK}
+             OR ${TELLS_OF_AIM}
+             OR (kind = 'notice' AND body ->> '$.opens.id' IN ${REFS})
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
+             OR id IN (SELECT i.report ->> '$.card' FROM imports i WHERE i.id IN ${REFS})
+             OR (kind = 'notice' AND body ->> '$.opens.values.import' IN ${REFS})
              OR (kind = 'call' AND 'cll:' || (body ->> 'callId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
@@ -218,7 +250,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
-             OR run_id IN ${RUNS}`,
+             OR run_id IN ${RUNS} OR run_id IN ${RUNS_OF_ROWS}`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
@@ -273,7 +305,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
     at: 'x.created_at',
-    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}`,
+    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}
+             OR ${SHOWS_AIMS}`,
     remove: `UPDATE views SET title = '', body = '{}', name = NULL, kept_at = NULL,
                removed_at = coalesce(removed_at, :now) WHERE id = :key`,
   },
@@ -287,7 +320,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'view_revs.body view_revs.change', table: 'view_revs', kind: 'view', ids: 'vwr:' },
     ...{ key: "x.view_id || ':' || x.rev", at: 'x.created_at' },
-    goes: `SELECT 'vwr:' || view_id || ':' || rev AS ref FROM view_revs WHERE view_id IN ${REFS}`,
+    goes: `SELECT 'vwr:' || view_id || ':' || rev AS ref FROM view_revs WHERE view_id IN ${REFS}
+             UNION ${PAGES_SHOWN}`,
     within: (row) => filesOf(JSON.parse(String(row['body'])) as View),
     remove: "DELETE FROM view_revs WHERE view_id || ':' || rev = :key",
   },
@@ -317,6 +351,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'client_ops.response', table: 'client_ops', kind: 'answer', ids: 'op:' },
     ...{ key: "x.device_id || ':' || x.client_op_id", at: 'x.created_at', remove: own('client_ops') },
+    // The answer to the yes or no of the owner holds the whole suggestion.
+    goes: `SELECT 'op:' || device_id || ':' || client_op_id AS ref FROM client_ops
+             WHERE response ->> '$.proposal.id' IN ${REFS}`,
   },
   {
     ...{ name: 'drafts.target drafts.text_blob drafts.claims drafts.lint', table: 'drafts' },
@@ -357,8 +394,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
   ...trackerRows,
+  ...findRows,
   ...sheetLinkRows,
-  ...lockRows,
+  ...triedRows,
+  ...orderRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
@@ -437,10 +476,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.at', remove: (t, keys, id) => o.audit(t, keys.map(Number), id) },
   },
   {
-    ...{ name: 'entities.name entities.handles entities.card_names' },
+    ...{ name: 'entities.name entities.handles entities.card_names entities.own_record' },
     ...{ table: 'entities', kind: 'person', ids: 'ent_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE entities SET name = '', handles = '[]', card_names = '{}' WHERE id = :key",
+    // The one at hand of several who are one shows all of them, so they go with it.
+    goes: `SELECT id AS ref FROM entities WHERE merged_into IN ${REFS}`,
+    remove: (t, keys) => removePeople(t, keys),
   },
   {
     ...{ name: 'contacts_sent.handle', table: 'contacts_sent', kind: 'person', ids: 'sent:' },
@@ -454,28 +495,16 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...deskWorkRows,
+  ...composeRows,
   ...systemRows,
   ...foundRows,
   ...pictureRows,
-  // Pages about people and matters (L38 brings a place of its own).
-  {
-    ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },
-    ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE wiki_pages SET title = '', aliases = '[]', title_key = id WHERE id = :key",
-  },
-  {
-    ...{ name: 'wiki_sources.ref wiki_sources.title wiki_sources.blob wiki_sources.text' },
-    ...{ table: 'wiki_sources', kind: 'page', ids: 'wks_', key: 'x.id', at: 'x.at', blobs: ['blob'] },
-    remove: `UPDATE wiki_sources SET ref = NULL, title = NULL, blob = NULL, text = NULL, state = 'gone' WHERE id = :key`,
-  },
-  {
-    ...{ name: 'wiki_lines.text', table: 'wiki_lines', kind: 'page', ids: 'wkl_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: 'DELETE FROM wiki_lines WHERE id = :key' },
-  },
+  ...wikiRows,
   // What came in from outside.
   {
     ...{ name: 'imports.source_blob imports.report', table: 'imports', kind: 'import', ids: 'imp_' },
-    ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'] },
+    ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'], goes: GOES_WITH_IMPORT },
     remove: purgeImports,
   },
   // What one says while it is read stands beside it, and goes with the whole of it.

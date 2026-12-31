@@ -1,6 +1,14 @@
 import type { Block, TableBlock, View } from '@xinu/proto';
 import { headOf } from '../inputs/resolve.ts';
-import { type Comparison, type Group, CODES_LATER, WITHOUT_CODE, costOf, restText } from './compare.ts';
+import {
+  type Comparison,
+  type Group,
+  CODES_LATER,
+  WITHOUT_CODE,
+  costOf,
+  guestText,
+  restText,
+} from './compare.ts';
 import { CASH, POINTS, TOTAL } from './offer.ts';
 
 const MOST_ROWS = 60;
@@ -56,7 +64,7 @@ export function viewOf(
   const said = [...new Set(c.said.map(({ words }) => capital(words)))].map((w) => `${w}.`);
   const codes = groups.some((g) => g.rows.some((r) => r.offer.code === 'no')) ? [CODES_LATER] : [];
   // What was not checked has rows of its own below.
-  const notes = [...restText({ ...c, notChecked: [] }), ...said, ...codes];
+  const notes = [...guestText(c), ...restText({ ...c, notChecked: [] }), ...said, ...codes];
   const blocks: Block[] = [
     ...groups.map((g, n) => tableOf(g, n + 1, c, timeOf)),
     ...(c.notChecked.length === 0

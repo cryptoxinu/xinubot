@@ -22,9 +22,9 @@ interface Item {
   text: string;
 }
 /** The lane that brings what runs code of somebody else. */
-export const CONTAINERS = 'L31';
+export const CONTAINERS = 'L60c';
 /**
- * One thing that a plug-in brings. All are off. `needs_container`: nobody can turn it on before L31. `by_address`: a server
+ * One thing that a plug-in brings. All are off. `needs_container`: it runs in the bot's own Mac alone (L60c). `by_address`: a server
  * on the web, which the owner adds under Connections, where its sign-in and its tools are asked for.
  */
 export type TrustItem =
@@ -102,6 +102,10 @@ export interface TrustReport {
   previous?: { digest: string; changes?: ExtensionDifference[]; git?: GitAt };
   proposalId?: string;
 }
+/** A link that can mean more than one thing. Each is a source of the kind `git`, and whoever pasted it says which. */
+export interface MeaningsReport {
+  meanings: ({ kind: 'git' } & GitWish)[];
+}
 export interface CatalogueReport {
   catalogue: { name: string; entries: CatalogueEntry[] };
 }
@@ -112,6 +116,8 @@ export interface CatalogueEntry {
   /** `later`: from a place that this version does not fetch from. `not_pinned`: nobody could say what would come. */
   state: 'can_import' | 'later' | 'not_pinned';
   text: string;
+  /** Of a catalogue on the web: what to import to get this entry. */
+  source?: { kind: 'git' } & GitWish;
 }
 
 /** Another part of Xinu Bot is off or could not start. What needs it says so, and everything else goes on. */

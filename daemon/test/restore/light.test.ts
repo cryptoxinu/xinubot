@@ -29,12 +29,14 @@ async function withFiles(t: TestContext) {
     const blocks = [...typed('Keep these'), ...files.slice(i, i + 10)] as unknown as Json;
     await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
   }
-  // The last that writes at its start: its prices.
-  await d.host.need('web');
+  // The last that write at their start: their prices.
+  for (const name of ['web', 'x']) await d.host.need(name);
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   await rested(d);
   await d.host.port('backupService').idle();
-  // Its start looks once for a Mac of its own, and nobody waits for that. It is no part of what is counted here.
+  // The modules begin spread over the first minute, and one of them looks once for a Mac of its own. That is no part of what
+  // is counted here, so it begins now and is over before.
+  assert.equal(await d.host.need('mac'), 'ready');
   await until('the look for its own Mac', () => d.mac.calls.some((c) => c.method === 'vm.precheck'));
   return { d, disk };
 }

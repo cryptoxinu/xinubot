@@ -1,10 +1,11 @@
-import { basename, extname } from 'node:path';
+import { basename } from 'node:path';
 import type { DocumentPlace } from '@xinu/proto';
 import type { DocumentWork } from '../../documents/module.ts';
 import type { Change } from '../../documents/work.ts';
 import { XinuError } from '../../errors.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 import { NONE } from '../../tools/labels.ts';
+import { quieted } from '../../tools/files/quiet.ts';
 import { isDigest } from '../../tools/files/read.ts';
 import type { ToolContext } from '../../tools/types.ts';
 import { typeByEnding } from '../../find/kinds.ts';
@@ -19,12 +20,18 @@ export interface DocumentArgs {
 }
 export type Into = { field: string; at: string }[];
 
+/** What the owner sent lies in the workspace with the first signs of its digest, and they know it without them. */
+function ownName(path: string): string {
+  const name = basename(path);
+  return /(?:^|\/)in\/[^/]+$/.test(path) ? name.replace(/-[0-9a-f]{6}(?=\.[^.]+$)/, '') : name;
+}
+
 /** "Always" is for files of this name. What comes of it stays in the vault, so another one of that name gets nothing out. */
 export function documentPlace({ path }: DocumentArgs): DocumentPlace {
   if (!VAULT_FILES.open) throw new XinuError('unsupported', 'the vault fills in no files in this build yet');
   if (isDigest(path))
     throw new XinuError('invalid_argument', 'name the file by its path, such as in/form.pdf');
-  const name = basename(path);
+  const name = ownName(path);
   if (!CHANGES.some(([ending]) => ending.test(name)))
     throw new XinuError(
       'unsupported',
@@ -68,11 +75,12 @@ export async function readyDocument(
   ctx: ToolContext,
 ): Promise<ReadyDocument> {
   const file = await p.work().bytesOf(path, ctx);
+  const called = ownName(path);
   const makes = CHANGES.find(([ending]) => ending.test(file.name))?.[1] ?? cells;
   // Whatever is wrong with the places is said before the owner is asked.
   makes(new Map(into.map(({ at }) => [at, ''])));
   const lines = [
-    `Into a copy of: ${insideQuotes(file.name)}`,
+    `Into a copy of: ${insideQuotes(called)}`,
     ...into.map(({ field, at }) => `${field} of ${standIn} goes to: ${insideQuotes(at)}`),
     'The copy is kept in the vault. The file itself stays as it is.',
     `This very file: ${file.tag}`,
@@ -82,31 +90,37 @@ export async function readyDocument(
     async work(open, sending) {
       const given = await open();
       const values = new Map(into.map(({ field, at }) => [at, given.get(field) ?? '']));
-      const data = await p
+      const filled = await p
         .work()
         .filled(file, makes(values), ctx)
         .catch((e: unknown) => {
           // What the writer says of a value could quote it.
           throw e instanceof XinuError && e.code === 'timeout' ? e : notTaken();
         });
-      if (data === null) throw notTaken();
-      const { name, item } = await p.keeps().keep(
-        {
-          ...{ space: ctx.space, threadId: ctx.threadId, runId: ctx.runId },
-          file: { name: file.name, type: typeByEnding(file.name), data },
-        },
-        sending,
-      );
-      data.fill(0);
-      return {
-        content: [
+      if (filled === null) throw notTaken();
+      let data = filled;
+      try {
+        data = quieted(called, filled, { isOwn: false }).data;
+        const { name, item } = await p.keeps().keep(
           {
-            type: 'text',
-            text: `The filled copy is in the vault as ${name}, item ${item}. The owner can open it there, and nobody else. To send it, use that item with the field "file" in a \`message\`.`,
+            ...{ space: ctx.space, threadId: ctx.threadId, runId: ctx.runId },
+            file: { name: called, type: typeByEnding(called), data },
           },
-        ],
-        ...{ origin: 'system', labels: NONE },
-      };
+          sending,
+        );
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `The filled copy is in the vault as ${name}, item ${item}. The owner can open it there, and nobody else. To send it, use that item with the field "file" in a \`message\`.`,
+            },
+          ],
+          ...{ origin: 'system', labels: NONE },
+        };
+      } finally {
+        filled.fill(0);
+        if (data !== filled) data.fill(0);
+      }
     },
   };
 }

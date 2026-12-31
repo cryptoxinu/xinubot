@@ -80,11 +80,41 @@ test('export.contents: newer cards keep their words without the live computer, f
     said: 'Nobody answered.',
     sheet: { opening: 'OUT-SHEET' },
   });
+  card(lab, chat, 'redact_review', { name: 'OUT-REVIEW.pdf', digest: 'OUT-DIGEST', places: [], pages: [] });
+  card(lab, chat, 'file_handoff', { name: 'plan.pdf', wanted: 'A Word file made of it', blob: 'OUT-BLOB' });
+  card(lab, chat, 'document', { title: 'The lease', version: 2, pages: ['OUT-PAGE'], findings: [] });
   const { files } = await lab.export('work');
-  for (const words of ['Which mill?', 'Find the map', 'Book the tour', 'The mill: Nobody answered.']) {
+  const said = ['The mill: Nobody answered.', 'plan.pdf', 'A Word file made of it', 'The lease, version 2'];
+  for (const words of ['Which mill?', 'Find the map', 'Book the tour', ...said]) {
     assert.ok(files.get('data.json')?.includes(words), words);
   }
   assert.doesNotMatch(everythingIn(files), /OUT-/);
+});
+
+test('export.contents: the picture that the owner gave a bot of this space goes along, and that of another bot does not', async (t) => {
+  const lab = await exportLab(t);
+  const [mine, others] = ['IN-FACE', 'OUT-FACE'].map((data) =>
+    lab.store.tx((tx) => {
+      const file = lab.blobs.putIn(tx, Buffer.from(data), {
+        ...{ mediaType: 'image/jpeg', origin: 'owner', labels: NO_LABELS },
+      });
+      // As whoever gives a bot its picture does. A file that nobody holds is in no copy.
+      lab.blobs.addRef(tx, file.sha256);
+      return file;
+    }),
+  );
+  // The second one works in no space.
+  for (const bot of ['primary', 'ada']) await lab.edit({ path: `bots/${bot}/BOT.yaml`, text: 'name: One\n' });
+  insert(lab.store, 'meta', [
+    { key: 'bot_picture:primary', value: mine?.sha256 ?? '', created_at: 0 },
+    { key: 'bot_picture:ada', value: others?.sha256 ?? '', created_at: 0 },
+  ]);
+  const { files } = await lab.export('work');
+  const [path, ...more] = [...files.keys()].filter((name) => name.startsWith('Files/'));
+  assert.match(path ?? '', /Picture of primary\.jpg$/);
+  assert.deepEqual(more, []);
+  assert.equal(files.get(path ?? ''), 'IN-FACE');
+  assert.doesNotMatch(everythingIn(files), /OUT-FACE/);
 });
 
 test('export.contents: all of one space, and nothing of the other, of the vault or of what was forgotten', async (t) => {
@@ -343,6 +373,18 @@ test('export.same: the same moment gives the same files', async (t) => {
   lab.fact({ value: 'a fact of work', space: 'work' });
   const [one, two] = [await lab.export('work'), await lab.export('work')];
   assert.deepEqual([...one.files], [...two.files]);
+});
+
+test('export.doubt: a value brought back by forgetting is uncertain in both copies', async (t) => {
+  const lab = await exportLab(t);
+  const id = lab.fact({ value: 'the green gate', space: 'work' });
+  insert(lab.store, 'memory_audit', [
+    { id: 'mark', op: 'in_doubt', target: id, origin: 'system', created_at: 1 },
+  ]);
+  const { files } = await lab.export('work');
+  const facts = dataOf(files)['facts'] as { id: string; unsure?: boolean }[];
+  assert.equal(facts.find((f) => f.id === id)?.unsure, true);
+  assert.match(files.get('What I Know.html') ?? '', /the green gate[^]*Not settled/);
 });
 
 test('export.contents: a picture that a model made has the words for it beside its file', async (t) => {

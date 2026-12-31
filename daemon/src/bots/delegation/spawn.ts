@@ -56,17 +56,18 @@ export class Spawn {
     const p = this.#p;
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
+      p.taskBlock()?.(r, run.id);
       const bot = a.bot ?? run.bot;
-      const { tells, about } = p.telling.said(r, this.#saying(a, run, ctx));
+      const { tells, about, forOrder } = p.telling.said(r, this.#saying(a, run, ctx));
       if (!tells) return null;
       requireBot(r, p.roster(), bot, run.space);
       this.#tools(r, a, run.bot, bot);
-      return { labels: labelsOfCaller(r, run), space: run.space, bot, about };
+      return { labels: labelsOfCaller(r, run), space: run.space, bot, about, forOrder };
     });
     if (before === null) return wordsOnly(a);
-    const { about, ...of } = before;
+    const { about, forOrder, ...of } = before;
     await requireModel(p, { role: roleFor(a.tier), ...of });
-    return p.telling.asks(of, textOf(a), about);
+    return p.telling.asks(of, textOf(a), { about, forOrder });
   }
   #saying(a: SpawnArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
     const { title, instructions } = a;
@@ -82,17 +83,16 @@ export class Spawn {
       const child = this.#mine(r, ctx, a.childRunId);
       const isOver = !isActive(stateOf(child));
       const said = isOver ? null : telling.said(r, this.#adding(a.text, callerOf(r, ctx), child, ctx));
-      return said?.tells === true ? telling.asks(child, a.text, said.about) : wordsOnly(a);
+      return said?.tells === true ? telling.asks(child, a.text, said) : wordsOnly(a);
     });
   }
 
   async begin(a: SpawnArgs, ctx: ToolContext): Promise<ToolResult> {
     const p = this.#p;
     const role = roleFor(a.tier);
-    // Throws when a task that the owner has taught is followed and its part cannot be said (R-376).
-    p.taskBlock()?.(ctx.runId);
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
+      p.taskBlock()?.(r, run.id);
       const bot = a.bot ?? run.bot;
       requireBot(r, p.roster(), bot, run.space);
       this.#tools(r, a, run.bot, bot);

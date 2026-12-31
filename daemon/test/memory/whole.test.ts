@@ -464,5 +464,6 @@ test('stop.reading: a reading that ends while the daemon stops leaves no timer b
   answer();
   await ends;
   await x.wait(0);
-  assert.equal(x.clock.waiting, before - 1, 'the limit of the reading is gone, and nothing took its place');
+  // The limit of the reading is gone, and so is the quiet time after which the thread would be read once more.
+  assert.equal(x.clock.waiting, before - 2, 'nothing took their place');
 });

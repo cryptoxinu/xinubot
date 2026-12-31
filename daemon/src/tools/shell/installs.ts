@@ -1,8 +1,9 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import type { Reader } from '../../engine/rows.ts';
+import type { Installed } from '../../policy/types.ts';
 import { readWhole } from '../files/hash.ts';
-import type { FileParts } from '../files/parts.ts';
+import { type FileParts, isFree } from '../files/parts.ts';
 import type { PackageFetcher } from '../packages/fetcher.ts';
 import { npmList } from '../packages/npm.ts';
 import { pipRequirements } from '../packages/pip.ts';
@@ -31,8 +32,7 @@ async function wantedBy(
   const all: Wanted[] = [];
   const read = async (name: string): Promise<string | null> => {
     const at = p.guard.resolve(resolve(plan.cwd, name), ctx.runId);
-    if (at.zone === 'outside' || at.zone === 'sensitive')
-      throw cannot(`${name} is not open to you`, 'policy_blocked');
+    if (!isFree(at)) throw cannot(`${name} is not open to you`, 'policy_blocked');
     const file = await readWhole(at.real).catch(() => null);
     return file === null ? null : new TextDecoder().decode(file.data);
   };
@@ -100,6 +100,33 @@ export const hadBefore = (
     )
     .get([bot, p.manager, p.name, p.integrity]) !== undefined;
 
+/** A package that a command or a list asks for, and what comes along with it. */
+interface New extends Installed {
+  more: string[];
+}
+/**
+ * What would really be put in and was not here before, by the packages that the command or a list asks for: each with its
+ * manager, its own name and its version. What comes along belongs to the one that brings it, so a package that is here
+ * already stands there too when it brings something new.
+ */
+export function newIn(packages: readonly ApprovedPackage[]): New[] {
+  const all = new Map<string, New>();
+  for (const { manager, name, version, along } of packages) {
+    const own = `${name} ${version}`;
+    const asked = along ?? own;
+    const cut = asked.lastIndexOf(' ');
+    const one = all.get(`${manager} ${asked}`) ?? {
+      ...{ manager, name: asked.slice(0, cut), version: asked.slice(cut + 1), more: [] },
+    };
+    if (along !== undefined) one.more.push(own);
+    all.set(`${manager} ${asked}`, one);
+  }
+  return [...all.values()];
+}
+/** The same for the card: `npm left 1.0.0 with low 1.1.0`. */
+export const lineOf = ({ manager, name, version, more }: New): string =>
+  `${manager} ${name} ${version}${more.length === 0 ? '' : ` with ${more.join(', ')}`}`;
+
 /** What this command would bring, frozen for the card: every package with its version, its digest and its day. */
 export async function comingWith(
   o: { parts: FileParts; parse: ShellParser; fetcher: PackageFetcher; developer: string | null },
@@ -109,7 +136,7 @@ export async function comingWith(
   const wanted = await wantedBy(o.parts, o.parse, plan, ctx);
   if (wanted.length === 0) throw cannot('the list names no package', 'invalid_argument');
   const store = o.parts.store();
-  return o.fetcher.resolve(wanted, {
+  return await o.fetcher.resolve(wanted, {
     ...{ signal: ctx.signal, runId: ctx.runId, python: pythonHere(o.developer) },
     has: (p) => store.readTx((r) => hadBefore(r, ctx.bot, p)),
   });

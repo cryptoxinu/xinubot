@@ -63,6 +63,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
         ...{ identity: () => h.port('identity'), audit: () => h.port('audit') },
         ledger: () => h.optional('ledgerCopy'),
         destination: () => (configured() ? destination : null),
+        chosen: () => destination,
         held: () => h.optional('restoreSteps')?.heldSets() ?? [],
         async superseded() {
           await h.port('engine').pause('backup');
@@ -76,6 +77,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
         test: () => h.optional('lightTest'),
         ledger: () => h.optional('ledgerCopy')?.state() ?? 'ok',
         mayTest: () => mayBegin(h, 'restore-test'),
+        heavy: () => h.optional('installation')?.heavy() ?? Promise.resolve(() => undefined),
         ran: async (done, why) => h.optional('restoreSteps')?.ran(done, why),
       });
       const lossList = new LossList();

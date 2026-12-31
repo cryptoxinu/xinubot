@@ -2393,12 +2393,14 @@ public struct Action: Codable, Sendable, Equatable {
   public var id: ViewActionId
   public var label: String
   public var role: Role?
+  public var confirm: Bool?
   public var does: Does
 
-  public init(id: ViewActionId, label: String, role: Role? = nil, does: Does) {
+  public init(id: ViewActionId, label: String, role: Role? = nil, confirm: Bool? = nil, does: Does) {
     self.id = id
     self.label = label
     self.role = role
+    self.confirm = confirm
     self.does = does
   }
 
@@ -2532,6 +2534,188 @@ public struct FixedNote: Codable, Sendable, Equatable {
   }
 }
 
+public struct PageScript: Codable, Sendable, Equatable {
+  public var name: String
+  public var text: String
+
+  public init(name: String, text: String) {
+    self.name = name
+    self.text = text
+  }
+}
+
+public struct PageField: Codable, Sendable, Equatable {
+  public var name: String
+  public var label: String
+  public var kind: Kind
+  public var max: Int?
+
+  public init(name: String, label: String, kind: Kind, max: Int? = nil) {
+    self.name = name
+    self.label = label
+    self.kind = kind
+    self.max = max
+  }
+
+  public enum Kind: OpenEnum {
+    case text
+    case number
+    case date
+    case unknown(String)
+
+    public static let known: [Self] = [.text, .number, .date]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "text": self = .text
+      case "number": self = .number
+      case "date": self = .date
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .text: "text"
+      case .number: "number"
+      case .date: "date"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct PageLink: Codable, Sendable, Equatable {
+  public var name: String
+  public var label: String
+  public var url: String
+
+  public init(name: String, label: String, url: String) {
+    self.name = name
+    self.label = label
+    self.url = url
+  }
+}
+
+public struct FreeBundle: Codable, Sendable, Equatable {
+  public var files: [PageScript]
+  public var fields: [PageField]?
+  public var links: [PageLink]?
+  public var digest: Sha256
+
+  public init(files: [PageScript], fields: [PageField]? = nil, links: [PageLink]? = nil, digest: Sha256) {
+    self.files = files
+    self.fields = fields
+    self.links = links
+    self.digest = digest
+  }
+}
+
+public struct FreeCall: Codable, Sendable, Equatable {
+  public var op: Op
+  public var name: String?
+  public var values: JSONObject?
+  public var height: Int?
+
+  public init(op: Op, name: String? = nil, values: JSONObject? = nil, height: Int? = nil) {
+    self.op = op
+    self.name = name
+    self.values = values
+    self.height = height
+  }
+
+  public enum Op: OpenEnum {
+    case get
+    case set
+    case act
+    case size
+    case field
+    case link
+    case unknown(String)
+
+    public static let known: [Self] = [.get, .set, .act, .size, .field, .link]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "get": self = .get
+      case "set": self = .set
+      case "act": self = .act
+      case "size": self = .size
+      case "field": self = .field
+      case "link": self = .link
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .get: "get"
+      case .set: "set"
+      case .act: "act"
+      case .size: "size"
+      case .field: "field"
+      case .link: "link"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct SketchItem: Codable, Sendable, Equatable {
+  public var id: BlockId
+  public var kind: Kind
+  public var label: String
+  public var x: Int
+  public var y: Int
+  public var size: Int?
+  public var picture: Sha256?
+  public var to: BlockId?
+
+  public init(id: BlockId, kind: Kind, label: String, x: Int, y: Int, size: Int? = nil, picture: Sha256? = nil, to: BlockId? = nil) {
+    self.id = id
+    self.kind = kind
+    self.label = label
+    self.x = x
+    self.y = y
+    self.size = size
+    self.picture = picture
+    self.to = to
+  }
+
+  public enum Kind: OpenEnum {
+    case box
+    case circle
+    case formula
+    case picture
+    case bar
+    case unknown(String)
+
+    public static let known: [Self] = [.box, .circle, .formula, .picture, .bar]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "box": self = .box
+      case "circle": self = .circle
+      case "formula": self = .formula
+      case "picture": self = .picture
+      case "bar": self = .bar
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .box: "box"
+      case .circle: "circle"
+      case .formula: "formula"
+      case .picture: "picture"
+      case .bar: "bar"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// What a bot shows: typed data that the apps draw (R-401).
 public struct KitView: Codable, Sendable, Equatable {
   public let v: Int
@@ -2547,8 +2731,10 @@ public struct KitView: Codable, Sendable, Equatable {
   public var ready: String?
   public var simple: Bool?
   public var fixed: [FixedNote]?
+  public var free: FreeBundle?
+  public var sketch: [SketchItem]?
 
-  public init(id: ViewId, rev: Int, title: String, aside: Value? = nil, asOf: Millis? = nil, lead: BlockId? = nil, blocks: [Block], actions: [Action]? = nil, sources: [Source]? = nil, ready: String? = nil, simple: Bool? = nil, fixed: [FixedNote]? = nil) {
+  public init(id: ViewId, rev: Int, title: String, aside: Value? = nil, asOf: Millis? = nil, lead: BlockId? = nil, blocks: [Block], actions: [Action]? = nil, sources: [Source]? = nil, ready: String? = nil, simple: Bool? = nil, fixed: [FixedNote]? = nil, free: FreeBundle? = nil, sketch: [SketchItem]? = nil) {
     self.v = 1
     self.id = id
     self.rev = rev
@@ -2562,10 +2748,12 @@ public struct KitView: Codable, Sendable, Equatable {
     self.ready = ready
     self.simple = simple
     self.fixed = fixed
+    self.free = free
+    self.sketch = sketch
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, id, rev, title, aside, asOf, lead, blocks, actions, sources, ready, simple, fixed
+    case v, id, rev, title, aside, asOf, lead, blocks, actions, sources, ready, simple, fixed, free, sketch
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2584,5 +2772,7 @@ public struct KitView: Codable, Sendable, Equatable {
     self.ready = try values.decodeIfPresent(String.self, forKey: .ready)
     self.simple = try values.decodeIfPresent(Bool.self, forKey: .simple)
     self.fixed = try values.decodeIfPresent([FixedNote].self, forKey: .fixed)
+    self.free = try values.decodeIfPresent(FreeBundle.self, forKey: .free)
+    self.sketch = try values.decodeIfPresent([SketchItem].self, forKey: .sketch)
   }
 }

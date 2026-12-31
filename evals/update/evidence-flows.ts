@@ -13,8 +13,6 @@ const CHECKS: Readonly<Record<Flow, string | null>> = {
   'release-offer.yml': CHECK,
   'testflight.yml': null,
 };
-/** The one job that may make a draft public. */
-const OFFER: Readonly<Partial<Record<Flow, string>>> = { 'release-offer.yml': 'offer' };
 const ON_TAG = "startsWith(github.ref, 'refs/tags/mac-v')";
 const PUBLISHES = /draft\\?["']?\s*[=:]\s*\\?["']?false/i;
 
@@ -59,7 +57,7 @@ export function checksWrong(flow: Flow, doc: Fields): string | undefined {
       doc['env'] === undefined &&
       doc['defaults'] === undefined &&
       check['if'] === ON_TAG &&
-      only(check, 'if', 'needs', 'runs-on', 'timeout-minutes', 'permissions', 'steps') &&
+      only(check, 'if', 'needs', 'runs-on', 'timeout-minutes', 'permissions', 'steps', 'outputs') &&
       steps.every((s) => s['continue-on-error'] === undefined);
     if (!isPlain || !isDeepStrictEqual({ ...steps.at(-1) }, { run: command }))
       return 'its check does not end with scripts/release-check.sh, as it has to be asked';
@@ -71,13 +69,11 @@ export function checksWrong(flow: Flow, doc: Fields): string | undefined {
     if (strange !== undefined)
       return `nobody reads the log of ${strange.name}, and no reason is written down`;
   }
-  for (const { name, job } of jobs.filter((j) => PUBLISHES.test(JSON.stringify(j.job)))) {
-    const isRight =
-      name === OFFER[flow] &&
-      job['environment'] === 'offer' &&
-      job['if'] === ON_TAG &&
-      [job['needs']].flat().includes('release_check');
-    if (!isRight) return `${name} publishes without this check or without an approval`;
+  if (jobs.some(({ job }) => PUBLISHES.test(JSON.stringify(job)))) return 'a release must stay a draft';
+  if (flow === 'release-offer.yml') {
+    const offer = jobs.find((j) => j.name === 'offer')?.job;
+    if (offer?.['environment'] !== 'offer' || offer['if'] !== ON_TAG || offer['needs'] !== 'release_check')
+      return 'the private copy needs the release check and owner approval';
   }
   return undefined;
 }

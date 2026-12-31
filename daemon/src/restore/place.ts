@@ -22,6 +22,7 @@ import { HELD, cloneFile } from '../update/folders.ts';
 import { isReadable } from '../update/snapshot.ts';
 import { fetchSet, fetchSnapshot, partsOf, snapshotOf, verifyStaged } from './fetch.ts';
 import { type Found, type Journal, RestoreFiles, isPast } from './journal.ts';
+import { dropSessions, readAbout, sessionPlace } from './session.ts';
 
 /**
  * Step `restore` of a start (R-101), once the writer's lock is held and before anything opens the database: puts the
@@ -36,20 +37,29 @@ export async function placeRestore(
   emptyFolders(join(root, 'backup'));
   const files = new RestoreFiles(root);
   const j = files.journal();
+  const session = j?.session;
   if (j === null || isPast(j, 'placed')) {
     files.emptyStaging();
+    if (session !== undefined) dropSessions(root);
     return;
   }
+  if (session !== undefined && j.former === undefined)
+    files.write({ ...j, former: readAbout(root, session).installId });
   const worker = new WorkerLink();
   try {
     await place(files, {
       ...{ worker, version: o.version, ...(o.free === undefined ? {} : { free: o.free }) },
+      ...(session === undefined ? {} : { isHere: true as const }),
       async open() {
+        // Xinu Host has put the key of the copy in force with the same switch.
         const { value } = await helper.call('system.secret_get', { name: 'backup.key' });
         const key = await parseBundle(value);
+        if (session !== undefined) return sessionPlace({ root, id: session, key, worker });
         return sealed({ helper, root, key, worker });
       },
     });
+    // From here on the restore needs nothing of it, whatever becomes of the rest.
+    if (session !== undefined) dropSessions(root);
     o.log?.info('restore.placed', { kind: j.kind, set: j.set });
   } finally {
     await worker.end();
@@ -71,6 +81,8 @@ export interface PlaceParts {
   sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
   /** A test finds what is damaged and asks nobody. */
   isTest?: true;
+  /** The sealed files lie on the volume of the data already, and take no room a second time. */
+  isHere?: true;
   free?: () => Promise<number>;
   /** The version that restores, for a set that a newer one has made. */
   version?: string;
@@ -138,6 +150,7 @@ async function fetched(files: RestoreFiles, j: Journal, p: PlaceParts): Promise<
       ...{ place: await p.open(), worker, set: j.set, files },
       ...(p.sample === undefined ? {} : { sample: p.sample }),
       ...(p.free === undefined ? {} : { free: p.free }),
+      ...(p.isHere === undefined ? {} : { isHere: p.isHere }),
       ...(p.isTest === undefined ? {} : { isTest: p.isTest }),
       ...(p.version === undefined ? {} : { version: p.version }),
     });
@@ -187,6 +200,30 @@ async function intoPlace(files: RestoreFiles, j: Journal, found: Found, worker: 
     if (known === null) lost();
     if (!known) isNewer();
     if ((await worker.do('digest', { path })) !== found.database) lost();
+    const home = existsSync(from.home) ? from.home : join(root, 'home');
+    if (new Repository(join(home, '.git')).branch() !== found.homeCommit) lost();
+    if (
+      found.homeDigest !== undefined &&
+      (await worker.do('digestLaid', { program: home })) !== found.homeDigest
+    )
+      lost();
+    if (kind === 'restore' && found.ledgerDigest !== undefined) {
+      const ledger = existsSync(from.ledger) ? from.ledger : join(root, 'ledger', 'revocations.jsonl');
+      if ((await worker.do('digest', { path: ledger })) !== found.ledgerDigest) lost();
+    }
+    if (found.kept) {
+      for (const name of found.blobs) {
+        if (!isDigest(name)) lost();
+        const before = join(from.blobs, name);
+        const blob = existsSync(before) ? before : join(dir.blobs, name);
+        if (
+          !existsSync(blob) ||
+          !lstatSync(blob).isFile() ||
+          (await worker.do('digest', { path: blob })) !== name
+        )
+          throw trouble('blob_missing');
+      }
+    }
   }
   const move = async (what: string, to: string): Promise<void> => {
     FAULT: await faultAt('before_restore_file');
@@ -252,9 +289,13 @@ async function intoPlace(files: RestoreFiles, j: Journal, found: Found, worker: 
     for (const folder of [join(aside, 'blobs'), aside, dirname(aside), join(root, 'previous')])
       flushFolder(folder);
   }
-  for (const name of existsSync(from.blobs) ? readdirSync(from.blobs) : [])
-    await move(join(from.blobs, name), join(dir.blobs, name));
-  if (found.kept && found.blobs.some((b) => !existsSync(join(dir.blobs, b)))) throw trouble('blob_missing');
+  for (const name of found.kept ? found.blobs : []) {
+    if (!isDigest(name)) lost();
+    const before = join(from.blobs, name);
+    const after = join(dir.blobs, name);
+    if (existsSync(before)) await move(before, after);
+    else if (!existsSync(after)) throw trouble('blob_missing');
+  }
   if (kind === 'restore' && existsSync(from.ledger))
     await move(from.ledger, join(root, 'ledger', 'revocations.jsonl'));
   for (const folder of [dir.blobs, join(root, 'ledger'), root]) flushFolder(folder);

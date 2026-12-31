@@ -1,12 +1,13 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  /// `account`: whose things a deletion is about, or the site whose codes are read, where the app knows it.
+  /// `account`: the account, plan or site the owner saw on the previous page.
   static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
   {
     switch body {
@@ -20,6 +21,8 @@ enum OwnerWords {
     case .proposal: "Keep this suggestion"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
+    case .purge(let purge) where purge.refs == [HealthDaysWords.all]:
+      "Delete the numbers from Apple Health"
     case .purge(let purge):
       isAllOfAccounts(purge)
         ? "Delete everything read from \(account ?? "one connection")" : "Delete for good"
@@ -27,10 +30,32 @@ enum OwnerWords {
       resume.only == nil ? "Let Xinu Bot work again" : "Do not restart the Mac"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .houseAct(let act):
+      switch act.ability {
+      case "lock": "Unlock \(act.name)"
+      case "cover": "Open \(act.name)"
+      default: "Set \(act.name) once"
+      }
+    case .houseChoice(let thing):
+      if let (least, most) = limits(thing) {
+        "Let \(thing.name) be set between \(least) and \(most)"
+      } else if thing.choice == .always {
+        "Let your bots work \(thing.name)"
+      } else {
+        "Let your bots ask to work \(thing.name)"
+      }
+    case .houseCamera(let camera):
+      "Switch \(camera.on ? "on" : "off") the picture of \(camera.name)"
+    case .houseCameraSound(let camera):
+      "Switch \(camera.on ? "on" : "off") the sound of \(camera.name)"
+    case .houseNetwork: "The server Mac is at your home"
     case .siteFill(let fill): "Sign in to \(site(fill))"
     case .codeSource: CodeWords.title(account)
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
+    case .healthKinds: "Read these numbers from Apple Health"
+    case .ownerPlace: "Let this phone say roughly where you are"
+    case .planLeave(let leave): PlanLeaveWords.title(leave.work, account ?? "your plan")
     case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
@@ -50,7 +75,16 @@ enum OwnerWords {
     case .vaultRekey: "Change the key of your vault"
     case .vaultShow: "Show hidden things of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
+    case .hostedNotice(let notice): "\(notice.host) runs this computer"
+    case .retire(let retire):
+      retire.choice == .copy
+        ? "Leave this computer with your copy" : "Leave this computer without a copy"
+    case .restore(let copy):
+      copy.step == .place ? "Put your copy in place" : "Bring your copy to this computer"
     case .call(let call): "Call \(call.sheet.business) once"
+    case .unlock: "Open Xinu Bot"
+    case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
+    case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
     }
   }
 
@@ -71,9 +105,17 @@ enum OwnerWords {
     case .resume(let resume): resume.only == nil ? "Let it work" : "Do not restart it"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
+    case .houseAct(let act): act.ability == "lock" ? "Unlock" : "Do this once"
+    case .houseChoice(let thing): thing.choice == .ask ? "Let them ask" : "Allow"
+    case .houseCamera(let camera): camera.on ? "Switch on" : "Switch off"
+    case .houseCameraSound(let camera): camera.on ? "Switch on" : "Switch off"
+    case .houseNetwork: "This is my home"
     case .siteFill: "Sign in"
     case .codeSource: "Read these codes"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
+    case .healthKinds: "Read them"
+    case .ownerPlace: "Allow"
+    case .planLeave(let leave): PlanLeaveWords.allow(leave.turnsPerDay)
     case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -88,16 +130,30 @@ enum OwnerWords {
     case .vaultRekey: "Change the key"
     case .vaultShow: "Show on all devices"
     case .mandate: "Let it do this"
+    case .hostedNotice: "I know this"
+    case .retire: "Leave for good"
+    case .restore(let copy): copy.step == .place ? "Put it in place" : "Bring it"
     case .call: CallWords.act
+    case .unlock: "Open"
+    case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
+    case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
     }
   }
 
   /// Nothing brings back what it takes.
   static func isForGood(_ body: OwnerBody) -> Bool {
     switch body {
-    case .purge, .houseRemove: true
+    case .purge, .houseRemove, .retire: true
     default: false
     }
+  }
+
+  private static let others =
+    "Other people may be seen and heard here. In many places they must know of it, above all where there is sound."
+
+  private static func limits(_ thing: OwnerHouseChoice) -> (String, String)? {
+    guard let min = thing.min, let max = thing.max else { return nil }
+    return (HouseSigned.degrees(min), HouseSigned.degrees(max))
   }
 
   /// As the address itself has it: letters of another alphabet would pass for the site that they imitate.
@@ -114,6 +170,11 @@ enum OwnerWords {
         [("Counts for", SpendingLimit(key: limit.limit).line)]
       case .proposal: []
       case .automation: []
+      case .purge(let purge) where purge.refs == [HealthDaysWords.all]:
+        [
+          ("What goes", "Every number on your Mac, and each answer that was made with one"),
+          ("Stays", "What is in Apple Health on your iPhone"), ("Undo", "Not possible"),
+        ]
       case .purge(let purge):
         isAllOfAccounts(purge)
           ? [
@@ -124,6 +185,58 @@ enum OwnerWords {
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .houseAct(let act): [("Thing", act.name)]
+      case .houseChoice(let thing) where thing.choice == .always:
+        [
+          ("Thing", thing.name),
+          ("Your bots", "Open it or turn it on when you ask them to, without a signature"),
+          ("Your routines", "Do the same when you arrive, if you signed the routine"),
+          (
+            "Text from outside",
+            "Gives no orders, and takes nothing from yours. What you did not ask for needs your signature"
+          ),
+        ]
+      case .houseChoice(let thing) where thing.choice == .ask:
+        [
+          ("Thing", thing.name),
+          (
+            "Your bots",
+            "Show you a card when you ask them to open it or turn it on, and you sign it each time"
+          ),
+        ]
+      case .houseChoice(let thing):
+        [
+          ("Thing", thing.name),
+          ("Who can set it", "You, your bots and your routines, without a signature"),
+          ("Beyond that", "You sign each time"),
+        ]
+      case .houseCamera(let camera):
+        camera.on
+          ? [
+            ("Camera", camera.name),
+            ("You", "Look with a tap, for 5 minutes at most"),
+            (
+              "Your bots",
+              "Take one picture when you ask, or when a routine of yours names this camera. A model sees it, and it is kept only if you say so"
+            ),
+            ("Sound", "Stays off"), ("Other people", others),
+          ] : [("Camera", camera.name), ("Sound", "Goes off too")]
+      case .houseCameraSound(let camera):
+        camera.on
+          ? [
+            ("Camera", camera.name), ("When", "Only while you look at its picture"),
+            ("Other people", others),
+          ] : [("Camera", camera.name), ("Picture", "Stays on")]
+      case .houseNetwork(let network):
+        [
+          ("From now on", "I look for your things on the network that the server is on"),
+          (
+            "How long",
+            network.passing == true
+              ? "Until the connection breaks. This network does not say which one it is, so I ask again then"
+              : "For good. I do not ask again at this home"
+          ),
+        ]
       case .siteFill(let fill):
         [
           ("Page", PlainPlace.site(fill.address)),
@@ -140,6 +253,27 @@ enum OwnerWords {
               : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
           ),
           ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
+      case .healthKinds(let health):
+        [
+          (
+            "What is read",
+            HealthDaysWords.list(health.kinds.map { HealthKind(rawValue: $0.rawValue) })
+          ),
+          ("How much", "One number a day for each, and no single measurement"),
+          ("Older days too", health.from.map { "All since \(HealthDaysWords.day($0))" }),
+          ("Goes to", "Your own Mac"),
+          ("Who sees it", "You, and a model that runs on your own Mac. No model in a cloud"),
+        ]
+      case .ownerPlace: NearMeWords.signed
+      case .planLeave(let leave):
+        [
+          ("What may use it", PlanLeaveWords.scope(leave.work)),
+          ("Each day", PlanLeaveWords.amount(leave.turnsPerDay)),
+          (
+            "After that", "Another model that you allow goes on, or the work waits for the next day"
+          ),
+          ("Until", "You stop it on the page Models"),
         ]
       case .export(let export):
         [
@@ -199,7 +333,31 @@ enum OwnerWords {
         ]
       case .vaultDevice: []
       case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
+      case .hostedNotice(let notice): [("Who runs it", notice.host)]
+      case .retire(let retire):
+        [
+          ("What goes", "Your bot, with every chat, file and key on that computer"),
+          (
+            "Your copy", retire.choice == .copy ? "Stays where you put it" : "None. Nothing is left"
+          ),
+          ("Undo", "Not possible"),
+        ]
       case .vaultShow(let show): [("Items", show.items.formatted())]
+      case .restore(let copy):
+        [
+          ("Your copy", CopySet(copy.set).map { "From \(Words.moment($0.at, now: now))" }),
+          (
+            "Files it lacks",
+            copy.step == .place && copy.without > 0 ? copy.without.formatted() : nil
+          ),
+        ]
+      case .unlock, .pin: []
+      case .lock(let lock):
+        lock.isOn
+          ? [
+            ("Closes by itself", "After \(lock.idleMinutes) min without use"),
+            ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
+          ] : [("From then on", "Each act asks for a signature of its own")]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
@@ -213,6 +371,8 @@ enum OwnerWords {
       switch body {
       case .limit(let limit): [("The task", limit.runId)]
       case .linkRelay(let relay): [("The address", relay.url)]
+      case .planLeave(let leave):
+        [("The sign-in", leave.account), ("The routine", leave.work.routine?.slug)]
       case .folder(let folder): [("The whole path", folder.path)]
       case .resolve(let resolve): [("The act", resolve.actionId)]
       case .release(let release): [("Commit", release.commit), ("Digest", release.digest)]
@@ -245,6 +405,12 @@ enum OwnerWords {
         + (device.hostInstalled
           ? " Xinu Host runs on that Mac too, so it approves nothing. Your other devices keep doing that."
           : "")
+    case .retire:
+      "Your bot stops now and does not start again. Then the one who runs the computer removes everything of it there."
+    case .restore(let copy) where copy.step == .place:
+      "The new bot makes way for yours, and every device is removed. You pair again with a new code from the one who runs the computer, and with your recovery key."
+    case .restore:
+      "The files go to the computer as they are, sealed. Nothing there changes before you sign once more."
     default: nil
     }
   }

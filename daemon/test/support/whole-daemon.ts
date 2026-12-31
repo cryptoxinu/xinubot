@@ -31,6 +31,9 @@ import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import type { HostMemory } from './host-memory.ts';
+import { turnBack } from '../../src/update/listener.ts';
+import { takeOperatorBack } from '../../src/update/operator-back.ts';
+import { hostedBy, signNotice } from './hosted.ts';
 import { hearsLeftOut } from './left-out.ts';
 import { until } from './model-lab.ts';
 import { onEnd } from './on-end.ts';
@@ -170,8 +173,11 @@ export async function wholeDaemon(
     background?: boolean;
     /** The model `main` can see pictures. */
     sees?: true;
+    backgroundSees?: true;
     /** `turns` answers also what is asked about an answer that may turn the order down. */
     judge?: true;
+    /** `turns` answers also what the finders ask about new mail. */
+    sorts?: true;
     tools?: Tool[];
     rules?: () => void;
     modelClock?: Clock;
@@ -200,11 +206,14 @@ export async function wholeDaemon(
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     /** The services that the build knows, in the place of its own list. */
     directory?: unknown;
+    googlePicked?: true;
     secrets?: Record<string, string>;
     /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** Bots go on answering a conversation by themselves, whatever the switch of the build says. */
+    answersAlone?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
     vaultUse?: true;
     /** A bot pays at a shop that the test plays, whatever the switch of the build says. */
@@ -236,6 +245,13 @@ export async function wholeDaemon(
     fixtures?: FixtureMap;
     /** What the owner has turned on in Xinu Host. */
     switches?: SwitchMap;
+    /**
+     * This computer belongs to somebody else, who calls themselves so. The phone has signed that, or `isUnsigned`. `back`:
+     * they went back from that build.
+     */
+    hosted?: { operatorName: string; isUnsigned?: true; back?: { from: string; at: number } };
+    /** What is free on the disk for a copy that comes back to it. */
+    freeForCopy?: () => Promise<number>;
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The modules of these names are not there. */
@@ -285,12 +301,15 @@ export async function wholeDaemon(
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
     ...{ ...main, provider: 'fake', model },
     capabilities:
-      o.sees === true && model === 'main' ? ['cache' as const, 'images' as const] : ['cache' as const],
+      (model === 'main' ? o.sees : o.backgroundSees) === true
+        ? ['cache' as const, 'images' as const]
+        : ['cache' as const],
   }));
   const script = new ScriptedProvider(
     {
       models: [...own, ...known],
       ...(o.judge === undefined ? {} : { judge: o.judge }),
+      ...(o.sorts === undefined ? {} : { sorts: o.sorts }),
       ...(typeof turns === 'function' ? { turns: [], answer: turns } : { turns }),
     },
     clock,
@@ -320,6 +339,7 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
+  if (o.hosted !== undefined) mac.hosted = hostedBy(o.hosted.operatorName, o.hosted.back);
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
   mac.vault.releases.now = () => clock.now();
@@ -351,6 +371,7 @@ export async function wholeDaemon(
         ...(isFirst ? o.real?.at : {}),
         ...at,
         ...signs,
+        ...(o.hosted === undefined ? {} : { payer: 'self' as const }),
       });
     }
     const ceilingMicro = o.real?.dayMicro ?? o.ceilingMicro ?? 100_000_000;
@@ -402,11 +423,12 @@ export async function wholeDaemon(
             address,
             hookPort: 0,
             importer: o.importer === true,
-            connections: { directory: o.directory },
+            connections: { directory: o.directory, ...(o.googlePicked && { googlePicked: true }) },
             ...(web === undefined ? {} : { web }),
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.answersAlone === undefined ? {} : { answers: o.answersAlone }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
@@ -416,6 +438,7 @@ export async function wholeDaemon(
           ...(o.tries === undefined ? {} : { tries: o.tries }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
+          ...(o.freeForCopy === undefined ? {} : { freeForCopy: o.freeForCopy }),
           ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),
         },
         () => link,
@@ -440,7 +463,10 @@ export async function wholeDaemon(
       restore: async () => {
         const lock = takeWriterLock(dir);
         try {
-          await placeRestore(link.client, root, { log, version: link.health.appVersion });
+          const version = link.health.appVersion;
+          await takeOperatorBack(link.client, root, { version, now: clock.now() });
+          await turnBack(root, version);
+          await placeRestore(link.client, root, { log, version });
         } catch (e) {
           lock.release();
           throw e;
@@ -502,6 +528,8 @@ export async function wholeDaemon(
     be(() => 'node');
     await phone.pair(host.port('pairing').begin().qr);
     be((d) => String(d['kind']));
+    if (o.hosted !== undefined && o.hosted.isUnsigned !== true)
+      await signNotice(phone, o.hosted.operatorName);
   }
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
     if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));

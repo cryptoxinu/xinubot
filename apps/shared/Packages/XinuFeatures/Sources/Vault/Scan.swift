@@ -119,6 +119,8 @@ struct ScanView: View {
   /// Nil: only what was read can be kept.
   var keepsPhoto: Binding<Bool>?
   var problem: String?
+  /// What was handed over: a photo, or a file that was dropped here.
+  var thing = "photo"
 
   static let device = Compat.isPhone ? "iPhone" : "Mac"
 
@@ -130,7 +132,8 @@ struct ScanView: View {
         if let keepsPhoto {
           Toggle(isOn: keepsPhoto) {
             VStack(alignment: .leading, spacing: Space.hair) {
-              Text("Keep the photo too").font(Letters.message).foregroundStyle(Tint.ink)
+              Text(verbatim: "Keep the \(thing) too").font(Letters.message).foregroundStyle(
+                Tint.ink)
               Text("It is locked on this \(Self.device) and lies in the vault with the rest.")
                 .font(Letters.small).foregroundStyle(Tint.text2)
             }
@@ -171,7 +174,7 @@ struct ScanView: View {
 
   private var title: String {
     switch step {
-    case .reading: "Reading the photo"
+    case .reading: "Reading the \(thing)"
     case .read: "Put this into the vault?"
     case .nothing: "No words found"
     case .kept: "It is in your vault"
@@ -184,6 +187,8 @@ struct ScanView: View {
     case .read(let lines):
       "This \(Self.device) read \(lines == 1 ? "one line" : "\(lines) lines"). "
         + "They go to your Mac, which sorts and locks them. No AI model sees them."
+    case .nothing where thing != "photo":
+      "Nothing in it could be read on this \(Self.device), or it is too long to be one thing."
     case .nothing:
       "Take the photo again with more light and the whole card in it, or type it in."
     case .kept: "Bots ask you each time until you choose something else."
@@ -214,7 +219,7 @@ struct ScanView: View {
 }
 
 /// What has just gone into the vault, as far as this device may show it (R-691).
-enum KeptNow: Equatable {
+enum KeptNow: Equatable, Sendable {
   case here(VaultChip)
   /// Only another device can show it, or none can now.
   case away(isUnseen: Bool)
@@ -258,6 +263,7 @@ struct ScanFoot: View {
   var isSaving = false
   /// The photo can go into the vault although no word of it was read.
   var hasPhoto = false
+  var thing = "photo"
   let save: () -> Void
   let close: () -> Void
 
@@ -267,7 +273,7 @@ struct ScanFoot: View {
       case .reading: ProgressView().frame(maxWidth: .infinity)
       case .nothing where hasPhoto:
         VStack(spacing: Space.s) {
-          Pill("Keep the photo in the vault", size: .large, id: "scan.save", action: save)
+          Pill("Keep the \(thing) in the vault", size: .large, id: "scan.save", action: save)
           Pill("Cancel", .pale, size: .large, id: "scan.done", action: close)
         }
         .disabled(isSaving)
@@ -353,11 +359,12 @@ struct ScanPage: View {
   @State private var space: Slug = VaultAddView.spaces[0]
   @State private var isSaving = false
   @State private var problem: String?
+  @State private var thing = "photo"
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.l) {
       ScanView(
-        step: step, keepsPhoto: original == nil ? nil : $keepsPhoto, problem: problem)
+        step: step, keepsPhoto: original == nil ? nil : $keepsPhoto, problem: problem, thing: thing)
       if asksWhere {
         Picker("Space", selection: $space) {
           ForEach(VaultAddView.spaces, id: \.self) { Text(verbatim: Words.space($0)).tag($0) }
@@ -365,19 +372,17 @@ struct ScanPage: View {
         .pickerStyle(.segmented).accessibilityIdentifier("scan.space")
       }
       ScanFoot(
-        step: step, isSaving: isSaving, hasPhoto: original != nil, save: keep, close: close)
+        step: step, isSaving: isSaving, hasPhoto: original != nil, thing: thing, save: keep,
+        close: close)
     }
     .padding(.horizontal, Space.page).padding(.top, Space.l)
     .frame(maxWidth: Size.column)
     .task {
       do {
         let file = try await photo.load()
-        if VaultFiles.isOn {
-          original = VaultOriginal(
-            data: file.data, name: file.name,
-            type: file.type.preferredMIMEType ?? "application/octet-stream")
-        }
-        text = try await PhotoReader.text(in: file.data)
+        if !file.type.conforms(to: .image) { thing = "file" }
+        if VaultFiles.isOn { original = HandedOver.original(file) }
+        text = try await HandedOver.words(of: file)
         step = .of(text)
       } catch is PhotoReader.NoPicture { step = .nothing } catch {
         (step, problem) = (.nothing, Words.problem(error))

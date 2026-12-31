@@ -96,7 +96,9 @@ import XinuSync
       let scene = try await Scene(.scene("mac.talk"))
       defer { scene.end() }
       let talk = try #require(scene.roster.entry("poppy")?.toOpen)
-      await expectAlike("chat", size, scene.page(.thread(talk.id)))
+      // As tall as the talk: the soft edge under the header, where words of a longer one go, is in no picture.
+      await expectAlike(
+        "chat", size, height: size.isAccessibilitySize ? 1700 : 852, scene.page(.thread(talk.id)))
     }
   }
 
@@ -113,6 +115,14 @@ import XinuSync
       let scene = try await Scene(.scene("mac.work"))
       defer { scene.end() }
       await expectAlike("you", size, height: 1800, scene.page(.you))
+    }
+  }
+
+  @Test(arguments: LookSizes.all) func theModels(size: DynamicTypeSize) async throws {
+    try await at {
+      let scene = try await Scene(.scene("mac.work"))
+      defer { scene.end() }
+      await expectAlike("models", size, height: 1800, scene.page(.models))
     }
   }
 
@@ -193,7 +203,8 @@ import XinuSync
       try await eventually("the digits are here") {
         if case .match = pairing.step { true } else { false }
       }
-      let screen = PairingScreen(pairing: pairing, scanner: demo.scanner, close: {}) { _ in [] }
+      var screen = PairingScreen(pairing: pairing, scanner: demo.scanner, close: {}) { _ in [] }
+      screen.sample = "176677"
       await expectAlike("pairing-digits", size, screen)
       await pairing.answer(match: true)
       try await eventually("both have said yes") { pairing.step == .done }

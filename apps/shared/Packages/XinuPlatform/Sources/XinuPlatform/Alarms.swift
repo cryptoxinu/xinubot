@@ -7,11 +7,14 @@ public enum AlarmPermission: String, Sendable { case allowed, denied, unasked }
 public struct RealAlarm: Sendable, Equatable {
   public let id: UUID
   public let at: Date
+  /// Set: it rings when the clock of this phone next shows this hour and minute, wherever that is. Nil: at the moment.
+  public let clock: DateComponents?
   public let title: String
 
-  public init(id: UUID, at: Date, title: String) {
+  public init(id: UUID, at: Date, clock: DateComponents? = nil, title: String) {
     self.id = id
     self.at = at
+    self.clock = clock
     self.title = title
   }
 }
@@ -28,13 +31,14 @@ public protocol AlarmSetter: Sendable {
   /// Those that it has. Nil when it does not let this app look.
   func standing() async -> Set<UUID>?
   func set(_ alarm: RealAlarm) async throws(AlarmRefusal)
+  /// It goes, also when it sounds at this moment.
   func cancel(_ id: UUID) async
 }
 
 extension AlarmSetter {
   /// The pairing is over: no alarm of it sounds any more.
   public func forget() async {
-    let known = (try? records.read())?.alarms.values.map(\.alarm) ?? []
+    let known = (try? records.read())?.alarms.values.flatMap(\.all) ?? []
     for id in Set(known).union(await standing() ?? []) { await cancel(id) }
     try? records.clear()
   }
@@ -50,7 +54,14 @@ public struct AlarmRecord: Codable, Sendable, Equatable {
   public var command: Int
   public let rev: String
   public var alarm: UUID
-  public let at: Date
+  /// The one that is taking its place. It is named before the system is asked, so that none stands there unknown.
+  public var next: UUID?
+  /// The usual notice stands behind it. An alarm without one keeps nothing silent.
+  public var hasNet: Bool?
+  /// The moment as it was when the alarm was set.
+  public var at: Date
+  /// What the clock is to show, for one that goes with its owner. Nil: it rings at the moment.
+  public var clock: DateComponents?
   public var state: State
   public var reason: AlarmRefusal?
   /// The usual notice of the same firing: its id, and where it leads.
@@ -60,14 +71,15 @@ public struct AlarmRecord: Codable, Sendable, Equatable {
   public var showsWords: Bool
 
   public init(
-    firing: String, command: Int, rev: String, alarm: UUID, at: Date, state: State = .setting,
-    notice: String, url: URL, showsWords: Bool = false
+    firing: String, command: Int, rev: String, alarm: UUID, at: Date, clock: DateComponents? = nil,
+    state: State = .setting, notice: String, url: URL, showsWords: Bool = false
   ) {
     self.firing = firing
     self.command = command
     self.rev = rev
     self.alarm = alarm
     self.at = at
+    self.clock = clock
     self.state = state
     self.notice = notice
     self.url = url
@@ -75,18 +87,30 @@ public struct AlarmRecord: Codable, Sendable, Equatable {
   }
 
   /// The usual notice comes under this id a short time after the alarm, unless that was heard.
-  public var net: String { "\(notice)-net" }
+  public var net: String { Self.net(behind: notice) }
+  public static func net(behind notice: String) -> String { "\(notice)-net" }
+
+  /// Every id under which the system may have it.
+  public var all: [UUID] { [alarm] + (next.map { [$0] } ?? []) }
 
   /// Heard, or stopped by the owner.
   public var isHeard: Bool { state == .rang || state == .stopped }
 
-  /// Whether the alarm speaks for a push with this number, so that the push makes no sound. A record that only says that
-  /// setting had begun counts where the system can be asked and has the alarm. In doubt the push sounds.
-  public func speaks(for command: Int, now: Date, standing: Set<UUID>?) -> Bool {
-    guard self.command >= command, at <= now else { return false }
+  /// When it rings by the clock of this phone. After a journey that is another moment than the one it was set for.
+  func rings(in calendar: Calendar) -> Date { clock.flatMap { calendar.date(from: $0) } ?? at }
+
+  /// Whether the alarm speaks for a push with this number, so that the push makes no sound. The number names one alarm with
+  /// its words and its time, and an alarm of any other says nothing for this one. A record that only says that setting had
+  /// begun counts where the system can be asked and has the alarm. In doubt the push sounds, also where the clock of the
+  /// phone was changed: it may have jumped over the alarm, or not be there yet.
+  public func speaks(
+    for command: Int, now: Date, standing: Set<UUID>?, in calendar: Calendar = .current
+  ) -> Bool {
+    guard self.command == command, at <= now else { return false }
     return switch state {
-    case .set, .rang, .stopped: true
-    case .setting: standing?.contains(alarm) == true
+    case .rang, .stopped: true
+    case .set: hasNet == true && rings(in: calendar) == at
+    case .setting: standing?.contains(alarm) == true && rings(in: calendar) == at
     case .gone, .refused: false
     }
   }
@@ -114,14 +138,26 @@ public struct AlarmBook: Codable, Sendable, Equatable {
   }
 
   /// The list of the system has the last word on what was set. Nil: it could not be read, and all stays as it was noted.
-  public mutating func compare(with standing: Set<UUID>?, now: Date) {
+  /// Without the permission none sounds and none has rung, whatever the system still has.
+  public mutating func compare(
+    with standing: Set<UUID>?, isAllowed: Bool = true, now: Date, in calendar: Calendar = .current
+  ) {
     alarms = alarms.filter { $1.at > now - Self.keep }
-    guard let standing else { return }
+    for (firing, one) in alarms where !isAllowed && (one.state == .setting || one.state == .set) {
+      alarms[firing]?.state = .gone
+    }
+    guard isAllowed, let standing else { return }
+    for (firing, one) in alarms {
+      // Cut off while one took the place of another: the new one counts where it stands, and the old one is unknown then.
+      guard let next = one.next else { continue }
+      if standing.contains(next) { alarms[firing]?.alarm = next }
+      alarms[firing]?.next = nil
+    }
     for (firing, one) in alarms where one.state == .setting || one.state == .set {
       alarms[firing]?.state =
         if standing.contains(one.alarm) {
           .set
-        } else if one.state == .set, one.at <= now {
+        } else if one.state == .set, min(one.at, one.rings(in: calendar)) <= now {
           .rang
         } else {
           .gone

@@ -30,11 +30,13 @@ public final class UpdateDesk: Sendable {
     public var layer: (any TryLaying)?
     /// Whether macOS starts Xinu Host at login. Only then does anything start it after a change of builds (R-542).
     public var startsAtLogin: @Sendable () async -> Bool
+    /// On the computer of another person the operator puts the build in place, and the owner only agrees to it (R-254).
+    public var isHosted: Bool
     public var macos: @Sendable () -> OperatingSystemVersion
     public init(
       state: StateBox, placer: any Placing, clock: any HostClock, version: String, bundleId: String,
       repository: String, staging: URL, tryBuild: URL? = nil, layer: (any TryLaying)? = nil,
-      startsAtLogin: @escaping @Sendable () async -> Bool,
+      startsAtLogin: @escaping @Sendable () async -> Bool, isHosted: Bool = false,
       macos: @escaping @Sendable () -> OperatingSystemVersion = {
         ProcessInfo.processInfo.operatingSystemVersion
       }
@@ -49,6 +51,7 @@ public final class UpdateDesk: Sendable {
       self.tryBuild = tryBuild
       self.layer = layer
       self.startsAtLogin = startsAtLogin
+      self.isHosted = isHosted
       self.macos = macos
     }
   }
@@ -84,7 +87,13 @@ public final class UpdateDesk: Sendable {
 
   func answer(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     do {
+      if parts.isHosted,
+        ![.systemUpdateState, .systemUpdateAgree, .systemUpdateForget].contains(method)
+      {
+        throw PlaceFault.updaterMissing
+      }
       switch method {
+      case .systemUpdateAgree: try agree(try fromJSON(UpdateAgreeParams.self, params).authority)
       case .systemUpdateState: return try jsonValue(try await seen())
       case .systemUpdateOrder:
         try await order(try fromJSON(UpdateOrderParams.self, params))
@@ -139,6 +148,22 @@ public final class UpdateDesk: Sendable {
     let until = parts.clock.millis() + Self.orderLasts
     ordered.withLock {
       $0 = Order(release: r, keyId: p.authority.keyId, until: until, night: p.until)
+    }
+  }
+
+  /// Kept for the status file, and only for this build. The operator's command checks that the image is the one named here.
+  private func agree(_ authority: OwnerSigned) throws {
+    guard parts.isHosted else {
+      throw HelperFailure(.unsupported, "on this Mac an update is ordered, and not agreed to")
+    }
+    guard case .release(let body) = try owner(authority, .release) else {
+      throw PlaceFault.notSigned
+    }
+    guard let new = ReleaseVersion(body.version),
+      ReleaseVersion(parts.version).map({ $0 < new }) ?? false
+    else { throw PlaceFault.notNewer }
+    try parts.state.change {
+      $0.agreed = .init(version: body.version, digest: body.digest, commit: body.commit)
     }
   }
 
@@ -234,32 +259,9 @@ public final class UpdateDesk: Sendable {
     take(change)
   }
 
-  /// The body, when an active key of a device that is still here has signed it, for now, and for the first time.
   private func owner(_ signed: OwnerSigned, _ kind: SignedKind) throws -> OwnerBody {
     let now = parts.clock.millis()
-    return try parts.state.change { state in
-      guard let key = try? AuthorityVerifier.key(signed.keyId, state),
-        verifySignature(signed.body, signed.signature, key.pub),
-        case .owner(let body)? = try? parseSignedBody(signed.body, expected: [kind]),
-        let about = Self.common(body), about.deviceId == key.deviceId
-      else { throw PlaceFault.notSigned }
-      let name = "\(signed.keyId) \(about.nonce)"
-      guard about.epoch == state.epoch, state.used[name] == nil else { throw PlaceFault.notSigned }
-      // It is the owner's, and nobody has done wrong.
-      guard about.expiresAt > now else { throw PlaceFault.signatureLate }
-      state.used[name] = .init(
-        expiresAt: about.expiresAt, digest: sha256Hex(signed.body), operation: "update")
-      return body
-    }
-  }
-  private static func common(_ body: OwnerBody) -> (
-    deviceId: String, epoch: Int, expiresAt: Int, nonce: String
-  )? {
-    switch body {
-    case .release(let b): (b.deviceId, b.epoch, b.expiresAt, b.nonce)
-    case .rollback(let b): (b.deviceId, b.epoch, b.expiresAt, b.nonce)
-    default: nil
-    }
+    return try parts.state.change { try $0.take(signed, kind, for: "update", now: now) }
   }
 
   /// The file that the daemon has fetched. It has no other name than its digest, and is no link.

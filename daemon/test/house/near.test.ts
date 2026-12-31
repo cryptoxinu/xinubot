@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { type AddressInfo, type Server, type Socket, createServer } from 'node:net';
 import { duplexPair } from 'node:stream';
 import { type TestContext, test } from 'node:test';
+import { FakeHue } from '../../../fakes/house/index.ts';
 import type { Logger } from '../../src/log.ts';
 import { sayWaysOut, WaysOut } from '../../src/house/local/ways-out.ts';
 import { type Faces, isFrom, whyNot } from '../../src/house/near/judge.ts';
 import { nearProgram } from '../../src/house/near/program.ts';
+import { simulatedOpen } from '../../src/house/near/send.ts';
 import {
   type Answer,
   LONGEST_TYPE,
@@ -102,10 +104,28 @@ test('house.near.wire: a line of another form is refused, and what stood in it i
       (e: Error) => !e.message.includes('hush'),
     );
   assert.deepEqual(toNear(JSON.stringify({ ...q, ms: 3_000 })), { ...q, ms: 3_000 });
+  const [name, print] = ['ecb5fafffe0a1b2c', 'a'.repeat(64)];
+  for (const cert of [
+    { name, pin: null },
+    { name, pin: print },
+  ])
+    assert.deepEqual(toNear(JSON.stringify({ ...q, cert })), { ...q, cert });
+  for (const cert of [
+    null,
+    true,
+    {},
+    { name },
+    { name, pin: 'aa' },
+    { name: 'a b', pin: null },
+    { pin: print },
+  ])
+    assert.throws(() => toNear(JSON.stringify({ ...q, cert })), /cert/);
   assert.throws(() => fromNear('{"id":1,"failed":"no idea"}'), TypeError);
   // The program has read what a stranger said, so no more is taken from it than it may say.
   const answer = { id: 1, status: 200, type: 'text/plain', body: '' };
   assert.deepEqual(fromNear(JSON.stringify(answer)), answer);
+  assert.deepEqual(fromNear(JSON.stringify({ ...answer, seal: print })), { ...answer, seal: print });
+  assert.throws(() => fromNear(JSON.stringify({ ...answer, seal: 'what it likes' })), TypeError);
   for (const bad of [
     ...[{ status: 99 }, { status: 600 }, { status: 200.5 }, { status: '200' }],
     ...[{ type: 'x'.repeat(LONGEST_TYPE + 1) }, { body: 'x'.repeat(350_000) }],
@@ -162,7 +182,7 @@ interface Started {
 const fromHere = (address: string, on: string): boolean => address === '127.0.0.1' && on === 'lo';
 async function started(
   t: TestContext,
-  d: Device,
+  d: Pick<Device, 'port'>,
   faces: () => Faces = () => HOME,
   isFromIt = fromHere,
 ): Promise<Started> {
@@ -184,7 +204,16 @@ async function started(
     if ('event' in m) isReady = true;
     else answers.get(m.id)?.(m);
   });
-  nearProgram({ stream: its, host: itsHost, port: d.port, faces, isFrom: isFromIt, clock, log });
+  nearProgram({
+    open: simulatedOpen,
+    stream: its,
+    host: itsHost,
+    port: d.port,
+    faces,
+    isFrom: isFromIt,
+    clock,
+    log,
+  });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(isReady, false, 'before the first word of Xinu Host it would refuse every device');
   sayWaysOut(host, null);
@@ -308,6 +337,36 @@ test('house.near.refuses: once its time is over a request is not dialled, and ge
   assert.equal(d.said, '');
   sleeps = () => undefined;
   assert.equal(failed(await p.ask({ by: p.clock.now() + 5_000 })), 'answered 200');
+});
+
+test('house.near.seal: over TLS the certificate is looked at first, and whoever shows another one gets no byte of the request', async (t) => {
+  const bridge = new FakeHue();
+  bridge.keys.add('hush');
+  t.after(bridge.off);
+  const asks = async (cert: NonNullable<Send['cert']>): Promise<Answer> => {
+    const p = await started(t, { port });
+    p.routers([]);
+    const headers = [['hue-application-key', 'hush']] as const;
+    return p.ask({ path: '/clip/v2/resource/light', headers, cert });
+  };
+  let port = (await bridge.on()).port ?? 0;
+  const first = await asks({ name: bridge.id, pin: null });
+  assert.ok('status' in first && first.seal !== undefined, failed(first));
+  assert.equal(first.status, 200);
+  assert.equal(failed(await asks({ name: bridge.id.toUpperCase(), pin: first.seal })), 'answered 200');
+  assert.equal(bridge.asked.length, 2);
+  // It has the right print and another name, or the name and another print.
+  assert.equal(failed(await asks({ name: 'ecb5fafffe000000', pin: first.seal })), 'stranger');
+  assert.equal(failed(await asks({ name: bridge.id, pin: 'a'.repeat(64) })), 'stranger');
+  await bridge.off();
+  port = (await bridge.on()).port ?? 0;
+  assert.equal(failed(await asks({ name: bridge.id, pin: first.seal })), 'stranger', 'after a reset');
+  assert.equal(bridge.asked.length, 2, 'none of these was told anything');
+  // What speaks no TLS there is no bridge.
+  const plain = await device(t);
+  port = plain.port;
+  assert.equal(failed(await asks({ name: bridge.id, pin: null })), 'no_answer');
+  assert.doesNotMatch(plain.said, /hush/);
 });
 
 test('house.near.answers: a redirect is not followed, and what is too large, packed or no HTTP is not given on', async (t) => {

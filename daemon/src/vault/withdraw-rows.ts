@@ -6,7 +6,7 @@ import { withoutDigests } from '../errands/withdraw.ts';
 import { inWords } from '../file-jobs/rows.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
-import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
+import type { BlobStore, CardContent, EventRow, Row, Tx } from '../store/index.ts';
 import { type Source, sourceId } from './items.ts';
 import type { Reach } from './reach.ts';
 import { rewriteDrafts } from './withdraw-drafts.ts';
@@ -20,10 +20,13 @@ interface Changed {
   /** An approval that waits for the owner's word on something else. */
   waits: { actions: ReadonlySet<string> };
 }
+/** The first and the last number, both along. */
+export type Within = readonly [number, number];
 interface RowsOf {
   /** What the owner said and what is written as it is from here on. */
   said: readonly Source[];
   since: number;
+  blobs: Pick<BlobStore, 'dropNow'>;
 }
 
 const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
@@ -39,52 +42,81 @@ export class Rows {
   readonly #o: RowsOf;
   readonly #reach: Reach;
   readonly #list: string;
-  /** What the owner said, as it stands now: messages by their blocks, cards by their answer. */
-  readonly #said = new Map<string, Json>();
-  readonly #owners: ReadonlySet<string>;
+  /** What the owner said and is written anew, by its id. */
+  readonly #sources: ReadonlyMap<string, Source>;
+  /** The same as it stands now: messages by their blocks, cards by their answer. */
+  readonly #said = new Map<string, Json | undefined>();
+  readonly #owners = new Map<string, boolean>();
   readonly #blank: ReadonlyMap<string, boolean>;
   readonly #reworded = new Set<string>();
-  /** Messages of the owner with a file whose name had the words. */
-  readonly #renamed = new Map<string, MessageBlock[]>();
 
   constructor(t: Tx, w: Changed, o: RowsOf, reach: Reach) {
     [this.#t, this.#w, this.#o, this.#reach] = [t, w, o, reach];
     this.#list = JSON.stringify(w.threads);
-    this.#owners = new Set(
-      this.#rows(
-        `SELECT id FROM messages WHERE thread_id ${inThreads} AND role = 'owner' AND source = 'owner'`,
-      ).map((m) => String(m['id'])),
-    );
+    this.#sources = new Map(o.said.map((s) => [sourceId(s), s]));
     this.#blank = new Map(w.actions.map((a) => [a.id, a.waited]));
-    for (const s of o.said) {
-      const [table, column] = 'messageId' in s ? ['messages', 'blocks'] : ['cards', 'body'];
-      const row = t.prepare(`SELECT ${column} AS said FROM ${table} WHERE id = ?`).get([sourceId(s)]);
-      if (row !== undefined) this.#said.set(sourceId(s), parsed(row['said']));
-    }
-    this.#attached();
+  }
+
+  /** The conversations, cards and views that say something else now. */
+  get reworded(): string[] {
+    return [...this.#reworded];
+  }
+  #saidIn(id: string): Json | undefined {
+    const s = this.#sources.get(id);
+    if (s === undefined || this.#said.has(id)) return this.#said.get(id);
+    const [table, column] = 'messageId' in s ? ['messages', 'blocks'] : ['cards', 'body'];
+    const row = this.#t.prepare(`SELECT ${column} AS said FROM ${table} WHERE id = ?`).get([id]);
+    const said = row === undefined ? undefined : parsed(row['said']);
+    this.#said.set(id, said);
+    return said;
+  }
+  #isOwners(id: string): boolean {
+    const known = this.#owners.get(id);
+    if (known !== undefined) return known;
+    const row = this.#t
+      .prepare("SELECT 1 AS n FROM messages WHERE id = ? AND role = 'owner' AND source = 'owner'")
+      .get([id]);
+    this.#owners.set(id, row !== undefined);
+    return row !== undefined;
   }
 
   /** The names of the files that the owner has sent. `first` writes their texts, and a name has no place in any. */
-  #attached(): void {
+  attached(within?: Within): string[] {
+    const renamed: string[] = [];
     for (const m of this.#rows(
       `SELECT id, thread_id, blocks FROM messages
        WHERE thread_id ${inThreads} AND role = 'owner' AND source = 'owner' AND instr(blocks, '"attachment"') > 0`,
+      within,
     )) {
       const [id, threadId] = [String(m['id']), String(m['thread_id'])];
       const blocks = parsed(m['blocks']) as unknown as MessageBlock[];
       const swaps = this.#reach.least(threadId);
       const next = blocks.map((b) => (b.type === 'attachment' ? { ...b, name: swapped(b.name, swaps) } : b));
       if (isSame(next, blocks)) continue;
+      this.#t.rewriteMessage(id, next);
       this.#said.set(id, next as unknown as Json);
-      this.#renamed.set(id, next);
       this.#reworded.add(threadId);
+      renamed.push(id);
     }
+    return renamed;
   }
 
+  /** All of it at once. */
   change(): { seqs: number[]; reworded: string[] } {
-    const seqs = this.#t.rewriteEvents(null, (p, e) => this.#event(p, e), this.#w.threads);
-    this.#messages();
-    this.#cards();
+    this.attached();
+    const seqs = this.events();
+    this.messages();
+    this.cards();
+    this.others();
+    this.files();
+    return { seqs, reworded: this.reworded };
+  }
+  /** `within`: only the events of these numbers. */
+  events(within?: Within): number[] {
+    return this.#t.rewriteEvents(null, (p, e) => this.#event(p, e), this.#w.threads, within);
+  }
+  /** What a conversation has beside its messages and cards. */
+  others(): void {
     this.#titles();
     this.#t.rewriteUnsent(this.#w.threads, (v, threadId) => swapped(v, this.#reach.least(threadId)));
     this.#views();
@@ -92,15 +124,17 @@ export class Rows {
     this.#taught();
     rewriteDrafts(this.#t, this.#list, this.#reach, (action) => this.#w.waits.actions.has(action));
     this.#edits();
-    this.#files();
     this.#jobs();
+    this.#desk();
+    this.#documents();
     this.#found();
     this.#made();
-    return { seqs, reworded: [...this.#reworded] };
   }
 
-  #rows(sql: string): Row[] {
-    return this.#t.prepare(sql).all([this.#list]);
+  /** `within`: only the rows of these numbers in their table. */
+  #rows(sql: string, within?: Within): Row[] {
+    if (within === undefined) return this.#t.prepare(sql).all([this.#list]);
+    return this.#t.prepare(`${sql} AND rowid BETWEEN ?2 AND ?3`).all([this.#list, ...within]);
   }
 
   #event(
@@ -110,12 +144,12 @@ export class Rows {
     if (!isObject(payload)) return payload;
     const { message, messageId, blockIndex, card, actionId } = payload;
     const all = this.#reach.at(threadId, at);
-    if (isObject(message) && this.#owners.has(wordOf(message['id']))) {
-      const blocks = this.#said.get(wordOf(message['id']));
+    if (isObject(message) && this.#isOwners(wordOf(message['id']))) {
+      const blocks = this.#saidIn(wordOf(message['id']));
       return blocks === undefined ? payload : { ...payload, message: { ...message, blocks } };
     }
-    if (type === 'message.block' && this.#owners.has(wordOf(messageId))) {
-      const block = (this.#said.get(wordOf(messageId)) as Json[] | undefined)?.[Number(blockIndex)];
+    if (type === 'message.block' && this.#isOwners(wordOf(messageId))) {
+      const block = (this.#saidIn(wordOf(messageId)) as Json[] | undefined)?.[Number(blockIndex)];
       return block === undefined ? payload : { ...payload, block };
     }
     if (isObject(card)) {
@@ -139,7 +173,7 @@ export class Rows {
     if (next['record'] !== undefined) next['record'] = withoutDigests(body['record'], next['record']);
     // It names the digest of what was to be sent.
     if (next['digestInput'] !== undefined && this.#blank.has(action)) return { ...next, digestInput: '' };
-    const said = this.#said.get(id);
+    const said = this.#saidIn(id);
     if (!isObject(said) || typeof body['answer'] !== 'string') return next;
     const { answer, answerRanges } = said as unknown as QuestionCard;
     delete next['answerRanges'];
@@ -150,11 +184,12 @@ export class Rows {
     };
   }
 
-  #messages(): void {
-    for (const [id, blocks] of this.#renamed) this.#t.rewriteMessage(id, blocks);
+  /** What others than the owner wrote. */
+  messages(within?: Within): void {
     for (const m of this.#rows(
       `SELECT id, thread_id, blocks, created_at FROM messages
        WHERE thread_id ${inThreads} AND NOT (role = 'owner' AND source = 'owner')`,
+      within,
     )) {
       const blocks = parsed(m['blocks']);
       const next = swapped(blocks, this.#reach.at(String(m['thread_id']), Number(m['created_at'])), {
@@ -166,13 +201,14 @@ export class Rows {
     }
   }
 
-  #cards(): void {
+  cards(within?: Within): void {
     const changed = this.#t.prepare(
       `SELECT max(at) AS at FROM events WHERE type = 'card.updated' AND thread_id = ?
          AND json_extract(payload, '$.card.id') = ?`,
     );
     for (const c of this.#rows(
       `SELECT id, thread_id, kind, body, fallback, created_at FROM cards WHERE thread_id ${inThreads}`,
+      within,
     )) {
       const [id, threadId] = [String(c['id']), String(c['thread_id'])];
       let at = Number(c['created_at']);
@@ -231,18 +267,21 @@ export class Rows {
 
   /** What a run made of a task that the owner taught, and what the buttons of a question about one do. */
   #taught(): void {
+    /** The runs whose pages can show it. Nobody can take a word out of a page that was kept, so it goes whole. */
+    const shown = new Set<string>();
     for (const x of this.#rows(
-      `SELECT x.id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
+      `SELECT x.id, x.run_id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
        WHERE r.thread_id ${inThreads}`,
     )) {
       const plan = parsed(x['plan']);
       // It can be put right until the run ends.
       const at = typeof x['at'] === 'number' ? x['at'] : Infinity;
       const next = swapped(plan, this.#reach.at(String(x['thread']), at));
-      if (!isSame(next, plan))
-        this.#t
-          .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
-          .run([JSON.stringify(next), String(x['id'])]);
+      if (isSame(next, plan)) continue;
+      shown.add(String(x['run_id']));
+      this.#t
+        .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
+        .run([JSON.stringify(next), String(x['id'])]);
     }
     for (const x of this.#rows(
       `SELECT x.*, r.thread_id AS thread FROM task_offers x JOIN runs r ON r.id = x.run_id WHERE r.thread_id ${inThreads}`,
@@ -251,7 +290,11 @@ export class Rows {
       const isIn = (c: Json): boolean => !isSame(swapped(c, swaps, { whole: 'all' }), c);
       const of = (c: string): Json => parsed(x[c] ?? 'null');
       const [kind, link] = [String(x['kind']), String(x['link'] ?? '')];
-      if (![of('fields'), of('total'), of('cash'), kind, link].some(isIn)) continue;
+      const isTold = [of('fields'), of('total'), of('cash'), kind, link].some(isIn);
+      // A page can show it beside the rows that were read of it, once it was said in this talk.
+      const isAfter = this.#reach.isHere(String(x['thread'])) && Number(x['seen_at']) >= this.#o.since;
+      if (isTold || isAfter) shown.add(String(x['run_id']));
+      if (!isTold) continue;
       // A sum is whole or not there: half of one would be compared as another.
       this.#t
         .prepare(
@@ -262,6 +305,17 @@ export class Rows {
           ...[String(swapped(kind, swaps)), JSON.stringify(swapped(of('fields'), swaps))],
           ...[isIn(of('total')) ? 1 : 0, isIn(of('cash')) ? 1 : 0, isIn(link) ? 1 : 0, String(x['id'])],
         ]);
+    }
+    // A row that still answered was copied into a later run, with the page beside it.
+    const pages = this.#t
+      .prepare(
+        `SELECT id, capture FROM task_offers WHERE capture IN (
+           SELECT capture FROM task_offers WHERE run_id IN (SELECT value FROM json_each(?)))`,
+      )
+      .all([JSON.stringify([...shown])]);
+    for (const { id, capture } of pages) {
+      this.#t.prepare('UPDATE task_offers SET capture = NULL WHERE id = ?').run([String(id)]);
+      this.#o.blobs.dropNow(this.#t, String(capture));
     }
     for (const x of this.#rows(
       `SELECT x.rowid AS n, x.wish, c.thread_id AS thread, c.created_at AS at FROM taught x JOIN cards c ON c.id = x.card_id
@@ -301,7 +355,7 @@ export class Rows {
   }
 
   /** The names of files in the space. One that is found by such a path is forgotten, and known anew when it is read. */
-  #files(): void {
+  files(): void {
     for (const f of this.#rows(
       `SELECT id, thread_id, place, name FROM doc_files WHERE space IN (SELECT space FROM threads WHERE id ${inThreads})`,
     )) {
@@ -329,6 +383,45 @@ export class Rows {
         this.#t
           .prepare('UPDATE file_jobs SET args = ?, checks = ?, outputs = ?, fault = ? WHERE id = ?')
           .run([...next, String(j['id'])]);
+    }
+  }
+
+  /** What ran in the bot's own Mac, and what its projects are called. */
+  #desk(): void {
+    for (const [table, columns, time] of DESK_TEXTS)
+      for (const x of this.#rows(
+        `SELECT id, thread_id, ${time} AS at, ${columns.join(', ')} FROM ${table} WHERE thread_id ${inThreads}`,
+      )) {
+        const swaps = this.#reach.at(String(x['thread_id']), Number(x['at'] ?? Infinity));
+        for (const column of columns) {
+          const was = x[column];
+          const next = typeof was === 'string' ? swapped(was, swaps) : was;
+          if (next !== was)
+            this.#t
+              .prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`)
+              .run([String(next), String(x['id'])]);
+        }
+      }
+  }
+  /** The documents that a bot composed: their names, and what stands in each version. A file that was built stays. */
+  #documents(): void {
+    for (const d of this.#rows(`SELECT id, thread_id, title FROM documents WHERE thread_id ${inThreads}`)) {
+      const swaps = this.#reach.at(String(d['thread_id']), Infinity);
+      const title = swapped(String(d['title']), swaps);
+      if (title !== d['title'])
+        this.#t.prepare('UPDATE documents SET title = ? WHERE id = ?').run([title, String(d['id'])]);
+    }
+    for (const v of this.#rows(
+      `SELECT v.rowid AS row, d.thread_id, v.tree, v.fields, v.findings, v.created_at FROM doc_versions v
+         JOIN documents d ON d.id = v.doc_id WHERE d.thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(v['thread_id']), Number(v['created_at']));
+      const was = ['tree', 'fields', 'findings'].map((c) => parsed(v[c]));
+      const next = was.map((x) => swapped(x, swaps, { whole: 'all' }));
+      if (!isSame(next, was))
+        this.#t
+          .prepare('UPDATE doc_versions SET tree = ?, fields = ?, findings = ? WHERE rowid = ?')
+          .run([...next.map((x) => JSON.stringify(x)), Number(v['row'])]);
     }
   }
 
@@ -402,6 +495,10 @@ const OWN_STAY = { chips: true, owner: null } as const;
 const THREAD = '(SELECT v.thread_id FROM views v WHERE v.id = view_id)';
 const OF_VIEW = `view_id IN (SELECT id FROM views WHERE thread_id ${inThreads})`;
 const NEWEST = '(SELECT max(r.created_at) FROM view_revs r WHERE r.view_id = views.id)';
+const DESK_TEXTS = [
+  ['desk_projects', ['name', 'repository', 'hosts'], 'created_at'],
+  ['desk_jobs', ['command', 'left_over'], 'ended_at'],
+] as const;
 const VIEW_TEXTS = [
   ['views', 'title', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],
   ['views', 'name', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],

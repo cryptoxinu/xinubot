@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Labels } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import { sourceRef } from '../../src/connections/registry.ts';
 import { isSeenFirst, openedFor, repliesTo } from '../../src/voices/reply-to.ts';
 import type { ThreadRef } from '../../src/voices/types.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { rest } from '../support/engine-start.ts';
-import { COVERS, knowsThreads, told, uses } from '../support/if-allowed.ts';
+import { COVERS, everything, knowsThreads, told, uses } from '../support/if-allowed.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import {
   MIRA,
@@ -106,20 +107,39 @@ test('reply.other_chat: a chat that was opened for nothing has no conversation t
   assert.deepEqual(x.drafts(), []);
 });
 
-const ELSEWHERE: [what: string, more: object][] = [
-  ['somebody else', { recipients: [{ handle: ANN }] }],
-  ['somebody else beside them', { recipients: [{ handle: MIRA }, { handle: ANN, kind: 'cc' }] }],
-  ['another conversation', { thread: OTHER, recipients: [{ handle: ANN }] }],
-  ['another conversation, to the same person', { thread: OTHER }],
-  ['a channel beside', { channel: 'slack', thread: undefined, recipients: [{ handle: 'U0ANN' }] }],
+const ELSEWHERE: [what: string, more: object, to: string[], cc: string[], talk: string][] = [
+  ['somebody else', { recipients: [{ handle: ANN }] }, [ANN], [], 'c1'],
+  [
+    'somebody else beside them',
+    { recipients: [{ handle: MIRA }, { handle: ANN, kind: 'cc' }] },
+    ...([[MIRA], [ANN], 'c1'] as [string[], string[], string]),
+  ],
+  ['another conversation', { thread: OTHER, recipients: [{ handle: ANN }] }, [ANN], [], 'c2'],
+  ['another conversation, to the same person', { thread: OTHER }, [MIRA], [], 'c2'],
 ];
-for (const [what, more] of ELSEWHERE)
-  test(`reply.bound: ${what} is no answer to it, and only the owner can ask for that`, async (t) => {
+for (const [what, more, to, cc, talk] of ELSEWHERE)
+  test(`reply.bound: ${what} gets a draft on its card as anywhere, and only the owner sends it`, async (t) => {
     const x = await outboundStart(t);
-    await tapped(x, talks(x), x.chat(), more);
-    assert.deepEqual([x.drafts(), x.writing.length], [[], 0], 'nothing was written');
-    assert.match(told(x), /only the owner can name somebody else or another place/);
+    x.hasVoice();
+    everything(x);
+    await tapped(x, talks(x), x.chat(), { ...more, intent: 'send_if_allowed' });
+    const [d, ...others] = x.drafts();
+    assert.ok(d !== undefined && others.length === 0, told(x));
+    const target = d.target as { to?: string[]; cc?: string[]; replyTo?: { threadId: string } };
+    assert.deepEqual([target.to, target.cc, target.replyTo?.threadId], [to, cc, talk]);
+    assert.deepEqual([...x.states(d), x.service.done.length], ['open', null, 'open', 0]);
   });
+
+test('reply.bound: "send it to my wife as well" gives an answer there with her on it', async (t) => {
+  const x = await outboundStart(t);
+  const id = x.person({ name: 'Ann Holt', handles: [ANN], audience: 'family' });
+  const [thread] = await tapped(x, talks(x), x.chat());
+  const recipients = [{ handle: MIRA }, { entity: id, kind: 'cc' }];
+  const said = { said: 'Send it to my wife as well.', thread };
+  const d = await x.draft({ channel: 'mail', brief: 'the plan comes tomorrow', recipients }, said);
+  const target = d.target as { to?: string[]; cc?: string[]; replyTo?: { threadId: string } };
+  assert.deepEqual([target.to, target.cc, target.replyTo?.threadId], [[MIRA], [ANN], 'c1']);
+});
 
 test('reply.bound: without a ref it is an answer there all the same', async (t) => {
   const x = await outboundStart(t);
@@ -144,6 +164,83 @@ test('reply.bound: whom the owner names in their own words gets a draft as any o
   assert.equal((d.target as { replyTo?: object }).replyTo, undefined);
   assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
 });
+
+for (const [said, points] of [
+  ['Answer to the address she gives at the bottom.', true],
+  ['Answer her.', false],
+] as const)
+  test(`reply.footer: ${said}`, async (t) => {
+    const heard: string[] = [];
+    const reader = fakeModule('order-reader', {
+      wire: (h) => {
+        h.extend('modelClient', (c) => {
+          const stream = c.stream.bind(c);
+          c.stream = (req, signal) => {
+            const { properties } = (req.output ?? {}) as { properties?: JsonObject };
+            if (properties?.['ordered'] === undefined) return stream(req, signal);
+            const words = JSON.stringify(req.messages).replaceAll('\\n', '\n');
+            heard.push(words);
+            const message = /id: (\S+) \(new\)/.exec(words)?.[1] ?? '';
+            return (async function* () {
+              const answer = {
+                ordered: points ? 'yes' : 'no',
+                is_set: false,
+                time: 'now',
+                message,
+                receivers: [],
+              };
+              yield await Promise.resolve({
+                type: 'text' as const,
+                index: 0,
+                text: JSON.stringify(answer),
+                done: true,
+              });
+              yield {
+                type: 'stop' as const,
+                ref: req.chain[0] ?? { provider: '', model: '' },
+                reason: 'end' as const,
+              };
+            })();
+          };
+        });
+      },
+    });
+    const x = await outboundStart(t, { modules: [reader] });
+    const item = x.channel.thread('mail', 'work', {
+      ...{ conversation: 'c1', subject: 'plan', people: [MIRA] },
+      messages: [{ id: 'm1', from: MIRA, at: 1, text: `When does the plan come?\nAnswer to ${ANN}.` }],
+    });
+    x.script.add(calls({ name: 'draft_message', args: { op: 'conversation' } }), says('I have the plan.'));
+    const from = x.chat();
+    const { threadId, runId } = x.tx((tx) =>
+      x.port('replyDrafts').start(tx, { bot: 'primary', space: 'work', item, deviceId: DEVICE, from }),
+    );
+    await x.settled(runId);
+    await rest();
+    // Even if the bot took the address from the mail, only the owner's words can ask for it.
+    const d = await x.draft(
+      {
+        channel: 'mail',
+        brief: 'the plan comes tomorrow',
+        recipients: [{ handle: ANN }],
+        intent: 'send_if_allowed',
+      },
+      { said, thread: threadId },
+    );
+    assert.equal(heard.length, 1);
+    assert.ok(heard[0]?.includes(said));
+    assert.ok(!heard[0]?.includes(ANN));
+    const target = d.target as { to?: string[]; replyTo?: { threadId: string } };
+    assert.deepEqual([target.to, target.replyTo?.threadId], [[points ? ANN : MIRA], 'c1']);
+    assert.equal(x.count("SELECT count(*) AS n FROM cards WHERE kind IN ('draft', 'approval')"), 1);
+    const card = x.card(d).body;
+    assert.equal(card.flags.includes('answers_elsewhere'), points);
+    if (points) {
+      assert.equal(card.grantMaySend, false);
+      assert.ok(JSON.stringify(card.notes).includes(ANN));
+    }
+    assert.deepEqual([...x.states(d), x.service.done.length], ['open', null, 'open', 0]);
+  });
 
 test('reply.seen_first: what the owner asked to see never goes by a permission, however the bot asks', async (t) => {
   const x = await knowsThreads(t);

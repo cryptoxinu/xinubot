@@ -58,6 +58,8 @@ export interface Run {
   /** The leg it is in, from 1. Absent: it works in none, and a limit of its steps ends it. */
   leg?: number;
   inputSeq: number;
+  /** How far the run above had read when it began this one. Absent: there is none, or it is from before that was kept. */
+  aboveReadTo?: number;
   createdAt: number;
   /** The mandate it works for (R-153): its terms and its balance alone count. */
   mandate?: string;
@@ -79,6 +81,8 @@ export interface Run {
 
 /** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
 export interface AutomationWork {
+  /** Separate events can ask the same question about different things. */
+  isEvent?: true;
   /** `<tool>`, `<tool>.<operation>` or `mcp:<server>`. Its runs have no others, beside those that tell the owner. */
   tools: string[];
   perRunMicro: number;
@@ -160,8 +164,38 @@ export const isUnseen = (r: Pick<Receipt, 'ref'> | undefined): boolean => r?.ref
 export const endedUnseen = ({ receipt, receiptLevel, target }: Action): boolean =>
   isUnseen(receipt) ||
   (target['online'] === true && receiptLevel === 'submitted' && receipt?.ref['part'] !== true);
+/**
+ * What the receipt of a confirmed action says of its end, where it says that nobody knows it. No run ends for one of these and
+ * no card asks the owner. `unverified`: a site has it, and the page shows the rest. `asked`: somebody was asked to do it, and no
+ * look can ever show whether they did. `awaited`: things of the home have not said yet that they did it, and `ref.awaits`
+ * names what is still to come (`ActionStates.correct`).
+ */
+export type OpenEnd = 'unverified' | 'asked' | 'awaited';
+export function openEnd(r: Pick<Receipt, 'ref'> | undefined): OpenEnd | null {
+  const { outcome, awaits }: JsonObject = r?.ref ?? {};
+  if (Array.isArray(awaits)) return 'awaited';
+  return outcome === 'unverified' || outcome === 'asked' ? outcome : null;
+}
+
+/** What a look has found that an effect did beside its own work, as its receipt names it. */
+const STRAYED = {
+  hit: 'It came into other rows than its own',
+  misplaced: 'The new rows stand between others than they were meant for',
+  notKnown: 'Nobody can say what became of',
+} as const;
+/**
+ * The places that it hit, in words. They hold names and values out of a file, so whatever says them is as private and as
+ * untrusted as the action.
+ */
+export const strayedIn = ({ receipt }: Pick<Action, 'receipt'>): string[] =>
+  Object.entries(STRAYED).flatMap(([key, says]) => {
+    const all = receipt?.ref[key];
+    return Array.isArray(all) && all.length > 0 ? [`${says}: ${all.map(String).join('; ')}`] : [];
+  });
 
 export interface NewAction {
+  /** Its name, when another one that is made with it has to name it (`XTarget.follows`). Without it the engine gives one. */
+  id?: string;
   runId: string;
   stepId: string;
   tool: string;
@@ -241,11 +275,20 @@ export interface EffectSpec {
    * What it did can show itself late, so its look-up may say `not_yet` and `unsure`. One whose card is out is looked at
    * again with growing pauses for a week, also after a start and after a pause of everything.
    */
-  comesLate?: true;
+  comesLate?: true | ((a: Action) => boolean);
   /** What the outcome card calls the subject of the change, e.g. `your mail`. */
   about?: string;
   costMicro?(a: Action): number;
 }
+
+export const comesLate = (spec: EffectSpec | null | undefined, a: Action): boolean =>
+  typeof spec?.comesLate === 'function' ? spec.comesLate(a) : spec?.comesLate === true;
+
+/**
+ * Thrown by a `precheck` when nothing is wrong but the moment, as with a Mac that is locked. What the owner has approved stays
+ * so, and the engine tries it again until its approval ends.
+ */
+export class NotNow extends XinuError {}
 
 /** Thrown by an effect only when it is proved that nothing happened outside. */
 export class EffectNotApplied extends Error {
@@ -300,9 +343,14 @@ export interface Effects {
 /** The lease behind a transition, if any. With `runId` it is good for the actions of that run alone. */
 export type Gen = { run: number; runId?: string } | { actionLease: string } | null;
 
+export type Authority = 'policy' | `grant:${string}` | `approval:${string}` | `answer:${string}`;
 /** The only writer of `actions.state`. Any other transition throws `conflict`. */
 export interface ActionStates {
-  approve(t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen): void;
+  /**
+   * `answer:`: the words that the owner has typed on the card of a question, for those whom it names. `waits`: a send of a bot
+   * that the owner can take back for as long as one of theirs (R-164).
+   */
+  approve(...a: [t: Tx, id: string, by: Authority, gen: Gen, waits?: boolean]): void;
   refuse(t: Tx, id: string, reason: string, gen: Gen): void;
   expire(t: Tx, id: string): void;
   supersede(t: Tx, id: string, reason: string): void;
@@ -311,6 +359,12 @@ export interface ActionStates {
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
   resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref?: JsonObject): void;
+  /** Of a confirmed action whose receipt is `awaited`: more of it has shown itself since. */
+  correct(t: Tx, id: string, r: Receipt): void;
+  /** Of a mail that is being labelled: the ids of labels that had to be made for it, before the mail itself changes. */
+  keepLabelIds(t: Tx, id: string, ids: readonly (string | null)[]): void;
+  /** Ends the time in which an approved send can be taken back. */
+  release(t: Tx, id: string): void;
 }
 
 export interface ActionPurge {
@@ -416,7 +470,11 @@ export interface LinkedRunsPort {
   /** What the root of this run may still give away: its limit, less what is spent and what its children may still spend. */
   left(r: Pick<Tx, 'prepare'>, runId: string): number;
   /** News for whoever works in the thread of that run; when nobody does, for a run of its own. */
-  tell(t: Tx, runId: string, input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' }>): void;
+  tell(
+    t: Tx,
+    runId: string,
+    input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' | 'mac_job' }>,
+  ): void;
   /** The call that waited for this run goes on without it: its end comes as an input. */
   answerLater(t: Tx, runId: string): void;
   /** In the caller's transaction: the run and all below it start nothing more. `EngineControl.cancel` has to follow. */
@@ -450,6 +508,8 @@ export interface RunPlanner {
 /** As what a run in legs waits with `needs: limit`. `provider`: no model answers now, and it goes on by itself. */
 export type HoldReason = 'budget' | 'deadline' | 'no_progress' | 'paused' | 'mandate';
 export const PROVIDER = 'provider';
+/** Why a run ended that has waited for a model for as long as it may. */
+export const NO_MODEL = 'no_model';
 /** The way of a run in legs from one leg to the next, for its worker. Each part stands after a crash. */
 export interface Legs {
   /** The leg that is over while the next one is not open. Null: the present one goes on. */
@@ -470,6 +530,8 @@ export type InputEvent =
   | { kind: 'child'; runId: string; state: RunState }
   /** A task that this run or one before it in the thread handed on has ended. */
   | { kind: 'task'; taskId: string }
+  /** Something that a run of this thread had left running in the bot's own Mac has ended (L60c). */
+  | { kind: 'mac_job'; jobId: string; restart?: true }
   /** A word of the run above to its child. */
   | { kind: 'peer'; messageId: string }
   | { kind: 'decision'; actionId: string; result: string }
@@ -505,7 +567,15 @@ export interface RunContext {
   /** Of a run that works in legs. */
   legs?: Legs;
   beginStep(s: { kind: 'model' | 'tool'; tool?: string; operation?: string; argsDigest?: string }): Step;
-  endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
+  endStep(
+    id: string,
+    r: {
+      status: 'done' | 'failed';
+      resultBlob?: string;
+      settlement?: { ticket: string; usage: NewUsage | null };
+    },
+    also?: (t: Tx) => void,
+  ): void;
   /** Throws LeaseLost when the run went on without this worker. */
   commit(fn: (t: Tx) => void): void;
   /**
@@ -759,6 +829,8 @@ export interface BigPieces {
    * also hears `disk` when others need the disk.
    */
   onShort(piece: Piece, giveUp: (level: Shortage) => void | Promise<void>): void;
+  /** What the one who watches this host says of it, for an installation that gives way first. The worse of the two counts. */
+  give(level: MemoryLevel): void;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */
 export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';

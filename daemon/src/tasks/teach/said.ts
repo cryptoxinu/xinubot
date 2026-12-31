@@ -1,7 +1,9 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { ownWords } from '../../memory/pass/own-words.ts';
+import { heldIn } from '../../vault/items.ts';
 import { isSecretField } from '../../vault/kinds.ts';
 import { recognise } from '../../vault/recognise.ts';
 import { announcesText } from '../route/dictated.ts';
@@ -22,6 +24,8 @@ export interface Said {
   /** Every place in it is the same place in the texts of the message, joined by line ends. */
   words: string;
   items: KeptItem[];
+  /** The vault has yet to say whether a part of the instruction was a secret at all. */
+  hasUnread?: true;
   /** Secrets that no vault has taken: they are dots here, and nothing refers to them. */
   masked: { start: number; end: number }[];
   /** With them came something that was pasted, quoted or attached, which they can speak of. */
@@ -113,9 +117,8 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   const rows = r
     .prepare(
       `SELECT m.id, m.n, m.created_at, m.blocks FROM messages m
-         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
-         LEFT JOIN runs x ON x.id = m.run_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
+         JOIN devices d ON d.id = m.device_id LEFT JOIN runs x ON x.id = m.run_id
+       WHERE m.thread_id = ? AND ${THEIR_MESSAGE}
          AND m.id IN (SELECT value FROM json_each(?))
          AND (m.run_id IS NULL OR x.source = 'owner' AND x.parent_id IS NULL AND x.automation IS NULL)
        ORDER BY m.n`,
@@ -124,8 +127,14 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   if (rows.length < ids.length) return NOT_THEIRS();
   return rows.map((m) => {
     const said = saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]);
+    const held = said.items.length === 0 ? [] : heldIn(r, { messageId: said.messageId });
+    const unread = said.items.some((i) => held.includes(i.item));
     const announced = announcedBefore(r, threadId, { n: Number(m['n']), at: Number(m['created_at']) });
-    return announced === null ? said : { ...said, announced };
+    return {
+      ...said,
+      ...(unread ? { hasUnread: true as const } : {}),
+      ...(announced === null ? {} : { announced }),
+    };
   });
 }
 /** So long after it, a message is no longer the text that the one before it spoke of. */

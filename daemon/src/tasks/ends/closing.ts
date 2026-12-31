@@ -1,5 +1,6 @@
 import { WHY_NOT, type RuleRow, type RunEnd, type SourceRow } from '../plan-types.ts';
 import { isSeen } from '../rules/order.ts';
+import { hasPlace } from '../rules/places.ts';
 import type { Reached } from '../rules/progress.ts';
 import type { TaskJson, TaskStep } from '../schema/types.ts';
 import { stepIds } from '../teach/keep-parts.ts';
@@ -11,6 +12,7 @@ import type { Result } from './rows.ts';
 export type Over = 'well' | 'stopped' | 'broken';
 export interface AtEnd {
   reached: Reached;
+  codes: ReadonlySet<string>;
   /** What the owner was asked for and did not say. */
   missing: readonly string[];
   /** How the rules stood at the end of the leg before. */
@@ -29,10 +31,10 @@ export interface Closing {
 function sourcesAt(task: TaskJson, { reached, result }: AtEnd): SourceRow[] {
   return task.sources.map((s): SourceRow => {
     const was = reached.sources.find((x) => x.id === s.id);
-    const rows = (result?.rows ?? []).filter((r) => r.source === s.id).length || (was?.rows ?? 0);
-    // What stands in the answer was read, by whatever way it came.
-    if (rows > 0) return { id: s.id, state: 'read', rows };
-    return was ?? { id: s.id, state: 'waiting', rows: 0 };
+    // This goes back into the next leg's record. Only a call can mark a place as read.
+    if (was?.state !== 'read') return was ?? { id: s.id, state: 'waiting', rows: 0 };
+    const count = result?.rows.filter((r) => r.source === s.id).length;
+    return count === undefined || count === 0 ? was : { ...was, rows: count };
   });
 }
 /**
@@ -41,7 +43,7 @@ function sourcesAt(task: TaskJson, { reached, result }: AtEnd): SourceRow[] {
  */
 export function closingOf(task: TaskJson, now: AtEnd): Closing {
   const sources = sourcesAt(task, now);
-  const rules = rulesAt(task, { result: now.result, sources }).map((row) => {
+  const rules = rulesAt(task, { result: now.result, sources, codes: now.codes }).map((row) => {
     const was = now.rules.find((x) => x.id === row.id);
     return now.result === null && row.state === 'not_checked' && was !== undefined ? was : row;
   });
@@ -57,11 +59,11 @@ const named = (n: number, { text }: TaskStep): string => `step ${n} ("${flat(tex
 /** What of the task is not there, a line each, by the record and never by what a model says of it. */
 export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): string[] {
   const ids = stepIds(task.steps);
+  const namedByStep = new Set<string>();
   const steps = task.steps.flatMap((s, i) => {
     const row = now.reached.steps.find((x) => x.id === ids[i]);
-    // Its place is in the answer, so it was read in another way.
-    const isThere = sources.some((x) => x.id === s.source && x.rows > 0);
-    if (row?.state === 'done' || (row === undefined && (!isSeen(task, s) || isThere))) return [];
+    if (row?.state === 'done' || (row === undefined && !isSeen(task, s))) return [];
+    if (s.source !== undefined) namedByStep.add(s.source);
     if (row?.state === 'unknown') return [`Nobody knows whether ${named(s.n, s)} was done.`];
     return [
       row?.why === undefined
@@ -71,16 +73,20 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
           : `Not done: ${named(s.n, s)}, as ${WHY_NOT[row.why]}.`,
     ];
   });
-  const ofSteps = new Set(task.steps.map((s) => s.source));
-  const places = task.sources.flatMap((s) => {
-    const why = sources.find((x) => x.id === s.id && x.rows === 0)?.why;
-    return why === undefined || ofSteps.has(s.id)
-      ? []
-      : [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
-  });
   // A rule of the owner on the places has its own line.
   const isRuled = task.rules.some((r) => r.check?.kind === 'sources_all');
-  const left = isRuled ? [] : missingOf(task, { result: now.result, sources });
+  const isCompared = !isRuled && task.result.form === 'comparison';
+  const places = task.sources.flatMap((s) => {
+    const row = sources.find((x) => x.id === s.id);
+    if (row?.state === 'read' || namedByStep.has(s.id)) return [];
+    const why = row?.why;
+    if (why === undefined)
+      return (isRuled && hasPlace(s)) || isCompared
+        ? []
+        : [`No sign that anything was looked up here: ${flat(s.label)}.`];
+    return [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
+  });
+  const left = missingOf(task, { result: now.result, sources, codes: now.codes });
   return [
     ...steps,
     ...places,
@@ -90,14 +96,9 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
 }
 
 /** Whether a step that code can see is neither done nor closed. */
-export const hasOpenStep = (task: TaskJson, { reached }: AtEnd, { sources }: Closing): boolean => {
+export const hasOpenStep = (task: TaskJson, { reached }: AtEnd): boolean => {
   const ids = stepIds(task.steps);
-  return task.steps.some(
-    (s, i) =>
-      isSeen(task, s) &&
-      !reached.steps.some((x) => x.id === ids[i]) &&
-      !sources.some((x) => x.id === s.source && x.rows > 0),
-  );
+  return task.steps.some((s, i) => isSeen(task, s) && !reached.steps.some((x) => x.id === ids[i]));
 };
 
 export function endOf(over: Over, now: AtEnd, c: Closing, missing: readonly string[]): RunEnd {
@@ -123,6 +124,9 @@ const SAYS: Readonly<Record<RunEnd, string>> = {
   stopped: 'You stopped this before it was done.',
   failed: 'This ended before anything of it was done.',
 };
+/** Beside an answer that came without a look at anything. */
+export const nothingDone = ({ title }: Pick<TaskJson, 'title'>): string =>
+  `Nothing was done for ${flat(title)} in this answer.`;
 /** The words of code at the end of a run (rules 32, 34 and 35). Empty: everything is done and the answer says it. */
 export function wordsAtEnd(
   task: TaskJson,

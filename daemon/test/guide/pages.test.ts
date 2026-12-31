@@ -19,13 +19,15 @@ test('guide.pages: every page of the apps is registered, and something opens it'
     ),
   );
   assert.ok(pages.length > 0, 'the pages are written in another way now');
-  const opens = ({ name, id, path }: (typeof pages)[number]): boolean =>
-    files.some((f) =>
-      // The button of a card can stand in the file of the page that it opens.
-      f.path === path
-        ? f.text.includes(`surface: ${name}.id`)
-        : f.text !== list && (f.text.includes(`${name}.`) || f.text.includes(`"${id}"`)),
-    );
+  const opens = ({ name, id, path }: (typeof pages)[number]): boolean => {
+    const reference = new RegExp(`\\b${name}\\.`);
+    return files.some(({ path: file, text }) => {
+      if (text === list) return false;
+      // A bare string such as "days" may just be a query key. A card can open a page in its own file.
+      if (text.includes(`surface: "${id}"`) || text.includes(`.surface("${id}")`)) return true;
+      return file === path ? text.includes(`surface: ${name}.id`) : reference.test(text);
+    });
+  };
   assert.deepEqual(
     [
       ...registered

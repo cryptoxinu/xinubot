@@ -16,8 +16,8 @@ import { faultOf, isBare, isEnough, secretsOf, vaultLine } from '../../pictures/
 import { lookedAt, parted } from '../../pictures/reader.ts';
 import { type PictureRows, asData } from '../../pictures/rows.ts';
 import { PAGE_QUESTION, type Scan, pagesOf, readScan } from '../../pictures/scan.ts';
-import { nameOf } from '../../pictures/service.ts';
-import { PER_DAY, type PictureNote, type Pictures } from '../../pictures/types.ts';
+import { NO_EYES, NO_ROOM, nameOf } from '../../pictures/service.ts';
+import { type PictureNote, type Pictures } from '../../pictures/types.ts';
 import type { Redactor } from '../../ports.ts';
 import { contextPolicy } from '../../runtime/provider-check.ts';
 import { unionLabels } from '../../store/tx.ts';
@@ -158,19 +158,13 @@ export function lookTool(p: LookParts): Tool {
     const { runId, stepId, signal, space } = ctx;
     const policy = contextPolicy(unionLabels(p.labels(ctx.threadId), labels), space);
     const chain = await p.pictures.seeing(policy, ctx);
-    if ('none' in chain)
-      return {
-        none:
-          chain.none === 'no_model'
-            ? 'none of the models here that can see pictures is available'
-            : 'the rules of this space let no model that can see pictures have this content',
-      };
+    if ('none' in chain) return { none: NO_EYES[chain.none] };
     const granted = p.rows.claim(
       pages.map(({ page }) => ({ blob, page })),
       { space, runId, stepId },
       'look',
     );
-    const why = `the ${PER_DAY} looks of a day in this space are used up. It can be looked at tomorrow`;
+    const why = NO_ROOM;
     const seen = pages
       .map(({ page }) => page)
       .filter((page) => granted.has(page === 0 ? blob : String(page)));
@@ -252,6 +246,7 @@ export function lookTool(p: LookParts): Tool {
           additionalProperties: false,
         },
         effect: (args, ctx): Effect => readEffect(p.files(), (args as LookArgs).file, ctx.runId),
+        deletes: false,
         ...{ reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
       },
     },
