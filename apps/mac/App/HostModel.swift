@@ -24,6 +24,8 @@ final class HostModel {
   private(set) var setup: [SetupStep]?
   var stepsLeft: Int? { setup.map { $0.count { $0.state == .open } } }
   var isStopped: Bool { state == .stopped || state == .stopIncomplete }
+  /// This Mac serves a bot on another one only while nobody has stopped it here.
+  private var mayHelp: Bool { !isStopped && state != .stopping }
   /// A relay that the owner chose is being tried.
   private(set) var isConnecting = false
   /// One sentence when something the owner asked for did not work. The app shows it, whether a window is open or not.
@@ -88,7 +90,7 @@ final class HostModel {
       let login = await Task.detached { [login] in await login.status() }.value
       await show(view, login)
       await core.followHost(view.state)
-      await helper?.runs(!isStopped && state != .stopping)
+      await helper?.runs(mayHelp)
       await followBackup()
     }
   }
