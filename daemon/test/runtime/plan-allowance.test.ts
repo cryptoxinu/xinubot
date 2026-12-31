@@ -34,6 +34,7 @@ import { BEHIND, SECOND, main, says, second } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 const ALL: PlanLeaveWork = { kind: 'all' };
 const only = (slug: string): PlanLeaveWork => ({ kind: 'automation', bot: 'primary', slug });
 
@@ -391,8 +392,8 @@ test('allowance.assignment: a plan can be named before a leave, but never for a 
   ]);
 });
 
-const limitFrames = (): SdkMessage[] => [
-  { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR } },
+const limitFrames = (ms = HOUR): SdkMessage[] => [
+  { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + ms } },
   resultOk(),
 ];
 const limited: Step = () => Promise.resolve(limitFrames());
@@ -481,7 +482,7 @@ const halfThen =
 test('allowance.part_quota: a part that waits for the reset keeps no half answer beside the whole one', async (t) => {
   const { d, account, fire } = await withPlan(t, {}, [
     answers('Begun.'),
-    halfThen(...limitFrames()),
+    halfThen(...limitFrames(5 * MINUTE)),
     answers(WHOLE),
   ]);
   await allow(d, account, 5);
@@ -489,7 +490,8 @@ test('allowance.part_quota: a part that waits for the reset keeps no half answer
   const waiting = await child.rests();
   assert.deepEqual([waiting.state, waiting.ref], ['needs_owner', 'plan_quota'], d.lines.slice(-12).join(''));
   assert.deepEqual(saidIn(d, child.id), []);
-  await d.waited(2 * HOUR);
+  // The time that a part waits is a part of its own time, so the reset has to come before that is over.
+  await d.waited(6 * MINUTE);
   assert.equal((await child.ends()).state, 'succeeded', d.lines.slice(-12).join(''));
   assert.deepEqual(saidIn(d, child.id), [WHOLE]);
 });
