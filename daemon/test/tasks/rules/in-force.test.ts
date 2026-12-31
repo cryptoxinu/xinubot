@@ -303,6 +303,25 @@ test('in force: the rules of the task as it was hold beside those of today, and 
   assert.equal(await answer(d, look(KESTREL, '/third')), 'ask');
 });
 
+test('in force: a yes to a site is for the words of that rule, and not for a later one that is called the same', async (t) => {
+  const asks = (words: string): TaskJson => taskWith([words, { kind: 'ask_site', origin: KESTREL }]);
+  const first = asks('Never use Kestrel for trains.');
+  // For a run that goes by the task as it was, and for one that goes by the task of today.
+  for (const d of [await goesOn(t, taskWith(), first), await day(t, first)]) {
+    const { action } = await d.p.propose(d.w.ctx, look(KESTREL));
+    d.p.decide(action?.id ?? '', 'once');
+    assert.equal(await answer(d, look(KESTREL, '/other')), 'allow');
+    // It is taken away, and the next one gets the id that is free again.
+    d.is.task = taskWith();
+    assert.equal(await answer(d, look(KESTREL, '/other')), 'allow');
+    d.is.task = asks('Never use Kestrel for ferries.');
+    assert.equal(d.is.task.rules[0]?.id, first.rules[0]?.id);
+    const next = await d.p.propose(d.w.ctx, look(KESTREL, '/third'));
+    assert.equal(next.decision.answer, 'ask');
+    assert.match(d.p.card(next.action?.id ?? '').body.rule, /"Never use Kestrel for ferries\."/);
+  }
+});
+
 test('in force: a yes is for the one act that the card shows, and the next one asks anew', async (t) => {
   const d = await day(t, taskWith('Ask me before you send anything.'));
   const { p, w } = d;

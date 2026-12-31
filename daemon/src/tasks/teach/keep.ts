@@ -699,20 +699,26 @@ export class Keep {
     const isClear = s.sure || takesRuleAway(words);
     const removes = (wish: Wish): Doing => (isClear ? { wish } : { wish, asks: true });
     // "Forget that rule": the one that was said last.
-    if (nothingSaidOf(words) && last.receipt?.change === 'rule')
-      return removes({ do: 'undo', version: last.receipt.version });
-    const its = task !== undefined && namesIt([task], words, task.name) ? task.name : undefined;
-    const like = this.#rulesLike(r, w, words, its);
+    if (nothingSaidOf(words) && last.receipt?.change === 'rule') {
+      const wish: Wish = { do: 'undo', version: last.receipt.version };
+      // That one is of the bot, and the words name a task.
+      return named.length > 0 ? { wish, asks: true } : removes(wish);
+    }
+    // The words say whose rule it is, whatever the model says. Only where that task has none like it can another be meant.
+    const its = named.length === 1 ? named[0] : task;
+    const isScoped = its !== undefined && namesIt([its], words, its.name);
+    const own = isScoped ? this.#rulesLike(r, w, words, its.name) : [];
+    const like = own.length > 0 ? own : this.#rulesLike(r, w, words);
     const [only] = like;
     if (only !== undefined && like.length === 1) {
       const wish: Wish = {
         ...{ do: 'drop_rule', rule: only.rule },
         ...(only.task === undefined ? {} : { task: only.task.id }),
       };
-      // A rule of another task than the one that the words name.
-      const ofTask = only.task?.id;
-      const isOfOther = ofTask !== undefined && named.length > 0 && !named.some((x) => x.id === ofTask);
-      return isOfOther && !s.sure ? { wish, asks: true } : removes(wish);
+      // A rule of another task than the one that the words name, or one of the bot or of all bots.
+      const isOfNamed = named.some((x) => x.id === only.task?.id);
+      const isOfOther = (isScoped && own.length === 0) || (named.length > 0 && !isOfNamed);
+      return isOfOther ? { wish, asks: true } : removes(wish);
     }
     return reply(whichRule(like, s.home));
   }

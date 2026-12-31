@@ -4,7 +4,8 @@ import { writeOrigin } from '../engine/origin.ts';
 import type { Json, Labels } from '@xinu/proto';
 import type { Proposal, Proposals, Taken } from '../bots/proposals.ts';
 import { waitsFor } from '../engine/budget.ts';
-import { type Reader, meta } from '../engine/rows.ts';
+import { cancelledBy } from '../engine/fence.ts';
+import { type Reader, meta, runsWhere } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ofAutomation, settled } from '../engine/usage.ts';
 import { XinuError } from '../errors.ts';
@@ -203,6 +204,17 @@ const trialKey = (runId: string): string => `trial_of:${runId}`;
  */
 export const isStaleTrial = (r: Reader, run: Pick<Run, 'id'>, s: Stored): boolean =>
   meta(r, trialKey(run.id)) !== tappedOf(s);
+/** The trials at work or waiting that are of no version in force. One in the queue is asked for when its turn comes. */
+export const staleTrials = (r: Reader): string[] =>
+  runsWhere(
+    r,
+    `source = 'bot' AND state IN ('running', 'needs_owner') AND automation IS NOT NULL
+       AND occurrence_id IS NULL AND link_tools IS NOT NULL`,
+  ).flatMap((run) => {
+    if (!isTrial(run) || run.automation === undefined || cancelledBy(run) !== null) return [];
+    const s = findAutomation(r, { bot: run.bot, slug: run.automation });
+    return s === null || isStaleTrial(r, run, s) ? [run.id] : [];
+  });
 
 /** Full access covers a trial. An unattended suggestion is no order to put it to work. */
 function trySystem(p: OfferParts, t: Tx, s: Stored, a: Automation, task: string): void {

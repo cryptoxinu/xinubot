@@ -1,7 +1,8 @@
 import { digestOf } from '../../src/access/manifest.ts';
-import { automationGate, automationWork, isReplaced } from '../../src/engine/registry.ts';
+import { automationGate, automationWork, isReplaced, setAutomationGate } from '../../src/engine/registry.ts';
 import { readRun } from '../../src/engine/rows.ts';
-import type { RunContext } from '../../src/engine/types.ts';
+import type { AutomationWork, RunContext } from '../../src/engine/types.ts';
+import { registerFacts } from '../../src/policy/index.ts';
 import { PRESENT } from '../../src/access/rows.ts';
 import { wireAccess, manifests } from '../support/full-access.ts';
 import assert from 'node:assert/strict';
@@ -10,8 +11,12 @@ import type { ProposalQueue } from '../../src/bots/proposals.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { reserve, usage } from '../support/mandate-lab.ts';
-import { DAY, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
-import type { Script } from '../support/scripted-worker.ts';
+import { until } from '../support/model-lab.ts';
+import { policyStart } from '../support/policy-start.ts';
+import { ruleIds } from '../support/policy-table.ts';
+import { DAY, HOUR, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import { type Script, untilStopped } from '../support/scripted-worker.ts';
+import { read } from '../fakes/fixture-tools.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 type Call = [tool: string, operation: string];
@@ -300,6 +305,10 @@ test('trial.stale: a trial ends with the version that it was begun for, and keep
   await made([]);
   assert.match(String(trial['link_tools']), /schedule\.list/);
   assert.deepEqual(now(), ['over', true, []]);
+  // Which is more than to have no tools. It is the same for one whose routine is not there any more.
+  const run = lab.b.read((r) => readRun(r, String(trial['id'])));
+  for (const x of [run, { ...run, automation: 'not-there' }])
+    assert.equal(lab.b.read((r) => automationWork(r, x))?.isOver, true);
 });
 
 test('trial.stale: one that waits in the queue is ended and not begun when its routine has changed', async (t) => {
@@ -322,4 +331,50 @@ test('trial.stale: one that waits in the queue is ended and not begun when its r
   assert.equal(begun(), before, 'it did not begin again');
   const now = lab.b.read((r) => readRun(r, id));
   assert.deepEqual([now.state, now.stateReason], ['cancelled', 'held']);
+});
+
+test('trial.stale: one that is at work ends when its routine becomes another', async (t) => {
+  const { lab, set, trials, made } = await ripe(t, untilStopped, ['schedule.list']);
+  set('offer_after', null);
+  // In small steps, for a trial at work has a limit to its time.
+  for (let i = 0; i < 60 && trials().length === 0; i++) await lab.pass(HOUR / 2);
+  const id = String(trials()[0]?.['id']);
+  const now = () => {
+    const { state, stateReason } = lab.b.read((r) => readRun(r, id));
+    return [state, stateReason];
+  };
+  await until('the trial is at work', () => now()[0] === 'running');
+  await made([]);
+  await until('the trial has ended', () => now()[0] !== 'running');
+  assert.deepEqual(now(), ['cancelled', 'outdated']);
+});
+
+test('trial.stale: work that is over uses nothing, not even what any routine may, and nor does what it began', async (t) => {
+  const work: AutomationWork = {
+    ...{ tools: ['fixture_read.read'], perRunMicro: 0, model: 'background', models: [], labels: NO_LABELS },
+  };
+  const is = { over: false };
+  const always = ['send_card', 'ask_owner', 'tool_search'];
+  const p = await policyStart(t, {
+    wire() {
+      setAutomationGate(() => null, { work: () => (is.over ? { ...work, isOver: true } : work) });
+      for (const name of always) registerFacts(name, '*', []);
+    },
+  });
+  const { run } = await p.atWork();
+  const child = p.child(run.id);
+  p.tx((x) => x.prepare("UPDATE runs SET automation = 'shop' WHERE id = ?").run([run.id]));
+  const calls = [read(), ...always.map((tool) => ({ ...read(), tool }))];
+  const all = async (): Promise<string[]> => {
+    const found: string[] = [];
+    for (const id of [run.id, child])
+      for (const call of calls) {
+        const decision = await p.judge({ run: p.run(id) }, call);
+        found.push(decision.answer === 'block' ? ruleIds(decision).join() : 'may');
+      }
+    return found;
+  };
+  assert.deepEqual(new Set(await all()), new Set(['may']));
+  is.over = true;
+  assert.deepEqual(new Set(await all()), new Set(['automation_tools']));
 });

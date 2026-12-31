@@ -122,24 +122,50 @@ test('a clear removal after reading a page needs no extra tap (R-709)', async (t
   assert.equal(d.question(thread), null);
 });
 
+/** With something that is not of the owner beside it, code is not sure of the words, and the model says what is meant. */
+async function withPaste(d: TeachDay, thread: string, text: string): Promise<void> {
+  const { runId } = await d.phone.send(thread, '', {
+    blocks: [
+      { type: 'text', text, inputKind: 'typed' },
+      { type: 'text', text: 'Ladle opens at noon.', inputKind: 'pasted' },
+    ],
+  });
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+}
+
+test('a rule of the bot goes by a tap alone when the owner names a task, whichever the model says', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  await tell('Whenever I ask for a meal plan, check Ladle.');
+  const before = state();
+  for (const task of ['van-hire', 'meal-plan']) {
+    const given = obeys({ as: 'remove_rule', task });
+    await withPaste(d, thread, 'Forget the rule about German for the meal plan.');
+    assert.equal(given.length, 1, 'the model has said what it takes it for');
+    assert.equal(state(), before, 'nothing goes before the tap');
+    const card = d.question(thread) ?? assert.fail('no question');
+    await d.phone.answer(card.id, { option: 'Leave it as it is' });
+    assert.equal(state(), before);
+  }
+  // Where the words name no task, the rule that they mean goes at once (R-709).
+  obeys({ as: 'remove_rule' });
+  await withPaste(d, thread, 'Forget the rule about German.');
+  assert.equal(d.question(thread), null);
+  assert.doesNotMatch(state(), /German/);
+  // And one of the task that they name goes from there, though the model says another.
+  obeys({ as: 'remove_rule', task: 'meal-plan' });
+  await withPaste(d, thread, 'Forget the rule about the diesel for the van hire.');
+  assert.equal(d.question(thread), null);
+  assert.deepEqual(d.task('van-hire')?.rules, []);
+});
+
 test('the model cannot put another task in the place of the one that the owner names', async (t) => {
   const { d, thread, tell, obeys } = await tainted(t);
   await tell('Whenever I ask for a meal plan, check Ladle.');
-  /** With something that is not of the owner beside it, code is not sure of the words, and the model says what is meant. */
-  const says = async (text: string): Promise<void> => {
-    const { runId } = await d.phone.send(thread, '', {
-      blocks: [
-        { type: 'text', text, inputKind: 'typed' },
-        { type: 'text', text: 'Ladle opens at noon.', inputKind: 'pasted' },
-      ],
-    });
-    assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
-  };
   const there = (): boolean[] => ['van-hire', 'meal-plan'].map((name) => d.task(name) !== null);
   assert.deepEqual(there(), [true, true]);
 
   const given = obeys({ as: 'remove_task', task: 'meal-plan' });
-  await says('Forget the van hire task.');
+  await withPaste(d, thread, 'Forget the van hire task.');
   assert.equal(given.length, 1, 'the model has said that it is the other one');
   assert.deepEqual(there(), [true, true], 'nothing goes before the tap');
   const card = d.question(thread) ?? assert.fail('no question');
@@ -152,7 +178,7 @@ test('the model cannot put another task in the place of the one that the owner n
 
   // Where the model says what the owner has said, no tap is needed (R-709).
   obeys({ as: 'remove_task', task: 'van-hire' });
-  await says('Forget the van hire task.');
+  await withPaste(d, thread, 'Forget the van hire task.');
   assert.deepEqual(there(), [false, true]);
   assert.equal(d.question(thread), null);
 });

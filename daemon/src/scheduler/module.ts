@@ -475,7 +475,14 @@ function workOf(
   const { bot, automation: slug, occurrenceId } = run;
   const s = slug === undefined ? null : findAutomation(r, { bot, slug });
   const a = s === null ? null : inForce(p, r, s);
-  if (s === null || a === null || (isTrial(run) && isStaleTrial(r, run, s))) return null;
+  // A trial is of one version of one routine. Without that it has nothing to go by, not even as other work has that.
+  if (isTrial(run) && (s === null || a === null || isStaleTrial(r, run, s)))
+    return {
+      ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
+      labels: s?.labels ?? { spaces: [], private: false, untrusted: false, privateSources: [] },
+      isOver: true,
+    };
+  if (s === null || a === null) return null;
   const o = occurrenceId === undefined ? [] : foldedIn(r, readOccurrence(r, occurrenceId));
   const tools = isTrial(run) ? (run.linkTools ?? []) : a.tools;
   return {

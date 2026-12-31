@@ -134,6 +134,7 @@ function inAutomation(c: Case): boolean {
   if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
+  if (work?.isOver === true) return false;
   return (
     work === null ||
     ALWAYS_THERE.has(a.tool) ||

@@ -35,6 +35,7 @@ import {
   triggerKeys,
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
+import { staleTrials } from './convert-offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { OUTDATED, outdatedAsks, tellOutdated, tellQuestions } from './questions.ts';
 import {
@@ -249,6 +250,7 @@ export class Scheduler {
       store.tx((t) => tellOutdated(t, o));
       for (const runId of o.runs) this.#p.cancel(runId, OUTDATED);
     }
+    for (const runId of store.readTx(staleTrials)) this.#p.cancel(runId, OUTDATED);
     store.tx((t) => tellQuestions(this.#p, t));
     for (const e of store.readTx(endedRuns)) {
       // Without what others know of it the run is over all the same.

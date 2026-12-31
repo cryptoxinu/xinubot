@@ -18,7 +18,7 @@ import {
   writeReached,
 } from '../pick/runs.ts';
 import type { SaidWhy } from '../plan-types.ts';
-import type { Act, TaskJson } from '../schema/types.ts';
+import type { Act, TaskJson, TaskRule } from '../schema/types.ts';
 import type { Tx } from '../../store/index.ts';
 import { isUnreadable, taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
@@ -55,9 +55,14 @@ const withSince = (home: HomeView | null, x: AtWork): TaskJson => {
   return more.length === 0 ? x.json : { ...x.json, rules: [...x.json.rules, ...more] };
 };
 
-/** The rule and, where it wants to be asked once for a place, a digest of that place. No id has a dot in it. */
-const idOf = (row: TaskRun, rule: string, origin?: string): string =>
-  [`${WORK}${row.id}`, rule, ...(origin === undefined ? [] : [sha256Hex(origin).slice(0, 16)])].join('.');
+/**
+ * Where a rule wants to be asked once for a place: what the owner says yes to is its words at that place. Its id alone is
+ * not enough, for a rule that comes after one that was taken away can have the same (R-707).
+ */
+const siteOf = ({ words }: TaskRule, origin: string): string => JSON.stringify([words, origin]);
+/** The rule and, where it wants to be asked once for a place, a digest of that. No id has a dot in it. */
+const idOf = (row: TaskRun, rule: string, of?: string): string =>
+  [`${WORK}${row.id}`, rule, ...(of === undefined ? [] : [sha256Hex(of).slice(0, 16)])].join('.');
 
 /** Behind a rule: the act that the call may be, for all that code can tell. */
 const UNSURE = 'unsure_';
@@ -295,7 +300,7 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
       const home = view(r);
       const held = [...tasks, ...tasks.flatMap((x) => sinceOf(home, x))];
       const v = verdictOf(held, a, ({ task, rule }, origin) =>
-        saidYes(r, rootId, idOf(rowOf(task), rule.id, origin)),
+        saidYes(r, rootId, idOf(rowOf(task), rule.id, siteOf(rule, origin))),
       );
       switch (v.is) {
         case 'ok':
@@ -316,7 +321,7 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
               ...(each
                 ? [`${idOf(rowOf(task), rule.id)}${unsure === undefined ? '' : `.${UNSURE}${unsure}`}`]
                 : []),
-              ...origins.map((origin) => idOf(rowOf(task), rule.id, origin)),
+              ...origins.map((origin) => idOf(rowOf(task), rule.id, siteOf(rule, origin))),
             ]),
           );
       }
