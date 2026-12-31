@@ -224,14 +224,20 @@ class Payment {
     this.#tab.keepsOut = (url) =>
       [number, code].some((s) => s.length >= 8 && url.href.replaceAll(/[+ -]|%20/g, '').includes(s));
     await this.#in(async (page) => {
-      await page.form();
+      // The vault took its time, and the page can be another one by now.
+      this.#last = await this.#look(page);
+      this.#o.same(this.#last);
       const fields = await cardFields(page, this.#listed);
       if ('why' in fields) throw changed();
       // Only the shop and the listed service frames where this card is actually entered.
       this.#destinations = [
         ...new Set([page.origin, ...fields.flatMap((f) => (f.is === 'name' ? [] : (f.origin ?? [])))]),
       ];
-      for (const f of fields) if (f.is !== 'name') await this.#type(page, f, card);
+      for (const f of fields) {
+        if (f.is === 'name') continue;
+        await this.#requireSameBill(page);
+        await this.#type(page, f, card);
+      }
     });
     this.#o.filled();
     return first.page.origin;
@@ -306,9 +312,7 @@ class Payment {
       if (button === undefined) throw changed();
       const again = async (): Promise<void> => {
         // It can be asked more than once, for as long as something lies over the button.
-        const bill = await new LoginPage(page, this.#clock).read(readBill, { codes: currencyCodes() });
-        this.#requireGoing();
-        this.#sameBill(bill);
+        await this.#requireSameBill(page);
         if (this.#isPressed) return;
         this.#o.sending();
         this.#isPressed = true;
@@ -332,8 +336,12 @@ class Payment {
       return true;
     });
   }
-  #sameBill(page: RawBill): void {
-    if (this.#last !== null) this.#o.same({ ...this.#last, page });
+  /** Right before something is typed or pressed: the address and the bill are still what was allowed. */
+  async #requireSameBill(page: PageView): Promise<void> {
+    const bill = await new LoginPage(page, this.#clock).read(readBill, { codes: currencyCodes() });
+    this.#requireGoing();
+    if (this.#last === null) throw changed();
+    this.#o.same({ ...this.#last, page: bill });
   }
 
   /** What the shop says to it. The bank's own question is the owner's, and the clock waits for them. */

@@ -7,7 +7,7 @@ import type { Action } from '../../src/engine/types.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import type { PageLine } from '../../src/tasks/lookup/page.ts';
-import { CODE, NUMBER, type PayLab, billOf, buys, mug, payLab } from '../support/checkout-lab.ts';
+import { CODE, NUMBER, type PayLab, billOf, buys, linked, mug, payLab } from '../support/checkout-lab.ts';
 import { until } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { SHOP, readsOutside, says } from '../support/vault-use-lab.ts';
@@ -263,6 +263,47 @@ for (const [what, change, why] of ASKS)
     assert.match(x.card().payload, why);
     assert.deepEqual([x.shop.typed, x.d.mac.vault.releases.asked], [[], []]);
   });
+
+const SHARED: [origin: string, service: string][] = [
+  ['https://buy.stripe.com', 'Stripe'],
+  ['https://invoice.stripe.com', 'Stripe'],
+  ['https://billing.stripe.com', 'Stripe'],
+  ['https://checkout.stripe.com', 'Stripe'],
+  ['https://square.link', 'Square'],
+  ['https://sandbox.square.link', 'Square'],
+  ['https://app.squareup.com', 'Square'],
+];
+for (const [origin, service] of SHARED)
+  for (const choice of ['ask', 'always'] as const)
+    test(`link.shared: ${origin} is the owner's to pay, with the card on "${choice}"`, async (t) => {
+      const x = await payLab(t, [buys(), says('Please finish it in the browser.')]);
+      const item = await x.keepCard();
+      // The most that an owner can sign: this very address, and any sum.
+      if (choice === 'always')
+        await x.owner.choose(item, 'always', {
+          places: [{ kind: 'site', origin }],
+          limit: { currency: 'EUR', shops: [origin] },
+        });
+      x.shop.now.page = linked(origin);
+      const text = `Buy the blue mug for 18.40 EUR at ${origin}${x.shop.now.page.path}`;
+      assert.equal(await x.d.settled(await send(x, text)), 'succeeded', last(x) + x.heard().slice(-600));
+      assert.ok(x.heard().includes(`this page belongs to ${service}`), x.heard().slice(-600));
+      assert.match(x.heard(), /The owner can finish it in the browser themselves\. Nothing was paid/);
+      assert.deepEqual([x.waiting(), x.purchases()], [0, []], 'nobody is asked to allow it');
+      assert.deepEqual([x.shop.typed, x.shop.presses, x.d.mac.vault.releases.asked], [[], 0, []]);
+    });
+
+test('link.later: a yes for a shop is none for the page of a service that its tab went to', async (t) => {
+  const x = await payLab(t, [buys(), says('Please finish it in the browser.')]);
+  await x.keepCard();
+  const run = await send(x);
+  assert.equal(await x.d.settled(run), 'needs_owner', last(x));
+  x.shop.now.page = linked('https://buy.stripe.com');
+  await x.allow();
+  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', last(x));
+  assert.match(x.heard(), /this page belongs to Stripe/);
+  assert.deepEqual([x.shop.typed, x.shop.presses, x.d.mac.vault.releases.asked], [[], 0, []]);
+});
 
 test('always.expired: an expired card never covers the order', async (t) => {
   const x = await payLab(t, [buys()]);

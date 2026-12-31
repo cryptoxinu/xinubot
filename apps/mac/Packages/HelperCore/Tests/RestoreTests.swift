@@ -133,6 +133,8 @@ import XinuProtocol
       "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",
       // A text that has left has left, also for older data, and what proved the way is this Mac's own macOS.
       "textsSent", "textsProvenOn",
+      // The same holds for the count of the signed orders: put back, it would let a spent order send once more.
+      "textWork",
       // Set aside, an "Always" that was signed before could be told once more after a "Never".
       "vaultChosen",
       // The owner chose them in the window of this Mac, on this volume, and sees them there.

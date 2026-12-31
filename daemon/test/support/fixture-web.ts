@@ -88,6 +88,8 @@ const CHATS = ['api.telegram.org'];
 const OPEN_SERVICES = [
   ...['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'nominatim.openstreetmap.org'],
   'www.ecb.europa.eu',
+  // Papers.
+  'arxiv.org',
 ];
 
 let made: { key: string; cert: string } | null = null;

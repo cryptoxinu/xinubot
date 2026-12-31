@@ -4,7 +4,7 @@ import type { PageView } from '../../src/browser/tabs.ts';
 import { ordersOf } from '../../src/checkout/buttons.ts';
 import type { RawBill } from '../../src/checkout/bill-in-page.ts';
 import { type Cart, billText, cartKey, cartOf } from '../../src/checkout/cart.ts';
-import { dayOf, isService, valueFor } from '../../src/checkout/fields.ts';
+import { dayOf, isService, serviceOfPage, valueFor } from '../../src/checkout/fields.ts';
 import { orderIn } from '../../src/checkout/lookup.ts';
 import { moneyOf, moneyText, signsOf, sumsIn } from '../../src/checkout/money.ts';
 import { isBankCheck, isDeclined, isPlaced, saysPlaced } from '../../src/checkout/said.ts';
@@ -188,6 +188,28 @@ test('frame.list: only the exact origins of a service that the build names', () 
     ['null', false],
   ] as const)
     assert.equal(isService(origin), is, origin);
+});
+
+test('link.service: every page under a name of a payment service is shared, and a shop’s own is not', () => {
+  for (const [origin, is] of [
+    ['https://buy.stripe.com', 'Stripe'],
+    ['https://invoice.stripe.com', 'Stripe'],
+    ['https://billing.stripe.com', 'Stripe'],
+    ['https://not.in-its-papers.stripe.com', 'Stripe'],
+    ['https://buy.stripe.com.', 'Stripe'],
+    ['https://buy.stripe.com:8443', 'Stripe'],
+    ['https://square.link', 'Square'],
+    ['https://sandbox.square.link', 'Square'],
+    ['https://checkout.square.site', 'Square'],
+    ['https://app.squareup.com', 'Square'],
+    ['https://shop.example.com', null],
+    // A shop that Square builds has a name of its own there.
+    ['https://mug-studio.square.site', null],
+    ['https://invoice.stripe.com.evil.example', null],
+    ['https://notstripe.com', null],
+    ['null', null],
+  ] as const)
+    assert.equal(serviceOfPage(origin), is, origin);
 });
 
 test('fields.day: the date of a card goes in as the page wants it', () => {

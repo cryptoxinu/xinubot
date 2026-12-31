@@ -46,7 +46,8 @@ struct InTheWay: Equatable {
 
 /// The page of one item, from its chip in a talk. There the owner can have it shown.
 enum VaultItemSurface: Surface {
-  static let id = "vault.item"
+  /// `VaultItemSheet` is another one: a notice opens that, over the talk.
+  static let id = "vault.item_page"
   static let opensAsPage = true
 
   static func open(_ item: ItemId) -> ActionEffect { .open(surface: id, ["id": item]) }

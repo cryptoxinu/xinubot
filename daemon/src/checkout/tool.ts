@@ -17,7 +17,7 @@ import { type Fields, type Giver, type LentUse, targetOf } from '../vault/use/gi
 import { type KeptCard, cardsFor } from '../vault/use/items.ts';
 import type { AddressRecord } from '../web/address-record.ts';
 import { type Cart, type Shown, type Unreadable, billText, cartKey, cartOf, totalText } from './cart.ts';
-import type { CardPart, NoFields } from './fields.ts';
+import { type CardPart, type NoFields, serviceOfPage } from './fields.ts';
 import { shopsOf, whyAsked, whyOnce } from './limits.ts';
 import { type LookupParts, type MailToRead, lookupPurchase } from './lookup.ts';
 import { PAY, TOOL } from './names.ts';
@@ -66,6 +66,7 @@ export function buyTool(p: BuyParts): Tool {
   async function plan(args: BuyArgs, ctx: ToolContext): Promise<Planned> {
     if (!p.isOpen()) throw new XinuError('unsupported', 'bots cannot pay in this build yet');
     const reading = await p.till.read({ runId: ctx.runId, tab: args.tab, signal: ctx.signal });
+    requireOneSeller(reading);
     const button = buttonOf(reading, args.button);
     const cart = cartIn(reading, button);
     const parts = partsOf(reading);
@@ -348,6 +349,18 @@ const WORDS: Readonly<Record<string, string>> = {
   },
 };
 
+/**
+ * On a page that all sellers of a payment service share, nothing proves whose account gets the money: its words are the
+ * seller's own, and the service can send it on to somebody else. So no card goes there, whatever the owner has signed.
+ */
+function requireOneSeller({ page }: Reading): void {
+  const service = serviceOfPage(page.origin);
+  if (service !== null)
+    throw new XinuError(
+      'invalid_argument',
+      `this page belongs to ${service}, which takes payments for many sellers, and nothing on it proves who gets the money. So no card is typed there. ${HAND_OVER}. Nothing was paid`,
+    );
+}
 function buttonOf({ buttons }: Reading, asked: string | undefined): string {
   const [only, ...more] = asked === undefined ? buttons : buttons.filter((b) => b === asked.trim());
   if (only !== undefined && more.length === 0) return only;
