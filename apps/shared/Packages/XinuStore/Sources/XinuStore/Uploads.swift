@@ -150,6 +150,16 @@ extension Store {
     }
   }
 
+  /// A photo that went into the vault is on this device no more, unless a message that still waits here needs it. Another
+  /// talk that has the same one fetches it again.
+  public func dropPhoto(_ sha: Sha256) async throws {
+    try await db.write { [files] db in
+      guard try !isNamed(sha, db) else { return }
+      files.drop(sha)
+      try forgetOriginals([sha], db)
+    }
+  }
+
   func isUp(_ sha: Sha256, at now: Millis, _ db: Database) throws -> Bool {
     try Bool.fetchOne(
       db, sql: "SELECT EXISTS (SELECT 1 FROM uploads WHERE sha256 = ? AND at > ?)",

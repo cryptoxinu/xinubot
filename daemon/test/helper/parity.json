@@ -87,6 +87,18 @@
       "result": { "stored": true }
     },
     { "method": "system.secret_get", "params": { "name": "hook.one" }, "result": { "value": "v" } },
+    { "method": "system.secret_get", "params": { "name": "errands.key" }, "error": { "code": "not_found" } },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "errands.key", "value": "made-up" },
+      "result": { "stored": true }
+    },
+    { "method": "system.secret_get", "params": { "name": "errands.key" }, "result": { "value": "made-up" } },
+    {
+      "method": "system.secret_delete",
+      "params": { "name": "errands.key" },
+      "error": { "code": "policy_blocked" }
+    },
     {
       "method": "system.secret_store",
       "params": { "name": "provider.example", "value": "{}" },

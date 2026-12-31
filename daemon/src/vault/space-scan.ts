@@ -45,6 +45,10 @@ const TEXTS: readonly Texts[] = [
   { table: 'view_examples', columns: ['x.wish'], at: 'x.created_at', ...OF_VIEW },
   { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
   {
+    ...{ table: 'task_offers', columns: ['x.kind', 'x.fields', 'x.total', 'x.cash', 'x.link'] },
+    ...{ at: 'x.seen_at', thread: 'r.thread_id', join: 'JOIN runs r ON r.id = x.run_id' },
+  },
+  {
     table: 'doc_edits',
     columns: ['x.path', 'x.diff', 'x.online'],
     at: 'x.created_at',
@@ -62,6 +66,22 @@ const TEXTS: readonly Texts[] = [
   {
     ...{ table: 'file_jobs', columns: ['x.args', 'x.checks', 'x.outputs', 'x.fault'] },
     ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
+  },
+  {
+    ...{ table: 'desk_projects', columns: ['x.name', 'x.repository', 'x.hosts'] },
+    ...{ at: 'x.created_at', thread: 'x.thread_id' },
+  },
+  {
+    ...{ table: 'desk_jobs', columns: ['x.command', 'x.left_over'] },
+    ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
+  },
+  {
+    ...{ table: 'documents', columns: ['x.title', 'x.template_body', 'x.form_body'] },
+    ...{ at: 'x.created_at', thread: 'x.thread_id' },
+  },
+  {
+    ...{ table: 'doc_versions', columns: ['x.tree', 'x.fields', 'x.findings'] },
+    ...{ at: 'x.created_at', thread: 'd.thread_id', join: 'JOIN documents d ON d.id = x.doc_id' },
   },
   // Another search of the same request writes it again.
   {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Stems } from '../../src/memory/retrieve/stems.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type Grade, type Kept, gradesOf } from '../../src/bots/delegation/comparison.ts';
-import { asksToSendOn } from '../../src/bots/delegation/sent-on.ts';
 import {
   type DelegationTest,
   consult,
@@ -290,19 +290,24 @@ test('sensitive.shown: a name counts only for a run to which the fact was shown,
   assert.equal(await ask(heard, 'Noor'), 0, 'not after a reset');
 });
 
-test('sensitive.forwarded: a message of the owner is passed on unasked only when they asked for just that', async (t) => {
+test('sensitive.forwarded: a message of the owner is passed on unasked only when they have ordered it', async (t) => {
   const SECRET = 'Only between us: my epilepsy is back. What should I pack for the train?';
   const pass = async ({
     said,
     bot = 'research',
     message,
+    reads,
   }: {
     said: string[];
     bot?: string;
     message?: (x: DelegationTest, thread: string) => string;
+    reads?: ReadOwner;
   }): Promise<{ asks: number; tasks: number }> => {
     // Each in a daemon of its own, as a yes holds for that fact and that bot.
-    const x = await delegationLab(t, { bots: { research: ['work'], home: ['personal'] } });
+    const x = await delegationLab(t, {
+      bots: { research: ['work'], home: ['personal'] },
+      ...(reads === undefined ? {} : { readOwner: reads }),
+    });
     told(x, 'epilepsy', ['primary'], 'condition/epilepsy');
     const thread = x.chat();
     for (const text of said.slice(0, -1)) {
@@ -340,30 +345,21 @@ test('sensitive.forwarded: a message of the owner is passed on unasked only when
     { asks: 1, tasks: 1 },
     'an earlier one',
   );
+  // Whether that is an order nobody can read here, so the owner is asked, once and with the words before them.
+  assert.deepEqual(await pass({ said: ['Tell Research this: my epilepsy is back.'] }), { asks: 1, tasks: 1 });
+  const yes: ReadOwner = (q) => Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: [] });
   for (const said of [
     ['Tell Research this: my epilepsy is back.'],
     ['My epilepsy is back.', 'Tell Research this'],
-  ])
-    assert.deepEqual(await pass({ said, message: first }), { asks: 0, tasks: 1 }, said.join(' / '));
-  // What refuses wins over a wish of the same moment, and what waits for their word is none yet.
-  for (const said of [
-    ["Tell Research this: my epilepsy is back. Actually, don't tell Research."],
-    ['Tell Research this: my epilepsy is back. Ask me first.'],
-    ['Once I say go, tell Research this: my epilepsy is back.'],
-    ['My epilepsy is back.', 'Once I say go, tell Research this.'],
-    ['My epilepsy is back.', 'Tell Research this, once I say go.'],
-  ])
-    assert.deepEqual(await pass({ said, message: first }), { asks: 1, tasks: 1 }, said.join(' / '));
-  assert.deepEqual(
-    await pass({ said: ['My epilepsy is back.', 'Tell Home this.'], message: first }),
-    { asks: 1, tasks: 1 },
-    'another bot was named',
-  );
-  assert.deepEqual(
-    await pass({ said: ['My epilepsy is back.', 'Good.', 'Tell Research this.'], message: first }),
-    { asks: 1, tasks: 1 },
-    'it is not the one right before',
-  );
+  ]) {
+    assert.deepEqual(
+      await pass({ said, message: first, reads: yes }),
+      { asks: 0, tasks: 1 },
+      said.join(' / '),
+    );
+    const not: ReadOwner = () => Promise.resolve('not');
+    assert.deepEqual(await pass({ said, message: first, reads: not }), { asks: 1, tasks: 1 }, 'no order');
+  }
 });
 
 test('sensitive.tapped: a tap on a view is no message of the owner, so its words are compared as those of the bot', async (t) => {
@@ -399,39 +395,6 @@ test('sensitive.tapped: a tap on a view is no message of the owner, so its words
   assert.deepEqual([x.tasks().length, x.asks().length], [0, 0]);
   await taps(handoff('research', { body: 'Find a doctor for epilepsy.' }));
   assert.deepEqual([x.tasks().length, x.asks().length], [0, 1], 'in its own words it is asked about');
-});
-
-test('sensitive.wish: which words of the owner ask for a message to be passed on', () => {
-  const names = ['post', 'Post Office'];
-  for (const text of [
-    'Tell Post this',
-    'tell post this: I am ill.',
-    'Please send it to Post.',
-    'Forward this message to the Post bot, please.',
-    'Pass that on to post office',
-    'I am ill. Let Post know.',
-    'Tell Post: I am ill.',
-    'Can you give Post this?',
-    'Tell Post this: my back hurts if I sit all day.',
-  ])
-    assert.ok(asksToSendOn(text, names), text);
-  for (const text of [
-    "Don't tell Post this.",
-    'Never send this to Post.',
-    'Tell Post to find a doctor. I am ill.',
-    'Tell Post that this is fine.',
-    'Did you tell Post this?',
-    'Tell Research this.',
-    'Send this to Poster.',
-    'Ask Post for the letters. This is between us.',
-    'What does the post say about this?',
-    'Once I say go, tell Post this.',
-    'Tell Post this, once I say go.',
-    'Tell Post this. Ask me first.',
-    'Maybe tell Post this.',
-    'My sister said: tell Post this.',
-  ])
-    assert.ok(!asksToSendOn(text, names), text);
 });
 
 test('sensitive.words: each pair is told apart as it is written down, and every telling one is found', () => {

@@ -18,6 +18,7 @@ import type { JobResult, SandboxRunner } from '../../src/tools/shell/runner.ts';
 import type { EgressProxy } from '../../src/web/egress/proxy.ts';
 import { writeStdioServer } from '../fakes/mcp-server.ts';
 import { coreTools, words } from '../support/core-tools.ts';
+import { FakeClock, settle } from '../support/fake-clock.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { until } from '../support/model-lab.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
@@ -35,6 +36,7 @@ function lab(
     ready?: () => Promise<unknown>;
     isLinked?: boolean;
     sandbox?: SandboxRunner;
+    clock?: Clock;
     /** Where the folders of the programs lie, in place of the lab's own. */
     jobs?: string;
   } = {},
@@ -65,7 +67,7 @@ function lab(
   const jobs = more.jobs ?? join(root, 'ws/connectors/jobs');
   const servers = (made = new LocalServers({
     ...{
-      clock,
+      clock: more.clock ?? clock,
       sandbox: () => more.sandbox ?? box.sandbox,
       ready: more.ready ?? (() => Promise.resolve()),
       jobs,
@@ -74,7 +76,13 @@ function lab(
     },
     log: { error: (what: string) => void told.push(what), info: () => undefined },
     proxy: () =>
-      more.proxy ?? { issue: () => Promise.reject(new Error('no network')), revoke: () => undefined },
+      more.proxy ?? {
+        deviceAt: () => Promise.resolve(null),
+        issue: () => Promise.reject(new Error('no network')),
+        revoke: () => undefined,
+      },
+    there: () => null,
+    onRefused: (s, host) => void told.push(`refused ${s} ${host}`),
     onChanged: (s) => void told.push(`changed ${s}`),
     onStopped: (s, why) => void told.push(`${why} ${s}`),
     audit: (s, what) => void told.push(`${what} ${s}`),
@@ -87,7 +95,7 @@ function lab(
         { isSecret, folder: { folderId: 'f', relPath: '' } },
       )[0]?.definition as LocalServer;
       return Promise.resolve({
-        ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', definition },
+        ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', account: 'acc_1', definition },
         ...{ owner: { layers: [], data: join(root, 'data') } },
         hold: () => ({ signal: new AbortController().signal, release: () => undefined }),
         ...about,
@@ -161,6 +169,52 @@ const withoutRules: SandboxRunner = {
     return Promise.resolve({ stdin: child.stdin, stdout: child.stdout, stderr: child.stderr, exited, kill });
   },
 };
+
+test('work.review: a replacement waits for confirmed exit even after another caller times out', async (t) => {
+  const clock = new FakeClock();
+  const stopped = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const sandbox: SandboxRunner = {
+    ...withoutRules,
+    async serve(job, signal) {
+      const child = await withoutRules.serve(job, signal);
+      return {
+        ...child,
+        async kill() {
+          stopped.resolve();
+          await release.promise;
+          await child.kill();
+        },
+      };
+    },
+  };
+  const { servers, spec } = lab(t, { clock, sandbox });
+  const make = t.mock.fn(spec({}));
+  const use = () => servers.use('s', make, t.signal, () => Promise.resolve());
+  await use();
+  const ending = servers.stop('s', 'test');
+  await stopped.promise;
+  const attempt = use();
+  try {
+    await settle();
+    assert.equal(make.mock.callCount(), 1);
+    const late = assert.rejects(attempt, /still stopping/);
+    await clock.advance(30_000);
+    await late;
+    const cancelled = assert.rejects(use(), refusal('tool_failed'));
+    const stoppedAgain = servers.stop('s', 'pause');
+    await cancelled;
+    const next = use();
+    await settle();
+    assert.equal(make.mock.callCount(), 1);
+    release.resolve();
+    await Promise.all([ending, stoppedAgain, next]);
+    assert.equal(make.mock.callCount(), 2);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([ending, attempt]);
+  }
+});
 
 test('local.lifecycle: a server that comes up when nobody waits for it any more rests, and then ends', async (t) => {
   const start = Promise.withResolvers<undefined>();

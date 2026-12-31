@@ -1,12 +1,13 @@
 import type { ErrandFieldKind } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
-import { plainWords } from '../browser/write-words.ts';
+import { isNewAccount, isPasswordChange, plainWords } from '../browser/write-words.ts';
 import { type About, classOf, obligationOf } from './controls.ts';
-import { keptAlong, sealed } from './along.ts';
+import { isOneTime, keptAlong, sealed, shownAlong } from './along.ts';
+import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
-import type { Classed, Control, Field, KeptPage, PageMap } from './types.ts';
-import { MOST_FIELDS } from './types.ts';
+import type { Button, Classed, Control, Field, KeptPage, PageMap } from './types.ts';
+import { MOST_BUTTONS, MOST_FIELDS } from './types.ts';
 import { isNoChoice, isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 
@@ -25,7 +26,11 @@ const PATTERNS: Readonly<Record<string, string>> = {
 const MB = 1024 ** 2;
 /** Nobody but the owner puts one of these in, wherever it is asked for. */
 const CARD = /^cc-/;
-const isCode = (f: FormField): boolean => (f.token ?? '').split(/\s+/).includes('one-time-code');
+const hasToken = (f: { token?: string }, token: string): boolean =>
+  (f.token ?? '').toLowerCase().split(/\s+/).includes(token);
+const isCode = (f: FormField): boolean => hasToken(f, 'one-time-code');
+/** What stands in a field for a secret is told to nobody, and that something does is told so. */
+const FILLED = '•';
 
 function kindOf(f: FormField): ErrandFieldKind {
   if (isCode(f)) return 'code';
@@ -114,7 +119,8 @@ function fieldOf({ field: f, group }: Asked, o: { formDigest: string; page: numb
   const error = group.map((g) => g.error).find((e) => e !== undefined);
   const refused = refusalOf(group, options ?? []);
   const invalid = group.map((g) => g.invalid).find((e) => e !== undefined);
-  const value = isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : f.value;
+  const now = f.isFilled === true ? FILLED : f.value;
+  const value = isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : now;
   // "Please choose" on a list that the page draws is no choice, and stands there as its text.
   const isOpen = kind === 'unknown' && f.tag !== 'input' && isNoChoice(value);
   const isConsent = kind === 'check' && (isTermsLabel(label) || isOptInLabel(label));
@@ -154,24 +160,80 @@ function withoutTwins(fields: readonly Field[]): Field[] {
   );
 }
 
+const PRESSED: ReadonlySet<string> = new Set(['step', 'final']);
+export const plainButton = ({ id, label, class: is, to, sends }: Button): Button => ({
+  ...{ id, label, class: is },
+  ...(to === undefined ? {} : { to }),
+  ...(sends === undefined ? {} : { sends }),
+});
+/** Two that say the same, add the same and send to the same address are one. */
+const distinct = (all: readonly Control[]): Button[] =>
+  [...new Map(all.map((c) => [c.id, plainButton(c)])).values()].slice(0, MOST_BUTTONS);
+/**
+ * The one button that is pressed on a page: the only one that goes on or sends, or the one of several that was chosen. What
+ * nobody can place is chosen by the owner alone, before they sign (rule 6). One that orders is pressed where nothing else
+ * goes on or sends, or where it was chosen.
+ */
+function buttonsOf(
+  controls: readonly Control[],
+  chosen: readonly string[],
+): Pick<PageMap, 'button' | 'buttons'> {
+  const sending = (all: readonly Control[]): readonly Control[] =>
+    all.some((c) => c.submits) ? all.filter((c) => c.submits) : all;
+  const known = controls.filter((c) => PRESSED.has(c.class));
+  const orders = sending(controls.filter((c) => c.orders !== undefined));
+  const unknown = sending(controls.filter((c) => c.class === 'unknown'));
+  if (known.length + orders.length === 0)
+    return { buttons: controls.some((c) => c.class === 'order') ? [] : distinct(unknown) };
+  // Beside a word that nobody can place, a link to the shop is not taken for the button of the form.
+  const isOpen = known.length === 0 && unknown.some((c) => c.submits);
+  const buttons = distinct([...known, ...orders, ...(isOpen ? unknown : [])]);
+  const own = isOpen ? [] : distinct(known.length > 0 ? known : orders);
+  const button =
+    chosen
+      .map((id) => buttons.find((b) => b.id === id && b.class !== 'unknown'))
+      .findLast((b) => b !== undefined) ?? (own.length === 1 ? own[0] : undefined);
+  return { buttons, ...(button === undefined ? {} : { button }) };
+}
+const originOf = (to: string): string => URL.parse(to.slice(to.indexOf(' ') + 1))?.origin ?? 'null';
+/** Whom a page goes to by this button alone. Of one that a script answers nobody can say it, so all of them stay. */
+export const goesBy = <P extends Pick<PageMap, 'own' | 'to' | 'receives'>>(
+  page: P,
+  b: Button | undefined,
+): Pick<PageMap, 'to' | 'receives'> =>
+  b?.to === undefined
+    ? { to: page.to, receives: page.receives }
+    : { to: [b.to], receives: [...new Set([...page.own, originOf(b.to)])].sort() };
+
 /** One page of the form as code reads it (rule 4). Nothing on it is believed, and all of it is shown as the page's word. */
 export function mapOf(
   facts: FormFacts,
-  /** `key`: of this Mac. */
-  o: { key: string; formDigest: string; page: number; classed: readonly Classed[] },
+  /** `key`: of the digests. `chosen`: the buttons that the sheet has for its pages. */
+  o: {
+    key: string;
+    formDigest: string;
+    page: number;
+    classed: readonly Classed[];
+    chosen: readonly string[];
+  },
 ): PageMap {
   const open = facts.fields.filter((f) => f.isOff !== true);
   // Of a group that somebody sees, the button that is not to be seen is none of its choices.
   const seen = open.filter((f) => f.visible);
   const step = stepIn(facts.stepText ?? '') ?? stepSaid(facts.text);
   const page = step?.at ?? o.page;
-  const obligation = obligationOf(facts.payment, facts.controls, {
-    ...{ isDue: facts.money.isDue, makesAccount: wantsAccount(facts.text) },
-  });
   const questions = questionsOf(seen);
-  const fields = withoutTwins(
+  const read = withoutTwins(
     questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formDigest: o.formDigest, page })),
   );
+  const wants = wantsOf(facts, read, step);
+  const makesAccount = wants === 'account';
+  const fields = read.map((f) =>
+    makesAccount && f.kind === 'password' ? { ...f, isNew: true as const } : f,
+  );
+  const obligation = obligationOf(facts.payment, facts.controls, {
+    ...{ isDue: facts.money.isDue, makesAccount },
+  });
   // What the owner said holds while the fields that stood beside the control are still there.
   const said = o.classed.filter(
     (c) => c.page === page && c.fields.every((id) => fields.some((f) => f.id === id)),
@@ -181,18 +243,31 @@ export function mapOf(
   const asked = new Set(facts.fields.map((f) => f.ref));
   const controls = facts.controls
     .filter((c) => !asked.has(c.ref) && (c.submits || c.class !== 'read'))
-    .map((c): Control => ({
-      ...{ ref: c.ref, label: cut(c.name, 500) },
-      ...classOf(c, { obligation, step, known }),
-    }));
-  const wants = wantsOf(facts, fields, step);
+    .map((c): Control => {
+      const { to = '', sends } = c;
+      const value = sends === undefined || isOneTime(sends.name) ? '' : sends.digest;
+      const what = canonicalJson([page, plainLabel(c.name), to, sends?.name ?? '', value]);
+      return {
+        ...{ ref: c.ref, id: `b${digestOfWords(o.key, what).slice(0, 16)}`, label: cut(c.name, 500) },
+        ...{ ...classOf(c, { obligation, step, known, makesAccount }), submits: c.submits },
+        ...(c.to === undefined ? {} : { to: c.to }),
+        ...(sends === undefined ? {} : { sends: shownAlong(sends) }),
+      };
+    });
+  const { button, buttons } = buttonsOf(controls, o.chosen);
+  const own = [...new Set([facts.origin, ...facts.documents])].sort();
+  const all = {
+    own,
+    to: [...facts.sendsAt].sort(),
+    receives: [...new Set([...own, ...facts.sendsTo])].sort(),
+  };
   return {
     page,
     ...(step === null ? {} : { pagesKnown: step.of }),
     ...{ url: facts.url, origin: facts.origin, snapshotId: facts.snapshotId },
-    receives: [...new Set([facts.origin, ...facts.documents, ...facts.sendsTo])].sort(),
+    ...{ own, ...goesBy(all, button), buttons },
+    ...(button === undefined ? {} : { button }),
     ...{
-      to: [...facts.sendsAt].sort(),
       along: sealed(o.key, facts.along),
       loose: facts.loose,
       money: facts.money,
@@ -216,11 +291,27 @@ export function mapOf(
  * of a sign-in. Where the page says that it is a later step, or one of three or more, they are a page of the form.
  */
 function wantsOf(facts: FormFacts, fields: readonly Field[], step: About['step']): PageMap['wants'] {
+  if (facts.payment.fields > 0 || facts.payment.frames > 0) return 'card';
   if (fields.some((f) => f.kind === 'code')) return 'code';
-  const secrets = fields.filter((f) => f.kind === 'password').length;
-  if (secrets > 0) return secrets > 1 || wantsAccount(facts.text) ? 'account' : 'sign_in';
+  const secrets = fields.filter((f) => f.kind === 'password');
+  if (secrets.length > 0) return forSecrets(facts, fields, secrets);
   const isOfForm = step !== null && (step.at > 1 || step.of > 2);
   return facts.signIn === 'form' && !isOfForm ? 'sign_in' : undefined;
+}
+
+/**
+ * What a page with fields for a password is there for. Two of them, or one that calls itself new, make an account where the
+ * page says so or asks who somebody is. With the old one beside them, or a word for it on the button, they change one.
+ */
+function forSecrets(facts: FormFacts, fields: readonly Field[], secrets: readonly Field[]): PageMap['wants'] {
+  const buttons = facts.controls.filter((c) => c.submits).map((c) => plainWords(c.name) ?? []);
+  const joins = buttons.length > 0 && buttons.every(isNewAccount);
+  const isNew = secrets.length > 1 || secrets.some((f) => hasToken(f, 'new-password'));
+  if (!isNew) return joins && !secrets.some((f) => hasToken(f, 'current-password')) ? 'account' : 'sign_in';
+  if (secrets.length > 2 || buttons.some(isPasswordChange)) return 'password';
+  if (secrets.some((f) => hasToken(f, 'current-password'))) return 'password';
+  const asksWho = fields.some((f) => f.kind === 'email' || hasToken(f, 'username'));
+  return joins || asksWho || wantsAccount(facts.text) ? 'account' : 'password';
 }
 
 const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>

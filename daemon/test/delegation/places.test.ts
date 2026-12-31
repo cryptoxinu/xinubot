@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LONGEST_MS } from '../../src/engine/freeze.ts';
 import { consult, delegationLab, handoff, slowly, spawn } from '../support/delegation-lab.ts';
 import { signed, soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -117,7 +118,8 @@ test('child.deadline: a card of a child whose talk has ended stays as long as it
   await x.talk(x.chat(), 'Split it again.');
   await soon(x, 'it asks', () => x.asks().length === 1);
   const second = x.asks()[0]?.id ?? '';
-  await x.wait(61 * MINUTE);
+  await x.clock.jump(LONGEST_MS);
+  await x.wait(MINUTE);
   await x.quiet();
   assert.equal(x.action(second).state, 'expired');
   assert.equal(x.runs("link = 'spawn'").at(-1)?.state, 'succeeded');

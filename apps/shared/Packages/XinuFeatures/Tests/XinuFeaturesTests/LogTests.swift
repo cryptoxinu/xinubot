@@ -65,6 +65,64 @@ import XinuSync
     #expect(log.entries.map(\.kind) == ["search"])
   }
 
+  @Test func sentIsOneViewOfTheLog() async throws {
+    let (demo, log) = try await opened(2, page: 1)
+    await demo.daemon.set {
+      $0.sent = [2, 1].map {
+        SentItem(
+          id: String($0), space: "personal", bot: "home", threadId: "talk", what: "note \($0)",
+          recipient: "Pat", at: $0, authority: "You approved it", result: "Sent")
+      }
+    }
+    await log.look(for: "", kind: "sent")
+    #expect(log.sent.map(\.id) == ["2"] && !log.isAtTheStart)
+    await log.more()
+    #expect(log.sent.map(\.id) == ["2", "1"] && log.isAtTheStart)
+    await demo.daemon.set { $0.sent[0].result = "Checked" }
+    await log.refreshSent()
+    #expect(log.sent.first?.result == "Checked" && log.sent.count == 2)
+    await log.look(for: "note 1", kind: "sent")
+    #expect(log.sent.map(\.id) == ["1"])
+    await log.look(for: "", kind: nil)
+    #expect(log.sent.isEmpty && !log.entries.isEmpty)
+  }
+
+  @Test func aMentionLoadsEveryPartIntoTheAttachment() async throws {
+    let (demo, workspace) = try await open()
+    let bytes = Data("all the bytes".utf8)
+    await demo.daemon.set { $0.sharedFiles["May/a+b.txt"] = ("personal", "papers", "1", bytes) }
+    let file = MentionedFile.shared(
+      FolderMatch(
+        folderId: "papers", label: "Papers", file: "May/a+b.txt", size: bytes.count, modifiedAt: 0,
+        version: "1"))
+    let picked = try await file.item(in: "personal", workspace: workspace).load()
+    #expect(picked.data == bytes && picked.name == "a+b.txt")
+    await demo.daemon.set { $0.replacedAfterFirstPart = Data(repeating: 65, count: bytes.count) }
+    let mixed = try? await file.item(in: "personal", workspace: workspace).load()
+    #expect(mixed == nil)
+    await demo.daemon.set {
+      $0.replacedAfterFirstPart = nil
+      $0.sharedFiles["May/a+b.txt"] = ("personal", "papers", "2", bytes)
+    }
+    let stale = try? await file.item(in: "personal", workspace: workspace).load()
+    #expect(stale == nil)
+    await demo.daemon.set { $0.sharedFiles["May/a+b.txt"] = ("personal", "other", "1", bytes) }
+    let withdrawn = try? await file.item(in: "personal", workspace: workspace).load()
+    #expect(withdrawn == nil)
+  }
+
+  @Test func versionsAreDistinctAndReachableBeyondNine() {
+    let files = (1...11).map { n in
+      MentionedFile.shared(
+        FolderMatch(
+          folderId: "papers", label: "Papers", file: "same.txt", size: n, modifiedAt: n * 1000,
+          version: String(n)))
+    }
+    #expect(MentionedFile.page(files, 0).count == 9)
+    #expect(MentionedFile.page(files, 1).count == 2)
+    #expect(files[0].details != files[1].details)
+  }
+
   // MARK: In words
 
   private func line(_ kind: String, _ body: JSONObject) -> LogLine {

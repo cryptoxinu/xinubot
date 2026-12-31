@@ -6,6 +6,7 @@ import type {
   VaultKeysResult,
   VaultWord,
 } from '@xinu/proto';
+import { registerOfferToKeep } from '../connectors/shared/sent.ts';
 import { XinuError } from '../errors.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { onBotRemoved } from '../bots/ends.ts';
@@ -13,12 +14,14 @@ import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { registerFacts } from '../policy/index.ts';
+import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { asksIn, checkPaper, noteAsk, noteHost } from './asks.ts';
 import { CATCH_TOOL, catchTool } from './catch.ts';
 import { type Wanted, disownChoices, isClosing, remindOutdated, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
+import { VAULT_EXPIRY, runningOut } from './expiry.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import {
   type Rename,
@@ -36,6 +39,7 @@ import type { ReaderFault, VaultReader } from './reader/child.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
 import { reconcileReminders } from './restore.ts';
 import { inParts } from './sealing.ts';
+import { offerToKeep } from './sent.ts';
 import {
   dropDevice,
   dropSetup,
@@ -571,6 +575,14 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
         ),
       );
       registerFacts(CATCH_TOOL, '*', []);
+      registerBriefSection('Vault', (space, now, since) =>
+        Promise.try(() =>
+          VAULT_EXPIRY.open
+            ? h.store.readTx((r) => runningOut(r, space, now, since))
+            : { items: [], accounts: [] },
+        ),
+      );
+      registerOfferToKeep(offerToKeep(() => h.store));
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
           entries: forgottenIn,

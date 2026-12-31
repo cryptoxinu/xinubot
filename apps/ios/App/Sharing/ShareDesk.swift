@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 import XinuFeatures
 import XinuPlatform
 import XinuProtocol
@@ -14,6 +15,8 @@ final class ShareDesk {
   private(set) var shown: ShareEnvelope?
   private(set) var bots: [BotRecord] = []
   private(set) var isSending = false
+  /// What has just gone into the vault. Nothing was asked: the owner said where it belongs when they shared it.
+  private(set) var kept: [HandedOver.Kept] = []
   let pin = PinPresenter()
   /// What went without being sent, or why sending did not work.
   var note: String?
@@ -37,6 +40,8 @@ final class ShareDesk {
   private let defaults: UserDefaults
   @ObservationIgnored private var waiting: [ShareEnvelope] = []
   @ObservationIgnored private var isLooking = false
+  /// How many things of an envelope are in the vault already, after a try that ended in the middle.
+  @ObservationIgnored private var done: [UUID: Int] = [:]
   /// What the owner has decided on since the last look began. That look may have read it before.
   @ObservationIgnored private var decided: Set<UUID> = []
   /// Something was on its way when a look was due.
@@ -117,10 +122,62 @@ final class ShareDesk {
       return
     }
     let still = Set(outbox.waiting).subtracting(decided)
-    waiting = found.filter { still.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+    let inOrder = found.filter { still.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+    waiting = inOrder.filter { $0.vault == nil }
     // What the owner is looking at stays in front of them.
     if !waiting.contains(where: { $0.id == shown?.id }) { (shown, asks) = (waiting.first, []) }
+    for envelope in inOrder {
+      guard let space = envelope.vault, self.workspace === workspace else { continue }
+      await keep(envelope, in: space, workspace, outbox, own)
+    }
   }
+
+  /// Puts one into the vault, thing by thing, and takes the envelope away once all of it is there. While the Mac is out of
+  /// reach it stays sealed, and the next unlock tries again.
+  private func keep(
+    _ envelope: ShareEnvelope, in space: Slug, _ workspace: Workspace, _ outbox: ShareOutbox,
+    _ own: (key: any PushKey, device: DeviceId)
+  ) async {
+    var things: [@Sendable () async throws -> HandedOver.Thing] = []
+    let words = envelope.plainWords
+    if !words.isEmpty { things.append { .words(words) } }
+    for case .file(let name, let type, let path) in envelope.items {
+      things.append {
+        let data = try await Self.file(path, of: envelope.id, in: outbox, own)
+        return .file(PickedFile(data: data, name: name, type: UTType(mimeType: type) ?? .data))
+      }
+    }
+    var unread: [String] = []
+    for thing in things.dropFirst(done[envelope.id] ?? 0) {
+      do {
+        let its = try await HandedOver.keep(try await thing(), space: space, in: workspace.secrets)
+        // The app may have been locked meanwhile, and then nothing of this is shown.
+        if self.workspace === workspace { kept.append(its) }
+      } catch let error as HandedOver.NothingRead {
+        unread.append(error.name)
+      } catch DaemonError.refused(let body)
+        where [.invalidArgument, .tooLarge, .unsupported].contains(body.code)
+      {
+        note = "Something you shared is not in your vault. \(body.message)"
+      } catch ShareError.unreadable {
+        note = Self.gone(old: 0, lost: 1)
+      } catch {
+        if self.workspace === workspace {
+          note = "What you shared for the vault waits here, locked, until your Mac can be reached."
+        }
+        return
+      }
+      done[envelope.id, default: 0] += 1
+    }
+    if let first = unread.first {
+      note =
+        "Nothing could be read in “\(first)”, so it is not in your vault. Try a sharper picture."
+    }
+    remove(envelope.id)
+    done[envelope.id] = nil
+  }
+
+  func keptIsRead() { kept = [] }
 
   static func gone(old: Int, lost: Int) -> String? {
     var words: [String] = []
@@ -137,7 +194,7 @@ final class ShareDesk {
   }
 
   /// The app was locked or unpaired. Nothing of what was shared stays in sight or in memory.
-  func close() { (shown, waiting, bots, note, asks) = (nil, [], [], nil, []) }
+  func close() { (shown, waiting, bots, note, asks, kept) = (nil, [], [], nil, [], []) }
 
   /// It comes again the next time the app is opened.
   func later() {
@@ -265,6 +322,18 @@ final class ShareDesk {
 }
 
 extension ShareEnvelope {
+  /// All that was written and shared as words, for the vault. There nobody has to tell apart whose words they are.
+  var plainWords: String {
+    let shared = items.compactMap { item -> String? in
+      switch item {
+      case .text(let text): text
+      case .link(let link): link.absoluteString
+      case .file: nil
+      }
+    }
+    return ([comment] + shared).filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+
   /// Only the comment is an order of the owner. A shared address goes as one that was pasted and shared words as quoted
   /// ones: the daemon takes both as text from outside. The files follow these.
   var words: [MessageBlock] {

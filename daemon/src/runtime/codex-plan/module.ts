@@ -27,7 +27,6 @@ import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane } from '../runtimes.ts';
-import type { AgentRuntime } from '../types.ts';
 import bundled from './codex-pins.json' with { type: 'json' };
 import { sandboxed } from './process.ts';
 import type { ProgramParts, StartProgram } from './program.ts';
@@ -109,6 +108,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
         });
       const program: ProgramParts = { start, clock, log: h.log, version: pins.programVersion };
       const holds = planHolds({
+        wake: () => h.optional('signals')?.limitChanged(),
         ...{ breakers: new Breakers(store, clock), store, clock, runtime: 'codex' },
       });
       const logins: PlanLogins = new PlanLogins({
@@ -141,7 +141,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       );
       const trains = signedTrains(store);
 
-      const make = (ref: ModelRef): AgentRuntime => {
+      const make = (ref: ModelRef): ClaudePlanRuntime => {
         const reader = new PictureReader({
           ...{ clock, log: () => h.log, contexts, labels: h.port('labels') },
           redactor: () => h.port('redactor'),
@@ -155,6 +155,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
           look: (pictures, x) => reader.look(pictures, x),
           sees: (at) => seesPictures(h.optional('modelControl'), at),
           redactor: h.port('redactor'),
+          fill: (text, by) => h.optional('vaultUse')?.fill(text, by) ?? text,
           labels: h.port('labels'),
           judging: h.port('judging'),
           names: { program: 'ChatGPT', log: 'codex_plan' },
@@ -211,6 +212,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       );
       registerPlanLane('codex', {
         make,
+        notice: (ref, turn) => make(ref).notice(ref, turn),
         ready: () => isReady,
         billingSafe: (account) => billing(account).planOnly,
         planLimited: (profile) => {
@@ -239,6 +241,8 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
           where:
             'It is a switch with that name in the settings of ChatGPT, among the controls for your data. The same place holds for its website and its app. Only you can see it, so your word counts.',
         },
+        unasked:
+          'OpenAI advises a key for work that runs by itself, and describes a plan only for private use. It could limit your ChatGPT account.',
       });
     },
     async work(h, t) {

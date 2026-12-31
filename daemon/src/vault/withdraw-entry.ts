@@ -63,7 +63,8 @@ const JSONS: ReadonlySet<string> = new Set([
   ...['wiki_pages.aliases', 'wiki_sources.ref', 'telegram_messages.attachment', 'house_groups.members'],
   ...['imports.report', 'entities.card_names', 'errands.outcome', 'errand_lines.source'],
   ...['calls.request', 'calls.sheet', 'calls.looked'],
-  'import_parts.report',
+  'apple_lists.snapshot',
+  ...['import_parts.report', 'aims.what', 'aims.before'],
 ]);
 
 export const KIND: RedactKind = 'password';

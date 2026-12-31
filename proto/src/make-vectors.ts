@@ -358,6 +358,22 @@ good(
 );
 good('owner, leaves and gives the data up', 'OwnerBody', owner('retire', { choice: 'discard' }));
 good(
+  'owner, a copy comes back',
+  'OwnerBody',
+  owner('restore', {
+    ...{ step: 'place', set: '20270115T030000Z-e1-s12', fingerprint: '0123456789abcdef', without: 2 },
+  }),
+);
+good(
+  'owner, the exact manifest and missing files of a copy',
+  'OwnerBody',
+  owner('restore', {
+    ...{ step: 'place', set: '20270115T030000Z-e1-s12', fingerprint: '0123456789abcdef', without: 2 },
+    manifestSha256: sha256Hex('sealed'),
+    missingSha256: sha256Hex(['a'.repeat(64), 'b'.repeat(64)].join('\n')),
+  }),
+);
+good(
   'owner, a relay of its own',
   'OwnerBody',
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
@@ -374,6 +390,19 @@ good(
   owner('health_kinds', { revision: 4, kinds: ['pulse'], from: '2027-01-19' }),
 );
 good('owner, where the phone is, for one question', 'OwnerBody', owner('owner_place'));
+good(
+  'owner, a plan for all work in the background',
+  'OwnerBody',
+  owner('plan_leave', { account: id('acc'), work: { kind: 'all' }, turnsPerDay: 20 }),
+);
+good(
+  'owner, a plan for one routine',
+  'OwnerBody',
+  owner('plan_leave', {
+    ...{ account: id('acc'), turnsPerDay: 5 },
+    work: { kind: 'automation', bot: 'xinu', slug: 'morning' },
+  }),
+);
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',
@@ -480,6 +509,16 @@ good(
   'owner, the sound of a camera taken back',
   'OwnerBody',
   owner('house_camera_sound', { part: id('prt'), name: 'Tür, porch', on: false }),
+);
+good(
+  'owner, the network at home',
+  'OwnerBody',
+  owner('house_network', { mark: 'FPsUAaDEnCx1lig1XNXH4TTH7fqXz4_Ie2BSSD13Niw', at: NOW }),
+);
+good(
+  'owner, a network that counts as home until the connection breaks',
+  'OwnerBody',
+  owner('house_network', { mark: 'b'.repeat(43), at: NOW, passing: true }),
 );
 good(
   'owner, folder',

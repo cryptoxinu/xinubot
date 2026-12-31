@@ -110,7 +110,11 @@ export function newestOf(r: Reader, o: { bot: string; threadId: string }): strin
 /** The card of a view, and the same in words. The body says whether there is more behind the card than it shows. */
 export function cardOf(whole: View, asPage: boolean): { body: ViewCard; fallback: string } {
   const view = shown(whole);
-  const page = asPage || cardBlocks(view).length < view.blocks.length;
+  const page =
+    asPage ||
+    view.free !== undefined ||
+    view.sketch !== undefined ||
+    cardBlocks(view).length < view.blocks.length;
   return {
     body: { viewId: view.id, rev: view.rev, ...(page ? { page } : {}) },
     fallback: fallbackOf(view),

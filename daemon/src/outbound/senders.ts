@@ -9,6 +9,8 @@ import type { Draft } from '../voices/types.ts';
 
 /** The step for which something is asked of a service. */
 export interface ByRun {
+  /** The owner typed this on a question card. A paid check belongs after Undo. */
+  typedAnswer?: boolean;
   runId: string;
   stepId: string;
 }
@@ -20,6 +22,10 @@ export interface Outgoing {
   textDigest: string;
   /** The action itself, once there is one. */
   actionId: string | null;
+}
+/** The same before anything is asked, with when its text was written. */
+export interface Written extends Omit<Outgoing, 'actionId'> {
+  writtenAt: number;
 }
 /** What a channel does with a message that may go. A connector registers one for its kind of account, in `wire`. */
 export interface Sender {
@@ -41,6 +47,11 @@ export interface Sender {
    * it is prepared, and again in the transaction that lets it go. No yes of the owner reaches past it.
    */
   mayGo?(r: Reader, m: Outgoing): void;
+  /**
+   * An earlier message of the same order may have gone, in other words. Looks at the service for it, and throws
+   * `duplicate_unresolved` with `stands` where it is. Asked before the rules are, and it never throws because nobody can tell.
+   */
+  lookFirst?(m: Written, by: ByRun): Promise<void>;
   /** Proof by our own record that nothing of this very action has left. */
   leftNothing?(a: Action): Promise<boolean>;
   /** Why the service did not take it, for the card of the draft that is open again. */
@@ -79,12 +90,20 @@ export const senderOf = (kind: AccountKind): Sender | null => senders.get(kind) 
 export const waysOf = (kind: AccountKind): Omit<Sender, 'send' | 'readBack'> | null =>
   senders.get(kind) ?? null;
 
-const held = new WeakMap<Action, Uint8Array>();
+/** A file that lies nowhere in the clear: one of the vault, on its way out. */
+export interface HeldFile {
+  name: string;
+  data: Uint8Array;
+}
+const held = new WeakMap<Action, { payload: Uint8Array; files: readonly HeldFile[] }>();
 /** The bytes that were approved, checked against the digest by the engine just before. */
-export const holdBytes = (a: Action, payload: Uint8Array): void => void held.set(a, payload);
+export const holdBytes = (a: Action, payload: Uint8Array, files: readonly HeldFile[] = []): void =>
+  void held.set(a, { payload, files });
+/** What goes with the text beside the attachments of the target. */
+export const filesOf = (a: Action): readonly HeldFile[] => held.get(a)?.files ?? [];
 /** The one place where a sender gets what it sends: the text, with its signature block. */
 export function bytesOf(a: Action): Uint8Array {
-  const payload = held.get(a);
+  const payload = held.get(a)?.payload;
   if (payload === undefined) throw new XinuError('approval_mismatch', 'this action is not being sent');
   return payload;
 }

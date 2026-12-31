@@ -31,9 +31,10 @@ import {
   textPart,
   userEntry,
 } from './history.ts';
-import { linkedInput } from './linked-input.ts';
+import { linkedInput, newsWords } from './linked-input.ts';
 import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
+import { pointedAt } from './pointed.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 /** What a device wrote that was never the owner's is not told as the owner's words. */
@@ -62,9 +63,12 @@ export function messageParts(
     if (b.type === 'view_action') return [tapPart(b, about)];
     const labels = unionLabels(about, FILE);
     const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
-    return isPictureFile(b.name, b.mediaType) && b.lost !== true
-      ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
-      : [line];
+    if (!isPictureFile(b.name, b.mediaType) || b.lost === true) return [line];
+    const at = pointedAt(b);
+    return [
+      ...[line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)],
+      ...(at === null ? [] : [noted('told', at, about)]),
+    ];
   });
 }
 
@@ -119,6 +123,21 @@ function whoDeclined(r: Reader, runId: string): string {
     : ` ${[...new Set(names)].join(' and ')} turned it down, and nobody else was asked.`;
 }
 
+/** What came of a message that a card sent. It names the draft, so that nobody writes the same one again to be sure. */
+const SENT: Readonly<Record<string, string>> = {
+  confirmed: 'has gone out. Do not write or send it again.',
+  failed: 'did not go out.',
+  unconfirmed:
+    'may have gone out: nobody knows yet, and it is being looked up. Do not write or send it again.',
+};
+function sentOf(r: Reader, i: { actionId: string; state: string }): string | null {
+  const draft = r.prepare('SELECT id FROM drafts WHERE action_id = ?').get([i.actionId])?.['id'];
+  const came = SENT[i.state];
+  return draft === undefined || came === undefined
+    ? null
+    : `: the message of the draft ${String(draft)} ${came}`;
+}
+
 function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {
   if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true && !isGivenAway(r, i)) return null;
   if (i.kind === 'child')
@@ -127,7 +146,7 @@ function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | 
     const [a] = actionsWhere(r, 'id = ?', [i.actionId]);
     if (a === undefined) return null;
     const what = `an earlier action (${a.tool}.${a.operation})`;
-    if (sentByEngine(a)) return `: ${what} is now ${i.state}.`;
+    if (sentByEngine(a)) return sentOf(r, i) ?? `: ${what} is now ${i.state}.`;
     // Its call has said that it is being looked up, so here is what that call would say now.
     const said = standing(r, a).content.map((b) => (b.type === 'text' ? b.text : ''));
     return `: ${what}, of which its result was not known yet, is over: ${said.join(' ')}.`;
@@ -194,7 +213,8 @@ export function unread(
   by: ResumedBy | undefined,
 ): Unread[] {
   const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
-    const given = linkedInput()?.news(r, i) ?? null;
+    const own = newsWords(i.kind);
+    const given = (own === undefined ? linkedInput()?.news(r, i) : own(r, i)) ?? null;
     if (given !== null) return [{ id: JSON.stringify(i), parts: given }];
     if (i.kind === 'handed_back')
       return i.back === undefined

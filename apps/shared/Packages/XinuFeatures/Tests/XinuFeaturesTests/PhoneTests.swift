@@ -653,7 +653,7 @@ import XinuVerify
     let goes = try after(
       Samples.draft(state: .prepared, action: action, undoUntil: until), status)
     #expect(goes.0 == .goes(action, at: until))
-    #expect(goes.0?.isCounting == true, "and nothing else runs a clock on the card")
+    #expect(goes.0?.countdownUntil == Date(millis: until), "only a sending draft counts down")
     #expect(goes.0?.title(at: now) == "Goes in 10 s")
     #expect(goes.1 == ["undo"])
     // The time is over, and the Mac has not said yet that it went. "Undo" would be a promise.
@@ -666,7 +666,7 @@ import XinuVerify
         Samples.draft(
           state: .prepared, canSend: .hostLocked, action: action, undoUntil: until), status)
       #expect(waits.0 == .waits(action) && waits.1 == ["undo"])
-      #expect(waits.0?.isCounting == false && waits.0?.title(at: now) == "Waits for your Mac")
+      #expect(waits.0?.countdownUntil == nil && waits.0?.title(at: now) == "Waits for your Mac")
       #expect(waits.0?.line(thisDevice: nil)?.contains("once you unlock it") == true)
     }
 

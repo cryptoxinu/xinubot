@@ -77,7 +77,7 @@ test('access.words: the sheet keeps apart what asks and what stays off, and leav
   const { diff } = await stage(p, setting({ choice: 'on', manifest: digestOf(PRESENT) }, 'full_access'));
   const [asks, off] = [under(diff, 'What still asks you first:'), under(diff, 'What stays off:')];
   // No tool of a bot does these, or a block stops them, whatever the owner answers.
-  const blocked = ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'];
+  const blocked = ['money', 'backup', 'vm', 'docs', 'files', 'media', 'house', 'near', 'house_guarded'];
   assert.deepEqual([...off].sort(), blocked.map((what) => wordsOfNever(what)).sort());
   assert.deepEqual([...asks, ...off].sort(), [...lists.sheet().off].sort());
   assert.ok(asks.some((l) => l.startsWith('Sending a message') && l.includes('from outside')));
@@ -312,12 +312,17 @@ test('access.never: what is never free stays so with everything on', async (t) =
     other({ target: { path: '/x', audience: audience(o) }, ...more });
   const someone = { recipients: [{ account: p.mail, handle: KNOWN }] };
   assert.equal((await p.judge(w.ctx, to(someone))).answer, 'allow');
-  const risks = ['install_extension', 'permanent_delete', 'credential_release', 'lint_failed_twice'] as const;
+  const risks = [
+    'install_extension',
+    'permanent_delete',
+    'credential_release',
+    'lint_failed_twice',
+    'purchase',
+  ] as const;
   for (const risk of [...risks, 'something_new' as (typeof risks)[number]]) {
     const d = await p.judge(w.ctx, to(someone, { risks: [risk] }));
     assert.deepEqual([d.answer, d.floor], ['ask', true], risk);
   }
-  assert.equal((await p.judge(w.ctx, to(someone, { risks: ['purchase'] }))).answer, 'block');
   const spaces = { labels: { spaces: ['personal'], private: true, untrusted: false, privateSources: [] } };
   assert.equal((await p.judge(w.ctx, to(someone), spaces)).answer, 'ask');
 });

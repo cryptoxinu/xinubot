@@ -28,6 +28,10 @@ export interface KeeperOptions {
   log: () => Logger;
   /** The networks that the owner has called home. */
   marks: () => readonly string[];
+  /** The owner has called one so, though none may count any more. */
+  hasHome: () => boolean;
+  /** The network that the server is in now, before anything else is told of it. */
+  onSeen: (m: Seen) => void;
   /** Whether something has to be held: a device that is ours, or something with one that is not finished. */
   hasDevices: () => boolean;
   /** The program is there and has said what it holds. */
@@ -92,6 +96,7 @@ export class Keeper {
     const seen = await host.mark();
     if (this.#news === news && (seen !== 'unknown' || news === 0)) this.#mark = seen;
     this.#begun = true;
+    this.#o.onSeen(this.#mark);
     if (this.place !== 'here') this.#o.onDown(this.isUnsure ? 'lost' : 'away');
     // Nobody waits for the program here: what it is asked for waits for it, and the rest is shown without it.
     void this.settle();
@@ -108,19 +113,21 @@ export class Keeper {
   get mark(): string | null {
     return this.#mark === 'unknown' ? null : (this.#mark?.mark ?? null);
   }
+  get seen(): Seen {
+    return this.#mark;
+  }
   /** How often the network was another one. The same one a second time has another number. */
   get changes(): number {
     return this.#changes;
   }
   /** `unknown`: no network was ever called home, or nobody can say yet where this is. */
   get place(): Place {
-    const marks = this.#o.marks();
-    if (!this.#begun || marks.length === 0 || this.#mark === 'unknown') return 'unknown';
-    return this.#mark !== null && marks.includes(this.#mark.mark) ? 'here' : 'away';
+    if (!this.#begun || this.#mark === 'unknown' || !this.#o.hasHome()) return 'unknown';
+    return this.#mark !== null && this.#o.marks().includes(this.#mark.mark) ? 'here' : 'away';
   }
   /** He has a home, and whether the server stands in it is not known yet, as while the Keychain is locked. */
   get isUnsure(): boolean {
-    return this.#begun && this.#mark === 'unknown' && this.#o.marks().length > 0;
+    return this.#begun && this.#mark === 'unknown' && this.#o.hasHome();
   }
   /** For an act: only `here` can one be sent. */
   get reach(): 'here' | 'away' | 'lost' | 'unsure' {
@@ -141,7 +148,10 @@ export class Keeper {
     if (this.isUnsure)
       throw new XinuError('house_not_home', 'it is not known yet whether the server is at home');
     if (this.place !== 'here')
-      throw new XinuError('house_not_home', 'the server is in no network that was called home');
+      throw new XinuError(
+        'house_not_home',
+        'the server is in no network that was called home. Only the owner can call one so, in Rooms in the app',
+      );
   }
 
   /** The program, for an act: one that is not there yet fails now, and nothing is kept for later. */
@@ -174,6 +184,18 @@ export class Keeper {
       void this.settle();
     });
     return at;
+  }
+
+  /** Revoking a home ends its searches and looks even if the connection hasn't changed. */
+  forgotten(mark: string): void {
+    if (this.mark !== mark || this.place === 'here') return;
+    this.#changes += 1;
+    this.#searchEnd?.cancel();
+    this.#searchEnd = null;
+    this.#o.onMoved();
+    this.#o.onDown('away');
+    this.#o.onOther();
+    void this.settle();
   }
 
   /** Starts or stops it as things are now. One step at a time, however many ask. */
@@ -361,6 +383,7 @@ export class Keeper {
     if (!this.#begun) return;
     this.#fails = 0;
     this.#leaves();
+    this.#o.onSeen(m);
     this.#o.onMoved();
     if (this.place !== 'here') this.#o.onDown(this.isUnsure ? 'lost' : 'away');
     this.#o.onOther();

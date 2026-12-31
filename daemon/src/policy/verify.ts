@@ -7,10 +7,10 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { sendIdOf } from './approvals.ts';
+import { copiesOfAction, sendIdOf } from './approvals.ts';
 import { isEnoughSaid, mustBeTyped } from './typed-answer.ts';
 import { type Case, caseOf, findAccount, sameJson } from './case.ts';
-import { type Copy, earlierCopies } from './duplicates.ts';
+import type { Copy } from './duplicates.ts';
 import { tellGrant } from './grants.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
@@ -19,7 +19,7 @@ import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { readsStore } from './free-list.ts';
 import { checkSeries, useMember } from './series.ts';
-import { blockOf } from './steps.ts';
+import { blockOf, onSheet } from './steps.ts';
 import { UNKNOWN_STORE, isWider } from './store-access.ts';
 import { record, traceOf } from './trace.ts';
 import {
@@ -78,8 +78,7 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
   if (isOver(t, a, now)) throw new XinuError('superseded', 'the mandate of this work is not in force');
   const payload = readPayload(o.blobs, a.payloadBlob);
 
-  const send = sendIdOf(a);
-  const copies = send === null ? [] : earlierCopies(t, send, now);
+  const copies = copiesOfAction(t, a, now);
   const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
   // What was read before the first judgement says nothing of now.
   const effect = a.facts.effect ?? 'external_effect';
@@ -97,7 +96,8 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
     throw new XinuError('stale_policy', 'nothing allows this action');
 
   // Under the policy no grant may help now, and under a grant only that one.
-  const judged = judge(c, { dataRoot: o.dataRoot, grant });
+  const sheet = onSheet(a.decision);
+  const judged = judge(c, { dataRoot: o.dataRoot, grant, ...(sheet.length === 0 ? {} : { sheet }) });
   const { decision } = judged;
   if (copies.some((x) => x.rule === 'dup.unresolved')) throw duplicate(o, c, judged);
   if (decision.answer !== 'allow') throw new StricterAnswer(decision, traceOf(o, c, judged));
@@ -140,12 +140,12 @@ function byApproval(
   const despite = new Set(body.despite ?? []);
   const { c, dataRoot } = o;
   if (!o.copies.every((x) => despite.has(x.id)))
-    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined }));
+    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) }));
 
-  mustNotBeBlocked(o, c);
+  mustNotBeBlocked(o, c, onSheet(a.decision));
   // The owner signed for a place that others could not read, or not these others (R-269), and for these people.
   if (o.isForOthers || isWider(a.facts.store, c.a.store)) {
-    const judged = judge(c, { dataRoot, grant: undefined });
+    const judged = judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) });
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
   }
   if (isSeries) useMember(t, a.id, o.now);
@@ -167,8 +167,8 @@ function byAnswer(
   if (o.isForOthers || isWider(a.facts.store, c.a.store) || !isEnoughSaid(judged.decision, c.a))
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
 }
-function mustNotBeBlocked(o: VerifyParts, c: Case): void {
-  const block = blockOf(c, { dataRoot: o.dataRoot, signed: true });
+function mustNotBeBlocked(o: VerifyParts, c: Case, sheet: ReturnType<typeof onSheet> = []): void {
+  const block = blockOf(c, { dataRoot: o.dataRoot, signed: true, sheet });
   if (block === null) return;
   const blocked = blockedBy(block);
   throw new RefusedNow(

@@ -453,7 +453,8 @@ for (const c of [
     assert.equal(d.reason, 'error');
     assert.equal(d.error?.code, 'provider_not_allowed');
     assert.equal(m.transport.sessions.length, 0, 'nothing was sent to a child session');
-    assert.ok(taken, 'the input is still marked read so it is not shown twice');
+    assert.deepEqual(d.error?.details, { leave: 'no_leave' });
+    assert.ok(!taken, 'the input is left for the model that goes on (R-718)');
   });
 }
 
@@ -1219,11 +1220,7 @@ test('LN-4: a changed account hands the turn to the next model, not a hard failu
     chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }],
   });
   const d = done(events);
-  assert.equal(
-    d.error?.code,
-    'provider_quota',
-    'a changed account hands on like a limit, not a hard failure',
-  );
+  assert.equal(d.error?.code, 'provider_auth', 'a changed account requires a new billing decision');
   assert.equal(d.error?.details?.['ownText'], true, 'the plan-specific sentence is shown');
   assert.ok(!taken, 'the owner message is left for the next model to pick up');
 });
@@ -1556,6 +1553,61 @@ test('a failed request (is_error with success subtype) ends with a provider erro
   assert.equal(d.reason, 'error');
   assert.equal(d.error?.code, 'provider_capacity');
 });
+
+// The run of an error that a later try may mend waits for its model (R-707). Any other would be sent again without end.
+for (const [what, frames, code, isMended] of [
+  ['the line broke', [resultOk({ is_error: true })], 'provider_error', true],
+  ['the turn broke off', [resultOk({ subtype: 'error_during_execution' })], 'provider_error', true],
+  ['the vendor has a fault', [resultOk({ is_error: true, api_error_status: 500 })], 'provider_error', true],
+  ['the vendor is full', [resultOk({ is_error: true, api_error_status: 529 })], 'provider_capacity', true],
+  ['the request is wrong', [resultOk({ is_error: true, api_error_status: 400 })], 'provider_error', false],
+  ['it has used all its turns', [resultOk({ subtype: 'error_max_turns' })], 'provider_error', false],
+  // As the program really sends them: an error, and no status with it.
+  [
+    'it has used all its turns, as an error',
+    [resultOk({ subtype: 'error_max_turns', is_error: true })],
+    'provider_error',
+    false,
+  ],
+  [
+    'it has used all its money, as an error',
+    [resultOk({ subtype: 'error_max_budget_usd', is_error: true })],
+    'provider_error',
+    false,
+  ],
+  [
+    'its answer never had the form, as an error',
+    [resultOk({ subtype: 'error_max_structured_output_retries', is_error: true })],
+    'provider_error',
+    false,
+  ],
+  [
+    'the turn broke off, as an error',
+    [resultOk({ subtype: 'error_during_execution', is_error: true })],
+    'provider_error',
+    true,
+  ],
+  [
+    'the request is wrong, and only the frame before the result says so',
+    [{ type: 'assistant', message: { content: [] }, error: 'invalid_request' }, resultOk({ is_error: true })],
+    'provider_error',
+    false,
+  ],
+  ['the answer is empty', [resultOk()], 'provider_error', false],
+  [
+    'it asks for a tool that is not ours',
+    [
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } },
+      resultOk(),
+    ],
+    'provider_error',
+    false,
+  ],
+] as [string, SdkMessage[], string, boolean][])
+  test(`only what a later try may mend is told as that: ${what}`, async () => {
+    const { error } = done((await turn(makeRuntime({ onTurn: () => frames }))).events);
+    assert.deepEqual([error?.code, error?.retryable], [code, isMended]);
+  });
 
 test('a 401/403 failure is reported to the breaker so the owner gets a sign-in card (N17)', async () => {
   const lost: { p: { provider: string; profile: string }; why: string }[] = [];
@@ -2136,7 +2188,8 @@ test('LN-42: a sign-in that is taken away ends its turn wherever that is, and th
   for (const [place, at] of Object.entries(places)) {
     const { events, taken, reports } = await takenAway(at);
     const d = done(events);
-    assert.deepEqual([d.reason, d.error?.code], ['error', 'provider_quota'], place);
+    assert.deepEqual([d.reason, d.error?.code], ['error', 'provider_auth'], place);
+    assert.equal(d.error?.details?.['reason'], 'plan_signed_out');
     assert.equal(d.error?.details?.['ownText'], true, 'only this form hands the message on');
     assert.deepEqual(reports, [], `${place}: nothing is held against a sign-in that is gone`);
     assert.equal(taken, place !== 'while it opens', place);
@@ -2153,7 +2206,8 @@ test('LN-42: a sign-in on its way out opens no child, and the message is left fo
     admit: { ...fakeAdmit(), billing: () => ({ planOnly: false, overageEnabled: false }) },
   });
   const { events, taken } = await turn(m);
-  assert.equal(done(events).error?.code, 'provider_quota');
+  assert.equal(done(events).error?.code, 'provider_auth');
+  assert.match(done(events).error?.message ?? '', /signed out/);
   assert.deepEqual([m.transport.sessions.length, taken], [0, false]);
 });
 

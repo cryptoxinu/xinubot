@@ -101,6 +101,7 @@ export function plugInTool(p: PlugInToolParts): Tool {
     operations: {
       add: {
         effect: 'internal_write',
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: TIMEOUT_MS,
         schema: {

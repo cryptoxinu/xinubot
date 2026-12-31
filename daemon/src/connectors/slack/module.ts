@@ -15,6 +15,7 @@ import {
   signature,
   term,
 } from '../../policy/index.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -27,6 +28,7 @@ import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { sourceRef } from '../shared/handles.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { registerSentReader } from '../shared/sent.ts';
 import { accessOf, registerSlackSettings, setAccess } from './access.ts';
 import { namesSeen } from './audience-record.ts';
 import { SlackApi } from './api.ts';
@@ -36,6 +38,7 @@ import { SlackConnector, slackRow } from './index.ts';
 import { linksIn } from './links.ts';
 import { readingHealth } from './oldest.ts';
 import { SlackSender } from './send.ts';
+import { slackSent } from './sent.ts';
 import { SlackSource } from './source.ts';
 import { slackStated } from './stated.ts';
 import { broadcastsIn } from './text.ts';
@@ -60,10 +63,12 @@ declare module '../../host.ts' {
 
 const SEND = ['draft_message', 'send', 'slack'] as const;
 const textOf = (payload: Uint8Array): string => new TextDecoder().decode(payload);
-/** The conversation that a post is for, which is all that a permission can name. One that calls everybody has none (rule 21). */
+/** Keep the channel first for ordinary grants. A reply can also be bound to its exact thread. */
 export function slackSubjects(target: JsonObject, payload: Uint8Array): Subject[] {
-  const { account, conversation } = target as unknown as SlackTarget;
-  return broadcastsIn(textOf(payload)).length > 0 ? [] : [{ kind: 'conversation', account, conversation }];
+  if (broadcastsIn(textOf(payload)).length > 0) return [];
+  const { account, conversation, threadTs } = target as unknown as SlackTarget;
+  const room = { kind: 'conversation' as const, account, conversation };
+  return threadTs === undefined ? [room] : [room, { ...room, conversation: `${conversation}/${threadTs}` }];
 }
 
 /** The owner's Slack: read, searched, gathered into a digest, and posted to after a yes. Nothing of it is there before a sign-in. */
@@ -76,7 +81,7 @@ export function slackModule(o: {
     name: 'slack',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'grants'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches', 'protection'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -126,6 +131,7 @@ export function slackModule(o: {
       // An address in a message is one that somebody else chose, so no page is opened by itself to show it.
       registerLinks(SLACK_TOOL, linksIn, { opens: false });
       registerAccountTool('slack', SLACK_TOOL);
+      registerSentReader('slack', slackSent({ store, slack }));
 
       const record = { clock, store, grants: () => h.port('grants') };
       sender = new SlackSender({ ...record, slack, connections });

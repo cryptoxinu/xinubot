@@ -1,19 +1,19 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
-import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
-import { findRun } from '../engine/rows.ts';
+import { isBelow } from '../engine/links.ts';
+import { PLAN_BUSY, PLAN_QUOTA, quotaRetry } from '../engine/plan-busy.ts';
+import { findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
 import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
-import { listed, timeWords } from '../model-control/labels.ts';
+import { listed } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
-import { ONLY_AT_ONCE } from '../models/plan-door.ts';
-import type { AllowedChain, ModelRef, Skipped } from '../models/types.ts';
+import type { AllowedChain, ModelRef } from '../models/types.ts';
 import { automationForbidsTools } from '../policy/settings.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
@@ -74,6 +74,7 @@ export interface WorkerParts extends OpeningParts {
   /** The code of what switched it off. */
   codeOff: (module: string) => ErrorBody['code'] | undefined;
   deltas: () => DeltaSink | null;
+  isClosed?: (threadId: string) => boolean;
   pickModels: PickModels;
   /** Tells the owner when another model answers than theirs. */
   choice: () => ModelChoice | null;
@@ -98,15 +99,14 @@ export interface WorkerParts extends OpeningParts {
    * registered for the lane is used.
    */
   plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
-  /**
-   * On the lane `native`: the model of a plan that would answer this run of the owner's, had it not come back from a break
-   * (R-584). `isAlone`: no other model can go on in its place.
-   */
-  passedPlan?: (run: Run) => { ref: ModelRef; isAlone: boolean } | null;
   /** The one filter, to know whether a model may read numbers from Apple Health (R-642). */
   allowed?: () => AllowedChain;
   /** What code says of the numbers that a run has asked for, when no model may go on with them. */
   healthWords?: () => ((r: Pick<Tx, 'prepare'>, run: Run) => string) | null;
+  /** No model answers this work of the owner's but a plan that it cannot have now: until when it waits for that (R-718). */
+  waitsForPlan?: (run: Run) => { until: number } | null;
+  /** Whether there is such a plan, without beginning the wait. */
+  wouldWaitForPlan?: (run: Run) => boolean;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
 }
@@ -227,7 +227,6 @@ export class Worker implements RunWorker {
       throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    if (this.#passedPlan(run)?.isAlone === true) return this.#askToGoOn(ctx);
     const [talk, vision] = [await pickModels(roleOf(run), run), await pickModels('vision', run)];
     // Without them a mark stays a mark, and that is no reason not to answer.
     await this.#p
@@ -396,6 +395,7 @@ export class Worker implements RunWorker {
           isOver: () => o.way !== null && this.#hasNumber(run) && !this.#mayRead(o.way.ref, run),
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
+          asksAgain: (e) => this.#asksAgain(run, e),
         });
         hasActed ||= activity.any;
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
@@ -430,12 +430,13 @@ export class Worker implements RunWorker {
           // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
           // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
           // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
-          if (o.fellBackFrom !== undefined && !hasActed && !this.#mayNotRead(run, err))
-            return this.#ended(
-              ctx,
-              screen,
-              err.code === 'provider_auth' || err.code === 'out_of_budget' ? err : o.fellBackFrom,
-            );
+          // A leave that gives no turn is no such cause, so what the next model said counts, unless there was none (R-718).
+          const isSaid =
+            err.code === 'provider_auth' ||
+            err.code === 'out_of_budget' ||
+            (o.fellBackFrom !== undefined && isLeaveRefusal(o.fellBackFrom) && !NOBODY.has(err.code));
+          if (o.fellBackFrom !== undefined && !hasActed && !isSaid && !this.#mayNotRead(run, err))
+            return this.#ended(ctx, screen, o.fellBackFrom);
           return this.#ended(ctx, screen, err);
         }
         begun = true;
@@ -460,6 +461,8 @@ export class Worker implements RunWorker {
       isOver: () => boolean;
       answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>;
       by: (e: Extract<RuntimeEvent, { type: 'answer' }>) => AnsweredBy | undefined;
+      /** The run gets its answer anew by itself. */
+      asksAgain: (e: ErrorBody) => boolean;
     },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
@@ -497,7 +500,9 @@ export class Worker implements RunWorker {
           break; // the budget has stored it already
         case 'waiting':
         case 'done':
-          screen?.end();
+          // What broke off goes when the whole answer comes later, or its words would stand twice.
+          if (e.type === 'done' && e.error !== undefined && tell.asksAgain(e.error)) screen?.restart();
+          else screen?.end();
           return e;
       }
     }
@@ -512,8 +517,7 @@ export class Worker implements RunWorker {
   ): AnsweredBy | undefined {
     if (ref === undefined) return undefined;
     try {
-      const why = this.#passed(ctx.run, passed);
-      return this.#p.choice()?.answeredBy({ ref, passed: why, chain, ...(automatic && { automatic }) });
+      return this.#p.choice()?.answeredBy({ ref, passed, chain, ...(automatic && { automatic }) });
     } catch (e) {
       this.#p.log().error('runtime.answered_by', e, { run: ctx.run.id });
       return undefined;
@@ -535,8 +539,7 @@ export class Worker implements RunWorker {
           : own === 'vision'
             ? picked.vision
             : picked.talk;
-      const why = background === true ? passed : this.#passed(ctx.run, passed);
-      this.#p.choice()?.answered(ctx, { role, ref, wanted, passed: why });
+      this.#p.choice()?.answered(ctx, { role, ref, wanted, passed });
     } catch (e) {
       if (e instanceof LeaseLost || ctx.signal.aborted) throw e;
       this.#p.log().error('runtime.stand_in', e, { run: ctx.run.id });
@@ -575,12 +578,24 @@ export class Worker implements RunWorker {
   /** How a run ends that could not do its work. The owner of an attended one reads why. */
   #ended(ctx: RunContext, screen: Screen | null, error: ErrorBody): RunOutcome {
     const { run } = ctx;
-    const { code, message, details, retryable } = error;
+    const { code, message, details } = error;
     if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return this.#plainNumbers(ctx, screen);
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
-    // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.
-    if ((AWAY.has(code) || (code === 'provider_error' && retryable)) && this.#isLong(run)) {
+    // The owner has let it use a plan, and nothing else can go on in its place: it waits for that one (R-718).
+    if (waitsForReset(run, error))
+      return {
+        state: 'needs_owner',
+        needs: 'limit',
+        ref: PLAN_QUOTA,
+        until: quotaRetry(this.#p.clock.now(), details?.['resetsAt']),
+      };
+    const waits = hasNobody(error) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
+    if (waits !== null) return { state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until: waits.until };
+    // The owner of what has only begun is told at once, for they may look at it.
+    if (this.#waitsForModel(run, error)) {
+      if (!this.#isLong(run) && ctx.resumed?.by !== 'limit')
+        screen?.say(`${details?.['ownText'] === true ? message : (WAITS[code] ?? WAITS_NOW)} ${BY_ITSELF}`);
       const at = details?.['resetsAt'];
       const until = typeof at === 'number' && at > this.#p.clock.now() ? at : null;
       return { state: 'needs_owner', needs: 'limit', ref: PROVIDER, until };
@@ -605,7 +620,24 @@ export class Worker implements RunWorker {
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
 
-  /** Work in legs that has come so far that its owner may be gone. Who waits for an answer is told at once. */
+  /**
+   * Nothing that was ordered ends with a lost line or a plan that is used up: it waits, and tries again by itself (R-707).
+   * What works below another run says so to that one. A request that was lost on its way may be billed, so short work is
+   * not sent again unasked.
+   */
+  #waitsForModel(run: Run, { code, details, retryable }: ErrorBody): boolean {
+    const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
+    return isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])));
+  }
+
+  /** Whether `#ended` lets the run wait and answer anew, so that the words of the answer that broke off have to go. */
+  #asksAgain(run: Run, error: ErrorBody): boolean {
+    if (this.#waitsForModel(run, error)) return true;
+    if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return false;
+    return waitsForReset(run, error) || (hasNobody(error) && this.#p.wouldWaitForPlan?.(run) === true);
+  }
+
+  /** Work in legs that has come so far that its owner may be gone. */
   #isLong({ id, leg }: Run): boolean {
     if (leg === undefined) return false;
     if (leg > 1) return true;
@@ -637,31 +669,6 @@ export class Worker implements RunWorker {
       const said = "SELECT 1 AS n FROM messages WHERE run_id = ? AND thread_id = ? AND role = 'bot' LIMIT 1";
       return r.prepare(said).get([run.id, run.threadId]) !== undefined;
     });
-  }
-
-  // -- After a break
-
-  #passedPlan(run: Run): { ref: ModelRef; isAlone: boolean } | null {
-    return run.lane === 'native' ? (this.#p.passedPlan?.(run) ?? null) : null;
-  }
-
-  /** The plan is not used unasked, and nothing else can go on: the run waits for a word of the owner's. */
-  #askToGoOn(ctx: RunContext): RunOutcome {
-    let ref = '';
-    ctx.commit((t) => {
-      ref = askToGoOn(t, ctx.run, timeWords(lastAtWork(t, ctx.run), this.#p.clock.now(), ownerZone(t)));
-    });
-    return { state: 'needs_owner', needs: 'question', ref, until: null };
-  }
-
-  /** What was passed over, with the plan that was not asked because of a break named as that. */
-  #passed(run: Run, passed: readonly Skipped[]): readonly Skipped[] {
-    const plan = this.#passedPlan(run)?.ref;
-    return plan === undefined
-      ? passed
-      : passed.map((s) =>
-          s.why === 'unsupported' && isSame(s.ref, plan) ? { ...s, detail: ONLY_AT_ONCE } : s,
-        );
   }
 
   // -- Which session
@@ -823,12 +830,31 @@ export class Worker implements RunWorker {
 /**
  * Whether a plan-lane error is a reached plan limit — the budget reserve was refused (`out_of_budget`), or the vendor
  * reported the included plan exhausted or in need of bought credits (`provider_quota` with the lane's own wording).
- * These are the errors that a fall to the owner's next model forestalls (LN-6); any other error is shown as it is.
+ * These are the errors that a fall to the owner's next model forestalls (LN-6); any other error is shown as it is. A leave
+ * that gives this turn nothing is one of them: its share is used up, it was taken back, or the owner is on the plan (R-637).
  */
 function isPlanLimit(err: ErrorBody): boolean {
-  if (err.code === 'out_of_budget') return true;
-  return err.code === 'provider_quota' && err.details?.['ownText'] === true;
+  if (err.code === 'out_of_budget' || isLeaveRefusal(err)) return true;
+  return (
+    (err.code === 'provider_quota' ||
+      (err.code === 'provider_auth' && loginChanged(err.details?.['reason']))) &&
+    err.details?.['ownText'] === true
+  );
 }
+
+const loginChanged = (reason: unknown): boolean => reason === 'plan_signed_out' || reason === 'plan_changed';
+
+const isLeaveRefusal = (err: ErrorBody): boolean =>
+  err.code === 'provider_not_allowed' && err.details?.['leave'] !== undefined;
+/** None of the models of a run may or can answer it, now or a moment later. */
+const NOBODY: ReadonlySet<string> = new Set([
+  ...['provider_not_allowed', 'unsupported', 'provider_auth', 'price_unknown'],
+]);
+const hasNobody = ({ code, details }: ErrorBody): boolean =>
+  NOBODY.has(code) && !loginChanged(details?.['reason']);
+/** Its plan has reached the limit of the vendor, and it waits for the reset. A turn of the owner's waits for its model. */
+const waitsForReset = (run: Run, { code, details }: ErrorBody): boolean =>
+  code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run);
 
 const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
 const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;
@@ -864,6 +890,12 @@ const TOLD: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
   disk_low:
     'This could not be finished, because the disk of the Mac that Xinu Bot runs on is nearly full. Make some room there, then ask again.',
 };
+
+const WAITS_NOW = 'No model can be reached now.';
+const WAITS: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
+  provider_quota: 'The credit at the provider is used up.',
+};
+const BY_ITSELF = 'This goes on by itself as soon as one answers.';
 
 /** Hands the runtime what has come for a run, and marks it read when the runtime has kept it. */
 class Inbox {

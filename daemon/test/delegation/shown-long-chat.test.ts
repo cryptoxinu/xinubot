@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test } from 'node:test';
-import { wordsOfOwner } from '../../src/bots/delegation/ordered.ts';
+import type { MessageBlock } from '@xinu/proto';
 import { shownTo } from '../../src/bots/delegation/sources.ts';
 import type { Reader } from '../../src/engine/rows.ts';
+import { ownWords } from '../../src/memory/pass/own-words.ts';
 import { holds, plain } from '../../src/memory/tombstones.ts';
 import { type Entry, noted, textPart, userEntry } from '../../src/runtime/history.ts';
 import { wordsLine } from '../../src/runtime/notes.ts';
@@ -120,7 +121,7 @@ function stoodBefore(
     const m = find.get(id('msg', n), thread);
     if (m === undefined || Number(m['seq']) <= s.fromSeq) return false;
     if (s.opening === null || Number(m['created_at']) >= s.at) return true;
-    const text = plain(wordsOfOwner(m['blocks']));
+    const text = plain(ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]));
     return (
       runs.has(String(m['run_id'])) || (s.isQuoted && s.opening.words.some((w) => holds(plain(w.text), text)))
     );

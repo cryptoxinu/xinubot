@@ -3,7 +3,7 @@
  * another. Side by side they take the ports and the processor from each other, and then a slow computer looks like a
  * fault.
  */
-export const ALONE = /(?:\/(?:flood|load|port|reconnect|stream|kept\/ways)|\.chrome)\.test\.ts$/;
+export const ALONE = /(?:\/(?:flood|load|long-history|port|reconnect|stream|kept\/ways)|\.chrome)\.test\.ts$/;
 /** An area with this end takes minutes. It runs when it is asked for by name, and not among all the others. */
 export const LONG = /^[^/]+\/test\/[^/]+-long\//;
 /** How many of the others run at once on a hosted computer. A file that runs alone holds up as many. */
@@ -97,11 +97,13 @@ const SLOW: Readonly<Record<string, number>> = {
   'daemon/test/gateway/newcomers-journey.test.ts': 21,
   'daemon/test/gateway/pairing.test.ts': 21,
   'daemon/test/gateway/who-answers.test.ts': 22,
-  'daemon/test/guide/guide.test.ts': 142,
+  'daemon/test/guide/guide.test.ts': 94,
   'daemon/test/guide/migration-steps.test.ts': 116,
   'daemon/test/guide/migration.test.ts': 113,
   'daemon/test/guide/route-steps.test.ts': 119,
   'daemon/test/guide/route.test.ts': 86,
+  'daemon/test/guide/tool-steps.test.ts': 160,
+  'daemon/test/guide/tool.test.ts': 55,
   'daemon/test/helper/process.test.ts': 23,
   'daemon/test/house/built-daemon.test.ts': 23,
   'daemon/test/house/codes.test.ts': 22,

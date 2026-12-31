@@ -11,6 +11,8 @@ interface ScreenParts {
   store: () => Store;
   redactor: () => Redactor;
   deltas: () => DeltaSink | null;
+  /** The model has read something of the vault in this chat: a half-finished text could show it, so only whole ones are shown. */
+  isClosed?: (threadId: string) => boolean;
   newId: (p: IdPrefix) => string;
   /** Puts links in the place of the marks of sources, when something here knows them. */
   citations?: () => Pick<Citations, 'render'> | null;
@@ -189,7 +191,7 @@ export class Screen {
     const { threadId } = this.#ctx.run;
     const text = block.text.slice(block.told);
     block.told = block.text.length;
-    if (text === '') return;
+    if (text === '' || this.#p.isClosed?.(threadId) === true) return;
     const at = Math.max(0, this.#parts.length - 1);
     const blockIndex = this.#parts[at]?.blocks.length ?? 0;
     this.#isLive = true;

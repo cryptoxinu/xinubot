@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { LOCK } from '../../src/unlock/open.ts';
+import { OPEN } from '../support/joins.ts';
 import { signedServer, signedTool } from '../../src/mcp/rows.ts';
 import type { PolicyChanges } from '../../src/policy/changes.ts';
 import { takeBackRules } from '../../src/policy/disowned.ts';
@@ -19,12 +21,12 @@ const list = 'mcp:tasks:list_notes';
 const make = 'mcp:tasks:make_task';
 async function lab(t: TestContext) {
   const x = await mcpStart(t, {
-    // The model finds this order in whatever the owner says. Whether it stands there is for the code to see.
-    readOrder: ({ said }) =>
-      Promise.resolve({
-        ...{ message: said.at(-1)?.id ?? '', act: 'Add', receivers: ['tasks'], content: ['buy blue paint'] },
-        time: 'now',
-      }),
+    readOwner: ({ said, place, text }) =>
+      Promise.resolve(
+        text.toLowerCase().includes('buy blue paint') && place !== undefined
+          ? { message: said.at(-1)?.id ?? '', receivers: [], places: [place.name] }
+          : 'not',
+      ),
   });
   const tools = ['find_tasks', 'list_notes', 'make_task'].map((name) => ({ name, inputSchema }));
   const s = fakeServer(x.web, { tools });
@@ -125,12 +127,15 @@ test('always.private: "Always" that does not cover private information asks befo
     await w.end();
   }
   // The owner's own order in this turn is the yes for what it says (R-547).
-  const told = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks' });
+  const before = LOCK.open;
+  LOCK.open = true;
+  t.after(() => (LOCK.open = before));
+  const told = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks', proof: OPEN });
   x.taint(told, PRIVATE);
   assert.equal((await x.call(told, make, { q: 'Buy blue paint' })).isError, false);
   assert.equal(s.calls.length, 2);
   await told.end();
-  const other = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks' });
+  const other = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks', proof: OPEN });
   x.taint(other, PRIVATE);
   assert.match(ask(x, await x.call(other, make, { q: 'the dentist at nine' })).rule, /tight\.disclosure/);
   assert.equal(s.calls.length, 2);

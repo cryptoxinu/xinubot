@@ -125,7 +125,7 @@ test('kept.runs_later: what holds when it is judged must hold when it is written
           id,
         ),
       );
-    const c = await x.write(w, 'sums.csv', 'a,=1+1\n');
+    const c = await x.write(w, 'sums.csv', 'a,=WEBSERVICE(B1)\n');
     assert.match(words(c), /^conflict: .*nothing was changed/);
     assert.deepEqual([x.actionOf(c).state, existsSync(x.path('sums.csv')), x.rows()], ['failed', false, []]);
   });

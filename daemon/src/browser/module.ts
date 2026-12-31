@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { availableParallelism, loadavg, userInfo } from 'node:os';
 import { join } from 'node:path';
-import type { CardRecord, Json } from '@xinu/proto';
+import type { CardRecord, Json, JsonObject } from '@xinu/proto';
 import { COMMIT, VERSION } from '../build-info.ts';
 import { HealthReports, putNotice } from '../engine/health.ts';
 import { registerSystemJob } from '../engine/module.ts';
@@ -12,11 +12,14 @@ import {
   onPolicyChange,
   onPolicyConfirm,
   registerFacts,
+  registerFloor,
   registerSubjectRule,
+  signature,
+  siteOfDevice,
   siteOfLookup,
 } from '../policy/index.ts';
 import { Registry } from '../registry.ts';
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import { sizeOf } from '../store/size.ts';
 import { BROWSER_TOOL, browserTool, outlineLinks } from '../tools/browser/browser-tool.ts';
 import { SIGN_IN_TOOL, type SignInTier, signInTool } from '../tools/sign-in/sign-in-tool.ts';
@@ -36,7 +39,10 @@ import { versionBehind } from './version-age.ts';
 declare module '../host.ts' {
   interface PortMap {
     browser: BrowserService;
-    /** The same with the holds and the dark of a sign-in. Only the module that types a login in asks for it (L18a). */
+    /**
+     * The same with the holds and the dark of a sign-in. The module that types a login in asks for it (L18a), and the
+     * lookup of a task, which hands a sign-in to the owner and never touches the dark (L89d).
+     */
     signInBrowser: Browser;
   }
 }
@@ -113,6 +119,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
         browserTool({
           ...{ browser: made, store, addresses: () => h.port('addressRecord') },
           citations: () => h.optional('citations'),
+          deviceAt: (url, isNamed) => h.port('egressProxy').deviceAt(url, isNamed),
           ...{ workspace: () => h.port('workspace'), guard: () => h.port('pathGuard') },
         }),
         signInTool({
@@ -125,7 +132,14 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       registerFacts(BROWSER_TOOL, 'open', ['address']);
       registerFacts(BROWSER_TOOL, '*', []);
       registerSubjectRule(BROWSER_TOOL, 'act', null, siteOfLookup);
+      registerSubjectRule(BROWSER_TOOL, 'open', null, siteOfDevice);
       registerFacts(SIGN_IN_TOOL, '*', []);
+      registerFloor(SIGN_IN_TOOL, 'sign_in', null, ({ target }) =>
+        target['isNew'] === true ? [signature('new_site')] : [],
+      );
+      registerFloor(SIGN_IN_TOOL, 'sign_out', null, ({ target }) =>
+        target['ends'] === true ? [signature('ends_login')] : [],
+      );
       registerLinks(BROWSER_TOOL, outlineLinks);
 
       const refuse = (runId: string, account: string, query: string, reason: string): void =>
@@ -133,7 +147,11 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       for (const rung of browserRungs({ browser: made, store, refuse }))
         h.extend('ladder', (l) => l.register(rung));
 
-      onPolicyChange('thing_setting', { check: (_t, i) => checkSetting(i.key, i.value) }, SETTINGS);
+      const rights = {
+        check: (_t: Tx, i: { key: string; value: Json }) => checkSetting(i.key, i.value),
+        after: (t: Tx) => void openOf(t).afterCommit.push(() => made.rightsChanged()),
+      };
+      onPolicyChange('thing_setting', rights, SETTINGS);
       onPolicyConfirm('thing_setting', SETTINGS, () => undefined);
       for (const kind of ['challenge', 'sign_in'] as const)
         onCardAnswer(kind, (t, card, answer) => answered(t, made, card, answer));
@@ -166,19 +184,18 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       });
       return begun;
     },
-    async stop() {
+    async stop(deadline) {
       unhook?.();
       unhook = null;
-      await begun;
-      await browser?.stop();
+      await browser?.stop(deadline, begun);
     },
   };
 }
 
 /** What the owner says on the card: at the Mac, or in the view. The look itself comes after this transaction. */
 function answered(t: Tx, browser: Browser, card: CardRecord, answer: Json): 'final' | 'stays' {
-  const action =
-    typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? answer['action'] : undefined;
+  const { action, same } =
+    typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? answer : ({} as JsonObject);
   if (action === 'give_up') {
     browser.challenges.giveUp(t, card.id);
     return 'final';
@@ -187,7 +204,7 @@ function answered(t: Tx, browser: Browser, card: CardRecord, answer: Json): 'fin
     throw new XinuError('invalid_argument', 'this card takes "done_at_mac" and "give_up"');
   const tab = browser.challenges.ofCard(card.id);
   if (tab === null) throw new XinuError('conflict', 'the page of this card is gone');
-  queueMicrotask(() => void browser.challenges.look(tab, { asked: 'owner' }));
+  queueMicrotask(() => void browser.challenges.look(tab, { asked: 'owner', same: same === true }));
   return 'stays';
 }
 

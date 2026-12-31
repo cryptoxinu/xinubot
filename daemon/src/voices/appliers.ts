@@ -92,7 +92,7 @@ export function voiceAppliers(o: ApplierParts): ProposalApplier[] {
           throw new XinuError('invalid_argument', 'say who this is: one of the choices', {
             field: 'editedText',
           });
-        confirm(t, o, { ...person, audience: said });
+        confirm(t, o, { ...person, audience: said, proposalId: p.id });
         return {};
       },
     },

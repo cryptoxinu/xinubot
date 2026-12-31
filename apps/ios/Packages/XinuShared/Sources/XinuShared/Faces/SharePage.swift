@@ -75,9 +75,20 @@ public struct ShareCurtain: View {
 public enum ShareStep: Equatable, Sendable {
   case reading
   case ready
+  /// It goes into the vault. Which part of it is still asked.
+  case place
   case saved
+  /// Kept for the vault, and for nobody else.
+  case locked
   /// Nothing can be taken now, for this reason.
   case failed(String)
+}
+
+/// What the owner taps on the way into the vault. `keep`: the space that it goes to.
+public enum ShareToVault: Equatable, Sendable {
+  case ask
+  case back
+  case keep(String)
 }
 
 /// The page in the share menu. It looks like the end of a talk: what goes along, and a field for a few words about it.
@@ -89,6 +100,8 @@ public struct SharePage: View {
   private let left: [String]
   @Binding private var comment: String
   private let save: () -> Void
+  /// Nil: nothing can go into the vault from here.
+  private let vault: ((ShareToVault) -> Void)?
   private let close: () -> Void
   @FocusState private var isWriting: Bool
   @Environment(\.dynamicTypeSize) private var textSize
@@ -99,13 +112,15 @@ public struct SharePage: View {
   /// `close` also gives up what was not saved.
   public init(
     step: ShareStep, items: [SharedItem], left: [String], comment: Binding<String>,
-    save: @escaping () -> Void, close: @escaping () -> Void
+    save: @escaping () -> Void, vault: ((ShareToVault) -> Void)? = nil,
+    close: @escaping () -> Void
   ) {
     self.step = step
     self.items = items
     self.left = left
     _comment = comment
     self.save = save
+    self.vault = vault
     self.close = close
   }
 
@@ -124,18 +139,17 @@ public struct SharePage: View {
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityLabel("Reading what you share")
       case .ready: ready
-      case .saved:
-        end("checkmark.circle.fill", Self.saved)
-          .task {
-            try? await Task.sleep(for: Self.farewell)
-            close()
-          }
+      case .place: place
+      case .saved: closing("checkmark.circle.fill", Self.saved)
+      case .locked: closing("lock.circle.fill", Self.locked)
       case .failed(let why): end("exclamationmark.circle", why)
       }
     }
     .safeAreaInset(edge: .top, spacing: 0) {
       HStack {
-        RoundButton(step == .ready ? "Cancel" : "Close", "xmark", id: "share.close", action: close)
+        RoundButton(
+          step == .ready || step == .place ? "Cancel" : "Close", "xmark", id: "share.close",
+          action: close)
         Spacer(minLength: 0)
       }
       .padding(.horizontal, Space.l).padding(.vertical, Space.m)
@@ -149,13 +163,15 @@ public struct SharePage: View {
   }
 
   private static let saved = "Saved. Open the app to send it."
+  private static let locked = "Locked. It goes into your vault as soon as you open the app."
 
   /// What the page says now beside what goes along. Whoever does not see the page has to hear it.
   static func said(_ step: ShareStep, left: [String]) -> [String] {
     switch step {
-    case .reading: []
+    case .reading, .place: []
     case .ready: left
     case .saved: [saved]
+    case .locked: [locked]
     case .failed(let why): [why]
     }
   }
@@ -170,6 +186,14 @@ public struct SharePage: View {
     // Else the first thing on the page, which is read when it appears, would cut it off.
     all.accessibilitySpeechAnnouncementPriority = .high
     AccessibilityNotification.Announcement(all).post()
+  }
+
+  private func closing(_ symbol: String, _ words: String) -> some View {
+    end(symbol, words)
+      .task {
+        try? await Task.sleep(for: Self.farewell)
+        close()
+      }
   }
 
   private func end(_ symbol: String, _ words: String) -> some View {
@@ -198,6 +222,9 @@ public struct SharePage: View {
       VStack(spacing: Space.s) {
         Text("It waits in Xinu Bot until you send it.").font(Letters.small)
           .foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+        if let vault {
+          Pill("Put into the vault", .pale, size: .large, id: "share.vault") { vault(.ask) }
+        }
         field
       }
       .padding(.horizontal, Space.l).padding(.bottom, Space.s)
@@ -206,13 +233,41 @@ public struct SharePage: View {
     .onAppear { isWriting = true }
   }
 
+  /// Neither a bot nor an AI model gets it, so nothing else is asked here.
+  private var place: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Space.m) {
+        Text("Where in your vault?").font(Letters.question).foregroundStyle(Tint.ink)
+          .accessibilityAddTraits(.isHeader)
+        Text("Your Mac sorts and locks it. No AI model sees it.").font(Letters.small)
+          .foregroundStyle(Tint.text2)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.page)
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      VStack(spacing: Space.s) {
+        ForEach(SharesToVault.spaces, id: \.slug) { space in
+          Pill(LocalizedStringKey(space.name), size: .large, id: "share.vault.\(space.slug)") {
+            vault?(.keep(space.slug))
+          }
+        }
+        Pill("Back", .pale, size: .large, id: "share.back") { vault?(.back) }
+      }
+      .padding(.horizontal, Space.l).padding(.bottom, Space.s).background(Tint.canvas)
+    }
+  }
+
   private var field: some View {
     HStack(alignment: .bottom, spacing: Space.xs) {
-      TextField("Say something about it", text: $comment, axis: .vertical)
-        .font(Letters.entry).lineLimit(1...Size.fieldLines).focused($isWriting)
-        .padding(.vertical, Space.ten)
-        .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
-        .accessibilityIdentifier("share.comment")
+      TextField(
+        textSize.isAccessibilitySize ? "Add a note" : "Say something about it", text: $comment,
+        axis: .vertical
+      )
+      .font(Letters.entry).lineLimit(1...Size.fieldLines).focused($isWriting)
+      .padding(.vertical, Space.ten)
+      .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
+      .accessibilityIdentifier("share.comment")
       Button(action: save) {
         ComposerButton(.send).accessibilityLabel("Keep for Xinu Bot")
       }

@@ -115,6 +115,11 @@ test('set.no_cache: a canary in each place that is left out is in no byte of a s
        VALUES ('r', 'f', ?, ?, 'x', 9, 'written', 0)`,
     ).run([`/${canary}/plan.md ${'x'.repeat(5000)}`, version]);
     lab.blobs.addRef(tx, version);
+    tx.prepare('INSERT INTO apple_lists(device_id, snapshot, pending, created_at) VALUES (?, ?, ?, 0)').run([
+      'mac',
+      JSON.stringify({ lists: [{ id: 'a', title: canary }], items: [] }),
+      JSON.stringify([{ key: 'first', list: 'a', title: canary }]),
+    ]);
   });
   for (const place of [
     'workspaces',
@@ -139,7 +144,7 @@ test('set.no_cache: a canary in each place that is left out is in no byte of a s
   assert.ok(!opened.bytes.includes(canary), 'the canary is in the set');
   assert.ok(opened.bytes.includes('a message that stays'));
   opened.db((db) => {
-    for (const table of ['cache', 'kept_files'])
+    for (const table of ['cache', 'kept_files', 'apple_lists'])
       assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.['n'], 0, table);
     assert.equal(db.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get(kept)?.['refs'], 1);
   });
@@ -148,6 +153,10 @@ test('set.no_cache: a canary in each place that is left out is in no byte of a s
   store.readTx((r) => {
     assert.equal(r.prepare('SELECT count(*) AS n FROM cache').get()?.['n'], 3);
     assert.equal(r.prepare('SELECT count(*) AS n FROM kept_files').get()?.['n'], 1);
+    assert.equal(
+      r.prepare("SELECT pending ->> '$[0].title' AS title FROM apple_lists").get()?.['title'],
+      canary,
+    );
     assert.equal(r.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([only])?.['refs'], 2);
   });
   assert.equal(opened.manifest.at, clock.now());

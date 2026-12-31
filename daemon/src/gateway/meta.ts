@@ -24,6 +24,8 @@ export type MetaKey =
   | `alarms_said:${string}`
   /** The newest list of reminders from which a device has said what it holds. */
   | `held_seq:${string}`
+  /** The phone that already showed the notice for this place reminder. */
+  | `place_rang:${string}`
   /** The reminders that a device was given to hold and has not spoken of since. */
   | `list_given:${string}`
   | 'link'
@@ -35,6 +37,8 @@ export type MetaKey =
   | `house_connector:${string}`
   /** The sheet of a rule that opens something, as the owner has signed it: `<bot>/<slug>` (R-709). */
   | `house_rule:${string}`
+  /** This run has laid something before the owner that they did not name: there is no second such card (R-709). */
+  | `house_unnamed:${string}`
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
@@ -48,6 +52,8 @@ export type MetaKey =
   | `blob_upload:${string}`
   /** Which conversation a chat was opened to answer (L13b). */
   | `reply_to:${string}`
+  /** Which conversation a bot answers by itself, by the sheet that waits or the mandate that was signed (R-731). */
+  | `answering:${string}`
   /** The owner answers this person themself, since when (R-547). By a digest of the account and the address. */
   | `taken_over:${string}`
   /** Whatever is drafted in this chat the owner sees first (L13b). */

@@ -183,6 +183,7 @@ export class Works {
       p.state = 'degraded';
       p.reason = `${module.name} is off: ${sentence(e)}.`;
       if (e instanceof XinuError) p.code = e.code;
+      else delete p.code;
       result = 'off';
       log.error('module.off', e, { module: module.name, gen });
       if (!this.#closed) {

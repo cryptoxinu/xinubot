@@ -11,16 +11,20 @@ import { TRY_WANTED, forgottenIn } from './wanted.ts';
  * (R-569, the third wall). A table with such a column that is not here fails `try.stripped`.
  */
 export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
+  unlock_sessions: { why: 'an opening of the real app belongs to that installation alone' },
   push_tokens: { why: 'the addresses to which notices go' },
   pushes: { why: 'notices that are on their way' },
   alarms: { why: 'alarms the real daemon has set on a phone, for which the usual reminder is left out' },
   approvals: { why: 'what the owner has signed for the real bots' },
   leases: { why: 'what the real daemon holds' },
   mac_holds: { why: 'who held the real Mac of the bots' },
+  desk_jobs: { why: 'programs and pending retries belong to the real guest alone' },
+  desk_projects: { why: 'the folders and their network permissions stay in the real guest' },
   vault_files: { why: 'what is in the vault' },
   vault_kept: { why: 'what is in the vault' },
   vault_takes: { why: 'what is in the vault' },
   vault_uses: { why: 'what the real bots have used out of the vault' },
+  purchases: { why: 'what the real bots have paid with a card of the owner’s' },
   vault_versions: { why: 'what is in the vault, sealed', blob: 'blob' },
   vault_items: { why: 'what is in the vault' },
   vault_keys: { why: 'what opens the vault, sealed for each device' },

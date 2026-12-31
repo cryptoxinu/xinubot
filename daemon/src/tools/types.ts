@@ -35,6 +35,12 @@ export interface Operation {
    * or writes in here, else `others`. What a single call reaches is stated by `Tool.facts`.
    */
   reach?: 'own' | 'others';
+  /**
+   * Whether something that the owner has is gone after a call: a file, a row, a cell that is emptied, a text that nothing
+   * takes the place of. What only the bot itself has does not count. `by_call`: `Tool.facts` states it of each call. Every
+   * operation that is no `read` says it (`pnpm check:manifest`), for a rule against deleting goes by this and by no name.
+   */
+  deletes?: boolean | 'by_call';
   /** `per_result`: each result states its labels. One that does not gets both flags. */
   labels: DataFlags | 'per_result';
   /** May run in the turn before a compaction. */
@@ -53,6 +59,8 @@ export interface Operation {
   holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
+  /** A local step with real input cannot be repeated after losing its answer. */
+  recordInput?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
   notYet?: string;
 }
@@ -84,6 +92,10 @@ export interface Tool {
   /** The vendor's own form of this tool, for the providers that have one. */
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
+  /** A lost view needs a new look before facts can name anything on it. */
+  beforeFacts?(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult | null>;
+  /** Acquire a resource before dispatch, while a temporary shortage can still park the call safely. */
+  ready?(op: string, ctx: ToolContext): Promise<void>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
   /**
    * Subject, target, account, risks. A tool without it cannot have an external effect. It throws `CannotDo` for a call that
@@ -95,6 +107,10 @@ export interface Tool {
    * its session is over; the payload of an action that a card showed stays, as it is what the owner approved.
    */
   forgets?: readonly string[];
+  /** Fields of the target that each look makes anew: they say nothing of what the owner is asked about. */
+  varies?: readonly string[];
+  /** The field of the target that says which thing it is. A second card for the same thing says what is different. */
+  knownBy?: string;
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /**
@@ -146,6 +162,8 @@ export interface ToolContext {
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;
+  /** Only set when policy judged the call as taking something away. */
+  judgedDeletion?: true;
   /** The id of the action, in an external effect only. */
   key?: string;
   /**
@@ -164,13 +182,26 @@ export interface ToolContext {
 /** What an answer on a card ends. */
 type OnCard = 'question' | 'challenge' | 'unlock';
 export type ToolWait =
-  | { needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in'>; expiresAt: number }
+  | {
+      needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in' | 'limit' | 'owner_takeover'>;
+      expiresAt: number;
+    }
+  | { needs: 'owner_takeover'; retry?: 'mac_work'; expiresAt: number }
+  | { needs: 'limit'; shown?: 'mac_room'; expiresAt: number }
   /**
    * `card`: the one whose answer ends it, and no other card of the run does. `shown`: a digest of what a question was
    * about, for a tool that acts on the answer only while that still holds.
    */
   | { needs: OnCard; card: string; shown?: string; expiresAt: number }
   | { needs: 'sign_in'; card: string; accountId?: never; expiresAt: number }
+  /** A lookup can wait on several places at once. Any one of their cards ends this wait. */
+  | {
+      needs: 'sign_in' | 'challenge';
+      cards: readonly string[];
+      card?: never;
+      accountId?: never;
+      expiresAt: number;
+    }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.

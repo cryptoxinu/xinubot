@@ -7,7 +7,7 @@ import XinuSync
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  /// `account`: whose things a deletion is about, or the site whose codes are read, where the app knows it.
+  /// `account`: the account, plan or site the owner saw on the previous page.
   static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
   {
     switch body {
@@ -48,12 +48,14 @@ enum OwnerWords {
       "Switch \(camera.on ? "on" : "off") the picture of \(camera.name)"
     case .houseCameraSound(let camera):
       "Switch \(camera.on ? "on" : "off") the sound of \(camera.name)"
+    case .houseNetwork: "The server Mac is at your home"
     case .siteFill(let fill): "Sign in to \(site(fill))"
     case .codeSource: CodeWords.title(account)
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .healthKinds: "Read these numbers from Apple Health"
     case .ownerPlace: "Let this phone say roughly where you are"
+    case .planLeave(let leave): PlanLeaveWords.title(leave.work, account ?? "your plan")
     case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
@@ -77,6 +79,8 @@ enum OwnerWords {
     case .retire(let retire):
       retire.choice == .copy
         ? "Leave this computer with your copy" : "Leave this computer without a copy"
+    case .restore(let copy):
+      copy.step == .place ? "Put your copy in place" : "Bring your copy to this computer"
     case .call(let call): "Call \(call.sheet.business) once"
     case .unlock: "Open Xinu Bot"
     case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
@@ -105,11 +109,13 @@ enum OwnerWords {
     case .houseChoice(let thing): thing.choice == .ask ? "Let them ask" : "Allow"
     case .houseCamera(let camera): camera.on ? "Switch on" : "Switch off"
     case .houseCameraSound(let camera): camera.on ? "Switch on" : "Switch off"
+    case .houseNetwork: "This is my home"
     case .siteFill: "Sign in"
     case .codeSource: "Read these codes"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .healthKinds: "Read them"
     case .ownerPlace: "Allow"
+    case .planLeave(let leave): PlanLeaveWords.allow(leave.turnsPerDay)
     case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -126,6 +132,7 @@ enum OwnerWords {
     case .mandate: "Let it do this"
     case .hostedNotice: "I know this"
     case .retire: "Leave for good"
+    case .restore(let copy): copy.step == .place ? "Put it in place" : "Bring it"
     case .call: CallWords.act
     case .unlock: "Open"
     case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
@@ -184,7 +191,10 @@ enum OwnerWords {
           ("Thing", thing.name),
           ("Your bots", "Open it or turn it on when you ask them to, without a signature"),
           ("Your routines", "Do the same when you arrive, if you signed the routine"),
-          ("Never", "A bot that has read text from outside. It cannot even ask you"),
+          (
+            "Text from outside",
+            "Gives no orders, and takes nothing from yours. What you did not ask for needs your signature"
+          ),
         ]
       case .houseChoice(let thing) where thing.choice == .ask:
         [
@@ -204,8 +214,12 @@ enum OwnerWords {
         camera.on
           ? [
             ("Camera", camera.name),
-            ("Who can look", "You, with a tap, for 5 minutes at most. None of your bots"),
-            ("Sound", "Stays off. It has a signature of its own"), ("Other people", others),
+            ("You", "Look with a tap, for 5 minutes at most"),
+            (
+              "Your bots",
+              "Take one picture when you ask, or when a routine of yours names this camera. A model sees it, and it is kept only if you say so"
+            ),
+            ("Sound", "Stays off"), ("Other people", others),
           ] : [("Camera", camera.name), ("Sound", "Goes off too")]
       case .houseCameraSound(let camera):
         camera.on
@@ -213,6 +227,16 @@ enum OwnerWords {
             ("Camera", camera.name), ("When", "Only while you look at its picture"),
             ("Other people", others),
           ] : [("Camera", camera.name), ("Picture", "Stays on")]
+      case .houseNetwork(let network):
+        [
+          ("From now on", "I look for your things on the network that the server is on"),
+          (
+            "How long",
+            network.passing == true
+              ? "Until the connection breaks. This network does not say which one it is, so I ask again then"
+              : "For good. I do not ask again at this home"
+          ),
+        ]
       case .siteFill(let fill):
         [
           ("Page", PlainPlace.site(fill.address)),
@@ -242,6 +266,15 @@ enum OwnerWords {
           ("Who sees it", "You, and a model that runs on your own Mac. No model in a cloud"),
         ]
       case .ownerPlace: NearMeWords.signed
+      case .planLeave(let leave):
+        [
+          ("What may use it", PlanLeaveWords.scope(leave.work)),
+          ("Each day", PlanLeaveWords.amount(leave.turnsPerDay)),
+          (
+            "After that", "Another model that you allow goes on, or the work waits for the next day"
+          ),
+          ("Until", "You stop it on the page Models"),
+        ]
       case .export(let export):
         [
           (
@@ -310,6 +343,14 @@ enum OwnerWords {
           ("Undo", "Not possible"),
         ]
       case .vaultShow(let show): [("Items", show.items.formatted())]
+      case .restore(let copy):
+        [
+          ("Your copy", CopySet(copy.set).map { "From \(Words.moment($0.at, now: now))" }),
+          (
+            "Files it lacks",
+            copy.step == .place && copy.without > 0 ? copy.without.formatted() : nil
+          ),
+        ]
       case .unlock, .pin: []
       case .lock(let lock):
         lock.isOn
@@ -330,6 +371,8 @@ enum OwnerWords {
       switch body {
       case .limit(let limit): [("The task", limit.runId)]
       case .linkRelay(let relay): [("The address", relay.url)]
+      case .planLeave(let leave):
+        [("The sign-in", leave.account), ("The routine", leave.work.routine?.slug)]
       case .folder(let folder): [("The whole path", folder.path)]
       case .resolve(let resolve): [("The act", resolve.actionId)]
       case .release(let release): [("Commit", release.commit), ("Digest", release.digest)]
@@ -364,6 +407,10 @@ enum OwnerWords {
           : "")
     case .retire:
       "Your bot stops now and does not start again. Then the one who runs the computer removes everything of it there."
+    case .restore(let copy) where copy.step == .place:
+      "The new bot makes way for yours, and every device is removed. You pair again with a new code from the one who runs the computer, and with your recovery key."
+    case .restore:
+      "The files go to the computer as they are, sealed. Nothing there changes before you sign once more."
     default: nil
     }
   }

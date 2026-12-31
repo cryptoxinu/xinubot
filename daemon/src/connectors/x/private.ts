@@ -1,5 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { labelled } from '../../memory/retrieve/block.ts';
 import type { BlobStore } from '../../store/index.ts';
 import type { StoredCall } from '../../tools/stored.ts';
 import { hasOfSamples } from '../../voices/from-samples.ts';
@@ -33,6 +34,23 @@ function readIn(r: Reader, blobs: Pick<BlobStore, 'readNow'>, threadId: string):
       return [{ sources: privateSources, text }];
     });
 }
+/** What memory has given to that chat by itself, the newest first. */
+const recalledIn = (r: Reader, threadId: string): Read[] =>
+  r
+    .prepare(
+      `SELECT DISTINCT x.id, x.text, x.labels, x.space, x.sensitivity FROM (
+         SELECT l.items FROM runs r JOIN recall_log l ON l.run_id = r.id
+         WHERE r.thread_id = ? ORDER BY l.rowid DESC LIMIT ${MOST_READ}) l, json_each(l.items) i
+       JOIN (SELECT id, concat_ws(' ', nullif(subject, 'owner'), value, reason) AS text, labels, space, sensitivity FROM facts
+         UNION ALL SELECT id, text, labels, space, 'normal' FROM chunks) x ON x.id = i.value ->> 'ref'`,
+    )
+    .all([threadId])
+    .map((x) => {
+      const labels = JSON.parse(String(x['labels'])) as Labels;
+      const space = x['space'] as string | null;
+      const { privateSources } = labelled(labels, space, x['sensitivity'] === 'sensitive');
+      return { sources: privateSources, text: String(x['text']) };
+    });
 /** The owner's own words in that chat. What they have said themself they may say to everybody. */
 const saidIn = (r: Reader, threadId: string): string[] =>
   r
@@ -45,7 +63,7 @@ const saidIn = (r: Reader, threadId: string): string[] =>
 
 /**
  * The private sources of which something stands in this text: a name, a figure, an address or a run of words that was read
- * there and that the owner has not said. That a chat has read something private says nothing yet of its next post.
+ * or remembered there and that the owner has not said. That a chat has read something private says nothing yet of its next post.
  */
 export function privateIn(
   r: Reader,
@@ -53,7 +71,7 @@ export function privateIn(
   { d, text, sources }: { d: Pick<Draft, 'threadId'>; text: string; sources: readonly string[] },
 ): string[] {
   if (sources.length === 0) return [];
-  const read = readIn(r, blobs, d.threadId);
+  const read = [...readIn(r, blobs, d.threadId), ...recalledIn(r, d.threadId)];
   if (read.length === 0) return [];
   const about = { said: saidIn(r, d.threadId), names: [], people: [], language: 'en' };
   return sources.filter((s) => {

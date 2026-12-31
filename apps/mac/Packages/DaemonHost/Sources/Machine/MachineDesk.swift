@@ -51,9 +51,19 @@ extension MachineKeeper {
         throw Self.strange
       }
       return try jsonValue(VmFiles(entries: all.map(VmFileEntry.init)))
-    case .vmFileGet: return try jsonValue(try await fetch(fromJSON(VmFileGetParams.self, params)))
-    case .vmFilePut: try await lay(try fromJSON(VmFilePutParams.self, params))
-    default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
+    case .vmFileGet:
+      let p = try fromJSON(VmFileGetParams.self, params)
+      let hand = try HandFile(new: p.hand, in: parts.data)
+      return try jsonValue(
+        try await fetch(hand, first: .open(name: p.name), most: p.most, by: .desk, p.attempt))
+    case .vmFilePut:
+      let p = try fromJSON(VmFilePutParams.self, params)
+      let hand = try HandFile(of: p.hand, in: parts.data)
+      try await lay(
+        hand, first: .lay(name: p.name, bytes: p.bytes, sha256: p.sha256), bytes: p.bytes,
+        sha256: p.sha256, by: .desk, p.attempt)
+    case .vmSight, .vmPrograms, .vmLaunch, .vmAct: return try await atHands(method, params)
+    default: return try await atWork(method, params)
     }
     return .object(["ok": .bool(true)])
   }
@@ -149,18 +159,29 @@ extension MachineKeeper {
 
   // MARK: The one folder
 
+  /// Which helper in the guest a file goes through.
+  enum FileWay {
+    case desk, work
+    func ask(_ number: Int, _ ask: InsideAsk) -> DeskAsk {
+      self == .desk ? .file(number: number, ask: ask) : .workFile(number: number, ask: ask)
+    }
+    func drop(_ number: Int) -> DeskAsk {
+      self == .desk ? .dropFile(number: number) : .dropWorkFile(number: number)
+    }
+  }
+
   /// The bytes are counted here as they come, whatever the guest says of the size.
-  private func fetch(_ p: VmFileGetParams) async throws -> VmFileWhole {
-    let hand = try HandFile(new: p.hand, in: parts.data)
+  func fetch(
+    _ hand: HandFile, first: InsideAsk, most: Int, by way: FileWay, _ attempt: Int
+  ) async throws -> VmFileWhole {
     let (number, began) = (nextFile(), parts.clock.millis())
     do {
-      try await ask(.file(number: number, ask: .open(name: p.name)), p.attempt)
+      try await ask(way.ask(number, first), attempt)
       while true {
         guard
-          case .piece(let data, let isLast) = try await ask(
-            .file(number: number, ask: .next), p.attempt)
+          case .piece(let data, let isLast) = try await ask(way.ask(number, .next), attempt)
         else { throw Self.strange }
-        guard hand.bytes + data.count <= p.most else {
+        guard hand.bytes + data.count <= most else {
           throw HelperFailure(.unsupported, "this file is larger than one that is taken out")
         }
         try hand.append(data)
@@ -169,30 +190,31 @@ extension MachineKeeper {
       }
     } catch {
       hand.remove()
-      say(.dropFile(number: number), of: p.attempt)
+      say(way.drop(number), of: attempt)
       throw error
     }
   }
 
-  private func lay(_ p: VmFilePutParams) async throws {
-    let hand = try HandFile(of: p.hand, in: parts.data)
+  func lay(
+    _ hand: HandFile, first: InsideAsk, bytes: Int, sha256: String, by way: FileWay,
+    _ attempt: Int
+  ) async throws {
     let other = HelperFailure(.invalidArgument, "this is another file than the one that was named")
     let (number, began) = (nextFile(), parts.clock.millis())
     var isLast = false
     do {
-      try await ask(
-        .file(number: number, ask: .lay(name: p.name, bytes: p.bytes, sha256: p.sha256)), p.attempt)
+      try await ask(way.ask(number, first), attempt)
       while !isLast {
         let data = try hand.next(InsideSays.largestPiece)
-        guard hand.bytes <= p.bytes, !data.isEmpty || hand.bytes == p.bytes else { throw other }
-        let isWhole = hand.bytes == p.bytes
-        guard !isWhole || hand.digest == p.sha256 else { throw other }
+        guard hand.bytes <= bytes, !data.isEmpty || hand.bytes == bytes else { throw other }
+        let isWhole = hand.bytes == bytes
+        guard !isWhole || hand.digest == sha256 else { throw other }
         isLast = isWhole
-        try await ask(.file(number: number, ask: .piece(data, isLast: isLast)), p.attempt)
+        try await ask(way.ask(number, .piece(data, isLast: isLast)), attempt)
         try isInTime(began)
       }
     } catch {
-      say(.dropFile(number: number), of: p.attempt)
+      say(way.drop(number), of: attempt)
       // With the last piece the guest gives it its name, so without an answer to that nobody knows.
       let code = (error as? HelperFailure)?.code
       guard isLast, code == nil || code == .timeout || code == .toolFailed else { throw error }
@@ -219,13 +241,19 @@ extension HelperFailure {
     case .invalid: self.init(.invalidArgument, "this Mac does not know what that is")
     case .notFound: self.init(.notFound, "there is no such thing in this Mac")
     case .timeout: self.init(.timeout, "nobody in this Mac answered in time")
+    case .owner: self.init(.ownerInControl, "the owner has control of this Mac")
+    case .tooLarge: self.init(.tooLarge, "this is more than it takes")
     case .failed: self.init(.toolFailed, "this Mac could not do that")
+    case .permission: self.init(.permissionMissing, "the owner has not let our helper read windows")
+    case .unknown:
+      self.init(.outcomeUnknown, "the step was interrupted after input began; look again")
+    case .secret: self.init(.policyBlocked, "only the owner fills in this field")
     }
   }
 }
 
 extension Touch {
-  init(_ event: InputEvent) throws {
+  public init(_ event: InputEvent) throws {
     let strange = HelperFailure(.invalidArgument, "this Mac does not know this input")
     switch event {
     case .pointer(let p):
@@ -242,7 +270,7 @@ extension Touch {
 }
 
 extension VmFileEntry {
-  fileprivate init(_ file: InsideFile) {
+  init(_ file: InsideFile) {
     self.init(name: file.name, kind: Kind(rawValue: file.kind.rawValue), bytes: file.bytes)
   }
 }

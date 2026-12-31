@@ -16,6 +16,7 @@ import {
   signature,
 } from '../../policy/index.ts';
 import { nameOfBot } from '../../policy/registries.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -31,6 +32,8 @@ import { LEAVE } from '../../tools/mail/leave.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { registerSentReader } from '../shared/sent.ts';
+import { mailSent } from './sent.ts';
 import { MORE } from '../more/open.ts';
 import { localDraft } from '../more/mac.ts';
 import { checkDigest } from '../shared/message-source.ts';
@@ -94,8 +97,8 @@ export function mailModule(o: {
   return {
     name: 'mail',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', 'protection'],
+    requires: ['policy', 'toolRegistry', 'redactor', 'quotas', 'actionStates'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -151,6 +154,7 @@ export function mailModule(o: {
           ? { save: { http, imap, local: localDraft, sender: out, drafts: () => h.port('drafts') } }
           : {}),
         ...{ store, mail: connector, changes, mask, http },
+        states: () => h.port('actionStates'),
         refused: () => h.port('refusedSearches'),
         protection: () => h.optional('protection'),
         room: () => h.port('quotas').assertRoom('files'),
@@ -226,6 +230,7 @@ export function mailModule(o: {
       const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
       const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
       registerThreadSource('mail', threads);
+      registerSentReader('mail', mailSent({ mail: connector, store }));
       registerTargetBuilder('mail', targets);
       registerPeopleSource('mail', people);
       registerSampleSource('mail', samples);

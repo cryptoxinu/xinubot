@@ -51,9 +51,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/desk/way-out.ts': {
     'created_at >': 'whether a warning has already been shown within the last day',
   },
-  'daemon/src/engine/after-break.ts': {
-    'max(m.created_at)': 'how long a break was',
-  },
   'daemon/src/engine/archive.ts': {
     'ended_at <=': 'how old a run is',
     'ORDER BY ended_at': 'the oldest goes first',
@@ -67,12 +64,19 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
   },
+  'daemon/src/engine/owner-dispatch.ts': {
+    'a.undoUntil <= a.createdAt': 'whether this action was due immediately, with no time to undo it',
+  },
   'daemon/src/engine/usage-months.ts': {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
   },
   'daemon/src/finders/look-back.ts': {
     'f.createdAt > since': 'what was noticed since the last morning card, which gives the time of it',
+  },
+  'daemon/src/finders/repeats.ts': {
+    'm.created_at >=':
+      'within one hundred days for a calendar pattern; the number picks the last 500 messages',
   },
   'daemon/src/gateway/newcomers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
@@ -91,6 +95,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
+  },
+  'daemon/src/mcp/extensions/leans.ts': {
+    'b.created_at >=': 'the run and the automation were created in different tables with no shared sequence',
   },
   'daemon/src/memory/module.ts': {
     'min(created_at)': 'since when a device had a word, as engine/in-question.ts asks it: by the time',
@@ -125,6 +132,11 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/policy/same-yes.ts': {
     'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',
+  },
+  'daemon/src/reminders/signals.ts': {
+    's.createdAt <= event.startUtc': 'the calendar event must start on or after the reminder was set',
+    's.createdAt <= momentOf(at)': 'the departure or arrival must be on or after the reminder was set',
+    'x.date > s.createdAt': 'only mail dated after the reminder was set can answer it',
   },
   'daemon/src/restore/transaction.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
@@ -167,6 +179,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/scheduler/attention.ts': {
     'max(created_at)': 'the hours that a summary was about; what it leaves out is in the inbox all the same',
   },
+  'daemon/src/scheduler/away.ts': {
+    'runs.ended_at >': 'what came to its end while the owner was away, which is a span of time',
+    'runs.ended_at <': 'as above',
+  },
   'daemon/src/scheduler/brief.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
@@ -202,6 +218,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'x.createdAt > end': 'of a file',
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/tools/late-yes.ts': {
+    'p.endsAt > a.createdAt':
+      'whether what it is about had ended when it was asked for, against the time of an event',
+  },
   'daemon/src/tools/session-search/index.ts': {
     'm.created_at >=': 'dates that somebody names',
     'm.created_at <': 'dates that somebody names',
@@ -233,10 +253,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/voices/relations.ts': {
     'm.created_at >': 'since a draft was changed, which has a time alone',
-  },
-  'daemon/src/ways/asking.ts': {
-    'askedAt <= from': 'against the moment at which they had all of it removed, which has a time alone',
-    's.at > askedAt': 'against what they said since, a fact, which has a time alone',
   },
   'daemon/src/ways/earlier.ts': {
     'c.created_at >=': 'how long ago it was',

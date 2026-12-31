@@ -88,6 +88,7 @@ const nameOf = (r: Pick<Round, 'app' | 'place' | 'build'>): string => `${r.app},
 function faultsOf(trials: Trials, ids: readonly string[]): string[] {
   const isWhole = (r: Round): boolean =>
     Array.isArray(r.tries) &&
+    r.tries.length === ROUNDS.tries.length &&
     ROUNDS.tries.every((t) => r.tries.includes(t)) &&
     [r.posted, r.seen, r.signed].every((n) => typeof n === 'number');
   const [wanted, there] = [TWELVE.map(nameOf), trials.runs.map(nameOf)];
@@ -152,7 +153,24 @@ export function finish(o: Outside, tag: string): void {
 
   o.say(`2 of 2  How ${github.repository} is locked`);
   const rooms = { ...head, made: new Date().toISOString(), ...github.seen(ROOMS) };
-  const inputs = { hand_trials: JSON.stringify(trials), rooms: JSON.stringify(rooms) };
+  // A note added to the sheet by hand must never reach a public workflow.
+  const sheet: Trials = {
+    ...head,
+    made: new Date(trials.made).toISOString(),
+    refused: trials.refused,
+    runs: trials.runs.map(({ app, place, build, tries, posted, seen, signed }) => ({
+      app,
+      place,
+      build,
+      tries,
+      posted,
+      seen,
+      signed,
+    })),
+  };
+  if (!isDeepStrictEqual(trials, sheet))
+    throw new Error('Use only the fields of the original sheet. Nothing was sent.');
+  const inputs = { hand_trials: JSON.stringify(sheet), rooms: JSON.stringify(rooms) };
   if (inputs.hand_trials.length + inputs.rooms.length > MOST)
     throw new Error('Both records together are longer than GitHub takes');
   o.gh(

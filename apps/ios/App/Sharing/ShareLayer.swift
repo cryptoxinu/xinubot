@@ -21,6 +21,9 @@ struct ShareLayer: ViewModifier {
       .sheet(item: shown) { envelope in
         ShareSheet(envelope: envelope, desk: desk).id(envelope.id).sheetLook()
       }
+      .sheet(isPresented: showsKept) {
+        HandedOverSheet(kept: desk.kept) { desk.keptIsRead() }.sheetLook()
+      }
       .alert("Xinu Bot", isPresented: saysAlone) {
         Button("OK") {}
       } message: {
@@ -33,10 +36,16 @@ struct ShareLayer: ViewModifier {
     Binding(get: { desk.shown }, set: { if $0 == nil, desk.shown != nil { desk.later() } })
   }
 
+  /// It waits until each question about what goes to a bot is answered.
+  private var showsKept: Binding<Bool> {
+    Binding(
+      get: { desk.shown == nil && !desk.kept.isEmpty }, set: { if !$0 { desk.keptIsRead() } })
+  }
+
   /// While the sheet is there, it says this itself.
   private var saysAlone: Binding<Bool> {
     Binding(
-      get: { desk.shown == nil && desk.note != nil },
+      get: { desk.shown == nil && desk.kept.isEmpty && desk.note != nil },
       set: { if !$0, desk.shown == nil { desk.note = nil } })
   }
 }

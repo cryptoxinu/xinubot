@@ -7,13 +7,14 @@ import { bearing } from '../outcome.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
 import { type FileParts, type InRun, bytes, isFree, readable, textAt } from './parts.ts';
+import { requireHost, placeOf } from './host-folder.ts';
 import { isDigest } from './read.ts';
 
 /** A read is free in the workspace and in the folders of the owner; anywhere else the owner is asked about it once. */
 export function readEffect(p: FileParts, path: string, runId: string): Effect {
   if (isDigest(path)) return 'read';
   try {
-    return isFree(p.guard.resolve(path, runId)) ? 'read' : 'external_effect';
+    return isFree(readable(p, path, runId)) ? 'read' : 'external_effect';
   } catch {
     return 'external_effect'; // the facts say what is wrong with it, and nobody is asked
   }
@@ -25,6 +26,7 @@ export async function lookAt(
   path: string,
   ctx: InRun & Pick<ToolContext, 'approved'>,
 ): Promise<Resolved> {
+  await p.folders.refresh?.();
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
   if (!isFree(at) && ctx.approved?.target['path'] !== at.real)
@@ -40,10 +42,12 @@ export async function readFacts(
 ): Promise<ActionFacts> {
   const none = { subject: null, risks: [], account: null, machine: 'host' };
   if (isDigest(path)) return { ...none, target: { file: path }, payload: bytes('') };
+  await p.folders.refresh?.();
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
   try {
-    statSync(at.real);
+    if (at.hostChoice) await requireHost(p.host)().call('files.stat', { place: placeOf(at) });
+    else statSync(at.real);
   } catch (e) {
     throw pathError(e, path);
   }

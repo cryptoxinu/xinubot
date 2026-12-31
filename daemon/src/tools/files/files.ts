@@ -6,8 +6,9 @@ import type { JSONSchema } from '../../models/types.ts';
 import { type Link, type ReadStep, addressesIn } from '../../web/address-record.ts';
 import type { Resolved } from '../paths/guard.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
+import { onHost, fromHost, placeOf, requireHost } from './host-folder.ts';
 import { readWhole, sha256 } from './hash.ts';
-import { type FileParts, type Known, facts, labelsOutside, nameOf, ownIn, textAt } from './parts.ts';
+import { type FileParts, type Known, facts, isFree, labelsOutside, nameOf, ownIn, textAt } from './parts.ts';
 import { type ReadArgs, isDigest, readFileTool } from './read.ts';
 import { lookAt, readEffect, readFacts, readOnce } from './reading.ts';
 import { MOST_ENTRIES, search, walk } from './search.ts';
@@ -44,8 +45,10 @@ export function filesTool(p: FileParts): Tool {
     (runId: string, from: Resolved) =>
     (real: string): boolean => {
       try {
-        const { zone } = p.guard.zoneOf(real, runId);
-        return zone !== 'sensitive' && (zone !== 'outside' || from.zone === 'outside');
+        if (from.hostChoice) return p.guard.chosen?.(real, runId)?.hostChoice === from.hostChoice;
+        const { zone, hostChoice } = p.guard.zoneOf(real, runId);
+        if (hostChoice !== from.hostChoice) return false;
+        return isFree({ real, zone }) || (zone !== 'sensitive' && zone === from.zone);
       } catch {
         return false; // a folder of the other space
       }
@@ -68,19 +71,28 @@ export function filesTool(p: FileParts): Tool {
 
   async function list({ path: input, depth = 1, limit = 200 }: ListArgs, ctx: ToolContext) {
     const at = await look({ path: input }, ctx);
-    folderAt(at.real, input);
+    if (!at.hostChoice) folderAt(at.real, input);
     const entries: Json[] = [];
     const seen: string[] = [];
     let truncated = false;
-    for await (const e of walk(at.real, {
-      ...{ depth, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
-      leftOut: (what) => (truncated ||= what === 'rest'),
-    })) {
+    const found = at.hostChoice
+      ? onHost(requireHost(p.host), at.real, placeOf(at), depth, mayEnter(ctx.runId, at), () => {
+          truncated = true;
+        })
+      : walk(at.real, {
+          ...{ depth, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
+          leftOut: (what) => (truncated ||= what === 'rest'),
+        });
+    for await (const e of found) {
+      ctx.signal.throwIfAborted();
       if (entries.length === limit) {
         truncated = true;
         break;
       }
-      const s = lstatSync(e.real, { throwIfNoEntry: false });
+      const s =
+        e.size !== undefined && e.modifiedAt !== undefined
+          ? { mtimeMs: e.modifiedAt, size: e.size }
+          : lstatSync(e.real, { throwIfNoEntry: false });
       if (s === undefined) continue;
       const modifiedAt = Math.round(s.mtimeMs);
       entries.push({ path: nameIn(at, e.path), kind: e.kind, size: s.size, modifiedAt });
@@ -105,7 +117,23 @@ export function filesTool(p: FileParts): Tool {
 
   async function find(args: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
     const at = await look(args, ctx);
-    folderAt(at.real, args.path);
+    if (!at.hostChoice) folderAt(at.real, args.path);
+    const host = at.hostChoice ? requireHost(p.host) : undefined;
+    const from = new Map<string, string>();
+    const byHost = host
+      ? {
+          entries: (cut: () => void) => onHost(host, at.real, placeOf(at), 100, mayEnter(ctx.runId, at), cut),
+          read: async (real: string) => {
+            const file = await fromHost(
+              host,
+              placeOf(p.guard.chosen?.(real, ctx.runId) ?? {}),
+              5 * 1024 * 1024,
+            );
+            from.set(real, file.sha256);
+            return file.data;
+          },
+        }
+      : {};
     const { matches, files, skipped, skippedFolders, isCut, truncated } = await search(
       at.real,
       {
@@ -117,13 +145,22 @@ export function filesTool(p: FileParts): Tool {
         },
         ...(args.glob === undefined ? {} : { glob: args.glob }),
       },
-      { clock: ctx.clock, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
+      { ...byHost, clock: ctx.clock, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
     );
     const named = matches.map((m) => ({ ...m, path: nameIn(at, m.path) }));
-    const note = `Only the first ${MOST_ENTRIES} files and folders were looked at. Search a folder inside`;
+    const note = at.hostChoice
+      ? 'Search part of this folder. I look inside up to 200 files at a time.'
+      : `Only the first ${MOST_ENTRIES} files and folders were looked at. Search a folder inside`;
     const digests: string[] = [];
     if (at.inWorkspace === undefined)
-      for (const real of files) digests.push(sha256((await readWhole(real)).data));
+      for (const real of files) {
+        if (!at.hostChoice) digests.push(sha256((await readWhole(real)).data));
+        else {
+          const digest = from.get(real);
+          if (!digest) throw new XinuError('conflict', 'This file changed. Search again.');
+          digests.push(digest);
+        }
+      }
     return {
       ...(await knownIn(at, ctx.runId, { paths: matches.map((m) => join(at.real, m.path)), digests })),
       content: facts({
@@ -141,12 +178,15 @@ export function filesTool(p: FileParts): Tool {
   }
 
   const effect = (args: unknown, ctx: ToolContext): Effect => readEffect(p, (args as Args).path, ctx.runId);
-  const common = { effect, reach: 'own' as const, labels: 'per_result' as const, idempotent: true as const };
+  const common = {
+    ...{ effect, reach: 'own' as const, deletes: false },
+    ...{ labels: 'per_result' as const, idempotent: true as const },
+  };
 
   return {
     name: 'files',
     description:
-      'Read and search text lines, images and folders. Paths can be workspace-relative. List . for open folders.',
+      'Read or search text, images and folders. Paths default to workspace. List . for open folders.',
     load: 'always',
     operations: {
       read: { ...common, schema: object({ path, offset: whole(1), limit: whole(1, 2000) }, ['path']) },

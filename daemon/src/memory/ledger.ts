@@ -25,20 +25,39 @@ import {
   spoken,
 } from './predicates.ts';
 import { lineOf, tie, untie } from './rivals.ts';
-import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
+import { HIDDEN, SAID_SHORT, between, isShort, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
 /** The value of a key that the owner said is no longer so. */
 export const NONE_VALUE = '(none)';
 /** The key of words of the owner that speak of another row: each stands for itself. */
 export const SAID_OF = 'status/said';
-/** The id of what holds now in the place of a row that was replaced, also under another key. */
-export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.superseded_by FROM facts f JOIN line
-  ON f.id = line.id WHERE f.superseded_by IS NOT NULL) SELECT f.id FROM line JOIN facts f ON f.id = line.id
-  WHERE f.valid_to IS NULL`;
 export const MOST_VALUE = 500;
 /** In the log: `target` ended by a model's answer about the words that `after` was kept from. */
 export const ENDED_BY_ANSWER = 'ended_by_answer';
+/**
+ * In the log: `target` holds again only because the owner had something forgotten. That may have been true, so nobody
+ * knows whether this still is, until the owner says it again.
+ */
+const IN_DOUBT = 'in_doubt';
+const TOO_LATE = 'you have said something new of this since, so it stays as it is';
+/**
+ * What holds now in the place of a row, also under another key. Where a purge removed an intermediate row, its
+ * replacement is still recorded by id. Never infer succession from a later statement with the same value.
+ */
+export const CURRENT = `WITH RECURSIVE line(id) AS (SELECT id FROM facts WHERE id = ?
+  UNION SELECT f.superseded_by FROM line JOIN facts f ON f.id = line.id WHERE f.superseded_by IS NOT NULL
+  UNION SELECT a.after FROM line JOIN memory_audit a ON a.target = line.id AND a.op = 'replace'
+    WHERE NOT EXISTS (SELECT 1 FROM facts f WHERE f.id = line.id))
+  SELECT f.id FROM line JOIN facts f ON f.id = line.id WHERE f.valid_to IS NULL`;
+/** Which of these came back like that. */
+export const inDoubt = (r: Reader, ids: readonly string[]): ReadonlySet<string> =>
+  new Set(
+    r
+      .prepare('SELECT target FROM memory_audit WHERE op = ? AND target IN (SELECT value FROM json_each(?))')
+      .all([IN_DOUBT, JSON.stringify(ids)])
+      .map((x) => String(x['target'])),
+  );
 
 export function factOf(r: Row): Fact {
   const text = (c: string): string | null => (typeof r[c] === 'string' ? r[c] : null);
@@ -165,7 +184,8 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
+    const mayDispute = owner && clean.validTo === undefined && clean.alone !== true;
+    const rivals = mayDispute ? this.#rivals(t, clean) : [];
     let there =
       (owner ? null : this.#counts(t, this.#sides(t, clean), clean)) ??
       this.inForce(t, clean) ??
@@ -189,10 +209,14 @@ export class Ledger {
       clean = { ...clean, knownTo: there.knownTo, knownBy: 'owner' };
     const isSaidAgain = there !== null && this.same(t, there.value, clean.value) && isTwin(there);
     if (there !== null && clean.validTo === undefined && isSaidAgain) {
+      if (there.origin === 'owner' && (!owner || clean.unsure)) return { status: 'duplicate', id: there.id };
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
-      if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
-      const isNews = !older && (hasNews(there, clean) || (owner && this.#isBehind(t, there)));
+      // Said once more, and not only read once more, it is in no doubt any longer: the new row has no such mark.
+      const isSure = saidAt > this.saidAt(t, there) && inDoubt(t, [there.id]).size > 0;
+      const isNews =
+        (owner && !clean.unsure && !isTheirWord(there)) ||
+        (!older && (hasNews(there, clean) || (owner && (isSure || this.#isBehind(t, there)))));
       const kept = isNews ? this.#replace(t, there, renewed(there, clean)) : this.#again(t, there, clean);
       if (owner && clean.instead !== undefined) this.end(t, clean.instead, kept.id, clean.runId);
       this.#tieAll(t, rivals, kept.id, clean);
@@ -206,6 +230,7 @@ export class Ledger {
     }
     if (owner) {
       if (clean.validTo === undefined && this.#isKept(t, there, clean)) {
+        if (mayDispute && there !== null && !rivals.some((x) => x.id === there?.id)) rivals.push(there);
         there = this.#ending(t, clean);
         clean = { ...clean, predicate: this.#freeKey(t, clean) };
       }
@@ -227,6 +252,26 @@ export class Ledger {
     if (clean.direct === true && against === null)
       return { status: 'applied', id: this.#insert(t, clean, null) };
     return this.#propose(t, clean, against);
+  }
+
+  /**
+   * The owner has said a thing of which this row says more, and the row is not their own word: its dose is that of an
+   * import. It stays as it is, and what they said is kept behind it, to hold by itself where the row goes with what had
+   * brought it.
+   */
+  sayShort(t: Tx, id: string, f: NewFact): void {
+    const [there, clean] = [this.read(t, id), this.#cleaned(t, f)];
+    if (there === null || isTombstoned(t, clean, clean.saidAt ?? clean.validFrom))
+      throw new XinuError('conflict', 'the owner had this forgotten');
+    const short = this.#insert(t, clean, Math.max(clean.validFrom, there.validFrom), id);
+    this.audit(t, { op: SAID_SHORT, target: short, after: id, origin: 'owner', runId: f.runId });
+  }
+  /** What the owner has said so of this row until now. */
+  saidShort(r: Reader, id: string): Fact[] {
+    return r
+      .prepare(`SELECT f.* FROM facts f WHERE f.superseded_by = ? AND ${isShort('f')} ORDER BY f.n`)
+      .all([id])
+      .map(factOf);
   }
 
   /**
@@ -325,11 +370,14 @@ export class Ledger {
     const row = f.instead === undefined ? null : this.read(r, f.instead);
     return row !== null && row.validTo === null && isOneMatter(row, f) ? row : null;
   }
-  /** Whether what stands under the key of a new fact says something else and was not named by it. */
+  /**
+   * Whether what stands under the key of a new fact says something else and was not named by it. What is not the owner's own
+   * gives way to their word, but not a dose: there only their tap changes a row.
+   */
   #isKept(r: Reader, there: Fact | null, f: NewFact): boolean {
     return (
       there !== null &&
-      there.origin === 'owner' &&
+      (there.origin === 'owner' || isHealthOfMany(f.predicate)) &&
       there.id !== f.instead &&
       there.value !== NONE_VALUE &&
       !this.isHidden(r, there.id)
@@ -384,14 +432,18 @@ export class Ledger {
     this.audit(t, { op: 'replace', target: id, after: first.by, origin: 'owner' });
   }
 
-  /** Whether this is among what holds of its key, also as one of two values that nobody has settled. */
-  isKnown(r: Reader, f: NewFact): boolean {
-    const there = this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f);
-    return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value);
+  /** The same value if already known, otherwise the newest side in this scope. */
+  matching(r: Reader, f: NewFact): Fact | null {
+    return this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f);
+  }
+  /** The row that says this already, among all that holds of its key: also one of two values that nobody has settled. */
+  known(r: Reader, f: NewFact): Fact | null {
+    const there = this.matching(r, f);
+    return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value) ? there : null;
   }
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
   against(r: Reader, f: NewFact): Fact | null {
-    const there = this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f) ?? this.#ofOwner(r, f);
+    const there = this.matching(r, f) ?? this.#ofOwner(r, f);
     return there === null || this.isHidden(r, there.id) || this.same(r, there.value, f.value) ? null : there;
   }
 
@@ -473,30 +525,42 @@ export class Ledger {
     return { status: 'applied', id, replaced: there.id };
   }
   /**
-   * The owner takes an end back: what was, holds again just as it was, and what had taken its place stands beside it. A
-   * row that was replaced stays, so both are copies. `stood`: the row that stood beside it until then, which comes back
-   * instead, under its own subject and key, where the other one got something from it.
+   * An end was none: what was, holds again just as it was, and what had taken its place stands beside it. A row that was
+   * replaced stays, so both are copies.
    */
-  restore(t: Tx, was: string, now: string, stood = now): { back: string; beside: string | null } {
-    const [old, there, own] = [this.read(t, was), this.read(t, now), this.read(t, stood)];
+  restore(t: Tx, was: string, now: string): { back: string; beside: string | null } {
+    const [old, there] = [this.read(t, was), this.read(t, now)];
     if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
-      throw new XinuError('conflict', 'it has changed since');
+      throw new XinuError('conflict', TOO_LATE);
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
     // What the owner has had forgotten in between does not come back beside it.
-    const isGone =
-      there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
+    const isGone = there.value === NONE_VALUE || this.isHidden(t, there.id);
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
+    this.#staysInDoubt(t, old.id, id);
     if (isGone) return { back: id, beside: null };
-    const next = asNew(own);
-    // About somebody or something else it was over by a row of its own.
-    const over = own.id === there.id ? null : this.current(t, own.id);
-    if (over?.value === NONE_VALUE && own.supersededBy === over.id)
-      return { back: id, beside: this.#succeed(t, over, next, Math.max(own.validFrom, over.validFrom)).id };
-    return { back: id, beside: this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null) };
+    const next = asNew(there);
+    const beside = this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null);
+    this.#staysInDoubt(t, there.id, beside);
+    return { back: id, beside };
+  }
+  /** The owner takes an end back: what was, holds again, and what had taken its place is told to nobody as a value of theirs. */
+  takeBack(t: Tx, was: string, now: string): void {
+    const [old, there] = [this.read(t, was), this.read(t, now)];
+    if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
+      throw new XinuError('conflict', TOO_LATE);
+    if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
+    // It is over at the very moment at which it began.
+    const { id } = this.#succeed(t, there, asNew(old), there.validFrom);
+    this.untie(t, was, now);
+    this.#staysInDoubt(t, old.id, id);
+  }
+  /** A row that is made of another one, and says no more than it, is as much in doubt. */
+  #staysInDoubt(t: Tx, was: string, now: string): void {
+    if (inDoubt(t, [was]).size > 0) this.audit(t, { op: IN_DOUBT, target: now, origin: 'system' });
   }
   /**
    * These have just been forgotten. What had ended only because an answer of a model said that their words end it, holds
-   * again, unless the owner has said something else since.
+   * again, unless the owner has said something else since. Whether it still is so, only the owner knows.
    */
   forgotten(t: Tx, refs: readonly string[]): void {
     const ends = endedByAnswer(t);
@@ -506,7 +570,9 @@ export class Ledger {
     for (const id of new Set(refs.flatMap(ended).flatMap(shown))) {
       const now = this.current(t, id);
       const isOver = now?.value === NONE_VALUE && this.read(t, id)?.supersededBy === now.id;
-      if (now !== null && now.id !== id && (isOver || this.isHidden(t, now.id))) this.restore(t, id, now.id);
+      if (now === null || now.id === id || !(isOver || this.isHidden(t, now.id))) continue;
+      const { back } = this.restore(t, id, now.id);
+      if (inDoubt(t, [back]).size === 0) this.audit(t, { op: IN_DOUBT, target: back, origin: 'system' });
     }
   }
   /** The owner has taken that back: both stand, as only that answer had settled which of them does. */
@@ -630,11 +696,12 @@ export class Ledger {
   /** Of a fact that holds in every space the owner says that one bot alone shall know it: from now on it is of that space. */
   narrow(t: Tx, f: Fact, to: { bot: string; space: string }, m: { id: string; at: number }): void {
     const { kind, subject, predicate, value, origin, labels, sensitive, unsure } = f;
-    this.#replace(t, f, {
+    const { id } = this.#replace(t, f, {
       ...{ kind, subject, predicate, value, origin, labels, sensitive, unsure },
       ...{ scope: `space:${to.space}`, space: to.space, knownTo: [to.bot], knownBy: 'owner' },
       ...{ validFrom: m.at, source: f.source ?? m.id },
     });
+    this.#staysInDoubt(t, f.id, id);
   }
   /** Adds bots to those that know the rows. */
   widen(
@@ -787,6 +854,16 @@ const hasNews = (there: Fact, f: NewFact): boolean =>
   (f.reason !== undefined && plain(f.reason) !== plain(there.reason ?? '')) ||
   (f.kind === 'promise' && there.open === false) ||
   (there.unsure && !f.unsure);
+const isHealthOfMany = (key: string): boolean => {
+  const kind = predicateOf(key);
+  return kind?.sensitive === 'health' && kind.many === true;
+};
+/**
+ * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
+ * from. Once they say it, it is a row of their own.
+ */
+export const isTheirWord = (f: Fact): boolean =>
+  f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
 /** The new saying of it, with what the old one knew beside. */
 function renewed(there: Fact, f: NewFact): NewFact {
   const reason = f.reason ?? there.reason;

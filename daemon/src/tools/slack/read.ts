@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import type { SlackUnread } from '../../connectors/slack/digest.ts';
+import { configOf } from '../../connectors/slack/access.ts';
 import { fitting } from '../../connectors/slack/fitting.ts';
 import { oddOf } from '../../connectors/slack/odd.ts';
 import {
@@ -14,6 +15,7 @@ import {
   tsAt,
 } from '../../connectors/slack/index.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
+import { wasShown } from '../../connectors/shared/sent.ts';
 import { XinuError } from '../../errors.ts';
 import type { Protection } from '../../protection/module.ts';
 import type { Store } from '../../store/index.ts';
@@ -99,7 +101,7 @@ export async function readChannels(
     p.slack.channelList(x, a.text, limit, underOf(p, x, ctx)),
   );
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
   const all = got.flatMap(({ account, value }) => value.items.map((x) => ({ account: account.id, ...x })));
   return answer(
     {
@@ -155,9 +157,14 @@ async function one(
   if (account === null) return noAccount();
   try {
     const { messages, of } = await read(account);
-    return messagesAnswer(messages, of, oddFacts(p, account, messages), ctx, [
-      sourceRef(account.id, channelId),
-    ]);
+    return messagesAnswer(
+      messages,
+      of,
+      oddFacts(p, account, messages),
+      ctx,
+      [account],
+      [sourceRef(account.id, channelId)],
+    );
   } catch (error) {
     return ended(p, { account, error }, ctx, 'a Slack conversation');
   }
@@ -172,7 +179,7 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
   );
   for (const u of unread) p.refused().refuse(ctx.runId, u.account.id, a.query, whyOf(p, u.account, u.error));
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
   const found = got
     .flatMap((x) => x.value.items)
     .sort((x, y) => y.at - x.at)
@@ -186,6 +193,7 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
       ...notRead(p, unread),
     },
     ctx,
+    got.map((x) => x.account),
     // That nothing was found is something the account has told, too.
     found.length === 0
       ? got.map((x) => x.account.id)
@@ -233,6 +241,7 @@ function messagesAnswer(
   of: Of,
   more: JsonObject,
   ctx: ToolContext,
+  accounts: readonly Account[],
   sources: readonly string[],
 ): ToolResult {
   const kept = [
@@ -245,6 +254,17 @@ function messagesAnswer(
     const m = all[n];
     return m === undefined ? [] : [{ m, text }];
   });
+  // What somebody else sent with a secret in it can be kept by the owner (L84b).
+  const owners = new Map(accounts.map((a) => [a.id, configOf(a).ownerUserId]));
+  wasShown(
+    ctx,
+    kept
+      .filter(({ m }) => m.authorId !== owners.get(m.ref.account))
+      .map(({ m, text }) => ({
+        ...{ channel: 'slack', account: m.ref.account, thread: m.channelId, message: m.ts },
+        ...{ sender: m.authorName, text },
+      })),
+  );
   const leftOut = leftOutWords(of, all.length - kept.length);
   return answer(
     {
@@ -298,7 +318,7 @@ function ended(p: SlackToolParts, u: Unread, ctx: ToolContext, question: string)
     u.error instanceof XinuError &&
     ['not_found', 'policy_blocked', 'invalid_argument'].includes(u.error.code);
   if (!isAnswer) p.refused().refuse(ctx.runId, u.account.id, question, whyOf(p, u.account, u.error));
-  return notGiven(p, u, ctx);
+  return notGiven(p, u);
 }
 /** The sign-in that the run waited for has come, or not. */
 export const afterSignIn = (by: string): ToolResult =>

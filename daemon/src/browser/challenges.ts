@@ -1,4 +1,5 @@
 import type { Json, Labels } from '@xinu/proto';
+import { noticeThread } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
@@ -33,6 +34,10 @@ interface Waiting {
   busy: { asked: Asker } | null;
   /** The owner said "Done" meanwhile: it is looked at once more for them. */
   again: boolean;
+  /** The owner said with "Done" that it is the person who was signed in there before. */
+  same: boolean;
+  /** Of a question that is no check of the site: when it is over. */
+  isOver: (() => Promise<boolean>) | null;
   timer: { cancel(): void } | null;
   end: PromiseWithResolvers<ChallengeEnd>;
 }
@@ -41,12 +46,22 @@ export interface ChallengesParts {
   store(): Store;
   pin(id: string, until: number, why: Kind): void;
   unpin(id: string): void;
+  /** It is solved, and stays pinned until its run has used the tab. */
+  keep(id: string): void;
   /** Whether it is over: the check is gone, or the right person is signed in. */
   isOver(tab: OpenTab, kind: Kind, asked: Asker): Promise<boolean | Seen>;
   /** Notes a sign-in by hand, in the transaction of its card. False: the account is another one since. */
   claim(t: Tx, seen: Seen): boolean;
 }
 
+/** What a page asks of the owner that is no check for a person: their bank wants to hear from them. */
+export interface AskMore {
+  cardId?: string;
+  until?: number;
+  /** Shown to the owner. */
+  reason?: string;
+  isOver?: () => Promise<boolean>;
+}
 /** Shown to the owner. */
 const CHECK = 'The site wants to know that you are a person';
 
@@ -86,14 +101,20 @@ export class Challenges {
   }
 
   /** The card for a check, or the one that is there already. A card that another lane made is given by its id. */
-  ask(tab: OpenTab, o: { cardId?: string; until?: number } = {}): Waiting {
+  ask(tab: OpenTab, o: AskMore = {}): Waiting {
     return this.#raise(tab, 'challenge', o, (t, until) =>
       this.#card(t, tab, 'challenge', {
-        ...{ leaseId: tab.id, site: siteOf(tab), reason: CHECK, pinnedUntil: until },
+        ...{ leaseId: tab.id, site: siteOf(tab), reason: o.reason ?? CHECK, pinnedUntil: until },
       }),
     );
   }
-  signIn(tab: OpenTab, { account, label, origin }: Pick<Site, 'account' | 'label' | 'origin'>): Waiting {
+  signIn(
+    tab: OpenTab,
+    { account, label, origin, asksSame }: Pick<Site, 'account' | 'label' | 'origin' | 'asksSame'>,
+  ): Waiting {
+    // A page that was opened in Connections gives way to the run that needs the same account.
+    for (const w of this.#open.values())
+      if (w.tab !== tab && w.tab.runId === null && isAt(w, account)) this.lost(w.tab.id, 'superseded');
     return this.#raise(tab, 'sign_in', {}, (t, until) => {
       // At most one card for a connection (R-157). One that another run left is written again for this one.
       const old = t
@@ -102,21 +123,17 @@ export class Challenges {
         )
         .all([account]);
       for (const { id } of old) t.updateCard(String(id), { state: 'superseded' });
-      const site = { label, address: origin, computer: computerOf(tab.space), tab: tab.id, until };
+      const at = { label, address: origin, computer: computerOf(tab.space), tab: tab.id, until };
+      const site = asksSame ? { ...at, asksSame } : at;
       return this.#card(t, tab, 'sign_in', { accountId: account, reason: 'expired', of: 'site', site });
     });
   }
 
-  #raise(
-    tab: OpenTab,
-    kind: Kind,
-    o: { cardId?: string; until?: number },
-    make: (t: Tx, until: number) => string,
-  ): Waiting {
+  #raise(tab: OpenTab, kind: Kind, o: AskMore, make: (t: Tx, until: number) => string): Waiting {
     const there = this.#open.get(tab.id);
     if (there !== undefined) return there;
     const until = Math.min(o.until ?? Infinity, this.#p.clock.now() + WAIT_MS);
-    if (kind === 'challenge') {
+    if (kind === 'challenge' && o.isOver === undefined) {
       const key = `${tab.runId ?? ''} ${siteOf(tab)}`;
       this.#met.set(key, (this.#met.get(key) ?? 0) + 1);
     }
@@ -136,7 +153,8 @@ export class Challenges {
       throw e;
     }
     const mine: Waiting = {
-      ...{ kind, tab, cardId, until, busy: null, again: false, timer: null },
+      ...{ kind, tab, cardId, until, busy: null, again: false, same: false, timer: null },
+      isOver: o.isOver ?? null,
       end: Promise.withResolvers<ChallengeEnd>(),
     };
     mine.end.promise.catch(() => undefined);
@@ -146,11 +164,19 @@ export class Challenges {
   }
 
   #card(t: Tx, tab: OpenTab, kind: Kind, body: Json): string {
+    const { runId, space } = tab;
     const run =
-      tab.runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([tab.runId]);
-    if (run === undefined) throw new XinuError('conflict', 'nobody waits for this page');
+      runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
+    // The owner began it in Connections: the card stands where they read of everything else.
+    const threadId =
+      runId === null && kind === 'sign_in' ? noticeThread(t, [space]) : String(run?.['thread_id'] ?? '');
+    if (threadId === null)
+      throw new XinuError('conflict', 'write to a bot of this space once, then sign in', {
+        reason: 'no_chat',
+      });
+    if (threadId === '') throw new XinuError('conflict', 'nobody waits for this page');
     return t.putCard({
-      ...{ createdBy: 'engine', threadId: String(run['thread_id']), runId: tab.runId ?? '' },
+      ...{ createdBy: 'engine', threadId, ...(runId === null ? {} : { runId }) },
       ...{ labels: { ...NONE, spaces: [tab.space] } },
       ...({ kind, body } as { kind: 'challenge'; body: never }),
     });
@@ -165,9 +191,13 @@ export class Challenges {
   }
 
   /** Looks once. */
-  async look(tab: string, { asked = null }: { asked?: Asker } = {}): Promise<boolean> {
+  async look(
+    tab: string,
+    { asked = null, same = false }: { asked?: Asker; same?: boolean } = {},
+  ): Promise<boolean> {
     const w = this.#open.get(tab);
     if (w === undefined) return true;
+    if (asked === 'owner') w.same = same;
     if (this.#p.clock.now() >= w.until) {
       this.#settle(w, { end: 'expired', by: 'clock' });
       return false;
@@ -178,9 +208,9 @@ export class Challenges {
     }
     w.busy = { asked };
     try {
-      const over = await this.#p.isOver(w.tab, w.kind, asked);
+      const over = await (w.isOver?.() ?? this.#p.isOver(w.tab, w.kind, asked));
       if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
-      const seen = over === true ? null : over;
+      const seen = typeof over === 'boolean' ? (over ? null : false) : { ...over, same: w.same };
       if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))
         return this.#ends.get(w.cardId) === 'solved';
     } catch {
@@ -191,7 +221,7 @@ export class Challenges {
     if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
     if (w.again) {
       w.again = false;
-      return this.look(tab, { asked: 'owner' });
+      return this.look(tab, { asked: 'owner', same: w.same });
     }
     this.#arm(w);
     return false;
@@ -211,6 +241,10 @@ export class Challenges {
   }
   ofCard(cardId: string): string | null {
     return [...this.#open.values()].find((w) => w.cardId === cardId)?.tab.id ?? null;
+  }
+  /** The sign-in to this account that waits for the owner, whoever asked for it. */
+  atAccount(account: string): Pick<Waiting, 'tab' | 'cardId' | 'until' | 'end'> | null {
+    return [...this.#open.values()].find((w) => isAt(w, account)) ?? null;
   }
   endOf(cardId: string): ChallengeEnd | null {
     return this.#ends.get(cardId) ?? null;
@@ -240,7 +274,8 @@ export class Challenges {
       w.timer?.cancel();
       this.#open.delete(w.tab.id);
       this.#ends.set(w.cardId, end);
-      this.#p.unpin(w.tab.id);
+      if (end === 'solved' && w.tab.runId !== null) this.#p.keep(w.tab.id);
+      else this.#p.unpin(w.tab.id);
       w.end.resolve(end);
     });
     return true;
@@ -256,7 +291,8 @@ export class Challenges {
       const left = t
         .prepare(
           `SELECT id FROM cards WHERE state = 'open' AND (kind = 'challenge'
-             OR (kind = 'sign_in' AND run_id IS NOT NULL AND json_extract(body, '$.reason') = 'expired'))`,
+             OR (kind = 'sign_in' AND json_extract(body, '$.reason') = 'expired'
+               AND (run_id IS NOT NULL OR json_extract(body, '$.of') = 'site')))`,
         )
         .all();
       for (const { id } of left) settle(t, String(id), 'lost');
@@ -266,6 +302,9 @@ export class Challenges {
     for (const w of this.#open.values()) w.timer?.cancel();
   }
 }
+
+const isAt = ({ kind, tab: { as } }: Waiting, account: string): boolean =>
+  kind === 'sign_in' && as !== 'public' && as.account === account;
 
 interface HowItEnds extends Pick<CardEnd, 'end' | 'by'> {
   seen?: Seen | null;

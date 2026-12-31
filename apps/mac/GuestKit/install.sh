@@ -6,6 +6,8 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin
 here=$(cd "$(dirname "$0")" && pwd)
 home=/usr/local/libexec
 job=/Library/LaunchDaemons/xinu.guest.plist
+hands=off
+desk=/Library/LaunchAgents/xinu.guest.desk.plist
 
 install -d -o root -g wheel -m 755 /usr/local "$home"
 install -o root -g wheel -m 755 "$here/xinu-guest" "$home/.xinu-guest.new"
@@ -36,6 +38,24 @@ networksetup -setdnsservers "$service" Empty
 networksetup -setwebproxy "$service" 127.0.0.1 3128
 networksetup -setsecurewebproxy "$service" 127.0.0.1 3128
 networksetup -setproxybypassdomains "$service" localhost 127.0.0.1
+
+# In the account of the desktop the same program reads the screen for the bot, once the owner has switched that on.
+account=$(id -u "$(stat -f %Su /dev/console)")
+launchctl bootout "gui/$account/xinu.guest.desk" 2> /dev/null || true
+if [ "$hands" = on ]; then
+  install -o root -g wheel -m 644 "$here/xinu.guest.desk.plist" "$desk"
+  launchctl bootstrap "gui/$account" "$desk"
+  echo "One switch is left: Open System Settings, and turn on \"xinu-guest\" there. It lets your bot use this Mac. Click \"Type the Password\" above when it asks for one."
+  open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+  left=900
+  until [ "$(notifyutil -g xinu.guest.desk | awk '{ print $2 }')" = 1 ]; do
+    left=$((left - 1))
+    [ "$left" -gt 0 ] || { echo "The switch is still off. Open Install.command once more."; exit 1; }
+    sleep 1
+  done
+else
+  rm -f "$desk"
+fi
 
 # The host shuts this Mac down as soon as the helper speaks, so it comes last.
 sync

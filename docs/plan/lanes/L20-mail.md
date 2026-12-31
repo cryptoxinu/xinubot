@@ -238,7 +238,7 @@ and nothing is polled. As built both are one module, and the two switches above 
 ### L20c: leaving a mailing list (R-632)
 | # | Rule |
 |---|---|
-| 42 | `mail.leave_list(ref: MailRef)` is an `external_effect` with the subject `account` and the reach of a stranger. A `floor` has it ask each time, in every mode. `mail.read` gives `list: { name, canLeave }` for a mail of a list, by code, so that a bot offers it only where it goes. |
+| 42 | `mail.leave_list(ref: MailRef)` is an `external_effect` with the subject `account` and the reach of a stranger. A `floor` has it ask in every mode, and only the owner's own order answers that (`ownerOrder`). `mail.read` gives `list: { name, canLeave }` for a mail of a list, by code, so that a bot offers it only where it goes. |
 | 43 | `listOf(lines, sender, says)` in `connectors/mail/leave.ts` reads the raw lines of the mail and gives the name of the list with `{ url, host, digest }` or null, by points 1 and 2 of R-632. It is a function without a connection. `DKIM-Signature`, `List-Unsubscribe-Post` and `List-Id` are asked for with the mail that is read and with no list of mails. |
 | 44 | Each service says it in its own way. Google: `mx.google.com` with `header.i` or `header.d`, `header.s` and `header.b`. Microsoft: `header.d` alone, so each signature of that domain has to cover both lines. IMAP has no line that is known to be of the server (rule 11), so there is no safe way there. |
 | 45 | The facts are read before the owner is asked and again in `dispatch`; the digest of the address stands in the target. Another digest, or no offer any more, is `EffectNotApplied`. |

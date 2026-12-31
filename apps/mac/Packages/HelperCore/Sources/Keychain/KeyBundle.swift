@@ -28,10 +28,17 @@ extension KeyBundle {
 extension Secrets {
   static let backupKey = "backup.key"
   static let vaultPoint = "vault.recovery_pub"
+  static let incomingKey = "backup.incoming"
 
   /// Nil when no key was made on this Mac or typed in.
-  public func backupKey() throws -> KeyBundle? {
-    guard let data = try vault.read(Self.backupKey) else { return nil }
+  public func backupKey() throws -> KeyBundle? { try bundle(Self.backupKey) }
+  /// Of the copy that is on its way back here. Nothing is sealed or opened with it before the copy is in place.
+  public func incomingKey() throws -> KeyBundle? { try bundle(Self.incomingKey) }
+  public func keepIncomingKey(_ bundle: KeyBundle) throws {
+    try vault.write(Self.incomingKey, JSONEncoder().encode(bundle))
+  }
+  private func bundle(_ name: String) throws -> KeyBundle? {
+    guard let data = try vault.read(name) else { return nil }
     guard let bundle = try? JSONDecoder().decode(KeyBundle.self, from: data) else {
       throw HelperFailure(.toolFailed, "the backup key in the Keychain cannot be read")
     }

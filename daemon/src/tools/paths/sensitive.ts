@@ -24,6 +24,14 @@ export function isSensitive(path: string): boolean {
   return RUNS.some((run) => text.includes(`/${run}/`) || (goesOn(run) && text.includes(`/${run}.`)));
 }
 
+/** Whether it is of our own apps, which no order opens (R-711). */
+export function isOurs(path: string): boolean {
+  const text = `${folded(path)}/`;
+  return (GUARDED_PATHS['own_app'] ?? []).some(
+    (run) => text.includes(`/${run}/`) || (goesOn(run) && text.includes(`/${run}.`)),
+  );
+}
+
 /** A name that may be written into the workspace: one on the list gets another beginning. */
 export const plainName = (name: string): string => (isSensitive(`/${basename(name)}`) ? `_${name}` : name);
 
@@ -39,3 +47,7 @@ export function sensitivePatterns(): string[] {
     `/[.]${letters('env')}([.][^/]*)?(/|$)`,
   ];
 }
+
+/** Keys, and what a password program writes. They are never offered, also when the owner opened the folder around them. */
+export const SECRET_FILE =
+  /\.(?:pem|p12|pfx|ppk|gpg|kdbx?|keychain(?:-db)?|1pux|1pif|agilekeychain|opvault|ovpn|mobileprovision)$|^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$/i;

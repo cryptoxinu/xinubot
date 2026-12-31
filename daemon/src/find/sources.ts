@@ -53,7 +53,14 @@ export async function searchAll(
     const { id, label, labels } = source;
     const told = (state: LookedState, hits: Found[] = [], more: Partial<Looked> = {}) => ({
       ...{ hits, labels },
-      looked: { source: id, label, state, found: hits.length, ...more },
+      looked: {
+        source: id,
+        label,
+        state,
+        found: hits.length,
+        ...(source.mac ? { mac: source.mac } : {}),
+        ...more,
+      },
     });
     const stop = new AbortController();
     let timer: { cancel(): void } | undefined;
@@ -89,8 +96,9 @@ export async function searchAll(
   }
 }
 /** Lines and signs that nobody sees could make another name of it on the card. */
+export const shownName = (name: string): string => plain(name, NAME) || 'a file without a name';
 const cleaned = (h: SourceHit): SourceHit => ({
-  ...{ ...h, name: plain(h.name, NAME) || 'a file without a name' },
+  ...{ ...h, name: shownName(h.name) },
   ...(h.folder === undefined ? {} : { folder: plain(h.folder, NAME) }),
   ...(h.who === undefined ? {} : { who: plain(h.who, NAME) }),
   ...(h.sharedBy === undefined ? {} : { sharedBy: plain(h.sharedBy, NAME) }),

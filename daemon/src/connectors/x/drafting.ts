@@ -118,7 +118,15 @@ export class XDrafting implements ThreadSource, TargetBuilder {
       ...{ people: takingPart(post, me), newestIncomingId: own ? null : id },
       // One post is read, for X takes money for each. What else its author wrote under it is not known here.
       unanswered: own ? [] : [{ id, text }],
-      shown: corrects ? { was: { ...shown } } : questionShown(shown, post.versions),
+      shown: corrects
+        ? { was: { ...shown } }
+        : {
+            ...questionShown(shown, post.versions),
+            // The original lookup proved who wrote the quoted post. Never buy it again for a typed answer.
+            ...(called === 'called' && !hasNamed(post, me) && post.quotes !== undefined
+              ? { quotedOwn: post.quotes }
+              : {}),
+          },
     };
   }
   /** The owner's own posts are read when they ask for that, and not for every draft: X takes money for it. */

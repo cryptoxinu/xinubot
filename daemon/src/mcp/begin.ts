@@ -2,6 +2,7 @@ import { join, normalize } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { reachable } from '../connections/probe.ts';
 import type { Begun } from '../connections/types.ts';
+import { admitFolder } from '../desk/work-rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
@@ -11,10 +12,19 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Folders } from '../tools/paths/folders.ts';
 import { isIn } from '../tools/paths/guard.ts';
 import type { Http } from '../web/http.ts';
-import { type Place, checkPlace, definitionDigest, isOfAddress, readConfig, slugOf } from './config.ts';
+import {
+  type Place,
+  type ReadServer,
+  checkPlace,
+  definitionDigest,
+  isOfAddress,
+  readConfig,
+  slugOf,
+} from './config.ts';
 import { type SignInFacts, discover } from './discovery.ts';
 import { ADDRESS, listedId } from './descriptors.ts';
 import { type Listed, knownOf } from './entry.ts';
+import { type PlugInServers, fromPlugIn } from './from-plug-in.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { connectionReason } from './reach.ts';
 import { type Server, type ServerConfig, findServer, keyOf, serverById } from './rows.ts';
@@ -93,6 +103,10 @@ export interface Beginning {
   isSecret: (value: string) => boolean;
   /** Offers the first sheet of a server, in the transaction that makes its row. */
   settle: (t: Tx, s: Server) => void;
+  /** The plug-ins that are installed. Null while they are off. */
+  plugIns: () => PlugInServers | null;
+  /** Whether programs run in the bot's own Mac. */
+  isThere: () => boolean;
   /** The address of our own document, when there is one. */
   document: () => string | null;
   /** Puts what stood in the address into the key store, once the row is there. */
@@ -112,19 +126,14 @@ export async function begin(
   listed: Listed | null = null,
 ): Promise<Begun> {
   if (!isObject(given)) throw new XinuError('invalid_argument', 'this is no configuration of a server');
-  const { folder, ...config } = given;
-  const place = folder === undefined ? undefined : checkPlace(folder);
-  const open = p.folders().list(q.space);
-  const read = readConfig(config, {
-    isSecret: p.isSecret,
-    isOpen: (value) => value === normalize(value) && open.some((f) => isIn(value, f.path)),
-    ...(place === undefined ? {} : { folder: place }),
-  });
-  const [server] = read;
-  if (server === undefined || read.length > 1)
-    throw new XinuError('invalid_argument', 'servers are added one at a time', { field: 'definition' });
-  const { name, definition, asks, pasted, hasKey } = server;
-  const label = (q.label ?? listed?.entry.name ?? name).slice(0, MAX_LABEL);
+  const isPlugIn = given['plugIn'] !== undefined;
+  if (isPlugIn && !p.isThere())
+    throw new XinuError('unsupported', "this runs only in the bot's own Mac, which is not there", {
+      reason: 'not_supported',
+    });
+  const its = isPlugIn ? await fromPlugIn(p.plugIns(), given, p) : null;
+  const { name, definition, asks, pasted, hasKey } = its ?? pastedIn(p, given, q.space);
+  const label = (q.label ?? listed?.entry.name ?? its?.part.server ?? name).slice(0, MAX_LABEL);
   const id = p.ids.free(name, ...(q.label === undefined ? [] : [q.label]));
   const release = p.ids.hold(id);
   const undo = async (): Promise<void> => {
@@ -136,7 +145,8 @@ export async function begin(
     let signIn: SignInFacts | null = null;
     if (definition.kind === 'local') {
       await p.copies.claim(id);
-      ({ digest } = await p.copies.copy(pathOf(p.folders(), definition.folder, q.space), id, definition));
+      const from = its?.root ?? pathOf(p.folders(), checkPlace(definition.folder), q.space);
+      ({ digest } = await p.copies.copy(from, id, definition));
     } else {
       const parts = { http: p.http, server: id, signal, document: p.document() };
       if (listed !== null) {
@@ -164,6 +174,7 @@ export async function begin(
       label,
       config: row as unknown as JsonObject,
       made(t, a) {
+        if (isPlugIn) admitFolder(t, 'account');
         // Its own row has the id by now, and nobody else may.
         const all = t
           .prepare(
@@ -188,6 +199,21 @@ export async function begin(
     await undo();
     throw connectionReason(e) ?? e;
   }
+}
+/** One server, out of what the owner has pasted. */
+function pastedIn(p: Pick<Beginning, 'folders' | 'isSecret'>, given: JsonObject, space: string): ReadServer {
+  const { folder, ...config } = given;
+  const place = folder === undefined ? undefined : checkPlace(folder);
+  const open = p.folders().list(space);
+  const read = readConfig(config, {
+    isSecret: p.isSecret,
+    isOpen: (value) => value === normalize(value) && open.some((f) => isIn(value, f.path)),
+    ...(place === undefined ? {} : { folder: place }),
+  });
+  const [server] = read;
+  if (server === undefined || read.length > 1)
+    throw new XinuError('invalid_argument', 'servers are added one at a time', { field: 'definition' });
+  return server;
 }
 /**
  * The same server for somebody else who signed in there. It has an id of its own, so that nothing which the owner signed
@@ -219,5 +245,10 @@ export function pathOf(folders: Folders, { folderId, relPath }: Place, space: st
   const folder = folders.list(space).find((f) => f.id === folderId);
   if (folder === undefined)
     throw new XinuError('not_found', 'this folder is not open in this space', { field: 'folder' });
+  if (
+    folder.hostChoice ||
+    folders.layers(space).some((l) => l.folder?.hostChoice && l.path.startsWith(folder.path + '/'))
+  )
+    throw new XinuError('permission_missing', 'Use the file tools for Mac folders.');
   return join(folder.path, relPath);
 }

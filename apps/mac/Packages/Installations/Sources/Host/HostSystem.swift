@@ -105,6 +105,10 @@ public protocol HostSystem {
 
   /// The version and the digest of a build that is signed as this program itself is, notarised and whole (SEC-144).
   func check(build app: String) throws -> InstallationStatus.Ready
+  /// Check a stopped installation without starting the bot or returning its credentials.
+  func confirmPlacement(
+    app: String, account: HostAccount, build: InstallationStatus.Ready, commit: String, checked: Int
+  ) throws
   func copy(build app: String, to place: String) throws
   /// Whether nobody but root can change this app or put another in its place. What root starts has to lie in one like that.
   func isRootsAlone(app: String) throws -> Bool

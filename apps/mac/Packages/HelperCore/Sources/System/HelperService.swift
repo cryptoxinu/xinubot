@@ -102,6 +102,7 @@ public final class HelperService: Sendable {
   /// The epoch that the daemon which runs now has named. Nil before that.
   private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
+  public var chosenFolders: ChosenFolders { ChosenFolders(state: parts.state) }
   public var mac: any MacFacts { parts.mac }
   public var installation: ThisInstallation { parts.installation }
   public var appVersion: String { parts.appVersion }
@@ -243,8 +244,10 @@ final class HelperSession: Sendable {
     // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is.
     // So has a program for one device at home: the owner signs its connector. A bot's Mac is made and deleted at this Mac
     // alone, and until then `vm` starts nothing.
+    // Ending an order writes only to the local ledger, even with Messages off.
     guard
-      ["cred", "docs", "house", "media", "near", "vault", "vm"].contains(namespace)
+      method == .appleMessagesEndOrder
+        || ["cred", "docs", "house", "media", "near", "vault", "vm"].contains(namespace)
         || service.switches.isOn(namespace)
     else {
       throw switchedOff(namespace)
@@ -262,6 +265,15 @@ final class HelperSession: Sendable {
       // Nothing runs that would have to end, and the daemon asks for this without knowing which build this is.
       if method == .nearStop { return .object(["ok": .bool(true)]) }
       throw HelperFailure(.unsupported, "\(name) is not in this build")
+    }
+    if method == .appleMessagesSendOrdered, let desk = handler as? TextDesk {
+      guard let peer = now.withLock({ $0.peer }) else {
+        throw HelperFailure(.policyBlocked, "the order cannot be checked")
+      }
+      return try await desk.sendOrdered(params) { check in
+        let status: TextWorkStatus = try await peer.call(.daemonTextOrder, check)
+        return status.active
+      }
     }
     return try await handler.handle(method, params)
   }
@@ -342,6 +354,8 @@ final class HelperSession: Sendable {
       // Nobody types it at this Mac, so it comes from a device of the owner (R-251).
       if parts.installation.isHosted, by == nil, SecretName(name) == .backup {
         try parts.secrets.keepBackupKey(try KeyBundle(sent: value))
+      } else if parts.installation.isHosted, by == nil, SecretName(name) == .incoming {
+        try parts.secrets.keepIncomingKey(try KeyBundle(sent: value))
       } else if let by {
         try parts.secrets.putAside(name, value, by: by)
       } else {
@@ -430,7 +444,8 @@ final class HelperSession: Sendable {
       let on = try fromJSON(HeavyAsked.self, params).on
       return try jsonValue(HeavyAnswer(state: parts.installation.heavy(on)))
     case .systemInstallationReport:
-      parts.installation.report(try fromJSON(InstallationReport.self, params))
+      parts.installation.report(
+        try fromJSON(InstallationReport.self, params), at: parts.clock.millis())
       return .object(["ok": .bool(true)])
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }

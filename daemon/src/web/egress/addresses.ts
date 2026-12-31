@@ -25,14 +25,17 @@ publicSix.addSubnet('2000::', 3, 'ipv6');
 export interface OwnNetwork {
   address: string;
   prefix: number;
+  /** What this Mac calls its way there. */
+  name?: string;
 }
 export const ownNetworks = (): OwnNetwork[] =>
-  Object.values(networkInterfaces())
-    .flatMap((list) => list ?? [])
-    .map(({ address, cidr }) => ({
+  Object.entries(networkInterfaces()).flatMap(([name, list = []]) =>
+    list.map(({ address, cidr }) => ({
       address: address.split('%')[0] ?? '',
       prefix: Number(cidr?.split('/')[1]),
-    }));
+      name,
+    })),
+  );
 
 /** A tunnel can name the whole world as its network, and that is no neighbourhood. */
 const WIDEST = { ipv4: 8, ipv6: 32 } as const;

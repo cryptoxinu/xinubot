@@ -1,8 +1,10 @@
 import type { ErrandEntry, ErrandsAnswer, ErrandsQuery } from '@xinu/proto';
+import { moneyText } from '../checkout/money.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { CallContext } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
-import type { SqlValue } from '../store/index.ts';
+import type { Row, SqlValue } from '../store/index.ts';
+import { sentPage } from './sent.ts';
 import { errandsWhere } from './store.ts';
 import type { Errand } from './types.ts';
 
@@ -25,10 +27,46 @@ function entryOf(e: Errand): ErrandEntry {
   };
 }
 
+// Use the action suffix as the stable cursor of a payment. A purchase is never a form to press again.
+function paymentOf(row: Row): ErrandEntry {
+  const state = row['state'];
+  const notPaid = state === 'failed' && row['state_reason'] === 'owner';
+  const sum = moneyText({ minor: Number(row['total']), currency: String(row['currency']) });
+  const site = String(row['origin']);
+  return {
+    errandId: String(row['id']),
+    space: String(row['space']),
+    bot: String(row['bot']),
+    threadId: String(row['thread_id']),
+    site,
+    address: typeof row['address'] === 'string' ? row['address'] : site + '/',
+    at: Number(row['created_at']),
+    pressed: true,
+    files: [],
+    ...(notPaid ? { resolved: 'not_arrived' as const } : {}),
+    state: notPaid
+      ? 'closed'
+      : state === 'paid'
+        ? 'accepted'
+        : state === 'failed'
+          ? 'refused_by_site'
+          : 'unconfirmed',
+    purpose: notPaid
+      ? 'Not paid — ' + sum
+      : state === 'paid'
+        ? 'Paid ' + sum
+        : state === 'failed'
+          ? 'Payment refused for ' + sum
+          : 'Payment of ' + sum + ' not confirmed',
+    ...(typeof row['service_ref'] === 'string' ? { reference: row['service_ref'] } : {}),
+  };
+}
+
 /** "What I sent": the forms of every space, the newest first (rule 23). */
-export function mountErrands(): void {
+export function mountErrands(now: () => number): void {
   mount<RouteInput<unknown, ErrandsQuery>, ErrandsAnswer>('GET /errands', {
     handle(t, { query: q }, c: CallContext) {
+      if (q.sent === 'all') return { status: 200, response: sentPage(t, q, c.deviceId, now()) };
       const limit = q.limit ?? PAGE;
       const where = ["origin <> ''"];
       const values: SqlValue[] = [];
@@ -48,13 +86,25 @@ export function mountErrands(): void {
         );
         values.push(c.deviceId);
       }
-      const all = errandsWhere(t, `${where.join(' AND ')} ORDER BY ${AT} DESC, id DESC LIMIT ?`, [
-        ...values,
-        limit + 1,
-      ]);
+      const filter = `${where.join(' AND ')} ORDER BY ${AT} DESC, id DESC LIMIT ?`;
+      const args = [...values, limit + 1];
+      const forms = errandsWhere(t, filter, args).map(entryOf);
+      const payments = t
+        .prepare(
+          `SELECT * FROM (
+        SELECT 'ern_' || substr(p.id,5) AS id, p.shop AS origin, r.space, r.thread_id, p.bot,
+          p.created_at, p.created_at AS pressed_at, p.state, p.service_ref, p.total, p.currency, a.state_reason, a.facts ->> '$.address.url' AS address
+        FROM purchases p JOIN runs r ON r.id = p.run_id LEFT JOIN actions a ON a.id=p.id WHERE p.state IN ('sent','paid','failed','unknown')
+      ) WHERE ${filter}`,
+        )
+        .all(args)
+        .map(paymentOf);
+      const all = [...forms, ...payments].sort(
+        (a, b) => b.at - a.at || (a.errandId < b.errandId ? 1 : a.errandId > b.errandId ? -1 : 0),
+      );
       return {
         status: 200,
-        response: { errands: all.slice(0, limit).map(entryOf), more: all.length > limit },
+        response: { errands: all.slice(0, limit), more: all.length > limit },
       };
     },
   });

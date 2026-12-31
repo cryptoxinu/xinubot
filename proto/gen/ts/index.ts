@@ -49,6 +49,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type OfferId = string;
+
 export type ErrandId = string;
 
 export type WishId = string;
@@ -115,17 +117,32 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DeskProjectId = string;
+
+export type DeskJobId = string;
+
+export type DocId = string;
+
+/** A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left. */
+export interface PageArea {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export type FindId = string;
 
 export type NoticedId = string;
 
 /** What the bot notices by itself (R-432). */
-export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting";
+export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "change" | "repeat" | "prepare" | "travel";
 
 /** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes. */
 export type NoticedAct = "draft" | "remind" | "hold" | "done";
 
 export interface NoticedChoice {
+  line?: number;
   act: NoticedAct;
   label: string;
 }
@@ -708,6 +725,19 @@ export interface OwnerHouseCameraSound {
   on: boolean;
 }
 
+/** The network that the server stands in is the owner's home (R-464). mark: that of HouseView.network as the owner read it, and the daemon refuses it when the server stands in another one by then. at: since when it stood there, as the owner read it. passing: the home counts until this connection breaks, and the owner read that. */
+export interface OwnerHouseNetwork {
+  v: 1;
+  kind: "house_network";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  mark: string;
+  at: number;
+  passing?: boolean;
+}
+
 /** One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault. */
 export interface OwnerSiteFill {
   v: 1;
@@ -721,6 +751,34 @@ export interface OwnerSiteFill {
   attempt: string;
   token: string;
   keep: boolean;
+}
+
+/** All of the owner's own work in the background. */
+export interface PlanLeaveAll {
+  kind: "all";
+}
+
+/** One routine. */
+export interface PlanLeaveRoutine {
+  kind: "automation";
+  bot: string;
+  slug: string;
+}
+
+/** What may use a plan unasked (R-637, point 3). */
+export type PlanLeaveWork = PlanLeaveAll | PlanLeaveRoutine;
+
+/** Work that the owner did not just begin may use this plan, with so many turns a day (R-637). It replaces the one for the same plan and the same work. */
+export interface OwnerPlanLeave {
+  v: 1;
+  kind: "plan_leave";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  account: string;
+  work: PlanLeaveWork;
+  turnsPerDay: number;
 }
 
 /** Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492). */
@@ -886,6 +944,22 @@ export interface OwnerRetire {
   set?: string;
 }
 
+/** The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF. */
+export interface OwnerRestore {
+  v: 1;
+  kind: "restore";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  step: "open" | "place";
+  set: string;
+  fingerprint: string;
+  without: number;
+  manifestSha256?: string;
+  missingSha256?: string;
+}
+
 /** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
 export interface OwnerRollback {
   v: 1;
@@ -941,8 +1015,21 @@ export interface CommandPlace {
   folders?: string[];
 }
 
+/** A copy of a file of this name, which is kept in the vault itself (R-728). */
+export interface DocumentPlace {
+  kind: "document";
+  name: string;
+}
+
+/** The model that reads a value aloud for the owner, by its provider (R-728). `name`: what the owner calls the provider. */
+export interface ReaderPlace {
+  kind: "reader";
+  provider: string;
+  name: string;
+}
+
 /** Where an item of the vault may go (R-317). */
-export type VaultPlace = SitePlace | PersonPlace | ServicePlace | CommandPlace;
+export type VaultPlace = SitePlace | PersonPlace | ServicePlace | CommandPlace | DocumentPlace | ReaderPlace;
 
 /** Up to how much "Always" covers for a card. The sums are in the smallest unit of the currency. What is missing has no limit. */
 export interface CardLimit {
@@ -1075,6 +1162,15 @@ export interface VaultUseTarget {
   fields: string[];
   place: VaultPlace;
   account?: string;
+  payment?: Payment;
+}
+
+/** What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under "Always", as something is charged again or later, or somebody else had a word in it. */
+export interface Payment {
+  intent: string;
+  total: number;
+  currency: string;
+  once?: boolean;
 }
 
 /** A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed. */
@@ -1245,7 +1341,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerHealthKinds | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerRestore | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerHouseNetwork | OwnerLinkRelay | OwnerHealthKinds | OwnerPlanLeave | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1978,6 +2074,49 @@ export interface FixedNote {
   text?: string;
 }
 
+export interface PageScript {
+  name: string;
+  text: string;
+}
+
+export interface PageField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "date";
+  max?: number;
+}
+
+export interface PageLink {
+  name: string;
+  label: string;
+  url: string;
+}
+
+export interface FreeBundle {
+  files: PageScript[];
+  fields?: PageField[];
+  links?: PageLink[];
+  digest: Sha256;
+}
+
+export interface FreeCall {
+  op: "get" | "set" | "act" | "size" | "field" | "link";
+  name?: string;
+  values?: JsonObject;
+  height?: number;
+}
+
+export interface SketchItem {
+  id: BlockId;
+  kind: "box" | "circle" | "formula" | "picture" | "bar";
+  label: string;
+  x: number;
+  y: number;
+  size?: number;
+  picture?: Sha256;
+  to?: BlockId;
+}
+
 /** What a bot shows: typed data that the apps draw (R-401). */
 export interface View {
   v: 1;
@@ -1993,6 +2132,8 @@ export interface View {
   ready?: string;
   simple?: boolean;
   fixed?: FixedNote[];
+  free?: FreeBundle;
+  sketch?: SketchItem[];
 }
 
 /** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
@@ -2109,6 +2250,13 @@ export interface TextBlock {
   checkpoint?: boolean;
 }
 
+/** Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681). */
+export interface PicturePoint {
+  x: number;
+  y: number;
+  computer?: ComputerId;
+}
+
 export interface AttachmentBlock {
   type: "attachment";
   blob: Sha256;
@@ -2116,6 +2264,7 @@ export interface AttachmentBlock {
   mediaType: string;
   size: number;
   inputKind?: "attached";
+  point?: PicturePoint;
   lost?: boolean;
 }
 
@@ -2638,11 +2787,12 @@ export interface HousePart {
   look?: HouseLookable;
 }
 
-/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. */
+/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on. */
 export interface HouseLookable {
   rev: number;
   picture: boolean;
   sound: boolean;
+  silent?: boolean;
 }
 
 export interface HouseRoom {
@@ -2710,7 +2860,7 @@ export interface HouseDevice {
   room?: RoomId;
 }
 
-/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. */
+/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -2725,6 +2875,18 @@ export interface HouseView {
   often?: PartId[];
   counts: HouseCounts;
   held?: HouseHeld;
+  homeMark?: string;
+  discoveryOff?: boolean;
+  network?: HouseNetwork;
+}
+
+/** The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks. */
+export interface HouseNetwork {
+  mark: string;
+  link: "wifi" | "ethernet";
+  since: Millis;
+  asks: "first" | "changed" | "no";
+  passing?: boolean;
 }
 
 /** So many rules for the home stand still, and why. Without it none does. */
@@ -3003,6 +3165,13 @@ export interface FileJobChanged {
   state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
+/** A document that a bot composes (L51) has a new version or another state. */
+export interface DocumentChanged {
+  docId: DocId;
+  version: number;
+  state: "draft" | "finished" | "delivered";
+}
+
 /** Something the bot noticed changed. Ids and codes, and no text. */
 export interface FindChanged {
   findId: NoticedId;
@@ -3118,6 +3287,16 @@ export interface PlaceAsked {
   until: Millis;
 }
 
+/** A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent. */
+export interface MacFileRequest {
+  askId: string;
+  selection: string;
+  space: string;
+  what: "find" | "check" | "send";
+  words?: string[];
+  ref?: string;
+}
+
 /** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
 export interface NotesAsked {
   askId: string;
@@ -3158,7 +3337,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "find";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "redact_review" | "file_handoff" | "document" | "find";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -3198,6 +3377,7 @@ export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cros
 export interface RecipientName {
   handle: string;
   name?: string;
+  kind?: "to" | "cc" | "bcc";
 }
 
 /** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
@@ -3375,6 +3555,7 @@ export interface FileCard {
   blob: Sha256;
   name: string;
   preview?: string;
+  note?: string;
   lost?: boolean;
 }
 
@@ -3512,7 +3693,7 @@ export interface ProposalCard {
   rule?: ProposedRule;
 }
 
-/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does. */
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: what the owner has to know first, as that they did not name this themselves, and a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does. */
 export interface ProposedRule {
   bot: Slug;
   slug: Slug;
@@ -3603,7 +3784,7 @@ export interface NoticeCard {
   chips?: VaultChip[];
 }
 
-/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. */
+/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did. */
 export interface SecretFormCard {
   itemKind: VaultKind;
   fields: VaultFieldShown[];
@@ -3611,6 +3792,8 @@ export interface SecretFormCard {
   bot?: string;
   outside?: boolean;
   saved?: VaultChip;
+  once?: string;
+  given?: boolean;
 }
 
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
@@ -3642,9 +3825,9 @@ export interface NoticeCodes {
   sender: string;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen" | "closed_requests" | "attempts" | "routines" | "wiki";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_photo" | "vault_sent" | "vault_unseen" | "vault_item" | "closed_requests" | "attempts" | "routines" | "wiki";
   id?: string;
   values?: JsonObject;
 }
@@ -3768,12 +3951,13 @@ export interface HouseBefore {
   at?: Millis;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
   kind: "which" | "do" | "sign";
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
+  ordered?: boolean;
   steps?: HouseAskStep[];
 }
 
@@ -3815,6 +3999,76 @@ export interface ScreenHelpCard {
   computer: ComputerId;
   question: string;
   at?: LeaseId;
+}
+
+export interface RedactPage {
+  page: number;
+  picture: Sha256;
+}
+
+/** by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place. */
+export interface RedactPlace {
+  page: number;
+  area: PageArea;
+  by: "text" | "picture" | "owner";
+}
+
+/** Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it. */
+export interface RedactReviewCard {
+  jobId: FileJobId;
+  name: string;
+  digest: Sha256;
+  pages: RedactPage[];
+  places: RedactPlace[];
+  look?: number[];
+  answer?: "all";
+}
+
+/** A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it; `none` when nobody could look at all of it. failed: the checks that it did not pass or, with `none`, those that could not be made. */
+export interface FileHandoffCard {
+  jobId: FileJobId;
+  blob: Sha256;
+  name: string;
+  wanted: string;
+  why?: string;
+  app?: "acrobat" | "office";
+  opens: boolean;
+  returned?: ReturnedFile;
+  checked?: "passed" | "failed" | "none";
+  failed?: string[];
+}
+
+export interface ReturnedFile {
+  blob: Sha256;
+  name: string;
+}
+
+export interface DocumentFinding {
+  check: string;
+  page?: number;
+  detail: string;
+}
+
+/** A value that code took from its source. from: the source in words. */
+export interface DocumentField {
+  name: string;
+  value: string;
+  from: string;
+}
+
+/** One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed. */
+export interface DocumentCard {
+  docId: DocId;
+  version: number;
+  title: string;
+  finished: boolean;
+  digest?: Sha256;
+  format?: "pdf" | "docx" | "pptx";
+  note?: string;
+  comparedWith?: number;
+  pages: Sha256[];
+  findings: DocumentFinding[];
+  fields: DocumentField[];
 }
 
 /** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
@@ -3881,6 +4135,12 @@ export interface ErrandFromTerms {
   field: string;
 }
 
+/** The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is. */
+export interface ErrandFromNewPassword {
+  kind: "new_password";
+  field: string;
+}
+
 /** value: of the option, not its text. bot: a bot chose it. */
 export interface ErrandFromOption {
   kind: "option";
@@ -3907,7 +4167,7 @@ export interface ErrandFromKnown {
   kind: "known";
 }
 
-export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown;
+export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromNewPassword | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown;
 
 export type ErrandFieldKind = "text" | "long_text" | "email" | "phone" | "url" | "number" | "date" | "choice" | "multi_choice" | "check" | "file" | "password" | "code" | "unknown";
 
@@ -3916,7 +4176,7 @@ export type ErrandObligation = "none" | "unknown" | "payment";
 
 export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed";
 
-/** Written before any page was read. message or card: where the owner named the address. */
+/** Written before any page was read. message or card: where the owner ordered it. */
 export interface ErrandInstruction {
   errandId: ErrandId;
   site: string;
@@ -3988,10 +4248,19 @@ export interface ErrandAgain {
   ticked: boolean;
 }
 
-/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. */
+/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page. */
 export interface ErrandCarries {
   to: string[];
   names: string[];
+  buttons?: ErrandButton[];
+}
+
+/** The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself. */
+export interface ErrandButton {
+  page: number;
+  label: string;
+  to?: string;
+  sends?: string;
 }
 
 /** What the pages say of money. said: the first lines, as they stand there. digest: of all of them. */
@@ -4242,7 +4511,10 @@ export interface FileCandidate {
 
 export interface LookedPlace {
   label: string;
-  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
+  mac?: DeviceId;
+  seenAt?: Millis;
+  waiting?: boolean;
+  state: "searched" | "offline" | "not_allowed_yet" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
@@ -4411,6 +4683,45 @@ export interface CarriedRequest {
   set: string;
   files: number;
   checked: boolean;
+}
+
+/** A file of the copy that the computer still lacks. held: so many of its bytes are there, and the next part begins with the one after them. size: absent until the computer knows it. mayLack: a copy can be whole without it. */
+export interface RestoreFile {
+  name: string;
+  held: number;
+  size?: number;
+  mayLack?: boolean;
+}
+
+/** A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work. */
+export interface RestoreStaging {
+  state: "none" | "open" | "whole" | "placing";
+  set?: string;
+  fingerprint?: string;
+  needsKey?: boolean;
+  wanted: RestoreFile[];
+  left: number;
+  leftBytes: number;
+  lost: number;
+  manifestSha256?: Sha256;
+  missingSha256?: Sha256;
+  reason?: string;
+}
+
+/** So many bytes of the file are there now. whole: all of it, and checked. */
+export interface RestorePart {
+  held: number;
+  whole: boolean;
+}
+
+/** Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this. */
+export interface RestorePartQuery {
+  from: number;
+  of: number;
+}
+
+export interface RestoreClose {
+  clientOpId: ClientOpId;
 }
 
 /** Its form never changes, so that sides of any age can read it (R-334). */
@@ -4643,6 +4954,67 @@ export interface PhonePoint {
   lon: number;
 }
 
+export interface DayList {
+  id: string;
+  title: string;
+}
+
+export interface DayItem {
+  id: string;
+  list: string;
+  title: string;
+  at?: number;
+  stamp: number;
+}
+
+export interface DayEdit {
+  key: string;
+  list: string;
+  id?: string;
+  title?: string;
+  at?: number;
+  done?: boolean;
+  stamp?: number;
+}
+
+export interface DayDrive {
+  key: string;
+  from?: string;
+  to: string;
+  at: number;
+}
+
+export interface DayTime {
+  key: string;
+  minutes: number;
+}
+
+export interface DayBoundary {
+  key: string;
+  place: string;
+  entering: boolean;
+  until: number;
+}
+
+export interface DayReport {
+  lists?: DayList[];
+  items?: DayItem[];
+  defaultList?: string;
+  applied?: string;
+  error?: string;
+  maps?: boolean;
+  origin?: string;
+  times?: DayTime[];
+  delivered?: string[];
+  crossed?: string[];
+}
+
+export interface DayOrders {
+  edits: DayEdit[];
+  drives: DayDrive[];
+  boundaries: DayBoundary[];
+}
+
 /** askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason. */
 export interface PlaceAnswer {
   askId: string;
@@ -4673,6 +5045,26 @@ export interface FoundNote {
   locked?: boolean;
   shared?: boolean;
   excerpt?: string;
+}
+
+export interface MacFileMatch {
+  ref: string;
+  name: string;
+  size: number;
+  modified: Millis;
+  version: string;
+  mediaType: string;
+  inText: boolean;
+  notDownloaded?: boolean;
+}
+
+export interface MacFileAnswer {
+  askId: string;
+  matches?: MacFileMatch[];
+  namesOnly?: boolean;
+  cut?: boolean;
+  blob?: Sha256;
+  reason?: "off" | "changed" | "failed";
 }
 
 /** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
@@ -5941,6 +6333,7 @@ export interface ExtensionNotBuilt {
   lane: string;
 }
 
+/** A program of a skill. Without `unsupported` it runs in the bot's own Mac once its skill is on, and nowhere else (L28b). */
 export interface ExtensionScript {
   kind: "script";
   id: string;
@@ -5948,10 +6341,10 @@ export interface ExtensionScript {
   state: "needs_container";
   path: string;
   sha256: Sha256;
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
 }
 
-/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. */
+/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has. */
 export interface ExtensionLocalServer {
   kind: "local_server";
   id: string;
@@ -5964,7 +6357,18 @@ export interface ExtensionLocalServer {
   writePaths: string[];
   secrets: string[];
   more: string[];
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
+  cannot?: string;
+  added?: ExtensionServerAdded;
+}
+
+/** `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not. */
+export interface ExtensionServerAdded {
+  accountId: AccountId;
+  space: Slug;
+  older: boolean;
+  hosts: string[];
+  refused: string[];
 }
 
 /** A server on the web, which the owner adds under Connections. `secrets`: names of headers, never a value. */
@@ -6768,7 +7172,7 @@ export interface SystemStepAnswer {
 
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
-  state: "pause" | "disable";
+  state: "pause" | "disable" | "ask_first";
   seen?: AutomationSeen;
 }
 
@@ -6840,6 +7244,7 @@ export interface AutomationLast {
   reason?: string;
   runId?: RunId;
   standIns?: string[];
+  did?: string[];
 }
 
 export interface AutomationView {
@@ -6871,6 +7276,12 @@ export interface AutomationView {
   waiting?: AutomationSheet;
   again?: AutomationSheet;
   hooks?: HookView[];
+  acts?: AutomationAct[];
+}
+
+export interface AutomationAct {
+  words: string;
+  asks: boolean;
 }
 
 export interface HookView {
@@ -7283,6 +7694,7 @@ export interface TodayRow {
   at?: Millis;
   wholeDay?: boolean;
   private?: boolean;
+  repairs?: NoticedChoice[];
   actions: TodayAction[];
   says?: string[];
   more: TodayMore[];
@@ -7402,6 +7814,7 @@ export interface FindsAnswer {
 export interface FindStateRequest {
   clientOpId: ClientOpId;
   state: "yes" | "later" | "not_right" | "dismissed" | "undo";
+  line?: number;
   act?: NoticedAct;
 }
 
@@ -7817,6 +8230,54 @@ export interface ModelDoor {
   name: string;
   asks: ("key" | "address" | "name" | "plan")[];
   address?: string;
+}
+
+/** Work in the background that may use a plan, as the owner has signed it (R-637). `turnsPerDay` 0: it stands and allows nothing. */
+export interface ModelLeave {
+  work: PlanLeaveWork;
+  name?: string;
+  turnsPerDay: number;
+  usedToday: number;
+}
+
+/** A model that can take over for this scope now. A paid key is named as such. */
+export interface ModelLeaveFallback {
+  work: PlanLeaveWork;
+  next: string;
+}
+
+/** A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `fallbacks`: known alternatives per scope. No entry makes no prediction. `next` is for older replies. `not`: why it cannot be used for this now. */
+export interface ModelLeavePlan {
+  account: AccountId;
+  label: string;
+  says: string;
+  next?: string;
+  fallbacks?: ModelLeaveFallback[];
+  not?: string;
+  leaves: ModelLeave[];
+}
+
+/** A routine that can be allowed by itself. */
+export interface ModelLeaveRoutine {
+  bot: string;
+  slug: string;
+  name: string;
+}
+
+/** `suggested`: the turns a day that the sheet offers first. `newDayAt`: when what is used counts from nothing again. */
+export interface ModelLeavesAnswer {
+  plans: ModelLeavePlan[];
+  routines: ModelLeaveRoutine[];
+  suggested: number;
+  newDayAt: Millis;
+}
+
+/** Fewer turns than were signed, or with 0 none any more: that needs no signature. */
+export interface ModelLeaveLessRequest {
+  clientOpId: ClientOpId;
+  account: AccountId;
+  work: PlanLeaveWork;
+  turnsPerDay: number;
 }
 
 export interface ModelDoorsAnswer {
@@ -8301,13 +8762,45 @@ export interface VaultGivenWords {
   after: string;
 }
 
+/** A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place. */
+export interface VaultGivenPhoto {
+  messageId: MessageId;
+  blob: Sha256;
+  takeOut: boolean;
+}
+
+/** The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`. */
+export interface VaultGivenScan {
+  text: string;
+  photo?: VaultGivenPhoto;
+  space?: Slug;
+  file?: VaultGivenFile;
+}
+
+/** The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728). */
+export interface VaultGivenFile {
+  blob: Sha256;
+  key: Base64Url32;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+
+/** A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b). */
+export interface VaultGivenSent {
+  account: string;
+  message: string;
+}
+
 export interface VaultAddRequest {
   clientOpId: ClientOpId;
   item?: VaultGivenItem;
   words?: VaultGivenWords;
+  scan?: VaultGivenScan;
+  sent?: VaultGivenSent;
 }
 
-/** Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+/** Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
 export interface VaultAddAnswer {
   chip?: VaultChip;
   unseen?: boolean;
@@ -8315,6 +8808,7 @@ export interface VaultAddAnswer {
   messageId?: MessageId;
   runId?: RunId;
   leftOut?: string[];
+  isChecked?: boolean;
 }
 
 /** Why a login did not sign the owner in. An error of the routes of a stage has it in details.reason, with details.next, and its message is the sentence. */
@@ -8328,6 +8822,17 @@ export interface SecretRequest {
   clientOpId: ClientOpId;
   entry?: string;
   value: string;
+}
+
+/** What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it. */
+export interface SecretOnceRequest {
+  clientOpId: ClientOpId;
+  value: string;
+}
+
+/** Where the owner signs in, as the program that waits names it now. Always a page of the company that the card names. */
+export interface SecretOnceAnswer {
+  page: string;
 }
 
 export interface DevicesAnswer {
@@ -8358,10 +8863,53 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+export interface FolderFilesQuery {
+  space?: Slug;
+  q?: string;
+  folderId?: FolderId;
+  file?: string;
+  version?: string;
+  offset?: number;
+}
+
+export interface FolderMatch {
+  folderId: FolderId;
+  label: string;
+  file: string;
+  size: number;
+  modifiedAt: Millis;
+  version: string;
+}
+
+export interface FolderFilesPage {
+  files: FolderMatch[];
+  choices?: FolderInfo[];
+  chunk?: string;
+  sha256?: Sha256;
+}
+
+export interface SentItem {
+  id: string;
+  space: Slug;
+  bot: Slug;
+  threadId: ThreadId;
+  cardId?: CardId;
+  what: string;
+  recipient: string;
+  at: Millis;
+  authority: string;
+  result: string;
+  receipt?: string;
+  undoUntil?: Millis;
+}
+
 export interface ErrandsQuery {
   space?: Slug;
   before?: Millis;
   beforeId?: ErrandId;
+  sent?: "all";
+  cursor?: string;
+  q?: string;
   limit?: number;
 }
 
@@ -8386,6 +8934,7 @@ export interface ErrandEntry {
 
 export interface ErrandsAnswer {
   errands: ErrandEntry[];
+  sent?: SentItem[];
   more: boolean;
 }
 
@@ -8666,6 +9215,13 @@ export interface HouseGoneAnswer {
   words?: string;
 }
 
+/** The owner says that the network with this mark is not their home. They are not asked about it again, and it needs no signature, as it gives nothing. With forget it revokes the current confirmed home only, if its mark still matches. */
+export interface HouseNetworkNo {
+  clientOpId: ClientOpId;
+  mark: string;
+  forget?: boolean;
+}
+
 export interface HouseCandidatePatch {
   clientOpId: ClientOpId;
   notMine: boolean;
@@ -8774,16 +9330,17 @@ export interface FilePublishParams {
   replaces: boolean;
 }
 
-/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. */
+/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. places: read also says where each word stands. rebuild paints the areas of its pages in black in their pictures and makes a new PDF of those pictures alone. */
 export interface DocsStartParams {
   jobId: FileJobId;
   step: string;
-  op: "render" | "read" | "ocr" | "print";
+  op: "render" | "read" | "ocr" | "print" | "rebuild";
   files: string[];
   pages?: DocsPage[];
   dpi?: number;
   edge?: number;
   form?: "raw" | "png";
+  places?: boolean;
   languages?: string[];
 }
 
@@ -8791,6 +9348,7 @@ export interface DocsPage {
   file: number;
   page: number;
   turn?: number;
+  areas?: PageArea[];
 }
 
 export interface DocsJobParams {
@@ -9436,12 +9994,24 @@ export interface TextWorkOrder {
   total?: number;
   exactText?: string;
   schedule?: string;
+  ownId?: string;
 }
 
 export interface SignedTextWork {
   body: string;
   keyId: string;
   signature: string;
+}
+
+export interface TextWorkCheck {
+  orderId: string;
+  bodySha256: string;
+  runId: string;
+  actionId: string;
+}
+
+export interface TextWorkStatus {
+  active: boolean;
 }
 
 export interface EndTextWork {
@@ -9460,6 +10030,14 @@ export interface OrderedTextParams {
 export interface TextSentParams {
   actionId: ActionId;
   chat: string;
+}
+
+/** A text with one value of the vault in it. `use` is for a person; `chat` is the chat with that person alone, and `standIn` what the signed words have where the value goes. The words of the text begin behind the first empty line of the payload. `id` is that of the action, and one action is one text. */
+export interface TextGiveParams {
+  use: VaultReleaseParams;
+  id: ActionId;
+  chat: string;
+  standIn: string;
 }
 
 /** What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt. */
@@ -9488,6 +10066,8 @@ export interface FileStat {
   kind: string;
   size: number;
   modifiedAt: Millis;
+  version?: string;
+  mode?: number;
   sha256?: Sha256;
 }
 
@@ -9495,6 +10075,7 @@ export interface FileStat {
 export interface FileListParams {
   place?: Place;
   depth?: number;
+  offset?: number;
   limit?: number;
 }
 
@@ -9591,6 +10172,13 @@ export interface BackupName {
   name: string;
 }
 
+/** The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests. */
+export interface BackupPlaceBackParams {
+  authority: OwnerSigned;
+  session: string;
+  without: string[];
+}
+
 export interface BackupListParams {
   prefix: string;
 }
@@ -9663,16 +10251,18 @@ export interface AlarmDevice {
   topic: string;
 }
 
-/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. passing: nothing tells this network from another one, so the mark is good for this connection alone (R-628, point 9). */
 export interface NetworkMark {
   mark: Base64Url32;
   link: "wifi" | "ethernet";
   since: number;
+  passing?: boolean;
 }
 
 /** Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then. */
 export interface NetworkSeen {
   mark?: NetworkMark;
+  discoveryOff?: boolean;
   unknown?: boolean;
 }
 
@@ -9688,6 +10278,26 @@ export interface NearStartParams {
   port: number;
   word: Base64Url32;
   mark: Base64Url32;
+}
+
+/** One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch. */
+export interface NearConnectParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+  address: string;
+  interface: string;
+  by: number;
+}
+
+export interface NearConnected {
+  state: "connected" | "ways_unknown" | "router" | "this_mac" | "not_home" | "no_answer";
+}
+
+export interface NearFinishParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
 }
 
 export interface NearStopParams {
@@ -10181,6 +10791,7 @@ export interface VmStartParams {
   attempt: number;
   size: VmSize;
   proxy: VmProxy;
+  copyFirst?: boolean;
 }
 
 export interface VmStopParams {
@@ -10255,6 +10866,98 @@ export interface VmApps {
   after: string[];
 }
 
+/** What a bot asks of its Mac. gen: the number of the control that it has seen. While the owner has this Mac, or has had it since, it is a conflict. */
+export interface VmBot {
+  attempt: number;
+  confirm?: VmTarget;
+  gen: number;
+}
+
+/** A program of the guest by its bundle id. The guest's own words. */
+export interface VmProgram {
+  id: string;
+  name: string;
+  running: boolean;
+}
+
+export interface VmPrograms {
+  programs: VmProgram[];
+}
+
+/** One thing in the window in front, as macOS inside names it. Places are points of the guest's screen. A field for a password has the state secret and never a value. */
+export interface VmElement {
+  ref: number;
+  role: string;
+  label: string;
+  value?: string;
+  states: string[];
+  depth: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** What the window in front holds, read as text. number: only the elements of the last one can be named in a step. cut: there was more. */
+export interface VmSight {
+  number: number;
+  app?: VmProgram;
+  window: string;
+  elements: VmElement[];
+  regionDigest?: string;
+  picture?: string;
+  cut: boolean;
+}
+
+/** Starts a program or brings it to the front. program: its bundle id. */
+export interface VmLaunchParams {
+  attempt: number;
+  gen: number;
+  program: string;
+}
+
+/** Where a step goes: an element of the last sight with the role and the label that it had there, looked up again right before; or a point of the screen. */
+export interface VmTarget {
+  sight?: number;
+  ref?: number;
+  role?: string;
+  label?: string;
+  x?: number;
+  y?: number;
+}
+
+/** click takes button and count, scroll dx and dy, drag toX and toY, text text and replace, keys the names of keys as the web calls them, all but the last of them held. */
+export interface VmDoing {
+  kind: "click" | "hover" | "scroll" | "drag" | "text" | "keys";
+  approved?: VmSight;
+  button?: "left" | "right";
+  count?: number;
+  dx?: number;
+  dy?: number;
+  toRef?: number;
+  until?: number;
+  toX?: number;
+  toY?: number;
+  text?: string;
+  replace?: boolean;
+  keys?: string[];
+}
+
+/** One step of a bot. Without target it goes where the keyboard is. A target that is another thing now is a conflict, and nothing is done. */
+export interface VmActParams {
+  attempt: number;
+  gen: number;
+  target?: VmTarget;
+  act: VmDoing;
+}
+
+/** What the step went to, as it stood right before. */
+export interface VmAimed {
+  element?: VmElement;
+  typed?: number;
+  window: string;
+}
+
 /** One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed. */
 export interface VmFileEntry {
   name: string;
@@ -10284,6 +10987,97 @@ export interface VmFileWhole {
 export interface VmFilePutParams {
   attempt: number;
   name: string;
+  hand: string;
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** Work goes on in the guest. When the channel of the daemon ends, the guest stays for so long, without a way out, and is shut down after that. 0: it ends with the channel, as before. A Stop and the end of Xinu Host wait for nothing. */
+export interface VmHoldParams {
+  attempt: number;
+  seconds: number;
+}
+
+/** Before each job. jobs: those that may still run; every other one is ended. projects: those that are still known; the folder of every other one is removed. */
+export interface VmWorkBeginParams {
+  attempt: number;
+  jobs: DeskJobId[];
+  projects: VmWorkFolder[];
+}
+
+/** What the helper of the account for work has tried out before it lets anything run. closed: neither the account of the desktop nor the way out of the guest can be reached from a job. Without it nothing is started. jobs: those of the named ones that it knows. */
+export interface VmWorkReady {
+  closed: boolean;
+  jobs: DeskJobId[];
+}
+
+/** The name of the folder of one project below ~/projects of the account for work. Our own id, so no word of a bot names a place. */
+export type VmWorkFolder = string;
+
+/** Starts a program in the account for work, inside the sandbox of that project. argv: the program and its arguments, as they are. way: the credential with which it reaches the hosts that the owner's word was for; absent, it has no network. talks: it reads what vm.job_say brings; else its input is empty. seconds, diskBytes: what it may take. The same job once more starts nothing. */
+export interface VmJobStartParams {
+  attempt: number;
+  job: DeskJobId;
+  project: VmWorkFolder;
+  argv: string[];
+  way?: VmProxy;
+  talks?: boolean;
+  agent?: "codex" | "claude";
+  seconds: number;
+  diskBytes: number;
+}
+
+export interface VmJobParams {
+  attempt: number;
+  job: DeskJobId;
+}
+
+/** from: the first byte of its output that is asked for. most: 0 asks only how it stands. */
+export interface VmJobLookParams {
+  attempt: number;
+  job: DeskJobId;
+  from: number;
+  most: number;
+}
+
+/** How a job stands, as the guest says it. gone: nobody there knows it. endedBy: exit, it ended by itself; the others name the limit, or who ended it. left: names of programs that it had left running and that were ended with it. bytes: all that it has written so far. data: a piece of that in base64. */
+export interface VmJobSeen {
+  state: "running" | "over" | "gone";
+  endedBy?: "exit" | "signal" | "time" | "memory" | "processes" | "disk" | "output" | "stopped";
+  exitCode?: number;
+  left?: string[];
+  bytes: number;
+  data?: string;
+}
+
+/** data: bytes for its input, in base64. last: nothing comes after them. */
+export interface VmJobSayParams {
+  attempt: number;
+  job: DeskJobId;
+  data: string;
+  last?: boolean;
+}
+
+export interface VmWorkListParams {
+  attempt: number;
+  project: VmWorkFolder;
+}
+
+/** One plain file out of the folder out of a project. hand and most: as for vm.file_get. */
+export interface VmWorkGetParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  hand: string;
+  most: number;
+}
+
+/** One file into the folder in of a project, in the place of what had that name. program: it is the program of a vendor instead, which goes where every project may start it and none may change it. hand, bytes and sha256: as for vm.file_put. */
+export interface VmWorkPutParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  program?: boolean;
   hand: string;
   bytes: number;
   sha256: Sha256;
@@ -10456,6 +11250,7 @@ export type EventFrame =
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
+  | (EventFields & { type: "document.changed"; payload: DocumentChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "find.changed"; payload: FindChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -10482,7 +11277,8 @@ export type LiveFrame =
   | (LiveFields & { type: "house.now"; payload: HouseNow })
   | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
-  | (LiveFields & { type: "notes.asked"; payload: NotesAsked });
+  | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
+  | (LiveFields & { type: "files.request"; payload: MacFileRequest });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -10509,6 +11305,9 @@ export type CardRecord =
   | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
   | (CardFields & { kind: "call"; body: CallCard })
+  | (CardFields & { kind: "redact_review"; body: RedactReviewCard })
+  | (CardFields & { kind: "file_handoff"; body: FileHandoffCard })
+  | (CardFields & { kind: "document"; body: DocumentCard })
   | (CardFields & { kind: "find"; body: FindCard });
 
 /** The events that are stored in `events`. */
@@ -10553,6 +11352,7 @@ export interface EventPayloads {
   "automation.changed": AutomationChanged;
   "system.changed": SystemChanged;
   "filejob.changed": FileJobChanged;
+  "document.changed": DocumentChanged;
   "record.changed": RecordChanged;
   "find.changed": FindChanged;
   "view.changed": ViewChanged;
@@ -10583,9 +11383,10 @@ export interface LiveEventPayloads {
   "house.frame": HouseFrame;
   "place.asked": PlaceAsked;
   "notes.asked": NotesAsked;
+  "files.request": MacFileRequest;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","document.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","notice_pending","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -10618,6 +11419,11 @@ export const ROUTES = {
   "GET /backup/relay": {"method":"GET","path":"/backup/relay","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /backup/relay/{name}": {"method":"GET","path":"/backup/relay/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /backup/relay/carried": {"method":"POST","path":"/backup/relay/carried","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /restore/staging": {"method":"GET","path":"/restore/staging","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/staging": {"method":"POST","path":"/restore/staging","auth":"device","approvalKey":["restore"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "PUT /restore/staging/{name}": {"method":"PUT","path":"/restore/staging/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/staging/place": {"method":"POST","path":"/restore/staging/place","auth":"device","approvalKey":["restore"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /restore/staging/close": {"method":"POST","path":"/restore/staging/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /hooks/{hook}": {"method":"POST","path":"/hooks/{hook}","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /snapshot": {"method":"GET","path":"/snapshot","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /sync": {"method":"GET","path":"/sync","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -10668,6 +11474,7 @@ export const ROUTES = {
   "POST /mandates/confirm": {"method":"POST","path":"/mandates/confirm","auth":"device","approvalKey":["mandate","grant"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /mandates/{id}/shrink": {"method":"POST","path":"/mandates/{id}/shrink","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /mandates/{id}/stop": {"method":"POST","path":"/mandates/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /folders": {"method":"GET","path":"/folders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /folders/{id}/close": {"method":"POST","path":"/folders/{id}/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /limits/raise": {"method":"POST","path":"/limits/raise","auth":"device","approvalKey":["limit"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /audit": {"method":"GET","path":"/audit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -10784,6 +11591,9 @@ export const ROUTES = {
   "GET /models/picker": {"method":"GET","path":"/models/picker","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /models/automatic": {"method":"POST","path":"/models/automatic","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/allow": {"method":"POST","path":"/models/allow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/leaves": {"method":"GET","path":"/models/leaves","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /models/leaves": {"method":"PUT","path":"/models/leaves","auth":"device","approvalKey":["plan_leave"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /models/leaves/less": {"method":"POST","path":"/models/leaves/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /models/doors": {"method":"GET","path":"/models/doors","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /models/doors/{id}": {"method":"POST","path":"/models/doors/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/sign-ins/{id}": {"method":"POST","path":"/models/sign-ins/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -10844,8 +11654,10 @@ export const ROUTES = {
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /today/device": {"method":"POST","path":"/today/device","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/unfollow": {"method":"POST","path":"/push/unfollow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /files/answers": {"method":"POST","path":"/files/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -10871,6 +11683,8 @@ export const ROUTES = {
   "POST /vault/show": {"method":"POST","path":"/vault/show","auth":"device","approvalKey":["vault_show"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /vault/device": {"method":"POST","path":"/vault/device","auth":"device","approvalKey":["vault_device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /secrets/vault": {"method":"POST","path":"/secrets/vault","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /secrets/once/{id}": {"method":"GET","path":"/secrets/once/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /secrets/once/{id}": {"method":"POST","path":"/secrets/once/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
@@ -10896,6 +11710,8 @@ export const ROUTES = {
   "POST /house/look/{id}/open": {"method":"POST","path":"/house/look/{id}/open","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "DELETE /house/look/{id}": {"method":"DELETE","path":"/house/look/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/parts/{id}/camera": {"method":"POST","path":"/house/parts/{id}/camera","auth":"device","approvalKey":["house_camera","house_camera_sound"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/network": {"method":"POST","path":"/house/network","auth":"device","approvalKey":["house_network"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/network/no": {"method":"POST","path":"/house/network/no","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/presence": {"method":"POST","path":"/house/presence","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rules/{bot}/{slug}": {"method":"PATCH","path":"/house/rules/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -10982,6 +11798,7 @@ export interface HelperParams {
   "apple.messages.end_order": EndTextWork;
   "apple.messages.send_ordered": OrderedTextParams;
   "apple.messages.send": SignedParams;
+  "apple.messages.give": TextGiveParams;
   "files.stat": FileStatParams;
   "files.list": FileListParams;
   "files.read": FileReadParams;
@@ -11000,6 +11817,7 @@ export interface HelperParams {
   "backup.put": BackupName;
   "backup.get": BackupName;
   "backup.remove": BackupName;
+  "backup.place_back": BackupPlaceBackParams;
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
@@ -11007,6 +11825,8 @@ export interface HelperParams {
   "house.start": HouseStartParams;
   "house.stop": Nothing;
   "near.start": NearStartParams;
+  "near.connect": NearConnectParams;
+  "near.finish": NearFinishParams;
   "near.stop": NearStopParams;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
@@ -11030,6 +11850,20 @@ export interface HelperParams {
   "vm.file_list": VmAttempt;
   "vm.file_get": VmFileGetParams;
   "vm.file_put": VmFilePutParams;
+  "daemon.text_order": TextWorkCheck;
+  "vm.sight": VmBot;
+  "vm.programs": VmBot;
+  "vm.launch": VmLaunchParams;
+  "vm.act": VmActParams;
+  "vm.hold": VmHoldParams;
+  "vm.work_begin": VmWorkBeginParams;
+  "vm.job_start": VmJobStartParams;
+  "vm.job_look": VmJobLookParams;
+  "vm.job_say": VmJobSayParams;
+  "vm.job_end": VmJobParams;
+  "vm.work_list": VmWorkListParams;
+  "vm.work_get": VmWorkGetParams;
+  "vm.work_put": VmWorkPutParams;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
@@ -11149,6 +11983,7 @@ export interface HelperResults {
   "apple.messages.end_order": Nothing;
   "apple.messages.send_ordered": Receipt;
   "apple.messages.send": Receipt;
+  "apple.messages.give": Receipt;
   "files.stat": FileStat;
   "files.list": FileListResult;
   "files.read": FileReadResult;
@@ -11167,6 +12002,7 @@ export interface HelperResults {
   "backup.put": BackupStored;
   "backup.get": BackupStored;
   "backup.remove": Done;
+  "backup.place_back": Done;
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
@@ -11174,6 +12010,8 @@ export interface HelperResults {
   "house.start": Done;
   "house.stop": Done;
   "near.start": Done;
+  "near.connect": NearConnected;
+  "near.finish": Done;
   "near.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
@@ -11197,6 +12035,20 @@ export interface HelperResults {
   "vm.file_list": VmFiles;
   "vm.file_get": VmFileWhole;
   "vm.file_put": Done;
+  "daemon.text_order": TextWorkStatus;
+  "vm.sight": VmSight;
+  "vm.programs": VmPrograms;
+  "vm.launch": Done;
+  "vm.act": VmAimed;
+  "vm.hold": Done;
+  "vm.work_begin": VmWorkReady;
+  "vm.job_start": Done;
+  "vm.job_look": VmJobSeen;
+  "vm.job_say": Done;
+  "vm.job_end": Done;
+  "vm.work_list": VmFiles;
+  "vm.work_get": VmFileWhole;
+  "vm.work_put": Done;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;

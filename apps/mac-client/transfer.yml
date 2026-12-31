@@ -1,0 +1,46 @@
+# The transfer of chosen logins from the app Passwords (L52b), as in `apps/ios/transfer.yml`: only with XINU_TRANSFER=YES,
+# for trial E12.
+targets:
+  XinuMac:
+    dependencies:
+      - target: XinuCredentials
+    info:
+      properties:
+        # `BringOver.isOn` reads this.
+        XinuTakesLogins: true
+        NSUserActivityTypes: [ASCredentialExchangeActivity]
+    entitlements:
+      properties:
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+  XinuCredentials:
+    type: app-extension
+    platform: macOS
+    sources: [../shared/Credentials]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_CLIENT_ID).credentials
+        PRODUCT_NAME: XinuCredentials
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/XinuCredentials-Info.plist
+      properties:
+        CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: CredentialDoor
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ['1.0']
+              # It fills nothing in anywhere. Trial E12 says whether the system still offers the app then.
+              ProvidesPasswords: false
+              ProvidesPasskeys: false
+    entitlements:
+      path: Config/XinuCredentials.entitlements
+      properties:
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+        com.apple.security.app-sandbox: true

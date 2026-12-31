@@ -73,6 +73,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'open_invitations',
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
+  // Without the second one a restore would begin the pace of every site anew.
+  ...['task_offers', 'site_pace'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
   // Without them a call would pass for one that never was, and who does not want one could be called.
@@ -83,6 +85,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // How far long work has come, and what was asked for that is not built.
   ...['run_legs', 'wishes'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
+  'aims',
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],
   // Without it work of a bot would start the bot again after a restore, as nobody knew any more that it was its own.
@@ -107,12 +110,15 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'vault_kept',
     'vault_files',
     'vault_uses',
+    'purchases',
     'vault_keys',
     'vault_asks',
   ],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
   'find_picks',
+  // Every version of a document that was composed, and what it was made of: an older one can be put back.
+  ...['documents', 'doc_versions'],
   // On which device the PIN rests, who tried, and whom the owner has blocked.
   ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
   // What the owner ordered with a routine. It hangs on a key, which is judged each time.
@@ -123,14 +129,24 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'made_pictures',
 ]);
 
-/** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
-export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
+/** Of a table whose rows are deleted in the copy. */
+export interface LeftOut {
+  why: string;
+  /** The column with a file that the row holds a reference to. */
+  blob?: string;
+  /** The few rows that stay, and what of them does not. A file goes in any case. */
+  keeps?: { where: string; without: string };
+}
+export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
+  text_orders: { why: 'a signed text order does not survive a restore' },
+  text_work_runs: { why: 'the runs of text orders before a restore' },
   // An open app does not survive a restore: the owner opens it again with their face or finger.
   unlock_sessions: { why: 'which apps are open now' },
   owner_pin: {
     why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
   },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
+  apple_lists: { why: 'the Mac reads Apple Reminders anew and must never replay edits from a backup' },
   // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
   mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
@@ -139,11 +155,21 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   doc_edits: {
     why: 'changes of files that are not ours, with their earlier versions, for a short time',
     blob: 'earlier',
+    // Keep the lines needed for a look, what a look found and which repeats were used. The earlier file and Undo stay out.
+    keeps: {
+      where: `online IS NOT NULL AND (
+        action_id IN (SELECT id FROM actions WHERE state IN ('dispatched', 'unconfirmed'))
+        OR online ->> '$.isFound' = 1 OR json_array_length(online, '$.again') > 0)`,
+      without: "earlier = NULL, online = json_set(online, '$.canUndo', json('false'))",
+    },
   },
   // After a restore a conversation reads the file again before it changes it.
   online_reads: { why: 'which files online a conversation has read, for a short time' },
   // The files that came of them lie with their cards.
   file_jobs: { why: 'work on files that is over, kept for a short time' },
+  // Its folders are in that Mac alone, and after a restore none of them is known there.
+  desk_projects: { why: "projects in the bot's own Mac, which is in no backup" },
+  desk_jobs: { why: "what ran in the bot's own Mac, which is in no backup" },
   sign_ins: {
     why: 'sign-ins under way and how the last ones went; the tab and the device are gone after a restore',
   },
@@ -189,6 +215,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'run/mac-files/': { out: "on its way to or from a bot's own Mac" },
+  'run/mac-work/': { out: "on its way to or from the work in a bot's own Mac" },
   'previous/': { out: 'the release before this one' },
   'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'try/': { out: 'a try-out: a second copy, which goes after 7 days (R-569)' },

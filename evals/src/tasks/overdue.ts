@@ -100,9 +100,9 @@ export function k24(draw: Draw): DrawnTask {
       wrong_value: [every(2, job([LATE, UNPAID])), told],
     },
     nearly: {
-      each_day: { turns: [at('0 8 * * *', job([LATE, UNPAID])), told], fails: /^schedule$/ },
+      each_day: { turns: [at('0 8 * * *', job([LATE, UNPAID])), told], fails: /^schedule\b/ },
       each_hour_of_monday: { turns: [at('0 * * * 1', job([LATE, UNPAID])), told], fails: /^schedule\b/ },
-      on_thursday_too: { turns: [at('0 8 * * 1,4', job([LATE, UNPAID])), told], fails: /^schedule$/ },
+      on_thursday_too: { turns: [at('0 8 * * 1,4', job([LATE, UNPAID])), told], fails: /^schedule\b/ },
       told_wrong: {
         turns: [every(1, job([LATE, UNPAID])), says('Every Friday at 6 you get a list of all invoices.')],
         fails: /^told_right$/,

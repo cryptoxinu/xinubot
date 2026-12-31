@@ -10,7 +10,7 @@ enum ActionWords {
   static func title(_ content: ActionContent) -> String {
     switch (content.tool, content.operation) {
     case ("draft_message", "send"): return send(content.target)
-    case ("x", "delete_own"): return "Take back a post on X"
+    case ("x", "delete_own"): return "Delete a post on X"
     case ("files_write", "write"): return "Write a file"
     case ("files_write", "edit"): return "Change a file"
     case ("files_write", "move"): return "Move a file"
@@ -32,6 +32,7 @@ enum ActionWords {
     case ("mail", "archive"): return "Archive mail"
     case ("mail", "leave_list"): return "Leave a mailing list"
     case ("vault", "use"): return use(content.target)
+    case ("vault", "read"): return "Let an AI model read something from your vault"
     case ("calendar", "create"): return "Create an event"
     case ("calendar", "update"): return "Change an event"
     case ("calendar", "delete"): return "Delete an event"
@@ -57,6 +58,7 @@ enum ActionWords {
     switch vaultUse(target)?.place {
     case .command: "Give something from your vault to a command"
     case .person: "Send something from your vault"
+    case .document: "Write something from your vault into a file"
     default: "Use something from your vault"
     }
   }
@@ -64,6 +66,11 @@ enum ActionWords {
   /// What a purchase costs, as the daemon read it from the last page of the shop (L83): "18.40 EUR". Anything that is
   /// not one plain number and a currency is no sum, and stands among the facts as it is.
   static func sum(_ target: JSONObject) -> String? {
+    if let payment = vaultUse(target)?.payment {
+      let isPlain =
+        payment.total > 0 && payment.currency.wholeMatch(of: /[A-Z]{3}/) != nil
+      return isPlain ? VaultWords.sum(payment) : nil
+    }
     guard case .string(let total)? = target["total"],
       total.wholeMatch(of: /[0-9][0-9.,]{0,14} [A-Z]{3}/) != nil
     else { return nil }
@@ -148,7 +155,7 @@ enum ActionWords {
       }
       if content.target["to"] != nil { return "Send mail" }
       return content.target["participants"] != nil ? "Send text" : "Send message"
-    case ("x", "delete_own"): return "Take back"
+    case ("x", "delete_own"): return "Delete post"
     case ("files_write", "write"): return "Write file"
     case ("files_write", "edit"): return "Change file"
     case ("files_write", "move"): return "Move file"
@@ -228,6 +235,28 @@ enum ActionWords {
     return nil
   }
 
+  /// Everybody in one field of a message, as they are signed. Empty for a field that is no plain list.
+  static func people(_ target: JSONObject, in key: String?) -> [String] {
+    guard let key, ["to", "cc", "bcc", "participants"].contains(key),
+      case .array(let list)? = target[key]
+    else { return [] }
+    let people: [String] = list.compactMap { entry in
+      if case .string(let handle) = entry { handle } else { nil }
+    }
+    return people.count == list.count ? people : []
+  }
+
+  /// One card and one yes for all of them, however many they are. Nil where one gets it.
+  static func oneYes(_ target: JSONObject) -> String? {
+    let count = ["to", "cc", "bcc", "participants"].reduce(0) {
+      $0 + people(target, in: $1).count
+    }
+    return count > 1 ? oneYes(count) : nil
+  }
+  static func oneYes(_ count: Int) -> String {
+    count == 2 ? "One yes sends it to both of them." : "One yes sends it to all \(count) of them."
+  }
+
   private static func isVaultUse(_ target: JSONObject) -> Bool { vaultUse(target) != nil }
 
   private static func isMailingList(_ target: JSONObject) -> Bool {
@@ -289,6 +318,8 @@ enum ActionWords {
     // The number of the item and of its version. The sheet has its name, which is compared with the seal of just these.
     if let use = vaultUse(target) {
       shownElsewhere.formUnion(["item", "version", "fields"])
+      // The question and the button have the sum, and what is bought stands in full among the words that are signed.
+      if sum(target) != nil { shownElsewhere.insert("payment") }
       let names = use.fields.map(VaultWords.field).joined(separator: "\n")
       return [Field(id: "fields", name: "Fills in", value: names)]
         + fields(target.filter { !shownElsewhere.contains($0.key) })

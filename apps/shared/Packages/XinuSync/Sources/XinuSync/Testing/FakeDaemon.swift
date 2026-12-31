@@ -71,6 +71,9 @@
       "GET /installation", "POST /installation/notice", "POST /pause", "POST /pair/complete",
       "GET /pair/status", "POST /recovery/proof",
     ]
+    private static let toStaging = "/restore/staging/"
+    /// The files of a person's own copy that came back, by the name in the path, as far as they are here.
+    public private(set) var brought: [String: Data] = [:]
     public var refusals: [String: ErrorBody] = [:]
     public var refusalsAreSigned = true
     /// The next answers of `/drafts/{id}/prepare` go through this first.
@@ -142,6 +145,9 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// The plans that are signed in, with what may use them unasked.
+    public var leaves = ModelLeavesAnswer(plans: [], routines: [], suggested: 20, newDayAt: 0)
+
     /// The day as it puts it together, and what it held back. Nil: it is too old to have one.
     public var today: Today?
     public var heldBack: [HeldBackRow] = []
@@ -855,7 +861,13 @@
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
-        let body = try await answer(request.method, path, request.body.whole(), device)
+        let body =
+          if request.method == "PUT", path.hasPrefix(Self.toStaging) {
+            try takePart(
+              of: String(path.dropFirst(Self.toStaging.count)), request.body.whole())
+          } else {
+            try await answer(request.method, path, request.body.whole(), device)
+          }
         if let holdsAnswer, path.hasPrefix(holdsAnswer) {
           await withCheckedContinuation { held.append($0) }
         }
@@ -871,6 +883,23 @@
       } catch let error as Refusal {
         return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
+    }
+
+    /// A part of a person's own copy that comes back (R-725). It goes on where the last one ended.
+    private func takePart(of address: String, _ piece: Data) throws -> Data {
+      guard let part = address.wholeMatch(of: /([^?]+)\?from=([0-9]+)&of=([0-9]+)/),
+        let from = Int(part.2), let total = Int(part.3), from + piece.count <= total,
+        !piece.isEmpty || from == total
+      else { throw refusal(.invalidArgument) }
+      let name = String(part.1)
+      let held = brought[name] ?? Data()
+      guard from == held.count else {
+        throw refusal(
+          .conflict, ["reason": .string("offset"), "held": .integer(Int64(held.count))])
+      }
+      let joined = held + piece
+      brought[name] = joined
+      return try json(RestorePart(held: joined.count, whole: joined.count == total))
     }
 
     private func prove(_ body: Data) throws -> Data {
@@ -981,6 +1010,7 @@
         return try await answerInTry(method, named.copy, named.path, body, device)
       }
       let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
+      try checkPlugIn(method, path, fields)
       if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
@@ -992,6 +1022,8 @@
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "owner-place", _), (_, "place", _):
         return try answerOwnerPlace(method, words, fields, body, device)
+      case (_, "models", 2...) where words[1] == "leaves":
+        return try answerLeaves(method, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
@@ -1180,6 +1212,10 @@
         taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
       case ("GET", "vault", _): return try json(vault(words, asked, device))
+      case ("GET", "secrets", 3) where words[1] == "once":
+        guard let card = cards.first(where: { $0.id == words[2] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        return try json(SecretOnceAnswer(page: "https://sign-in.example/page"))
       case ("GET", _, _):
         guard
           let page = try page(
@@ -1547,6 +1583,16 @@
         }
         if let words = request.words, let chip { say(words, chip, device, request.clientOpId) }
         return try json(answer)
+      case ("secrets", _) where words[1] == "once" && words.count == 3:
+        guard let card = cards.first(where: { $0.id == words[2] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        update(card.id) {
+          if case .secretForm(var form) = $0.body {
+            form.given = true
+            $0.body = .secretForm(form)
+          }
+        }
+        resolve(card.id, by: device)
       case ("devices", "drop-approval"):
         let request = try read(DropApprovalRequest.self, body)
         guard words[1] == device, policy.keyId(of: device) == request.keyId else {

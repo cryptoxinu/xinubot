@@ -1,10 +1,16 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { isTelling, specificsOf, statedIn } from '../voices/specifics.ts';
+import { readRun } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import type { Store } from '../store/index.ts';
+import type { OwnerAsked, ReadOwner } from './owner-reader.ts';
+import { isOwnMac } from '../desk/own-mac.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
 import { audienceNow } from './audience.ts';
+import { previousPosts } from './duplicates.ts';
 import { takesPrivate } from './disclosure.ts';
 import { isNamedByOwner, siteKey } from './named-sites.ts';
 import { type Case, handleOf, recipientsOf, sameJson, sendTargetOf } from './case.ts';
@@ -12,10 +18,19 @@ import { WHILE_CLOSED } from './closed-app.ts';
 import { isOwn, startsByItself } from './kinds.ts';
 import { isWithin } from './ordered-sum.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
-import { isHelperGated, serverToolsRule } from './registries.ts';
+import { isHelperGated, isPurchase, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import { BACK_MS, MOST_SAID, type Said, botSaidBefore, isOfRoutine, ownerSaid } from './owner-said.ts';
+import {
+  BACK_MS,
+  MOST_SAID,
+  type Said,
+  approvedTask,
+  botSaidBefore,
+  isOfRoutine,
+  ownerSaid,
+} from './owner-said.ts';
 import type {
+  CameraOrder,
   Decision,
   Installed,
   KeptUse,
@@ -55,6 +70,56 @@ export function provenSaid(c: Case): Said[] | null {
   const said = all.filter((m) => m.isProved);
   const here = said.filter((m) => m.isHere);
   return here.length === 0 ? null : [...said.filter((m) => !m.isHere).slice(-MOST_SAID), ...here];
+}
+
+// A camera is a private read even without the lock. Its switch alone orders nothing (R-726).
+export async function readLook(
+  store: Store,
+  now: number,
+  read: ReadOwner | null,
+  a: CameraOrder,
+): Promise<OrderAnswer> {
+  const question = store.readTx((r): OwnerAsked | null => {
+    const run = readRun(r, a.runId);
+    const routine = isOfRoutine(r, run);
+    let said: Said[];
+    if (routine) {
+      const task = approvedTask(r, run);
+      if (task === null) return null;
+      said = [task];
+    } else {
+      const locked = isLockOn(r);
+      const words = ownerSaid(r, run, now);
+      if (words === null || (locked && words.some((m) => m.isHere && !m.isProved))) return null;
+      const trusted = locked ? words.filter((m) => m.isProved) : words;
+      said = [...trusted.filter((m) => !m.isHere).slice(-MOST_SAID), ...trusted.filter((m) => m.isHere)];
+    }
+    const newest = said.findLast((m) => m.isHere);
+    if (newest === undefined) return null;
+    return {
+      of: { runId: run.id, bot: run.bot, threadId: run.threadId, space: run.space },
+      stepId: a.stepId,
+      labels: a.labels,
+      said,
+      now,
+      zone: ownerZone(r),
+      botSaid: routine ? null : (botSaidBefore(r, newest.id)?.text ?? null),
+      whileClosed: [],
+      people: [],
+      deletes: false,
+      isAlone: true,
+      tool: 'house',
+      operation: 'look',
+      text: a.question,
+      target: { part: a.part, camera: a.name, cameras: a.cameras, keep: a.keep, routine },
+    };
+  });
+  if (question === null) return NOT;
+  if (read === null) return NOBODY;
+  const order = await read(question);
+  if (order === 'not') return NOT;
+  if (order === null || order === 'which') return NOBODY;
+  return order.message === question.said.at(-1)?.id ? { answer: 'ordered', message: order.message } : NOBODY;
 }
 
 // -- What an order answers
@@ -109,11 +174,17 @@ const isInPlace = (k: KeptUse | undefined): boolean =>
   k !== undefined && k.isFilled && k.isOnly && k.at !== '' && k.at === k.savedFor;
 
 /** Whether an order can answer this rule at all. Some only where code has stated what it needs to hold them. */
-export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
+export function isAnswered(c: Case, asking: Asking, earlier: readonly string[] = []): boolean {
+  const { a } = c;
   const { step, ruleId } = asking;
   if (step === 4) {
+    if (ruleId === 'dup.recent') {
+      const prior = previousPosts(c, earlier);
+      return prior.length > 0 && (a.own === undefined || sameJson(prior, a.own.afterPosts ?? []));
+    }
     if (ruleId.startsWith('dup.')) return false;
     const reason = reasonOf(asking);
+    if (reason === 'desktop_commit' && isOwnMac(a.machine)) return a.desktopRead === true;
     if (reason === 'credential_release') return isInPlace(a.kept);
     if (reason === 'install') return (a.installs ?? []).length > 0;
     if (ANSWERS_AT_SITE.has(reason)) return a.sites !== undefined;
@@ -129,7 +200,17 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
  * Xinu Host checks some acts once more by the owner's signature on them, which a session is not. The app in front of the
  * owner signs one that they ordered by itself, with the face that opened it.
  */
-export const isSignedAgain = (c: Case): boolean => isHelperGated(c.where);
+export const isSignedAgain = (c: Case): boolean =>
+  isHelperGated(c.where) &&
+  !(
+    isPurchase(c.where) &&
+    c.run.attended &&
+    !c.isLeftBehind &&
+    c.a.risks.includes('purchase') &&
+    c.a.pays !== undefined &&
+    !c.a.risks.includes('credential_release') &&
+    c.run.mandate === undefined
+  );
 
 /** A term of its mandate lets it go. What the owner orders themself goes by their word, so that no use of the term is spent. */
 export const isByMandate = (c: Case, { grantId }: Pick<Decision, 'grantId'>): boolean =>
@@ -223,8 +304,17 @@ export function answerOf(c: Case): OrderAnswer {
   const { own, pays, installs = [] } = c.a;
   const said = own === undefined ? null : provenSaid(c);
   if (own === undefined || said === null) return NOBODY;
+  // A model cannot substitute for the signed terms of a payment.
+  if (c.a.desktopRead === true && c.a.target['kind'] === 'pay' && pays === undefined) return NOT;
   // It is an order of this work: an older one of the talk only says what "it" is.
   if (!said.some((m) => m.isHere && m.id === own.message)) return NOT;
+  const program = c.a.target['pictureWork'];
+  if (
+    c.a.desktopRead === true &&
+    typeof program === 'string' &&
+    !said.some((m) => m.isHere && stands(m.text, program))
+  )
+    return NOT;
   const words = wordsOf(said);
   // "Yes, do that": whom the bot had named to them. An address counts only in their own words or by a person they know.
   const agreed =
@@ -234,12 +324,39 @@ export function answerOf(c: Case): OrderAnswer {
   const which = whichOf(c, own, words, `${words}\n${agreed}`);
   if (which !== null) return which === 'other' ? NOT : { answer: 'not', which };
   if (!installs.every((x) => isNamed(own, words, x))) return NOT;
-  if (pays !== undefined && !isPaid(c, own, words)) return NOT;
+  // A shop, its cart and the price belong to this order, never to a different turn of the talk.
+  if (pays !== undefined) {
+    const order = isPurchase(c.where) ? (said.find((m) => m.id === own.message)?.text ?? '') : words;
+    if (!isPaid(c, own, order)) return NOT;
+  }
   const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)), agreed);
   if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
+  if (
+    own.afterPosts !== undefined &&
+    (own.isSet !== true ||
+      c.a.intentId !== `msg:${own.message}` ||
+      !sameJson(previousPosts(c, own.afterPosts), own.afterPosts))
+  )
+    return NOT;
   if (hasRefused(c, own.message) || wasDone(c, own.message)) return NOT;
   const figures = (c.a.figures ?? []).filter((x) => own.figures?.includes(x) === true);
-  return { answer: 'ordered', message: own.message, ...(figures.length === 0 ? {} : { figures }) };
+  const answer = {
+    answer: 'ordered' as const,
+    message: own.message,
+    ...(figures.length === 0 ? {} : { figures }),
+  };
+  if (c.send?.channel !== 'text' || !own.isSet || own.receivers.length < 2) return answer;
+  // Keep the reader's set separate from membership of a group. An unresolved name
+  // leaves a hole, so a partial set cannot be offered for automatic signing.
+  const order = said.find((m) => m.id === own.message)?.text ?? '';
+  const whom = new Whom(c);
+  const textReceivers = own.receivers.map((name) => {
+    if (!holds(order, name)) return [];
+    const [one, second] = whom.meantBy(name);
+    if (second) return [];
+    return one?.handles ?? (stands(order, name) ? [name] : []);
+  });
+  return { ...answer, textReceivers };
 }
 
 /** Everybody who gets something by it, or hears of it; of a routine also those to whom it is to send each time. */
@@ -252,10 +369,22 @@ export const peopleOf = (
 };
 
 /** The whole address or name, not the end of a longer one. */
-const stands = (words: string, name: string): boolean =>
-  new RegExp(`(?<![\\p{L}\\p{N}._%+@/-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`, 'iu').test(
-    words,
-  );
+const wholeName = (name: string): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}._%+@/-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`, 'iu');
+const stands = (words: string, name: string): boolean => wholeName(name).test(words);
+/** The whole sum: "99 EUR" is not said in "10,99 EUR", "$20" not in "$20.99", and "200 EUR" not in "1 200 EUR". */
+const saysSum = (words: string, sum: string): boolean => {
+  const its = sum
+    .trim()
+    .split(/\s+/u)
+    .map((x) => RegExp.escape(x));
+  return new RegExp(
+    "(?<![\\p{L}\\p{N}.,_%+@/-]|\\p{N}[\\s'’](?=\\p{N}))" +
+      its.join('\\s+') +
+      "(?![\\p{L}\\p{N}_/-]|[.,][\\p{L}\\p{N}]|(?<=\\p{N})[\\s'’]\\p{N}{3})",
+    'iu',
+  ).test(words);
+};
 
 /**
  * Null: everybody is the one they meant. Else two people who fit, or that somebody else is among them. Whoever is in the
@@ -275,6 +404,15 @@ function whichOf(c: Case, own: OwnOrder, words: string, named: string): Which | 
       const found = whom.meantBy(said);
       return { said, people: found, near: found.length === 0 ? whom.nearTo(said) : [] };
     });
+  if (group !== null) {
+    // A group can be renamed by anyone in it. Only names backed by the owner's own history are registered.
+    if (group.name === null) return 'other';
+    const match = meant.find(
+      (m) => holds(words, m.said) && m.people.some((p) => p.handles.includes(group.id)),
+    );
+    if (match === undefined) return 'other';
+    if (match.people.length !== 1) return whichIs(match.said, match.people);
+  }
   const reaches = (all: readonly Meant[], who: string): boolean =>
     all.some((p) => p.handles.some((h) => idsOf(who).includes(h)));
   const isReached = meant.some((m) => m.people.length === 1 && people.some((who) => reaches(m.people, who)));
@@ -377,6 +515,27 @@ export function reachedBy(c: Case): Reached | undefined {
 
 /** They named this very package, and no other version or manager than what would come. "18" is any 18. */
 function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, manager }: Installed): boolean {
+  // A short owner/name means GitHub alone. Keep the whole path, including case on other hosts.
+  if (manager === 'git') {
+    const names = [name];
+    const short = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(name)?.[1];
+    if (short !== undefined) names.push(short);
+    const matches = packages.some(
+      (p) =>
+        p.version === '' &&
+        (p.manager === '' || p.manager === 'git') &&
+        names.includes(p.name.replace(/\/+$/, '').replace(/\.git$/, '')),
+    );
+    return (
+      matches &&
+      names.some((path) =>
+        new RegExp(
+          `(?:^|[\\s("'“‘])${RegExp.escape(path)}(?:\\.git)?/*(?=$|[\\s)"'”’,;!]|\\.(?:\\s|$))`,
+          'u',
+        ).test(words),
+      )
+    );
+  }
   const said = packages.find((p) => p.name.toLowerCase() === name.toLowerCase());
   if (said === undefined || !stands(words, said.name)) return false;
   const number = said.version.replace(/^\D+/, '');
@@ -386,10 +545,46 @@ function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, ma
 }
 
 /** Whom or what they pay, and how much, both stand in their own words. The reader alone never settles money. */
-function isPaid({ a }: Case, own: OwnOrder, words: string): boolean {
-  const { pays } = a;
-  if (pays === undefined || own.sum === undefined || !holds(words, own.sum)) return false;
-  return pays.names.some((name) => holds(words, name)) && isWithin(pays, own.sum, own.isMost === true);
+function isPaid(c: Case, own: OwnOrder, words: string): boolean {
+  const { pays, kept } = c.a;
+  if (pays === undefined || own.sum === undefined || !saysSum(words, own.sum)) return false;
+  if (!isWithin(pays, own.sum, own.isMost === true)) return false;
+  if (!isPurchase(c.where)) return pays.names.some((name) => holds(words, name));
+  const host = URL.parse(kept?.at ?? '')?.host.replace(/^www\./, '');
+  return (
+    host !== undefined &&
+    isInPlace(kept) &&
+    (stands(words, host) ||
+      stands(words, 'www.' + host) ||
+      words.split(/\s+/u).some((w) => URL.parse(w)?.origin === kept?.at)) &&
+    hasItems(words, pays.names, pays.quantities)
+  );
+}
+
+/** Repeated lines count together. A bare name is good for just one, never a cartful. */
+function hasItems(words: string, names: string[], quantities?: number[]): boolean {
+  if (!names.length || (quantities !== undefined && quantities.length !== names.length)) return false;
+  const counts = new Map<string, number>();
+  for (const [i, raw] of names.entries()) {
+    const name = raw.trim().toLowerCase();
+    const n = quantities === undefined ? 1 : quantities[i];
+    if (!name || n === undefined || !Number.isSafeInteger(n) || n < 1) return false;
+    counts.set(name, (counts.get(name) ?? 0) + n);
+  }
+  // Claim a longer name before any name contained in it, regardless of the shop's row order.
+  // Keep a boundary in the consumed span so the two sides never join into a new phrase.
+  let left = words;
+  for (const [name, total] of [...counts].sort(([a], [b]) => b.length - a.length)) {
+    const item = RegExp.escape(name);
+    const said = new RegExp(
+      '(?<![\\p{L}\\p{N}.,$€£])([0-9]+)(?:\\s*[×x]\\s*|\\s+)' + item + 's?(?![\\p{L}\\p{N}_/-]|\\.\\p{L})',
+      'iu',
+    ).exec(left);
+    const found = said ?? (total === 1 ? wholeName(name).exec(left) : null);
+    if (found === null || (said !== null && Number(said[1]) !== total)) return false;
+    left = left.slice(0, found.index) + '\u0000' + left.slice(found.index + found[0].length);
+  }
+  return true;
 }
 
 /** This work, and every other one of the talk in which this message stands: what is read again begins anew. */
@@ -434,20 +629,30 @@ function hasRefused(c: Case, message: string): boolean {
  */
 function wasDone(c: Case, message: string): boolean {
   const { a } = c;
+  const checkout = isPurchase(c.where);
   const mine = peopleOf(c).sort().join('\n');
-  const isOnce = c.sends || a.pays !== undefined || (a.effect !== 'read' && (mine !== '' || goesOut(c)));
+  const isOnce =
+    a.desktopRead === true ||
+    c.sends ||
+    a.pays !== undefined ||
+    (a.effect !== 'read' && (mine !== '' || goesOut(c)));
   if (!isOnce) return false;
   return c.t
     .prepare(
-      `SELECT target, payload_blob, facts FROM actions INDEXED BY actions_by_order
+      `SELECT id, target, payload_blob, facts FROM actions INDEXED BY actions_by_order
        WHERE facts ->> '$.own.message' = ?2 AND facts ->> '$.own.message' IS NOT NULL AND id <> ?3 AND tool = ?4 AND operation = ?5
-         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
-       UNION ALL SELECT target, payload_blob, facts FROM actions
+         AND (state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+           OR (?6 = 1 AND state = 'failed' AND dispatched_at IS NOT NULL))
+       UNION ALL SELECT id, target, payload_blob, facts FROM actions
        WHERE ${OF_WORK} AND facts ->> '$.doneFor' = ?2 AND id <> ?3 AND tool = ?4 AND operation = ?5
-         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')`,
+         AND (state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+           OR (?6 = 1 AND state = 'failed' AND dispatched_at IS NOT NULL))`,
     )
-    .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation])
+    .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation, checkout ? 1 : 0])
     .some((x) => {
+      // A different price or cart cannot spend the same checkout order again.
+      if (checkout) return true;
+      if (a.own?.afterPosts?.includes(String(x['id'])) === true) return false;
       const { own, pays, recipients = [] } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
       if (c.sends) {
         const target = JSON.parse(String(x['target'])) as JsonObject;

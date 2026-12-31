@@ -12,6 +12,7 @@ import {
   idIn,
   isObject,
   listIn,
+  namesIn,
   objectIn,
   textIn,
 } from './client.ts';
@@ -77,7 +78,7 @@ const HEAD = [
 ];
 const HEADS = HEAD.join(',');
 /** With the lines that the receiving server wrote, by which a sender is proved. */
-const WHOLE = [...HEAD, 'body', 'internetMessageHeaders', 'webLink'].join(',');
+const WHOLE = [...HEAD, 'internetMessageId', 'body', 'internetMessageHeaders', 'webLink'].join(',');
 /** Folders that Microsoft has in every mailbox, whatever they are called there. */
 const FOLDERS = ['sentitems', 'deleteditems', 'junkemail', 'drafts'] as const;
 type Folders = Readonly<Record<(typeof FOLDERS)[number], string>>;
@@ -226,12 +227,14 @@ export class Graph implements MailBackend {
   }
   async standing(c: Credentials, id: string): Promise<Standing> {
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
-    const [inbox, archive] = await Promise.all(['inbox', 'archive'].map((f) => this.#folder(c, f)));
-    const { from, subject, threadId, draft, labels } = headOf(m, NO_FOLDERS);
+    const [inbox, archive] = await Promise.all([this.#folder(c, 'inbox'), this.#folder(c, 'archive')]);
+    const { from, subject, threadId, draft } = headOf(m, NO_FOLDERS);
     const folder = textIn(m, 'parentFolderId');
     const tag = textIn(m, '@odata.etag');
     return {
-      ...{ from, subject, threadId, draft, labels },
+      ...{ from, subject, threadId, draft },
+      labels: namesIn(m, 'categories'),
+      folders: { inbox, archive },
       place:
         folder === ''
           ? 'elsewhere'
@@ -276,7 +279,9 @@ export class Graph implements MailBackend {
     const has = head.hasAttachment || /\bcid:/i.test(content);
     const link = textIn(m, 'webLink');
     const list = listOf(linesIn(m), head, saidByMicrosoft);
+    const internetId = head.sent ? (linkedBy(sentLinesIn(m)).id ?? linkedBy(linesIn(m)).id) : null;
     return {
+      ...(internetId ? { internetId } : {}),
       ...{ ...head, ...(link === '' ? {} : { link }) },
       body: { html: isPage ? content : null, text: isPage ? null : content, cut: false },
       attachments: has ? await this.#attachments(c, head.id) : [],

@@ -68,6 +68,11 @@ public struct ThisGuest: GuestSystem {
   /// Where the installer of the read-only disk puts it, and where launchd starts it.
   private static let home = URL(filePath: "/usr/local/libexec", directoryHint: .isDirectory)
 
+  /// This program, where launchd starts it.
+  public static var program: String {
+    home.appending(path: HelperKit.program).path(percentEncoded: false)
+  }
+
   public func replaceHelper() {
     let change = HelperChange(
       of: URL(filePath: HelperKit.inGuest), to: Self.home.appending(path: HelperKit.program),

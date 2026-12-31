@@ -14,8 +14,10 @@ import { withinThread } from '../../connectors/mail/message.ts';
 import type { Whole } from '../../connectors/mail/types.ts';
 import type { Http } from '../../web/http.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
+import { wasShown } from '../../connectors/shared/sent.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { XinuError } from '../../errors.ts';
+import type { ActionStates } from '../../engine/types.ts';
 import type { Store } from '../../store/index.ts';
 import {
   type Unread,
@@ -40,6 +42,8 @@ const MOST_NAMED = 40;
 export interface MailToolParts {
   save?: SaveParts;
   store: () => Store;
+  /** Only the engine writes to an action. */
+  states: () => Pick<ActionStates, 'keepLabelIds'>;
   mail: MailConnector;
   changes: MailChanges;
   mask: MaskSecrets;
@@ -92,7 +96,7 @@ export async function search(p: MailToolParts, a: SearchArgs, ctx: ToolContext):
   );
   const [first] = unread;
   // With one that answers, the bot goes on and says which one it could not read.
-  if (first !== undefined && unread.length === accounts.length) return notGiven(p, first, ctx);
+  if (first !== undefined && unread.length === accounts.length) return notGiven(p, first);
   const mails = found
     .flat()
     .sort((x, y) => y.date - x.date)
@@ -127,6 +131,7 @@ export async function readOne(p: MailToolParts, a: ReadArgs, ctx: ToolContext): 
         ? {}
         : { saved: await save(p, account, { m, w }, a.saveAttachments, ctx) };
     const { facts, texts } = messageFacts(m, 0);
+    offered([m], ctx);
     return answer(
       { mail: { ...facts, ...oddFacts(odd) }, ...saved },
       texts,
@@ -150,11 +155,25 @@ export async function readThread(p: MailToolParts, a: ThreadArgs, ctx: ToolConte
       texts.push(...one.texts);
       return { ...one.facts, ...oddFacts(odd?.get(m.ref.messageId)) };
     });
+    offered(all, ctx);
     return answer({ mails }, texts, labelsOf(ctx.space, [refSource(a.ref)]));
   } catch (e) {
     return ended(p, { account, error: e }, ctx);
   }
 }
+
+/** What somebody else sent with a secret in it can be kept by the owner (L84b). */
+const offered = (all: readonly MailMessage[], ctx: ToolContext): void =>
+  wasShown(
+    ctx,
+    all
+      .filter((m) => !m.sent)
+      .map(({ ref, from, subject, text }) => ({
+        ...{ channel: 'mail', account: ref.account, thread: ref.threadId, message: ref.messageId },
+        // The address alone: the name before it is one that the sender chose.
+        ...{ sender: /<([^<>]+)>[^<>]*$/.exec(from)?.[1] ?? from, text: `${subject}\n${text}` },
+      })),
+  );
 
 /** Kept under the name of their bytes, and not one of them opened (rule 17). */
 async function save(
@@ -260,7 +279,7 @@ function ended(p: MailToolParts, u: Unread, ctx: ToolContext): ToolResult {
   // An id that is not there says nothing of the account.
   const isAnswer = u.error instanceof XinuError && ['not_found', 'disk_low'].includes(u.error.code);
   if (!isAnswer) p.refused().refuse(ctx.runId, u.account.id, 'a mail', whyOf(p, u.account, u.error));
-  return notGiven(p, u, ctx);
+  return notGiven(p, u);
 }
 /** The sign-in that the run waited for has come, or not. */
 export const afterSignIn = (by: string): ToolResult => ({

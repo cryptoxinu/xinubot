@@ -207,3 +207,11 @@ test('policy.reader: what a message tells a person is shown to it as what a bot 
   await bot.read({ ...ASKED, tells: { bot: 'fitness', what: 'A bad back.' } });
   assert.match(bot.words().body, /tells_bot[^,]*fitness/);
 });
+
+test('policy.reader: a camera question distinguishes seeing from keeping', async () => {
+  const { read, words } = lab(YES);
+  await read({ ...ASKED, tool: 'house', operation: 'look', target: { camera: 'Yard', keep: true } });
+  assert.match(words().system, /Did the parcel come/);
+  assert.match(words().system, /Don't save a picture/);
+  assert.match(words().body, /Yard/);
+});

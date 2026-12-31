@@ -53,6 +53,16 @@ export const OF_LOCK = {
         t.prepare('UPDATE owner_attempts SET address = NULL WHERE rowid = ?').run([Number(x['n'])]);
     },
   },
+  text_orders: {
+    columns: ['body'],
+    ...{ from: `text_orders x ${OF_MESSAGE}`, space: 'x.space', at: 'x.created_at' },
+    change({ t }, x, swaps) {
+      if (findsOf(swaps)(String(x['body'])).length > 0)
+        t.prepare(
+          "UPDATE text_orders SET state = 'ending', body = NULL, signature = NULL WHERE rowid = ?",
+        ).run([Number(x['n'])]);
+    },
+  },
   standing_orders: {
     columns: ['people', 'only_this'],
     from: `standing_orders x JOIN automations k ON k.bot = x.bot AND k.slug = x.automation ${OF_MESSAGE}`,

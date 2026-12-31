@@ -70,6 +70,9 @@ struct MaskedFields: View {
   @Binding var typed: Typed
   /// Whether what is typed goes into the vault.
   var isKept = true
+  /// A login of a site: over its fields the system offers to fill in one from the app Passwords. That one asks the owner
+  /// itself, and Xinu Bot learns only what it puts into these fields (L52a).
+  var isLogin = false
   @Environment(VaultDesk.self) private var desk: VaultDesk?
 
   var body: some View {
@@ -86,6 +89,7 @@ struct MaskedFields: View {
             TextField(text: $typed[field.name], prompt: prompt) { label }.plainEntry()
           }
         }
+        .modifier(FromPasswords(entry: isLogin ? VaultWords.loginEntry(field.name) : nil))
         .entryLook().privacySensitive()
         .accessibilityIdentifier("\(id).\(field.name)")
       }
@@ -98,5 +102,13 @@ struct MaskedFields: View {
       try? await Task.sleep(for: Typed.patience)
       if !Task.isCancelled { typed.forget() }
     }
+  }
+}
+
+private struct FromPasswords: ViewModifier {
+  let entry: LoginEntry?
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if let entry { content.loginEntry(entry) } else { content }
   }
 }

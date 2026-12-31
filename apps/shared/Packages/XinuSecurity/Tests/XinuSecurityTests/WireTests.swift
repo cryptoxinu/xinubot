@@ -155,4 +155,15 @@ import XinuVerify
       deviceId: "dev", epoch: nil)
     #expect(text == "XINU1\nGET\n/v1/sync?after=1\nd\n5\nn\ndev\n")
   }
+
+  /// Which bytes of which file a part of a copy is, the signature covers. The same text stands in `wire.test.ts`.
+  @Test func aPartOfACopyIsSignedWithItsPlace() {
+    let text = Wire.request(
+      method: "PUT", path: "/v1/restore/staging/blobs:ab.age?from=8388608&of=9000000000",
+      bodyDigest: "ab", time: 5, nonce: "n", deviceId: "dev_1", epoch: nil)
+    #expect(
+      text
+        == "XINU1\nPUT\n/v1/restore/staging/blobs:ab.age?from=8388608&of=9000000000\nab\n5\nn\ndev_1\n"
+    )
+  }
 }

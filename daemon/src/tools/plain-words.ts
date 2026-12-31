@@ -6,6 +6,7 @@
 const WORDS = {
   ask_secret: 'password card number code pin login secret credential type enter',
   bot_admin: 'new bot make create change soul personality assistant rename settings',
+  buy: 'pay purchase checkout cart basket shop card order bill',
   calendar:
     'calendar event meeting appointment agenda free busy slot invite invitation move cancel accept decline day week date block afternoon morning evening monday tuesday wednesday thursday friday saturday sunday',
   web_check: 'verify fact claim quote source number prove',
@@ -32,9 +33,14 @@ const WORDS = {
   house:
     'light lamp switch on off heating thermostat temperature warm cold blind curtain shutter lock door plug sensor scene room music speaker play volume vacuum house home smart',
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
+  lookup: 'compare prices flights hotels cars offers places taught task cheapest',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
+  messages:
+    'apple messages imessage sms text texts texted phone from chat group conversation history search read',
   notes: 'note notes apple write down jot save idea',
+  own_mac:
+    'github repository clone install build compile run program app package npm homebrew python code project try out test codex claude coding agent own mac computer',
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:
     'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',
@@ -43,6 +49,8 @@ const WORDS = {
     'remind reminder ping nudge alarm timer wake hour minute every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
   sheet:
     'excel spreadsheet add up numbers table csv workbook sum total average column row cell chart formula google sheet calculate',
+  keep_answering:
+    'answer reply respond for me on my behalf landlord garage conversation thread keep going handle until done stop answering',
   skill: 'how way procedure teach learn recipe steps instruction rule',
   skill_admin: 'skill skills list unused improve new change teach',
   slack: 'slack channel dm direct message thread conversation colleague reaction emoji unread',

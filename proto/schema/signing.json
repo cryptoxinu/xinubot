@@ -726,6 +726,23 @@
         "on": { "type": "boolean" }
       }
     },
+    "OwnerHouseNetwork": {
+      "description": "The network that the server stands in is the owner's home (R-464). mark: that of HouseView.network as the owner read it, and the daemon refuses it when the server stands in another one by then. at: since when it stood there, as the owner read it. passing: the home counts until this connection breaks, and the owner read that.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "mark", "at"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_network" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "mark": { "type": "string", "maxLength": 128 },
+        "at": { "type": "integer", "minimum": 0 },
+        "passing": { "type": "boolean" }
+      }
+    },
     "OwnerSiteFill": {
       "description": "One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.",
       "type": "object",
@@ -755,6 +772,45 @@
         "attempt": { "type": "string", "maxLength": 128 },
         "token": { "type": "string", "maxLength": 64 },
         "keep": { "type": "boolean" }
+      }
+    },
+    "PlanLeaveAll": {
+      "description": "All of the owner's own work in the background.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "all" } }
+    },
+    "PlanLeaveRoutine": {
+      "description": "One routine.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "bot", "slug"],
+      "properties": {
+        "kind": { "const": "automation" },
+        "bot": { "type": "string", "maxLength": 64 },
+        "slug": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PlanLeaveWork": {
+      "description": "What may use a plan unasked (R-637, point 3).",
+      "oneOf": [{ "$ref": "#/$defs/PlanLeaveAll" }, { "$ref": "#/$defs/PlanLeaveRoutine" }]
+    },
+    "OwnerPlanLeave": {
+      "description": "Work that the owner did not just begin may use this plan, with so many turns a day (R-637). It replaces the one for the same plan and the same work.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "work", "turnsPerDay"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "plan_leave" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "account": { "type": "string", "maxLength": 128 },
+        "work": { "$ref": "#/$defs/PlanLeaveWork" },
+        "turnsPerDay": { "type": "integer", "minimum": 1, "maximum": 1000 }
       }
     },
     "OwnerCodeSource": {
@@ -1012,6 +1068,37 @@
         "set": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerRestore": {
+      "description": "The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "step",
+        "set",
+        "fingerprint",
+        "without"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "restore" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "step": { "type": "string", "enum": ["open", "place"] },
+        "set": { "type": "string", "maxLength": 64 },
+        "fingerprint": { "type": "string", "maxLength": 16 },
+        "without": { "type": "integer", "minimum": 0 },
+        "manifestSha256": { "type": "string", "maxLength": 64 },
+        "missingSha256": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerRollback": {
       "description": "Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.",
       "type": "object",
@@ -1105,13 +1192,36 @@
         "folders": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 4 }
       }
     },
+    "DocumentPlace": {
+      "description": "A copy of a file of this name, which is kept in the vault itself (R-728).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "const": "document" },
+        "name": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "ReaderPlace": {
+      "description": "The model that reads a value aloud for the owner, by its provider (R-728). `name`: what the owner calls the provider.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "provider", "name"],
+      "properties": {
+        "kind": { "const": "reader" },
+        "provider": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 }
+      }
+    },
     "VaultPlace": {
       "description": "Where an item of the vault may go (R-317).",
       "oneOf": [
         { "$ref": "#/$defs/SitePlace" },
         { "$ref": "#/$defs/PersonPlace" },
         { "$ref": "#/$defs/ServicePlace" },
-        { "$ref": "#/$defs/CommandPlace" }
+        { "$ref": "#/$defs/CommandPlace" },
+        { "$ref": "#/$defs/DocumentPlace" },
+        { "$ref": "#/$defs/ReaderPlace" }
       ]
     },
     "CardLimit": {
@@ -1330,7 +1440,20 @@
         "version": { "type": "integer", "minimum": 1 },
         "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 20 },
         "place": { "$ref": "#/$defs/VaultPlace" },
-        "account": { "type": "string", "maxLength": 128 }
+        "account": { "type": "string", "maxLength": 128 },
+        "payment": { "$ref": "#/$defs/Payment" }
+      }
+    },
+    "Payment": {
+      "description": "What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under \"Always\", as something is charged again or later, or somebody else had a word in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intent", "total", "currency"],
+      "properties": {
+        "intent": { "type": "string", "maxLength": 64 },
+        "total": { "type": "integer", "minimum": 1 },
+        "currency": { "type": "string", "maxLength": 3 },
+        "once": { "type": "boolean" }
       }
     },
     "VaultWord": {
@@ -1634,6 +1757,7 @@
         { "$ref": "#/$defs/OwnerRollback" },
         { "$ref": "#/$defs/OwnerHostedNotice" },
         { "$ref": "#/$defs/OwnerRetire" },
+        { "$ref": "#/$defs/OwnerRestore" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
@@ -1642,8 +1766,10 @@
         { "$ref": "#/$defs/OwnerHouseChoice" },
         { "$ref": "#/$defs/OwnerHouseCamera" },
         { "$ref": "#/$defs/OwnerHouseCameraSound" },
+        { "$ref": "#/$defs/OwnerHouseNetwork" },
         { "$ref": "#/$defs/OwnerLinkRelay" },
         { "$ref": "#/$defs/OwnerHealthKinds" },
+        { "$ref": "#/$defs/OwnerPlanLeave" },
         { "$ref": "#/$defs/OwnerSiteFill" },
         { "$ref": "#/$defs/OwnerCodeSource" },
         { "$ref": "#/$defs/OwnerTakeover" },

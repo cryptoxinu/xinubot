@@ -1,4 +1,4 @@
-import type { FileCandidate, FilesCard, Labels } from '@xinu/proto';
+import type { FileCandidate, FileVersion, FilesCard, Labels } from '@xinu/proto';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
@@ -7,9 +7,10 @@ import type { Store, Tx } from '../store/index.ts';
 import type { StoredFile } from '../voices/drafts.ts';
 import { without } from '../voices/without.ts';
 import { cardOf, inWords } from './card.ts';
+import type { MacWaits } from './mac-waits.ts';
 import type { Candidates, FileKey, Goal, Picks, Search } from './picks.ts';
-import { sourcesFor } from './sources.ts';
-import type { Asker, FileSource, OnlineAt } from './types.ts';
+import { shownName, sourcesFor } from './sources.ts';
+import type { Asker, Checked, FileSource, OnlineAt } from './types.ts';
 
 /** A larger file is not brought here (rule 15). */
 export const MOST_BYTES = 50 * 1024 * 1024;
@@ -43,11 +44,11 @@ const WORDS: Readonly<Record<Why, string>> = {
 /** The file that was tapped is not had, and why. `now`: what its place says of it since. */
 export class NotHad extends Error {
   readonly why: Why;
-  readonly now: Partial<FileKey>;
+  readonly now: Partial<Checked>;
   /** Of a file that no copy is made of: where the tools can read it. */
   readonly liesAt: string | OnlineAt | undefined;
 
-  constructor(why: Why, now: Partial<FileKey> = {}, liesAt?: string | OnlineAt) {
+  constructor(why: Why, now: Partial<Checked> = {}, liesAt?: string | OnlineAt) {
     super(WORDS[why]);
     this.why = why;
     this.now = now;
@@ -65,6 +66,7 @@ export interface AttachPort {
   attach(t: Tx, to: Extract<Goal, { kind: 'draft' }>, file: StoredFile, labels: Labels): { rev: number };
 }
 export interface HandParts {
+  macs?: MacWaits;
   clock: Clock;
   store: () => Store;
   picks: Picks;
@@ -81,8 +83,8 @@ export interface Handed {
   labels: Labels;
   cardId: string;
   draftRev?: number;
-  /** Where the file itself lies, when that is in a folder on this Mac or in an account with files. */
-  liesAt?: string | OnlineAt;
+  /** Where the file itself lies, when that is in an account with files. */
+  liesAt?: OnlineAt;
 }
 
 /** Takes a file that the owner has tapped, and nothing else: no function here is given a name, a place or a goal. */
@@ -108,7 +110,7 @@ export class Hands {
     mustBeMeant();
     const source = (this.#p.sources ?? sourcesFor)(this.#p.askerOf(s.runId)).find((x) => x.id === key.source);
     // Its folder, its account or its space is no longer one of this run.
-    if (source === undefined) throw new NotHad('not_allowed');
+    if (source === undefined || source.mac?.selection !== key.selection) throw new NotHad('not_allowed');
     const now = await reached(signal, () => source.check(key.ref, signal));
     if (typeof now === 'string') throw new NotHad(now);
     const isOther =
@@ -117,7 +119,6 @@ export class Hands {
       (key.digest !== undefined && now.digest !== undefined && now.digest !== key.digest);
     if (isOther) throw new NotHad('changed', now);
     const [path, online] = [source.pathOf?.(key.ref), source.onlineOf?.(key.ref)];
-    const liesAt = path ?? online;
     if (now.size > MOST_BYTES) throw new NotHad('too_large', {}, path);
     mustBeMeant();
     const fetching = { maxBytes: MOST_BYTES, signal, expected: now };
@@ -153,7 +154,7 @@ export class Hands {
       return {
         ...{ blob, name, size, labels, cardId },
         ...(draftRev === undefined ? {} : { draftRev }),
-        ...(liesAt === undefined ? {} : { liesAt }),
+        ...(online === undefined ? {} : { liesAt: online }),
       };
     });
   }
@@ -214,6 +215,8 @@ export class Hands {
         return 'stays';
       };
       const body = without(card.body, 'problem');
+      if ((action === 'look_when_on' || action === 'no_mac') && this.#p.macs)
+        return show(this.#p.macs.tap(t, s, body, action));
       if (action === 'more') {
         const all = s.candidates.shown;
         return show({ ...body, candidates: all, more: 0 });
@@ -277,26 +280,41 @@ export class Hands {
       const row = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([there.cardId]);
       if (row?.['state'] !== 'open') return;
       const before = JSON.parse(String(row['body'])) as FilesCard;
-      const next = picks.reopen(t, there, withNews(there, why));
+      const news = withNews(there, why);
+      const next = picks.reopen(t, there, this.#p.macs?.retry(t, there, news, why.why) ?? news);
       const rest = without(before, 'chosen');
-      const ids = new Set(before.candidates.map((f) => f.id));
-      const candidates = next.candidates.shown.filter((f) => ids.has(f.id));
+      const seen = new Set(before.candidates.map((f) => f.id));
+      // What the owner has not asked for with "more" yet stays behind it.
+      const behind = new Set(there.candidates.shown.map((f) => f.id).filter((id) => !seen.has(id)));
+      const candidates = next.candidates.shown.filter((f) => !behind.has(f.id));
       const body: FilesCard = {
         ...{ ...rest, candidates, more: next.candidates.shown.length - candidates.length },
-        problem: why.message,
+        looked: waitingPlaces(before, next.candidates),
+        problem:
+          why.why === 'unreachable' && next.candidates.later?.devices.some((d) => d.waiting)
+            ? 'Your Mac went offline. I will look again when it comes back.'
+            : why.message,
       };
       t.updateCard(there.cardId, { body, fallback: inWords(body, ownerZone(t)) });
     });
   }
   /** The same for a run that waits: its card is settled, so there is a new one. Null: nothing is left to choose from. */
   anew(t: Tx, s: Search, why: NotHad): { search: Search; body: FilesCard; fallback: string } | null {
-    const candidates = withNews(s, why);
-    if (candidates.shown.length === 0) return null;
+    const news = withNews(s, why);
+    const candidates = this.#p.macs?.retry(t, s, news, why.why) ?? news;
+    if (candidates.shown.length === 0 && !candidates.later?.devices.some((d) => d.waiting)) return null;
     const before = JSON.parse(
       String(t.prepare('SELECT body FROM cards WHERE id = ?').get([s.cardId])?.['body'] ?? '{"looked":[]}'),
     ) as FilesCard;
     const search = this.#p.picks.add(t, { ...s, candidates });
-    const body = cardOf(search, { looked: before.looked, problem: why.message, draft: before.draft });
+    const body = cardOf(search, {
+      looked: waitingPlaces(before, candidates),
+      problem:
+        why.why === 'unreachable' && candidates.later?.devices.some((d) => d.waiting)
+          ? 'Your Mac went offline. I will look again when it comes back.'
+          : why.message,
+      draft: before.draft,
+    });
     return { search, body, fallback: inWords(body, ownerZone(t)) };
   }
 
@@ -311,7 +329,10 @@ export class Hands {
   }
 }
 
-/** One that is gone or closed to us goes from the list. One that changed is known as it is now, so a new tap can mean it. */
+/**
+ * One that is gone or closed to us goes from the list. One that changed is shown and known as it is now, under another id,
+ * so that a tap means what the card said when it was made.
+ */
 function withNews(s: Search, { why, now }: NotHad): Candidates {
   const { picked, candidates: c } = s;
   if (picked === null) return c;
@@ -323,20 +344,49 @@ function withNews(s: Search, { why, now }: NotHad): Candidates {
   }
   if (why !== 'changed') return c;
   const { version, digest, size = picked.size } = now;
-  const { id, source, ref, name } = picked;
+  const { id: wasId, source, ref } = picked;
+  const id = nextId(wasId);
+  const name = now.name === undefined ? picked.name : shownName(now.name);
   const known: FileKey = {
     ...{ id, source, ref, name, size },
+    ...(picked.selection === undefined ? {} : { selection: picked.selection }),
     ...(version === undefined ? {} : { version }),
     ...(digest === undefined ? {} : { digest }),
   };
-  return { ...c, keys: c.keys.map((k) => (k.id === id ? known : k)) };
+  const asItIs = <F extends FileVersion>(f: F): F =>
+    f.id !== wasId
+      ? f
+      : {
+          ...{ ...f, id, name, size: Math.max(0, Math.round(size)) },
+          ...(now.changedAt === undefined ? {} : { changedAt: Math.max(0, Math.round(now.changedAt)) }),
+        };
+  const shown = c.shown.map((f): FileCandidate => {
+    const isAway = f.id === wasId ? now.notDownloaded : f.notDownloaded;
+    return {
+      ...{ ...without(asItIs(f), 'notDownloaded'), versions: f.versions.map(asItIs) },
+      ...(isAway === true ? { notDownloaded: true } : {}),
+    };
+  });
+  return { shown, keys: c.keys.map((k) => (k.id === wasId ? known : k)) };
 }
+/** "1-2", then "1-2r2" and "1-2r3". */
+const nextId = (id: string): string =>
+  id.replace(/(?:r(\d+))?$/, (_, n: string | undefined) => `r${Number(n ?? 1) + 1}`);
 /** The other versions of a paper stay when one of them is gone, and the first of them stands for it then. */
 function withoutVersion(f: FileCandidate, id: string): FileCandidate[] {
   const versions = f.versions.filter((v) => v.id !== id);
   if (f.id !== id) return [{ ...f, versions }];
   const [next, ...rest] = versions;
   return next === undefined ? [] : [{ ...f, ...next, versions: rest }];
+}
+/** A pick can lose contact after a successful search. Keep the stop action available during the retry. */
+function waitingPlaces(before: FilesCard, candidates: Candidates): FilesCard['looked'] {
+  return before.looked.map((place) => {
+    const retry = candidates.later?.devices.find((d) => d.id === place.mac && d.waiting);
+    return retry
+      ? { ...place, waiting: true, found: 0, state: retry.changed ? place.state : 'offline' }
+      : place;
+  });
 }
 /** A place that does not answer now is no reason to say that the file is gone. */
 async function reached<T>(signal: AbortSignal, work: () => Promise<T>, online?: OnlineAt): Promise<T> {

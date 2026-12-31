@@ -1,11 +1,12 @@
+import { scheduledRepeat } from './text-work.ts';
 import { reasonsIn } from './asks.ts';
 import { ownerZone, dayOf } from '../engine/zone.ts';
 import type { Case } from './case.ts';
 import { isFirstContact } from './correspondents.ts';
-import { type Copy, earlierCopies, reachesTooMany } from './duplicates.ts';
+import { type Copy, earlierCopies, pressCopies, reachesTooMany } from './duplicates.ts';
 import type { AccessAnswer } from './kinds.ts';
 import { speaksOfItself } from './own-voice.ts';
-import { floorRules, nameOfOwner } from './registries.ts';
+import { floorRules, isPurchase, nameOfOwner } from './registries.ts';
 import { mcpServer, settingOf } from './settings.ts';
 import type { Fired } from './steps.ts';
 import type { Risk } from './types.ts';
@@ -48,6 +49,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
 
   if (settingOf(t, { bot: run.bot, space: run.space, tool: a.tool, operation: a.operation }) === 'always_ask')
     add('always_ask');
+  if (isPurchase(c.where)) add('money');
   for (const risk of a.risks) if (!ELSEWHERE.has(risk)) add(risk);
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
   if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');
@@ -66,12 +68,13 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
     if (strangers || (c.recipients.length === 0 && c.send?.channel !== 'x')) add('first_contact');
     const id = {
       ...{ ...c.keys, bare: a.bare ?? null, intentId: a.intentId ?? '' },
+      ...(a.writtenAt === undefined ? {} : { writtenAt: a.writtenAt }),
       ...{ actionId: a.actionId ?? null, send: c.send },
     };
     if (reachesTooMany(t, id, c.recipients, now)) add('same_text');
-    copies = earlierCopies(t, id, now);
-    for (const copy of copies) reasons.add(copy.rule);
-  }
+    copies = earlierCopies(t, id, now).filter((copy) => !scheduledRepeat(c, copy));
+  } else if (a.xPosts !== undefined) copies = pressCopies(t, a.intentId, a.actionId);
+  for (const copy of copies) reasons.add(copy.rule);
 
   if (c.work?.answer === 'ask') for (const id of c.work.ruleIds) reasons.add(id);
   for (const fn of floorRules(c.where)) {

@@ -35,6 +35,14 @@ import XinuProtocol
     return event(n, .messageCreated(MessageCreated(message: line)))
   }
 
+  /// To look for words the app asks for the whole talk. One more than the largest number ended the app.
+  @Test func theWholeTalkIsReadWithoutALimit() async throws {
+    let all = try await store.thread(thread).all.map(\.id)
+    #expect(!all.isEmpty)
+    let whole = try await store.thread(thread, limit: .max)
+    #expect(whole.all.map(\.id) == all && !whole.more)
+  }
+
   @Test func theJobStaysTheRunOfItsTalkWhileAnotherAnswers() async throws {
     let talk = try await store.thread(thread)
     #expect(talk.run?.id == "run_job")

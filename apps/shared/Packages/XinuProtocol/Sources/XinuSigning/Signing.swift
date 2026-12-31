@@ -181,7 +181,7 @@ public enum SignedBody: Sendable, Equatable {
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, rollback, restart, device, mandate, takeover, export, call, retire
+  case release, rollback, restart, device, mandate, takeover, export, call, retire, restore
   case unlock, lock, pin
   case hostedNotice = "hosted_notice"
   case approvalSeries = "approval_series"
@@ -191,6 +191,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case houseChoice = "house_choice"
   case houseCamera = "house_camera"
   case houseCameraSound = "house_camera_sound"
+  case houseNetwork = "house_network"
   case vaultSetup = "vault_setup"
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"
@@ -201,6 +202,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case healthKinds = "health_kinds"
   case ownerPlace = "owner_place"
   case codeSource = "code_source"
+  case planLeave = "plan_leave"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

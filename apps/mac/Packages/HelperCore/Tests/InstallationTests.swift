@@ -159,13 +159,14 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     let (digest, other) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64))
     var here = ThisInstallation.Here(
       state: .starting, version: "1.0.0", daemonKeyHash: String(repeating: "d", count: 43),
-      linkId: nil, startedAt: now, agreed: .init(version: "1.1.0", digest: digest))
+      linkId: nil, startedAt: now,
+      agreed: .init(version: "1.1.0", digest: digest, commit: String(repeating: "f", count: 40)))
     try one.write(here, at: now)
     #expect(try shared.status()?.state == .starting && shared.status()?.installId == nil)
     var said = InstallationReport(
       installId: UUID().uuidString.lowercased(), daemonKeyHash: "x", fresh: true, actsWritten: 0,
       ready: other)
-    one.report(said)
+    one.report(said, at: now)
     here.state = .running
     try one.write(here, at: now + 1)
     let first = try #require(try shared.status())
@@ -174,18 +175,19 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     #expect(first.daemonKeyHash == here.daemonKeyHash)
     said.ready = digest
     said.retire = HostedRetire(choice: .discard)
-    one.report(said)
+    one.report(said, at: now)
     try one.write(here, at: now + 2)
     let second = try #require(try shared.status())
+    #expect(second.proofAt == now && second.proofCommit == here.agreed?.commit)
     #expect(second.ready == .init(version: "1.1.0", digest: digest))
     #expect(second.state == .retiring && second.retire?.choice == .discard)
     // Once every service was told, that is the last word of one that is being removed.
     said.ended = true
-    one.report(said)
+    one.report(said, at: now)
     try one.write(here, at: now + 2)
     #expect(try shared.status()?.state == .stopped)
     said.ended = nil
-    one.report(said)
+    one.report(said, at: now)
     try one.write(here, at: now + 2)
     // The same again is written only when it is about to look old.
     try one.write(here, at: now + 3)
@@ -218,6 +220,35 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     #expect(try host.secrets.backupKey() == nil)
     _ = try await put(text, nil)
     #expect(try host.secrets.backupKey() == bundle)
+  }
+
+  @Test("backup.incoming: the key of a copy that comes back lies beside the one in force")
+  func incomingKey() async throws {
+    let shared = try Shared()
+    defer { shared.clean() }
+    let host = try TestHost(
+      installation: ThisInstallation(shared.record, paths: shared.paths))
+    let session = try await session(host)
+    func bundle(_ mark: String) -> KeyBundle {
+      KeyBundle(
+        ageIdentity: "AGE-SECRET-KEY-1\(mark)", macKey: String(repeating: mark, count: 43),
+        fingerprint: "age1\(mark)", vaultPoint: "point \(mark)")
+    }
+    try host.secrets.keepBackupKey(bundle("A"))
+    let before = host.vault.items.withLock { $0 }
+    let text = String(decoding: try JSONEncoder().encode(bundle("B")), as: UTF8.self)
+    let params: JSONObject = ["name": .string("backup.incoming"), "value": .string(text)]
+    _ = try await session.answer(.systemSecretPut, .object(params))
+    #expect(try host.secrets.backupKey() == bundle("A"))
+    #expect(try host.secrets.incomingKey() == bundle("B"))
+    // Closed, nothing of it is left.
+    _ = try await session.answer(
+      .systemSecretDelete, .object(["name": .string("backup.incoming")]))
+    #expect(host.vault.items.withLock { $0 } == before)
+    // On a Mac of the owner's no device hands one over.
+    #expect(throws: HelperFailure.self) {
+      try host.secrets.put("backup.incoming", .string(text))
+    }
   }
 
   @Test("registry.marker_wins: the first start stores the record, and no other will do after it")

@@ -1,20 +1,26 @@
 import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
 import type { JsonObject, NewBotAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import {
   validateComputerChanged,
   validateComputerInfo,
+  validateFindStateAnswer,
+  validateModelLeavesAnswer,
   validateNoticeCard,
   validateReadyDone,
   validateSecondOpinionAsked,
 } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { Finds } from '../../src/finders/book.ts';
+import { BILL } from '../finders/support/lab.ts';
 import { switchOff, withSteps } from '../health-days/support/lab.ts';
 import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
+import { planDaemon, planSignIn } from '../support/plan-daemon.ts';
 import { SCREEN } from '../support/scripted-source.ts';
 import { cards } from '../support/two-models.ts';
 import type { World } from './part.ts';
@@ -22,7 +28,7 @@ import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
 import { RENAMES } from './parts/views.ts';
-import { NO_LOCK, type Said, allEvents } from './said.ts';
+import { NO_LOCK, NO_MESSAGES, type Said, allEvents, listens } from './said.ts';
 import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
@@ -39,6 +45,10 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /installation/ready': HOSTED,
   'POST /installation/retire': HOSTED,
   'POST /backup/relay/carried': HOSTED,
+  'POST /restore/staging': HOSTED,
+  'PUT /restore/staging/{name}': HOSTED,
+  'POST /restore/staging/place': HOSTED,
+  'POST /restore/staging/close': HOSTED,
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
@@ -47,6 +57,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
   ...{ 'POST /lock/unlock': NO_LOCK, 'POST /lock/pin': NO_LOCK, 'POST /lock/requests/{id}': NO_LOCK },
+  ...{ 'POST /text-orders/{id}/sign': NO_MESSAGES, 'POST /text-orders/{id}/revoke': NO_MESSAGES },
   'POST /accounts/{id}/x-looked': 'only for an account at X, and here there is none',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
@@ -106,6 +117,23 @@ async function doesMore(w: World): Promise<void> {
   const soul = 'bots/travel/SOUL.md';
   const steps: Record<string, () => Promise<unknown>> = {
     ledger: () => phone.call('POST', '/sync/ledger', { entries: [] }),
+    today: () => phone.call('POST', '/today/device', {}),
+    async noticing() {
+      // No mailbox is connected here. Offer one bill after packing, then answer it as the phone does.
+      const finds = new Finds(d.host);
+      const now = d.host.clock.now();
+      const day = 24 * 60 * 60_000;
+      const bill = { ...BILL, showsAt: now, clock: now + 10 * day, endsAt: now + 24 * day };
+      assert.equal(
+        d.store.tx((t) => finds.offer(t, bill)),
+        'made',
+      );
+      const id = only("SELECT id FROM finds WHERE kind = 'bill'");
+      const answer: unknown = await phone.change('POST', `/finds/${id}/state`, { state: 'dismissed' });
+      assert.ok(validateFindStateAnswer(answer));
+      assert.deepEqual([answer.find.id, answer.find.state], [id, 'dismissed']);
+      assert.deepEqual(await phone.change('POST', '/finds/noticing', { on: false }), { on: false });
+    },
     async computer() {
       const path = `/computers/${SCREEN}`;
       const asleep = await phone.change('POST', `${path}/stop`);
@@ -262,6 +290,33 @@ async function doesMore(w: World): Promise<void> {
   for (const [name, does] of Object.entries(steps))
     await does().catch((e: unknown) => faults.push(new Error(`${name} does not work`, { cause: e })));
   if (faults.length > 0) throw new AggregateError(faults);
+}
+
+/** A separate sign-in for the two answers that need a plan. The kept installation uses its key throughout. */
+export async function saidWithPlan(t: TestContext): Promise<Said[]> {
+  const d = await planDaemon(t, [], { force: false });
+  try {
+    assert.equal(await d.host.need('scheduler'), 'ready');
+    const heard = listens(d.phone);
+    const account = planSignIn(d);
+    const work = { kind: 'all' };
+    const authority = d.phone.own({ kind: 'plan_leave', account, work, turnsPerDay: 20 });
+    const granted: unknown = await d.phone.change('PUT', '/models/leaves', {
+      authority: authority as unknown as JsonObject,
+    });
+    assert.ok(validateModelLeavesAnswer(granted));
+    assert.deepEqual(granted.plans[0]?.leaves, [{ work, turnsPerDay: 20, usedToday: 0 }]);
+    const takenBack: unknown = await d.phone.change('POST', '/models/leaves/less', {
+      account,
+      work,
+      turnsPerDay: 0,
+    });
+    assert.ok(validateModelLeavesAnswer(takenBack));
+    assert.deepEqual(takenBack.plans[0]?.leaves, []);
+    return heard;
+  } finally {
+    await d.stop();
+  }
 }
 
 /** Everything that the daemon has said while the installation was made, and while the owner does a little more. */

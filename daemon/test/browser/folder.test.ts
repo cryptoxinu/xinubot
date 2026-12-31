@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Chrome } from '../../src/browser/chrome/chrome.ts';
 import { ProfileFolder } from '../../src/browser/chrome/folder.ts';
+import type { ChromeGroup } from '../../src/browser/chrome/group.ts';
 import {
   type Proc,
   familyOf,
@@ -134,6 +135,44 @@ test('folder.group: what has lost its parent is still ours, and a number that so
   const again = g.clear();
   await clock.advance(1000);
   assert.deepEqual([await again, s.ended], ['other', [75]]);
+});
+
+test('folder.birth: a helper that was seen before it had its own program stays ours, and is ended', async (t) => {
+  const { clock, s, now, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never(), chrome, marker);
+  const helper = proc(72, 71, 71);
+  s.ps = [proc(71, process.pid), helper];
+  await f.processes();
+  // The same one, a moment later. The other one only has its number.
+  s.ps = [proc(71, process.pid), { ...helper, executable: '/Apps/Chrome Helper' }];
+  assert.deepEqual(
+    (await f.processes()).map((p) => p.pid),
+    [71, 72],
+  );
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended], ['gone', [71, 72]]);
+
+  const g = folder();
+  g.begins(never(), chrome, marker);
+  s.ps = [proc(81, process.pid), proc(82, 81, 81)];
+  await g.processes();
+  s.ps = [{ ...proc(82, 1, 82, now), startedMicros: 43, executable: '/Apps/Chrome Helper' }];
+  const again = g.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await again, s.ended], ['other', [71, 72]]);
+});
+
+test('folder.unseen: what a Chrome leaves that ended before the first look is ours by the group that we hold', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  const group = { id: 71, forget: () => undefined } as unknown as ChromeGroup;
+  f.begins(Promise.reject(new Error('it ended')), chrome, marker, clock.now(), group);
+  s.ps = [proc(72, 1, 71), proc(80, 1)];
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended, s.ps.map((p) => p.pid)], ['other', [72], [80]]);
 });
 
 test('folder.evidence: that nothing is there is no end of a launch that can still come', async (t) => {
@@ -461,6 +500,38 @@ test('folder.hardlink: only the same file and the child of this launch qualify',
   assert.equal(sameProcess({ ...main, pin }, main), false);
   assert.equal(await f.clear(), 'other');
   assert.deepEqual(s.ended, []);
+});
+
+test('folder.renamed: a Chrome that was seen before its program got a second name stays ours, and is ended', async (t) => {
+  const { clock, s, proc, folder, records } = mac(t);
+  const trusted = join(records, 'Chrome');
+  const alternate = join(await fs.realpath(records), 'other', 'Chrome');
+  await fs.mkdir(join(records, 'other'));
+  await fs.writeFile(trusted, 'one');
+  const f = folder();
+  f.begins(never(), pinExecutable(trusted), marker);
+  const main = { ...proc(71, process.pid), executable: trusted };
+  s.ps = [main];
+  assert.deepEqual(await f.processes(), [main]);
+  await fs.link(trusted, alternate);
+  const renamed = { ...main, executable: alternate };
+  // Another start, another account and another file under that name are still somebody else.
+  for (const change of [{ startedMicros: 43 }, { uid: -1 }, { executable: import.meta.filename }]) {
+    s.ps = [{ ...renamed, ...change }];
+    assert.deepEqual(await f.processes(), []);
+  }
+  await fs.rename(alternate, `${alternate}.kept`);
+  await fs.writeFile(alternate, 'one');
+  s.ps = [renamed];
+  assert.deepEqual(await f.processes(), []);
+  await fs.rename(`${alternate}.kept`, alternate);
+  // A helper that is first seen after that comes with it.
+  const helper = proc(72, 1, 71);
+  s.ps = [renamed, helper];
+  assert.deepEqual(await f.processes(), [renamed, helper]);
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended, f.occupied], ['gone', [71, 72], false]);
 });
 
 test('folder.hardlink: missing files, symbolic links and replacements give no ownership', async (t) => {

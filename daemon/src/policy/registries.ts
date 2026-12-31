@@ -14,7 +14,12 @@ export type FloorRule = (a: ProposedAction) => readonly Ask[];
 /** Reads who has access to the place that a target names. */
 export type StoreAccessRule = (target: JsonObject) => Promise<StoreAccess>;
 /** What is found out of a folder before the owner is shown its sheet: who else may have it. */
-export type FolderPlace = (path: string) => Promise<{
+export type FolderPlace = (
+  path: string,
+  choice?: string,
+  verified?: (id: string) => void,
+) => Promise<{
+  hostChoice?: string;
   place: 'own' | 'copied' | 'shared' | 'unknown';
   copiedBy?: string;
 }>;
@@ -41,8 +46,8 @@ export interface WorkSays {
 }
 /** What came of a call. `failed` without a code: its tool says no more than that. */
 export type WorkCame = { is: 'done' } | { is: 'unknown' } | { is: 'failed'; code?: ErrorCode };
-/** The rule in the owner's own words; or, where the order of the work speaks and no rule, a sentence of ours. */
-export type WorkWords = { work: string; rule: string } | { work: string; sentence: string };
+/** The rule in the owner's own words, with a sentence on what code cannot tell of this very call; or, where the order of the work speaks and no rule, a sentence of ours. */
+export type WorkWords = { work: string; rule: string; unsure?: string } | { work: string; sentence: string };
 /** The rules that the owner gave for a kind of work, which hold over every mode, grant and setting (R-606). */
 export interface WorkRules {
   /** Whether the owner gave any rule for what this run works on. */
@@ -151,6 +156,7 @@ const audiences = new Registry<string, Rule<AudienceRule>>('audience of an effec
 const manifests = new Registry<'manifest', AccessManifest>('manifest of full access');
 const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
 const gated = new Registry<string, Rule<true>>('helper-gated operation');
+const purchases = new Registry<string, Rule<true>>('operation that pays');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
 const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
 const groups = new Registry<'groups', ContactGroups>('groups of contacts');
@@ -346,6 +352,13 @@ export function registerHelperGated(tool: string, operation: string, kind: Accou
   gated.add(placeKey(rule), rule);
 }
 export const isHelperGated = (w: Where): boolean => matching(gated, w).length > 0;
+
+/** The one operation that may pay (R-706). Code reads the page and states the sum; any other payment stays a hard block. */
+export function registerPurchase(tool: string, operation: string): void {
+  const rule = { tool, operation, kind: null, fn: true as const };
+  purchases.add(placeKey(rule), rule);
+}
+export const isPurchase = (w: Where): boolean => matching(purchases, w).length > 0;
 
 /** Answers false when a run that nobody attends may have no effect outside (R-084). `act` is the same for the same act. */
 export function setUnattendedGate(fn: UnattendedGate): void {

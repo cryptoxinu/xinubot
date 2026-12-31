@@ -143,6 +143,27 @@ import XinuSync
     check(list(model(house)), "rooms-none")
   }
 
+  /// The question at the first search, on the page after a change, and the quiet way after a no (R-464, R-628).
+  @Test(arguments: Self.sizes) func whetherThisIsHome(size: DynamicTypeSize) {
+    func house(_ asks: HouseNetwork.Asks, _ passing: Bool? = nil) -> SampleHouse {
+      var house = asks == .first ? SampleHouse() : SampleHouse.small()
+      house.change { view in
+        view.place = asks == .first ? .unknown("unknown") : .away
+        for index in view.parts.indices { view.parts[index].reach = .away }
+        view.network = HouseNetwork(
+          mark: "m", link: .wifi, since: SampleHouse.evening - 3 * 86_400_000, asks: asks,
+          passing: passing)
+      }
+      return house
+    }
+    for (asked, name) in [(house(.first), "home-first"), (house(.first, true), "home-passing")] {
+      let rooms = model(asked)
+      check(step(rooms, AddingModel(rooms: rooms)), name, size, width: 393)
+    }
+    check(list(model(house(.changed))), "home-changed", size)
+    check(list(model(house(.no))), "home-no", size)
+  }
+
   @Test(arguments: Self.sizes) func theStripOnHome(size: DynamicTypeSize) {
     check(
       RoomsStrip(model: model(.design())) {}.padding(.vertical, Space.l), "strip", size, width: 393)

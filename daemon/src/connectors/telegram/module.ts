@@ -7,6 +7,7 @@ import { registerSender } from '../../outbound/senders.ts';
 import { registerFacts, registerFloor, registerSubjectRule, signature } from '../../policy/index.ts';
 import { itemsInForce } from '../../policy/signed-items.ts';
 import { TELEGRAM_KEYS, setupIn } from '../../policy/telegram-items.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { registerDigestGaps } from '../../tools/cards/digest.ts';
@@ -18,6 +19,7 @@ import { changeRow, findRow } from '../../connections/rows.ts';
 import { AccountWork } from '../shared/account-work.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { TELEGRAM, botOf } from './account.ts';
+import { AppOnly } from './app-only.ts';
 import { BotBackend } from './bot/backend.ts';
 import { BotClient } from './bot/client.ts';
 import { telegramGaps } from './bot/gaps.ts';
@@ -69,7 +71,7 @@ export function telegramModule(o: {
       'revocationLedger',
       'signals',
     ],
-    wants: ['connections', 'guardedDialer', 'protection'],
+    wants: ['connections', 'guardedDialer', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -134,13 +136,17 @@ export function telegramModule(o: {
       );
       registerDigestGaps(telegramGaps(store));
 
-      const out = new TelegramSender({ clock, store, telegram, mask });
+      const appOnly = new AppOnly();
+      const out = new TelegramSender({ clock, store, telegram, mask, appOnly });
       sender = out;
       registerSender(TELEGRAM, out);
-      registerSendFacts(TELEGRAM, telegramFacts({ store }));
+      registerSendFacts(TELEGRAM, telegramFacts({ store, appOnly }));
       registerSubjectRule('draft_message', 'send', TELEGRAM, telegramSubjects);
       // Each message is the owner's own word, whatever the mode is and whatever was allowed before (rule 7).
-      registerFloor('draft_message', 'send', TELEGRAM, () => [signature('always_ask')]);
+      registerFloor('draft_message', 'send', TELEGRAM, ({ tells }) => [
+        signature('telegram'),
+        ...(tells === undefined ? [] : [signature('health_or_money')]),
+      ]);
       registerThreadSource(TELEGRAM, telegramThreads({ telegram, mask }));
       registerTargetBuilder(TELEGRAM, telegramTargets({ telegram, mask }));
 

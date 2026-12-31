@@ -98,7 +98,7 @@ Trial data only. No real account is connected.
 | L90a | Screens that bots compose: the kit | in_audit | | t3/kit-drawing | | | Part 1 (the format, the check, the examples): full suite on GitHub, Swift tests of the kit, cards and screens, 2026-12-24 | | | Merged. Left: a look by a person |
 | L92a | The house in the daemon | done | | t3/house | | | Full suite on GitHub's Linux, Swift tests of the protocol, cards, sync and screens, 2026-12-24; ten minutes at rest with 40 devices: `xinu-house` 130 to 133 MB, 0.18% of a core, the store unchanged; 40 parts that tell for a day: under 5 MB. HS-1 to HS-20 are closed, each with a test | first look: HS-1 to HS-16; second look: HS-17 to HS-20 | | Everything runs against simulated devices on loopback. On 200 unseen sentences 157 right, 0 wrong. One driver, `matter`. Not part of the Phase 2 gate. Repaired on 2026-12-25 (changes 693 to 695): the house ends whatever step failed, a port in use no longer fails a pairing, a time-out is not called a wrong code |
 | L92i | The house: Rooms on the iPhone and the Mac | done | | t3/house-hold | | | Full suite on GitHub's Linux; the packages of the apps on a Mac and in the simulator; 15 screen tests with rule 99 measured; one lamp added, switched and told through the whole daemon, and a lock that locks, sticks and says nothing, 2026-12-24; a lock behind a bridge that does not reach it, and a valve that does not know, 2026-12-25 | closed | | Against the simulated house. Open of the gate: a tap from a real phone, and on the Mac the mark at the foot of the sidebar that opens Rooms, which waits for the new shell of the Mac app |
-| L92j | The house: his own house | in_audit | | | | | | | | Merged, and switched off. Left: E25, then a real lamp |
+| L92j | The house: his own house | in_audit | | | | | | | | Merged, and switched off. The question whether this is home is built (CHANGES 2174). Left: E25, then a real lamp. See `lanes/L92j-real-home.md` |
 | L45a | Workbooks and documents: read | done | | t3/documents-read | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | More forms of bank files and merged cells follow with L45b |
 | L48a | Files and pictures: in the apps | in_audit | | t3/files-two | | | | | | On one branch with L48b |
 | L48b | Files and pictures: reading | in_audit | | t3/files-two | | | | | | On one branch with L48a |
@@ -141,7 +141,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L92d | The house: the helped way | open | | | | | | | | Begun. Left: the makers themselves |
 | E10 | File jobs by library on the locked host | open | | | | | Partial: `spike-results/E10.md` | n/a | | Measured unlocked and locked on a virtual Mac. Open: the locked run on the host itself (`spikes/E10/locked.sh`), which also settles the careful reading of scans. Until then no job runs while the host is locked |
 | L50a | File jobs: the frame and a checked new PDF | in_audit | | t3/file-jobs | | | | | | Four kinds: pages, words behind a scan, pictures, compare. They work unlocked; one constant opens them for the locked host after E10 |
-| L50b | File jobs: blacking out, drafts and the hand-off | open | | | | | |  | | Written, not merged |
+| L50b | File jobs: blacking out, drafts and the hand-off | in_audit | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
 | L41a | Systems a bot builds | open | | | | | | | | A part is merged. Left: packages, steps of a model, triggers beside the clock |
 | L90b | Screens that bots compose: kept and live | in_audit | | | | | | | | Merged. |
 | L41b | Pages and small apps of a system | open | | | | | | | | Written, not merged |
@@ -179,7 +179,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
 | L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
-| L51a | Documents: compose to PDF | open | | | | | |  | | Written, not merged |
+| L51a | Documents: compose to PDF | in_audit | | | | | |  | | After L45b and L50a. First slice: the contract through every step, with the maker of L45b. The rest is named in CHANGES 1284 |
 | E28 | A provider that only reads, for money | open | | | | | Part from published pages done, nothing measured: `spike-results/E28.md` | n/a | | The measured part needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
 | L43a | Money: views | in_audit | | t3/money-rows | | | | | | Merged. Left: a real export of a bank. A connection waits for E28 |
 | L46a | Web errands: a prepared form | in_audit | | | | | | | | Merged, and switched off. Left: whole errands on invented sites |
@@ -192,7 +192,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
 | E23 | Is the frame of a free page closed | open | | | | | | n/a | | Measured on a rented Mac and in the simulator: yes for the form of R-625. Left: the owner's ten minutes with a real iPhone (`spikes/E23/OWNER-STEPS.md`) |
 | L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |
-| L92k | The house: the owner's look at a camera | open | | | | | | | | Written, not merged |
+| L92k | The house: the owner's look at a camera | open | | | | | | | | The fake camera, and the cameras of a Home Assistant for the owner and for a bot (2150). A real one is still to be looked through. R-639, R-726 |
 | E26 | The phone as the one that pairs | open | | | | | Read on paper, not measured: `spike-results/E26.md` | n/a | | On paper no reason to drop L92f. The sitting of 45 minutes on a real iPhone, with two Matter test devices and a border router, after L92j, decides whether it is built: `spikes/E26/README.md` |
 
 ## Phase 5: phone polish and extension
@@ -210,7 +210,7 @@ Ends with the milestone "Extended".
 | L25d | Phone app: a real alarm | in_audit | | | | | | | | The Swift part is not compiled yet, and one alarm in silent mode on a phone is still to be tried. R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
 | L25e | Phone app: four health numbers | open | | | | | | | | Written, not merged |
 | L25f | Phone app: the phone's place for one question | open | | | | | | | | Written, not merged |
-| L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
+| L51b | Documents: Word templates, decks, forms, the returned signed file | in_audit | | | | | |  | | `CHANGES.md`, entry 1808 |
 | L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
 | L89g | Tasks: show me once | todo | | | | | | | | After L89f and L54 (R-385) |
@@ -221,7 +221,7 @@ Ends with the milestone "Extended".
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | open | | | | | | | | Written, not merged. Left: one real post |
 | L97 | Calls to businesses | open | | | | | | | | Written, not merged. Left: a provider and a number |
-| L98 | How the owner decides | review | | `wave28/knows-me` | | | | | | Brief `lanes/L98-knows-me.md`; R-695, R-696 |
+| L98 | How the owner decides | in_audit | | `wave28/knows-me` | | | | | | Brief `lanes/L98-knows-me.md`; R-695, R-696 |
 | L60a | The bot's Mac: the machine | in_audit | | t3/own-mac-host-e11-l60a | | | | | | Merged, and switched off. Left: the rest of E11 on the host |
 
 ## Phase 6: reach

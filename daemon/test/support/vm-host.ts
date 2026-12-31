@@ -12,6 +12,8 @@ export class VmHost {
   starts: HelperParams['vm.start'][] = [];
   wakes: HelperParams['vm.wake'][] = [];
   run: (Pick<HelperResults['vm.status'], 'stage' | 'resting' | 'inside'> & { attempt: number }) | null = null;
+  /** How far one that starts is at once. */
+  first: HelperResults['vm.status']['stage'] = 'started';
   about: Partial<HelperResults['vm.precheck']> = { guestSpace: 'work', guestOs: '27.0' };
 
   readonly fixtures: FixtureMap = {
@@ -29,7 +31,7 @@ export class VmHost {
     'vm.start': (p) => {
       const asked = p as unknown as HelperParams['vm.start'];
       this.starts.push(asked);
-      this.run = { attempt: asked.attempt, stage: 'started' };
+      this.run = { attempt: asked.attempt, stage: this.first };
       return this.#order('start');
     },
     'vm.stop': () => {
@@ -81,8 +83,8 @@ export async function sign(d: WholeDaemon, { pendingId, diffDigest, policyVersio
     authority: { body, keyId: by.keyId, signature: by.sign(body) },
   });
 }
-/** The owner has signed that the bot may have a Mac of its own for Work. */
-export async function allowed(d: WholeDaemon): Promise<void> {
+/** The owner has signed that the bots of this space may have a Mac of their own. */
+export async function allowed(d: WholeDaemon, space: 'work' | 'personal' = 'work'): Promise<void> {
   await set(d, 'mac:licence_confirmed', { at: 1, text: SENTENCE });
-  assert.match(await set(d, 'mac:work:enabled', true), /own Mac for Work is switched on/);
+  assert.match(await set(d, `mac:${space}:enabled`, true), /own Mac for (?:Work|Personal) is switched on/);
 }

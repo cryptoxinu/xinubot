@@ -67,7 +67,8 @@ const isBundle = (name: string): boolean => /^(connector|mcp)$/.test(kindOf(name
 
 /** The forms of contracts, section 8. */
 function isSecret(name: string): boolean {
-  if (['daemon.identity', 'push.apns', 'backup.key'].includes(name)) return true;
+  if (['daemon.identity', 'push.apns', 'backup.key', 'backup.incoming', 'errands.key'].includes(name))
+    return true;
   const [kind = '', id = '', field, ...more] = name.split('.');
   if (more.length > 0 || !ACCOUNT.test(id)) return false;
   if (kind === 'site') return field !== undefined && ACCOUNT.test(field);
@@ -110,7 +111,7 @@ export class FakeHelper {
   readonly #dialled = new Set<string>();
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
-  readonly stage = new FakeStage();
+  readonly stage: FakeStage;
   readonly transport: HelperTransport;
   /** The keys, grants and rules that Xinu Host knows. */
   readonly memory: HostMemory;
@@ -159,6 +160,7 @@ export class FakeHelper {
     this.#o = o;
     this.memory = o.memory ?? new HostMemory();
     this.vault = o.vault ?? new FakeVault();
+    this.stage = new FakeStage(this.vault);
     const [ours, theirs] = o.stream === undefined ? duplexPair() : [o.stream, null];
     this.#stream = ours;
     this.transport = streamTransport(() => {
@@ -298,6 +300,7 @@ export class FakeHelper {
       if (method === 'cred.stage_seal') return { ...this.stage.seal(as<'cred.stage_seal'>()) };
       if (method === 'cred.release_for_fill')
         return this.stage.release(as<'cred.release_for_fill'>()) as unknown as Json;
+      if (method === 'cred.stage_keep') return this.stage.keep(as<'cred.stage_keep'>()) as unknown as Json;
       if (method === 'cred.stage_drop') return this.stage.drop(as<'cred.stage_drop'>());
     } catch (e) {
       if (e instanceof StageRefusal) throw new Refusal(e.code, e.message);
@@ -424,7 +427,7 @@ export class FakeHelper {
         this.secrets.set(name, str(p['value']));
         return { stored: true };
       case 'system.secret_delete':
-        if (!isSecret(name) || ['daemon.identity', 'backup.key', 'push.apns'].includes(name))
+        if (!isSecret(name) || ['daemon.identity', 'backup.key', 'push.apns', 'errands.key'].includes(name))
           throw new Refusal('policy_blocked', 'not a name to delete');
         this.secrets.delete(name);
         return { deleted: true };

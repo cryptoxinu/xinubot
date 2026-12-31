@@ -11,6 +11,7 @@ actor NoticeLine {
   /// Nobody else uses the way to the host, so it ends with this.
   private let isItsOwn: Bool
   private let notifier: any Notifier
+  private let files: (any OwnerFiles)?
   private let clock: any Clock<Duration>
   /// What the owner lets this device show (S2).
   private let preview: @Sendable (PushBody) -> PushNotice
@@ -26,7 +27,8 @@ actor NoticeLine {
   private var heard: ContinuousClock.Instant = .now
 
   init(
-    daemon: Daemon, isItsOwn: Bool, notifier: any Notifier, clock: any Clock<Duration>,
+    daemon: Daemon, isItsOwn: Bool, files: (any OwnerFiles)? = nil, notifier: any Notifier,
+    clock: any Clock<Duration>,
     preview: @escaping @Sendable (PushBody) -> PushNotice,
     isAttended: @escaping @Sendable () async -> Bool,
     onRevoked: @escaping @Sendable () async -> Void
@@ -34,6 +36,7 @@ actor NoticeLine {
     self.daemon = daemon
     self.isItsOwn = isItsOwn
     self.notifier = notifier
+    self.files = files
     self.clock = clock
     self.preview = preview
     self.isAttended = isAttended
@@ -156,6 +159,11 @@ actor NoticeLine {
   private func take(_ data: Data, on socket: any Socket) async throws {
     let decoder = JSONDecoder()
     switch (try? decoder.decode(Word.self, from: data))?.type {
+    case "files.request":
+      let frame = try decoder.decode(LiveFrame.self, from: data)
+      if case .filesRequest(let request) = frame.payload {
+        Task { [daemon, files] in await daemon.answerFiles(request, using: files) }
+      }
     case "show":
       let show = try decoder.decode(NoticeShow.self, from: data)
       await self.show(show)

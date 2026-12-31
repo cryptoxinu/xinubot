@@ -21,7 +21,10 @@ surfaces=YES
 for profile in XINU_SHARE_PROFILE XINU_WIDGETS_PROFILE; do
   grep -qE "^$profile[[:space:]]*=[[:space:]]*[^[:space:]]" "$names" || surfaces=NO
 done
-XINU_SURFACES="$surfaces" node tools/src/xcode-generate.ts
+# The door for the app Passwords is in it only where its profile is there, which is for trial E12.
+transfer=NO
+grep -qE "^XINU_CREDENTIALS_PROFILE[[:space:]]*=[[:space:]]*[^[:space:]]" "$names" && transfer=YES
+XINU_SURFACES="$surfaces" XINU_TRANSFER="$transfer" node tools/src/xcode-generate.ts
 apps/ios/Tools/archive.sh release-testing "$out"
 echo "The app is in $out."
 

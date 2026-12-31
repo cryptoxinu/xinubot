@@ -8,15 +8,18 @@ import type { Reader } from '../../src/engine/rows.ts';
 import { Quoted } from '../../src/errors.ts';
 import { isOnSheet, isSeenAlong, keptAlong, namesOn, sealed } from '../../src/errands/along.ts';
 import { appKeyOf, canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
-import { compare } from '../../src/errands/canonical.ts';
+import { compare, decimalOf } from '../../src/errands/canonical.ts';
 import { classOf, obligationOf } from '../../src/errands/controls.ts';
-import { mapOf } from '../../src/errands/map.ts';
+import { keptOf, mapOf } from '../../src/errands/map.ts';
+import { withButton } from '../../src/errands/pages.ts';
 import { keyOfPages } from '../../src/errands/earlier.ts';
 import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
-import { outcomeOf } from '../../src/errands/outcome.ts';
+import { passwordThatFits } from '../../src/errands/password.ts';
+import { outcomeOf, wentOn } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
-import type { Errand, ErrandRecord, KeptField, KeptPage, PageMap } from '../../src/errands/types.ts';
-import { requireAsSigned } from '../../src/errands/verify.ts';
+import { stepsGone } from '../../src/errands/store.ts';
+import type { Errand, ErrandRecord, KeptField, KeptPage, PageMap, Release } from '../../src/errands/types.ts';
+import { requireAsSigned, undecided } from '../../src/errands/verify.ts';
 import { referenceIn, saysReceived, stepIn, stepSaid } from '../../src/errands/words.ts';
 import type { KnownAnswer } from '../../src/trackers/answers.ts';
 
@@ -26,8 +29,8 @@ test('fill.read_back: a mask of the page is the same value, and another value is
     ['phone', '+44 7700 900123', '(0044) 7700-900-123'],
     ['phone', '0039 06 555 0100', '06 555 0100'],
     ['phone', '+1 202 555 0100', '(202) 555-0100'],
-    ['number', '1234.5', '1234.50'],
-    ['number', '1234', '1234'],
+    ['number', '1234.5', ' 1234.5'],
+    ['number', '9007199254740993', '9007199254740993'],
     ['date', '2027-04-23', '2027-04-23'],
     ['url', 'example.com/a', 'https://example.com/a/'],
     ['email', 'Robin@example.net', 'robin@example.net'],
@@ -44,6 +47,10 @@ test('fill.read_back: a mask of the page is the same value, and another value is
     ['phone', '+44 7700 900123', '900123'],
     ['number', '1234.5', '12345'],
     ['number', '1234', '1.234'],
+    // A page that writes a number its own way is not trusted with it, and one can be too long to be counted with.
+    ['number', '1234.5', '1234.50'],
+    ['number', '9007199254740993', '9007199254740992'],
+    ['number', '0.1', '0.10000000000000001'],
     ['date', '2027-04-03', '2027-03-04'],
     ['text', 'Robin Lark', 'Robin'],
     ['choice', 'de', 'DE'],
@@ -99,10 +106,22 @@ test('again: a request is where it goes and what it asks, and not what stands be
   assert.equal(keyOfPages(MAC, 'personal', []), null);
 });
 
+test('again: a number is the same one however it is written, and a digit that no computer counts with still tells', () => {
+  for (const [a, b] of [
+    ['1234.50', '1234.5'],
+    ['007', '7'],
+    ['+5', '5'],
+  ] as const)
+    assert.equal(decimalOf(a), decimalOf(b), `${a} ${b}`);
+  assert.notEqual(decimalOf('9007199254740993'), decimalOf('9007199254740992'));
+  assert.equal(decimalOf('twelve'), null);
+});
+
 const PLAIN: PaymentFacts = {
   ...{ fields: 0, frames: 0, amounts: 0, unreadable: 0, freeWords: [], chargeWords: [] },
 };
 const FREE = { ...PLAIN, freeWords: ['free of charge'] };
+const SITE = 'https://www.example.com';
 type SiteControl = FormFacts['controls'][number];
 const button = (name: string, more: Partial<SiteControl> = {}): SiteControl => ({
   ...{ ref: 'e1', name, class: 'write', submits: true },
@@ -126,20 +145,34 @@ test('booking.free: a booking is free only when the page says so and everything 
   assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, no), 'unknown');
   assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, { ...no, isDue: true }), 'payment');
 
-  // Free of charge or not, an account of the owner is not made without their yes.
-  assert.equal(obligationOf(FREE, [button('Create account')], no), 'unknown');
-  assert.equal(obligationOf(FREE, send, { ...no, makesAccount: true }), 'unknown');
+  // The owner has ordered the account and signs for it, so it is enough that the page says nothing of money.
+  for (const p of [FREE, PLAIN]) {
+    assert.equal(obligationOf(p, [button('Create account')], no), 'none');
+    assert.equal(obligationOf(p, [button('Continue')], { ...no, makesAccount: true }), 'none');
+  }
+  const account = { ...no, makesAccount: true };
+  assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, account), 'unknown');
+  assert.equal(obligationOf({ ...PLAIN, chargeWords: ['per month'] }, send, account), 'unknown');
+  assert.equal(obligationOf({ ...PLAIN, unreadable: 1 }, send, account), 'unknown');
+  assert.equal(obligationOf({ ...PLAIN, fields: 1 }, send, account), 'payment');
+  assert.equal(obligationOf(PLAIN, send, { ...account, isDue: true }), 'payment');
+  assert.equal(obligationOf(PLAIN, reserve, account), 'unknown');
+  assert.equal(obligationOf(FREE, [button('Change password')], no), 'unknown');
 
   const about = { step: null, known: {} };
   assert.equal(classOf(button('Reserve'), { ...about, obligation: 'none' }).class, 'final');
   assert.equal(classOf(button('Reserve'), { ...about, obligation: 'unknown' }).class, 'order');
-  // No word of anybody makes an order a button that a bot presses.
+  // Calling an order a normal submit never takes the question about the press away.
   const known = { reserve: 'final', 'buy now': 'final' } as const;
-  assert.equal(classOf(button('Reserve'), { step: null, known, obligation: 'payment' }).class, 'order');
+  assert.equal(classOf(button('Reserve'), { step: null, known, obligation: 'payment' }).orders, 'purchase');
   assert.equal(
-    classOf(button('Buy now', { class: 'order' }), { step: null, known, obligation: 'none' }).class,
-    'order',
+    classOf(button('Buy now', { class: 'order' }), { step: null, known, obligation: 'none' }).orders,
+    'purchase',
   );
+  const paid = { step: { at: 1, of: 2 }, known, obligation: 'payment' } as const;
+  assert.equal(classOf(button('Next'), paid).class, 'step');
+  assert.equal(classOf(button('Next', { class: 'order' }), paid).orders, 'purchase');
+  assert.equal(classOf(button('Sign', { class: 'sign' }), paid).orders, 'sign');
 });
 
 test('controls.class: "Continue" is a step only where the page says that more follows', () => {
@@ -158,6 +191,67 @@ test('controls.class: "Continue" is a step only where the page says that more fo
   // A date, a share and two counts at once say nothing of the form.
   for (const text of ['Open until 1/3', '2 of 3 people like it', 'Step 1 of 3 and then step 2 of 3'])
     assert.equal(stepSaid(text), null, text);
+});
+
+test('controls.account: a page for a new account is told from one that signs in and one that changes a password', () => {
+  type Asks = { type?: string; token?: string };
+  const [mail, secret]: Asks[] = [{ type: 'email' }, { type: 'password' }];
+  const read = (word: string, fields: readonly Asks[], more: object = {}): PageMap =>
+    mapOf(
+      {
+        ...{ snapshotId: 's', url: `${SITE}/a`, origin: SITE, text: '', signIn: 'form' },
+        ...{ sendsTo: [], documents: [], scripts: [], count: 1, sendsAt: [], along: [], loose: [] },
+        ...{ unread: 0, said: [], pressed: 'nothing', payment: PLAIN },
+        money: { said: [], count: 0, digest: '', isDue: false },
+        controls: [button(word, more)],
+        fields: fields.map(({ type, token }, i) => ({
+          ...{ ref: `f${i}`, key: `k${i}`, frameOrigin: SITE, label: `Field ${i}`, tag: 'input' },
+          ...{ inputType: type, required: true, visible: true, value: '' },
+          ...(token === undefined ? {} : { token }),
+        })),
+      } as unknown as FormFacts,
+      { key: MAC, formDigest: 'k', page: 1, classed: [], chosen: [] },
+    );
+  const fresh = { type: 'password', token: 'new-password' };
+  const old = { type: 'password', token: 'current-password' };
+  const is = (word: string, ...fields: (Asks | undefined)[]): string | undefined =>
+    read(
+      word,
+      fields.flatMap((f) => f ?? []),
+    ).wants;
+  assert.equal(is('Create account', mail, secret), 'account');
+  assert.equal(is('Sign up', mail, secret, secret), 'account');
+  assert.equal(is('Continue', mail, fresh), 'account');
+  assert.equal(is('Konto erstellen', secret), 'account');
+  assert.equal(is('Sign in', mail, secret), 'sign_in');
+  assert.equal(is('Anmelden', mail, secret), 'sign_in');
+  assert.equal(is('Create account', mail, old), 'sign_in');
+  assert.equal(is('Change password', secret, secret), 'password');
+  assert.equal(is('Save', old, fresh), 'password');
+  assert.equal(is('Save', secret, secret, secret), 'password');
+  assert.equal(is('Save', fresh, fresh), 'password');
+
+  // Its button is pressed by code, also where its word alone would be that of a password.
+  const signUp = read('Create account', [mail ?? {}, fresh]);
+  assert.deepEqual([signUp.button?.class, signUp.obligation], ['final', 'none']);
+  assert.deepEqual(
+    signUp.fields.map((f) => f.isNew),
+    [undefined, true],
+  );
+  const own = { class: 'password_change' } as const;
+  assert.equal(read('Submit', [mail ?? {}, fresh, fresh], own).controls[0]?.class, 'final');
+  assert.equal(read('Submit', [old, fresh], own).controls[0]?.class, 'order');
+  assert.equal(read('Submit', [old, fresh], own).controls[0]?.orders, undefined);
+});
+
+test('account.password: it fits what the page says of it, and no two are the same', () => {
+  const word = passwordThatFits([{}]) ?? '';
+  assert.match(word, /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[\w-]{20}$/);
+  assert.notEqual(word, passwordThatFits([{}]));
+  assert.equal(passwordThatFits([{ maxChars: 12 }, {}])?.length, 12);
+  assert.match(passwordThatFits([{ pattern: '[A-Za-z0-9!]{8,}' }]) ?? '', /^[A-Za-z0-9!]+$/);
+  assert.equal(passwordThatFits([{ maxChars: 6 }]), null);
+  assert.equal(passwordThatFits([{ pattern: '\\d{8}' }]), null);
 });
 
 test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page says that they are a step of the form', () => {
@@ -183,7 +277,7 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
         ],
         payment: { fields: 0, frames: 0, amounts: 0, chargeWords: [], freeWords: [], unreadable: 0 },
       } as unknown as FormFacts,
-      { key: MAC, formDigest: 'k', page: 1, classed: [] },
+      { key: MAC, formDigest: 'k', page: 1, classed: [], chosen: [] },
     ).wants;
   assert.equal(wants('Welcome back'), 'sign_in');
   assert.equal(wants('Step 1 of 2'), 'sign_in');
@@ -196,7 +290,6 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
   );
 });
 
-const SITE = 'https://www.example.com';
 const pageAfter = (text: string, more: { facts?: object; map?: object } = {}) => ({
   facts: {
     ...{ text, origin: SITE, said: [{ origin: SITE, text }] },
@@ -284,8 +377,122 @@ test('outcome.words: polite words are no receipt, and only a sentence that says 
     'Please check that your form is complete.',
     'Your request has been received. Something went wrong.',
     'Applications closed. We have received your message.',
+    // What somebody is told to do has not been done.
+    'Complete your application.',
+    'Your application is complete.',
+    'Submit your application.',
+    'Has your application been received?',
   ])
     assert.equal(saysReceived(text), false, text);
+});
+
+test('outcome.site_said: a word of failure that still stands there, and one of what is left to do, speak against a receipt', () => {
+  const thanks = 'Thank you, we have received your application.';
+  const o = { sent: ['f1'], receives: [SITE], before: [] as string[] };
+  assert.equal(outcomeOf(pageAfter(thanks), o).state, 'accepted');
+  for (const [notice, before] of [
+    // It stood there before the press already, and nobody has taken it away.
+    ['Something went wrong. Please try again.', true],
+    ['Something went wrong. Please try again.', false],
+    ['Complete your application.', true],
+    ['Complete your application.', false],
+  ] as const) {
+    const after = pageAfter(`${notice}\n${thanks}`);
+    const said = outcomeOf(after, { ...o, before: before ? [notice] : [] });
+    assert.equal(said.state, 'unconfirmed', `${notice} ${before}`);
+  }
+  assert.equal(outcomeOf(pageAfter('Complete your application.'), o).state, 'unconfirmed');
+});
+
+test('release.step: a page is the next one only when the one before it is known to have been taken', () => {
+  const o = { sent: ['f1'], page: 1, receives: [SITE] };
+  const next = { fields: [{ id: 'f2' }], page: 2 };
+  const is = (text: string, facts: object, map: object = next): string =>
+    wentOn(pageAfter(text, { facts, map }), o).is;
+  assert.equal(is('Step 2 of 3', {}), 'taken');
+  for (const facts of [
+    { lastRequest: { status: 500 } },
+    { lastRequest: { status: 429 } },
+    { lastRequest: undefined, pressed: 'unsure' },
+    { origin: 'https://other.example' },
+  ])
+    assert.equal(is('Step 2 of 3', facts), 'unknown', JSON.stringify(facts));
+  assert.equal(is('Something went wrong', {}), 'unknown');
+  assert.equal(is('Step 2 of 3', { lastRequest: { status: 422 } }), 'refused');
+  const same = { fields: [{ id: 'f1' }], page: 1 };
+  assert.equal(is('Step 1 of 3', {}, { ...same, errors: [{ text: 'Enter a name' }] }), 'refused');
+  assert.equal(is('Step 1 of 3', {}, same), 'unknown');
+  assert.equal(is('Step 1 of 3', { pressed: 'nothing', lastRequest: undefined }, same), 'nothing');
+
+  // What went out under an earlier sheet still counts once for its page.
+  const step = (rev: number, page: number): Release => ({
+    ...{ n: rev * 10 + page, rev, kind: 'step', page, fields: {}, state: 'done', at: 0 },
+  });
+  assert.equal(stepsGone([step(1, 1)], { rev: 1, page: 1 }), 1);
+  assert.equal(stepsGone([step(1, 1)], { rev: 2, page: 1 }), 0);
+  assert.equal(stepsGone([step(1, 1), step(1, 2), step(2, 1)], { rev: 2, page: 2 }), 1);
+});
+
+test('sheet.button: a sheet has the one button that is pressed, with what it adds and where it sends the page', () => {
+  const at = (path: string): string => `POST ${SITE}${path}`;
+  const adds = (value: string): NonNullable<SiteControl['sends']> => ({
+    ...{ name: 'role', text: value, digest: sha256Hex(value) },
+  });
+  const map = (controls: SiteControl[], chosen: string[] = []): PageMap =>
+    mapOf(
+      {
+        ...{ snapshotId: 's', url: `${SITE}/a`, origin: SITE, text: '', fields: [], controls },
+        ...{ sendsTo: [SITE, 'https://other.example'], documents: [SITE], scripts: [], count: 0 },
+        ...{ sendsAt: controls.flatMap((c) => c.to ?? []), along: [], loose: [], unread: 0, said: [] },
+        ...{ money: { said: [], count: 0, digest: '', isDue: false }, payment: FREE, pressed: 'nothing' },
+      },
+      { key: MAC, formDigest: 'k', page: 1, classed: [], chosen },
+    );
+  const founder = button('Send application', { ref: 'e1', to: at('/founder'), sends: adds('founder') });
+  const investor = button('Send application', { ref: 'e2', to: at('/investor'), sends: adds('investor') });
+  const one = map([founder, button('Save', { ref: 'e3', to: 'POST https://other.example/save' })]);
+  assert.deepEqual(
+    [one.button?.label, one.button?.sends, one.to, one.receives],
+    ['Send application', 'role = founder', [at('/founder')], [SITE]],
+  );
+  // The same button once more at the foot of the page is the same one.
+  assert.equal(map([founder, { ...founder, ref: 'e9' }]).buttons.length, 1);
+
+  // With two nobody knows which one is meant, however much alike they are.
+  const both = map([founder, investor]);
+  assert.deepEqual([both.button, both.buttons.length, both.to.length], [undefined, 2, 2]);
+  const plan = { ...{ pages: [keptOf(both)], more: [] } } as unknown as Errand['plan'];
+  assert.deepEqual(
+    undecided(plan).map((x) => [x.page, x.buttons.length]),
+    [[1, 2]],
+  );
+  const second = both.buttons[1] ?? assert.fail();
+  const named = withButton(plan, 1, second, { isPressed: true });
+  assert.deepEqual([undecided(named), named.pages[0]?.to], [[], [at('/investor')]]);
+  assert.equal(map([founder, investor], [second.id]).button?.id, second.id);
+
+  // Another word, another value or another address makes another button of it.
+  const own = one.button?.id;
+  for (const other of [
+    { ...founder, name: 'Submit' },
+    { ...founder, to: at('/other') },
+    { ...founder, sends: adds('guest') },
+  ])
+    assert.notEqual(map([other]).button?.id, own);
+  // Nobody can place this one, so the owner is asked, also beside a button that orders.
+  assert.deepEqual(
+    [map([button('Hooray')]).button, map([button('Hooray')]).buttons.map((b) => b.class)],
+    [undefined, ['unknown']],
+  );
+  const buy = button('Buy now', { class: 'order', ref: 'e4' });
+  assert.equal(map([buy]).button?.class, 'order');
+  const open = map([buy, button('Hooray')]);
+  assert.equal(open.button, undefined);
+  assert.deepEqual(
+    open.buttons.map((b) => b.class),
+    ['order', 'unknown'],
+  );
+  assert.equal(map([founder, buy]).button?.id, own);
 });
 
 test('sheet.along: what a page sends along stands on the sheet with its value, and another value is noticed', () => {
@@ -349,7 +556,15 @@ test('stops.quoted: a reason that names what the page chose is told as text of t
   const e = { origin: SITE } as unknown as Errand;
   assert.throws(
     () => {
-      requireAsSigned(e, { record, map, lines: [], given: () => undefined, ref: 'e1', is: 'final' });
+      requireAsSigned(e, {
+        record,
+        map,
+        lines: [],
+        given: () => undefined,
+        ref: 'e1',
+        is: 'final',
+        ordered: {},
+      });
     },
     (error: unknown) => error instanceof Quoted && error.message.includes(name),
   );
@@ -373,7 +588,7 @@ const field = (label: string, more: Partial<KeptField> = {}): KeptField => ({
   ...more,
 });
 const withAnswers = (all: KnownAnswer[], paired: Record<string, string> = {}): SourceParts => ({
-  ...{ r: {} as Reader, space: 'personal' },
+  ...{ r: {} as Reader, space: 'personal', key: () => MAC },
   answers: {
     find: () => [],
     approved: () => all,

@@ -10,6 +10,7 @@ import { Strangers } from '../engine/in-question.ts';
 import { onRunOver, onSpaceOpened, registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import { onQuestion } from '../gateway/asked.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import { mountMemory } from '../gateway/routes/memory.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
@@ -34,7 +35,7 @@ import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts, upToDate } from './fact-proposals.ts';
 import { checkSensitive, correctFiles, speaksSensitive } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
-import { SETTLED, unsettle } from './pass/apply.ts';
+import { MEMORY, SETTLED, unsettle } from './pass/apply.ts';
 import { oldMemory } from './imported.ts';
 import { DocumentIndex, type Indexer } from './indexer.ts';
 import { keptOf } from './kept.ts';
@@ -42,6 +43,7 @@ import { Ledger } from './ledger.ts';
 import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
 import { OLD_CHAT, needsChatIndex } from './old-chats.ts';
 import { Capture } from './pass/capture.ts';
+import { whyMoot } from './pass/moot.ts';
 import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
 import { InTime } from './retrieve/in-time.ts';
@@ -264,6 +266,10 @@ function build(h: Host, o: MemoryOptions) {
           return readSharing(text)[kind] === 'all';
         },
         forget: (refs, reason, where) => forgetter.forget(refs, reason, where),
+        forgetIn: (t, refs, reason, where) => {
+          forgetter.begin(t, refs, reason, where);
+          forgetSoon();
+        },
         note: (t, fact, pages, deviceId) => note(t, home(), fact, pages, deviceId),
         unread: (why) =>
           report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
@@ -431,6 +437,7 @@ function build(h: Host, o: MemoryOptions) {
 
   // -- What the owner taps
 
+  onQuestion(MEMORY, { inTalk: true, over: (r, { cardId, answer }) => whyMoot(r, cardId, answer) });
   onNoticeAction(FORGOTTEN, (t, card, action) => {
     if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
     forgetter.undoCard(t, card.id);
@@ -468,13 +475,14 @@ function build(h: Host, o: MemoryOptions) {
       return t.prepare('SELECT thread_id, source FROM runs WHERE id = ?').get([runId]);
     });
     if (run?.['source'] !== 'owner') return;
+    // Count the quiet time from the end of the run. Capture queues the second reading behind the first.
+    later(String(run['thread_id']));
     void capture()
       .run(runId)
       .then(() => {
         store().tx((t) => offerSharing(t, reviewed()));
       })
-      .catch(failed('capture'))
-      .finally(() => later(String(run['thread_id'])));
+      .catch(failed('capture'));
   }
   /** Rounds of runs that ended while nobody listened, counted from the last one and not from today: a stop can be long. */
   function missedRounds(t: Tx): void {

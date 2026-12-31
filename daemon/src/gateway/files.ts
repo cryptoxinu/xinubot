@@ -2,6 +2,7 @@ import { forgetPreviews, forgetPreviewsOf, showsPicture } from '../bots/picture-
 import type { SqlDriver, Store, Tx } from '../store/index.ts';
 import { PART_TYPE } from '../store/blob-rows.ts';
 import { type BlobStore, MAX_BLOB_BYTES, SWEEP_AGE_MS } from '../store/blobs.ts';
+import { SEALED_TYPE, itemOfFile } from '../vault/sealed-file.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { Visibility } from './private.ts';
 
@@ -27,6 +28,10 @@ const inBlocks = (list: string, key: string): string =>
 /** The other rows that show a file, each of which belongs to a thread. A lane that adds one adds it here. */
 const SHOWN = [
   "SELECT c.thread_id AS id FROM cards c WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1",
+  `SELECT c.thread_id AS id FROM cards c WHERE c.kind IN ('redact_review', 'file_handoff', 'document')
+     AND instr(c.body, ?1) > 0 AND (?1 IN (c.body ->> 'blob', c.body ->> '$.returned.blob')
+       OR c.kind = 'document' AND c.body ->> 'digest' = ?1
+       OR EXISTS (SELECT 1 FROM json_each(c.body, '$.pages') p WHERE ifnull(p.value ->> 'picture', p.value) = ?1))`,
   'SELECT d.thread_id AS id FROM drafts d WHERE d.text_blob = ?1',
   'SELECT r.thread_id AS id FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.result_blob = ?1',
   'SELECT r.thread_id AS id FROM actions a JOIN runs r ON r.id = a.run_id WHERE a.payload_blob = ?1',
@@ -78,6 +83,7 @@ export class Files {
       this.#uploaded(sha) ??
       this.#shown(sha, (id) => this.#seen.thread(id), null) ??
       this.#proposed(sha) ??
+      this.#sealed(sha) ??
       (showsPicture(this.#r, this.#deviceId, sha, this.#now, (id) => this.#seen.shows('proposalId', id))
         ? { mediaType: 'image/jpeg' }
         : null) ??
@@ -98,6 +104,12 @@ export class Files {
     return all.some((p) => this.#seen.shows('proposalId', String(p['id'])))
       ? { mediaType: 'text/plain' }
       : null;
+  }
+
+  /** The sealed file of an item that this device sees. What opens it stands in the item. */
+  #sealed(sha: string): Held | null {
+    const item = itemOfFile(this.#r, sha);
+    return item !== null && this.#seen.vault(item) ? { mediaType: SEALED_TYPE } : null;
   }
 
   #upload(sha: string): Upload | null {

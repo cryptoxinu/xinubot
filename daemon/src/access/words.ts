@@ -12,6 +12,8 @@ const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
+const COMPOSE =
+  'Write letters, reports and contracts for you in versions, with the source of each value, and save a finished one in the folders you opened for writing. A document of yours becomes a template only after your yes. It replaces no file and signs nothing';
 const ONLINE =
   'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
@@ -19,6 +21,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const PLACES =
+  'Look at the places of a task you taught it and compare what they show. It books and pays nothing there';
 const SOUND =
   'Write down what is said in recordings you send or that lie in those folders. That happens on your Mac';
 const BROWSE =
@@ -50,9 +54,19 @@ const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
+const OWN_MAC_ACTS =
+  'Sending, paying, deleting for good, signing in or agreeing to something in a program of its own Mac, and using Terminal, System Settings or its passwords there. Everything else there it does without asking';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
+const OWN_MAC_HANDS =
+  'Look at the programs in the Mac of its own, and bring files into and out of the folder Xinu there';
+const OWN_MAC_WORK =
+  'Work in its own Mac, which holds nothing of yours: run programs, build things, try out what others wrote and start Codex on your plan while you are there';
+const ANSWERING =
+  'Put one sheet before you to answer one conversation for you until it is done, tell you of it, and stop. Nothing is answered without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const HOME_LOOK =
+  'Look through a camera whose picture you have switched on, when you ask for it or a routine of yours names it';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
 const HOME_PLACE =
@@ -108,6 +122,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
+  'lookup.open': PLACES,
+  'lookup.search': PLACES,
+  'lookup.read': PLACES,
+  'lookup.close': PLACES,
+  'lookup.compare': PLACES,
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'skills.learned': TOOLS,
@@ -138,6 +157,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'filejobs.status': PAGES,
   'filejobs.cancel': PAGES,
   'filejobs.save': PAPERS,
+  'compose.start': COMPOSE,
+  'compose.write': COMPOSE,
+  'compose.set_field': COMPOSE,
+  'compose.render': COMPOSE,
+  'compose.versions': COMPOSE,
+  'compose.compare': COMPOSE,
+  'compose.restore': COMPOSE,
+  'compose.deliver': COMPOSE,
+  'compose.propose_template': COMPOSE,
+  'compose.returned': COMPOSE,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -154,6 +183,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.picture': BROWSE,
   'browse.save': BROWSE,
   'browse.close': BROWSE,
+  'browse.sites': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
   'health.read': NUMBERS,
@@ -211,6 +241,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
   'vault.find': 'See the names of what is in your vault, never a value',
+  'vault.show': 'Put a line in the chat that opens something in your vault on your own device',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -228,6 +259,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'trackers.aim': TRACKERS,
   'errands.open': FORMS,
   'errands.plan': FORMS,
   'errands.ask': FORMS,
@@ -235,11 +267,26 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.close': FORMS,
   'calls.propose': CALLS,
   'calls.status': CALLS,
+  'computer.see': OWN_MAC_HANDS,
+  'computer.programs': OWN_MAC_HANDS,
+  'computer.files': OWN_MAC_HANDS,
+  'computer.stop': OWN_MAC_HANDS,
+  ...Object.fromEntries(
+    ['open', 'run', 'look', 'stop', 'give', 'take', 'skill', 'agent'].map((x) => [
+      `ownmac.${x}`,
+      OWN_MAC_WORK,
+    ]),
+  ),
+  'answers.start': ANSWERING,
+  'answers.status': ANSWERING,
+  'answers.stop': ANSWERING,
+  'answers.done': ANSWERING,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,
+  'house.look': HOME_LOOK,
   'house.name': HOME,
   'house.room': HOME,
   'house.group': HOME,
@@ -280,8 +327,11 @@ const NEVER: Readonly<Record<string, string>> = {
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
   'vault.use':
     'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
+  'vault.read': 'Letting an AI model read something in your vault. Each item has its own choice',
+  'buy.checkout': 'Paying with a card in your vault. Each card has its own choice and its own limits',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
+  files: 'Opening a Mac folder you have not chosen and signed for this space',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   house:
@@ -302,6 +352,9 @@ const NEVER: Readonly<Record<string, string>> = {
   'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
   'browser.act': `Pressing and filling in on websites, except for ${LOOKING_UP}`,
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
+  'sign_in.sign_out': 'Ending a login of yours at a website',
+  'computer.open': OWN_MAC_ACTS,
+  'computer.act': OWN_MAC_ACTS,
   'errand.fill': SENDS_FORM,
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,
@@ -316,7 +369,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.enable': PLANNING,
   'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
-  'mail.leave_list': 'Asking a mailing list to take you off',
+  'mail.leave_list': 'Asking a mailing list to take you off, where you did not order it',
   'slack.react': 'Putting a reaction on a Slack message in your name',
   'slack.delete_own': 'Taking back something you wrote in Slack',
   'x.delete_own': 'Deleting a post of yours on X',
@@ -337,7 +390,7 @@ export const neverWords = (what: string): string => said(wordsOfNever(what), wha
 
 /** What no bot does, whatever the owner answers: a block stops it, or no tool has a way there. All else of `NEVER` asks. */
 const OFF: ReadonlySet<string> = new Set(
-  ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
+  ['money', 'backup', 'vm', 'docs', 'files', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
 );
 /** Whether this sentence of `neverWords` tells of something that stays off, and not of something that asks. */
 export const staysOff = (sentence: string): boolean => OFF.has(sentence);

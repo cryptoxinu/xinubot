@@ -1,8 +1,10 @@
 import type { CardRecord, DigestItem, HeldBackRow, Today, TodayPart, TodayRow } from '@xinu/proto';
 import { SPACES, SPACE_NAMES } from '../bots/names.ts';
 import type { Reader } from '../engine/rows.ts';
+import { noticingLimits } from '../runtime/plan-leaves.ts';
 import { FIND } from '../finders/words.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
+import { lastOwnerAct } from '../gateway/owner-act.ts';
 import type { Visibility } from '../gateway/private.ts';
 import type { Composed } from '../scheduler/brief.ts';
 import type { Reminders } from '../scheduler/reminders.ts';
@@ -41,7 +43,20 @@ export function todayOf(r: Reader, o: TodayInput): Today {
     { name: 'people', rows: more('people') },
     { name: 'prepared', rows: more('prepared') },
     ...SPACES.map((space): TodayPart => ({ name: 'space', space, rows: gatheredFor(r, space, o.brief) })),
-    { name: 'done', rows: doneToday(r, day, seen) },
+    {
+      name: 'done',
+      rows: [
+        ...noticingLimits(r, now).map(({ account, title, detail }): TodayRow => ({
+          id: `noticing:${account}`,
+          kind: 'done',
+          title,
+          why: detail,
+          actions: [],
+          more: [],
+        })),
+        ...doneToday(r, day, seen),
+      ],
+    },
     { name: 'held_back', rows: heldToday(r, day, o) },
   ];
   return asToday(now, parts, coming.find((x) => (x.at ?? 0) >= day.to) ?? null);
@@ -138,18 +153,22 @@ const threadOf = (r: Reader, cardId: string): string | null => {
 const spaceOf = ({ section }: DigestItem): string =>
   SPACES.find((space) => section?.startsWith(`${SPACE_NAMES[space] ?? space} · `) === true) ?? 'personal';
 
-/** One line for the work that was done today without being asked for (R-156, point 6), and one for what went outside. */
+/**
+ * One line for the work that was done without being asked for (R-156, point 6): today, or since the last sign of the owner
+ * when that was before today, so that who opens the app after a while sees what went on (R-707). A separate line says what went outside today.
+ */
 function doneToday(r: Reader, day: { from: number; to: number }, seen: Visibility): TodayRow[] {
+  const from = Math.min(day.from, lastOwnerAct(r) ?? day.from);
   const n = r
     .prepare(
       `SELECT a.thread_id, a.origin_thread FROM occurrences o JOIN automations a ON a.bot = o.bot AND a.slug = o.automation
        WHERE o.state = 'done' AND o.ended_at >= ? AND o.ended_at < ? AND substr(a.slug, 1, 2) <> 'r-'`,
     )
-    .all([day.from, day.to])
+    .all([from, day.to])
     .filter((x) =>
       [x['thread_id'], x['origin_thread']].every((id) => typeof id !== 'string' || seen.thread(id)),
     ).length;
-  const title = `${n === 1 ? 'One piece of work was' : `${n} pieces of work were`} done by itself today`;
+  const title = `${n === 1 ? 'One piece of work was' : `${n} pieces of work were`} done by itself ${from < day.from ? 'since you were last here' : 'today'}`;
   const acts = doneTodayWords(r, day, seen);
   return [
     ...(n === 0 ? [] : [{ id: 'done', kind: 'done', title, actions: [], more: [] }]),

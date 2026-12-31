@@ -1,15 +1,15 @@
-import type { Json, ScreenHelpCard } from '@xinu/proto';
+import type { ScreenHelpCard } from '@xinu/proto';
 import { plainLine } from '../../computers/status.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import { facts } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
 import type { Operation, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer, notAsked } from './answer-time.ts';
 
 /** So often may one run ask for the owner at its computer (L54, rule 39). */
 export const HELPS = 3;
 const QUESTION = 200;
-const ANSWER_MS = 24 * 60 * 60_000;
 
 /** The computer in which a run is at work, and its tab. */
 export interface HelpPort {
@@ -18,10 +18,14 @@ export interface HelpPort {
 
 export const screenHelp: Operation = {
   effect: 'internal_write',
+  deletes: false,
   labels: { readsPrivate: false, returnsUntrusted: false },
   schema: {
     type: 'object',
-    properties: { question: { type: 'string', minLength: 1, maxLength: QUESTION } },
+    properties: {
+      question: { type: 'string', minLength: 1, maxLength: QUESTION },
+      another: { type: 'boolean' },
+    },
     required: ['question'],
     additionalProperties: false,
   },
@@ -29,8 +33,8 @@ export const screenHelp: Operation = {
 
 /** One card that opens the computer in which the bot is stuck. The run waits until the owner has given it back. */
 export function askForHelp(
-  o: { place: HelpPort | null },
-  args: { question: string },
+  o: { place: HelpPort | null; store: Store },
+  args: { question: string; another: boolean | undefined },
   ctx: ToolContext,
 ): ToolResult {
   const place = o.place?.placeOf(ctx.runId) ?? null;
@@ -38,6 +42,10 @@ export function askForHelp(
     throw new XinuError('conflict', 'you are at work in no computer now, so there is nothing to show');
   const question = plainLine(args.question, QUESTION);
   if (question === '') throw new XinuError('invalid_argument', 'say in words what you need');
+  const { at, ...where } = place;
+  const body = { ...where, ...(at === undefined ? {} : { at }), question };
+  const no = notAsked(o.store, ctx, { kind: 'screen_help', words: question, body, another: args.another });
+  if (no !== null) return no;
   const cardId = ctx.cards.create('screen_help', (t) => {
     const asked = Number(
       t
@@ -49,13 +57,11 @@ export function askForHelp(
         'policy_blocked',
         `the owner was asked ${HELPS} times for this work already; go on without their hand, or say what is in the way`,
       );
-    const { at, ...where } = place;
-    const body: ScreenHelpCard = { ...where, ...(at === undefined ? {} : { at }), question };
-    return { body: body as unknown as Json };
+    return { body };
   });
   return {
     ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-    wait: { needs: 'question', card: cardId, expiresAt: ctx.clock.now() + ANSWER_MS },
+    wait: forAnswer(cardId),
   };
 }
 

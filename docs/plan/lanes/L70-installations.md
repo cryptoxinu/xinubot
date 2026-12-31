@@ -115,15 +115,15 @@ Swift, in `apps/mac/Packages/Installations`: `Registry` (read only in the helper
 `ActsReader`, `HostedProfile`, and the two tool targets `xinu-install` and `xinu-warden`.
 
 New signed bodies, each with a case in `proto/vectors/`: `OwnerBody` of kind `hosted_notice` `{ version, textDigest,
-daemonKeyHash, host }` and of kind `retire` `{ choice, set? }`.
+daemonKeyHash, host }`, of kind `retire` `{ choice, set? }` and of kind `restore` `{ step, set, fingerprint, without }`.
 
 Phone and Mac surfaces: "Join a hosted bot" from an invitation; "A new version is ready", which signs the `release`
 body for `POST /installation/ready`; "Who runs this computer", shown before pairing and
 kept in Settings with the operator's acts; the rows `notice` and `recovery` in "Set up"; "Backup copy" with the place
 and its age; "Leave this computer"; the lines of Health for level, the link, push and the test build.
 
-No new table. `devices` gains `continuity` (CHANGES 84). `meta.hosted_notice`, `meta.retire`, `meta.operator_acts_n`
-and `meta.carried_at` are `metadata`.
+No new table. `devices` gains `continuity` (CHANGES 84). `meta.hosted_notice`, `meta.retire`, `meta.operator_acts_n`,
+`meta.carried_at` and `meta.restore_staging` are `metadata`.
 
 ## Behaviour
 
@@ -168,6 +168,7 @@ and `meta.carried_at` are `metadata`.
 | 36 | **`place` with an owner.** As rule 13, and only when `ready` names exactly this build. The journal records each step and whether the installation ran before. A build that does not say `running` within 3 minutes is stopped and left as `needs_operator`. Nothing goes back by itself. Until L70c the way back from a build that changed the schema is a restore of the `pre_update` set by its owner. |
 | 37 | **`place --back`.** Moves `current` to the build before and starts it. That helper sees the journal and, when the schema had changed, restores its snapshot through L33's rollback. It starts paused. An installation that was `off` before stays `off`. Broken off, it is finished by the next `place --back` and never turned round. Whoever wants the newer build again has to agree again. |
 | 38 | **After a power cut.** The start item runs whatever `current` names. A journal that stopped at `placed` is shown by `list` as unconfirmed until the status file says `running`, or until the operator goes back. No installation runs a build that the other one placed. |
+| 39 | **The copy comes back** (R-725). A hosted installation that nobody has used takes the copy of rule 25 from the person's device: signed for, in parts that go on after a cut, into a folder of its own with its key beside the one in force. There all of it is checked. After a second signature Xinu Host puts all of it in place with one switch, gives up by itself when that stops, and takes the new epoch by itself. Until the switch nothing else of the installation has changed, and a session that nobody touches for 24 hours ends. |
 
 ## Files
 
@@ -200,7 +201,7 @@ second use of a push key wait; heavy work goes on past the end of a slice, and o
 | b | `join.invitation_only`, `join.wrong_window`, `join.not_fresh`, `join.role_shown` | integration, UI | Rules 17 and 18 (ST-179) |
 | b | `notice.list`, `notice.words_from_app`, `notice.ends`, `notice.old_client`, `notice.order` | integration, UI | Rules 19 to 22 (ST-170): the count of refused routes equals the inventory less the list |
 | b | `acts.once`, `acts.no_wait` | integration | Rule 23 |
-| b | `recovery.on_phone`, `copy.carried` (a set of 9 GB is backed up, carried and restored), `recovery.proof`, `recovery.new_key` | integration, UI | Rules 24 to 28 (ST-175) |
+| b | `recovery.on_phone`, `copy.carried` (a set of 9 GB is backed up, carried and restored), `restore.staging`, `recovery.proof`, `recovery.new_key` | integration, UI | Rules 24 to 28 and 39 (ST-175) |
 | b | `payer.recorded`, `account.confirmed`, `runtime.own_signin` | integration | Rule 29 (ST-177) |
 | b | `push.off_until`, `push.ends_with_pairing` | integration | Rule 30 (ST-167, with L09b) |
 | b | `retire.signed`, `remove.order`, `remove.resumes`, `remove.offline`, `receipt.fields` | integration, macOS | Rules 31 to 33 (ST-166) |

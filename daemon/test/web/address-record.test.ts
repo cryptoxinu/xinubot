@@ -49,7 +49,7 @@ async function lab(t: TestContext) {
     w: AtWork,
     tool: string,
     text: string,
-    { labels = NO_LABELS, ...more }: { full?: string; labels?: Labels } = {},
+    { labels = NO_LABELS, ...more }: { labels?: Labels; full?: string } = {},
   ): void => {
     const { id } = w.ctx.beginStep({ kind: 'tool', tool, operation: 'read' });
     const result = { content: [{ type: 'text' as const, text }], isError: false, ...more };
@@ -103,6 +103,10 @@ test('address_record.cases: where it was learned is said by code, the owner firs
   // A tool of which nobody says where its addresses stood, as a shell that prints what the model wrote.
   read(w, 'shell', 'https://made.example.net/up');
   assert.equal(await from('https://one.example.com/'), 'mail:7');
+  const mail = async (url: string) => (await record().formMail(thread, url))?.from;
+  assert.equal(await mail('https://one.example.com/'), 'mail:7');
+  assert.equal(await mail('https://one.example.com/#extra'), undefined);
+  assert.equal(await mail('https://one.example.com/?extra'), undefined);
   assert.equal(await from('https://two.example.com/'), 'search');
   assert.equal(await from('https://three.example.com/'), 'https://news.example.com');
   assert.equal(await from('https://example.org/plan'), 'owner');

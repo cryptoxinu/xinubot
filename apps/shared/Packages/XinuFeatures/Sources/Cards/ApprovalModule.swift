@@ -121,6 +121,9 @@ private struct ApprovalRow: View {
       Text(ActionWords.question(content)).exactly().font(Letters.question)
         .accessibilityAddTraits(.isHeader)
     }
+    if content.tool == "computer", case .string(let picture)? = content.target["screenPicture"] {
+      MacConfirmationPicture(encoded: picture)
+    }
     if let place = ActionWords.place(content.target) {
       Text(address: MarkedText.attributed(place.words)).font(Letters.message.medium)
     }

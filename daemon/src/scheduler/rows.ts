@@ -8,13 +8,8 @@ import type { AutomationId, Priority, Provenance } from './automation.ts';
 
 export type HoldCause =
   | 'owner'
-  | 'budget'
   | 'restore'
-  | 'unread'
-  | 'failures'
   | 'mandate'
-  | 'check_failed'
-  | 'model'
   | 'device'
   | `account:${string}`
   // The reasons are an open list: whoever adds one gives its words.

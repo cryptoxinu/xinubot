@@ -1,4 +1,5 @@
-import { onActionState, registerSystemJob } from '../engine/registry.ts';
+import { onActionState, onRunOver, registerSystemJob } from '../engine/registry.ts';
+import { ownerStopped } from '../engine/links.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -77,6 +78,9 @@ function build(h: Host) {
     nameOf: (r, bot) => roster().find(r, bot)?.file?.name ?? bot,
     choices: (space) => store().readTx((r) => audiencesIn(book.voices(r), space)),
   });
+  onRunOver((t, runId, end) => {
+    if (ownerStopped({ state: end.state, reason: end.reason })) drafts.stopped(t, runId);
+  });
   const chain = modelResolver(
     modelPicker({
       ...{ store, sources: () => h.port('promptSources') },
@@ -90,6 +94,7 @@ function build(h: Host) {
     contextOf: (runId) => h.port('spaceContext').of(runId),
     labels: (threadId) => h.port('labels').read(threadId).labels,
     choice: () => h.optional('modelChoice'),
+    pointsToAddress: ({ runId, stepId }) => h.port('ownerOrder').pointsToAddress(runId, stepId),
     answersSeen: (threadId) => h.port('addressRecord').answers(threadId),
   });
 
@@ -125,7 +130,7 @@ function build(h: Host) {
     else if (events.some((e) => e.type === 'draft.changed')) store().tx((t) => closeAnswered(t, figures));
     if (events.some(isUnanswered)) store().tx((t) => askForThemselves(t, figures));
   };
-  const figures = { clock, drafts, metricClaims };
+  const figures = { drafts, metricClaims };
   onFigureAnswer(figures);
   function lookAtFigures(): void {
     try {

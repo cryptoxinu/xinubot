@@ -214,6 +214,17 @@
         }
       }
     },
+    "PicturePoint": {
+      "description": "Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" }
+      }
+    },
     "AttachmentBlock": {
       "type": "object",
       "additionalProperties": false,
@@ -225,6 +236,7 @@
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
         "inputKind": { "const": "attached" },
+        "point": { "$ref": "#/$defs/PicturePoint" },
         "lost": {
           "type": "boolean",
           "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)."
@@ -1162,14 +1174,15 @@
       }
     },
     "HouseLookable": {
-      "description": "Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.",
+      "description": "Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on.",
       "type": "object",
       "additionalProperties": false,
       "required": ["rev", "picture", "sound"],
       "properties": {
         "rev": { "type": "integer", "minimum": 0 },
         "picture": { "type": "boolean" },
-        "sound": { "type": "boolean" }
+        "sound": { "type": "boolean" },
+        "silent": { "type": "boolean" }
       }
     },
     "HouseRoom": {
@@ -1270,7 +1283,7 @@
       }
     },
     "HouseView": {
-      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.",
+      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1298,7 +1311,23 @@
         "bare": { "type": "array", "items": { "$ref": "#/$defs/HouseDevice" }, "maxItems": 2000 },
         "often": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 20 },
         "counts": { "$ref": "#/$defs/HouseCounts" },
-        "held": { "$ref": "#/$defs/HouseHeld" }
+        "held": { "$ref": "#/$defs/HouseHeld" },
+        "homeMark": { "type": "string", "maxLength": 128 },
+        "discoveryOff": { "type": "boolean" },
+        "network": { "$ref": "#/$defs/HouseNetwork" }
+      }
+    },
+    "HouseNetwork": {
+      "description": "The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mark", "link", "since", "asks"],
+      "properties": {
+        "mark": { "type": "string", "maxLength": 128 },
+        "link": { "type": "string", "enum": ["wifi", "ethernet"] },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "asks": { "type": "string", "enum": ["first", "changed", "no"] },
+        "passing": { "type": "boolean" }
       }
     },
     "HouseHeld": {

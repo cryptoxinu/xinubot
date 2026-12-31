@@ -7,7 +7,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { Keeper } from './keeper.ts';
-import { readPart } from './rows.ts';
+import { type Via, readPart } from './rows.ts';
 
 /** The most that a look lasts (R-639). */
 export const LOOK_MS = 5 * 60_000;
@@ -20,6 +20,10 @@ export const UNSEEN_MS = 5_000;
 /** So often it is looked at whether a look still holds. Each picture asks for itself. */
 const CHECK_MS = 1_000;
 const ASK_MS = 5_000;
+/** Between the end of one still and the next, from a maker that hands out one at a time. */
+const STILL_GAP_MS = 700;
+/** Such a camera has stopped after this. The last picture would pass for what is there now. */
+const STILL_MS = 10_000;
 /** How long the id of a request is kept. It has been stale for long by then. */
 const USED_MS = 60 * 60_000;
 
@@ -43,6 +47,9 @@ interface Look {
   turn: number;
   n: number;
   timer: { cancel(): void };
+  /** The account of the maker that it goes through. Without it the program of the house has the camera. */
+  via: Via | undefined;
+  stop: AbortController;
 }
 
 export interface LooksOptions {
@@ -51,11 +58,19 @@ export interface LooksOptions {
   store: () => Store;
   keeper: () => Pick<Keeper, 'client' | 'changes'>;
   screen: (device: string) => LookScreen | undefined;
+  /** What a camera shows now, through the account of its maker. */
+  stills: Stills;
+}
+export interface Stills {
+  /** Throws where that account cannot be asked from here now. */
+  needsReach(via: Via): void;
+  still(via: Via, ms: number, signal: AbortSignal): Promise<Uint8Array>;
 }
 
 /**
  * The owner's looks at cameras (R-639). One begins with a tap in an app that is in front, and with nothing else: no tool,
- * no rule and no view of a bot gets here. All of it is in memory. What the camera shows passes through and is not kept.
+ * no rule and no view of a bot gets here. A bot's own look is one still and goes to no screen (`House.still`). All of it is
+ * in memory. What the camera shows passes through and is not kept.
  */
 export class Looks {
   readonly #o: LooksOptions;
@@ -80,10 +95,12 @@ export class Looks {
     if (screen === undefined || screen.signal.aborted)
       throw new XinuError('house_refused', 'a camera is shown only in an app that is in front');
     if (q.lookScreen !== screen.id) return { refused: 'stale' };
-    const camera = readPart(r, q.part)?.look;
+    const { look: camera, via } = readPart(r, q.part) ?? {};
     if (camera?.picture !== true || camera.rev !== q.partRev) return { refused: 'conflict' };
-    // It throws where the server is not at home.
-    const { client, changes: turn } = keeper();
+    // Each of the two throws where the server is not at home.
+    if (via !== undefined) this.#o.stills.needsReach(via);
+    const client = via === undefined ? keeper().client : null;
+    const turn = keeper().changes;
     for (const l of [...this.#on.values()])
       if (l.device === device && l.view === q.view) this.#end(l, 'closed');
     const until = clock.now() + LOOK_MS;
@@ -94,11 +111,13 @@ export class Looks {
       screen,
       lost: () => this.#end(look, 'device'),
       timer: { cancel: () => undefined },
+      ...{ via, stop: new AbortController() },
     };
     this.#on.set(look.id, look);
     screen.signal.addEventListener('abort', look.lost, { once: true });
     this.#wait(look);
-    client.ask('look', asked(look), ASK_MS).catch((e: unknown) => {
+    if (via !== undefined) void this.#follow(look, via);
+    client?.ask('look', asked(look), ASK_MS).catch((e: unknown) => {
       this.#o.log().error('house.look', e);
       this.#end(look, 'camera');
     });
@@ -110,10 +129,31 @@ export class Looks {
     const look = this.#of(id, device);
     if (this.#isOver(look)) throw gone();
     look.seenUntil = this.#o.clock.elapsed() + UNSEEN_MS;
-    this.#tell((c) => c.ask('look', { ...asked(look), again: true }, ASK_MS));
+    if (look.via === undefined) this.#tell((c) => c.ask('look', { ...asked(look), again: true }, ASK_MS));
   }
   close(id: string, device: string): void {
     this.#end(this.#of(id, device), 'closed');
+  }
+
+  /** One still after the other, as long as the look goes on. */
+  async #follow(look: Look, via: Via): Promise<void> {
+    const { clock, log, stills } = this.#o;
+    const { signal } = look.stop;
+    for (let shownAt = clock.elapsed(); !signal.aborted;) {
+      try {
+        const picture = await stills.still(via, shownAt + STILL_MS - clock.elapsed(), signal);
+        if (signal.aborted) return;
+        shownAt = clock.elapsed();
+        const base64 = Buffer.from(picture.buffer, picture.byteOffset, picture.byteLength).toString('base64');
+        this.heard({ event: 'frame', look: look.id, picture: base64 });
+      } catch (e) {
+        if (signal.aborted) return;
+        const isSilent = e instanceof XinuError && e.code === 'house_no_answer';
+        if (!isSilent) log().error('house.look', e);
+        if (!isSilent || clock.elapsed() - shownAt >= STILL_MS) return this.#end(look, 'camera');
+      }
+      await new Promise<void>((resolve) => void clock.setTimer(STILL_GAP_MS, resolve));
+    }
   }
 
   /** What the program of the house says of one. */
@@ -176,8 +216,9 @@ export class Looks {
     if (!this.#on.delete(look.id)) return;
     look.screen.signal.removeEventListener('abort', look.lost);
     look.timer.cancel();
+    look.stop.abort();
     look.screen.show({ look: look.id, n: ++look.n, over });
-    if (isAsked) this.#tell((c) => c.ask('look_end', { look: look.id }, ASK_MS));
+    if (isAsked && look.via === undefined) this.#tell((c) => c.ask('look_end', { look: look.id }, ASK_MS));
   }
   /** Where nothing is told, the look ends there by itself. */
   #tell(ask: (c: Keeper['client']) => Promise<unknown>): void {

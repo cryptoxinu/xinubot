@@ -48,10 +48,13 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'cli' && id.includes(' /exports')) return false;
   // Nor is it told a number from Apple Health (R-642).
   if (kind === 'cli' && id === 'GET /health-days') return false;
+  if (kind === 'cli' && id === 'GET /text-orders') return false;
   // A whole copy goes to a device that keeps it for its owner.
   if (kind === 'cli' && id.includes(' /backup/relay')) return false;
   // Reading, but only a device with a key of its own opens it.
   if (/^GET \/vault\/(keys|locks|items\/\{id\}\/(envelope|words))$/.test(id)) return kind !== 'cli';
+  // The page where the owner signs in to their plan, which only an app opens.
+  if (id === 'GET /secrets/once/{id}') return kind !== 'cli';
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
 };
 
@@ -138,7 +141,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   });
   const cli = await add('cli');
   // The decision and mandate routes use only approval, grant or mandate. All other K routes are tried here.
-  assert.equal(own.length, 33);
+  assert.equal(own.length, 37);
   assert.deepEqual(
     ALL.filter((entry) => (entry.route.approvalKey?.length ?? 0) > 0 && !own.includes(entry))
       .map(({ id }) => id)
@@ -205,6 +208,8 @@ const SIGNED: Record<string, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  house_network: { mark: 'm', at: 1 },
+  plan_leave: { account: 'acc_01JZ0000000000000000000000', work: { kind: 'all' }, turnsPerDay: 20 },
   house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
   house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
   house_camera: { part: 'prt_1', name: 'Porch', on: true },
@@ -247,6 +252,7 @@ const SIGNED: Record<string, JsonObject> = {
   rollback: { version: '1.0.0' },
   hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
   retire: { choice: 'discard' },
+  restore: { step: 'open', set: 'a-set', fingerprint: 'ab', without: 0 },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

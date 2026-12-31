@@ -44,6 +44,8 @@ import MacCore
     public var report: @MainActor (Report) -> Void
     /// Ends this program.
     public var leave: @MainActor () -> Void
+    /// Why something of the framework failed, for whoever looks for it later. The daemon hears only that it did.
+    public var log: @MainActor (String) -> Void
 
     public init(
       make:
@@ -52,12 +54,13 @@ import MacCore
           _ ended: @escaping @MainActor (Bool) -> Void
         ) throws -> any GuestMachine,
       clock: any HostClock, report: @escaping @MainActor (Report) -> Void,
-      leave: @escaping @MainActor () -> Void
+      leave: @escaping @MainActor () -> Void, log: @escaping @MainActor (String) -> Void
     ) {
       self.make = make
       self.clock = clock
       self.report = report
       self.leave = leave
+      self.log = log
     }
   }
 
@@ -72,12 +75,17 @@ import MacCore
   private var state = State.empty
   private var machine: (any GuestMachine)?
   private var desk: GuestDesk?
+  private var work: GuestWork?
+  private var needsWork = false
+  private var changingHands: Task<Void, Never>?
   private var progress = GuestProgress(attempt: 0)
   private var told: Report?
   private var way = ""
   /// Of this start or wake, until the clock is right and the relay has it.
   private var credential: ProxyCredential?
   private var relay: Relay?
+  /// The way out of the programs in the account for work, open together with that one.
+  private var workRelay: Relay?
   private var helper: LineChannel?
   /// The helper that speaks now was told that the way is open.
   private var hasSaidWay = false
@@ -131,8 +139,28 @@ import MacCore
     let answered: @MainActor (DeskAnswer) -> Void = { [parts] in
       parts.report(.answered(attempt: attempt, number: number, answer: $0))
     }
-    guard state == .running, let desk else { return answered(.refused(.conflict)) }
-    desk.take(ask, answered)
+    guard state == .running, let desk, let work else { return answered(.refused(.conflict)) }
+    switch ask {
+    case .work, .workFile, .dropWorkFile:
+      if !needsWork {
+        needsWork = true
+        if let helper, let value { send(HostWord(desk: value, work: true), to: helper) }
+      }
+      work.take(ask, answered)
+    case .freeze(let gen, let isFrozen):
+      changingHands = Task { [before = changingHands] in
+        await before?.value
+        guard state == .running else { return answered(.refused(.conflict)) }
+        let previous = desk.frozen
+        // Neither hand can resume while the guest is still changing over.
+        let result = desk.freeze(gen, true, notify: false)
+        guard result == .done else { return answered(result) }
+        let confirmed = await work.freeze(isFrozen, required: needsWork)
+        _ = desk.freeze(gen, confirmed == .done ? isFrozen : previous)
+        answered(confirmed)
+      }
+    default: desk.take(ask, answered)
+    }
   }
 
   /// The channel reader is independent of the main actor. Give orderly shutdown its usual grace.
@@ -166,17 +194,18 @@ import MacCore
       parts.report(.refused(attempt: progress.attempt, shares: [], words: Self.foreign))
       return end(.failed)
     } catch {
-      return end(.failed)
+      return fail("could not be put together", error)
     }
     machine = made
     let attempt = progress.attempt
     desk = GuestDesk(
       machine: made, clock: parts.clock,
       show: { [parts] in parts.report(.picture(attempt: attempt, picture: $0)) })
+    work = GuestWork(machine: made, clock: parts.clock)
     state = .starting
     tell()
     Task {
-      do { try await made.start() } catch { return end(.failed) }
+      do { try await made.start() } catch { return fail("did not start", error) }
       guard state == .starting else { return }
       state = .running
       Task { await talk(with: made) }
@@ -196,7 +225,7 @@ import MacCore
       // A wake that stood in the row before this has brought a credential since.
       closeWay()
       closeDesk()
-      do { try await machine.halt() } catch { return end(.failed) }
+      do { try await machine.halt() } catch { return fail("did not rest", error) }
       isStill = true
       guard state == .running else { return }
       state = .resting
@@ -211,7 +240,7 @@ import MacCore
     then { [self] in
       guard state == .running || state == .resting, let machine else { return }
       if state == .resting {
-        do { try await machine.goOn() } catch { return end(.failed) }
+        do { try await machine.goOn() } catch { return fail("did not wake", error) }
         isStill = false
         guard state == .resting else { return }
         state = .running
@@ -273,6 +302,11 @@ import MacCore
     }
   }
 
+  private func fail(_ what: String, _ why: any Error) {
+    if state != .gone { parts.log("the guest \(what): \(why)") }
+    end(.failed)
+  }
+
   private func end(_ stage: Stage) {
     guard state != .gone else { return }
     state = .gone
@@ -289,6 +323,8 @@ import MacCore
   private func closeWay() {
     relay?.close()
     relay = nil
+    workRelay?.close()
+    workRelay = nil
     credential = nil
     hasSaidWay = false
   }
@@ -296,6 +332,7 @@ import MacCore
   private func closeDesk() {
     value = nil
     desk?.rest()
+    work?.rest()
   }
 
   /// Until the clock of the guest is right no program in it has a way out, as certificates are judged by it.
@@ -308,6 +345,9 @@ import MacCore
       }
       relay = made
       made.attach(to: machine)
+      let other = Relay(way: way, credential: nil)
+      workRelay = other
+      other.attach(to: machine, at: LinkPort.relayWork)
     }
     guard relay != nil, !hasSaidWay, let helper else { return }
     hasSaidWay = true
@@ -354,6 +394,7 @@ import MacCore
   private func lost() {
     value = nil
     desk?.trust(nil)
+    work?.trust(nil)
     guard state == .running else { return }
     hasSaidWay = false
     progress.forget()
@@ -380,6 +421,8 @@ import MacCore
     }
     // An older helper, or one that has not heard the last value yet, serves nothing there for us.
     desk?.trust(word.desk == value && progress.hasRightHelper ? value : nil)
+    let shown = value.map(WorkValue.of)
+    work?.trust(word.work == shown && progress.hasRightHelper ? shown : nil)
     openWay()
     tellSoon()
   }
@@ -399,7 +442,8 @@ import MacCore
     let new = DeskValue.new()
     value = new
     desk?.trust(nil)
-    send(HostWord(desk: new), to: helper)
+    work?.trust(nil)
+    send(HostWord(desk: new, work: needsWork ? true : nil), to: helper)
   }
 
   private func send(_ word: HostWord, to helper: LineChannel) {

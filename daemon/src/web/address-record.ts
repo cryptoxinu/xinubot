@@ -1,5 +1,6 @@
 import type { Json, MessageBlock } from '@xinu/proto';
 import { type Reader, atReset } from '../engine/rows.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { plainWords } from '../browser/write-words.ts';
@@ -15,6 +16,8 @@ export interface Link {
   url: string;
   /** `owner`, `search`, the origin of a page, or a stable id as `mail:<id>`. Without white space. */
   from: string;
+  /** Address from the mail header, separate from the message id and its display name. */
+  sender?: string;
 }
 /** A tool step as it was stored. */
 export interface ReadStep {
@@ -59,6 +62,8 @@ const readerOf = (tool: string): ReaderOfLinks | undefined =>
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
   facts(threadId: string, url: string): Promise<AddressFacts>;
+  /** A form offered by a mail. Its link gives no permission to open a page. */
+  formMail(threadId: string, url: string): Promise<Link | undefined>;
   /**
    * Who named this address in this thread, as `Link.from` says it: the owner before everybody else, and then the first that
    * was read with it, or with a page below or above it. Null: nothing here holds it.
@@ -149,6 +154,19 @@ export function isGivenByOwner(r: Reader, threadId: string, url: string): boolea
   const asked = plainAddress(url)?.href;
   return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
 }
+/**
+ * Whether the owner wrote this name of a host in this thread or in the one that gave it its task: "open fritz.box", "my nas".
+ * It says that the name is theirs, so that asking for it tells nobody anything, and not that they ordered something.
+ */
+export function isNamedByOwner(r: Reader, threadId: string, host: string): boolean {
+  const names = (text: string): boolean =>
+    (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.-]*/gu) ?? []).some(
+      (word) => word.replace(/[.-]+$/, '') === host,
+    );
+  return threadsAbove(r, threadId).some((id) =>
+    messagesIn(r, id).some((m) => m.own && m.blocks.flatMap(ownParts).some(names)),
+  );
+}
 function ownAddresses(r: Reader, threadId: string): URL[] {
   return ownAddressesIn(
     threadsAbove(r, threadId).flatMap((id) => messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : []))),
@@ -201,6 +219,14 @@ export class StoredAddresses implements AddressRecord {
       ...{ url, unchanged: nearest.composed === 0, siteGiven: true, composedLength: nearest.composed },
       ...{ ownerNamed: given.some((g) => g.from === 'owner'), learnedFrom: nearest.from, masked: false },
     };
+  }
+
+  async formMail(threadId: string, url: string): Promise<Link | undefined> {
+    // A fragment can carry text to a form, even though it is not sent in an HTTP request.
+    const asked = URL.parse(url);
+    if (asked?.protocol !== 'https:') return undefined;
+    const links = await this.#given(threadId, { all: true });
+    return links.find((l) => l.from.startsWith('mail:') && URL.parse(l.url)?.href === asked.href);
   }
 
   async sourceOf(threadId: string, url: string): Promise<string | null> {
@@ -273,14 +299,6 @@ export class StoredAddresses implements AddressRecord {
       (r) => r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([sha256]) === undefined,
     );
   }
-  /** The model got the two ends of a long result. What was left out between them counts too. */
-  async #whole(s: ReadStep): Promise<ReadStep> {
-    const { full } = s.result;
-    if (full === undefined) return s;
-    const text = new TextDecoder().decode(await readBlob(this.#blobs(), full));
-    return { ...s, result: { ...s.result, content: [{ type: 'text', text }] } };
-  }
-
   async holds(threadId: string, words: string): Promise<boolean> {
     const phrase = (plainWords(words) ?? []).join(' ');
     if (phrase === '') return false;
@@ -298,6 +316,14 @@ export class StoredAddresses implements AddressRecord {
         return true;
     }
     return false;
+  }
+
+  /** The model got the two ends of a long result. What was left out between them counts too. */
+  async #whole(s: ReadStep): Promise<ReadStep> {
+    const { full } = s.result;
+    if (full === undefined) return s;
+    const text = new TextDecoder().decode(await readBlob(this.#blobs(), full));
+    return { ...s, result: { ...s.result, content: [{ type: 'text', text }] } };
   }
 
   async tellsPlace(threadId: string, words: string): Promise<boolean> {
@@ -395,7 +421,7 @@ function keep<T>(all: Map<string, T>, key: string, value: T): void {
 }
 
 /** This thread first, then the one whose run gave it its task. */
-function threadsAbove(r: Reader, threadId: string): string[] {
+export function threadsAbove(r: Reader, threadId: string): string[] {
   const all = [threadId];
   for (let level = 0; level < MAX_LEVELS; level++) {
     const above = r
@@ -420,16 +446,15 @@ const SINCE = `ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ? 
 function messagesIn(r: Reader, id: string): { id: string; blocks: MessageBlock[]; own: boolean }[] {
   return r
     .prepare(
-      `SELECT m.id, m.blocks, m.source, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, ${THEIR_MESSAGE} AS theirs FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.n > ${atReset('?1')}
        ORDER BY m.n DESC LIMIT ?2`,
     )
     .all([id, MAX_MESSAGES])
     .map((m) => ({
       ...{ id: String(m['id']), blocks: JSON.parse(String(m['blocks'])) as MessageBlock[] },
-      // A program can write as a `cli` device, so its words are a source like any other. So are those of a
-      // device that the owner has not called theirs.
-      own: m['source'] === 'owner' && m['kind'] !== null && m['kind'] !== 'cli' && m['is_owners'] === 1,
+      // Words that are not theirs are a source like any other.
+      own: m['theirs'] === 1,
     }));
 }
 /** What the owner wrote on a device of theirs, the newest first: in one talk since it was last emptied, or in a space. */
@@ -438,7 +463,7 @@ export function ownMessages(r: Reader, where: { threadId: string } | { space: st
   return r
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id JOIN threads t ON t.id = m.thread_id
-       WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
+       WHERE t.space = ? AND ${THEIR_MESSAGE}
        ORDER BY m.n DESC LIMIT ?`,
     )
     .all([where.space, MAX_MESSAGES])

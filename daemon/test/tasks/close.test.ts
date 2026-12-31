@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
+import { codesOf } from '../../src/tasks/teach/codes.ts';
+import { filesOf } from '../../src/tasks/teach/files.ts';
+import { putItem } from '../support/vault-row.ts';
 import { asksCheckpoint, checkpoint, withShortLegs } from '../support/checkpoints.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
@@ -58,11 +61,13 @@ interface Day {
   d: TeachDay;
   /** Asks for a trip, plays these turns and gives the run. */
   trip: (...turns: Plays[]) => Promise<string>;
+  /** The same for any words. */
+  asks: (words: string, ...turns: Plays[]) => Promise<string>;
   /** What code has said in a run. */
   lines: (runId: string) => string;
   row: (runId: string) => { end: unknown; plan: Plan };
 }
-async function day(t: TestContext, stepLimit?: number): Promise<Day> {
+async function day(t: TestContext, stepLimit?: number, trip = TRIP): Promise<Day> {
   const web = await startFixtureWeb(t);
   for (const url of [ORG, COM]) web.set(url.replace('https://', ''), { body: page('Fares', LONG) });
   const booker = fakeTool(
@@ -80,7 +85,7 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
     return typeof next === 'function' ? next() : next;
   });
   const d = await teachDay(t, {
-    ...{ web, tools: [booker], writes: () => TRIP },
+    ...{ web, tools: [booker], writes: () => trip },
     ...(stepLimit === undefined
       ? {}
       : { swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, stepLimit) : m) }),
@@ -93,14 +98,15 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
     ['limit', 'leave_out'],
     JSON.stringify(d.task('trip')),
   );
+  const asks: Day['asks'] = async (words, ...given) => {
+    turns = given;
+    const { runId } = await d.phone.send(await d.thread(), words);
+    await d.settled(runId as string);
+    return runId as string;
+  };
   return {
-    d,
-    async trip(...given) {
-      turns = given;
-      const { runId } = await d.phone.send(await d.thread(), `Trip, please: ${ORG} ${COM}`);
-      await d.settled(runId as string);
-      return runId as string;
-    },
+    ...{ d, asks },
+    trip: (...given) => asks(`Trip, please: ${ORG} ${COM}`, ...given),
     lines: (runId) =>
       d
         .rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'system' ORDER BY n", runId)
@@ -147,9 +153,7 @@ test('close: a model that breaks off, says nothing or is stopped leaves no run w
 
 test('close: a long run that came to no place of its task says so, and does not pass for done', async (t) => {
   const { d, trip, lines, row } = await day(t, 2);
-  const writes = (n: number): Turn =>
-    calls('files_write', { op: 'write', path: `notes-${n}.md`, content: 'Notes.\n' });
-  const run = await trip(...[1, 2, 3, 4, 5].map(writes), says('All of it is done.'));
+  const run = await trip(...[1, 2, 3, 4, 5].map(writesNotes), says('All of it is done.'));
   const [is] = d.rows('SELECT leg, state FROM runs WHERE id = ?', run);
   assert.equal(is?.['state'], 'succeeded');
   assert.ok(Number(is['leg']) > 1, `it was in ${String(is['leg'])} legs`);
@@ -157,6 +161,74 @@ test('close: a long run that came to no place of its task says so, and does not 
   assert.match(lines(run), /^Not all of this was done\.$/m);
   assert.match(lines(run), /No sign that step 1 \("check fares at example\.org"\) was done\./);
   assert.match(lines(run), /Not checked by code: "Never above 900 euros"/);
+});
+
+const writesNotes = (n: number): Turn =>
+  calls('files_write', { op: 'write', path: `notes-${n}.md`, content: 'Notes.\n' });
+
+test('close: other work in one stretch and a word that all is done make no task done', async (t) => {
+  const { trip, asks, lines, row } = await day(t);
+  const other = await trip(writesNotes(1), says('All of it is done.'));
+  assert.equal(row(other).end, 'partly');
+  assert.match(lines(other), /^Not all of this was done\.$/m);
+  assert.match(lines(other), /No sign that step 1 \("check fares at example\.org"\) was done\./);
+  assert.match(lines(other), /No sign that step 2 \("then at example\.com"\) was done\./);
+  // It was asked for this and has looked nowhere at all.
+  const none = await asks('Trip, please.', says('All of it is done.'));
+  assert.equal(row(none).end, 'partly');
+  assert.match(lines(none), /^Not all of this was done\.\nNo sign that step 1/);
+  // Who asks back, and who only speaks of the task, owes no report. Neither of them is done.
+  for (const [words, answer] of [
+    ['Trip, please.', 'Where to?'],
+    ['Trip to Lisbon: how long was it?', 'It was a week.'],
+  ] as const) {
+    const run = await asks(words, says(answer));
+    assert.equal(lines(run), '', words);
+    // The row is there, so it is the end that says nothing and not a task that nobody began.
+    assert.equal(row(run).end, 'partly', words);
+  }
+});
+
+test('close: an answer about a task that was meant says in a word when nothing was done for it', async (t) => {
+  const { d, asks, lines, row } = await day(t);
+  const load = calls('skill', { op: 'load', name: 'trip' });
+  for (const [words, ...turns] of [
+    ['Trip to Lisbon with the children, something cheap.', says('Take the one at 400 EUR.')],
+    ['Trip on Friday: call it off.', says('It is called off.')],
+    ['Trip to Lisbon, could you?', load, says('Take the one at 400 EUR.')],
+  ] as const) {
+    const run = await asks(words, ...turns);
+    assert.equal(lines(run), 'Nothing was done for Trip in this answer.', words);
+    assert.equal(row(run).end, 'partly', words);
+    assert.equal(
+      d.rows("SELECT 1 FROM cards WHERE run_id = ? AND kind = 'question'", run).length,
+      0,
+      'one word, and no question beside it',
+    );
+  }
+});
+
+test('close: a place that no step names is missed too, in the words of the owner', async (t) => {
+  const loose = proposal({
+    ...{ title: 'Trip', when: 'Whenever I ask for a trip', rules: TRIP['rules'] ?? [] },
+    ...{ sources: TRIP['sources'] ?? [], steps: [{ words: 'check fares at example.org', source: null }] },
+  });
+  const { d, trip, lines, row } = await day(t, undefined, loose);
+  assert.ok(
+    d.task('trip')?.steps.every((s) => s.source === undefined),
+    'its steps are not linked',
+  );
+  const none = await trip(writesNotes(1), says('All of it is done.'));
+  assert.equal(row(none).end, 'partly');
+  assert.match(lines(none), /^No sign that anything was looked up here: example\.org\.$/m);
+  assert.match(lines(none), /^No sign that anything was looked up here: example\.com\.$/m);
+  const one = await trip(fetches(ORG), says('All of it is done.'));
+  assert.equal(row(one).end, 'partly');
+  assert.doesNotMatch(lines(one), /here: example\.org/);
+  assert.match(lines(one), /^No sign that anything was looked up here: example\.com\.$/m);
+  const both = await trip(fetches(ORG, COM), says('Both are read.'));
+  assert.equal(row(both).end, 'done');
+  assert.doesNotMatch(lines(both), /No sign/);
 });
 
 test('close: what one leg has checked is in the row, and the end in a later leg still says it', async (t) => {
@@ -176,4 +248,60 @@ test('close: what one leg has checked is in the row, and the end in a later leg 
     row(run).plan.rules?.map((r) => r.state),
     ['broken', 'kept'],
   );
+});
+
+test('close: a complete table cannot stand in for a visit, even in the next leg', async (t) => {
+  const { d, trip, lines, row } = await day(t, 4);
+  const cheap = TABLE.replace('950 EUR', '750 EUR');
+  let before: unknown;
+  const run = await trip({ events: [{ text: cheap }, ...fetches(ORG).events] }, writesNotes(1), () => {
+    [before] = d.rows("SELECT end, plan -> '$.sources' AS places FROM task_runs");
+    return says('All done.');
+  });
+  const [now] = d.rows('SELECT state, leg FROM runs WHERE id = ?', run);
+  assert.deepEqual([now?.['state'], Number(now?.['leg']) >= 2], ['succeeded', true]);
+  assert.equal(row(run).end, 'partly');
+  assert.match(lines(run), /No sign that step 2/);
+  const saved = before as { end: null; places: string };
+  assert.equal(saved.end, null);
+  const places = JSON.parse(saved.places) as { state: string; rows: number }[];
+  assert.deepEqual(
+    places.map((x) => [x.state, x.rows]),
+    [
+      ['read', 1],
+      ['waiting', 0],
+    ],
+  );
+});
+
+test('close: a complete table alone leaves both visits open', async (t) => {
+  const { trip, lines, row } = await day(t);
+  const run = await trip(says(TABLE.replace('950 EUR', '750 EUR')));
+  assert.equal(row(run).end, 'partly');
+  assert.match(lines(run), /No sign that step 1/);
+  assert.match(lines(run), /No sign that step 2/);
+});
+
+test('close: only a membership, not a login, calls for a code result at its place', async (t) => {
+  const { d, trip, lines, row } = await day(t);
+  const task = d.task('trip') ?? assert.fail();
+  const login = putItem(d, { kind: 'login', title: 'Trip access' });
+  const membership = putItem(d, { kind: 'membership', title: 'Trip club' });
+  const rule = task.rules[0] ?? assert.fail();
+  const given = {
+    ...task,
+    sources: task.sources.map((s, i) => ({ ...s, items: [i === 0 ? login : membership] })),
+    rules: [{ ...rule, words: 'Try every code.', check: { kind: 'codes_all' as const } }],
+  };
+  d.store.tx((tx) => {
+    d.host.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'edit', origin: 'owner', actor: { kind: 'system', job: 'test' } },
+      files: filesOf('primary', given, 'personal'),
+    });
+    assert.deepEqual([...codesOf(tx, 'personal', given).has], [given.sources[1]?.id]);
+  });
+  const run = await trip(fetches(ORG), fetches(COM), says(TABLE));
+  assert.equal(row(run).end, 'partly');
+  assert.match(lines(run), /Not kept: "Try every code", by example\.com\./);
+  assert.doesNotMatch(lines(run), /by example\.org/);
 });

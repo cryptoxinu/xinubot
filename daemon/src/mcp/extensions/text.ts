@@ -1,3 +1,4 @@
+import { WORK } from '../../desk/work-open.ts';
 import type { ExtensionDifference, Json } from '@xinu/proto';
 import { diffOf } from '../../bots/git/lines.ts';
 import { visible } from '../../policy/odd-characters.ts';
@@ -167,8 +168,18 @@ export function installText(
       ? ['Skills that are the same as before stay as they are. New and changed ones are off.']
       : []),
     ...list('Skills that you can turn on afterwards:', of('skill')),
-    ...list('Programs of its skills. They do not run before Xinu Bot has containers:', of('script')),
-    ...list('Programs with tools. They do not run before Xinu Bot has containers:', of('local_server')),
+    ...list(
+      WORK.open
+        ? "Programs of its skills. They run in the bot's own Mac alone, once you turn the skill on:"
+        : 'Programs of its skills. They do not run before the bot has a Mac of its own:',
+      of('script'),
+    ),
+    ...list(
+      WORK.open
+        ? "Programs with tools. Each runs in the bot's own Mac alone, once you add its tools by a signature of its own:"
+        : 'Programs with tools. They do not run yet:',
+      of('local_server'),
+    ),
     ...list('Servers on the web. This connects none of them:', of('remote_server')),
     ...list(
       'Values that you would fill in. Nothing asks for them yet:',

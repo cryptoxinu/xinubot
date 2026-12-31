@@ -77,7 +77,7 @@ test('daemon.find.reached: a bot is told that files can be found, finds the tool
   assert.equal(asked[0]?.tools.includes('find_file'), false, 'no request carries the tool itself');
   assert.match(
     JSON.stringify(asked[0]?.head),
-    /finding a file or document/,
+    /Find tools by task \(files, documents/,
     'but each says that there is one',
   );
   const [none = '', tool = '', file = ''] = asked.map((s) => textOf(s).replaceAll('\\', ''));

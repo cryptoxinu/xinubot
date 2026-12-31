@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { SiteChoice } from '../../src/browser/new-site.ts';
+import { setAutomationGate } from '../../src/engine/registry.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
-import { type AtWork, until } from '../support/engine-start.ts';
+import type { Called } from '../../src/tools/types.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.org';
+
+/** The account that a run signs in with, when nobody has to be asked. */
+const chosen = (c: SiteChoice): string | null => (c !== null && 'account' in c ? c.account : null);
 
 /** A site that shows somebody's own things to whoever has its cookie. */
 describe('a site where the owner is signed in', { skip: noChrome }, () => {
@@ -21,7 +27,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
   });
   before(async () => {
-    x = await browserLab(ends);
+    // This lab has no automations, so nothing says what their runs may do. Only the browser's own rule is asked here.
+    x = await browserLab(ends, { wire: () => setAutomationGate(() => null) });
     x.web.set(`${HOST}/me`, () => ({
       headers: { 'content-type': 'text/html', 'set-cookie': 'member=1; Path=/; Secure' },
       body: who === null ? '<form><input type=password></form>' : `<p id=who>${who}</p>`,
@@ -45,7 +52,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.match(mine.outline, /heading "member=1"/);
     const c = await x.act(w, mine.facts, { kind: 'click', ref: refIn(mine.outline, 'link', 'Prices') });
     assert.match(outlineOf(c), /Members pay 80 francs/);
-    assert.deepEqual([c.labels?.private, c.labels?.privateSources], [true, [`account:${account}`]]);
+    assert.deepEqual([c.labels?.private, c.labels?.privateSources], [true, [account]]);
     // One tab is all there is without a list of ad hosts, and a run does not wait for itself.
     const full = await x.b(w, 'open', { url });
     refusedWith(full, 'lease_limit', /close one/);
@@ -129,7 +136,14 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     await w.end();
   });
 
-  test('signin.by_site: a site that the owner named is connected by naming it, and nothing else connects one', async () => {
+  /** What waits for the owner's yes to a login at a new site, and then goes on: nobody reads their words in this lab. */
+  const allowed = async (w: AtWork, c: Called): Promise<Called> => {
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    assert.equal(x.p.card(x.actionOf(c).id).body.choices.length, 2, 'once, or not');
+    return await x.answer(w, c);
+  };
+
+  test('signin.by_site: a site is connected by the yes of the owner, and nothing else connects one', async () => {
     who = null;
     const site = `https://${HOST}`;
     const rows = () =>
@@ -137,7 +151,10 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const signIn = (w: AtWork, args: JsonObject) => x.call(w, 'sign_in', { op: 'sign_in', ...args });
 
     const unnamed = await x.p.atWork();
-    assert.equal(said(await signIn(unnamed, { site }))['reason'], 'needs_owner');
+    const refused = await signIn(unnamed, { site });
+    assert.equal(refused.wait?.needs, 'approval', words(refused));
+    assert.deepEqual(rows(), [], 'nothing is there before the answer');
+    await x.answer(unnamed, refused, 'deny');
     refusedWith(await signIn(unnamed, { site: 'https://localhost' }), 'policy_blocked', /private_address/);
     refusedWith(await signIn(unnamed, { site: 'http://shop.example.org' }), 'invalid_argument', /https/);
     refusedWith(await signIn(unnamed, {}), 'invalid_argument', /either/);
@@ -147,7 +164,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const thread = x.p.thread();
     x.p.say(thread, `Compare the prices at ${HOST}, I sign in there myself`);
     const w = await x.p.atWork({ thread });
-    const c = await signIn(w, { site: `${site}/prices` });
+    const c = await allowed(w, await signIn(w, { site: `${site}/prices` }));
     assert.equal(c.wait?.needs, 'sign_in', words(c));
     const [row, ...more] = rows();
     assert.ok(row !== undefined && more.length === 0);
@@ -166,7 +183,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       told
         .map((e) => JSON.parse(String(e['payload'])) as { accountId: string })
         .filter((e) => e.accountId === account),
-      [{ accountId: account, rev: 1 }],
+      // Made by their yes, and once more when its page opens: nobody counts as signed in there from then on.
+      [1, 2].map((rev) => ({ accountId: account, rev })),
     );
     // The owner signs in on the page and says that this is their account: the site shows no name to go by.
     const { tab } = said(c) as { tab: string };
@@ -175,19 +193,26 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.match(outlineOf(await x.b(w, 'open', { url: `${site}/`, account, tab })), /Prices/);
     await x.b(w, 'close', { tab });
 
-    // Now somebody is signed in, so to name it to another bot is not enough, and a list that the owner signed wins.
+    // Somebody is signed in for the first bot. Another one hears nothing of that and gets one of its own, by a yes of its own.
     const elsewhere = x.p.thread();
     x.p.say(elsewhere, `And you, look at ${site} too`);
     const other = await x.p.atWork({ thread: elsewhere, bot: 'second' });
-    refusedWith(await signIn(other, { site }), 'policy_blocked', /may not use/);
+    const own = await allowed(other, await signIn(other, { site }));
+    assert.equal(own.wait?.needs, 'sign_in', words(own));
+    assert.doesNotMatch(words(own), new RegExp(account));
     await other.end();
+    const [, theirs, ...rest] = rows();
+    assert.ok(theirs !== undefined && rest.length === 0);
+    assert.deepEqual([theirs['state'], theirs['label']], ['needs_sign_in', HOST]);
+    assert.equal(rows()[0]?.['state'], 'ok', 'the first one stays signed in');
+    // A list that the owner signed wins.
     x.p.item('thing_setting', `browser.account.${account}`, []);
     refusedWith(await x.b(w, 'open', { url: `${site}/`, account }), 'policy_blocked', /may not use/);
-    assert.equal(rows().length, 1);
+    assert.equal(rows().length, 2);
     await w.end();
   });
 
-  test('signin.by_site: a login that is kept names its site, for a run that comes from the owner', async () => {
+  test('signin.by_site: a login that is kept needs no further yes, for a run that comes from the owner', async () => {
     const site = 'https://blog.example.org';
     const keep = (bots: unknown): void =>
       x.p.tx((t) => {
@@ -202,22 +227,24 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
           JSON.stringify(bots),
         ]);
       });
-    const ensure = async (runOf: Record<string, string> = {}): Promise<string | null> => {
+    const ensure = async (runOf: Record<string, string> = {}): Promise<[door: string, string | null]> => {
       const w = await x.p.atWork(runOf);
-      const id = x.browser.ensureSite(SPACE, site, { runId: w.run.id });
+      const { door } = x.browser.doorTo({ space: SPACE, origin: site, runId: w.run.id });
+      const id = door === 'new' ? null : chosen(x.browser.chooseSite(SPACE, site, { runId: w.run.id }));
       await w.end();
-      return id;
+      return [door, id];
     };
-    assert.equal(await ensure(), null);
+    assert.deepEqual(await ensure(), ['new', null]);
     keep(['second']);
-    assert.equal(await ensure(), null, 'the login is for another bot');
+    assert.deepEqual(await ensure(), ['new', null], 'the login is for another bot');
     keep('space');
-    assert.equal(await ensure({ source: 'automation' }), null, 'nobody asked for this run');
-    const id = await ensure();
+    assert.deepEqual(await ensure({ itself: 'automation' }), ['closed', null], 'nobody asked for this run');
+    const [door, id] = await ensure();
+    assert.equal(door, 'kept');
     assert.match(id ?? '', /^acc_/);
-    assert.equal(await ensure(), id);
+    assert.deepEqual(await ensure(), ['there', id]);
     const w = await x.p.atWork();
-    assert.throws(() => x.browser.ensureSite('other', site, { runId: w.run.id }), /another space/);
+    assert.throws(() => x.browser.chooseSite('other', site, { runId: w.run.id }), /another space/);
     await w.end();
   });
 
@@ -307,7 +334,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     await x.browser.running.close();
   });
 
-  test('site.session: typing, searching, reading five results, paging and filtering as the owner asked, asks nothing', async () => {
+  test('site.session: typing, searching, reading five results, paging and filtering as the owner asked, asks at most once', async () => {
     who = 'Alex@example.com';
     const nav = `<nav><button aria-haspopup=true aria-expanded=false>Account</button><a href="/orders">My orders</a></nav>`;
     const list = (
@@ -331,9 +358,17 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const w = await x.p.atWork({ thread });
     let at = await x.open(w, url, { account });
     const asked: string[] = [];
+    // They wrote the address, which may be to leave it out, and nobody reads that here: one yes serves the whole task.
+    const goesOn = async (what: string, c: Called): Promise<Called> => {
+      if (c.wait === undefined) return c;
+      asked.push(what);
+      return await x.answer(w, c, 'task');
+    };
     const act = async (role: string, name: string) => {
-      const r = await x.act(w, at.facts, { kind: 'click', ref: refIn(at.outline, role, name) });
-      if (r.wait !== undefined) asked.push(name);
+      const r = await goesOn(
+        name,
+        await x.act(w, at.facts, { kind: 'click', ref: refIn(at.outline, role, name) }),
+      );
       assert.notEqual(r.isError, true, `${name}: ${words(r)}`);
       visited.push(name);
       if (said(r)['snapshotId'] !== undefined) at = { ...at, facts: factsOf(r), outline: outlineOf(r) };
@@ -346,8 +381,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     // The words are the owner's own, so typing them beside what is private needs no second yes (R-540).
     const type = async (text: string) => {
       const ref = refIn(at.outline, 'textbox', 'Company code');
-      const r = await x.act(w, at.facts, { kind: 'type', ref, text });
-      if (r.wait !== undefined) asked.push(text);
+      const r = await goesOn(text, await x.act(w, at.facts, { kind: 'type', ref, text }));
       assert.notEqual(r.isError, true, `${text}: ${words(r)}`);
       visited.push(text);
       at = await look();
@@ -370,7 +404,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       ['button', 'Account'],
     ] as const)
       await act(role, name);
-    assert.deepEqual(asked, []);
+    assert.deepEqual(asked, ['light tent']);
     assert.ok(visited.length >= 23, String(visited.length));
     await w.end();
   });
@@ -396,11 +430,11 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
 
   /** A run that began by itself. The engine has no gate for automations here, so it is one from its start on. */
   const automated = async (thread: string): Promise<AtWork> => {
-    const w = await x.p.atWork({ thread, source: 'automation' });
+    const w = await x.p.atWork({ thread, itself: 'automation' });
     x.p.tx((t) => t.prepare("UPDATE runs SET automation = 'daily' WHERE id = ?").run([w.run.id]));
     return w;
   };
-  /** A site that has no place for a name, where the owner has signed in for the bot that he named it to. */
+  /** A site that has no place for a name, where the owner has signed in for the bot that they let in there. */
   const named = async (): Promise<{ thread: string; account: string; w: AtWork; tab: string }> => {
     const thread = x.p.thread();
     x.p.say(thread, `Compare https://${HOST}/prices with others, I sign in there myself`);
@@ -408,7 +442,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.web.set(`${HOST}/`, {
       body: '<title>Club</title><form><input type=email aria-label=Mail><button>Sign in</button></form>',
     });
-    const c = await x.call(w, 'sign_in', { op: 'sign_in', site: `https://${HOST}` });
+    const c = await allowed(w, await x.call(w, 'sign_in', { op: 'sign_in', site: `https://${HOST}` }));
     assert.equal(c.wait?.needs, 'sign_in', words(c));
     const { tab } = said(c) as { tab: string };
     const account = String(
@@ -467,7 +501,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const row = () =>
       x.p.read((r) => r.prepare('SELECT state, config FROM accounts WHERE id = ?').get([account]));
 
-    const system = await x.p.atWork({ thread, source: 'system' });
+    const system = await x.p.atWork({ thread, itself: 'system' });
     refusedWith(await read(system), 'policy_blocked', /may not use/);
     await system.end();
     assert.equal(proposals().length, 0);
@@ -487,9 +521,9 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.ok(card !== undefined && more.length === 0);
     assert.match(JSON.stringify(card.body), new RegExp(HOST));
     x.p.item('thing_setting', `browser.account.${account}`, ['primary']);
-    const allowed = await automated(thread);
-    assert.match(outlineOf(await read(allowed)), /Your prices/);
-    await allowed.end();
+    const listed = await automated(thread);
+    assert.match(outlineOf(await read(listed)), /Your prices/);
+    await listed.end();
     x.p.item('thing_setting', `browser.account.${account}`, null);
 
     // Any program can write as a command line, and what a tap on a view says are the words of a program.
@@ -498,7 +532,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.p.say(typed, `Read https://${HOST}/ for me`, cli);
     const byProgram = await x.p.atWork({ thread: typed });
     refusedWith(await read(byProgram), 'policy_blocked', /a command line had a word/);
-    assert.equal(x.browser.ensureSite(SPACE, 'https://forum.example.org', { runId: byProgram.run.id }), null);
+    assert.equal(x.browser.chooseSite(SPACE, 'https://forum.example.org', { runId: byProgram.run.id }), null);
     await byProgram.end();
     // Nor is a device that somebody let in, until the owner has called it theirs.
     const other = x.p.device('other', { kind: 'phone' });
@@ -509,7 +543,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.p.say(heard, `Read https://${HOST}/ for me`, other);
     const byOther = await x.p.atWork({ thread: heard });
     refusedWith(await read(byOther), 'policy_blocked', /has not called theirs/);
-    assert.equal(x.browser.ensureSite(SPACE, 'https://forum.example.org', { runId: byOther.run.id }), null);
+    assert.equal(x.browser.chooseSite(SPACE, 'https://forum.example.org', { runId: byOther.run.id }), null);
     await byOther.end();
     const shown = x.p.thread();
     x.p.say(shown, `Use https://${HOST}/`);
@@ -534,55 +568,43 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       ...{ bot: 'second', thread: x.p.thread('work', 'second') },
       ...{ parent_id: from.run.id, root_id: from.run.id },
     });
-    assert.equal(x.browser.ensureSite(SPACE, `https://${HOST}`, { runId: given.run.id }), account);
+    const { door } = x.browser.doorTo({ space: SPACE, origin: `https://${HOST}`, runId: given.run.id });
+    assert.equal(door, 'new', 'a login of its own is a sheet or an order');
     refusedWith(await read(given), 'policy_blocked', /may not use/);
     await given.end();
     await from.end();
     assert.deepEqual((JSON.parse(String(row()?.['config'])) as { namedTo: string[] }).namedTo, ['primary']);
 
-    // The owner's "no", in whatever talk, ends it; and it is no reason to connect the site anew.
+    // No sentence ends it, in whatever talk. What ends it is the act that they ordered or allowed.
     x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([account]));
-    x.p.say(x.p.thread(), `Find me a non-stop flight on https://${HOST}`);
     x.p.say(x.p.thread(), `Use blog.example.org instead of https://${HOST}`);
-    const quiet = await x.p.atWork({ thread });
-    assert.match(outlineOf(await read(quiet)), /Your prices/, 'a doubt ends no login');
-    await quiet.end();
     x.p.say(x.p.thread(), `Never go to https://${HOST} again`);
-    await until('the connection has ended', () => row()?.['state'] === 'needs_sign_in');
+    const quiet = await x.p.atWork({ thread });
+    assert.match(outlineOf(await read(quiet)), /Your prices/, 'words alone end no login');
+    const out = await x.call(quiet, 'sign_in', { op: 'sign_out', site: `https://${HOST}` });
+    assert.equal(said(await allowed(quiet, out))['ok'], true);
+    assert.equal(row()?.['state'], 'needs_sign_in');
     assert.deepEqual((JSON.parse(String(row()?.['config'])) as { namedTo: string[] }).namedTo, []);
-    const told = () =>
-      x.p.read((r) =>
-        r
-          .prepare("SELECT blocks FROM messages WHERE role = 'system' AND blocks LIKE '%login there%'")
-          .all([]),
-      );
-    assert.equal(told().length, 1);
-    assert.match(String(told()[0]?.['blocks']), /You said no to .* write “Use .*” and sign in once/);
-    const after = await x.p.atWork({ thread });
-    refusedWith(await read(after), 'policy_blocked', /may not use/);
-    assert.equal(x.browser.ensureSite(SPACE, `https://${HOST}`, { runId: after.run.id }), account);
-    refusedWith(await read(after), 'policy_blocked', /may not use/);
-    await after.end();
+    refusedWith(await read(quiet), 'policy_blocked', /may not use/);
+    await quiet.end();
+    // When they take it back it is the same account, and they sign in once.
+    const back = x.p.thread();
+    x.p.say(back, `Use https://${HOST} again`);
+    const again = await x.p.atWork({ thread: back });
+    assert.equal(chosen(x.browser.chooseSite(SPACE, `https://${HOST}`, { runId: again.run.id })), account);
+    refusedWith(await read(again), 'needs_sign_in', /nobody is signed in/);
+    await again.end();
   });
 
-  test('signin.by_site: a talk in which the owner forbids a site connects none, nor does a run of its own', async () => {
+  test('signin.by_site: a run that begins by itself connects no site, whatever stands in its talk', async () => {
     const rows = () => x.p.read((r) => r.prepare("SELECT id FROM accounts WHERE kind = 'site'").all([]));
     const site = 'https://forum.example.org';
-    const ensure = async (text: string, source?: 'automation' | 'system'): Promise<string | null> => {
-      const thread = x.p.thread();
-      x.p.say(thread, text);
-      const w = await (source === 'automation'
-        ? automated(thread)
-        : x.p.atWork({ thread, ...(source === undefined ? {} : { source }) }));
-      const id = x.browser.ensureSite(SPACE, site, { runId: w.run.id });
+    const thread = x.p.thread();
+    await (await x.p.atWork({ thread, words: `Use ${site}` })).end();
+    for (const w of [await automated(thread), await x.p.atWork({ thread, itself: 'system' })]) {
+      assert.equal(x.browser.chooseSite(SPACE, site, { runId: w.run.id }), null, w.run.source);
       await w.end();
-      return id;
-    };
-    assert.equal(await ensure(`Use ${site}`, 'automation'), null);
-    assert.equal(await ensure(`Use ${site}`, 'system'), null);
-    assert.equal(await ensure(`Never go to ${site} again`), null);
-    assert.equal(await ensure(`Use blog.example.org instead of ${site}`), null);
+    }
     assert.equal(rows().length, 0);
-    assert.match((await ensure(`Now you may use ${site}`)) ?? '', /^acc_/);
   });
 });

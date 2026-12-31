@@ -35,8 +35,8 @@ const jobIn = ({ d }: World, thread: string): Record<string, unknown> => {
   assert.deepEqual(more, [], 'a job was begun again');
   return row ?? assert.fail('the job is gone');
 };
-const cardsIn = ({ d }: World, thread: string): number =>
-  d.rows("SELECT 1 FROM cards WHERE thread_id = ? AND kind = 'file'", thread).length;
+const cardsIn = ({ d }: World, thread: string) =>
+  d.rows("SELECT id, body ->> '$.blob' AS blob FROM cards WHERE thread_id = ? AND kind = 'file'", thread);
 const startsOf = (id: string): number =>
   desk.of('docs.start').filter((c) => (c.params as { jobId: string }).jobId === id).length;
 /** The owner asks for the second page, and gets it. */
@@ -50,10 +50,19 @@ async function takesPage(w: World): Promise<Record<'thread' | 'job' | 'blob', st
   const { files } = JSON.parse(String(outputs)) as { files: { blob: string }[] };
   return { thread, job: String(job), blob: files[0]?.blob ?? '' };
 }
-async function isPage({ d }: World, blob: string): Promise<void> {
-  const { bytes } = await d.phone.raw('GET', `/blobs/${blob}`);
+/** Read the only file that reached the owner, also on the way back when there is no job row. */
+async function pageOnCard(w: World, thread: string, page: 1 | 2): Promise<{ card: string; blob: string }> {
+  const cards = cardsIn(w, thread);
+  assert.equal(cards.length, 1, 'the owner should have one file');
+  const blob = String(cards[0]?.['blob']);
+  const { bytes } = await w.d.phone.raw('GET', `/blobs/${blob}`);
   const pdf = await openPdf(Buffer.from(bytes));
-  assert.deepEqual([pdf.count, (await pdf.unit(0)).text.trim()], [1, SHEETS[1]], 'its file is another one');
+  assert.deepEqual(
+    [pdf.count, (await pdf.unit(0)).text.trim()],
+    [1, SHEETS[page - 1]],
+    'its file is another one',
+  );
+  return { card: String(cards[0]?.['id']), blob };
 }
 
 /** A job on a PDF that is done, and one that was at work when the Mac went off. */
@@ -61,7 +70,7 @@ export const fileJobs: Part = {
   ...{ name: 'file jobs', letter: 'e' },
   talk: {
     [TAKES]: [takes('2'), says('Here is the page.')],
-    [CUT]: [takes('1'), says('It was cut off. Ask again if you still want it.')],
+    [CUT]: [takes('1'), says('I asked for the first page.')],
     [AGAIN]: [() => finds('file_job', 'status', { jobId: asked }), says('It is.')],
   },
   async put(w) {
@@ -77,6 +86,8 @@ export const fileJobs: Part = {
           .rows('SELECT id FROM file_jobs WHERE thread_id = ?', cut)
           .some((r) => startsOf(String(r['id'])) > 0);
       await until('the second job is at work', isAtWork);
+      assert.equal(jobIn(w, cut)['state'], 'running');
+      assert.deepEqual(cardsIn(w, cut), []);
     } finally {
       desk.isStuck = false;
     }
@@ -85,15 +96,26 @@ export const fileJobs: Part = {
   async tries(w, found) {
     const { done, job, blob, cut } = found as Record<'done' | 'job' | 'blob' | 'cut', string>;
     const { d } = w;
-    // Told, and not begun again. Nothing came of it, and nothing of it is left.
-    const { id, state, outputs, fault } = jobIn(w, cut);
-    assert.equal(state, 'failed', 'the job that was cut off is not over');
-    assert.match(String(fault), /Nothing was given out/);
-    assert.deepEqual((JSON.parse(String(outputs)) as { files: unknown[] }).files, []);
-    const run = String(d.rows('SELECT id FROM runs WHERE thread_id = ?', cut)[0]?.['id']);
-    assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
-    assert.equal(cardsIn(w, cut), 0);
-    assert.equal(startsOf(String(id)), 1, 'its work was done again');
+    // The helper starts its steps anew. The job finishes once and gives out just the page that was asked for.
+    await until('the interrupted job ends', () => jobIn(w, cut)['ended_at'] !== null);
+    const { id, state, fault, run_id: run } = jobIn(w, cut);
+    assert.equal(state, 'done', String(fault));
+    assert.equal(await d.settled(String(run)), 'succeeded', d.lines.slice(-8).join(''));
+    const changes = d.rows(
+      `SELECT payload ->> '$.jobId' AS job, payload ->> '$.state' AS state FROM events
+       WHERE thread_id = ? AND type = 'filejob.changed'`,
+      cut,
+    );
+    assert.deepEqual([...new Set(changes.map((e) => e['job']))], [id]);
+    assert.equal(changes.filter((e) => e['state'] === 'done').length, 1);
+    const page = await pageOnCard(w, cut, 1);
+    const { files } = JSON.parse(String(jobIn(w, cut)['outputs'])) as {
+      files: { card: string; blob: string }[];
+    };
+    assert.deepEqual(
+      files.map(({ card, blob }) => ({ card, blob })),
+      [page],
+    );
     const folder = join(d.root, 'work', 'file-jobs', String(id));
     await until('its folder is gone', () => !existsSync(folder));
 
@@ -102,8 +124,7 @@ export const fileJobs: Part = {
     await w.ask(done, AGAIN);
     const answer = new RegExp(`"jobId":"${job}","state":"done",[^{}]*"outputs":\\[\\{"blob":"${blob}"`);
     assert.match(w.shown(), answer, 'the job that was done is forgotten, or its file');
-    assert.equal(cardsIn(w, done), 1);
-    await isPage(w, blob);
+    assert.equal((await pageOnCard(w, done, 2)).blob, blob);
   },
   async between(w) {
     const { thread, job } = await takesPage(w);
@@ -114,9 +135,8 @@ export const fileJobs: Part = {
     // The backup was made before them.
     if (way === 'set') return;
     const { done, blob, cut } = found as Record<'done' | 'blob' | 'cut', string>;
-    assert.equal(cardsIn(w, done), 1, 'the file that was given out is gone');
-    await isPage(w, blob);
-    assert.equal(cardsIn(w, cut), 0);
+    assert.equal((await pageOnCard(w, done, 2)).blob, blob);
+    await pageOnCard(w, cut, 1);
     assert.deepEqual(w.d.rows('SELECT id FROM file_jobs'), [], 'a job was begun again');
     // One of the later build is gone with its talk, and is not done a second time.
     const { thread, job, starts } = (found['between'] ?? {}) as JsonObject;

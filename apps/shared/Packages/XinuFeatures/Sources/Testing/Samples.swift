@@ -28,7 +28,7 @@
       ).kind
       let fromBot = [
         "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
-        "screen_help", "secret_form",
+        "screen_help", "secret_form", "redact_review", "file_handoff", "document",
       ]
       .contains(kind)
       return CardRecord(
@@ -92,7 +92,7 @@
       _ name: String = "Front door", _ kind: HouseKind = .lock, icon: String = "lock",
       now: HouseSetting = HouseSetting(ability: .lock, value: .string("locked")),
       to setting: HouseSetting = HouseSetting(ability: .lock, value: .string("unlocked")),
-      line: String = "Unlock Front door?"
+      line: String = "Unlock the front door?", ordered: Bool? = nil
     ) -> CardRecord.Body {
       .house(
         HouseCard(
@@ -100,7 +100,7 @@
           parts: [
             HouseCardPart(
               id: housePart(2), name: name, kind: kind, icon: icon, room: "Hall", state: now)
-          ], ask: HouseAsk(kind: .sign, parts: [housePart(2)], set: [setting])))
+          ], ask: HouseAsk(kind: .sign, parts: [housePart(2)], set: [setting], ordered: ordered)))
     }
     /// The thing with this number in `SampleHouse.design`.
     public static func housePart(_ number: Int) -> PartId {
@@ -155,6 +155,15 @@
         itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
         why: "For the gate at the cabin.", bot: "poppy", outside: true))
 
+    /// Claude Code waits in the bot's own Mac for the code of its page.
+    public static func onceForm(given: Bool? = nil) -> CardRecord.Body {
+      .secretForm(
+        SecretFormCard(
+          itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
+          why: "To sign Claude Code in to your plan, in the bot's own Mac.", bot: "poppy",
+          once: "Claude", given: given))
+    }
+
     public static let table = CardRecord.Body.table(
       TableCard(
         title: "Three places to stay",
@@ -169,6 +178,57 @@
       _ question: String = "The site asks for the name of your first school. Please fill it in."
     ) -> CardRecord.Body {
       .screenHelp(ScreenHelpCard(computer: "cmp_browser_personal", question: question))
+    }
+
+    /// Two pages with three places. Its pictures are as gone as those of any sample.
+    public static func redactReview(
+      _ name: String = "Contract.pdf", look: [Int]? = nil, answer: RedactReviewCard.Answer? = nil
+    ) -> CardRecord.Body {
+      func place(_ page: Int, _ top: Double, by: RedactPlace.By = .text) -> RedactPlace {
+        RedactPlace(
+          page: page, area: PageArea(left: 0.1, top: top, right: 0.6, bottom: top + 0.03), by: by)
+      }
+      return .redactReview(
+        RedactReviewCard(
+          jobId: "fjb_01JZ0000000000000000000001", name: name,
+          digest: String(repeating: "c", count: 64),
+          pages: [
+            RedactPage(page: 1, picture: String(repeating: "d", count: 64)),
+            RedactPage(page: 2, picture: String(repeating: "e", count: 64)),
+          ],
+          places: [place(1, 0.2), place(1, 0.4), place(2, 0.7, by: .owner)], look: look,
+          answer: answer))
+    }
+
+    public static func fileHandoff(
+      _ wanted: String = "Turn the scan into a Word file.", opens: Bool = true,
+      returned: String? = nil, checked: FileHandoffCard.Checked? = nil, failed: [String]? = nil
+    ) -> CardRecord.Body {
+      .fileHandoff(
+        FileHandoffCard(
+          jobId: "fjb_01JZ0000000000000000000001", blob: String(repeating: "a", count: 64),
+          name: "Scan.pdf", wanted: wanted, why: "I cannot do this step myself.", app: .acrobat,
+          opens: opens,
+          returned: returned.map {
+            ReturnedFile(blob: String(repeating: "b", count: 64), name: $0)
+          }, checked: checked, failed: failed))
+    }
+
+    public static func document(
+      _ title: String = "Lease for the boathouse", finished: Bool = true,
+      findings: [DocumentFinding] = [],
+      fields: [DocumentField] = [
+        DocumentField(name: "Rent", value: "€640", from: "The row “Boathouse” in Rents")
+      ], format: DocumentCard.Format? = nil, note: String? = nil, comparedWith: Int? = nil
+    ) -> CardRecord.Body {
+      .document(
+        DocumentCard(
+          docId: "doc_01JZ0000000000000000000001", version: 2, title: title, finished: finished,
+          digest: String(repeating: "f", count: 64), format: format, note: note,
+          comparedWith: comparedWith,
+          pages: format == nil
+            ? [String(repeating: "d", count: 64), String(repeating: "e", count: 64)] : [],
+          findings: findings, fields: fields))
     }
 
     public static let progress = CardRecord.Body.progress(
@@ -1234,7 +1294,7 @@
         ]
       case .secretForm:
         return [
-          Self.secretForm, Self.outsideForm,
+          Self.secretForm, Self.outsideForm, Self.onceForm(), Self.onceForm(given: true),
           .secretForm(SecretFormCard(itemKind: .note, fields: [], why: "")),
           .secretForm(
             SecretFormCard(
@@ -1371,6 +1431,43 @@
       case .screenHelp:
         return [
           Self.screenHelp(), Self.screenHelp(long), Self.screenHelp(""), Self.screenHelp(trick),
+        ]
+      case .redactReview:
+        return [
+          Self.redactReview(), Self.redactReview(look: [2]), Self.redactReview(answer: .all),
+          Self.redactReview(long, look: Array(1...100)), Self.redactReview(""),
+          Self.redactReview(trick),
+        ]
+      case .fileHandoff:
+        return [
+          Self.fileHandoff(), Self.fileHandoff(long, opens: false), Self.fileHandoff(""),
+          Self.fileHandoff(trick), Self.fileHandoff(returned: "Scan.docx"),
+          Self.fileHandoff(returned: "Scan.docx", checked: .passed),
+          Self.fileHandoff(returned: trick, checked: .failed, failed: ["the page count", trick]),
+          Self.fileHandoff(returned: "Scan.docx", checked: FileHandoffCard.Checked.none),
+          Self.fileHandoff(
+            returned: "Scan.pdf", checked: FileHandoffCard.Checked.none,
+            failed: ["nothing under something else", trick]),
+        ]
+      case .document:
+        return [
+          Self.document(), Self.document("", fields: []),
+          Self.document(
+            long, finished: false,
+            findings: [
+              DocumentFinding(check: "field_open", detail: long),
+              DocumentFinding(check: trick, page: 2, detail: trick),
+            ], fields: [DocumentField(name: trick, value: long, from: word)]),
+          Self.document(trick),
+          Self.document(
+            format: .docx, note: "Its pages were not looked at. Open it in Word to see them."),
+          Self.document(fields: [], format: .pdf, note: "Nothing else changed.", comparedWith: 1),
+          Self.document(
+            finished: false,
+            findings: [
+              DocumentFinding(
+                check: "returned_change", page: 1, detail: "“€640” now says “€460”")
+            ], fields: [], format: .pdf, comparedWith: 1),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates

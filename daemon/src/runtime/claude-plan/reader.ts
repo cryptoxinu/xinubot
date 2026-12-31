@@ -71,3 +71,17 @@ export function bodyOf(code: ErrorBody['code'], message: string, details?: JsonO
   if (details !== undefined) b.details = details;
   return b;
 }
+/** An error that no later try mends. The run ends with it, where one whose model is away waits and asks again (R-707). */
+export const finalBody = (message: string, details?: JsonObject): ErrorBody => ({
+  ...bodyOf('provider_error', message, details),
+  retryable: false,
+});
+/** The request itself is at fault: it is refused in the same way however often it is sent. */
+export const isBadRequest = (status: number | null): boolean =>
+  status !== null && status >= 400 && status < 500 && status !== 408;
+/**
+ * A turn that ended without a last word, or broke off while it ran, can go well the next time. The other ends are limits of the
+ * program's own, such as the most turns that it may take, and asked again it would only reach them once more.
+ */
+export const brokeOff = (r: SdkResultMessage | null): boolean =>
+  r === null || r.subtype === 'error_during_execution';

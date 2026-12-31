@@ -54,7 +54,7 @@ export class Reach {
   ): Promise<T> {
     const { definition: d } = s;
     if (d.kind === 'local')
-      return this.#p.locals.use(s.server, () => this.#spec(s, d, c), o.signal, fn, {
+      return this.#p.locals.use(s.server, () => this.#spec(s, d, c, o.runId), o.signal, fn, {
         ...{ binding: s.account.binding, isTried: o.isTried === true },
         key: () => sha256Hex(JSON.stringify([s.digest, secretsOf(d, c)])),
       });
@@ -106,7 +106,7 @@ export class Reach {
   }
 
   /** Read anew for each start, so that a folder or a file that has changed since counts as it is now. */
-  async #spec(s: Server, definition: LocalServer, c: Credentials): Promise<LocalSpec> {
+  async #spec(s: Server, definition: LocalServer, c: Credentials, runId?: string): Promise<LocalSpec> {
     const { copies, folders, data } = this.#p;
     if (!(await copies.check(s.server, s.digest, definition))) {
       this.#p.onSpoiled(s);
@@ -129,7 +129,8 @@ export class Reach {
     const its = idsOf([...definition.readPaths, ...definition.writePaths]);
     const writeRoots = definition.writePaths.map((p) => at(p, 'write'));
     return {
-      ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, definition },
+      ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, account: s.id, definition },
+      ...(runId === undefined ? {} : { runId }),
       hold: () => folders().hold(s.space, its, idsOf(definition.writePaths)),
       secrets: secretsOf(definition, c),
       readRoots: definition.readPaths.map((p) => at(p, 'read')),

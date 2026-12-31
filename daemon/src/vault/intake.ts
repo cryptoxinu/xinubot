@@ -13,7 +13,7 @@ import { type Other, type Value, elsewhere, openIn, rewritten, swapsOf, wordsOf 
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
 import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
 import { Holding, type Repeats } from './holding.ts';
-import { isSecretField } from './kinds.ts';
+import { FILE_FIELD, isSecretField } from './kinds.ts';
 import { Late, type Pending } from './late.ts';
 import type { Typed } from './left-out.ts';
 import { anotherAnswer } from './question.ts';
@@ -22,6 +22,7 @@ import type { VaultReader } from './reader/child.ts';
 import { type Look, type LookInput, type Read, SecondLook } from './reader/look.ts';
 import { type Found, leftIn, recognise, signInCodes, withReader } from './recognise.ts';
 import { whole } from './rest.ts';
+import type { SealedFile } from './sealed-file.ts';
 import { type Sealed, Sealing } from './sealing.ts';
 import { fileNameInShort } from './short.ts';
 import { standsIn } from './source.ts';
@@ -57,6 +58,8 @@ export interface Taken {
   late?: Pending;
   /** The words that are held back, so that the next message that says one of them is held as well. */
   holds?: { space: string; words: string[] };
+  /** Files of the message with a secret in them, by the place of their block: each becomes an item (L84a). */
+  files?: { at: number; blob: string; taken: Taken }[];
   /** It repeats such a word itself: what the messages before it said, once they are settled. */
   repeats?: Repeats['over'];
 }
@@ -105,6 +108,12 @@ export interface IntakeOptions extends Pick<BelongsOptions, 'itemOfTask' | 'name
   reader?: () => VaultReader | null;
   /** Another recogniser, for a test that makes it blind. */
   recognise?: typeof recognise;
+}
+
+interface TypedMore {
+  file?: SealedFile;
+  isAttached?: boolean;
+  isNew?: boolean;
 }
 
 /** "And a 6 at the end": a piece of what the message before gave is kept with it, in a field of its own. */
@@ -269,19 +278,51 @@ export class Intake {
     return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };
   }
 
-  /** One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. */
-  async takeTyped(input: Omit<TakeInput, 'blocks'>, typed: Typed): Promise<Taken> {
-    const texts = typed.fields.map((f) => f.value);
-    const fields = typed.fields.map((f, block) => ({
+  /**
+   * One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. `isNew`: it is an item
+   * of its own, whatever the vault holds already.
+   */
+  async takeTyped(
+    input: Omit<TakeInput, 'blocks'>,
+    typed: Typed,
+    /** `isAttached`: the file itself is what the owner gave, so it alone is put back, and it is always a new item. */
+    { file: kept, isAttached = false, isNew = isAttached }: TypedMore = {},
+  ): Promise<Taken> {
+    const all = [...typed.fields, ...(kept === undefined ? [] : [{ name: FILE_FIELD, value: kept.field }])];
+    const texts = all.map((f) => f.value);
+    const fields = all.map((f, block) => ({
       ...{ name: f.name, secret: isSecretField(typed.kind, f.name) },
       ...{ block, start: 0, end: f.value.length },
     }));
-    const places = fields.map(({ block, start, end }) => ({ block, start, end }));
+    const places = fields
+      .filter((f) => !isAttached || f.name === FILE_FIELD)
+      .map(({ block, start, end }) => ({ block, start, end }));
     const group: Gathered = { kind: typed.kind, by: 'owner', fields, places, title: typed.title };
     // The site is read as it would be in a message, from words that hold no value.
     const words = [...texts.map(() => ''), typed.site ?? ''];
     const blocks = words.map((text): MessageBlock => ({ type: 'text', text, inputKind: 'typed' }));
-    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group]);
+    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group], { isFile: isNew });
+    const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
+    const file = kept === undefined ? {} : { file: kept };
+    return {
+      threadId: input.thread,
+      ...{ blocks: [], items: sealed.map((s) => ({ ...s, ...file, at })) },
+      ...{ codes: 0, renamed: false, net: false, stamp, ...NOWHERE, isStill: () => true },
+    };
+  }
+
+  /**
+   * What somebody else sent, once the owner keeps it (R-705). Nothing in it is compared with what the vault holds: their
+   * words change no item of the owner. The text is of no message here, so nothing is rewritten.
+   */
+  async takeSent(
+    input: Omit<TakeInput, 'blocks'>,
+    { text, things }: { text: string; things: readonly Gathered[] },
+  ): Promise<Taken> {
+    // Without a thread, whose last site it could else be taken for.
+    const { sealed, stamp } = await this.#sealing.seal({ ...input, thread: '' }, [], [text], things, {
+      isFile: true,
+    });
     const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
     return {
       threadId: input.thread,

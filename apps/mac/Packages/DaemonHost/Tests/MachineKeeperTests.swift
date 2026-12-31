@@ -71,7 +71,7 @@ struct MachineBench {
       keepLogin: { space, password in
         if around.locked.withLock({ $0 }) { throw CancellationError() }
         around.logins.withLock { $0[space] = password }
-      })
+      }, log: { _ in })
     parts.hostOS = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)
     parts.launcher = { [launcher] box in
       around.boxes.withLock { $0.append(box) }
@@ -99,12 +99,12 @@ struct MachineBench {
   func call(_ method: HelperMethod, _ params: some Encodable & Sendable) async throws {
     _ = try await keeper.handle(method, jsonValue(params))
   }
-  func start(_ attempt: Int = 1, space: String = "personal") async throws {
+  func start(_ attempt: Int = 1, space: String = "personal", copyFirst: Bool? = nil) async throws {
     try await call(
       .vmStart,
       VmStartParams(
         space: space, attempt: attempt, size: .init(memoryMb: 4096, cpus: 2, diskBytes: 1),
-        proxy: .init(username: "machine", password: "of-this-start")))
+        proxy: .init(username: "machine", password: "of-this-start"), copyFirst: copyFirst))
   }
   func status() async throws -> VmStatus {
     try await fromJSON(VmStatus.self, keeper.handle(.vmStatus, .object([:])))
@@ -165,6 +165,74 @@ func eventually(_ holds: () async throws -> Bool) async throws {
 func code(_ work: () async throws -> Void) async -> ErrorCode? {
   do { try await work() } catch { return (error as? HelperFailure)?.code }
   return nil
+}
+
+@Suite("machine.log", .timeLimit(.minutes(2))) struct MachineLogTests {
+  /// As the framework writes it: the path is that of a disk, and what lies below the fault is what helps.
+  private static let fault =
+    #"the guest did not start: Error Domain=VZErrorDomain Code=1 "It failed." "#
+    + #"UserInfo={NSFilePath=/private/a b/disk.img, NSUnderlyingError=0x1 {Error Domain=NSPOSIXErrorDomain Code=13 "No"}}"#
+  private static let kept =
+    #"the guest did not start: Error Domain=VZErrorDomain Code=1 "It failed." (NSPOSIXErrorDomain 13)"#
+
+  /// The real launcher and the sandbox, with a program that writes what `xinu-vm` and the framework do.
+  @Test("why a guest failed reaches the log of Xinu Host, and nothing else that its program writes")
+  func reachesTheLog() async throws {
+    let (scratch, lines) = (try Scratch(), Lines())
+    let said = "the framework opens /private/a b/disk.img\n\(Self.fault)\nand it ends\n"
+    let bytes = said.utf8.map(String.init).joined(separator: ",")
+    try scratch.write(
+      "vm.c",
+      """
+      #include <unistd.h>
+      static const char said[] = {\(bytes)};
+      int main(void) { return write(2, said, sizeof said) == sizeof said ? 0 : 1; }
+      """)
+    let program = Disk.path(scratch.url.appending(path: "vm"))
+    let built = await SystemCommands(patience: 90)
+      .run("/usr/bin/cc", ["-o", program, Disk.path(scratch.url.appending(path: "vm.c"))])
+    try #require(built?.status == 0, "\(built?.output ?? "no answer")")
+    let keeper = MachineKeeper(
+      .init(
+        program: program, data: scratch.url, isOurs: { true }, run: RunFolder(data: scratch.url),
+        table: SystemProcesses(), clock: SystemClock(), kit: { _ in nil }, keepLogin: { _, _ in },
+        log: { lines.add($0) }))
+    let box = MachineSandbox(work: .run(way: Disk.path(scratch.url.appending(path: "web.sock"))))
+    let process = try await keeper.launcher(in: box).launch()
+    #expect(await process.ended().code == 0)
+    #expect(lines.text == Self.kept + "\n")
+  }
+
+  @Test("a line that comes in pieces is one line") func pieces() {
+    let lines = Lines()
+    let log = MachineLog { lines.add($0) }
+    for byte in Data("\(Self.fault)\n".utf8) { log.take(Data([byte])) }
+    #expect(lines.text == Self.kept + "\n")
+  }
+
+  @Test("no path is kept, wherever it stands, and a slash between two words is none") func paths() {
+    func words(_ text: String) -> String? { MachineLog.words(Data(text.utf8)) }
+    #expect(words("the guest did not rest: “/opt/a b/c” is gone") == "the guest did not rest: “…")
+    #expect(words("the guest did not rest: file:///a") == "the guest did not rest: file:…")
+    #expect(words("the guest did not rest: ~/a") == "the guest did not rest: ~…")
+    #expect(
+      words("the guest did not wake: Input/output error")
+        == "the guest did not wake: Input/output error")
+    #expect(words("the guest did not wake: a\u{1B}[2Jb\r") == "the guest did not wake: a[2Jb")
+    #expect(words("a note of the guest /a") == nil)
+  }
+
+  @Test("a program that writes without end gets a few short lines") func bounded() {
+    let lines = Lines()
+    let log = MachineLog { lines.add($0) }
+    let long = Data(repeating: 97, count: MachineLog.longest)
+    log.take(Data("the guest ".utf8))
+    for _ in 0..<10 { log.take(long) }
+    log.take(Data("\n".utf8))
+    #expect(lines.text.count == MachineLog.mostWords + 1)
+    for _ in 0..<100 { log.take(Data("the guest failed\n".utf8)) }
+    #expect(lines.text.split(separator: "\n").count == MachineLog.mostLines)
+  }
 }
 
 @Suite("machine.recorded", .timeLimit(.minutes(1))) struct MachineRecordedTests {
@@ -471,6 +539,78 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     b.keeper.met()
     try await b.start(2)
     #expect(b.launcher.count == 2)
+  }
+
+  @Test("with work in it the guest waits for the next daemon, and not for ever")
+  func goesOnAlone() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    try await b.call(.vmHold, VmHoldParams(attempt: 1, seconds: 600))
+    #expect(
+      await code { try await b.call(.vmHold, VmHoldParams(attempt: 2, seconds: 600)) } == .notFound)
+    await b.keeper.left()
+    await until { b.clock.waits(600) }
+    #expect(b.launcher.last.channel.ended == nil)
+    // The next one is there in time and finds it, so the time of the last one means nothing.
+    b.clock.advance(300)
+    b.keeper.met()
+    #expect(try await b.status().attempt == 1)
+    b.clock.advance(300)
+    try await b.call(.vmHold, VmHoldParams(attempt: 1, seconds: 600))
+    #expect(b.launcher.last.channel.ended == nil)
+    await b.keeper.left()
+    await until { b.clock.waits(600) }
+    b.clock.advance(600)
+    await until { b.launcher.last.channel.ended == .exit }
+    b.launcher.last.end(DaemonExit(code: 0))
+    b.keeper.met()
+    try await b.reaches(.off)
+
+    // Nothing is left to do in it: it goes with the daemon, as ever.
+    try await b.start(2)
+    try await b.call(.vmHold, VmHoldParams(attempt: 2, seconds: 600))
+    try await b.call(.vmHold, VmHoldParams(attempt: 2, seconds: 0))
+    await b.keeper.left()
+    #expect(b.launcher.last.channel.ended == .exit)
+  }
+
+  @Test("the end of Xinu Host ends it at once, whatever runs in it")
+  func goesWithTheHost() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    try await b.call(.vmHold, VmHoldParams(attempt: 1, seconds: 600))
+    let ending = Task { await b.keeper.stop() }
+    await until { b.launcher.last.channel.ended == .exit }
+    b.launcher.last.end(DaemonExit(code: 0))
+    #expect(await ending.value)
+  }
+
+  @Test("before the code of strangers comes a copy is made, and without one nothing starts")
+  func copiesFirst() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    #expect(b.guest.kept == [])
+    b.launcher.last.end(DaemonExit(code: 0))
+    try await b.reaches(.failed)
+    let disk = b.guest.live.appending(path: GuestFolder.disk)
+    try Data("before".utf8).write(to: disk)
+    try await b.start(2, copyFirst: true)
+    #expect(b.guest.kept == [.beforeRun])
+    b.launcher.last.end(DaemonExit(code: 0))
+    try await b.reaches(.failed)
+    try Data("after".utf8).write(to: disk)
+    try await b.keeper.goBack(to: .beforeRun)
+    #expect(try Data(contentsOf: disk) == Data("before".utf8))
+    #expect(await b.keeper.details.hasRunCopy)
+    #expect(await b.keeper.details.runCopyDate != nil)
+    #expect(
+      await code { try await b.keeper.goBack() } == .toolFailed, "no copy of the set-up is there")
+
+    let copies = b.guest.folder(of: .beforeRun).deletingLastPathComponent()
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: copies.path)
+    #expect(await code { try await b.start(3, copyFirst: true) } == .toolFailed)
+    #expect(b.launcher.count == 2 && b.roles.isEmpty)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: copies.path)
   }
 
   @Test("before a daemon has spoken nothing starts")

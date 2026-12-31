@@ -5,18 +5,21 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
+import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
+import { deskWorkRows } from '../../desk/work-purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { findRows } from '../../finders/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
+import { FACTS_ASKED_BY, GOES_WITH_IMPORT } from '../../bots/import/brought.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
-import { trackerRows } from '../../trackers/purge.ts';
+import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
 import { orderRows } from '../../policy/standing-purge.ts';
 import { wikiRows } from '../../wiki/purge.ts';
@@ -65,6 +68,8 @@ export interface Others {
   rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
   mandate(t: Tx, what: 'mandate' | 'draft', id: string, tombstoneId: string): void;
+  /** Only a live purge can restore what an import replaced. A backup copy only loses rows. */
+  restoreFacts?(t: Tx, held: readonly string[], tombstoneId: string): void;
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -99,7 +104,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     isValue: true,
     // What was kept from a message goes with it.
     goes: `SELECT id AS ref FROM facts WHERE source_msg IN ${REFS} AND source_msg GLOB 'msg_*'`,
-    remove: 'DELETE FROM facts WHERE id = :key',
+    remove: (t, keys, tombstoneId, rows) => {
+      const go = t.prepare('DELETE FROM facts WHERE id = ?');
+      for (const key of keys) go.run([key]);
+      const held = rows.flatMap((x) => (x['valid_to'] === null ? [String(x['id'])] : []));
+      o.restoreFacts?.(t, held, tombstoneId);
+    },
   },
   {
     ...{ name: 'chunks.path chunks.heading chunks.text', table: 'chunks', kind: 'note' },
@@ -133,7 +143,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'proposals.target proposals.diff proposals.diff_blob proposals.source proposals.change' },
     ...{ table: 'proposals', kind: 'proposal', ids: 'prp_', key: 'x.id', at: 'x.created_at' },
     blobs: ['diff_blob'],
-    goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
+    // What somebody else asks for in the place of what an import had brought is still asked for without it (`withoutKnown`).
+    goes: `SELECT id AS ref FROM proposals p WHERE (contradicts IN ${REFS} AND contradicts NOT IN (${FACTS_ASKED_BY}))
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
                AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR j.atom GLOB 'ent_*' OR p.kind = 'tracker_field'))`,
@@ -151,6 +162,21 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'task_runs.plan', table: 'task_runs', kind: 'run', ids: 'trn_', key: 'x.id' },
     ...{ at: 'x.created_at', remove: "UPDATE task_runs SET plan = '{}' WHERE id = :key" },
     goes: `SELECT id AS ref FROM task_runs WHERE run_id IN ${READ_BY}`,
+  },
+  // What the places of a task offered, each with the page that proves it.
+  {
+    name: 'task_offers.kind task_offers.fields task_offers.total task_offers.points task_offers.cash task_offers.link',
+    ...{ table: 'task_offers', kind: 'run', ids: 'ofr_', key: 'x.id', at: 'x.seen_at' },
+    blobs: ['capture'],
+    goes: `SELECT id AS ref FROM task_offers WHERE run_id IN ${READ_BY}`,
+    remove: 'DELETE FROM task_offers WHERE id = :key',
+  },
+  // Which sites a run looked at, and when.
+  {
+    ...{ name: 'site_pace.origin', table: 'site_pace', kind: 'log', ids: 'spc:', key: 'x.rowid' },
+    ...{ at: 'x.last_at', shows: 'x.origin', title: "'A site that was looked at'" },
+    goes: `SELECT 'spc:' || rowid AS ref FROM site_pace WHERE run_id IN ${RUNS}`,
+    remove: 'DELETE FROM site_pace WHERE rowid = :key',
   },
   // What was asked for and is not built. No word of the owner is in it, and it goes with what was said there.
   {
@@ -204,10 +230,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR ${TELLS_OF_LINK}
+             OR ${TELLS_OF_AIM}
              OR (kind = 'notice' AND body ->> '$.opens.id' IN ${REFS})
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
+             OR id IN (SELECT i.report ->> '$.card' FROM imports i WHERE i.id IN ${REFS})
+             OR (kind = 'notice' AND body ->> '$.opens.values.import' IN ${REFS})
              OR (kind = 'call' AND 'cll:' || (body ->> 'callId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
@@ -264,11 +293,20 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE vault_uses SET place = '{}',
                account_id = (SELECT a.id FROM accounts a WHERE a.id = vault_uses.account_id) WHERE id = :key`,
   },
+  // What was paid stays as a sum, by which the limit of the card counts and nothing is paid twice.
+  {
+    ...{ name: 'purchases.shop purchases.cart purchases.service_ref', table: 'purchases', kind: 'vault' },
+    ...{ ids: 'pay:', key: 'x.id', at: 'x.created_at' },
+    goes: `SELECT 'pay:' || id AS ref FROM purchases WHERE item_id IN ${REFS} OR run_id IN ${RUNS}`,
+    remove:
+      "UPDATE purchases SET shop = '', cart = '{}', service_ref = NULL, account_id = NULL WHERE id = :key",
+  },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
     at: 'x.created_at',
-    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}`,
+    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}
+             OR ${SHOWS_AIMS}`,
     remove: `UPDATE views SET title = '', body = '{}', name = NULL, kept_at = NULL,
                removed_at = coalesce(removed_at, :now) WHERE id = :key`,
   },
@@ -313,6 +351,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'client_ops.response', table: 'client_ops', kind: 'answer', ids: 'op:' },
     ...{ key: "x.device_id || ':' || x.client_op_id", at: 'x.created_at', remove: own('client_ops') },
+    // The answer to the yes or no of the owner holds the whole suggestion.
+    goes: `SELECT 'op:' || device_id || ':' || client_op_id AS ref FROM client_ops
+             WHERE response ->> '$.proposal.id' IN ${REFS}`,
   },
   {
     ...{ name: 'drafts.target drafts.text_blob drafts.claims drafts.lint', table: 'drafts' },
@@ -454,6 +495,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...deskWorkRows,
+  ...composeRows,
   ...systemRows,
   ...foundRows,
   ...pictureRows,
@@ -461,7 +504,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   // What came in from outside.
   {
     ...{ name: 'imports.source_blob imports.report', table: 'imports', kind: 'import', ids: 'imp_' },
-    ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'] },
+    ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'], goes: GOES_WITH_IMPORT },
     remove: purgeImports,
   },
   // What one says while it is read stands beside it, and goes with the whole of it.

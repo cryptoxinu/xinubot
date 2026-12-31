@@ -20,8 +20,13 @@ export interface Waiting {
 }
 /** Reads a conversation for a reply. A connector registers one for its kind of account, in `wire`. */
 export interface ThreadSource {
-  /** `by`: for which step it is read, where a service takes money for that. */
-  excerpt(ref: ThreadRef, maxTokens: number, by?: { runId: string; stepId: string }): Promise<Excerpt>;
+  /** `by` names the step billed for a read. A delegated answer gets only messages proved to belong to its audience. */
+  excerpt(
+    ref: ThreadRef,
+    maxTokens: number,
+    by?: { runId: string; stepId: string },
+    forAnswer?: boolean | { audienceDigest: string; mandateId: string },
+  ): Promise<Excerpt>;
   /**
    * At most two of the owner's own newest messages to exactly these people there, from this thread first: without quoted
    * text and signature block, masked.
@@ -39,6 +44,13 @@ export interface ThreadSource {
 /** Makes the target of a send. With none for a channel nothing can be drafted for it. */
 export interface TargetBuilder {
   channel: Channel;
+  /** Offer a signature for resolved recipients before composition, without letting the draft go. */
+  resolved?(
+    target: SendTarget,
+    by: { runId: string; stepId: string },
+    brief: string,
+    verbatim: string[],
+  ): Promise<string | undefined>;
   build(
     account: Account,
     to: Recipient[],

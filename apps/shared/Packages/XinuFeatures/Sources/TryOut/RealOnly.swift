@@ -23,9 +23,10 @@ extension Place {
 extension SurfaceRoute {
   private static let realOnly: Set<String> = [
     UpdateSurface.id, OfferSurface.id, ConnectionsSurface.id, SignInsSurface.id, PutBackSurface.id,
+    PlanLeaveSurface.id,
     ComputersSurface.id, ImportSurface.id, Desk.vault, Desk.computer,
     SystemsSurface.id, SystemSurface.id,
-    HostedSurface.id, RecoverySurface.id,
+    HostedSurface.id, RecoverySurface.id, CopyBackSurface.id,
   ]
   var isRealOnly: Bool { Self.realOnly.contains(surface) }
 }

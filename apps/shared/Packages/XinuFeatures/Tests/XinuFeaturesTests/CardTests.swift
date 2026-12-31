@@ -129,6 +129,85 @@ private let makers: [String: [String]] = {
     #expect(ids(Samples.draft(state: .sending)) == [])
   }
 
+  /// Only a file that was wholly looked into is called checked. Otherwise the card names what the owner has to look at.
+  @Test func aFileThatCameBackSaysWhatNobodyCouldCheck() {
+    func line(_ checked: FileHandoffCard.Checked, _ failed: [String]? = nil) -> String? {
+      let body = Samples.fileHandoff(returned: "Scan.pdf", checked: checked, failed: failed)
+      guard case .fileHandoff(let model) = body else { return nil }
+      return FileHandoffModule.checked(model)?.line
+    }
+    #expect(line(.passed) == "The file was checked and is as it should be.")
+    #expect(line(.none) == "This file was not checked, so please look at it.")
+    #expect(
+      line(.none, ["nothing under something else"])
+        == "This could not be checked, so please look at it: nothing under something else.")
+    #expect(line(.failed, ["page count"]) == "The file did not pass: page count.")
+  }
+
+  /// "These are all" and "Give back" come with what they are about, so neither is a button that the talk draws alone.
+  @Test func whatIsBlackedOutIsAgreedToBelowItsPages() throws {
+    #expect(ids(Samples.redactReview()) == [] && ids(Samples.fileHandoff()) == [])
+    guard case .redactReview(let review) = Samples.redactReview(look: [2]) else {
+      Issue.record("another kind")
+      return
+    }
+    #expect(RedactReviewModule.line(review) == "3 places on 2 pages of Contract.pdf")
+    #expect(RedactReviewModule.look(review)?.contains("page 2") == true)
+    guard case .answer(let all) = RedactReviewModule.all(review) else {
+      Issue.record("no answer")
+      return
+    }
+    #expect(
+      all.answer == .object(["action": .string("all"), "digest": .string(review.digest)]))
+    // A place that was marked by mistake goes off by its number in the whole list.
+    guard case .answer(let off) = RedactReviewModule.wrong(review, place: 1) else {
+      Issue.record("no answer")
+      return
+    }
+    #expect(
+      off.answer
+        == .object([
+          "action": .string("wrong"), "digest": .string(review.digest), "place": .integer(1),
+        ]))
+  }
+
+  /// What came back is never called finished, and a file opens as what it is.
+  @Test func aDocumentSaysWhatItsFileIs() {
+    func shown(_ format: DocumentCard.Format?, _ against: Int? = nil) -> [String?]? {
+      guard case .document(let model) = Samples.document(format: format, comparedWith: against)
+      else { return nil }
+      return [DocumentModule.line(model), DocumentModule.file(model)?.name]
+    }
+    #expect(shown(nil) == ["Version 2 · Finished", "Lease for the boathouse v2.pdf"])
+    #expect(shown(.docx) == ["Version 2 · Finished", "Lease for the boathouse v2.docx"])
+    #expect(shown(.pptx) == ["Version 2 · Finished", "Lease for the boathouse v2.pptx"])
+    #expect(shown(.unknown("odt")) == ["Version 2 · Finished", "Lease for the boathouse v2.file"])
+    #expect(
+      shown(.pdf, 1) == ["Given back · compared with version 1", "Lease for the boathouse v2.pdf"])
+    if case .document(var model) = Samples.document(format: nil, comparedWith: nil) {
+      #expect(DocumentModule.more(model) == "Where each value is from")
+      model.fields = []
+      #expect(DocumentModule.more(model) == "All that was found")
+    }
+  }
+
+  @Test func aPlaceIsMarkedInPartsOfItsPage() {
+    let size = CGSize(width: 200, height: 400)
+    let area = RedactReviewModule.area(
+      from: CGPoint(x: 150, y: 300), to: CGPoint(x: 50, y: 100), on: size)
+    #expect(area == PageArea(left: 0.25, top: 0.25, right: 0.75, bottom: 0.75))
+    let over = RedactReviewModule.area(
+      from: CGPoint(x: -20, y: 0), to: CGPoint(x: 100, y: 900), on: size)
+    #expect(over == PageArea(left: 0, top: 0, right: 0.5, bottom: 1))
+    #expect(RedactReviewModule.area(from: .zero, to: CGPoint(x: 1, y: 1), on: size) == nil)
+    #expect(RedactReviewModule.area(from: .zero, to: CGPoint(x: 90, y: 90), on: .zero) == nil)
+  }
+
+  @Test func aDraftSaysSoOnItsFile() {
+    let card = FileCard(blob: "b", name: "Lease.docx", preview: "2 pages", note: "Only a draft")
+    #expect(ShownFile(card).facts.contains("Only a draft"))
+  }
+
   /// A rule is turned on, tried or left, and the no to one that nobody asked for says that it has no end.
   @Test func aRuleForTheHouseIsOfferedAndNotImposed() throws {
     func titles(_ body: CardRecord.Body) -> [String] {
@@ -151,8 +230,11 @@ private let makers: [String: [String]] = {
     #expect(mutation.body["version"] == .integer(1))
 
     let pieces = RuleText.pieces(rule)
-    #expect(pieces.first == .words("When") && pieces.last == .words("."))
-    #expect(pieces.count == 7)
+    #expect(
+      pieces == [
+        .words("When"), .pill(rule.spans[1], 1), .words(", turn"), .pill(rule.spans[4], 4),
+        .pill(rule.spans[6], 6), .words("."),
+      ])
     #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
     let span = rule.spans[4]
     let other = try #require(span.choices?.last)
@@ -165,7 +247,7 @@ private let makers: [String: [String]] = {
     #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
   }
 
-  /// The door stays shut with the main answer, and the quiet one asks for the face.
+  /// The same signature is needed whichever answer is primary.
   @Test func aDoorIsOpenedByASignatureOnItsCard() throws {
     func actions(_ body: CardRecord.Body) -> [CardAction] {
       catalog.actions(samples.card(body), CardStatus())
@@ -181,6 +263,11 @@ private let makers: [String: [String]] = {
     #expect(what.name == "Front door" && what.reason == "Unlock Front door")
     #expect(what.setting == HouseSetting(ability: .lock, value: .string("unlocked")))
     #expect(titles(Samples.opening()) == ["Keep locked", "Unlock once"])
+    let order = Samples.opening(ordered: true)
+    #expect(titles(order) == ["Not now", "Unlock"])
+    #expect(actions(order).map(\.style) == [.plain, .main])
+    guard case .openAtHome(let ordered)? = actions(order).last?.effect else { throw WrongBody() }
+    #expect(ordered.setting == what.setting && ordered.part == what.part)
     let shut = HouseSetting(ability: .cover, value: .integer(0))
     let open = HouseSetting(ability: .cover, value: .integer(100))
     #expect(
@@ -190,6 +277,9 @@ private let makers: [String: [String]] = {
     #expect(
       titles(Samples.opening("Heating", .thermostat, now: warm, to: warm))
         == ["Leave it", "Set 28° once"])
+    #expect(
+      titles(Samples.opening("Heating", .thermostat, now: warm, to: warm, ordered: true))
+        == ["Not now", "Set 28°"])
     let off = HouseSetting(ability: .mode, value: .string("disarmed"))
     #expect(
       titles(Samples.opening("Alarm", .alarm, now: off, to: off)) == ["Keep armed", "Disarm once"])
@@ -518,7 +608,7 @@ private let makers: [String: [String]] = {
     }
     #expect(titles([.lookAgain, .notThere]) == ["Look again", "It is not there"])
     #expect(titles([.lookAgain, .notDone]) == ["Look again", "It was not done"])
-    #expect(titles([.iKnowThem, .ack]) == ["I know them", "OK"])
+    #expect(titles([.iKnowThem, .ack]) == ["I know them", "Got it"])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
@@ -716,17 +806,46 @@ private let makers: [String: [String]] = {
     }
   }
 
+  @Test func aMacThatFellAsleepCanBeWaitedForOrStopped() throws {
+    var model = try card(Samples.files(isEmpty: true))
+    model.looked = [LookedPlace(label: "Desk", mac: "desk", state: .timedOut, found: 0)]
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["look_when_on"])
+    model.looked[0].waiting = true
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["none"])
+    #expect(FilesModule.silent(model).first?.contains("reconnects") == true)
+  }
+
   @Test func theDraftAndWhomItGoesToStandWithTheFiles() throws {
     var model = try card(Samples.files())
-    #expect(FilesModule.goal(model) == nil)
+    #expect(FilesModule.goal(model) == nil && FilesModule.people(model).isEmpty)
+    let many = (1...18).map { RecipientName(handle: "p\($0)@firm.example", kind: .to) }
     model.draft = FilesDraft(
       channel: "mail", subject: "The lease", accountName: "Home",
-      recipients: [RecipientName(handle: "dana@firm.example", name: "Dana Reed")], more: 2)
+      recipients: [RecipientName(handle: "dana@firm.example", name: "Dana Reed")] + many + [
+        RecipientName(handle: "kim@firm.example", kind: .cc),
+        RecipientName(handle: "lee@firm.example", kind: .bcc),
+      ], more: 0)
     #expect(FilesModule.title(model) == "Which file shall I attach?")
-    let goal = try #require(FilesModule.goal(model))
-    for words in ["“The lease”", "Dana Reed (dana@firm.example)", "2 others", "from Home"] {
-      #expect(goal.contains(words), "\(goal)")
-    }
+    #expect(FilesModule.goal(model) == "Your draft “The lease”, from Home")
+    let people = FilesModule.people(model)
+    #expect(people.count == 3, "\(people)")
+    #expect(people.first?.hasPrefix("To: Dana Reed (dana@firm.example)") == true)
+    for person in many { #expect(people.first?.contains(person.handle) == true) }
+    #expect(
+      people.dropFirst() == ["Copy to: kim@firm.example", "Hidden copy to: lee@firm.example"])
+    model.draft?.more = 2
+    #expect(FilesModule.people(model).last == "And 2 others")
+  }
+
+  @Test func aPlaceThatWasLookedThroughByNameSaysThatItWasCutToo() throws {
+    var model = try card(Samples.files())
+    model.looked = [
+      LookedPlace(
+        label: "Your folder Papers", state: .searched, found: 0, namesOnly: true, cut: true)
+    ]
+    #expect(
+      FilesModule.searched(model)
+        == "I looked in Your folder Papers (by name only, not all of it).")
   }
 
   @Test func whatCouldNotBeFoundByItsTextIsSaid() throws {

@@ -1,11 +1,13 @@
 import type { Json, Operation, SignedOperation, StageFieldRequest, StageRequest } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { isHeld } from '../gateway/held.ts';
 import { mountTransient } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { Fill } from './fill.ts';
 import type {} from './codes-module.ts';
 import { SignIns } from './sign-ins.ts';
+import { VAULT_KEEP, sheetLogins } from '../vault/keep.ts';
 
 /** So long the answer waits for the site. After that the same request asks again how it went. */
 const LONGEST_MS = 90_000;
@@ -21,6 +23,7 @@ export function credentialsModule(): DaemonModule {
     wants: ['signInBrowser'],
     wire(h) {
       const browser = () => h.port('signInBrowser');
+      const logins = sheetLogins(() => ({ clock: h.clock, audit: h.port('audit'), isHeld }));
       const all = (): SignIns => {
         signIns ??= new SignIns({
           ...{ clock: h.clock, log: h.log, store: () => h.store, helper: () => h.optional('helper') },
@@ -42,6 +45,7 @@ export function credentialsModule(): DaemonModule {
           refused: (t, account) => {
             browser().sites.refused(t, account);
           },
+          vault: () => (VAULT_KEEP.open ? logins : null),
         });
         const made = signIns;
         browser().challenges.onEnd((t, e) => made.cardEnded(t, e));

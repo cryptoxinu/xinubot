@@ -198,15 +198,51 @@ test('settled.day: a day that the owner did not name is none, and the change sta
   assert.match(block, /from 2027-05-01 on/);
 });
 
-test('settled.theirs: a therapist, a treatment and what nobody knows the kind of end by the owner alone', async (t) => {
-  for (const [first, then] of [
+test('settled.own_health: what holds one at a time counts at once when the owner says it of themself, and can be undone', async (t) => {
+  const therapist = (value: string, more: JsonObject = {}): JsonObject =>
+    grave('doctor/therapist', value, more);
+  const now = 'My therapist is Dr Hollander now';
+  const next = (more: JsonObject = {}): JsonObject =>
+    therapist('Dr Hollander', { updates: row('Ines Okoro'), ...more });
+  const s = await lab(t, settled, ['My therapist is Ines Okoro', therapist('Ines Okoro')], [now, next()]);
+  assert.equal(one(s, 'Ines Okoro').supersededBy, one(s, 'Dr Hollander').id);
+  assert.deepEqual([one(s, 'Dr Hollander').validTo, s.cards()], [null, []]);
+  // One line tells it, with an undo.
+  const [line] = s.notices();
+  s.store.tx((tx) => unsettle(tx, s.ledger, line?.id ?? ''));
+  assert.deepEqual(
+    s.facts('valid_to IS NULL').map((f) => f.value),
+    ['Ines Okoro'],
+  );
+
+  const weighs = (value: string, more: JsonObject = {}): JsonObject => grave('weight', value, more);
+  const w = await lab(
+    t,
+    settled,
+    ['I weigh 82 kilos', weighs('82 kilos')],
+    ['I weigh 80 kilos now', weighs('80 kilos', { updates: row('82 kilos') })],
+  );
+  assert.equal(one(w, '82 kilos').supersededBy, one(w, '80 kilos').id);
+  assert.deepEqual(w.cards(), []);
+
+  // An unconfirmed correction stays beside the old row. A confirmed change concerns the person named.
+  const her = { subject: 'Mara' };
+  for (const [settles, first, then] of [
+    [NOT_SAID, ['My therapist is Ines Okoro', therapist('Ines Okoro')], [now, next()]],
     [
-      ['My therapist is Ines Okoro', grave('doctor/therapist', 'Ines Okoro')],
-      [
-        'My therapist is Dr Hollander',
-        grave('doctor/therapist', 'Dr Hollander', { updates: row('Ines Okoro') }),
-      ],
+      settled,
+      ["Mara's therapist is Ines Okoro", therapist('Ines Okoro', her)],
+      ["Mara's therapist is Dr Hollander now", next(her)],
     ],
+  ] as [Settles, Told, Told][]) {
+    const x = await lab(t, settles, first, then);
+    assert.equal(one(x, 'Ines Okoro').validTo === null, settles === NOT_SAID, then[0]);
+    assert.deepEqual(x.cards(), []);
+  }
+});
+
+test('settled.theirs: an illness, a treatment and what nobody knows the kind of end by the owner alone', async (t) => {
+  for (const [first, then] of [
     [
       ['I go to dialysis', grave('therapy', 'dialysis')],
       [
@@ -229,7 +265,7 @@ test('settled.theirs: a therapist, a treatment and what nobody knows the kind of
   }
 });
 
-test('settled.guards: health is kept from the question, and from its answer too', async (t) => {
+test('settled.guards: multi-valued health and unknown protected kinds stay out of ordinary settlement', async (t) => {
   const s = await lab(t, NOT_SAID, ['I get migraines', grave('condition', 'migraines')]);
   const migraines = one(s, 'migraines');
   const words = 'I had a stroke';
@@ -249,40 +285,35 @@ test('settled.guards: health is kept from the question, and from its answer too'
   // The same row about something else, to show that nothing but its kind keeps it.
   const plain = { ...migraines, predicate: 'lives_in', sensitive: false };
   assert.deepEqual([toSettle([decision(plain)], [plain]).length, endedBy(plain)], [1, [[plain.id]]]);
-  for (const predicate of ['condition', 'doctor/therapist', 'therapy']) {
+  for (const predicate of ['condition', 'medication', 'allergic_to', 'therapy']) {
     const theirs = { ...migraines, predicate, sensitive: true };
     assert.deepEqual(toSettle([decision(theirs)], [theirs]), [], predicate);
     assert.deepEqual(endedBy(theirs), [undefined], predicate);
   }
 });
 
-test('settled.undo_own: the value that stood beside another comes back about what it was said of', async (t) => {
-  const s = await lab(
-    t,
-    NOT_SAID,
-    ['I take 5 mg Quokkaril every day', grave('medication/quokkaril', '5 mg Quokkaril')],
-    [
-      'The dose of Quokkaril is 10 mg now',
-      grave('dose', '10 mg', { subject: 'Quokkaril', updates: row('5 mg Quokkaril every day') }),
-    ],
-  );
-  const open = (): string[][] =>
-    s
-      .facts("valid_to IS NULL AND value <> '(none)'")
-      .map((f) => [f.subject, f.value])
-      .sort();
-  const both = open();
-  assert.deepEqual(both, [
-    ['Quokkaril', 'The dose of Quokkaril is 10 mg now'],
-    ['owner', '5 mg Quokkaril every day'],
+test('settled.undo_own: Undo of a confirmed dose restores just the original person and schedule', async (t) => {
+  const s = await lab(t, NOT_SAID, [
+    'I take 5 mg Quokkaril every day',
+    grave('medication/quokkaril', '5 mg every day', { span: '5 mg Quokkaril every day' }),
+  ]);
+  s.judge = () => null;
+  await tell(s, s.chat(), [
+    'The dose of Quokkaril is 10 mg now',
+    grave('medication/quokkaril', '10 mg', { updates: row('5 mg every day') }),
+  ]);
+  const open = () => s.facts("valid_to IS NULL AND value <> '(none)'").map((f) => [f.subject, f.value]);
+  assert.deepEqual(open(), [
+    ['owner', '5 mg every day'],
+    ['owner', 'The dose of Quokkaril is 10 mg now'],
   ]);
   const [card] = s.cards();
   const [yes = ''] = (card?.body['options'] ?? []) as string[];
   await s.tap(card?.id ?? '', yes);
-  assert.ok(!open().some(([, value]) => value === '5 mg Quokkaril every day'), JSON.stringify(open()));
-  const [notice] = s.notices();
-  s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
-  assert.deepEqual(open(), both);
+  assert.deepEqual(open(), [['owner', '10 mg every day']]);
+  s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
+  assert.deepEqual(open(), [['owner', '5 mg every day']]);
+  assert.equal(s.cards().filter((c) => c.state === 'open').length, 0);
 });
 
 // -- What is shown of many
@@ -298,4 +329,79 @@ test('settled.asked_for: the one that the question names is among those that are
 
   const s = await lab(t, NOT_SAID, ...moves([...cities, 'Rome', 'Oslo', 'Faro', 'Turin']));
   assert.match(await blockFor(s, 'Do I live in Porto?'), /not settled: [^|]*"Porto" said on /);
+});
+
+test('settled.old_clause: the quote may name the old value in the sentence of the new one', async (t) => {
+  for (const [words, quote, ends] of [
+    ['I left Halden and joined Birch', 'I left Halden', true],
+    ['Ich verließ Halden und arbeite bei Birch', 'Ich verließ Halden', true],
+    ['I had lunch at Halden. My sister joined Birch.', 'I had lunch at Halden', false],
+    ['I left Halden and joined Birch', 'left Halden', false],
+  ] as const) {
+    const s = await lab(
+      t,
+      () => isOver(quote),
+      ['I work at Halden', fact('works_at', 'Halden')],
+      [words, fact('works_at', 'Birch', { updates: row('Halden') })],
+    );
+    assert.equal(one(s, 'Halden').validTo !== null, ends, quote);
+  }
+});
+
+test('settled.local_day: a date in another sentence cannot postpone this change', async (t) => {
+  for (const quote of ['My salary is €4200 now', 'My salary is €4200 now. I fly on 1 May 2027.']) {
+    const s = await lab(
+      t,
+      () => ({ answer: 'later', from: '2027-05-01', quote }),
+      ['My salary is €3000', grave('salary', '€3000')],
+      ['My salary is €4200 now. I fly on 1 May 2027.', grave('salary', '€4200', { updates: row('€3000') })],
+    );
+    const block = await blockFor(s, 'What is my salary?');
+    assert.doesNotMatch(block, /from 2027-05-01 on/);
+    assert.match(block, /not settled: "€4200"/);
+  }
+});
+
+test('settled.protected: an unknown protected kind cannot be dated by a model answer', async (t) => {
+  const s = await lab(t, NOT_SAID, ['My reserve is amber', grave('reserve_kind', 'amber')]);
+  const old = one(s, 'amber');
+  const words = 'My reserve is blue from 1 May 2027';
+  const d = {
+    ...{ do: 'keep', kind: 'fact', subject: 'owner', predicate: old.predicate, value: 'blue' },
+    ...{ quote: words, sensitive: true, unsure: false, past: false, byBot: false, of: [old] },
+  } as unknown as Decision;
+  assert.deepEqual(toSettle([d], [old]), []);
+  for (const answer of ['settled', 'later'] as const) {
+    const verdict = { answer, from: '2027-05-01', quote: words };
+    const turn = { words, today: '2026-12-27' };
+    assert.deepEqual(settledBy([d], new Map([[old.id, verdict]]), turn), [d]);
+  }
+});
+
+test('settled.repeated_place: another trip to the same city cannot date an airport change', async (t) => {
+  const change = 'My home airport is Lisbon now.';
+  const trip = 'My sister flies to Lisbon on 1 May 2027.';
+  for (const quote of [trip, `${change} ${trip}`]) {
+    const s = await lab(
+      t,
+      () => ({ answer: 'later', from: '2027-05-01', quote }),
+      ['My home airport is Porto', fact('home_airport', 'Porto')],
+      [`${change} ${trip}`, fact('home_airport', 'Lisbon', { span: change, updates: row('Porto') })],
+    );
+    assert.deepEqual(airport(s), taken('Lisbon', { isOpen: true }), quote);
+  }
+});
+
+test('settled.other_clause: a trip in the same sentence cannot delay a present correction', async (t) => {
+  const change = 'My home airport is Lisbon now';
+  const words = `${change} and my sister flies to Lisbon on 1 May 2027`;
+  for (const quote of [change, words]) {
+    const s = await lab(
+      t,
+      () => ({ answer: 'later', from: '2027-05-01', quote }),
+      ['My home airport is Porto', fact('home_airport', 'Porto')],
+      [words, fact('home_airport', 'Lisbon', { span: change, updates: row('Porto') })],
+    );
+    assert.deepEqual(airport(s), taken('Lisbon', { isOpen: true }), quote);
+  }
 });

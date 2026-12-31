@@ -234,6 +234,23 @@ export function planSignIn(
   return account;
 }
 
+/** The lane of a plan in a daemon of any test: the program is the probe, and the model of the harness is one of the plan. */
+export const onPlan =
+  (probe: PlanProbe, base: string) =>
+  (m: DaemonModule): DaemonModule =>
+    m.name === 'claude-plan'
+      ? claudePlanModule({
+          transport: probe,
+          subscriptionProvider: 'fake',
+          billing: () => ({ planOnly: true, overageEnabled: false }),
+          trains: () => 'no',
+          loginRoot: join(base, 'login'),
+          workDir: (thread) => join(base, 'work', thread),
+        })
+      : m.name === 'agent-loop'
+        ? forceLane(m)
+        : m;
+
 export interface PlanDaemon extends WholeDaemon {
   probe: PlanProbe;
   /** The temp root holding the login and work folders; pass it to a second {@link planDaemon} with `again` so a
@@ -266,6 +283,7 @@ export async function planDaemon(
     /** After so many steps a leg of the run is over (L87). */
     stepLimit?: number;
     /** More sign-ins than the plan's `fake`/`main` — e.g. a native model the plan lane falls to on a limit (LN-6). */
+    mail?: Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'web' | 'rules' | 'sorts'>;
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The part of Xinu Host that reads pictures. */
     eyes?: Eyes;
@@ -285,6 +303,7 @@ export async function planDaemon(
   const base = o.again?.base ?? mkdtempSync(join(tmpdir(), 'xinu-plan-wd-'));
   if (o.again === undefined) t.after(() => rmSync(base, { recursive: true, force: true }));
   const d = await wholeDaemon(t, o.native ?? [], {
+    ...o.mail,
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     ...(o.eyes === undefined ? {} : { fixtures: o.eyes.fixtures }),

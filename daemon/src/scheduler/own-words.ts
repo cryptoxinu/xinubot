@@ -1,5 +1,5 @@
-import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { type OwnMessage as Theirs, theirMessages } from '../memory/pass/own-messages.ts';
 import type { TimeTrigger } from './automation.ts';
 import { type CronMore, parseCron, wallAt } from './cron.ts';
 import { zoneOf } from './missed.ts';
@@ -7,32 +7,9 @@ import type { When } from './when.ts';
 import { placeOf } from './words.ts';
 
 /** What the owner wrote in this turn, and when. */
-export interface OwnMessage {
-  text: string;
-  at: number;
-  /** Where they wrote it. */
-  deviceId: string;
-}
-/**
- * The messages of the owner that this run answers. Only what they typed counts: no file, no page, nothing that a program
- * wrote as a `cli` device, and nothing from a device that they have not called theirs.
- */
-export function ownMessages(r: Reader, runId: string): OwnMessage[] {
-  return r
-    .prepare(
-      `SELECT m.blocks, m.created_at, m.device_id FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND d.kind <> 'cli'
-         AND d.is_owners = 1 ORDER BY m.n`,
-    )
-    .all([runId])
-    .map((m) => ({
-      text: (JSON.parse(String(m['blocks'])) as MessageBlock[])
-        .flatMap((b) => (b.type === 'text' ? [b.text] : []))
-        .join('\n'),
-      at: Number(m['created_at']),
-      deviceId: String(m['device_id']),
-    }));
-}
+export type OwnMessage = Pick<Theirs, 'text' | 'at' | 'deviceId'>;
+/** The messages of the owner that this run answers: no file, no page, and nothing that somebody else has written. */
+export const ownMessages = (r: Reader, runId: string): OwnMessage[] => theirMessages(r, { runs: [runId] });
 
 /** "Call my mom" comes back as "Call your mom", and is the same sentence. */
 const TURNED: Readonly<Record<string, string>> = {

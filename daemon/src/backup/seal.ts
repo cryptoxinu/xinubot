@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { Decrypter, Encrypter, identityToRecipient } from 'age-encryption';
 import { XinuError, diskError } from '../errors.ts';
@@ -70,6 +71,13 @@ async function writeAll(to: string, from: ReadableStream<Uint8Array>): Promise<v
 }
 
 const nothing = (): Written => ({ sha256: '', size: 0 });
+
+/** Of a file as it lies there. */
+export async function digestOf(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const part of createReadStream(path)) hash.update(part as Buffer);
+  return hash.digest('hex');
+}
 
 const sealStream = async (
   from: ReadableStream<Uint8Array>,

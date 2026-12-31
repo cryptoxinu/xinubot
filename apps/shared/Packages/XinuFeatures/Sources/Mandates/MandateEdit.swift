@@ -17,7 +17,7 @@ struct MandateEdit: Equatable {
   static let amounts =
     [500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000]
     + [50_000_000, 100_000_000, 200_000_000, 500_000_000]
-  static let days = [1, 2, 3, 5, 7, 14, 30]
+  static let days = [1, 2, 3, 5, 7, 14, 30, 90]
   /// The Mac takes no end that is more than a year away, by its own clock.
   static let ends: [(days: Int, words: String)] = [
     (7, "in a week"), (30, "in a month"), (91, "in three months"),

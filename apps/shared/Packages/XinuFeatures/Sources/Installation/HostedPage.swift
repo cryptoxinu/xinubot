@@ -158,6 +158,19 @@ struct HostedPage: View {
       Tile("externaldrive")
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("hosted.row.copy")
+    if !isLeaving {
+      ListRow(
+        Text("A copy from before"),
+        line: Text("It can come back here for as long as you have written nothing to this bot.")
+      ) {
+        Tile("arrow.uturn.backward")
+      } end: {
+        WordButton("Bring it", .ink, id: "hosted.back") {
+          Task { await stage.perform(.open(surface: CopyBackSurface.id, [:]), card: nil) }
+        }
+      }
+      .accessibilityElement(children: .contain).accessibilityIdentifier("hosted.row.back")
+    }
     if view.push == .off {
       ListRow(
         Text("No notices"),

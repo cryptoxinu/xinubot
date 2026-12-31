@@ -135,53 +135,88 @@ const { functions } = process.getBuiltinModule('node:ffi').dlopen('/usr/lib/libS
   getpgid: { arguments: ['int32'], return: 'int32' },
   proc_pidpath: { arguments: ['int32', 'pointer', 'uint32'], return: 'int32' },
 });
-for (const pid of process.argv.slice(1).map(Number)) {
+const of = (pid) => {
   const info = Buffer.alloc(136);
   const path = Buffer.alloc(4096);
   const read = () => functions.proc_pidinfo(pid, 3, 0n, info, info.length) === info.length;
-  if (!read()) process.exit(1);
+  if (!read()) return null;
   const start = info.subarray(120).toString('hex');
   const group = functions.getpgid(pid);
   const length = functions.proc_pidpath(pid, path, path.length);
-  if (length <= 0 || !read() || start !== info.subarray(120).toString('hex')) process.exit(1);
-  process.stdout.write(JSON.stringify([pid, group, info.readUInt32LE(16), info.readUInt32LE(20),
-    Number(info.readBigUInt64LE(120)), Number(info.readBigUInt64LE(128)), path.toString('utf8', 0, length).replace(/\0+$/, '')]) + '\n');
-}
+  if (length <= 0 || !read() || start !== info.subarray(120).toString('hex')) return null;
+  return [pid, group, info.readUInt32LE(16), info.readUInt32LE(20),
+    Number(info.readBigUInt64LE(120)), Number(info.readBigUInt64LE(128)), path.toString('utf8', 0, length).replace(/\0+$/, '')];
+};
+for (const pid of process.argv.slice(1).map(Number)) process.stdout.write(JSON.stringify(of(pid)) + '\n');
 `;
 
-async function identified(ps: readonly Proc[]): Promise<Proc[]> {
-  if (ps.length === 0) return [];
+/** What the kernel says of each of these, in their order. Null: it says nothing of that one, or it changed meanwhile. */
+async function kernelOf(pids: readonly number[]): Promise<unknown[]> {
   const { code, text } = await out(process.execPath, [
     '--experimental-ffi',
     '--disable-warning=ExperimentalWarning',
     '-e',
     IDENTITIES.replaceAll('\n', ' '),
-    ...ps.map((p) => String(p.pid)),
+    ...pids.map(String),
   ]);
   const lines = text.trimEnd().split('\n');
-  if (code !== 0 || lines.length !== ps.length) throw new Error('incomplete process identities');
-  return ps.map((p, i) => {
-    const row: unknown = JSON.parse(lines[i] ?? '');
-    if (!Array.isArray(row)) throw new Error('missing process identity');
-    const [pid, group, parent, uid, seconds, micros, executable] = row as unknown[];
-    if (
-      pid !== p.pid ||
-      group !== p.pgid ||
-      parent !== p.ppid ||
-      seconds !== p.startedAt ||
-      typeof uid !== 'number' ||
-      !Number.isSafeInteger(uid) ||
-      typeof micros !== 'number' ||
-      !Number.isInteger(micros) ||
-      micros < 0 ||
-      micros >= 1_000_000 ||
-      typeof executable !== 'string' ||
-      !executable.startsWith('/')
-    )
-      throw new Error('process changed during lookup');
-    return { ...p, uid, startedMicros: micros, executable };
-  });
+  if (code !== 0 || lines.length !== pids.length) throw new Error('incomplete process identities');
+  return lines.map((line): unknown => JSON.parse(line));
 }
+/** The process of the table with what the kernel says of it. Null: the two do not speak of the same one. */
+function confirmed(p: Proc, row: unknown): Proc | null {
+  if (!Array.isArray(row)) return null;
+  const [pid, group, parent, uid, seconds, micros, executable] = row as unknown[];
+  if (
+    pid !== p.pid ||
+    group !== p.pgid ||
+    parent !== p.ppid ||
+    seconds !== p.startedAt ||
+    typeof uid !== 'number' ||
+    !Number.isSafeInteger(uid) ||
+    typeof micros !== 'number' ||
+    !Number.isInteger(micros) ||
+    micros < 0 ||
+    micros >= 1_000_000 ||
+    typeof executable !== 'string' ||
+    !executable.startsWith('/')
+  )
+    return null;
+  return { ...p, uid, startedMicros: micros, executable };
+}
+/** So often is one looked at of which the kernel says nothing, or something else than the table. */
+const MOST_IDENTITY_LOOKS = 6;
+/**
+ * Each of these as the kernel knows it. Chrome begins and ends processes all the time, also between the two answers: one
+ * that is in no new and whole table has ended and is left out. One that is there still and that nobody can identify is
+ * looked at again, and in the end nothing is known at all: it never counts as gone.
+ */
+export async function identifiedBy(
+  mac: { table(): Promise<Proc[]>; kernel(pids: readonly number[]): Promise<unknown[]> },
+  ps: readonly Proc[],
+): Promise<Proc[]> {
+  const found = new Map<number, Proc>();
+  let open = ps;
+  for (let look = 1; open.length > 0; look++) {
+    const rows = await mac.kernel(open.map((p) => p.pid));
+    const left = open.filter((p, i) => {
+      const is = confirmed(p, rows[i]);
+      if (is !== null) found.set(p.pid, is);
+      return is === null;
+    });
+    if (left.length === 0) break;
+    if (look === MOST_IDENTITY_LOOKS) throw new Error('incomplete process identities');
+    const now = new Map((await mac.table()).map((p) => [p.pid, p]));
+    open = left.flatMap((p) => {
+      const there = now.get(p.pid);
+      // With another start it is another process, which only has the number of the one that has ended.
+      return there?.startedAt === p.startedAt ? [there] : [];
+    });
+  }
+  return ps.flatMap((p) => found.get(p.pid) ?? []);
+}
+const identified = (ps: readonly Proc[]): Promise<Proc[]> =>
+  identifiedBy({ table: all, kernel: kernelOf }, ps);
 
 export interface ExecutablePin {
   readonly path: string;
@@ -235,6 +270,12 @@ export function identifiable(p: Proc): boolean {
   );
 }
 
+/**
+ * Soon after its start Chrome gives its own program a second name, a hard link in a folder of the Mac, and from then on the
+ * kernel can call it by that one. So the first process, seen before that, is the same one under another name of that file.
+ */
+const mayBeRenamed = (a: Proc): boolean => a.pin !== undefined && a.executable === a.pin.path;
+
 export function sameProcess(a: Proc, b: Proc): boolean {
   return (
     identifiable(a) &&
@@ -242,7 +283,7 @@ export function sameProcess(a: Proc, b: Proc): boolean {
     a.uid === b.uid &&
     a.startedAt === b.startedAt &&
     a.startedMicros === b.startedMicros &&
-    a.executable === b.executable &&
+    (a.executable === b.executable || mayBeRenamed(a)) &&
     (a.pin === undefined || matchesExecutable(a.pin, b.executable))
   );
 }

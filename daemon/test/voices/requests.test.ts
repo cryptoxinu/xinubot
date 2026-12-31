@@ -211,6 +211,10 @@ test('claims.owner_gave: a figure that the owner gave is no warning in Personal,
   x.writes('Yes, I owe you $50 for the taxi');
   const theirs = { ...args, thread, brief: 'yes, I owe him $50 for the taxi' };
   assert.equal(claims(await x.draft(theirs, { space: 'personal', said: 'Answer Tom.' })), true);
+  // One that they gave themself in this talk is theirs, also when they gave it before that text was read.
+  const talk = x.chat({ space: 'personal' });
+  await x.tell(talk, 'Tom gets $50 from me for the taxi.');
+  assert.equal(claims(await x.draft(theirs, { thread: talk, said: 'Answer Tom.' })), false);
   // At work a figure needs somebody's yes.
   x.writes('I still owe you $20 for the taxi');
   const work = { ...args, channel: 'slack', recipients: [{ handle: 'UANN', kind: 'to' }] };

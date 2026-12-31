@@ -221,12 +221,13 @@ import XinuSync
   }
 
   @Test func eachSideThatIsTooOldHasItsPage() {
-    let releases = URL(string: "https://github.com/example/xinubot/releases/latest")
+    let releases = URL(string: "https://github.com/example/xinubot/releases")
     let look = { (side: LinkState.TooOld, isPhone: Bool) in
       UpdateLook.now(nil, .tooOld(side), releases: releases, isPhone: isPhone)
     }
     #expect(look(.app, true).title == "Update this app" && look(.app, true).step == nil)
     #expect(look(.app, false).step == releases.map(UpdateLook.Step.release))
+    #expect(look(.app, false).text?.contains("approved Mac app") == true)
     #expect(look(.daemon, true).title == "Update Xinu Bot on your Mac")
     #expect(look(.daemon, false).step == nil)
   }

@@ -8,12 +8,14 @@ import { noticeActs } from '../../src/gateway/ports.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import type { LoopSink } from '../../src/memory/service.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { registerFacts, registerSubjectRule } from '../../src/policy/registries.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { type StoredCall, readJson } from '../../src/tools/stored.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { LOCK } from '../../src/unlock/open.ts';
 import { soon } from './engine-start.ts';
 import { calls, says, textOf } from './loop-lab.ts';
 import { type MemoryTest, memoryStart } from './memory-start.ts';
@@ -140,6 +142,8 @@ export async function delegationLab(
     tools?: Tool[];
     models?: ScriptModel[];
     modules?: DaemonModule[];
+    /** The owner speaks from their open app, and this reads what they order. */
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<DelegationTest> {
   const plays: { who: Who; when: string; turn: Play }[] = [];
@@ -178,6 +182,7 @@ export async function delegationLab(
       ]);
     },
     ...(o.models === undefined ? {} : { models: o.models }),
+    ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
   })) as DelegationTest;
   for (const [slug, spaces] of Object.entries(o.bots ?? { research: ['work'] }))
     x.bot(slug, spaces, `I am the bot ${slug}.\n`);
@@ -279,6 +284,22 @@ export async function delegationLab(
       await x.wait(20);
     }
   };
+  if (o.readOwner !== undefined) {
+    const before = LOCK.open;
+    LOCK.open = true;
+    t.after(() => (LOCK.open = before));
+    let said = 0;
+    x.say = (threadId, text) => {
+      const { runId } = x.tx((tx) =>
+        tx.acceptOwnerMessage({
+          ...{ deviceId: DEVICE, clientOpId: `open-${++said}`, threadId, proof: 'session:ses_of_the_phone' },
+          blocks: [{ type: 'text', text, inputKind: 'typed' }],
+        }),
+      );
+      x.e.notify(threadId);
+      return runId;
+    };
+  }
   x.talk = async (threadId, text) => {
     const id = x.say(threadId, text);
     await soon(x, 'the run rests', () => !['queued', 'running'].includes(x.run(id).state), 50);

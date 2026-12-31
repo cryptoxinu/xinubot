@@ -1,9 +1,11 @@
 import type { Json } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
+import { type HomeDevice, isAtDevice, isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
+import { siteKey } from '../policy/named-sites.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
-import { type Doubt, doubtOf, isBegunByOwner } from '../policy/steps.ts';
+import { type Doubt, doubtOf, hasOwnersWord, isBegunByOwner } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
@@ -20,12 +22,22 @@ export interface SiteIdentity {
 export interface SiteConnections {
   /** Whether the connection belongs to this person. Null: nobody has signed in there yet. */
   owns(account: string, who: SiteIdentity): boolean | null;
+  /** The row of a site that the owner named to these bots, where nobody has signed in yet. Throws while no account is let in. */
+  add(t: Tx, q: { space: string; origin: string; namedTo: readonly string[] }): string;
+  /** A sign-in begins: from here on nobody counts as signed in there. Throws while no new account is let in. */
+  begins(t: Tx, account: string): void;
   /**
    * After a sign-in, in the transaction that ends it. With null the site shows no name: the owner confirmed the account, and
-   * `binding` rises. `from` is the `binding` that the account had when the sign-in began: when it has another one, or belongs
+   * `binding` rises unless they said that it is the `same` person as before. `from` is the `binding` that the account had when the sign-in began: when it has another one, or belongs
    * to somebody else, nothing is written. Gives the one that stands after it, or null for an account that is another one since.
    */
-  signedIn(t: Tx, account: string, who: SiteIdentity | null, from: number): number | null;
+  signedIn(
+    t: Tx,
+    account: string,
+    who: SiteIdentity | null,
+    from: number,
+    o?: { same?: boolean },
+  ): number | null;
   /** `rejected`: the site said in clear words that the login is wrong. Both leave the account at `needs_sign_in`. */
   reportFailure(t: Tx, account: string, reason: 'expired' | 'rejected', detail?: string): void;
 }
@@ -52,6 +64,8 @@ export interface Site {
   /** What that search finds. Null: the site's own things alone, which is no search of the web. */
   searches: 'web' | 'x' | null;
   isSignedIn: boolean;
+  /** Somebody was signed in there once, and the site does not say who: the owner says whether it is the same person. */
+  asksSame: boolean;
 }
 
 /** Who was seen to be signed in, and under which `binding` of the account. It is noted only in the transaction of the end. */
@@ -59,6 +73,8 @@ export interface Seen {
   account: string;
   binding: number;
   who: SiteIdentity | null;
+  /** The owner said on the card that it is the person who was signed in there before. */
+  same?: boolean;
 }
 /** A sign-in that was noted: the `binding` that the account had when it began, and the one that it has by it. */
 export interface Claimed {
@@ -160,8 +176,7 @@ export class Sites {
         .get([account, o.space]),
     );
     if (row === undefined) throw new XinuError('not_found', 'this space has no such site');
-    if (row['paused'] === 1 || row['state'] === 'removing')
-      throw new XinuError('paused', 'the owner has paused this site');
+    // Asked first: a bot that may not use it hears nothing of how it is.
     const { runId } = o;
     const may = runId === null ? 'yes' : this.#read((r) => mayUse(r, account, runId));
     if (may !== 'yes')
@@ -171,6 +186,12 @@ export class Sites {
         ...(may === 'ask' ? [{ reason: 'needs_list' }] : []),
       );
     const site = siteOf(row);
+    if (row['state'] === 'removing') throw new XinuError('paused', 'the owner has removed this site');
+    if (row['paused'] === 1)
+      throw new XinuError(
+        'paused',
+        `the owner has paused their account ${site.label}: say so, and take no other one in its place`,
+      );
     if (!site.isSignedIn && o.signingIn !== true)
       throw new XinuError('needs_sign_in', `nobody is signed in to ${site.label}: use sign_in`);
     return site;
@@ -199,25 +220,45 @@ export class Sites {
     return [`${origin}/`, origin, signInUrl, identity?.url].includes(url);
   }
 
-  /** The profile folder: one for a space, and one more for each further account of one site (rule 46). */
-  profileOf(site: Site): string {
-    const [first] = this.#read((r) =>
+  /** The profile folder: each account has one of its own, which nobody else gets, also when it is gone (rule 46). */
+  profileOf({ space, account }: Pick<Site, 'space' | 'account'>): string {
+    return `${space}/${account}`;
+  }
+  /** Whether a Chrome may still be started on this folder. The folder of an account goes with it and does not come back. */
+  mayOpen(profile: string): boolean {
+    const [space = '', account] = profile.split('/');
+    if (account === undefined) return true;
+    const there = this.#read((r) =>
       r
-        .prepare("SELECT id FROM accounts WHERE space = ? AND kind = 'site' AND origin_url = ? ORDER BY id")
-        .all([site.space, site.origin]),
+        .prepare("SELECT 1 FROM accounts WHERE id = ? AND space = ? AND state <> 'removing'")
+        .get([account, space]),
     );
-    const isFirst = first === undefined || String(first['id']) === site.account;
-    return isFirst ? site.space : `${site.space}/${site.account}`;
+    return there !== undefined;
   }
 
-  /** Why no bot may be at this address; null when it may. */
-  why(url: URL, site: Site | null): string | null {
+  /**
+   * Why no bot may be at this address; null when it may. `ordered`: the site whose control page the owner has let this tab
+   * open with a sheet (R-711). `home`: the one device at home that this tab is for (R-732). What they closed to bots
+   * themselves stays closed: that they change in Settings.
+   */
+  why(
+    url: URL,
+    site: Site | null,
+    { ordered, home }: { ordered?: string | undefined; home?: HomeDevice | undefined } = {},
+  ): string | null {
     if (url.protocol === 'about:' && url.href === 'about:blank') return null;
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'it is no address of the web';
     if (url.username !== '' || url.password !== '') return 'it holds a name or a password';
-    if (isPrivateHost(url.hostname)) return 'it is inside a private network';
-    if (isControlSite(url) || this.#isOwnControl(url.hostname))
-      return 'accounts and settings that control Xinu Bot or this Mac are the owner’s alone';
+    if (home !== undefined)
+      return isAtDevice(url, home)
+        ? null
+        : 'this tab is for one device at home and one port of it: open anything else in a new tab';
+    if (isPrivateHost(url.hostname))
+      return 'it is inside a private network: use `open` without `tab`, and the owner sees a card first';
+    if (this.#isOwnControl(url.hostname))
+      return 'the owner has closed this site to bots: they can open it again in Settings';
+    if (isControlSite(url) && url.origin !== ordered)
+      return 'it controls an account that Xinu Bot or this Mac depends on: open it only when the owner asks for it, and they see a card first';
     if (site !== null && !site.origins.has(url.origin))
       return 'it is another site than the one the owner is signed in to; open it without the account';
     return null;
@@ -245,16 +286,40 @@ export class Sites {
     if (account === undefined) this.#seen.clear();
     else this.#seen.delete(account);
   }
-  /** The site wanted a password, or led away: whoever was signed in there is so no more. */
+  /**
+   * The site wanted a password, or led away: whoever was signed in there is so no more. It stands in the row at once, so no
+   * other run uses the account until its owner has signed in, also after a restart.
+   */
   signedOut(account: string): void {
+    this.#p.store().tx((t) => {
+      this.ended(t, account);
+    });
+  }
+  /** The same in the transaction of whoever ends it. */
+  ended(t: Tx, account: string): void {
+    this.#p.connections()?.reportFailure(t, account, 'expired');
+    this.#asked(t, account);
+  }
+  /** Before the page of a sign-in opens. */
+  begins(account: string): void {
     this.forget(account);
-    this.#asks.add(account);
+    this.#p.store().tx((t) => {
+      this.#connections().begins(t, account);
+    });
+  }
+  /** The connection of a site that the owner named to this bot. */
+  add(t: Tx, q: { space: string; origin: string; namedTo: readonly string[] }): string {
+    return this.#connections().add(t, q);
   }
   /** The site itself said that the login is wrong (L18, rule 27): the account waits for its owner. */
   refused(t: Tx, account: string): void {
     this.#connections().reportFailure(t, account, 'rejected');
+    this.#asked(t, account);
+  }
+  #asked(t: Tx, account: string): void {
     openOf(t).afterCommit.push(() => {
-      this.signedOut(account);
+      this.forget(account);
+      this.#asks.add(account);
     });
   }
   /**
@@ -321,8 +386,8 @@ export class Sites {
     return { account: site.account, binding: site.binding, who };
   }
   /** Notes what was seen, in the transaction that ends the sign-in. Null: the account is another one since. */
-  claim(t: Tx, { account, binding: from, who }: Seen): Claimed | null {
-    const to = this.#connections().signedIn(t, account, who, from);
+  claim(t: Tx, { account, binding: from, who, same = false }: Seen): Claimed | null {
+    const to = this.#connections().signedIn(t, account, who, from, { same });
     if (to === null) return null;
     openOf(t).afterCommit.push(() => {
       this.#seen.set(account, this.#p.clock.elapsed());
@@ -375,7 +440,8 @@ export function namedTo(r: Reader, account: string): string[] {
 /**
  * By the owner's signature, read anew each time. While there is no such list, the bot to which they named the site may
  * use it, in what their own message began: they signed in there for that (R-498, R-531). `ask`: it is that bot, in an
- * automation, for which only a signed list is enough.
+ * automation or in other work that began by itself and that they wrote in. For that only a signed list is enough, or that they
+ * had this very work sign in there.
  */
 function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | Doubt {
   const run = readRun(r, runId);
@@ -384,9 +450,21 @@ function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask'
   if (list !== null) return list.includes(bot) ? 'yes' : 'no';
   if (!namedTo(r, account).includes(bot)) return 'no';
   const root = readRun(r, rootId);
-  if (root.automation !== undefined) return 'ask';
-  if (!isBegunByOwner(r, root)) return 'no';
+  const isTheirs = isBegunByOwner(r, root) || isLetInHere(r, account, run);
+  if (!isTheirs) return root.automation !== undefined || hasOwnersWord(r, run) ? 'ask' : 'no';
   return doubtOf(r, run) ?? 'yes';
+}
+/** This work signs in there as at a new site, which only an order or a yes of the owner allows (`floor.new_site`). */
+function isLetInHere(r: Reader, account: string, { rootId, bot }: Run): boolean {
+  const at = r.prepare('SELECT origin_url FROM accounts WHERE id = ?').get([account]);
+  return r
+    .prepare(
+      `SELECT a.target ->> '$.site' AS site FROM actions a JOIN runs r ON r.id = a.run_id
+       WHERE r.root_id = ? AND a.bot = ? AND a.tool = 'sign_in' AND a.operation = 'sign_in'
+         AND a.target ->> '$.isNew' = 1 AND a.state IN ('approved', 'dispatched', 'confirmed')`,
+    )
+    .all([rootId, bot])
+    .some((a) => siteKey(String(a['site'])) === siteKey(text(at?.['origin_url'])));
 }
 
 function siteOf(row: Record<string, unknown>): Site {
@@ -395,15 +473,18 @@ function siteOf(row: Record<string, unknown>): Site {
   const more = Array.isArray(config['origins']) ? config['origins'].map((o) => originOf(text(o))) : [];
   const { url, selector } = record(config['identity']);
   const searchUrl = text(config['searchUrl']) || null;
+  const { inForce } = record(config['connection']);
+  const hasNoName = text(url) === '' || text(selector) === '';
   const isX = /^https:\/\/(?:www\.)?(?:x|twitter)\.com$/.test(origin);
   return {
     ...{ account: text(row['id']), binding: Number(row['binding']), space: text(row['space']) },
     ...{ label: text(row['label']), origin },
     origins: new Set([origin, ...more].filter((o) => o !== null && o !== '') as string[]),
     signInUrl: text(config['signInUrl']) || `${origin}/`,
-    identity: text(url) === '' || text(selector) === '' ? null : { url: text(url), selector: text(selector) },
+    identity: hasNoName ? null : { url: text(url), selector: text(selector) },
     searchUrl,
     searches: isX ? 'x' : config['searches'] === 'web' ? 'web' : null,
     isSignedIn: row['state'] === 'ok',
+    asksSame: hasNoName && Number(inForce ?? 0) > 0,
   };
 }

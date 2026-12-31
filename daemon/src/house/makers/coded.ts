@@ -16,6 +16,8 @@ export interface Question {
   /** With its query. */
   path: string;
   json?: Json;
+  /** The answer is a picture. */
+  isPicture?: true;
 }
 /** Asks the maker, or the one thing at home that this account is for. */
 export type AskMaker = (q: Question, what: NearAsk) => Promise<ServiceSaid>;
@@ -46,6 +48,8 @@ export interface Coded {
   readonly pressed?: (ask: AskMaker) => Promise<string | null>;
   list(ask: AskMaker): Promise<Thing[]>;
   act(ask: AskMaker, w: Wish): Promise<Done>;
+  /** What a camera of its own shows now, as a JPEG. Absent: it has none that shows us anything. */
+  still?(ask: AskMaker, ref: string): Promise<Uint8Array>;
 }
 
 /** What a description of such a maker says beside its code. */

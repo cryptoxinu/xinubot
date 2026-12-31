@@ -9,9 +9,23 @@ import { type InputValue, type Resolved, resolveInputs } from '../inputs/resolve
 import { spokenPlainly } from '../route/spoken.ts';
 import type { RuleRow, RunEnd, SourceRow } from '../plan-types.ts';
 import type { Reached } from '../rules/progress.ts';
+import type { KeptRates } from '../compare/rates.ts';
+import type { Used } from '../lookup/planned.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { spaceOf, taskAt, taskFile, tasksOf } from '../teach/files.ts';
 
+/** What the lookup of a run has to know after a new start of the daemon, and what a later question can use again (L89d). */
+export interface Look {
+  /** The card with a line for each place, and the one with the comparison. */
+  card?: string;
+  view?: string;
+  /** What was typed at each place whose rows were read. */
+  used: Record<string, Used[]>;
+  /** The places that sent the browser away: nothing opens them again until the owner says to go on. */
+  over: string[];
+  /** The rates of the bank with which its rows were held against each other. */
+  rates?: KeptRates;
+}
 export interface TaskRun extends Resolved {
   id: string;
   runId: string;
@@ -26,16 +40,29 @@ export interface TaskRun extends Resolved {
   rules?: RuleRow[];
   /** The revision of which the bot was told last. */
   told: number;
+  look?: Look;
+  again?: 'open' | 'used';
+  maybe?: Maybe;
+  refused?: string[];
 }
+/** Prices that an answer only told of: whether they are what was asked for, the owner is asked once. */
+type Maybe = Pick<InputValue, 'name' | 'value'>[];
 /** The plan of a run as its row holds it. One whose time is over is empty, and then nobody knows how far it was. */
 interface Plan extends Resolved, Partial<Reached> {
   asked?: true;
+  /** A field still needs clarification. They may be asked once more, or have been. */
+  again?: 'open' | 'used';
+  maybe?: Maybe;
+  refused?: string[];
   rules?: RuleRow[];
   /** The card with the buttons at the end of the run. */
   card?: string;
   /** Of a part that another run was given: what the end of the whole has still to say of it. */
   say?: string;
+  /** The run is over and others to whom it gave work away are not: how it ended is told once they are ready. */
+  waits?: true;
   told?: number;
+  look?: Look;
 }
 const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
   const plan = JSON.parse(String(x['plan'])) as Partial<Plan>;
@@ -44,7 +71,11 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
     ...{ version: String(x['version']), rev: Number(x['rev']) },
     ...{ inputs: plan.inputs ?? [], missing: plan.missing ?? [], asked: plan.asked === true },
     told: plan.told ?? 1,
+    ...(plan.again === undefined ? {} : { again: plan.again }),
+    ...(plan.maybe === undefined ? {} : { maybe: plan.maybe }),
+    ...(plan.refused === undefined ? {} : { refused: plan.refused }),
     ...(plan.rules === undefined ? {} : { rules: plan.rules }),
+    ...(plan.look === undefined ? {} : { look: plan.look }),
     ...(plan.steps === undefined
       ? {}
       : {
@@ -63,6 +94,16 @@ export const taskRunsOf = (r: Reader, runId: string): (TaskRun & { asked: boolea
   r
     .prepare(`SELECT * FROM task_runs WHERE run_id IN ${runsOfOrder(orderRun('?1'))} ORDER BY rowid`)
     .all([runId])
+    .map(read);
+
+/** What runs of this talk have left to others, and what is still to be told of it. */
+export const waitingIn = (r: Reader, threadId: string): TaskRun[] =>
+  r
+    .prepare(
+      `SELECT t.* FROM task_runs t JOIN runs x ON x.id = t.run_id
+       WHERE x.thread_id = ? AND t.plan ->> '$.waits' IS NOT NULL ORDER BY t.rowid`,
+    )
+    .all([threadId])
     .map(read);
 
 export function taskRunAt(r: Reader, id: string): (TaskRun & { asked: boolean }) | null {
@@ -146,9 +187,23 @@ export function startTask(
 export function writeInputs(
   t: Tx,
   row: TaskRun,
-  now: { inputs: InputValue[]; missing: string[]; asked: boolean },
+  now: {
+    inputs: InputValue[];
+    missing: string[];
+    asked: boolean;
+    again?: 'open' | 'used';
+    maybe?: Maybe;
+    refused?: string[];
+  },
 ): void {
-  writePlan(t, row, { inputs: now.inputs, missing: now.missing, ...(now.asked ? { asked: true } : {}) });
+  const { inputs, missing, asked, again, maybe, refused } = now;
+  writePlan(t, row, {
+    ...{ inputs, missing },
+    ...(asked ? { asked: true } : {}),
+    ...(again === undefined ? {} : { again }),
+    ...(maybe === undefined ? {} : { maybe }),
+    ...(refused === undefined ? {} : { refused }),
+  });
 }
 /** What the checks at the end of a leg have found, and at the end of the run how that ended. */
 export function writeEnd(
@@ -165,21 +220,25 @@ export function writeEnd(
 export function writeNote(
   t: Tx,
   row: Pick<TaskRun, 'id' | 'runId'>,
-  more: Pick<Change, 'card' | 'say' | 'told'>,
+  more: Pick<Change, 'card' | 'say' | 'told' | 'waits' | 'look'>,
 ): void {
   writePlan(t, row, more);
 }
 /**
  * The owner wants the rest done. `isAll`: what was closed with a reason is tried once more, and they may be asked again.
- * What was done, or may have been, stays as it is.
+ * What was done, or may have been, stays as it is. That a site sent the browser away counts for that try alone.
  */
 export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
   if (!isAll || row.reached === undefined) return;
   const { steps, sources } = row.reached;
   writePlan(t, row, {
     asked: undefined,
+    again: undefined,
+    maybe: undefined,
+    refused: undefined,
     steps: steps.filter((s) => s.state !== 'closed'),
     sources: sources.filter((s) => s.why === undefined),
+    ...(row.look === undefined ? {} : { look: { ...row.look, over: [] } }),
   });
 }
 /**

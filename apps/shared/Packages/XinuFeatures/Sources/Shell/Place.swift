@@ -147,6 +147,10 @@ struct PhoneShell: View {
       stage.pageSurface = nil
       stage.open(nil)
       showsYou = false
+      if route.surface == Stage.folderSurface {
+        go(.folder)
+        return
+      }
       if path.last != .surface(route) { go(.surface(route)) }
     }
     .onChange(of: stage.rule) { _, rule in
@@ -243,7 +247,8 @@ struct PhoneShell: View {
       case "from_phone": return .fromPhone
       case "near_me": return .nearMe
       case "device": return .device
-      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultUnseenSheet.id, VaultCopy.id:
+      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultPhoto.id, VaultSent.id,
+        VaultUnseenSheet.id, VaultCopy.id, VaultItemSheet.id:
         return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
@@ -329,6 +334,27 @@ struct IdeaEditor: ViewModifier {
     } content: { item in
       IdeaSheet(model: model, id: item.id, face: face) { picked = nil }
         .sheetLook().interactiveDismissDisabled(model.isBusy)
+    }
+  }
+}
+
+/// Keep the correction with the page that opened it, even when another space is selected later.
+struct WayEditor: ViewModifier {
+  struct Picked: Identifiable {
+    let way: WayRow
+    var id: String { way.key }
+  }
+  @Binding var picked: Picked?
+  let model: WaysModel
+  @Binding var opened: String?
+
+  func body(content: Content) -> some View {
+    content.sheet(item: $picked) { item in
+      WaySheet(way: item.way) {
+        try await model.correct(item.way, to: $0)
+        opened = nil
+      }
+      .sheetLook()
     }
   }
 }

@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
 import type { Description } from '../describe/check.ts';
 import type { Done, Thing } from '../describe/run.ts';
 import { isWell, trouble } from '../describe/run.ts';
@@ -24,11 +25,18 @@ import {
 } from './coded.ts';
 
 // Home Assistant, by its REST interface (developers.home-assistant.io/docs/api/rest, read 2026-12-28), with a token that the
-// owner made there. It passes on things of every maker. A lock, a door, a garage, an alarm, a contact and a camera are left
-// out: what it keeps of one of these is its own word and not that of the thing (R-537, points 8 and 9).
+// owner made there. It passes on things of every maker. A lock, a door, a garage, an alarm and a contact are left out: what
+// it keeps of one of these is its own word and not that of the thing (R-537, points 8 and 9). Of a camera, whatever its maker
+// is and whether it speaks ONVIF or RTSP to it, it hands out one still at a time (R-726).
 
-const DOMAINS = ['light', 'switch', 'fan', 'cover', 'climate', 'media_player', 'vacuum', 'sensor'] as const;
+const DOMAINS = [
+  ...(['light', 'switch', 'fan', 'cover', 'climate', 'media_player', 'vacuum', 'sensor'] as const),
+  'camera',
+] as const;
 type Domain = (typeof DOMAINS)[number];
+const CAMERA = /^camera\.[a-z0-9_]{1,200}$/;
+/** As wide as a phone shows it, and small enough for one answer of a thing at home. It scales where it can. */
+const STILL = 'width=640&height=360';
 const ENTITY = new RegExp(`^(${DOMAINS.join('|')})\\.[a-z0-9_]{1,200}$`);
 /** Of what covers something, these cover a window. The others close a way, or do not say what they are. */
 const BLINDS = ['blind', 'curtain', 'shade', 'shutter', 'awning'];
@@ -101,6 +109,8 @@ function whatIs(e: Entity): { kind: Kind; abilities: Ability[]; unsaid?: true } 
       return { kind: 'vacuum', abilities: ['vacuum'] };
     case 'sensor':
       return Object.hasOwn(MEASURED, classOf(e)) ? { kind: 'sensor', abilities: ['sensor'] } : null;
+    case 'camera':
+      return { kind: 'camera', abilities: ['camera'] };
   }
 }
 
@@ -155,6 +165,8 @@ function readingsOf(e: Entity, isFahrenheit: boolean): Readings {
       const isF = textOf(at['unit_of_measurement']) === '°F';
       return { sensor: { [name]: name === 'temperature' ? (tenths(n, isF) ?? 0) : Math.round(n) } };
     }
+    case 'camera':
+      return { camera: 'present' };
   }
 }
 const rounded = (v: Json | undefined): number | undefined => {
@@ -225,10 +237,11 @@ const KEY: Description['key'] = {
 const CAN: Description['can'] = {
   reads: [
     'the lights, plugs, blinds, fans, thermostats, players, vacuums and climate sensors of your Home Assistant',
+    'which cameras it has. The picture of each stays off until you switch it on',
   ],
   asks: ['Switch and set them. Locks, doors, garages and alarms stay in Home Assistant'],
 };
-const doings: Pick<Coded, 'list' | 'act'> = {
+const doings: Pick<Coded, 'list' | 'act' | 'still'> = {
   async list(ask) {
     const isFahrenheit = await isFahrenheitIn(ask);
     const all = told(
@@ -254,7 +267,7 @@ const doings: Pick<Coded, 'list' | 'act'> = {
   },
   async act(ask, w): Promise<Done> {
     const domain = ENTITY.exec(w.ref)?.[1] as Domain | undefined;
-    if (domain === undefined) return refused;
+    if (domain === undefined || domain === 'camera') return refused;
     // It cannot remember a brightness for a lamp that is off, and would switch it on.
     if (w.quiet && domain === 'light' && w.ability !== 'power') return refused;
     const isFahrenheit = w.ability === 'target' && (await isFahrenheitIn(ask));
@@ -282,6 +295,17 @@ const doings: Pick<Coded, 'list' | 'act'> = {
       result: is !== undefined && isWhatWasAsked(ability, value, is) ? 'confirmed' : 'sent',
       also: statesOf({ power: readings.power }).filter((s) => s.ability !== w.ability),
     };
+  },
+  async still(ask, ref) {
+    if (!CAMERA.test(ref)) throw new XinuError('house_refused', 'this is no camera');
+    const path = `/api/camera_proxy/${ref}?${STILL}`;
+    const { status, bytes } = await ask({ method: 'GET', path, isPicture: true }, 'question');
+    // It says 503 of a camera that is off and 500 of one without a picture. That is no fault of the account.
+    const met = status >= 500 ? null : trouble(status);
+    if (met !== null) throw met;
+    if (!isWell(status) || bytes === undefined)
+      throw new XinuError('house_no_answer', 'the camera gave no picture');
+    return bytes;
   },
 };
 

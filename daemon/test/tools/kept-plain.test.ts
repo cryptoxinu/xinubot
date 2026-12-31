@@ -75,7 +75,8 @@ test('plain.names: no name of a build or an agent, in the file or in a folder ab
 });
 
 test('plain.beside_build: a text beside a build asks once a stranger was read (F2)', (t) => {
-  assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true }), false);
+  assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true, was: 'y' }), false);
+  assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true }), true, 'a new one goes again with Undo');
   assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true, untrusted: false }), true);
   assert.equal(isKept('/p/extra.md', 'x', { besideBuild: true }), true, 'no build reads it');
   // The build may stand above the folder that the owner opened.
@@ -228,8 +229,7 @@ test('plain.new_kinds: a new file may be of more kinds, as it replaces nothing (
     assert.equal(isKept(`/p/${name}`, 'x', { was: 'y' }), false, `${name}, there already`);
   }
   for (const name of ['a.json', 'a.jsonl', 'a.html', 'a.HTM']) {
-    assert.equal(isKept(`/p/${name}`), false, `${name}, after a stranger`);
-    assert.equal(isKept(`/p/${name}`, 'x', { untrusted: false }), true, name);
+    for (const untrusted of [true, false]) assert.equal(isKept(`/p/${name}`, 'x', { untrusted }), true, name);
     assert.equal(isKept(`/p/${name}`, 'x', { was: 'y', untrusted: false }), false, `${name}, there already`);
   }
   for (const name of [
@@ -249,7 +249,7 @@ test('plain.cells: a number is no formula, and one that was there may stay (F10)
   ])
     assert.equal(isKept('/p/a.tsv', `x\t${n}\ty\n`), true, n);
   for (const n of ['-A1', '@anna', '+3 days', '-5"&A1', '"-5""&A1"', '=5', '-(A1)', '-1+1'])
-    assert.equal(isKept('/p/a.tsv', `x\t${n}\ty\n`), false, n);
+    assert.equal(isKept('/p/a.tsv', `x\t${n}\ty\n`, { was: 'x\n' }), false, n);
   const same = (was: string, next: string): boolean => isKept('/p/a.csv', next, { was });
   assert.equal(same('a,=B1*2,5\n', 'a,=B1*2,6\n'), true, 'the cell after it changes');
   assert.equal(same('a;=B1,5;5\n', 'a;=B1,6;5\n'), false, 'the formula itself has a comma');
@@ -281,7 +281,8 @@ test('plain.big_table: a table is read once from end to end, whatever its quotes
     isReadOnce(what, () => void assert.equal(gainsFormula(table, table), false, what));
   }
   const big = 'a,1\n'.repeat(300_000);
-  assert.equal(isKept('/p/a.csv', big), false, 'above 1 MB the owner is asked');
+  assert.equal(isKept('/p/a.csv', big, { was: 'a' }), false, 'above 1 MB the owner is asked');
+  assert.equal(isKept('/p/a.csv', big), true, 'a new one goes again as it came');
   assert.equal(isKept('/p/a.csv', 'a', { was: big }), false);
   assert.equal(isKept('/p/a.csv', big, { untrusted: false }), true);
 });

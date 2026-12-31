@@ -97,6 +97,12 @@ struct EarlierTalks: Decodable, Sendable, Equatable {
   let to: Millis?
 }
 
+/// An earlier assistant that came over, and that can still be taken back whole.
+struct BroughtOver: Decodable, Sendable, Equatable, Identifiable {
+  let id: String
+  let at: Millis
+}
+
 /// What `GET /memory/search` answers, with words to look for and without.
 struct KnownAnswer: Decodable, Sendable {
   var items: [KnownThing]?
@@ -107,6 +113,7 @@ struct KnownAnswer: Decodable, Sendable {
   var said: [SaidThere]?
   var earlier: [EarlierTalk]?
   var oldChats: EarlierTalks?
+  var imports: [BroughtOver]?
 }
 
 /// A thing that is known, in words.

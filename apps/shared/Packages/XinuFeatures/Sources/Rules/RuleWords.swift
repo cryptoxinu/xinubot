@@ -212,7 +212,7 @@ enum RuleWords {
   static func access(_ id: String, isFull: Bool, reaches: Bool) -> String {
     if id == "floor.invitation" {
       return
-        "Full access invites nobody. An event with other people waits for your OK, unless a permission that you signed covers exactly these people."
+        "Full access invites nobody. An event with other people waits for your OK, unless a permission that you signed covers exactly these people, or your own message told the bot to invite them."
     }
     if isAboutPeople(id) {
       return
@@ -253,6 +253,10 @@ enum RuleWords {
     (
       ["floor.install", "floor.package"],
       "Something new from outside gets in with this, so you look at each first."
+    ),
+    (
+      ["full_access.asks.place"],
+      "You have opened no folder there for writing, so your word opens this one place."
     ),
     (["floor.credential_release"], "A stored sign-in is used only when you say so, each time."),
     (

@@ -1,3 +1,4 @@
+import { extras } from './bundle.ts';
 import type { Block, Json, JsonObject, Labels, Source, View } from '@xinu/proto';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Host } from '../host.ts';
@@ -143,9 +144,10 @@ export class LiveViews {
     const late = new AbortController();
     const timer = clock.setTimer(READ_MS, () => late.abort());
     const call = { runId, bot, space, threadId, clock, signal: late.signal, blobs: h.port('blobs') };
-    const { answers, labels } = await readSources(h, view as unknown as Json, call, { again: true }).finally(
-      () => timer.cancel(),
-    );
+    const { answers, labels: fromSources } = await readSources(h, view as unknown as Json, call, {
+      again: true,
+    }).finally(() => timer.cancel());
+    const labels = made?.labels === undefined ? fromSources : unionLabels(fromSources, made.labels);
     const unread = sources.flatMap(({ id }) => {
       const got = answers.get(id) ?? null;
       return got === null || 'refused' in got ? [id] : [];
@@ -179,7 +181,7 @@ export class LiveViews {
     // What the bot gave itself is as old as it was.
     const typed = composed === undefined && was.blocks.some(isTyped) ? (was.asOf ?? now) : now;
     const asOf = Math.min(whole.asOf ?? now, typed, made?.asOf ?? now);
-    return { labels, whole: { ...whole, asOf, ...byCode } };
+    return { labels, whole: { ...whole, asOf, ...byCode, ...extras(was) } };
   }
 
   #put(t: Tx, before: StoredView, { whole: read, labels }: Read, seen: number | undefined): void {

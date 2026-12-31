@@ -3,7 +3,7 @@ import { basename, extname, join, resolve } from 'node:path';
 import type { Reader } from '../../engine/rows.ts';
 import type { Installed } from '../../policy/types.ts';
 import { readWhole } from '../files/hash.ts';
-import type { FileParts } from '../files/parts.ts';
+import { type FileParts, isFree } from '../files/parts.ts';
 import type { PackageFetcher } from '../packages/fetcher.ts';
 import { npmList } from '../packages/npm.ts';
 import { pipRequirements } from '../packages/pip.ts';
@@ -32,8 +32,7 @@ async function wantedBy(
   const all: Wanted[] = [];
   const read = async (name: string): Promise<string | null> => {
     const at = p.guard.resolve(resolve(plan.cwd, name), ctx.runId);
-    if (at.zone === 'outside' || at.zone === 'sensitive')
-      throw cannot(`${name} is not open to you`, 'policy_blocked');
+    if (!isFree(at)) throw cannot(`${name} is not open to you`, 'policy_blocked');
     const file = await readWhole(at.real).catch(() => null);
     return file === null ? null : new TextDecoder().decode(file.data);
   };

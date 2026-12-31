@@ -127,9 +127,16 @@ export class StepRecords {
   }
 
   /** Notes the call before anything can come of it, so that a crash leaves enough to go on. */
-  pend(at: At): void {
+  pend(at: At, inputStarted = false): void {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
-    at.ctx.commit((t) => this.replace(t, at, { ...this.of(at), ...lateOf(at) }, labels));
+    at.ctx.commit((t) =>
+      this.replace(
+        t,
+        at,
+        { ...this.of(at), ...lateOf(at), ...(inputStarted ? { inputStarted: true as const } : {}) },
+        labels,
+      ),
+    );
   }
 
   /**
@@ -348,6 +355,7 @@ const stateOf = (t: Tx, cardId: string): unknown =>
   t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId])?.['state'] ?? null;
 function waitOf(at: At, wait: ToolWait): Pick<StoredCall, 'wait' | 'asked'> {
   const { asked = [] } = at;
+  if ('cards' in wait) return { wait, asked: [...new Set([...asked, ...wait.cards])] };
   const card = cardOf(wait);
   const all = card === undefined || asked.at(-1) === card ? asked : [...asked, card];
   return { wait, ...(all.length === 0 ? {} : { asked: all }) };

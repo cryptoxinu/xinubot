@@ -102,6 +102,30 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// `scan.sealed_file` on the device: the paper leaves it closed, and comes back only for whoever opened the item.
+  @Test func aPaperGoesUpClosedAndOpensWithItsItem() async throws {
+    let (_, workspace) = try await open()
+    let paper = Data("%PDF-1.7 made-up passport XK00K81P".utf8)
+    let original = VaultOriginal(data: paper, name: "passport.pdf", type: "application/pdf")
+    let saved = try await workspace.secrets.add(
+      VaultGivenScan(text: "", space: "personal"), original: original)
+    let id = try #require(saved.chip?.item)
+    try await eventually("it is in the list") { workspace.secrets.item(id) != nil }
+    let item = try #require(workspace.secrets.item(id))
+    #expect(item.fields.map(\.name) == ["file"] && item.fields[0].value == nil)
+    #expect(await !sent().contains("made-up passport"))
+    try await workspace.secrets.show(item, inPlace: true)
+    let shown = try #require(workspace.secrets.shown)
+    let file = try #require(shown.file)
+    #expect(shown.isInPlace && file.name == "passport.pdf" && file.size == paper.count)
+    #expect(try await workspace.secrets.data(of: file) == paper)
+    // Other bytes than those that were sealed are never shown as the file.
+    let sealed = try #require(await daemon.blob(file.blob))
+    #expect(throws: VaultProblem.broken) { try file.opened(sealed.dropLast()) }
+    #expect(VaultFile("an ordinary note") == nil)
+    await workspace.close()
+  }
+
   /// The page of a sign-in is given back over the line, which can take a moment. The screen does not wait for that.
   @Test func aValueGoesBeforeThePageOfASignInIsGivenBack() async throws {
     let (_, workspace) = try await open()
@@ -616,6 +640,41 @@ let madeUpLogin = [
       try await desk.say(before: "it is ", secret: "Trout77!x", after: "", in: thread)
     }
     #expect(try await workspace.store.outbox().isEmpty)
+    await workspace.close()
+  }
+
+  /// L84a: what was read off a photo goes by the one route, and a photo that leaves the talk leaves this device.
+  @Test func aPhotoThatWentInIsHereNoMore() async throws {
+    let (_, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let photo = Data("the photo of a card".utf8)
+    let blob = sha256Hex(photo)
+    try workspace.store.keepOwnFile(photo, as: blob)
+    func scan(takeOut: Bool) -> VaultGivenScan {
+      VaultGivenScan(
+        text: "4111 1111 1111 1111\n12/31",
+        photo: VaultGivenPhoto(messageId: "msg_1", blob: blob, takeOut: takeOut))
+    }
+    #expect(try await desk.add(scan(takeOut: false)).isChecked == true)
+    #expect(workspace.store.file(blob) == photo)
+    #expect(try await desk.add(scan(takeOut: true)).chip?.kind == .card)
+    #expect(workspace.store.file(blob) == nil)
+    #expect(try await workspace.store.outbox().isEmpty)
+    let withIt = await daemon.seen.filter {
+      String(decoding: $0.body, as: UTF8.self).contains("4111 1111")
+    }
+    #expect(withIt.map(\.path) == ["/secrets/vault", "/secrets/vault"])
+    await workspace.close()
+  }
+
+  /// What somebody else sent is named by its place alone, and what comes back is a name.
+  @Test func whatWasSentIsKeptByItsPlace() async throws {
+    let (_, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let saved = try await desk.add(VaultGivenSent(account: "acc_1", message: "m-1"))
+    #expect(saved.chip?.title == "Sign-in from dana@firm.example")
+    let asked = try #require(await daemon.seen.last { $0.path == "/secrets/vault" })
+    #expect(String(decoding: asked.body, as: UTF8.self).contains(#""message":"m-1""#))
     await workspace.close()
   }
 

@@ -55,7 +55,7 @@ export function stepsOf(workflow: string, job: string): string[] {
  * is missing here only when somebody has taken it out by hand.
  */
 export const LOGS = [
-  ...['host_app_build', 'mac_client_build', 'directory_probe', 'host_app_questions', 'host_app', 'publish'],
+  ...['host_app_build', 'mac_client_build', 'directory_probe', 'host_app_questions', 'host_app'],
 ] as const;
 
 /** The evidence of a release in which all is right, by its id. The head of each piece is not in it. */

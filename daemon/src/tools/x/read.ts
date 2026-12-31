@@ -81,7 +81,7 @@ export async function read(
     });
   } catch (error) {
     if (ctx.signal.aborted) throw error;
-    return notGiven(p, { account, error }, ctx);
+    return notGiven(p, { account, error });
   }
 }
 

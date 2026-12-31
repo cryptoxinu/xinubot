@@ -67,6 +67,8 @@ export interface Script {
    * no request of the test: each answer did what was asked.
    */
   judge?: true;
+  /** What a model finds on the page after a form was sent. Without it: that the site has it, as code has read there. */
+  page?: 'received' | 'not_received' | 'unclear' | 'nonsense';
   /** The script answers also what the finders ask about new mail. Without it nothing is said of any mail. */
   sorts?: true;
 }
@@ -89,6 +91,10 @@ export const judgedAs = (answer: 'declined' | 'harm' | 'missing' | 'rule' | 'fai
   const said = answer === 'harm' ? { order: 'harm', answer: 'declined' } : { order: 'fine', answer };
   return { events: [{ text: JSON.stringify(said) }, { stop: 'end' }] };
 };
+
+/** Whether the daemon asks what the page after a form says. It asks only where code has found a receipt. */
+export const isPageRead = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</page_after>') === true);
 
 /** One request, in whichever format it came. A body never holds the marks. */
 export interface Seen {
@@ -183,6 +189,10 @@ export class ScriptedProvider {
     const known = this.modelOf(seen);
     if (this.script.judge !== true && isJudge(seen) && known !== undefined)
       return this.#beats(0, judgedAs('done'), seen, known);
+    if (isPageRead(seen) && known !== undefined) {
+      const text = JSON.stringify({ page: this.script.page ?? 'received' });
+      return this.#beats(0, { events: [{ text }, { stop: 'end' }] }, seen, known);
+    }
     if (this.script.sorts !== true && isSorting(seen) && known !== undefined)
       return this.#beats(0, UNSORTED, seen, known);
     this.seen.push(seen);

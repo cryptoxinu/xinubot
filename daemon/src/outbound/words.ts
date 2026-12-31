@@ -8,6 +8,12 @@ const UNTOLD = new Set([
   'restore',
 ]);
 const WHY: Readonly<Record<string, string>> = {
+  approval_expired: 'The text order expired.',
+  bad_signature: 'The signature on the order could not be verified.',
+  stale_epoch: 'This order belongs to a previous installation.',
+  not_found: 'The conversation is no longer available.',
+  invalid_argument: 'Messages could not accept this text.',
+  tool_failed: 'Messages was not ready to send.',
   host_locked: 'The Mac was locked. Unlock it and send again.',
   permission_missing: 'A permission on the Mac is missing.',
   needs_sign_in: 'This account needs you to sign in again.',

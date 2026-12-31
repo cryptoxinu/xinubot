@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { busyRef } from '../../connections/registry.ts';
 import type { Account } from '../../connections/types.ts';
 import {
   type Busy,
@@ -93,7 +94,7 @@ export async function list(p: CalendarToolParts, a: ListArgs, ctx: ToolContext):
   if (accounts.length === 0) return noAccount();
   const { got, unread } = await askEach(accounts, ctx, (x) => calendar.list(x, range, underOf(p, x, ctx)));
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
 
   const wanted = a.text?.trim().toLowerCase() ?? '';
   const found = got
@@ -159,7 +160,7 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
     calendar.busy(x, range, { ...underOf(p, x, ctx), days: owners }),
   );
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
 
   const others = await othersOf(p, accounts, a.with ?? [], range, ctx);
   const busy = joined([...got.flatMap(({ value }) => value.busy), ...others.busy], range);
@@ -188,7 +189,8 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
     [],
     readLabels(
       ctx.space,
-      got.map(({ account }) => account.id),
+      // Of the owner alone it says nothing but when they are free. What other people let them see is of the whole calendar.
+      got.map(({ account }) => ((a.with ?? []).length === 0 ? busyRef(account.id) : account.id)),
     ),
   );
 }

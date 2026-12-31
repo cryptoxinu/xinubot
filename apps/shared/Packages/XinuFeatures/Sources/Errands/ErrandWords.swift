@@ -56,6 +56,8 @@ enum ErrandWords {
     case .owner: "Your own words"
     case .draft: "Written by your bot. Your signature makes these words yours"
     case .terms: "You agree to this with your signature"
+    case .newPassword:
+      "Made on your Mac when the form is filled in, after you sign. From then on it is in your vault"
     case .option(let option):
       option.bot == true ? "Your bot chose this one of the page" : "One of the choices of the page"
     case .default: "It stood there already"
@@ -105,8 +107,13 @@ enum ErrandWords {
   }
 
   static func sending(_ errand: VerifiedErrand) -> String {
-    if errand.sends { return "The form is sent when it is filled in, once." }
-    if errand.record.obligation == .payment { return "It is yours to send." }
+    if errand.sends {
+      return
+        "The form is sent once. If the button places an order, pays or signs, you’ll be asked first."
+    }
+    if errand.record.obligation == .payment {
+      return "You’ll see the button and the price the page shows before you decide whether to send."
+    }
     if errand.record.releases.submit {
       return
         "You are asked once more before it is sent, for the page does not say what sending costs."
@@ -122,6 +129,18 @@ enum ErrandWords {
       .joined(separator: "\n")
   }
 
+  /// The one button of each page that is pressed: its word, where it sends the page and what it adds.
+  static func pressed(_ carries: ErrandCarries) -> String? {
+    guard let buttons = carries.buttons, !buttons.isEmpty else { return nil }
+    return buttons.map { button in
+      let place = buttons.count == 1 ? "" : "Page \(button.page): "
+      let to = button.to.map { ", to \($0)" } ?? ""
+      let sends = button.sends.map { ", adding \($0)" } ?? ""
+      return "\(place)“\(button.label)”\(to)\(sends)"
+    }
+    .joined(separator: "\n")
+  }
+
   /// What leaves with the form though nobody sees it on the page.
   static func along(_ carries: ErrandCarries) -> String? {
     carries.names.isEmpty
@@ -131,7 +150,7 @@ enum ErrandWords {
   static func obligation(_ obligation: ErrandObligation) -> String? {
     switch obligation {
     case .none: nil
-    case .payment: "This form asks for money. Your bot does not send it."
+    case .payment: "This form asks for money. Sending it needs your approval."
     case .unknown: "Nobody can say whether sending this form costs you something."
     }
   }

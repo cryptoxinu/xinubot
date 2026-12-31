@@ -6,7 +6,6 @@ import { TITLE } from '../voices/prompt.ts';
 import { OVER } from '../voices/relations.ts';
 import { type Case, findAccount, handleOf } from './case.ts';
 import { isKnown } from './correspondents.ts';
-import { folded } from './ordered-words.ts';
 import { namesRule } from './registries.ts';
 
 // Whom the owner means by a name, or by what somebody is to them (R-708). Only people whom they know themself are found: a
@@ -27,7 +26,10 @@ interface Known extends Meant {
 }
 
 const plain = (text: string): string =>
-  folded(text)
+  text
+    .normalize('NFC')
+    .replaceAll(/[‘’‚]/g, "'")
+    .toLowerCase()
     .replaceAll(/['’]s(?!\p{L})/gu, '')
     .replaceAll(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
@@ -68,7 +70,7 @@ const channelsOf = (c: Case): Known[] =>
 
 /** The group of texts that an act writes into, and its name. Slack and mail say in the act itself who gets it. */
 export function groupOf(c: Case): { id: string; name: string | null; members: string[] } | null {
-  if (c.send?.channel !== 'text' || c.send.participants.length < 2) return null;
+  if (c.send?.channel !== 'text' || (c.send.participants.length < 2 && c.a.textGroup !== true)) return null;
   const { account, chat, participants } = c.send;
   const id = handleOf(chat);
   const all = namesRule(findAccount(c.t, account)?.kind ?? '')?.(c.t, account) ?? [];

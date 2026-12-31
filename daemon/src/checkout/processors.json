@@ -1,0 +1,15 @@
+{
+  "read": "2026-12-28",
+  "services": [
+    {
+      "name": "Stripe",
+      "source": "https://docs.stripe.com/security/guide#content-security-policy",
+      "origins": ["https://js.stripe.com", "https://*.js.stripe.com"]
+    },
+    {
+      "name": "Square",
+      "source": "https://developer.squareup.com/docs/web-payments/content-security-policy",
+      "origins": ["https://web.squarecdn.com"]
+    }
+  ]
+}

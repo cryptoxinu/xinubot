@@ -1,3 +1,4 @@
+import { onAfterBreak } from '../engine/after-break.ts';
 import { BROKE, NOT_SENT, lostText } from '../engine/again.ts';
 import { LONG_WORK } from '../engine/go-on.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
@@ -19,12 +20,13 @@ import { Checkpoints } from './checkpoint.ts';
 import { Contexts } from './context.ts';
 import { Judging } from './judging.ts';
 import { LateVerdicts } from './late.ts';
+import { noticing } from './noticing.ts';
 import { NativeRuntime } from './native.ts';
 import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
 import { planQueuedBusyIn } from './plan-busy-check.ts';
 import { planCompactor } from './plan-compaction.ts';
-import { PlanLeaves } from './plan-leaves.ts';
+import { PlanLeaves, noticingLimits } from './plan-leaves.ts';
 import { Planner } from './planner.ts';
 import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
@@ -57,6 +59,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const blobs = (): BlobStore => h.port('blobs');
       const redactor = () => h.port('redactor');
       const { tools, labels, executor } = wireTools(h);
+      onAfterBreak();
       const isOn = (module: string): boolean =>
         h.health().some((x) => x.module === module && x.state !== 'degraded');
       h.provide('promptSources', builtInSources({ clock, tools, store, log, texts, isOn }));
@@ -67,7 +70,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const choice = () => h.optional('modelChoice');
       // The owner's signed leaves (R-637): the one engine both plans share, asked read-only here to decide whether a run
       // nobody attends may offer a plan model at all. The reservation and the mark happen later, in the plan runtime.
-      const planLeaves = new PlanLeaves({ store, clock, isHosted: () => isHosted(h) });
+      const planLeaves = new PlanLeaves({
+        store,
+        clock,
+        isHosted: () => isHosted(h),
+        queuedBusy: (account, except) => store().readTx((r) => planQueuedBusyIn(r, h, account, except)),
+      });
       // A leave that hangs on a mandate ends when the mandate does, in the mandate's own stop transaction (R-637 points
       // 3, 13). Registered here, from the one core place that holds the engine, so it fires once however many plan
       // modules are loaded; idempotent, so a second plan module's own end would change nothing.
@@ -124,6 +132,19 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
         return runtime === null ? null : (planLanes.get(runtime) ?? null);
       };
+      h.extend('healthParts', (parts) =>
+        parts.also(() =>
+          store().readTx((r) =>
+            noticingLimits(r, clock.now()).map(({ account, title, detail }) => ({
+              component: `reading.noticing.${account}`,
+              title,
+              state: 'ok',
+              detail,
+            })),
+          ),
+        ),
+      );
+      h.provide('noticeOnPlan', noticing(h, planLeaves, planOf));
       const signInOf = (model: ModelRef): string => model.profile ?? model.provider;
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the native loop
       // (R-147, audit N1). The lane is also chosen only when the owner has signed that this login bills the plan with
@@ -136,6 +157,30 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       /** Those of its chain that nothing stands against now. One whose sign-ins are all paused names none of them. */
       const openOf = ({ chain, skipped }: Pick<Resolved, 'chain' | 'skipped'>): ModelRef[] =>
         chain.filter((r) => !skipped.some((s) => speaksFor(r, s.ref)));
+      /** The plans among the models of a run that nobody waits for, whatever a leave allows them today. */
+      const allowedFor = (run: Run, readyOnly: boolean): ModelRef[] => {
+        const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
+        const { bot, space, threadId, id: runId, budgetMicro } = run;
+        const work = store().readTx((r) =>
+          aloneWork(r, run, run.tier === 'background' ? 'background' : 'talk'),
+        );
+        if (work === null || isOwnersTurn(run)) return [];
+        const where = { bot, space, threadId, runId, alone: { plans: true, budgetMicro } };
+        const found = h.optional('modelChoice')?.resolve(work.role, where, policy);
+        const chain = aloneChain(
+          control(),
+          withSignIns(control(), work.own, space),
+          found?.chain ?? [],
+          (account) => !readyOnly || planLeaves.probe(run, account),
+        );
+        if (!readyOnly) return chain.filter(canRun);
+        return (control()?.choices(chain, policy) ?? []).flatMap(({ ref, skipped }) =>
+          skipped === undefined && (planOf(ref) === null || canRun(ref)) ? [ref] : [],
+        );
+      };
+      const plansOf = (run: Run): string[] => {
+        return [...new Set(allowedFor(run, false).map(signInOf))];
+      };
       const resolvedFor = (run: Run): Resolved | null => {
         // An attended root owner turn always resolves; a run nobody started that way resolves only where a signed leave
         // could cover it (R-637). `isOwnersTurn` is unchanged for its other callers.
@@ -181,14 +226,6 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           (why === 'cooling' || why === 'quota') && planOf(ref)?.planLimited(signInOf(ref)) != null;
         return resolved.skipped.find(isHeld)?.ref ?? null;
       };
-      /** The model of a plan that a run would be given now, and whether none that is no plan could answer in its place. */
-      const passedPlan = (run: Run): { ref: ModelRef; isAlone: boolean } | null => {
-        const ref = laneModel(run);
-        if (ref === null || !canRun(ref)) return null;
-        const resolved = resolvedFor(run);
-        const open = resolved?.outcome === 'ok' ? openOf(resolved) : [];
-        return { ref, isAlone: open.every((r) => planOf(r) !== null) };
-      };
       h.provide(
         'planner',
         new Planner({
@@ -201,6 +238,19 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // R-637 point 5: the lease engine ends an owner-first wait on the same terms the plan gate began it on. It asks
       // this for the queued-owner half of that question (a planner resolve), so a still-queued owner message holds the
       // wait instead of flapping it. One reentrant read, no write and no model call — safe inside the lease engine's tx.
+      h.provide('planQuotaReady', (r, id) => {
+        const run = findRun(r, id);
+        return (
+          run !== null && allowedFor(run, true).some((ref) => planOf(ref)?.planLimited(signInOf(ref)) == null)
+        );
+      });
+      h.provide('planShareUsed', (r, run, account) => {
+        if (planLeaves.usedUp(r, run, account) === null) return false;
+        const waiting = findRun(r, run.id);
+        return (
+          waiting !== null && plansOf(waiting).includes(account) && allowedFor(waiting, true).length === 0
+        );
+      });
       h.provide('planBusyQueued', (r, account, exceptRunId) => planQueuedBusyIn(r, h, account, exceptRunId));
       // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
       // same parts the native runtime compacts with, so a plan turn is cut exactly as a native one is.
@@ -223,7 +273,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             const lane = ref === undefined ? null : planOf(ref);
             return ref === undefined || lane === null ? null : { ref, make: () => lane.make(ref) };
           },
-          passedPlan,
+          waitsForPlan: (run) => planLeaves.waitForPlan(run, plansOf(run)),
+          wouldWaitForPlan: (run) => planLeaves.wouldWait(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           handlers: new TurnHandlers({ clock, log, store }),
@@ -231,6 +282,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           codeOff: (module) => h.health().find((x) => x.module === module)?.code,
           deltas: () => h.optional('deltas'),
+          isClosed: (thread) => h.optional('vaultUse')?.isRead(thread) === true,
           pickModels,
           choice,
           citations: () => h.optional('citations'),
