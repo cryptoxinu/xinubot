@@ -368,7 +368,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     let run = RunFolder(data: scratch.url)
     var parts = MachineKeeper.Parts(
       program: "/bin/x", data: scratch.url, isOurs: { true }, run: run, table: program.table,
-      clock: TestClock(), kit: { _ in nil }, keepLogin: { _, _ in })
+      clock: TestClock(), kit: { _ in nil }, keepLogin: { _, _ in }, log: { _ in })
     parts.hostOS = OperatingSystemVersion(majorVersion: 27, minorVersion: 1, patchVersion: 0)
     parts.launcher = { _ in program }
     parts.soften = { _, _ in true }

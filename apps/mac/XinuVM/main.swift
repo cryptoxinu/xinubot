@@ -31,7 +31,7 @@ let run = GuestRun(
     make: { set, kit, size, ended in
       try FrameworkMachine(set: set, helper: kit, size: size, ended: ended)
     }, clock: clock, report: report, leave: leave,
-    log: { FileHandle.standardError.write(Data("\($0)\n".utf8)) }))
+    log: { try? FileHandle.standardError.write(contentsOf: Data("\($0)\n".utf8)) }))
 let maker = GuestMaker(
   .init(
     tools: FrameworkTools(clock: clock), clock: clock, report: report, leave: leave))

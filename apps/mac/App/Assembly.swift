@@ -132,7 +132,7 @@ struct Assembly {
         isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, run: run,
         table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
         keepLogin: { try secrets.keepGuestLogin(of: $0, $1) },
-        host: { installation.host(now: clock.millis()) }))
+        host: { installation.host(now: clock.millis()) }, log: { log.write($0) }))
     let store = TextStore(clock: clock)
     let texts = TextProof(state: state, store: store, app: SystemMessages(), mac: mac)
     let handlers: [String: any NamespaceHandling] = [
