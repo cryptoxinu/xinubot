@@ -35,6 +35,7 @@ const DOCUMENT = ulid('doc', 1);
 const HOUSE_DEVICE = ulid('dev', 1);
 const MEETING = ulid('mtg', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
+const TEXT_ORDER = JSON.stringify({ participants: [], purpose: CANARY });
 /** The columns that say something themselves, where a made-up word will not do. */
 const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   threads: { bot: 'primary', space: 'work', labels: JSON.stringify(NO_LABELS), taint_sources: '[]' },
@@ -53,6 +54,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   automations: { bot: 'primary', slug: 'planted', priority: 'normal', provenance: 'user' },
   owner_attempts: { id: 'try_1', way: 'siri', kind: 'while_closed', count: 1 },
   standing_orders: { bot: 'primary', automation: 'planted', people: JSON.stringify([CANARY]) },
+  // One in force: one that has ended keeps no words.
+  text_orders: { state: 'active', body: TEXT_ORDER },
   watches: { bot: 'primary', automation: 'planted' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
   rule_changes: { kind: 'text_rule', key: 'k' },

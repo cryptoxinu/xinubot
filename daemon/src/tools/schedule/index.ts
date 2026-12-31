@@ -150,15 +150,14 @@ const SAID: JsonObject = {
     {
       hour: { type: 'integer', minimum: 0, maximum: 23 },
       minute: { type: 'integer', minimum: 0, maximum: 59 },
-      bare: { type: 'boolean', description: 'Nothing said which half of the day' },
+      bare: { type: 'boolean', description: 'Half of the day not said' },
       part: { enum: [...PARTS] },
-      day: text(10, 'The date meant, 2027-01-22'),
+      day: text(10, 'Date meant, 2027-01-22'),
       words: text(200, 'Their words about the time, copied'),
     },
     ...['bare', 'words'],
   ),
-  description:
-    'Whenever the owner named the time. Code compares it with their words. The hour as they said it',
+  description: 'When the owner named the time. Code checks it against their words. The hour as said',
 };
 const refuse = (what: string, field: string): never => {
   throw new XinuError('invalid_argument', what, { field });
@@ -823,7 +822,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
     name: SCHEDULE,
     load: 'deferred',
     description:
-      'Reminders and work that begins by itself, at a time or again and again. For a nudge use remind. For anything else read guide first: code before a check, a check before a model, and a prompt alone only for a daily piece of writing.',
+      'Reminders and work that begins by itself, at a time or again and again. For a nudge use remind. Else read guide first: code before a check, a check before a model, a prompt alone only for daily writing.',
     operations: {
       list: op(only({ slug: SLUG }), 'read'),
       guide: op(only({}), 'read'),
@@ -839,17 +838,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
         'remind',
         only(
           {
-            text: text(500, 'What to say, in the owner’s own words'),
-            at: text(40, 'Local date and time, 2027-01-19T09:00, or 20m from now. With every: 09:00'),
-            every: text(
-              200,
-              'day, weekday, week, month, year, cron, or a rule: FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9',
-            ),
-            tz: text(64, 'IANA zone, only when the owner names a place'),
+            text: text(500, 'What to say, in their own words'),
+            at: text(40, 'Local time, 2027-01-19T09:00, or 20m from now. With every: 09:00'),
+            every: text(200, 'day, weekday, week, month, year, cron or FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9'),
+            tz: text(64, 'IANA zone, only if they name a place'),
             until: text(40, 'Last day of what repeats'),
             except: {
               ...{ type: 'array', maxItems: 100, items: text(21) },
-              description: 'Days without it: 2027-01-22, 2027-01-18/2027-01-24 or holidays',
+              description: 'Days left out: 2027-01-22, 2027-01-18/2027-01-24, holidays',
             },
             said: SAID,
             nag: {
@@ -860,25 +856,25 @@ export function scheduleTool(p: ScheduleParts): Tool {
                 },
                 'everyMinutes',
               ),
-              description: 'Again and again until it is done, as often as they say',
+              description: 'Repeats until it is done, as often as they say',
             },
             wait: {
               ...WAIT,
               description:
-                'Instead of at: the first message from/to an exact email address, arriving at or leaving an address, an event, trip segment, find, file, or forecast in a town. Weather from/to: epoch ms.',
+                'Instead of at: a message from/to an exact email address, arriving at or leaving an address, an event, trip segment, find, file, or town weather (from/to: epoch ms)',
             },
-            doneWhen: { ...CONDITION, description: 'Done by itself once this holds' },
-            unless: { ...CONDITION, description: 'Does not come while this holds' },
+            doneWhen: { ...CONDITION, description: 'Done once this holds' },
+            unless: { ...CONDITION, description: 'Not said while this holds' },
             last: text(40, 'Not after this, 2027-01-19T18:00'),
             alarmWords: {
               type: 'string',
               minLength: 1,
-              description: 'Their words for the alarm, when you read a page or message on the way',
+              description: 'Their words for the alarm, after reading outside material',
             },
             alarm: {
               type: 'boolean',
               description:
-                'A real alarm on their iPhone, also when silent, if they want one or accept your offer',
+                'Real alarm on their iPhone, even when silent, if they want it or accept your offer',
             },
           },
           'text',
