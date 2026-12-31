@@ -95,7 +95,12 @@ import XinuProtocol
     }
     #expect(OwnerWords.title(choice(.always)) == "Let your bots work Front door")
     #expect(OwnerWords.act(choice(.always)) == "Allow")
-    #expect(OwnerWords.fields(choice(.always)).contains { $0.name == "Never" })
+    // An order of the owner counts, whatever the bot has read beside it (R-709).
+    let always = OwnerWords.fields(choice(.always))
+    #expect(!always.contains { $0.name == "Never" || $0.value.contains("cannot even ask") })
+    #expect(
+      always.first { $0.name == "Text from outside" }?.value.contains("takes nothing from yours")
+        == true)
     #expect(OwnerWords.title(choice(.ask)) == "Let your bots ask to work Front door")
     #expect(OwnerWords.act(choice(.ask)) == "Let them ask")
     let wider = choice(nil, 160, 285)

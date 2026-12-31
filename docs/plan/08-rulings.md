@@ -6219,7 +6219,8 @@ words came from changes nothing.
 
 1. Every part with a `guarded` act has the one three-way control of R-326. It says what bots and rules may do.
    His own tap is not ruled by it: that always works and always needs his signature.
-2. "Ask me" is the start. "Never" refuses bots and rules. "Always" lets a bot act on his own words and lets a
+2. "Ask me" is the start. "Never" refuses what a bot thinks of, what a text from outside asks and what a rule would do. An
+   order of his own still brings one card, and his signature on it does it once (R-709). "Always" lets a bot act on his own words and lets a
    rule he signed run. To widen a choice he signs (`house_choice`); to narrow it he taps.
 3. Limits stand beside the choice as a sentence with pills: "The heating may be set between **16°** and **25°**
    without asking."
@@ -6395,7 +6396,7 @@ nothing pretends.
 | His own words ask a bot for a guarded act, on "Ask me" | "Unlock [name]?" with "Keep locked" as the main button and "Unlock once" as the quiet one |
 | A rule that would unlock on anything but his arrival | "A routine can unlock only when you arrive." |
 | A rule that could not be sure of his arrival | "[Rule] did not unlock: I could not be sure it was you." |
-| "Never" on a part | "You set [name] to Never. Only your own tap opens it." |
+| "Never" on a part | "You set [name] to Never. Only your own tap or order opens it, and you sign it." |
 | Outside the limits | "[Name] is set to stay between 16° and 25°. Set 28° once?" |
 | A pairing code that every device asked refuses | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
 | No device answers in time, also because the code is old | "The device did not answer in time. Open pairing mode again; a code lasts 15 minutes." |

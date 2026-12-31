@@ -188,7 +188,10 @@ enum OwnerWords {
           ("Thing", thing.name),
           ("Your bots", "Open it or turn it on when you ask them to, without a signature"),
           ("Your routines", "Do the same when you arrive, if you signed the routine"),
-          ("Never", "A bot that has read text from outside. It cannot even ask you"),
+          (
+            "Text from outside",
+            "Gives no orders, and takes nothing from yours. What you did not ask for needs your signature"
+          ),
         ]
       case .houseChoice(let thing) where thing.choice == .ask:
         [

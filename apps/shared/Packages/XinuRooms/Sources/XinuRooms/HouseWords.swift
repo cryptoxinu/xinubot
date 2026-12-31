@@ -181,7 +181,8 @@ enum HouseWords {
       }
     return switch choice {
     case .always: "A bot can \(does) when you ask for it, and a routine when you arrive."
-    case .never: "No bot and no routine can \(does). Only you, on this page."
+    case .never:
+      "No bot and no routine can \(does) by itself. When you ask for it, you sign that one time."
     case .ask, .unknown: "A bot that is asked to \(does) shows you a card, and you sign it."
     }
   }
