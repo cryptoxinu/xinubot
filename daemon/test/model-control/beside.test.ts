@@ -87,7 +87,8 @@ test('beside: when the answer has to wait after it, the one that comes later tel
   );
   const id = await longTalk(d);
   const run = await sends(d, id, filler(4_000, 'last'));
-  await waitsForModel(d, run);
+  // The notice names the one that is back first: `second` rests for a quarter of an hour, and `main` for an hour.
+  await waitsForModel(d, run, /The credit at the provider is used up\. This goes on by itself/);
   assert.deepEqual(lines(d, id), []);
   assert.equal(kept(d)[0]?.['told'], false);
   await goesOnAfter(d, run, HOUR_MS + MINUTE_MS);

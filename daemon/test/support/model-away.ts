@@ -6,13 +6,13 @@ type Daemon = Pick<WholeDaemon, 'rows' | 'host' | 'lines'>;
 
 /** Sends a message and gives the run that answers it: while one waits in that talk, it is that one. */
 export const sends = async (d: WholeDaemon, threadId: string, text: string): Promise<string> =>
-  String((await d.phone.send(threadId, text))['runId']);
+  (await d.phone.send(threadId, text))['runId'] as string;
 
 const stateOf = (d: Daemon, run: string): unknown =>
   d.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state'];
 const begun = (d: Daemon, run: string): number =>
   d.rows(
-    `SELECT id FROM events WHERE type = 'run.state' AND payload ->> '$.runId' = ?
+    `SELECT seq FROM events WHERE type = 'run.state' AND payload ->> '$.runId' = ?
        AND payload ->> '$.state' = 'running'`,
     run,
   ).length;

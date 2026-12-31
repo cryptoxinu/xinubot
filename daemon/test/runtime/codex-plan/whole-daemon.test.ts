@@ -173,11 +173,6 @@ const ASKS: FakeCodexOptions = {
 const HOUR = 60 * 60_000;
 const laneOf = (d: Lab, run: string): unknown =>
   d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'];
-const saidIn = (d: Lab, run: string): string =>
-  d
-    .rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run)
-    .map((r) => String(r['blocks']))
-    .join('\n');
 
 async function leavePostUnanswered(d: Lab): Promise<void> {
   const { run, state } = await send(d, 'Tell them.');
@@ -207,7 +202,7 @@ async function leavePostUnanswered(d: Lab): Promise<void> {
     [['expired', 'expired']],
   );
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND run_id = ?", run), []);
-  assert.match(saidIn(d, run), /From your plan\./);
+  assert.match(saidIn(d, run).join('\n'), /From your plan\./);
   assert.ok(d.codex.starts.length > starts);
   assert.equal(laneOf(d, run), 'runtime');
   assert.equal(d.post.ran.length, 0);
@@ -223,7 +218,7 @@ test('codex.whole: the plan goes on after a yes or an expired card, and only the
     await d.waited(HOUR - 10 * 60_000);
     assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-12).join(''));
     assert.equal(d.post.ran.length, 1);
-    assert.match(saidIn(d, run), /From your plan\./);
+    assert.match(saidIn(d, run).join('\n'), /From your plan\./);
     assert.equal(laneOf(d, run), 'runtime');
     assert.equal(d.script.seen.length, 0, 'no key was used');
   });
