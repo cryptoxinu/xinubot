@@ -111,12 +111,19 @@ test('learned.proof: only the same rows in every field prove a way', () => {
 });
 
 test('learned.shape: fewer than half of the rows, a field that is empty now, or nothing at all is worse', () => {
-  const full = [row('1 EUR', { cabin: 'Economy' }), row('2 EUR', { cabin: 'Business' }), row('3 EUR', { cabin: 'x' })];
+  const full = [
+    row('1 EUR', { cabin: 'Economy' }),
+    row('2 EUR', { cabin: 'Business' }),
+    row('3 EUR', { cabin: 'x' }),
+  ];
   const before = [shapeOf(full), shapeOf(full)];
   assert.deepEqual(before[0], { farefinch: { rows: 3, fields: ['cabin', 'total'] } });
   assert.equal(lessThan(before, 'farefinch', { offers: full.slice(1) }), null);
   assert.match(lessThan(before, 'farefinch', { offers: full.slice(2) }) ?? '', /far fewer/);
-  assert.match(lessThan(before, 'farefinch', { offers: full.map((o) => row(o.fields.total)) }) ?? '', /"cabin"/);
+  assert.match(
+    lessThan(before, 'farefinch', { offers: full.map((o) => row(o.fields.total)) }) ?? '',
+    /"cabin"/,
+  );
   assert.equal(lessThan(before, 'farefinch', { offers: [], why: 'page_changed' }), 'gave nothing');
   // That a site was closed, or the owner did not sign in, says nothing of the way.
   for (const why of ['blocked', 'sign_in', 'timed_out', 'no_answer'] as const)

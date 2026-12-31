@@ -166,7 +166,8 @@ test('never-recorded: a secret, another site and what has no name leave no trace
 });
 
 test('recording-goes: what was shown is there for half an hour, and a take that was lost leaves nothing', async (t) => {
-  const { store, clock, newId, log, lines, everything } = tempStore(t);
+  const temp = tempStore(t);
+  const { store, clock, newId, log, lines } = temp;
   const runId = store.tx((tx) => finished(newId, tx, { bot: 'primary', state: 'running' }));
   const kept: string[] = [];
   const show = new ShowMe({
@@ -223,5 +224,5 @@ test('recording-goes: what was shown is there for half an hour, and a take that 
     ),
     [],
   );
-  assert.ok(!everything().includes('Quillmouth') && !lines.some((l) => l.includes('Quillmouth')));
+  assert.ok(!temp.everything().includes('Quillmouth') && !lines.some((l) => l.includes('Quillmouth')));
 });

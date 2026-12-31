@@ -49,7 +49,7 @@ import {
   textFile,
 } from './files.ts';
 import { type Did, didBefore, didIn, madeFromRun, requireOnlyDone } from './from-run.ts';
-import { filesBack, requireOwnFolder, takeBack } from './history.ts';
+import { filesBack, lastWordsOf, requireOwnFolder, takeBack } from './history.ts';
 import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
 import { joined } from './join.ts';
 import {

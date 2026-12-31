@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import type { ComputerId, OwnerAct, TakeRecorder } from '../../computers/index.ts';
 import { noticeThread } from '../../engine/health.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
@@ -136,9 +136,9 @@ export class ShowMe implements TakeRecorder {
         t.prepare('SELECT is_owners FROM devices WHERE id = ?').get([deviceId])?.['is_owners'] !== 0;
       if (!isTheirs) throw new XinuError('policy_blocked', 'only the owner decides what a bot learns');
     },
-    over: (_, { kept, answer }) => (answer === DROP || this.#kept.has(String(kept['takeId'])) ? null : GONE),
+    over: (_, { kept, answer }) => (answer === DROP || this.#kept.has(takeOf(kept)) ? null : GONE),
     act: (t, card, { answer, kept }, { deviceId }) => {
-      const takeId = String(kept['takeId']);
+      const takeId = takeOf(kept);
       const there = this.#kept.get(takeId);
       const { threadId } = card;
       // Once the answer holds. When it does not, the card is open again and what was shown is still there.
@@ -196,6 +196,7 @@ function talkIn(r: Reader, threadId: string): Talk | null {
   const row = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
   return row === undefined ? null : { threadId, bot: String(row['bot']), space: String(row['space']) };
 }
+const takeOf = ({ takeId }: JsonObject): string => (typeof takeId === 'string' ? takeId : '');
 const labelsOf = ({ space }: Talk): Labels => ({
   ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
 });

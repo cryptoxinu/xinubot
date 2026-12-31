@@ -112,7 +112,9 @@ export class HomeSkills implements SkillSource {
       this.#store().readTx((r) => {
         const folder = `${this.folder(bot)}/${ref.name}`;
         const view = this.#home().view(r);
-        return view === null ? new Map() : bytesOf(
+        return view === null
+          ? new Map()
+          : bytesOf(
               view,
               folder,
               view.list(folder).filter((path) => !isOfCode(path, (p) => view.read(p) !== null)),

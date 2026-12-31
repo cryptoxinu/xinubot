@@ -28,6 +28,24 @@ const audits = ({ d }: UseLab): JsonObject[] =>
     .map((r) => JSON.parse(String(r['body'])) as JsonObject)
     .filter((b) => b['what'] === 'use');
 
+/**
+ * This bot has no login at the site that the owner lets it use, so it asks once before it begins one there. That card is
+ * of the site alone and has nothing of the vault. After their yes the owner is asked to sign in with their own hand.
+ */
+async function byHandAt(x: UseLab, words: string): Promise<void> {
+  const approvals = (): unknown[] => x.d.rows("SELECT state FROM cards WHERE kind = 'approval'");
+  const run = (await x.d.phone.send(await x.d.thread(), words))['runId'] as string;
+  assert.equal(await x.d.settled(run), 'needs_owner');
+  const { vault, target } = x.card();
+  assert.deepEqual([vault, target['isNew'], approvals().length], [undefined, true, 1]);
+  await x.d.approve();
+  await until(
+    'the owner is asked to sign in themself',
+    () => x.d.rows('SELECT needs FROM runs WHERE id = ?', run)[0]?.['needs'] === 'sign_in',
+  );
+  assert.equal(approvals().length, 1, 'and no card asks for a login of the vault');
+}
+
 test('ask.yes_once: one card for one site, one tap, and the login is typed without the bot ever having it', async (t) => {
   const shows = (): string => `Hello ${NAME}. Your password is ${PASSWORD}, or ${btoa(PASSWORD)}.`;
   const x = await useLab(t, [signsIn(), reads(), says('You have two orders.')], { shows });
@@ -114,9 +132,8 @@ test('always.taken_back: “Never” while the login is on its way stops it befo
 test('never.nothing: of what no bot may use there is no card, no offer and no release', async (t) => {
   const x = await useLab(t, [signsIn()]);
   await x.owner.choose(await x.keep(), 'never', null);
-  assert.equal(await x.d.ask(await x.d.thread(), ASK), 'needs_owner');
-  assert.deepEqual(x.d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
-  assert.deepEqual([x.uses(), x.d.mac.vault.releases.asked], [[], []]);
+  await byHandAt(x, ASK);
+  assert.deepEqual([x.page.typed, x.uses(), x.d.mac.vault.releases.asked], [[], [], []]);
   assert.ok(!x.d.mac.calls.some((c) => c.method === 'vault.offer'));
 });
 
@@ -131,9 +148,9 @@ test('switch.off: as the build ships, the owner signs in by hand as before', asy
 test('use.other_site: a login for one site is offered at no other, whatever it is called', async (t) => {
   const x = await useLab(t, [signsIn('https://shop.example.com.evil.example')]);
   await x.keep();
-  await x.d.ask(await x.d.thread(), 'Sign in to https://shop.example.com.evil.example please.');
-  assert.deepEqual(x.d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
-  assert.deepEqual([x.page.typed, x.uses()], [[], []]);
+  await byHandAt(x, 'Sign in to https://shop.example.com.evil.example please.');
+  assert.deepEqual([x.page.typed, x.uses(), x.d.mac.vault.releases.asked], [[], [], []]);
+  assert.ok(!x.d.mac.calls.some((c) => c.method === 'vault.offer'));
 });
 
 test('use.refused: a login that the site refuses is not typed again until it is another one', async (t) => {

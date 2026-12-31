@@ -11,6 +11,14 @@ export interface Node {
 export const isOfx = (head: string): boolean =>
   /^\s*(?:OFXHEADER\s*:|(?:<\?xml[^>]*\?>\s*)?(?:<\?OFX\b|<OFX>))/iu.test(head);
 
+/** What holds other elements in every export. One that nothing closes has lost its end, and what it held would be lost too. */
+const HOLDERS: ReadonlySet<string> = new Set([
+  ...['STMTRS', 'CCSTMTRS', 'INVSTMTRS', 'BANKACCTFROM', 'CCACCTFROM', 'INVACCTFROM', 'FI', 'CURRENCY'],
+  ...['BANKTRANLIST', 'INVTRANLIST', 'STMTTRN', 'INVBANKTRAN', 'INVTRAN', 'LEDGERBAL', 'INVBAL'],
+  ...['INVPOSLIST', 'INVPOS', 'SECLIST', 'SECINFO', 'SECID', 'PAYEE'],
+]);
+
+const CROSSED = 'its parts do not close in their order';
 const TAG = /<(\/?)([A-Za-z][\w.]*)\s*(\/?)>/gu;
 const SIGNS: Readonly<Record<string, string>> = {
   ...{ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' },
@@ -36,6 +44,7 @@ export function nodesOf(text: string): Node {
   const tags = [...text.slice(start).matchAll(TAG)];
   if (tags.length > LIMITS.cells) throw tooLarge('the file has too many entries');
   const closed = new Set(tags.filter((t) => t[1] === '/').map((t) => String(t[2]).toUpperCase()));
+  if (!closed.has('OFX')) throw broken('it ends too early');
   const root: Node = { name: '', text: '', children: [] };
   const open: Node[] = [root];
   /** The value that was read last, whose closing tag may follow. */
@@ -47,14 +56,14 @@ export function nodesOf(text: string): Node {
         last = '';
         return;
       }
-      if (open.length < 2 || open.at(-1)?.name !== name)
-        throw broken('its parts do not close in their order');
+      if (open.length < 2 || open.at(-1)?.name !== name) throw broken(CROSSED);
       open.pop();
       return;
     }
     const from = start + tag.index + tag[0].length;
     const value = plainly(text.slice(from, start + (tags[i + 1]?.index ?? text.length - start)));
     if (value.length > LIMITS.text) throw tooLarge('one text in the file is longer than 1 MB');
+    if (HOLDERS.has(name) && tag[3] !== '/' && !closed.has(name)) throw broken(CROSSED);
     const node: Node = { name, text: value, children: [] };
     open.at(-1)?.children.push(node);
     // A name that nothing closes in the whole file is a value that was left empty.

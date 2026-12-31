@@ -38,7 +38,11 @@ export function saysOnly(
     ...inputs.flatMap(({ value }) => {
       const shown = tokens(shownValue(value));
       // "12 Mar" for "12 March".
-      return [...tokens(value), ...shown, ...shown.filter((w) => /^\p{L}{4,}$/u.test(w)).map((w) => w.slice(0, 3))];
+      return [
+        ...tokens(value),
+        ...shown,
+        ...shown.filter((w) => /^\p{L}{4,}$/u.test(w)).map((w) => w.slice(0, 3)),
+      ];
     }),
   ]);
   // "from 12 to 19 March" are days. Any other "from" is of a place that nobody has asked this task for.
@@ -60,16 +64,18 @@ export function isForCode({ sources, steps, rules, exact, result, tool }: TaskJs
     tool === undefined &&
     result.form === 'comparison' &&
     sources.length > 0 &&
-    sources.every(isSite) && steps.every(isAtPlace) && rules.every(isHeld)
+    sources.every(isSite) &&
+    steps.every(isAtPlace) &&
+    rules.every(isHeld)
   );
 }
 
 export interface TurnParts {
-  store(): Store;
-  view(r: Reader): HomeView | null;
+  store: () => Store;
+  view: (r: Reader) => HomeView | null;
   steps: SiteSteps;
   /** Whether a code of the owner is to be typed at this place, which a model does. */
-  hasCode(r: Reader, runId: string, s: SiteSource): boolean;
+  hasCode: (r: Reader, runId: string, s: SiteSource) => boolean;
 }
 interface Known {
   row: TaskRun;
@@ -102,7 +108,13 @@ export function learnedTurn(p: TurnParts): CodeWork {
     const [row, ...more] = taskRunsOf(r, m.runId);
     // What a bot remembers is private, and code does not weigh whether a site may have it.
     const isOpen = (i: InputValue): boolean => i.isOpen === true || i.from === 'memory';
-    if (row === undefined || more.length > 0 || row.asked || row.missing.length > 0 || row.inputs.some(isOpen))
+    if (
+      row === undefined ||
+      more.length > 0 ||
+      row.asked ||
+      row.missing.length > 0 ||
+      row.inputs.some(isOpen)
+    )
       return null;
     const task = taskOf(p.view(r), row.bot, row.task);
     if (task === null || !isForCode(task) || !saysOnly(m.words, task, row.inputs)) return null;
@@ -121,9 +133,7 @@ export function learnedTurn(p: TurnParts): CodeWork {
     for (const { source, signIn } of places) {
       const args = { source: source.label, ...(signIn === undefined ? {} : { signIn }) };
       const { code, isError } = await call('lookup', 'open', args);
-      const isRead = p
-        .store()
-        .readTx((r) => offersOf(r, row.runId).some((o) => o.source === source.id));
+      const isRead = p.store().readTx((r) => offersOf(r, row.runId).some((o) => o.source === source.id));
       if (code !== undefined || isError === true || !isRead) return null;
     }
     const { code, isError } = await call('lookup', 'compare', {});

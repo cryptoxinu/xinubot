@@ -31,17 +31,17 @@ const CHANGED = new Set([
 
 export interface ByCodeParts {
   clock: Clock;
-  store(): Store;
-  blobs(): BlobStore;
-  browser(): Browser;
+  store: () => Store;
+  blobs: () => BlobStore;
+  browser: () => Browser;
   desk: Desk;
   steps: SiteSteps;
-  wait(ms: number, signal: AbortSignal): Promise<void>;
-  whole(tab: OpenTab, signal: AbortSignal): Promise<{ lines: PageLine[]; url: string }>;
+  wait: (ms: number, signal: AbortSignal) => Promise<void>;
+  whole: (tab: OpenTab, signal: AbortSignal) => Promise<{ lines: PageLine[]; url: string }>;
   /** The page as it is now, as the proof of its rows. */
-  capture(tab: OpenTab): Promise<string | undefined>;
-  offers(at: AtSite, tab: OpenTab, found: ReadByCode & { capture?: string }): Offer[];
-  failed(what: string, e: unknown): void;
+  capture: (tab: OpenTab) => Promise<string | undefined>;
+  offers: (at: AtSite, tab: OpenTab, found: ReadByCode & { capture?: string }) => Offer[];
+  failed: (what: string, e: unknown) => void;
 }
 export type Taken =
   /** Code has read the place, and it is done. */

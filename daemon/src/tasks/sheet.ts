@@ -76,7 +76,8 @@ function linesOf(t: TaskJson, ruleText: (words: string) => string = ownRule): Ta
     })),
   ];
 }
-const commonFolder = ({ paths: [first = ''] }: LoggedChange): string => first.split('/').slice(0, 4).join('/');
+const commonFolder = ({ paths: [first = ''] }: LoggedChange): string =>
+  first.split('/').slice(0, 4).join('/');
 interface Version {
   change: LoggedChange;
   before: TaskJson | null;

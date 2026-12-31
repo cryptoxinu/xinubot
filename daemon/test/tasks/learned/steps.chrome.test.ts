@@ -57,7 +57,8 @@ test(
     await d.signsIn();
     assert.equal(await d.settled(first.run, 'needs_owner'), 'succeeded', d.heard.at(-1)?.slice(-3000));
     for (const host of TRAVEL_HOSTS) {
-      const json = fileOf(d, host) ?? assert.fail(`nothing learned at ${host}: ${d.lines.slice(-8).join('')}`);
+      const json =
+        fileOf(d, host) ?? assert.fail(`nothing learned at ${host}: ${d.lines.slice(-8).join('')}`);
       assert.notEqual(readSteps(json).provedAt, '');
       assert.doesNotMatch(json, /Lisbon|2026-03|EUR|42,000/, host);
       // The model has searched once, and code once more before it kept the way.
@@ -76,12 +77,17 @@ test(
     for (const host of [RONDO, KESTREL, WAYLINE] as const)
       assert.equal(results(d, host).at(-1), '/results?place=Porto&days=3&code=');
     const { text } = d.said(thread);
-    for (const part of ['241 EUR', '42,000 points', '40 EUR under Wayline']) assert.ok(text.includes(part), text);
+    for (const part of ['241 EUR', '42,000 points', '40 EUR under Wayline'])
+      assert.ok(text.includes(part), text);
     assert.equal(d.rows('SELECT id FROM task_offers WHERE run_id = ?', next.run).length, 10);
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'sign_in'").length, 1, 'nobody signs in twice');
 
     // Anything more than the name and the values is for a model.
-    await d.asks(await d.thread(), 'Trip search, Porto, 2 to 5 April, but only with a window seat.', says('Which row?'));
+    await d.asks(
+      await d.thread(),
+      'Trip search, Porto, 2 to 5 April, but only with a window seat.',
+      says('Which row?'),
+    );
     assert.ok(d.heard.length > heard);
   },
 );

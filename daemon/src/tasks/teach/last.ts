@@ -28,7 +28,8 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
   const since = Number(
     r
       .prepare(
-        `SELECT min(n) AS n FROM (SELECT n FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC LIMIT ${NEAR})`,
+        // What came before all that they have written here is near too: they can have shown a task and written nothing yet.
+        `SELECT iif(count(*) < ${NEAR}, 0, min(n)) AS n FROM (SELECT n FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC LIMIT ${NEAR})`,
       )
       .get([threadId])?.['n'] ?? 0,
   );

@@ -127,7 +127,10 @@ test('learned.two_a_week: after two new ways within a week no more are learned, 
       return of({ may: d.book.mayLearn(r, at), look: d.book.needsLook(r, at) });
     });
   d.learns(first, 'Where to');
-  assert.ok(now(first, (x) => x.may), 'the first way of a place mends nothing');
+  assert.ok(
+    now(first, (x) => x.may),
+    'the first way of a place mends nothing',
+  );
   d.learns(second, 'Destination');
   assert.ok(!now(second, (x) => x.may), 'one in a run');
   assert.ok(now(third, (x) => x.may && !x.look));
@@ -207,7 +210,11 @@ test('learned.bounds: a bot by itself changes no word, rule, place or account of
   const isRefused = (e: unknown): boolean =>
     e instanceof XinuError && ['policy_blocked', 'invalid_argument'].includes(e.code);
   for (const [what, more] of LESS)
-    await assert.rejects(changes([{ path: TASK_FILE, text: JSON.stringify({ ...task, ...more }) }]), isRefused, what);
+    await assert.rejects(
+      changes([{ path: TASK_FILE, text: JSON.stringify({ ...task, ...more }) }]),
+      isRefused,
+      what,
+    );
   await assert.rejects(changes([{ path: TASK_FILE, text: null }]), { code: 'policy_blocked' });
   const words = 'bots/primary/skills/trip-search/SKILL.md';
   const said = d.file(words) ?? assert.fail('no text');

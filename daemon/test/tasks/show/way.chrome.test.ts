@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { FAREFINCH } from '../../../../tools/fixtures/travel-sites/sites.ts';
 import { stepsFile } from '../../../src/tasks/learned/book.ts';
 import { isRead, readSteps } from '../../../src/tasks/learned/types.ts';
@@ -38,7 +37,7 @@ test(
     assert.deepEqual(d.hitsAt(FAREFINCH), [], 'the owner has shown it on another computer');
 
     const loads = calls('tool_call', {
-      ...{ op: 'call', name: 'skill', operation: 'load', args: { name: NAME } as JsonObject },
+      ...{ op: 'call', name: 'skill', operation: 'load', args: { name: NAME } },
     });
     const run = await d.asks(
       ...[await d.thread(), ASKS, loads, opens(FAREFINCH)],

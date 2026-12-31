@@ -51,7 +51,7 @@ test('no-value-anywhere: with a code in the page neither the rows nor the answer
   const run = d.run();
   const opened = JSON.stringify(await d.does(run, 'open', { source: 'Rondo' }));
   assert.ok(opened.includes(ITEM) && opened.includes('vault.use'), opened);
-  d.typesCode(run, 'Rondo');
+  d.typesCode(run, 'rondo');
   const read = JSON.stringify(await d.does(run, 'read', { ...READS, codeSign: { has: 'Rate for' } }));
   const rows = JSON.stringify(d.store.readTx((r) => r.prepare('SELECT * FROM task_offers').all()));
   for (const [where, text] of Object.entries({ read, rows })) assert.ok(!text.includes(CODE), where);

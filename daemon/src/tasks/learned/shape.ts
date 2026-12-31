@@ -76,12 +76,20 @@ function runsBefore(r: Reader, row: TaskRun): Before | null {
 }
 
 /** The last change that can be why a place gave less: of the task itself, or of the steps for this very site. */
-function changeBehind(r: Reader, row: TaskRun, task: TaskJson, s: TaskSource, b: Before): LoggedChange | null {
+function changeBehind(
+  r: Reader,
+  row: TaskRun,
+  task: TaskJson,
+  s: TaskSource,
+  b: Before,
+): LoggedChange | null {
   const folder = folderOf(row.bot, task.name);
   const steps = s.origin === undefined ? null : stepsFile(row.bot, task.name, s.origin);
   const last = changesOf(r, folder, CHANGES).find(
     (c) =>
-      c.at >= b.since && c.at < b.until && (isOfWords(c, folder) || (steps !== null && c.paths.includes(steps))),
+      c.at >= b.since &&
+      c.at < b.until &&
+      (isOfWords(c, folder) || (steps !== null && c.paths.includes(steps))),
   );
   // What code has taken back already is not taken back again.
   return last === undefined || (last.verb === 'revert' && !isOwners(last)) ? null : last;
@@ -129,7 +137,9 @@ export function closeShapes(t: Tx, home: HomeRepo, runId: string): string[] {
       if (change === null || seen.has(change.changeId)) continue;
       seen.add(change.changeId);
       if (isOwners(change))
-        lines.push(`Since your last change to **${task.title}**, ${s.label} ${less}. I left it as you said it.`);
+        lines.push(
+          `Since your last change to **${task.title}**, ${s.label} ${less}. I left it as you said it.`,
+        );
       else if (takeOut(t, home, row, task, change)) {
         isBack = true;
         lines.push(
