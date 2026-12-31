@@ -764,7 +764,18 @@ function meantIn(
       ...(of === undefined ? {} : { task: of }),
     };
   };
-  if (ours.length > 0) return ours.map(read);
+  // A call that does not say what the words are leaves code with its guess, and an errand reads like a rule of the task
+  // that was spoken of last. So it is one only when the words hold for good or open with the name of the task.
+  const mayBeErrand = (x: Placed): boolean =>
+    as === undefined &&
+    !x.sure &&
+    x.act === undefined &&
+    x.gives === undefined &&
+    x.home === 'task_rule' &&
+    !holdsForGood(s.words.slice(x.start, x.end)) &&
+    addressedTo(s.words, tasks) === null;
+  const asked = (x: Placed): Placed => (mayBeErrand(x) ? { ...x, asks: true } : x);
+  if (ours.length > 0) return ours.map((x) => asked(read(x)));
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.
   // "Change Rental car:" says which task is meant, and is no word of its rule. An undo may be found by that name.
@@ -787,7 +798,7 @@ function meantIn(
     found.act === undefined &&
     found.task === undefined &&
     (as === undefined || (free.length === 1 && found.home === 'bot_rule' && !holdsForGood(words)));
-  return [unclear ? { ...found, asks: true } : found];
+  return [unclear ? { ...found, asks: true } : asked(found)];
 }
 
 /** What stands in the vault already is of the vault, however little the words around it say of that. */

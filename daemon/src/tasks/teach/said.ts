@@ -137,9 +137,15 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
     };
   });
 }
+/** The words that stand around what the vault has. */
+const besideItems = ({ words, items }: Said): string =>
+  items.reduceRight((left, i) => left.slice(0, i.start) + left.slice(i.end), words);
 /** So long after it, a message is no longer the text that the one before it spoke of. */
 const NEXT_MS = 60 * 60_000;
-/** "Translate my next message into French.": then this one is that text. Nothing of it is taken away for that. */
+/**
+ * "Translate my next message into French.": then this one is that text. Nothing of it is taken away for that. What the
+ * vault holds back of the message before is not known yet, and it may have said just that.
+ */
 function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number }): 'sure' | 'maybe' | null {
   const before = r
     .prepare(
@@ -150,5 +156,10 @@ function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number
     .get([threadId, m.n, m.at - NEXT_MS]);
   if (before === undefined) return null;
   const said = saidIn(String(before['id']), JSON.parse(String(before['blocks'])) as MessageBlock[]);
-  return said.hasMore === true ? null : announcesText(said.words);
+  if (said.hasMore === true) return null;
+  if (said.items.length > 0 && !/\p{L}/u.test(besideItems(said))) {
+    const held = heldIn(r, { messageId: said.messageId });
+    if (said.items.some((i) => held.includes(i.item))) return 'sure';
+  }
+  return announcesText(said.words);
 }

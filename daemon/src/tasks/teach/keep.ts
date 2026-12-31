@@ -678,7 +678,8 @@ export class Keep {
       const wish: Wish = { do: 'drop_task', task: only.id };
       if (s.sure || OF_A_TASK.test(plain)) return { wish };
       // "Cancel the rental car" is work, and whoever takes it for a removal is wrong (R-529).
-      if (ORDINARY.test(plain)) return null;
+      // Where the words may be a text for somebody else, the owner says which it is.
+      if (ORDINARY.test(plain)) return s.asks === true ? { wish, asks: true } : null;
       return UNLEARNS.test(plain) ? { wish } : { wish, asks: true };
     }
     // "Forget that rule": the one that was said last.
