@@ -2,7 +2,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import type { JSONSchema } from '../models/types.ts';
-import type { Notify, Priority } from '../scheduler/automation.ts';
+import { type Notify, type Priority, type Trigger, triggerFault } from '../scheduler/automation.ts';
 import { argsFault } from '../tools/schema.ts';
 
 /** What a system is, as `bots/<bot>/systems/<slug>/system.json` holds it. */
@@ -11,13 +11,38 @@ export interface System {
   slug: string;
   space: string;
   purpose: string;
-  runtime: { language: 'js' };
+  /** `packages`: `<name>@<exact version>` of npm. Every file of them stands in `packages.json`, which code writes. */
+  runtime: { language: 'js'; packages?: string[] };
   steps: Step[];
   /** Whole addresses that the daemon reads before each step. */
   inputs: string[];
+  /** Requests that a step works out itself. */
+  uses?: Use[];
+  /** Names into which a routine of the same bot may hand its results. */
+  feeds?: string[];
+  /** Trackers by their short names, and folders of the owner by their ids, both of its space. */
+  reads?: { trackers?: string[]; folders?: string[] };
+  writes?: { trackers?: string[] };
   book?: BookPlan;
   /** What it shows beside its reports: views that its steps write (L41b). */
   pages?: PagePlan[];
+}
+/** Where the key of a line goes. The step never sees it. */
+export type KeyPlace = { header: string; prefix?: string } | { query: string };
+/** One line of use: one site, one way of asking, and at most one key that is for this line alone. */
+export interface Use {
+  name: string;
+  /** `https://api.example.com`, and nothing behind it. */
+  origin: string;
+  operation: { method: 'GET'; pathPrefix: string } | { method: 'POST'; path: string; kind: 'query' };
+  /** `secret`: what the owner reads above the field in which they type it. */
+  credential?: { secret: string; place: KeyPlace };
+}
+/** One run of a model, only when the code of the step asks for it. */
+export interface Judge {
+  prompt: string;
+  tools: string[];
+  budget: { perRunMicro: number; perDayMicro: number };
 }
 export interface PagePlan {
   name: string;
@@ -31,12 +56,16 @@ export interface FormTrigger {
   page: string;
   form: string;
 }
+/** Another step of the same system has ended well, or a routine has handed something over. */
+export type JobTrigger = { kind: 'job'; step: string } | { kind: 'job'; feed: string };
+/** A message that came into a connection, or a file that appeared in a folder of the owner. */
+export type Start = Extract<Trigger, { kind: 'message' | 'file' }>;
 export type Delivery = 'none' | 'inbox' | 'push' | 'brief';
 export interface Step {
   name: string;
   /** `["node", "src/pull.mjs"]`, one after the other. */
   run: string[][];
-  trigger: { kind: 'cron'; expr: string; tz: string } | { kind: 'manual' } | FormTrigger;
+  trigger: { kind: 'cron'; expr: string; tz: string } | { kind: 'manual' } | FormTrigger | JobTrigger | Start;
   expects?: Expects;
   timeoutSeconds?: number;
   memoryMb?: number;
@@ -44,11 +73,14 @@ export interface Step {
   priority?: Priority;
   /** When it reports, in one sentence for the owner. */
   tells?: string;
+  judge?: Judge;
 }
 export interface Expects {
   maxAgeHours?: number;
   minRows?: number;
   minMarks?: number;
+  /** Over the files of the result. */
+  minBytes?: number;
 }
 /** A book on paper. Amounts are whole units of its currency. */
 export interface BookPlan {
@@ -76,6 +108,10 @@ const ALL_CHARS = 256 * 1024;
 const FILE = /^(?:src|tests)\/[a-z0-9][a-z0-9_.-]{0,59}\.(?:mjs|json|csv|txt)$/;
 const PROGRAM = /^src\/[a-z0-9][a-z0-9_.-]{0,59}\.mjs$/;
 export const MANIFEST = 'system.json';
+/** Which files of which packages a version stands on. Code writes it, and the digest of the version covers it. */
+export const PACKAGES = 'packages.json';
+/** More lines than this nobody reads on a sheet. */
+const MOST_USES = 16;
 
 const text = (maxLength: number, description?: string): JsonObject => ({
   ...{ type: 'string', minLength: 1, maxLength },
@@ -87,6 +123,34 @@ const only = (properties: JsonObject, ...optional: string[]): JsonObject => ({
   required: Object.keys(properties).filter((k) => !optional.includes(k)),
 });
 const MONEY = int(1, 1_000_000_000);
+const NAME: JsonObject = { type: 'string', pattern: '^[a-z0-9]{1,20}$', maxLength: 20 };
+const several = (items: JsonObject, maxItems: number): JsonObject => ({
+  ...{ type: 'array', maxItems, uniqueItems: true, items },
+});
+const TRACKERS = several({ type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$', maxLength: 64 }, 8);
+const PATH: JsonObject = { type: 'string', pattern: '^/[^?#\\\\\\s]*$', maxLength: 500 };
+const USE = only(
+  {
+    name: NAME,
+    origin: text(300, 'https://api.example.com, with no path'),
+    operation: {
+      type: 'object',
+      description: '{method:"GET", pathPrefix:"/v1/"} | {method:"POST", path:"/v1/search", kind:"query"}',
+    },
+    credential: only({
+      secret: text(40, 'What the owner reads above the field for the key, as "Example key"'),
+      place: {
+        type: 'object',
+        description: '{header:"Authorization", prefix:"Bearer "} | {query:"api_key"}',
+      },
+    }),
+  },
+  'credential',
+);
+const OPERATIONS: Readonly<Record<string, JsonObject>> = {
+  GET: only({ method: { const: 'GET' }, pathPrefix: PATH }),
+  POST: only({ method: { const: 'POST' }, path: PATH, kind: { const: 'query' } }),
+};
 const INSTRUMENT: JsonObject = { type: 'string', pattern: '^[A-Z0-9][A-Z0-9.:-]{0,19}$', maxLength: 20 };
 const STEP = only(
   {
@@ -99,18 +163,26 @@ const STEP = only(
     trigger: {
       type: 'object',
       description:
-        '{kind:"cron", expr, tz: IANA zone or "owner"} | {kind:"manual"} | {kind:"form", page, form: id of the action}',
+        '{kind:"cron", expr, tz: IANA zone or "owner"} | {kind:"manual"} | {kind:"form", page, form: id of the action} | {kind:"job", step} | {kind:"job", feed} | {kind:"message", account, filter} | {kind:"file", path:{folderId, relPath}}',
     },
     expects: only(
-      { maxAgeHours: int(1, 24 * 366), minRows: int(1, 500), minMarks: int(1, 50) },
-      ...['maxAgeHours', 'minRows', 'minMarks'],
+      {
+        ...{ maxAgeHours: int(1, 24 * 366), minRows: int(1, 500), minMarks: int(1, 50) },
+        minBytes: int(1, 20 * 1024 * 1024),
+      },
+      ...['maxAgeHours', 'minRows', 'minMarks', 'minBytes'],
     ),
     ...{ timeoutSeconds: int(1, 120), memoryMb: int(64, 1024) },
     delivery: { type: 'string', enum: ['none', 'inbox', 'push', 'brief'] },
     priority: { type: 'string', enum: ['low', 'normal', 'high'] },
     tells: text(200, 'When it reports, in one sentence. Only for a step that is silent otherwise'),
+    judge: only({
+      prompt: text(4000, 'What the one run of a model does when the result has "wake"'),
+      tools: several(text(128), 20),
+      budget: only({ perRunMicro: MONEY, perDayMicro: MONEY }),
+    }),
   },
-  ...['expects', 'timeoutSeconds', 'memoryMb', 'priority', 'tells'],
+  ...['expects', 'timeoutSeconds', 'memoryMb', 'priority', 'tells', 'judge'],
 );
 /** What the tool takes, and what a file has to be. */
 export const SYSTEM: JSONSchema = only(
@@ -119,9 +191,19 @@ export const SYSTEM: JSONSchema = only(
     slug: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,38}$', maxLength: 39 },
     space: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$', maxLength: 64 },
     purpose: text(200, 'What it is for, in one sentence'),
-    runtime: only({ language: { type: 'string', enum: ['js'] } }),
+    runtime: only(
+      {
+        language: { type: 'string', enum: ['js'] },
+        packages: several(text(230, 'Of npm, with its exact version: "simple-statistics@7.8.8"'), 20),
+      },
+      'packages',
+    ),
     steps: { type: 'array', minItems: 1, maxItems: 12, items: STEP },
     inputs: { type: 'array', maxItems: 20, uniqueItems: true, items: text(2048) },
+    uses: { type: 'array', maxItems: MOST_USES, items: USE },
+    feeds: several(NAME, 4),
+    reads: only({ trackers: TRACKERS, folders: several(text(64), 4) }, 'trackers', 'folders'),
+    writes: only({ trackers: TRACKERS }, 'trackers'),
     book: only(
       {
         currency: { type: 'string', pattern: '^[A-Z]{3}$', maxLength: 3 },
@@ -140,42 +222,31 @@ export const SYSTEM: JSONSchema = only(
       }),
     },
   },
-  ...['book', 'pages'],
+  ...['uses', 'feeds', 'reads', 'writes', 'book', 'pages'],
 );
 
 const refuse = (what: string, field: string): never => {
   throw new XinuError('invalid_argument', what, { field });
 };
-/** Parts of the plan that no build has yet. Each is refused by name: a field that nobody reads would be a promise. */
-const LATER: Readonly<Record<string, string>> = {
-  uses: 'requests that a step works out itself, and services with a key',
-  feeds: 'files that another job hands over',
-  reads: 'reading trackers and folders',
-  writes: 'writing into trackers',
-};
 export const notBuilt = (what: string, field: string): XinuError =>
   new XinuError('unsupported', `not built yet: ${what}`, { kind: 'not_built', field });
 const isEmpty = (v: Json | undefined): boolean =>
   v === undefined || v === null || (typeof v === 'object' && Object.values(v).every((x) => isEmpty(x)));
+const MAY_BE_EMPTY: ReadonlySet<string> = new Set(['uses', 'feeds', 'reads', 'writes', 'pages']);
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Reads a manifest as a bot, a file or a row gives it. */
 export function readSystem(v: unknown): System {
   if (!isObject(v)) return refuse('the manifest is no object', 'manifest');
-  for (const [field, what] of Object.entries(LATER)) if (!isEmpty(v[field])) throw notBuilt(what, field);
   const { runtime } = v;
-  if (isObject(runtime)) {
-    if (runtime['language'] === 'python' || runtime['language'] === 'sh')
-      throw notBuilt(
-        'steps in another language than JavaScript, as their clock cannot be held still',
-        'runtime',
-      );
-    if (runtime['packages'] !== undefined) throw notBuilt('packages', 'runtime.packages');
-  }
-  if (Array.isArray(v['steps']) && v['steps'].some((s) => isObject(s) && s['judge'] !== undefined))
-    throw notBuilt('a step that asks a model', 'steps.judge');
+  if (isObject(runtime) && (runtime['language'] === 'python' || runtime['language'] === 'sh'))
+    throw notBuilt(
+      'steps in another language than JavaScript, as their clock cannot be held still',
+      'runtime',
+    );
+  // What is empty asks for nothing, and is the same as nothing.
   const known = Object.fromEntries(
-    Object.entries(v).filter(([k, x]) => !(k in LATER) && !(k === 'pages' && isEmpty(x))),
+    Object.entries(v).filter(([k, x]) => !(MAY_BE_EMPTY.has(k) && isEmpty(x))),
   );
   const fault = argsFault(SYSTEM, known);
   if (fault !== null) refuse(`manifest: ${fault}`, 'manifest');
@@ -184,6 +255,11 @@ export function readSystem(v: unknown): System {
   if (new Set(names).size < names.length) refuse('two steps have the same name', 'steps.name');
   s.steps.forEach((x) => checkStep(x, s));
   s.inputs.forEach(checkAddress);
+  checkUses(s);
+  checkChain(s);
+  for (const x of s.runtime.packages ?? [])
+    if (packageOf(x) === null)
+      refuse(`${x} is no name with its exact version, as "left-pad@1.3.0"`, 'runtime.packages');
   checkPages(s);
   const { book } = s;
   if (book?.against !== undefined && !book.instruments.includes(book.against))
@@ -199,18 +275,98 @@ function checkStep(x: Step, s: System): void {
   } else if (trigger['kind'] === 'form') {
     if (keys !== 'form,kind,page' || typeof trigger['page'] !== 'string' || !isActionId(trigger['form']))
       refuse('a form is {kind:"form", page, form: the id of its action on that page}', 'steps.trigger');
+  } else if (trigger['kind'] === 'job') {
+    if (!['kind,step', 'feed,kind'].includes(keys))
+      refuse(
+        'a job is {kind:"job", step: another step} or {kind:"job", feed: one of "feeds"}',
+        'steps.trigger',
+      );
+    if ('feed' in trigger && !(s.feeds ?? []).some((f) => f === trigger['feed']))
+      refuse(`"feeds" does not name ${String(trigger['feed'])}`, 'steps.trigger');
+  } else if (trigger['kind'] === 'message' || trigger['kind'] === 'file') {
+    const fault = triggerFault(trigger);
+    if (fault !== null) refuse(`what starts ${x.name}: ${fault}`, 'steps.trigger');
   } else if (trigger['kind'] !== 'manual')
-    throw notBuilt('starting a step by a message, a file or another job', 'steps.trigger');
+    throw notBuilt(`starting a step by ${JSON.stringify(trigger['kind'] ?? null)}`, 'steps.trigger');
   else if (keys !== 'kind') refuse('a step by hand is {kind:"manual"}', 'steps.trigger');
+  if (x.judge !== undefined && x.judge.budget.perRunMicro > x.judge.budget.perDayMicro)
+    refuse('one run may not cost more than a day', 'steps.judge.budget');
   for (const [program, file = ''] of x.run)
     if (program !== 'node' || !PROGRAM.test(file))
       refuse('a command is ["node", "src/<file>.mjs", ...]', 'steps.run');
   // An empty answer of a site would pass for "nothing to tell" (rule 58).
-  if (x.tells !== undefined && s.inputs.length > 0 && x.expects === undefined)
+  if (x.tells !== undefined && hearsOthers(s) && x.expects === undefined)
     refuse(
       `${x.name} is silent when nothing matters, so say in "expects" what a good answer has`,
       'steps.expects',
     );
+}
+export const isStart = (t: Step['trigger']): t is Start => t.kind === 'message' || t.kind === 'file';
+/** Whether something that others wrote can stand in what its steps are given. */
+export const hearsOthers = (s: Pick<System, 'inputs' | 'uses' | 'feeds' | 'steps'>): boolean =>
+  s.inputs.length > 0 ||
+  (s.uses ?? []).length > 0 ||
+  (s.feeds ?? []).length > 0 ||
+  s.steps.some((x) => isStart(x.trigger));
+
+/** Headers that say how a request goes, and not who asks. */
+const NOT_FOR_KEYS =
+  /^(?:host|connection|content-.*|transfer-encoding|accept-encoding|cookie|te|upgrade|proxy-.*)$/i;
+function checkUses({ uses = [] }: System): void {
+  if (new Set(uses.map((u) => u.name)).size < uses.length)
+    refuse('two lines of use have the same name', 'uses.name');
+  for (const u of uses) {
+    const { name, origin, credential } = u;
+    if (URL.parse(origin)?.origin !== origin || !origin.startsWith('https://'))
+      refuse(`${origin} is no origin such as https://api.example.com`, 'uses.origin');
+    const operation = u.operation as unknown as JsonObject;
+    const shape = OPERATIONS[String(operation['method'])];
+    const fault =
+      shape === undefined ? 'a request is GET, or POST for a question' : argsFault(shape, operation);
+    if (fault !== null) refuse(`${name}: ${fault}`, 'uses.operation');
+    const path = u.operation.method === 'GET' ? u.operation.pathPrefix : u.operation.path;
+    if (new URL(path, origin).pathname !== path)
+      refuse(
+        `${name}: write the path as the site reads it, without "." and ".." and with what is not plain encoded`,
+        'uses.operation',
+      );
+    if (credential !== undefined) checkPlace(name, credential.place);
+  }
+}
+function checkPlace(name: string, place: KeyPlace): void {
+  const keys = Object.keys(place).sort().join();
+  const isHeader =
+    'header' in place &&
+    ['header', 'header,prefix'].includes(keys) &&
+    /^[A-Za-z][A-Za-z0-9-]{0,39}$/.test(place.header) &&
+    !NOT_FOR_KEYS.test(place.header) &&
+    /^(?:[A-Za-z]{1,20} ?)?$/.test(place.prefix ?? '');
+  const isQuery = 'query' in place && keys === 'query' && /^[\w.-]{1,40}$/.test(place.query);
+  if ((!isHeader && !isQuery) || Object.values(place).some((x) => typeof x !== 'string'))
+    refuse(`${name}: a key goes to {header, prefix?} or to {query}`, 'uses.credential.place');
+}
+/** A step that another one starts comes after it, so none starts itself by way of others. */
+function checkChain({ steps }: System): void {
+  const before = new Map(
+    steps.flatMap(({ name, trigger: t }) =>
+      t.kind === 'job' && 'step' in t ? [[name, t.step] as const] : [],
+    ),
+  );
+  for (const [name, first] of before) {
+    if (!steps.some((x) => x.name === first))
+      refuse(`there is no step "${first}" to start ${name}`, 'steps.trigger');
+    const seen = new Set([name]);
+    for (let at: string | undefined = first; at !== undefined; at = before.get(at)) {
+      if (seen.has(at)) refuse(`${name} would start itself again and again`, 'steps.trigger');
+      seen.add(at);
+    }
+  }
+}
+/** `@scope/name@1.2.3`. Null: it is no such thing. */
+export function packageOf(wish: string): { name: string; version: string } | null {
+  const [, name, version] =
+    /^((?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)@(\d+\.\d+\.\d+(?:-[\w.-]+)?)$/.exec(wish) ?? [];
+  return name === undefined || version === undefined ? null : { name, version };
 }
 const isActionId = (v: Json | undefined): boolean => typeof v === 'string' && /^[\w-]{1,40}$/.test(v);
 function checkPages({ pages = [], steps }: System): void {
@@ -242,7 +398,7 @@ export function readDraft(manifest: unknown, files: unknown): Draft {
   if (all.length > MOST_FILES) refuse(`a system has at most ${MOST_FILES} files`, 'files');
   let chars = 0;
   for (const [path, body] of all) {
-    if (!FILE.test(path))
+    if (!FILE.test(path) && path !== PACKAGES)
       refuse(`${path} is no file of a system: src/ and tests/ hold .mjs, .json, .csv and .txt`, 'files');
     if (typeof body !== 'string' || body.length > FILE_CHARS)
       return refuse(`${path} is longer than 64 KB`, 'files');
@@ -251,6 +407,8 @@ export function readDraft(manifest: unknown, files: unknown): Draft {
   if (chars > ALL_CHARS) refuse('its files are longer than 256 KB together', 'files');
   for (const { run } of system.steps)
     for (const [, file = ''] of run) if (!Object.hasOwn(files, file)) refuse(`there is no ${file}`, 'files');
+  if ((system.runtime.packages ?? []).length > 0 !== Object.hasOwn(files, PACKAGES))
+    refuse(`${PACKAGES} goes with "runtime.packages", and Xinu Bot writes it`, 'runtime.packages');
   return { system, files: Object.fromEntries(all.sort(([a], [b]) => (a < b ? -1 : 1))) as Draft['files'] };
 }
 /** Names a version: another manifest, another line of code or another test is another version. */

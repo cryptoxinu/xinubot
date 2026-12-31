@@ -2,14 +2,15 @@ import type { SystemBook } from '@xinu/proto';
 import { ownerZone, clockTime, dayOf } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { whenWords } from '../scheduler/words.ts';
-import type { BookPlan, Step, System } from './manifest.ts';
+import type { BookPlan, Draft, Step, System } from './manifest.ts';
+import { plain } from './plain.ts';
+import { reachWords, restWords } from './reach-words.ts';
 import type { StepResult } from './result.ts';
+
+export { plain } from './plain.ts';
 
 const ROWS_SHOWN = 30;
 
-/** Text of a step or a site is shown as it is: it makes no link, no picture and no heading of its own. */
-export const plain = (s: string): string =>
-  s.replace(/[\\`*_[\]<>|~]/g, (c) => `\\${c}`).replace(/^(\s*)([#+-]|\d+\.)(?=\s)/gm, '$1\\$2');
 const cell = (v: string | number): string => plain(String(v)).replace(/\s+/g, ' ');
 
 export function bookLine(b: SystemBook): string {
@@ -89,6 +90,10 @@ const WAS: Readonly<Record<Step['delivery'], string>> = {
 export function stepWhen(r: Reader, step: Step): string {
   const { trigger } = step;
   if (trigger.kind === 'form') return 'when you send its form';
+  if (trigger.kind === 'job')
+    return 'step' in trigger
+      ? `each time after ${plain(trigger.step)}`
+      : `when a routine hands something over under “${plain(trigger.feed)}”`;
   return trigger.kind === 'manual' ? 'when you start it' : whenWords(trigger, ownerZone(r), r);
 }
 export const stepWords = (r: Reader, step: Step): string =>
@@ -98,29 +103,33 @@ export const stepWords = (r: Reader, step: Step): string =>
 export const planWords = (r: Reader, { name, steps }: System): string =>
   `“${plain(name)}”: ${steps.map((s) => stepWords(r, s)).join('. ')}.`;
 /** What another version of a system does otherwise, each change by itself. No signature is needed for these, so they are told. */
-export function changeWords(r: Reader, was: System, now: System): string[] {
+export function changeWords(r: Reader, before: Draft, next: Draft): string[] {
+  const [was, now] = [before.system, next.system];
   const words: string[] = [];
   const old = new Map(was.steps.map((x) => [x.name, x]));
   for (const x of now.steps) {
-    const before = old.get(x.name);
-    if (before === undefined) {
+    const then = old.get(x.name);
+    if (then === undefined) {
       words.push(`new: ${stepWords(r, x)}`);
       continue;
     }
     const name = plain(x.name);
-    const [then, since] = [stepWhen(r, before), stepWhen(r, x)];
-    if (then !== since) words.push(`${name} runs ${since}, and no longer ${then}`);
-    if (before.delivery !== x.delivery)
-      words.push(`${name} ${HOW[x.delivery]}, where it ${WAS[before.delivery]}`);
-    const [low, high] = [before.priority ?? 'normal', x.priority ?? 'normal'];
+    const [once, since] = [stepWhen(r, then), stepWhen(r, x)];
+    if (once !== since) words.push(`${name} runs ${since}, and no longer ${once}`);
+    if (then.delivery !== x.delivery)
+      words.push(`${name} ${HOW[x.delivery]}, where it ${WAS[then.delivery]}`);
+    const [low, high] = [then.priority ?? 'normal', x.priority ?? 'normal'];
     if (low !== high) words.push(`${name} has the priority ${high}, and had ${low}`);
-    if (before.tells !== x.tells)
+    if (then.tells !== x.tells)
       words.push(`${name} tells you ${x.tells === undefined ? 'each time' : `only when: ${plain(x.tells)}`}`);
   }
   for (const x of was.steps)
     if (!now.steps.some((y) => y.name === x.name)) words.push(`${plain(x.name)} is gone`);
   for (const x of now.inputs) if (!was.inputs.includes(x)) words.push(`it reads ${x} too`);
   for (const x of was.inputs) if (!now.inputs.includes(x)) words.push(`it reads ${x} no more`);
+  const [had, has] = [reachWords(r, before), reachWords(r, next)];
+  for (const x of has) if (!had.includes(x)) words.push(`new: ${x}`);
+  for (const x of had) if (!has.includes(x)) words.push(`no longer: ${x}`);
   return [...words, ...bookChanges(was.book, now.book)];
 }
 const LIMITS = [
@@ -156,18 +165,26 @@ function bookChanges(was: BookPlan | undefined, now: BookPlan | undefined): stri
   ];
 }
 /** What the owner signs. */
-export const sheetWords = (r: Reader, s: System): string =>
-  [
+export function sheetWords(r: Reader, draft: Draft): string {
+  const { system: s } = draft;
+  return [
     `${plain(s.name)}: ${plain(s.purpose)}`,
     ...s.steps.map((x) => `- ${stepWords(r, x)}.`),
-    `It is code. It asks no model, has no network of its own and sees nothing of yours${s.pages === undefined ? '' : ' but what you type into its pages'}. Before each step Xinu Bot reads these addresses for it, and no others:`,
-    ...s.inputs.map((x) => `- ${x}`),
+    restWords(draft),
+    ...reachWords(r, draft).map((x) => `- ${x}.`),
+    ...(s.inputs.length === 0
+      ? []
+      : [
+          'Before each step Xinu Bot reads these addresses for it, and no others:',
+          ...s.inputs.map((x) => `- ${x}`),
+        ]),
     ...(s.book === undefined
       ? []
       : [
           `It keeps a book of play money, from ${s.book.startCash} ${s.book.currency}. No real order is made.`,
         ]),
   ].join('\n');
+}
 
 const REASONS: Readonly<Record<string, string>> = {
   page_unread: 'a page that it reads could not be read',
@@ -180,6 +197,12 @@ const REASONS: Readonly<Record<string, string>> = {
   bad_page: 'its page had another form',
   bad_picture: 'a picture on its page could not be used',
   forecast_wording: 'it spoke of what nobody knows',
+  bad_file: 'a file of its result could not be used',
+  access: 'what it reads or writes of yours is not open to it now',
+  no_key: 'the key for a site is missing',
+  refused_ask: 'it asked a site for something that you have not signed',
+  site_answer: 'a site did not answer it',
+  packages: 'the code of others that it needs could not be brought',
   exit: 'its code ended with an error, as when a site changes its format',
   timeout: 'it took too long',
   bad_fill: 'it traded on paper what the book does not allow',

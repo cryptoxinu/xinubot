@@ -306,6 +306,11 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
       refuse('a feed needs a web source and the state new_items', `${field}.extract`);
   }
 }
+/** What is wrong with the form of what starts something, for whoever keeps such a thing in a file of its own. */
+export function triggerFault(v: JsonObject): string | null {
+  const shape = named(TRIGGERS, v['kind']);
+  return shape === undefined ? 'it is of no known kind' : argsFault(shape, v);
+}
 /** A day, or the first and the last of several. */
 function requireDays(text: string, field: string): void {
   try {

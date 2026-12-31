@@ -106,7 +106,7 @@ export function systemTool(p: SystemToolParts): Tool {
         ...{ subject: { kind: 'job', bot: ctx.bot, name: v.slug }, account: null, machine: 'host' },
         ...{
           target: { slug: v.slug, digest: v.digest, inputs },
-          payload: bytes(sheetWords(r, v.draft.system)),
+          payload: bytes(sheetWords(r, v.draft)),
         },
         risks: ['automation_change'],
       };
@@ -146,7 +146,7 @@ export function systemTool(p: SystemToolParts): Tool {
         throw new XinuError('conflict', 'this asks the owner now: make the same call again');
       const was = findSystem(t, v);
       const before = was === null ? null : findVersion(t, was, was.digest);
-      const changes = before === null ? [] : changeWords(t, before.draft.system, v.draft.system);
+      const changes = before === null ? [] : changeWords(t, before.draft, v.draft);
       const s = systems.install(t, v, right, { by: 'bot', runId: ctx.runId });
       closeOffers(t, v);
       const labels = unionLabels(v.labels, p.labels().read(ctx.threadId).labels);

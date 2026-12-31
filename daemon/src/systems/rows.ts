@@ -4,6 +4,7 @@ import type { Given } from '../scheduler/rows.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
 import { type Entry, type Ledger, ONE, type Order, bookOf } from './book.ts';
 import type { BookPlan, Draft, System } from './manifest.ts';
+import type { Reach } from './reach.ts';
 import type { KeptRow, Reason } from './result.ts';
 
 export interface SystemId {
@@ -11,8 +12,12 @@ export interface SystemId {
   slug: string;
 }
 export type State = 'on' | 'paused' | 'held' | 'stopped' | 'removed';
-/** By what right it runs. `inputs`: the addresses that stood on the sheet that the owner signed. */
-export type Right = { by: 'free' } | { by: 'signed'; keyId?: string; inputs: string[] };
+/**
+ * By what right it runs. `access`: full access, as long as it is on. `inputs` and `reach`: the addresses, and what else
+ * stood on the sheet that the owner signed.
+ */
+export type Right =
+  { by: 'free' } | { by: 'access' } | { by: 'signed'; keyId?: string; inputs: string[]; reach?: Reach };
 /** A row of `systems`. */
 export interface Stored extends SystemId {
   space: string;

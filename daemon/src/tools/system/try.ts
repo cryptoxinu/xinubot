@@ -214,7 +214,7 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
         });
     const right = systems.rightOf(t, kept);
     const running = isRunning === null ? null : findVersion(t, id, isRunning.digest);
-    const changes = running === null ? [] : changeWords(t, running.draft.system, system);
+    const changes = running === null ? [] : changeWords(t, running.draft, draft);
     if (right !== null && !isInForce)
       offerKeep(t, clock, {
         ...{ id, digest, ctx, labels: all },

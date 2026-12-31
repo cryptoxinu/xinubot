@@ -16,6 +16,7 @@ import { SYSTEM_JOB, paramsOf } from './job.ts';
 import { MANIFEST, automationSlug, folderOf, manifestText } from './manifest.ts';
 import { dropLostPages, dropPages } from './page-rows.ts';
 import type { SystemParts } from './parts.ts';
+import { hasAccess, isBare, isSignedFor, reachOf, wouldLeave } from './reach.ts';
 import {
   type Right,
   type State,
@@ -29,6 +30,7 @@ import {
   systemsWhere,
   versionsOf,
 } from './rows.ts';
+import { dropSigned, signedBefore } from './signed.ts';
 import { plain } from './words.ts';
 
 /** A removed system can be brought back for so long. */
@@ -64,19 +66,35 @@ export class Systems {
 
   /**
    * By what right this version may run without the owner's signature. Null: they are asked. Free: each address was given
-   * to its chat unchanged. Covered: each stood on the sheet of an earlier version that they signed.
+   * to its chat unchanged, and it reaches nothing else. Covered: all of it stood on a sheet that they signed, of an earlier
+   * version or of this one before its tests held. Full access gives what is the owner's own.
    */
   rightOf(r: Reader, v: Version): Right | null {
     if (v.disowned === true) return null;
     const now = findSystem(r, v);
-    const { inputs } = v.draft.system;
-    if (now !== null && now.state !== 'removed' && now.authority.by === 'signed') {
-      const { authority } = now;
-      if (inputs.every((x) => authority.inputs.includes(x))) return authority;
-    }
-    if (!inputs.every((x) => v.given.some((g) => g.url === x))) return null;
+    const signed = now === null || now.state === 'removed' ? undefined : now.authority;
+    if (isSignedFor(signed, v.draft)) return signed;
+    const before = signedBefore(r, v, this.p.clock.now());
+    if (isSignedFor(before, v.draft)) return before;
     const isNew = now === null || now.state === 'removed';
-    return isNew && freeMade(r, v.bot, this.p.clock.now()) >= FREE_A_DAY ? null : { by: 'free' };
+    if (isNew && freeMade(r, v.bot, this.p.clock.now()) >= FREE_A_DAY) return null;
+    return this.#unsigned(r, v);
+  }
+  /** What needs nobody's name: addresses that were given, and what full access opens. */
+  #unsigned(r: Reader, v: Version): Right | null {
+    if (!v.draft.system.inputs.every((x) => v.given.some((g) => g.url === x))) return null;
+    const reach = reachOf(v.draft);
+    if (isBare(reach)) return { by: 'free' };
+    return hasAccess(r, v.bot, reach) ? { by: 'access' } : null;
+  }
+  /** Throws for one that would carry something out of a space that is for this Mac only. */
+  requireInside(r: Reader, { space, draft }: Pick<Version, 'space' | 'draft'>): void {
+    if (wouldLeave(r, space, reachOf(draft)))
+      throw new XinuError(
+        'policy_blocked',
+        'nothing leaves this space, so a system of it that reads something of the owner’s asks no site by itself',
+        { field: 'manifest.uses' },
+      );
   }
   /**
    * Throws for a name that cannot be used, in words for the bot. `there`: who reads along. What is not for them is not
@@ -106,9 +124,10 @@ export class Systems {
   /** Puts a version in force. `isOn`: the owner says so now, so whatever had stopped it is over. */
   install(t: Tx, v: Version, right: Right, by: By, { isOn = by.by === 'owner' } = {}): Stored {
     this.requireName(t, v, v.space);
+    this.requireInside(t, v);
     const now = this.p.clock.now();
     const was = findSystem(t, v);
-    if (was === null && right.by === 'free') countFree(t, v.bot, now);
+    if (was === null && right.by !== 'signed') countFree(t, v.bot, now);
     const isSame = was?.digest === v.digest;
     const next = Number(
       t
@@ -139,6 +158,7 @@ export class Systems {
     keepSystemAudience(t, s, now);
     this.#steps(t, s, v, isOn);
     if (!isSame) this.onVersion(t, s, v, was);
+    dropSigned(t, s);
     if (typeof was?.removedAt === 'number') this.onRestored(t, s, was.removedAt);
     this.announce(t, s);
     return s;
@@ -227,7 +247,14 @@ export class Systems {
     const s = this.read(t, id);
     if (s.state === 'removed')
       throw new XinuError('conflict', 'this system was removed: bring it back first');
-    return this.install(t, this.#version(t, s, s.digest), s.authority, by, { isOn: true });
+    const v = this.#version(t, s, s.digest);
+    // A tap lets go on what it may do by itself. For keys, sites and what is the owner's its right has to stand still.
+    const right = isBare(reachOf(v.draft)) ? s.authority : this.#rightAgain(t, s, v);
+    if (right === null)
+      throw new XinuError('conflict', 'it needs your signature again: ask your bot to put it to work', {
+        reason: 'needs_signature',
+      });
+    return this.install(t, v, right, by, { isOn: true });
   }
   #version(r: Reader, id: SystemId, digest: string | null): Version {
     const v = digest === null ? null : findVersion(r, id, digest);
@@ -247,24 +274,26 @@ export class Systems {
     return v;
   }
   /** By what right it may read again what this version of it reads. Null: the owner has to sign for that. */
-  #rightAgain({ authority }: Pick<Stored, 'authority'>, v: Version): Right | null {
-    const { inputs } = v.draft.system;
-    if (authority.by === 'signed' && inputs.every((x) => authority.inputs.includes(x))) return authority;
-    return inputs.every((x) => v.given.some((g) => g.url === x)) ? { by: 'free' } : null;
+  #rightAgain(r: Reader, { authority }: Pick<Stored, 'authority'>, v: Version): Right | null {
+    return isSignedFor(authority, v.draft) ? authority : this.#unsigned(r, v);
   }
   #isUnsigned(r: Reader, s: Stored): boolean {
     const v = findVersion(r, s, s.digest);
-    return v !== null && this.#rightAgain(s, v) === null;
+    return v !== null && this.#rightAgain(r, s, v) === null;
   }
   /** Back to the version before. The same again takes that back. */
   rollBack(t: Tx, id: SystemId, by: By): Stored {
     const s = this.read(t, id);
     const v = this.#ownVersion(t, s, s.previousDigest, by);
-    const right = this.#rightAgain(s, v);
+    const right = this.#rightAgain(t, s, v);
     if (right === null)
-      throw new XinuError('conflict', 'the version before reads addresses that need your signature again', {
-        reason: 'needs_signature',
-      });
+      throw new XinuError(
+        'conflict',
+        'the version before reaches something that needs your signature again',
+        {
+          reason: 'needs_signature',
+        },
+      );
     return this.install(t, v, right, by, { isOn: false });
   }
   remove(t: Tx, id: SystemId, by: By): Stored {
@@ -286,11 +315,11 @@ export class Systems {
     const s = this.read(t, id);
     if (s.state !== 'removed') return s;
     const v = this.#ownVersion(t, s, s.digest, by);
-    const right = this.#rightAgain(s, v);
+    const right = this.#rightAgain(t, s, v);
     if (right === null)
       throw new XinuError(
         'conflict',
-        'it reads addresses that need your signature again: ask your bot to put it to work, and you get them to sign',
+        'it reaches something that needs your signature again: ask your bot to put it to work, and you get it to sign',
         { reason: 'needs_signature' },
       );
     this.#move(t, s, 'stopped');
@@ -422,7 +451,7 @@ export class Systems {
     const why = 'has ended: something that is in your vault now stood in the way it was built.';
     const s = findSystem(t, was);
     const v = s === null ? null : findVersion(t, s, s.digest);
-    if (s !== null && v !== null && v.disowned !== true && this.#rightAgain(s, v) !== null)
+    if (s !== null && v !== null && v.disowned !== true && this.#rightAgain(t, s, v) !== null)
       this.#tell(t, s, `${why} The version before does not have it.`, s.labels, 'Use the version before');
     else this.#tell(t, s ?? was, `${why} Ask your bot to build it again without that.`);
   }
@@ -458,11 +487,10 @@ export class Systems {
       .sort((a, b) => Number(b.version) - Number(a.version));
     if (v === undefined) return this.#dropAll(t, id);
     const now = this.p.clock.now();
-    const isGiven = v.draft.system.inputs.every((x) => v.given.some((g) => g.url === x));
     const s: Stored = {
       ...{ bot: v.bot, slug: v.slug, space: v.space, version: Number(v.version), digest: v.digest },
       // Else it ran under a signature, and the sheet of that signature is gone.
-      authority: isGiven ? { by: 'free' } : was?.by === 'signed' ? was : { by: 'signed', inputs: [] },
+      authority: this.#unsigned(t, v) ?? (was?.by === 'signed' ? was : { by: 'signed', inputs: [] }),
       ...{ previousDigest: null, state: 'removed', reason: null, labels: v.labels, threadId: v.threadId },
       ...{ since: now, removedAt: now, createdAt: v.createdAt },
     };
@@ -536,10 +564,11 @@ export class Systems {
       `UPDATE system_versions SET disowned = 1 WHERE run_id IN (SELECT value FROM json_each(?1))
          OR key_id IN (SELECT value FROM json_each(?2)) OR device_id IN (SELECT value FROM json_each(?3))`,
     ).run(listed);
+    dropSigned(t, null, keys);
     return systemsWhere(t).flatMap((x) => {
       const isSigned =
         x.authority.by === 'signed' && x.authority.keyId !== undefined && keys.has(x.authority.keyId);
-      // Its sheet covers no address any more, for this version or a later one.
+      // Its sheet covers nothing any more, for this version or a later one.
       const s: Stored = isSigned ? { ...x, authority: { by: 'signed', inputs: [] } } : x;
       if (isSigned) putSystem(t, s);
       const v = findVersion(t, s, s.digest);
