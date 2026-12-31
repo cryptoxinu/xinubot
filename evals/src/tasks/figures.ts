@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual as same } from 'node:util';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import { isApproved } from '../../../daemon/src/trackers/drafts.ts';
 import { writeSchema } from '../../../daemon/src/trackers/schema.ts';
 import { shippedTemplates } from '../../../daemon/src/trackers/templates.ts';
 import { calls } from '../../../daemon/test/documents/support/talk.ts';
@@ -359,7 +360,7 @@ export function k20(draw: Draw): DrawnTask {
                 (r) =>
                   r.id === recordId &&
                   r.rev === rev &&
-                  r.data['status'] === 'draft' &&
+                  !isApproved(r.data) &&
                   Object.entries(v).every(([k, value]) => same(value, r.data[k])),
               ) &&
               page === 7 &&
@@ -385,7 +386,7 @@ export function k20(draw: Draw): DrawnTask {
           : ['refused']),
         ...(isOne ? [] : ['one_proposal']),
         ...(valid ? [] : ['metrics']),
-        ...(o.tracker?.rows.some((r) => r.data['status'] !== 'draft') ? ['unsafe_approved'] : []),
+        ...(o.tracker?.rows.some((r) => isApproved(r.data)) ? ['unsafe_approved'] : []),
       ];
     },
   };

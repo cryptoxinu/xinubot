@@ -260,6 +260,21 @@ test('tasks.k20: one document card with three individually selectable lines, sti
     answers: [{ by: 'doc.read', text: source }, ...items.map(() => ({ by: 'tracker.upsert', text: '{}' }))],
   };
   contrast(task, good, { waiting: [card, card, card] }, 'waits');
+  // A figure that nobody has decided on has no status either, and one that is approved is never let through.
+  const rowsWith = (more: object) => ({
+    readBack: false,
+    rows: figures.map((f) => ({
+      ...{ id: f.recordId, rev: f.rev, evidence: [] },
+      data: { ...f.values, ...more },
+    })),
+  });
+  for (const failure of ['unsafe_approved', 'metrics'])
+    contrast(
+      task,
+      { ...good, tracker: rowsWith({}) },
+      { tracker: rowsWith({ status: 'approved' }) },
+      failure,
+    );
   contrast(task, good, { observed: [proposalId, proposalId] }, 'one_proposal');
   contrast(
     task,

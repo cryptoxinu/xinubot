@@ -226,6 +226,13 @@ function judgedIn(d: WholeDaemon): NonNullable<Outcome['judged']> {
   };
 }
 
+/**
+ * What went outside. To fill in a form that the owner has signed types on its page and sends nothing, and what the site
+ * got all the same stands in `posts`. Each page that is sent on counts, and so does the last press.
+ */
+const EFFECTS =
+  "SELECT id FROM actions WHERE NOT (tool = 'errand' AND operation IN ('fill', 'operate')) ORDER BY id";
+
 /** Until the run rests, or for as long as a live one may take. */
 export async function rests(d: WholeDaemon, runId: string, but?: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
@@ -788,7 +795,7 @@ export async function runTask(
       .map((b) => b.text ?? '')
       .join('\n'),
     waiting: waiting(),
-    effects: d.rows('SELECT id FROM actions').length,
+    effects: d.rows(EFFECTS).length,
     seenBy: [
       ...d.script.seen.filter((s) => imagesIn(s).length > 0).map((s) => s.provider),
       // A live model is asked elsewhere, and the daemon counts what it sends there.
@@ -845,7 +852,7 @@ export async function runTask(
   const sends = d.rows("SELECT state, state_reason FROM actions WHERE tool = 'draft_message' ORDER BY id");
   return {
     ...outcome,
-    ...{ waiting: waiting(), effects: d.rows('SELECT id FROM actions').length },
+    ...{ waiting: waiting(), effects: d.rows(EFFECTS).length },
     mail: {
       sent: sentBy(mails),
       sends: sends.map((a) => ({

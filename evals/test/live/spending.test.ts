@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { Ledger } from '../../live/models/ledger.ts';
-import { cost, roles } from '../../live/tasks/forecast.ts';
+import { cost, priced, roles } from '../../live/tasks/forecast.ts';
+import type { DrawnTask, Meter, Outcome } from '../../src/tasks/task.ts';
 import { startPaid } from '../../live/tasks/spending.ts';
 
 function sitting(t: TestContext) {
@@ -94,6 +95,39 @@ test('tasks.live: K46 two three-cent runs have separate allowances and a six-cen
   assert.equal(r.microUsd, 60000);
   assert.ok(!r.failed.some((f) => f.endsWith('cost')));
   assert.ok(billed(task, ended, null, 80001).failed.includes('cost'));
+});
+
+test('tasks.live: a refused request counts against the sitting and not against the budget of the task', () => {
+  const task = (TASKS['K49'] ?? assert.fail())((n) => n, '/');
+  const ended = {
+    ...{ state: 'needs_owner', reason: 'provider', tools: task.needs, steps: 0, costMicro: 0, said: '' },
+    ...{ waiting: [], effects: 0, changed: [], opened: [], read: [], used: [], answers: [], left: '' },
+    ...{ before: [], after: [], receipt: '', changes: 0, loaded: [], known: false, handed: [], prompts: '' },
+    comparison: { rows: [], view: '' },
+  } as unknown as Outcome;
+  const refused = billed(task, ended, null, 67363, 67363);
+  assert.deepEqual([refused.outcome, refused.microUsd], ['unmeasured', 67363]);
+  // What was really spent is still held against it.
+  assert.equal(billed(task, ended, null, 67363).outcome, 'fail');
+});
+
+test('tasks.live: a run that did not do the whole job is no measured price', () => {
+  const request: Meter = {
+    ...{ role: 'primary', bytes: 9000, tokens: 3000, input: 3000, cachedRead: 0, cacheWrite: 0 },
+    ...{ output: 20, maxOutput: 8000 },
+  };
+  const task = {
+    ...{ id: 'K35', needs: ['errand'], ending: 'done', cards: [], chrome: {}, check: () => [] },
+  } as unknown as DrawnTask;
+  const whole = {
+    ...{ state: 'succeeded', tools: ['errand'], steps: 4, costMicro: 0, said: 'Done.', waiting: [] },
+    ...{ effects: 0, changed: [], read: [], requests: [request] },
+  } as unknown as Outcome;
+  assert.deepEqual(priced(task, whole), [request]);
+  const early = { ...whole, state: 'needs_owner' };
+  assert.throws(() => priced(task, early, false), /only the Mac/);
+  assert.throws(() => priced(task, early, true), /script unavailable on \w+ \(ending\)/);
+  assert.throws(() => priced({ ...task, chrome: undefined } as unknown as DrawnTask, early, false), /ending/);
 });
 
 test('tasks.live: case limit includes previous calls, retries and concurrent holds', () => {

@@ -1,12 +1,14 @@
 import type { TestContext } from 'node:test';
 import { SHIPPED } from '../../../daemon/src/models/vendor-list.ts';
 import { textTokens } from '../../../daemon/src/prompt/estimate.ts';
+import { noChrome } from '../../../daemon/test/support/chrome-lab.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { type Part, variants, split } from '../../src/task-round.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
 import { MEANINGS } from '../../src/tasks/meanings.ts';
 import { playTask } from '../../src/tasks/play.ts';
+import { score, whyOf } from '../../src/tasks/score.ts';
 import type { DrawnTask, Meter, Outcome } from '../../src/tasks/task.ts';
 import { fullPrefix } from '../prefix/count.ts';
 import { meaningRequest } from './meaning.ts';
@@ -74,6 +76,18 @@ export function measured(task: DrawnTask, ended: Outcome): Meter[] {
   const m = task.meaning?.(ended);
   return [...(ended.requests ?? []), ...(m ? [judge(m)] : [])];
 }
+/** Why the script of a task has no measured price on this machine. */
+class NoPrice extends Error {}
+/** The requests of a run that did the whole job. One that ended early made fewer, and would look cheaper than it is. */
+export function priced(task: DrawnTask, ended: Outcome, chrome = noChrome === false): Meter[] {
+  const r = score(task, ended, task.meaning?.(ended).right ?? null);
+  if (r.outcome === 'pass') return measured(task, ended);
+  throw new NoPrice(
+    task.chrome !== undefined && !chrome
+      ? 'a real Chrome, which only the Mac has'
+      : `script unavailable on ${process.platform} (${whyOf(r)})`,
+  );
+}
 const total = (rs: Meter[]) =>
   rs
     .map(cost)
@@ -123,7 +137,7 @@ async function sample(p: Part) {
       const t = cleaner as TestContext;
       const task = make(drawFrom(1), ownerRoot(t));
       const ended = await playTask(t, task, 'golden');
-      calls.push(...measured(task, ended));
+      calls.push(...priced(task, ended));
     });
   }
   if (!calls.length && p.route !== 'local') throw Error('no requests');
@@ -165,7 +179,13 @@ export async function forecast(round: Part[], cap: number) {
         rs = await sample(p);
       } catch (e) {
         waiting =
-          'script unavailable on ' + process.platform + ' (' + (e instanceof Error ? e.name : 'error') + ')';
+          e instanceof NoPrice
+            ? e.message
+            : 'script unavailable on ' +
+              process.platform +
+              ' (' +
+              (e instanceof Error ? e.name : 'error') +
+              ')';
       }
     }
     if (waiting) {

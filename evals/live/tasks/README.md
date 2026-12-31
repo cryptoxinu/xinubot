@@ -1,6 +1,6 @@
 # One paid sitting
 
-Run `node evals/src/live.ts --suite tasks --cap 5` without keys. The estimate replays scripted worlds. Each provisional line names the unavailable builder or prerequisite. The workflow refuses payment until all cases can prove the right and wrong runs.
+Run `node evals/src/live.ts --suite tasks --cap 5` without keys. The estimate replays scripted worlds. Each provisional line names the unavailable builder or prerequisite. Only a scripted run that did its whole job counts as measured. The cases with a real Chrome are measured on a Mac and are provisional elsewhere. The workflow refuses payment until all cases can prove the right and wrong runs.
 
 For the attended half keep paid extra use off. Use a fresh random round name, the same for both halves. The protected live environment needs a private `XINU_TASK_APPROVAL` value with four colon-separated fields, in order.
 

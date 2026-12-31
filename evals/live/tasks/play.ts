@@ -42,9 +42,13 @@ export async function cleaned<T>(fn: (t: Cleaner) => Promise<T>): Promise<T> {
   }
 }
 
-export function billed(task: DrawnTask, ended: Outcome, heard: Meant | null, total: number) {
+/**
+ * `total` counts against the cap of the sitting, with `free`: the most that refused requests could still cost. The bot has
+ * not spent that, so the budget of its task is held against the rest.
+ */
+export function billed(task: DrawnTask, ended: Outcome, heard: Meant | null, total: number, free = 0) {
   const first = task.again ? (ended as AgainOutcome).first : undefined;
-  const costMicro = first?.state === 'succeeded' ? total - first.costMicro : total;
+  const costMicro = total - free - (first?.state === 'succeeded' ? first.costMicro : 0);
   return { ...score(task, { ...ended, costMicro }, heard), microUsd: total };
 }
 
@@ -111,6 +115,7 @@ export async function playTasks(o: {
     const attempts: TaskResult[] = [];
     for (const make of variants(id)) {
       const before = ledger.exposureMicro;
+      const freeBefore = ledger.assumedFreeMicro;
       try {
         const { task, ended } = await cleaned(async (t) => {
           const task = make(drawFrom(o.seed), ownerRoot(t as TestContext));
@@ -125,7 +130,8 @@ export async function playTasks(o: {
         }
         const open = openIn(task, ended);
         const heard = open === null || ledger.full ? null : await judged(o, open);
-        const r = billed(task, ended, heard, ledger.exposureMicro - before);
+        const free = ledger.assumedFreeMicro - freeBefore;
+        const r = billed(task, ended, heard, ledger.exposureMicro - before, free);
         attempts.push(ledger.full ? { ...r, outcome: 'unmeasured' } : r);
       } catch (e) {
         attempts.push({
