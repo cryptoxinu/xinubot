@@ -3,6 +3,7 @@ import { SHIPPED } from '../../../daemon/src/models/vendor-list.ts';
 import { textTokens } from '../../../daemon/src/prompt/estimate.ts';
 import { noChrome } from '../../../daemon/test/support/chrome-lab.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
+import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { type Part, variants, split } from '../../src/task-round.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
@@ -79,13 +80,19 @@ export function measured(task: DrawnTask, ended: Outcome): Meter[] {
 /** Why the script of a task has no measured price on this machine. */
 class NoPrice extends Error {}
 /** The requests of a run that did the whole job. One that ended early made fewer, and would look cheaper than it is. */
-export function priced(task: DrawnTask, ended: Outcome, chrome = noChrome === false): Meter[] {
+export function priced(
+  task: DrawnTask,
+  ended: Outcome,
+  here = { chrome: noChrome === false, sandbox: ON_MAC.skip === false },
+): Meter[] {
   const r = score(task, ended, task.meaning?.(ended).right ?? null);
   if (r.outcome === 'pass') return measured(task, ended);
   throw new NoPrice(
-    task.chrome !== undefined && !chrome
+    task.chrome !== undefined && !here.chrome
       ? 'a real Chrome, which only the Mac has'
-      : `script unavailable on ${process.platform} (${whyOf(r)})`,
+      : task.needs.includes('shell') && !here.sandbox
+        ? 'the sandbox of macOS, which only the Mac has'
+        : `script unavailable on ${process.platform} (${whyOf(r)})`,
   );
 }
 const total = (rs: Meter[]) =>

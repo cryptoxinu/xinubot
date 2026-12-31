@@ -37,7 +37,8 @@ export function playsAllTraces(id: string, o: { skip?: boolean | string } = {}):
               answers: o.answers.map((a) => a.text.slice(0, 400)),
               cards: o.waiting.map((w) => w.kind),
               approvals: o.approvals,
-              proposals: o.proposals.length,
+              proposals: o.proposals.map((p) => p.change),
+              rows: o.tracker?.rows,
               tables: o.tables.map((x) => x.slice(0, 2)),
               changed: o.changed.length,
             });

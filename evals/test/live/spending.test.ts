@@ -125,9 +125,16 @@ test('tasks.live: a run that did not do the whole job is no measured price', () 
   } as unknown as Outcome;
   assert.deepEqual(priced(task, whole), [request]);
   const early = { ...whole, state: 'needs_owner' };
-  assert.throws(() => priced(task, early, false), /only the Mac/);
-  assert.throws(() => priced(task, early, true), /script unavailable on \w+ \(ending\)/);
-  assert.throws(() => priced({ ...task, chrome: undefined } as unknown as DrawnTask, early, false), /ending/);
+  const mac = { chrome: true, sandbox: true };
+  const linux = { chrome: false, sandbox: false };
+  const plain = { ...task, chrome: undefined } as unknown as DrawnTask;
+  assert.throws(() => priced(task, early, linux), /Chrome, which only the Mac/);
+  assert.throws(() => priced(task, early, mac), /script unavailable on \w+ \(ending\)/);
+  assert.throws(() => priced(plain, early, linux), /script unavailable on \w+ \(ending\)/);
+  const shell = { ...plain, needs: ['shell'] };
+  const ran = { ...early, tools: ['shell'] };
+  assert.throws(() => priced(shell, ran, linux), /sandbox of macOS, which only the Mac/);
+  assert.throws(() => priced(shell, ran, mac), /script unavailable/);
 });
 
 test('tasks.live: case limit includes previous calls, retries and concurrent holds', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual as same } from 'node:util';
-import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import { isApproved } from '../../../daemon/src/trackers/drafts.ts';
 import { writeSchema } from '../../../daemon/src/trackers/schema.ts';
 import { shippedTemplates } from '../../../daemon/src/trackers/templates.ts';
@@ -328,11 +328,15 @@ export function k20(draw: Draw): DrawnTask {
       interface Report {
         document?: { name: string; key: string };
         figures?: { recordId: string; rev: number; page?: number; values: JsonObject }[];
+        asks?: { recordId: string; field: string; after: Json }[];
       }
       const change = one ? (JSON.parse(one.change) as Report) : null;
       const evidence = one?.source ? (JSON.parse(one.source) as Report) : null;
       const figures = evidence?.figures ?? [];
       const file = attached('report.pdf', text);
+      // The card holds the whole figure. What the file says of it waits there alone, and is in the row only after the yes.
+      const heldOf = (id: string, data: JsonObject, field: string): Json =>
+        data[field] ?? change?.asks?.find((a) => a.recordId === id && a.field === field)?.after ?? null;
       const isOne =
         o.proposals.length === 1 &&
         one?.kind === 'tracker_field' &&
@@ -361,7 +365,7 @@ export function k20(draw: Draw): DrawnTask {
                   r.id === recordId &&
                   r.rev === rev &&
                   !isApproved(r.data) &&
-                  Object.entries(v).every(([k, value]) => same(value, r.data[k])),
+                  Object.entries(v).every(([k, value]) => same(value, heldOf(recordId, r.data, k))),
               ) &&
               page === 7 &&
               v['metric'] === f.metric &&
