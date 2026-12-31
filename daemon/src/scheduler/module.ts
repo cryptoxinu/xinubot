@@ -31,7 +31,7 @@ import {
   digestAnswer,
   registerBriefGate,
 } from './brief.ts';
-import { convert, isStaleTrial, isTrial, offerCode } from './convert-offer.ts';
+import { convert, isStaleTrial, isTrial, isTrialOver, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
@@ -475,8 +475,9 @@ function workOf(
   const { bot, automation: slug, occurrenceId } = run;
   const s = slug === undefined ? null : findAutomation(r, { bot, slug });
   const a = s === null ? null : inForce(p, r, s);
-  // A trial is of one version of one routine. Without that it has nothing to go by, not even as other work has that.
-  if (isTrial(run) && (s === null || a === null || isStaleTrial(r, run, s)))
+  // A trial is of one version of one routine, and stands still with it. Without that it has nothing to go by, not even
+  // what other work has then.
+  if (isTrial(run) && (a === null || isTrialOver(p, r, run, s)))
     return {
       ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
       labels: s?.labels ?? { spaces: [], private: false, untrusted: false, privateSources: [] },

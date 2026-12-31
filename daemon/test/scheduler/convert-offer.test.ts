@@ -3,6 +3,7 @@ import { automationGate, automationWork, isReplaced, setAutomationGate } from '.
 import { readRun } from '../../src/engine/rows.ts';
 import type { AutomationWork, RunContext } from '../../src/engine/types.ts';
 import { registerFacts } from '../../src/policy/index.ts';
+import type { Tx } from '../../src/store/index.ts';
 import { PRESENT } from '../../src/access/rows.ts';
 import { wireAccess, manifests } from '../support/full-access.ts';
 import assert from 'node:assert/strict';
@@ -190,6 +191,7 @@ async function ripe(t: TestContext, trial: (ctx: RunContext) => ReturnType<Scrip
     wire(h) {
       h.provide('taskForm', () => ({ form: 'model', reason: 'A browser.' }));
       h.provide('beginTask', () => 'Check the price.');
+      registerFacts('tool_search', '*', []);
       wireAccess(h, manifests(PRESENT), []);
     },
   });
@@ -333,22 +335,71 @@ test('trial.stale: one that waits in the queue is ended and not begun when its r
   assert.deepEqual([now.state, now.stateReason], ['cancelled', 'held']);
 });
 
-test('trial.stale: one that is at work ends when its routine becomes another', async (t) => {
+/** A trial that is at work. `now`: how it stands. */
+async function trialAtWork(t: TestContext) {
   const { lab, set, trials, made } = await ripe(t, untilStopped, ['schedule.list']);
   set('offer_after', null);
   // It begins early in the morning and has a quarter of an hour, so from the night on the steps are smaller than that.
   await lab.pass(17 * HOUR);
   for (let i = 0; i < 60 && trials().length === 0; i++) await lab.pass(HOUR / 12);
-  const id = String(trials()[0]?.['id']);
+  const runId = String(trials()[0]?.['id']);
   const now = () => {
-    const { state, stateReason } = lab.b.read((r) => readRun(r, id));
+    const { state, stateReason } = lab.b.read((r) => readRun(r, runId));
     return [state, stateReason];
   };
   await until('the trial is at work', () => now()[0] === 'running');
+  return { lab, made, runId, now };
+}
+
+test('trial.stale: one that is at work ends when its routine becomes another', async (t) => {
+  const { made, now } = await trialAtWork(t);
   await made([]);
   await until('the trial has ended', () => now()[0] !== 'running');
   assert.deepEqual(now(), ['cancelled', 'outdated']);
 });
+
+interface Stop {
+  how: string;
+  /** What it writes in the row of the routine, and what stood there. */
+  stands: string;
+  runs: string;
+  does: (x: Tx, lab: SchedulerLab) => void;
+}
+const STOPS: readonly Stop[] = [
+  {
+    how: 'paused',
+    stands: `holds = '[{"cause":"owner","since":0}]'`,
+    runs: "holds = '[]'",
+    does: (x, lab) => lab.b.port('holds').add(x, id(), 'owner'),
+  },
+  {
+    how: 'switched off',
+    stands: 'enabled = 0',
+    runs: 'enabled = 1',
+    does: (x, lab) => lab.versions.disable(x, id()),
+  },
+];
+for (const { how, stands, runs, does } of STOPS)
+  test(`trial.stop: one that is at work uses nothing more and ends when its routine is ${how}`, async (t) => {
+    const { lab, runId, now } = await trialAtWork(t);
+    const put = (what: string): void =>
+      lab.b.tx((x) => void x.prepare(`UPDATE automations SET ${what} WHERE slug = 'shop'`).run([]));
+    const refused = async (): Promise<boolean> => {
+      const decision = await lab.b.judge({ run: lab.b.run(runId) }, { ...read(), tool: 'tool_search' });
+      return ruleIds(decision).includes('automation_tools');
+    };
+    assert.equal(await refused(), false);
+    // The scheduler has not heard of it yet, so the trial is at work still.
+    put(stands);
+    assert.equal(await refused(), true, 'the next call is refused');
+    assert.equal(now()[0], 'running');
+    put(runs);
+    assert.equal(await refused(), false);
+
+    lab.b.tx((x) => does(x, lab));
+    await until('the trial has ended', () => now()[0] !== 'running');
+    assert.deepEqual(now(), ['cancelled', 'outdated']);
+  });
 
 test('trial.stale: work that is over uses nothing, not even what any routine may, and nor does what it began', async (t) => {
   const work: AutomationWork = {

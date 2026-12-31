@@ -204,8 +204,11 @@ const trialKey = (runId: string): string => `trial_of:${runId}`;
  */
 export const isStaleTrial = (r: Reader, run: Pick<Run, 'id'>, s: Stored): boolean =>
   meta(r, trialKey(run.id)) !== tappedOf(s);
-/** The trials at work or waiting that are of no version in force. One in the queue is asked for when its turn comes. */
-export const staleTrials = (r: Reader): string[] =>
+/** Whether a trial may do nothing more: it is of another version, or the routine itself may not run now (rule 4). */
+export const isTrialOver = (p: Parts, r: Reader, run: Pick<Run, 'id'>, s: Stored | null): boolean =>
+  s === null || isStaleTrial(r, run, s) || !judge(p, r, s).ok;
+/** The trials at work or waiting that may do nothing more. One in the queue is asked for when its turn comes. */
+export const trialsOver = (p: Parts, r: Reader): string[] =>
   runsWhere(
     r,
     `source = 'bot' AND state IN ('running', 'needs_owner') AND automation IS NOT NULL
@@ -213,7 +216,7 @@ export const staleTrials = (r: Reader): string[] =>
   ).flatMap((run) => {
     if (!isTrial(run) || run.automation === undefined || cancelledBy(run) !== null) return [];
     const s = findAutomation(r, { bot: run.bot, slug: run.automation });
-    return s === null || isStaleTrial(r, run, s) ? [run.id] : [];
+    return isTrialOver(p, r, run, s) ? [run.id] : [];
   });
 
 /** Full access covers a trial. An unattended suggestion is no order to put it to work. */

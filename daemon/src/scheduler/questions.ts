@@ -7,7 +7,7 @@ import { HOLDS_UP, QUESTIONS_WAIT } from '../gateway/push/gate.ts';
 import type { Tx } from '../store/index.ts';
 import { type Automation, type AutomationId, nameOf } from './automation.ts';
 import { inForce } from './holds.ts';
-import { isStaleTrial, isTrial } from './convert-offer.ts';
+import { isStaleTrial, isTrial, isTrialOver } from './convert-offer.ts';
 import type { Parts } from './parts.ts';
 import { digestFor } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
@@ -74,7 +74,7 @@ export function replacedWork(p: Parts, r: Reader, run: Run): boolean {
   const root = run.id === run.rootId && run.link !== 'handoff' ? run : beganAll(r, run);
   if (root.automation === undefined) return false;
   const s = findAutomation(r, { bot: root.bot, slug: root.automation });
-  if (isTrial(root)) return s === null || !s.enabled || s.holds.length > 0 || isStaleTrial(r, root, s);
+  if (isTrial(root)) return isTrialOver(p, r, root, s);
   if (root.occurrenceId === undefined) return false;
   if (s === null || !s.enabled) return true;
   const a = inForce(p, r, s);
