@@ -85,8 +85,8 @@ test('house.which: for a look a named house comes first, and a room of its name 
     }).readings.map((x) => (x.house.id === OWN ? 'own' : 'lake'));
   const both: Has = { own: ['Porch camera', 'Office'], lake: ['Porch camera'] };
   assert.deepEqual(look('look through the porch camera at the office', both), ['lake']);
-  // The house that is named has no camera, and that room has one.
-  assert.deepEqual(look('who is in the office', { own: ['Office'] }), ['own']);
+  // Not said to be there: the house of that name has no camera, and the room has one.
+  assert.deepEqual(look('look through the office camera', { own: ['Office'] }), ['own']);
   // No camera in that house, and none in a room of that name: cameras elsewhere are not meant.
   assert.deepEqual(look('look through the camera at the office', { own: ['Porch camera'] }), []);
   // A longer name that is said whole is that thing.
@@ -104,9 +104,24 @@ test('house.which: for a look a named house comes first, and a room of its name 
     assert.deepEqual(look(words, door, name), ['lake'], words);
   const inName: Has = { own: ['Camera at the office'], lake: ['Porch camera'] };
   assert.deepEqual(look('look through the camera at the office', inName), ['lake']);
-  assert.deepEqual(look('look through the camera at the office', { own: ['Camera at the office'] }), ['own']);
   assert.deepEqual(look('look through the porch camera', both), ['own', 'lake']);
   assert.deepEqual(look('the porch camera at home and at the office', both), []);
+});
+
+test('house.which: what is said to be in a house without such a thing is not looked for in another one', () => {
+  const look = (words: string, own: string[], name = 'Office'): string[] =>
+    thereIn(words, housesIn(two(name)), ({ id }) =>
+      id === OWN ? { means: true, names: own } : null,
+    ).readings.map((x) => x.house.id);
+  for (const [words, own, name] of [
+    ['Look through the porch camera at the Office', ['Porch camera', 'Office'], 'Office'],
+    ['at the office, look through the porch camera', ['Porch camera', 'Office'], 'The office'],
+    ['who is in the office', ['Office'], 'Office'],
+    ['look at the office door camera at the office', ['Office door camera', 'Office'], 'Office'],
+    ['look through the camera at the office', ['Camera at the office'], 'Office'],
+  ] as const)
+    assert.deepEqual(look(words, [...own], name), [], words);
+  assert.deepEqual(look('look through the porch camera', ['Porch camera', 'Office']), [OWN]);
 });
 
 test('house.which: a name is text and no pattern, and with one house nothing is looked for', () => {

@@ -84,12 +84,12 @@ test('house.elsewhere.order: an order over Never that waited for the Mac says so
 });
 
 /** A camera of one name in each house, switched on by the owner, and what the reader was given to compare. */
-async function cameras(t: TestContext, here: FakePart = PORCH) {
+async function cameras(t: TestContext, here: FakePart = PORCH, there: FakePart = PORCH) {
   const seen: unknown[] = [];
   const h = await chatHouse(
     t,
     (d) => void d.has(HERE, here),
-    (d) => void d.has(AT_LAKE, PORCH, THERE),
+    (d) => void d.has(AT_LAKE, there, THERE),
     (q) => {
       seen.push(q.target['cameras']);
       return Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: [] });
@@ -98,11 +98,17 @@ async function cameras(t: TestContext, here: FakePart = PORCH) {
   h.store.tx((x) => {
     x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]);
     const body = { v: 1, expiresAt: 0, epoch: 1, deviceId: PHONE, nonce: 'n' } as const;
-    for (const [n, name] of [
-      [HERE, here.name],
-      [AT_LAKE, NAME],
+    for (const [n, { name, kind }] of [
+      [HERE, here],
+      [AT_LAKE, there],
     ] as const)
-      switchCamera(x, { ...body, kind: 'house_camera', part: prt(n), name, on: true }, PHONE, h.clock.now());
+      if (kind === 'camera')
+        switchCamera(
+          x,
+          { ...body, kind: 'house_camera', part: prt(n), name, on: true },
+          PHONE,
+          h.clock.now(),
+        );
   });
   return { ...h, seen };
 }
@@ -129,6 +135,15 @@ test('house.elsewhere.look: a house that is named comes before a room of that na
   assert.deepEqual(seen, []);
   await assert.rejects(h.calls('look', { part: prt(AT_LAKE) }, { said }), /to the owner alone, in Rooms/);
   assert.deepEqual(seen, [[{ part: prt(AT_LAKE), name: NAME, on: true, house: 'Office' }]]);
+});
+
+test('house.elsewhere.look: a house that is named and has no camera borrows none from a room of its name', async (t) => {
+  const lamp: FakePart = { name: 'Shed lamp', kind: 'light', told: { power: 'on', level: 40 } };
+  const { seen, ...h } = await cameras(t, { ...PORCH, room: 'Office' }, lamp);
+  h.store.tx((x) => x.prepare("UPDATE house_homes SET name = 'Office' WHERE id = ?").run([LAKE]));
+  const said = 'Look through the porch camera at the Office';
+  await assert.rejects(h.calls('look', { part: prt(HERE) }, { said }), /which house/);
+  assert.deepEqual(seen, []);
 });
 
 test('house.elsewhere.scene: each house keeps its own scene of one name, and saving one leaves the other', async (t) => {

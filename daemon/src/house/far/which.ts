@@ -153,9 +153,10 @@ function saysWhere(text: string, house: string, names: readonly string[]): boole
 }
 /**
  * The same for what no sentence is read for in full, as a look, a scene or a door that a bot has chosen. A house that is
- * named comes first, and always when the text says that it is there: "the office door camera at the office". Without that
- * a name within one house goes before it when it is said whole and says more, as "the office door camera" does. After it
- * such a name comes only when what is asked for is not in the house that is named.
+ * named comes first, and it alone counts when the text says that it is there: "the office door camera at the office". What
+ * is not in it is then nowhere, and he is asked. Without that a name within one house goes before it when it is said whole
+ * and says more, as "the office door camera" does. After it such a name comes only when what is asked for is not in the
+ * house that is named.
  */
 export function thereIn<T>(
   text: string,
@@ -184,7 +185,8 @@ export function thereIn<T>(
     its,
     there.flatMap((x) => x.names.map(asWords)),
   );
-  const found = [isThere ? [] : saysOf(true), named, saysOf(false)].find((x) => x.length > 0) ?? [];
+  const order = [isThere ? [] : saysOf(true), named, saysOf(false)];
+  const found = order.find((x) => x.length > 0 || (isThere && x === named)) ?? [];
   return { readings: as(found), isNamed: found.length === 1 };
 }
 
