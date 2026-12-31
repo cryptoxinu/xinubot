@@ -1,4 +1,7 @@
 import { digestOf } from '../../src/access/manifest.ts';
+import { automationGate, isReplaced } from '../../src/engine/registry.ts';
+import { readRun } from '../../src/engine/rows.ts';
+import type { RunContext } from '../../src/engine/types.ts';
 import { PRESENT } from '../../src/access/rows.ts';
 import { wireAccess, manifests } from '../support/full-access.ts';
 import assert from 'node:assert/strict';
@@ -6,7 +9,8 @@ import { type TestContext, test } from 'node:test';
 import type { ProposalQueue } from '../../src/bots/proposals.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
-import { DAY, type SchedulerLab, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import { reserve, usage } from '../support/mandate-lab.ts';
+import { DAY, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
 import type { Script } from '../support/scripted-worker.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
@@ -174,3 +178,104 @@ for (const full of [false, true])
       assert.match(String(words?.['blocks']), /system\.try.*system\.propose/);
     },
   );
+
+/** Full access, and a routine of a task that has made the same reads for twelve days. No trial has begun yet. */
+async function ripe(t: TestContext, trial: (ctx: RunContext) => ReturnType<Script>) {
+  const lab = await schedulerLab(t, {
+    wire(h) {
+      h.provide('taskForm', () => ({ form: 'model', reason: 'A browser.' }));
+      h.provide('beginTask', () => 'Check the price.');
+      wireAccess(h, manifests(PRESENT), []);
+    },
+  });
+  lab.b.item('thing_setting', 'full_access', { choice: 'on', manifest: digestOf(PRESENT) });
+  await lab.make(
+    automation({
+      task: { name: 'grain', inputs: {} },
+      budget: { perRunMicro: 50_000, perDayMicro: 250_000 },
+    }),
+  );
+  const set = (column: string, value: number | null): void =>
+    lab.b.tx((x) => void x.prepare(`UPDATE automations SET ${column} = ? WHERE slug = 'shop'`).run([value]));
+  lab.b.worker.usual = (ctx) => (ctx.run.source === 'bot' ? trial(ctx) : runOf(lab, LIST, TELL)(ctx));
+  const day = async (): Promise<void> => {
+    await lab.pass(DAY, DAY / 4);
+    set('unread_count', 0);
+  };
+  set('offer_after', lab.b.clock.now() + 400 * DAY);
+  for (let i = 0; i < 12; i++) await day();
+  const trials = () =>
+    lab.b.read((r) =>
+      r
+        .prepare(
+          "SELECT id, automation, occurrence_id, link_tools, spent_micro FROM runs WHERE source = 'bot'",
+        )
+        .all([]),
+    );
+  assert.deepEqual(trials(), []);
+  return { lab, set, day, trials };
+}
+const reads = (ctx: RunContext): ReturnType<Script> => {
+  ctx.commit((x) => void ctx.takeInputs(x));
+  return { state: 'nothing_to_do' };
+};
+
+test('trial.budget: a trial spends the money of its routine, and ends where that does', async (t) => {
+  const refusals: string[] = [];
+  const { set, day, trials } = await ripe(t, (ctx) => {
+    ctx.commit((x) => void ctx.takeInputs(x));
+    const first = reserve(ctx, 20_000);
+    assert.ok(first.ok);
+    ctx.budget.settle(first.id, usage(20_000));
+    const second = reserve(ctx, 20_000);
+    if (!second.ok) refusals.push(second.limit);
+    return { state: 'nothing_to_do' };
+  });
+  set('per_day_micro', 30_000);
+  set('offer_after', null);
+  await day();
+  const [trial, ...more] = trials();
+  assert.deepEqual(more, []);
+  assert.deepEqual(
+    [trial?.['automation'], trial?.['occurrence_id'], trial?.['spent_micro']],
+    ['shop', null, 20_000],
+  );
+  assert.match(String(trial?.['link_tools']), /system\.try/);
+  assert.deepEqual(refusals, ['automation']);
+});
+
+test('trial.budget: none begins while the routine has no money left for the day', async (t) => {
+  const { set, day, trials } = await ripe(t, reads);
+  set('per_day_micro', 0);
+  set('offer_after', null);
+  await day();
+  assert.deepEqual(trials(), []);
+  set('per_day_micro', 250_000);
+  await day();
+  assert.equal(trials().length, 1, 'it is looked at again the next day');
+});
+
+test('trial.stop: what stops a routine keeps its trial from beginning and from going on', async (t) => {
+  const { lab, set, day, trials } = await ripe(t, reads);
+  const holds = lab.b.port('holds');
+  set('offer_after', null);
+  lab.b.tx((x) => holds.add(x, id(), 'owner'));
+  await day();
+  assert.deepEqual(trials(), [], 'none begins for one that is paused');
+  lab.b.tx((x) => holds.end(x, id(), 'owner'));
+  await day();
+  const [trial] = trials();
+  assert.ok(trial);
+  /** What the engine asks before a run is taken up, and before it goes on after a wait. */
+  const stops = (): [why: string | null | undefined, isOver: boolean] =>
+    lab.b.tx((x) => {
+      const run = readRun(x, String(trial['id']));
+      return [automationGate()?.(x, run), isReplaced(x, run)];
+    });
+  assert.deepEqual(stops(), [null, false]);
+  lab.b.tx((x) => holds.add(x, id(), 'owner'));
+  assert.deepEqual(stops(), ['held', true]);
+  lab.b.tx((x) => holds.end(x, id(), 'owner'));
+  set('enabled', 0);
+  assert.deepEqual(stops(), ['disabled', true]);
+});

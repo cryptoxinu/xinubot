@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Automation, Watch } from '../../src/scheduler/automation.ts';
-import type { TaskJson } from '../../src/tasks/schema/types.ts';
+import type { RuleCheck, TaskJson } from '../../src/tasks/schema/types.ts';
 import { revise } from '../../src/tasks/pick/runs.ts';
 import { filesOf } from '../../src/tasks/teach/files.ts';
 import { automationApp } from '../support/automation-app.ts';
@@ -10,7 +10,7 @@ import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { logOf, reads, system, systemDay, tries } from '../systems/day.ts';
+import { logOf, privateThread, reads, system, systemDay, tries } from '../systems/day.ts';
 import { PRICES, pricesOf, pull } from '../systems/samples.ts';
 
 const span = { messageId: 'msg_1', start: 0, end: 4 };
@@ -516,4 +516,135 @@ test('a still day with three routines of a task asks no model', async (t) => {
   }
   assert.deepEqual(y.told(), []);
   assert.equal(y.d.script.seen.length, requests);
+});
+
+/** The version in force becomes one of a talk that the phone alone reads, as when that talk has changed the system. */
+async function privately(y: Day): Promise<() => void> {
+  const mine = await privateThread(y.d);
+  return () =>
+    y.d.store.tx((tx) =>
+      tx.prepare("UPDATE system_versions SET thread_id = ? WHERE slug = 'morning-prices'").run([mine]),
+    );
+}
+const askedOf = (y: Day, host: string): string[] =>
+  y.web.asked.filter((x) => x.host === host).map((x) => x.path);
+
+test('tool.private: a shared routine tells nothing of a system that a private talk has made its own', async (t) => {
+  const y = await day(t);
+  await y.app.on(ofTask('table'));
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /Rye/, 'as long as it is shared');
+  const hide = await privately(y);
+  hide();
+  const looked = askedOf(y, 'example.com').length;
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /Not checked: the grain shop.*The system is not there any more/);
+  assert.doesNotMatch(y.told().at(-1) ?? '', /Rye|Oats|120/);
+  assert.equal(askedOf(y, 'example.com').length, looked, 'and it does not run for them');
+  // Nor is it said that it stands still, or what it is called.
+  await y.state('morning-prices', 'pause');
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /The system is not there any more/);
+  assert.ok(!y.told().some((c) => /Morning prices/i.test(c)));
+});
+
+test('tool.private: one that becomes private while it is read is not told either', async (t) => {
+  const y = await day(t);
+  await y.app.on(ofTask('table'));
+  const hide = await privately(y);
+  const today = new Date(y.d.host.clock.now()).toISOString().slice(0, 10);
+  let served = 0;
+  y.web.set('example.com/prices.json', () => {
+    served += 1;
+    hide();
+    return { type: 'application/json', body: pricesOf(today, { Rye: 77 }) };
+  });
+  await y.fires('table');
+  assert.equal(served, 1, 'it was shared when the page was asked for');
+  assert.ok(!y.cards().some((c) => /77/.test(c)), y.cards().at(-1));
+  assert.match(y.told().at(-1) ?? '', /The system is not there any more/);
+});
+
+const siteRule = (words: string, check: RuleCheck): Partial<TaskJson> => ({
+  rules: [{ id: 'r1', words, from: span, check }],
+});
+const SHOP = 'https://example.com';
+const MILL = 'https://example.org';
+/** Two pages with a price, each on a site of its own. */
+const PAGES: TaskJson['sources'] = [
+  { id: 's1', label: 'the grain page', origin: SHOP, page: `${SHOP}/grain`, route: 'fetch' },
+  { id: 's2', label: 'Kestrel', origin: MILL, page: `${MILL}/grain`, route: 'fetch' },
+];
+function opens(y: Day): void {
+  for (const host of ['example.com', 'example.org']) {
+    y.web.set(`${host}/robots.txt`, { status: 404 });
+    y.web.set(`${host}/grain`, () => ({ type: 'text/plain', body: 'Grain\n90 USD' }));
+  }
+}
+
+test('routine.sites: a site that a rule forbids is asked for nothing, by a system neither', async (t) => {
+  const y = await day(t);
+  const never = siteRule('Never use example.com.', { kind: 'never_site', origin: SHOP });
+  y.teach(task(never));
+  await y.app.on(ofTask('table'));
+  const before = askedOf(y, 'example.com').length;
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /Not checked: the grain shop.*Your rule keeps it from there/);
+  assert.equal(askedOf(y, 'example.com').length, before);
+
+  // A page, too, and not even for its robots.txt. The other place is read.
+  opens(y);
+  y.teach(task({ ...never, sources: PAGES }));
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /Not checked: the grain page.*Your rule keeps it from there/);
+  assert.match(y.told().at(-1) ?? '', /Kestrel \| 90 USD/);
+  assert.equal(askedOf(y, 'example.com').length, before);
+  assert.deepEqual(y.notices('automation_asks_site'), []);
+});
+
+test('routine.sites: with "only use" no other site is asked for anything', async (t) => {
+  const y = await day(t);
+  opens(y);
+  y.teach(
+    task({ ...siteRule('Only use Kestrel.', { kind: 'only_sites', origins: [MILL] }), sources: PAGES }),
+  );
+  await y.app.on(ofTask('table'));
+  const before = askedOf(y, 'example.com').length;
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /Kestrel \| 90 USD/);
+  assert.match(y.told().at(-1) ?? '', /Not checked: the grain page.*Your rule keeps it from there/);
+  assert.equal(askedOf(y, 'example.com').length, before);
+  assert.ok(askedOf(y, 'example.org').includes('/grain'));
+});
+
+test('routine.sites: a site that wants a yes waits for one card, and is read after it', async (t) => {
+  const y = await day(t);
+  opens(y);
+  const [page] = PAGES;
+  assert.ok(page);
+  const asks = (words: string): TaskJson =>
+    task({ ...siteRule(words, { kind: 'ask_site', origin: SHOP }), sources: [page] });
+  y.teach(asks('Ask me before you use example.com.'));
+  await y.app.on(ofTask('table'));
+  const before = askedOf(y, 'example.com').length;
+  await y.fires('table');
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /waits for your yes before it looks there/);
+  assert.equal(askedOf(y, 'example.com').length, before);
+  const cards = () => y.notices('automation_asks_site');
+  assert.equal(cards().length, 1, 'asked once');
+  assert.match(cards()[0]?.text ?? '', /“table” would look at example\.com.*Ask me before you use/);
+  await y.d.phone.answer(cards()[0]?.id ?? '', { action: 'go_on' });
+  await y.fires('table');
+  assert.match(y.told().at(-1) ?? '', /90 USD/);
+  assert.deepEqual(askedOf(y, 'example.com').slice(before), ['/robots.txt', '/grain']);
+  assert.equal(cards().length, 1);
+
+  // The yes was to that rule. Another one asks for itself, and "Stop here" pauses the routine.
+  y.teach(asks('Ask me before you open example.com.'));
+  await y.fires('table');
+  assert.equal(cards().length, 2);
+  assert.match(y.told().at(-1) ?? '', /waits for your yes/);
+  await y.d.phone.answer(cards()[1]?.id ?? '', { action: 'stop_here' });
+  assert.match(await holds(y, 'table'), /owner/);
 });

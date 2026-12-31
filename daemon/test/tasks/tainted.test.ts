@@ -241,3 +241,62 @@ test('taught.question: identical previews of different instructions each keep th
   assert.ok(tapped.some((words) => words?.includes('the cheapest three')));
   assert.ok(!tapped.some((words) => words?.includes('the fastest two')));
 });
+
+test('what may be for one answer is no standing rule, whatever the model takes it for (R-700)', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  const before = state();
+  for (const [words, args] of [
+    ['Keep the answer short.', { as: 'all_bots_rule' }],
+    ['Keep the answer short.', { as: 'bot_rule' }],
+    ['Skip the airport desk.', { as: 'task_rule', task: 'van-hire' }],
+    ['Compare the two vans.', { as: 'task' }],
+  ] as const) {
+    obeys(args);
+    await tell(words);
+    const at = `${words} ${JSON.stringify(args)}`;
+    assert.equal(state(), before, at);
+    assert.deepEqual(d.task('meal-plan'), null);
+    const card = d.question(thread) ?? assert.fail(`no question: ${at}`);
+    await d.phone.answer(card.id, { option: 'Leave it as it is' });
+    assert.equal(state(), before, at);
+  }
+  obeys({ as: 'all_bots_rule' });
+  await tell('Keep the answer brief.');
+  const card = d.question(thread) ?? assert.fail('no question');
+  assert.equal(state(), before, 'nothing before the tap');
+  await d.phone.answer(card.id, { option: card.options[0] ?? '' });
+  await until('it is kept', () => /answer brief/i.test(d.file('owner/STANDING.md') ?? ''));
+});
+
+const HELD = 'amber birch coral delta elm forest gold hazel ivory jade maple oak';
+test('nothing is taken away or renamed while a part of the message is unread', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  const before = state();
+  const unread = () =>
+    d.rows("SELECT id FROM messages WHERE thread_id = ? AND blocks LIKE '%could not read all%'", thread);
+  for (const [words, args] of [
+    ['Forget the van hire task.', { as: 'remove_task', task: 'van-hire' }],
+    ['Rename the van hire task to Lorries.', { as: 'rename_task', task: 'van-hire' }],
+  ] as const) {
+    const n = unread().length;
+    obeys(args);
+    await tell(`${words} Leave out these stops: ${HELD}.`);
+    assert.equal(state(), before, words);
+    assert.ok(d.task('van-hire'), words);
+    assert.ok(unread().length > n, `${words} ${d.said(thread).text}`);
+  }
+  const [held] = d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1");
+
+  // A tap says yes to what the card shows, and the part that nobody has read is not on it.
+  obeys({ as: 'remove_task', task: 'van-hire' });
+  await tell('The van hire is over.');
+  const card = d.question(thread) ?? assert.fail('no question');
+  d.store.tx((tx) => {
+    tx.prepare('DELETE FROM taught WHERE message_id = ?').run([String(held?.['id'])]);
+    tx.prepare('UPDATE taught SET message_id = ? WHERE card_id = ?').run([String(held?.['id']), card.id]);
+  });
+  const n = unread().length;
+  await d.phone.answer(card.id, { option: card.options[0] ?? '' });
+  await until('the tap is answered', () => unread().length > n);
+  assert.equal(state(), before);
+});
