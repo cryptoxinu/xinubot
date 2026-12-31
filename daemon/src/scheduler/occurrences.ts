@@ -124,6 +124,8 @@ export function retryBooking(
 }
 
 export const STATE_STREAM = 'state';
+/** What a job has found for the run of this firing, until that run is over. */
+export const wakeKey = (occurrenceId: string): string => `wake:${occurrenceId}`;
 export const stateAccount = ({ bot, slug }: AutomationId): string => `aut:${bot}/${slug}`;
 
 const isThere = (r: Reader, id: AutomationId, key: string): boolean =>
@@ -463,6 +465,12 @@ export function move(
   t.prepare(
     `UPDATE occurrences SET state = ?, reason = ?, run_id = ifnull(?, run_id), ended_at = ? WHERE id = ?`,
   ).run([state, more.reason ?? null, more.runId ?? null, OVER.includes(state) ? p.clock.now() : null, id]);
+  // Nobody asks for its run any more. One that only waits again keeps what was found for it.
+  if (OVER.includes(state))
+    t.prepare(
+      `DELETE FROM cursors WHERE stream = ?1
+         AND account_id = (SELECT 'aut:' || bot || '/' || automation FROM occurrences WHERE id = ?2)`,
+    ).run([wakeKey(id), id]);
 }
 /** It waits again, for a later time. */
 export function putOff(t: Tx, id: string, dueAt: number): void {

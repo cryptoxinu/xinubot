@@ -51,6 +51,7 @@ export function triggersModule(o: {
         host: () => h.optional('fileParts')?.host?.() ?? h.port('helper'),
         dataRoot: o.dir.root,
       });
+      h.provide('ownPlaces', places);
       const mine = new Watcher(h.clock, {
         refresh: () => places.refresh(),
         host: () => h.port('triggerHost'),

@@ -1677,7 +1677,7 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
-/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did.
+/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did. `keeps`: it is instead the key of a system for the site that `once` names. The helper keeps it for the requests of that system to that site alone, there is no page, and no bot, code or model has it.
 public struct SecretFormCard: Codable, Sendable, Equatable {
   public var itemKind: VaultKind
   public var fields: [VaultFieldShown]
@@ -1687,8 +1687,9 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
   public var saved: VaultChip?
   public var once: String?
   public var given: Bool?
+  public var keeps: Bool?
 
-  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil, once: String? = nil, given: Bool? = nil) {
+  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil, once: String? = nil, given: Bool? = nil, keeps: Bool? = nil) {
     self.itemKind = itemKind
     self.fields = fields
     self.why = why
@@ -1697,6 +1698,7 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
     self.saved = saved
     self.once = once
     self.given = given
+    self.keeps = keeps
   }
 }
 
