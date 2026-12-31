@@ -362,7 +362,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | # | Rule |
 |---|---|
 | 75 | A source's `items` and `account` are ids. The plan lists them; in the note, the line that names one opens the vault's own control of three. A code is shown by its last two characters and never more. |
-| 76 | Before any site is opened, the run asks L82a for every item it will need. Items on "Ask me" raise their cards together; the sources whose items were approved go first; one unanswered makes its source `needs_you`. |
+| 76 | Before any site is opened, the run asks L82a for every item it will need. Items on "Ask me" raise their cards together; the sources whose items were approved go first; one unanswered makes its source `needs_you`. As built (1954) a code is asked for when its field is reached, not before the first site is opened. |
 | 77 | "Always at [site]" under the receipt is L82a's `vault_choice` for the items of the task at their own places: one sheet, one Face ID where E15 allows it. A task holds no choice of its own. |
 | 78 | A code is filled by L82a only into its company's site. A code that is not kept, or that came from content and was not kept by the owner, is never used. |
 | 79 | Code refuses a sign-in at a source's site with any account but the one named, and reads L17's identity check before the first read. |
@@ -397,8 +397,8 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 97 | "Show me" starts L54's take with `record: true` and the scope `full` in the signed body: one Face ID, the same as any take. The bar "Recording steps" with "Stop" is drawn by the view for as long as it lasts (L54 rule 46). This slice registers the one recorder (`registerRecorder`); with the module `tasks` off there is none and the button is not drawn. |
 | 98 | The recorder takes what the judge hands it and reads nothing else: for the one tab of the take, each of the owner's applied acts as origin, path, role, label and kind of act, and the text of a field only when the source did not mark it secret (L54 rule 44). It asks the browser for nothing and sees no frame. |
 | 99 | Never recorded: a frame; a password, code or card field; another tab, window or origin he opened; the clipboard; timing; pointer paths. A sign-in is one step, "signs in", bound to `sign_in(account)`. |
-| 100 | The recording lives in memory and in one sealed row for at most 30 minutes after the take, and is deleted when the task is made or the time is up. |
-| 101 | When he stops, `write` runs with the recording as a run record; typed examples become inputs and are shown on his device only. The answer asks for what is missing. |
+| 100 | The recording lives in memory alone for at most 30 minutes after the take, and is dropped when the task is made, the owner says no or the time is up (1956). A restart loses it, and the card then says so. |
+| 101 | When he stops, code turns the recording into a task with no model request; typed examples become inputs and are shown nowhere (1956). One card names what would be kept, and nothing is kept before his yes. The receipt asks for what is missing. |
 | 102 | Steps he showed are unproved learned steps: rule 87 applies at the first run. |
 | 103 | A take without `record` records nothing, as today. |
 
