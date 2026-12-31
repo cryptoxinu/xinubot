@@ -11,6 +11,7 @@ struct DevicePage: View {
   let roster: RosterModel
   @Environment(Client.self) private var client: Client?
   @Environment(\.macOptions) private var macOptions
+  @Environment(\.workJournal) private var workJournal
   @AppStorage(ShowTime.key) private var seconds = VaultDesk.usualTime
 
   var body: some View {
@@ -25,6 +26,8 @@ struct DevicePage: View {
         NoticesCard(workspace: workspace, stage: stage)
         AlarmsCard(workspace: workspace, stage: stage)
         if let macOptions { MacOptionsCard(options: macOptions) }
+        if macOptions != nil { MacFileSwitch().padding(Space.l).ground(.card) }
+        if let workJournal { workJournal() }
         showTime.padding(.horizontal, Space.page).padding(.top, Space.xl)
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
         AddMac(workspace: workspace, stage: stage)

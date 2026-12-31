@@ -66,6 +66,7 @@ import Testing
 @Suite struct MarkedTextTests {
   @Test(arguments: [
     "\u{202E}", "\u{200B}", "\u{2066}", "\u{FEFF}", "\u{00AD}", "\u{E0041}", "\u{7}",
+    "\u{FE00}", "\u{FE0D}", "\u{FE0E}", "\u{FE0F}",
   ])
   func hiddenCharactersBecomeMarks(character: String) {
     let pieces = MarkedText.pieces("pay\(character)me")
@@ -73,7 +74,12 @@ import Testing
     #expect(String(MarkedText.attributed("pay\(character)me").characters).contains("["))
   }
 
-  @Test(arguments: ["Grüße, 你好 👨‍👩‍👧 ❤️ 🏴󠁧󠁢󠁥󠁮󠁧󠁿", "line\nline\ttab"])
+  @Test func repeatedSelectorsAreVisible() {
+    #expect(MarkedText.legible("☀️\u{FE0F}\u{FE00}") == "☀️[hidden U+FE0F][hidden U+FE00]")
+    #expect(MarkedText.hasMarks("a\u{FE00}b\u{FE00}"))
+  }
+
+  @Test(arguments: ["Grüße, 你好 👨‍👩‍👧 ❤️ 🏴󠁧󠁢󠁥󠁮󠁧󠁿", "line\nline\ttab", "☀️ 👩🏽‍💻 1️⃣ 🏳️‍🌈"])
   func ordinaryTextHasNone(text: String) {
     #expect(MarkedText.pieces(text) == [.plain(text)])
   }

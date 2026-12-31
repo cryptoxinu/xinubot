@@ -115,7 +115,7 @@ test('trips.gate: a refusal before sending delays the same retry without spendin
   assert.deepEqual(lab.states(), ['failed', 'coalesced', 'nothing_to_do']);
 });
 
-test('trips.gate: a follow-up that spent money still stops at the second budget hit', async (t) => {
+test('trips.gate: a follow-up that spent money ends at its budget again, is told once for both, and nothing is held', async (t) => {
   const { lab, restore } = await interrupted(t);
   assert.equal(lab.stored().budgetHits, 1);
   restore();
@@ -135,8 +135,9 @@ test('trips.gate: a follow-up that spent money still stops at the second budget 
   assert.equal(lab.stored().budgetHits, 2);
   assert.deepEqual(
     lab.stored().holds.map((h) => h.cause),
-    ['budget'],
+    [],
   );
+  assert.equal(lab.notices('automation_budget').length, 1);
   assert.equal(lab.runs().length, 2);
 });
 

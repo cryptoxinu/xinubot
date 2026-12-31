@@ -16,7 +16,7 @@ import type {
 } from './types.ts';
 
 /** Rises with any change of a rule. The version of the lists comes to it, so that both show in `drafts.lint_version`. */
-const RULES_VERSION = 3;
+const RULES_VERSION = 4;
 export const lintVersion = (lists: Pick<Antislop, 'version'>): number => RULES_VERSION * 1000 + lists.version;
 
 /** With fewer exemplars than this nothing says how long the owner writes. */
@@ -24,6 +24,8 @@ const THIN = 3;
 
 export interface LintInput {
   text: string;
+  /** A routine wrote its own brief. Its owner did not supply those sentences. */
+  isRoutine?: boolean;
   /** Only of a task that writes one. */
   subject?: string;
   voice: Voice;
@@ -118,7 +120,8 @@ export function lint(
   };
   const failures = RULES.flatMap(([rule, fn]) =>
     fn(checked)
-      .filter((f) => rule === OF_ITSELF || !isGiven(checked, f))
+      // Only words explicitly kept verbatim excuse a routine's copy. LN-10 already leaves those out.
+      .filter((f) => rule === OF_ITSELF || (rule === 'LN-10' && i.isRoutine === true) || !isGiven(checked, f))
       .map((f): LintFailure => ({ rule, ...f, found: f.found.trim().slice(0, 200) })),
   );
   return {

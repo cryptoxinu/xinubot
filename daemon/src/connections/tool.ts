@@ -70,7 +70,7 @@ export function connectionsTool(p: {
   const services = (r: Reader): Nameable[] => nameables(p.connections().services(r));
 
   function state(r: Reader, service: string | undefined, ctx: ToolContext): ToolResult {
-    const rows = p.connections().inSpace(r, ctx.space);
+    const rows = p.connections().inSpace(r, ctx.space, ctx.bot);
     if (service === undefined) return answer({ connections: rows.map(told) }, ctx);
     const match = serviceCalled(service, services(r));
     if (match.is === 'no_name') return refusedAs('by_address');
@@ -87,7 +87,7 @@ export function connectionsTool(p: {
     const all = services(t);
     const match = serviceCalled(service, all);
     if (match.is === 'no_name') return refusedAs('by_address');
-    const rows = p.connections().inSpace(t, ctx.space);
+    const rows = p.connections().inSpace(t, ctx.space, ctx.bot);
     const ofName = rows.filter((c) => isCalled(c, service));
     if (match.is === 'none' && ofName.length === 0) return answer(unknown(match.nearest), ctx);
     if (match.is === 'several' && ofName.length === 0) return answer(several(match.services), ctx);

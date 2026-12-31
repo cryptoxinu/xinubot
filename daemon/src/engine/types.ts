@@ -81,6 +81,8 @@ export interface Run {
 
 /** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
 export interface AutomationWork {
+  /** Separate events can ask the same question about different things. */
+  isEvent?: true;
   /** `<tool>`, `<tool>.<operation>` or `mcp:<server>`. Its runs have no others, beside those that tell the owner. */
   tools: string[];
   perRunMicro: number;
@@ -468,7 +470,11 @@ export interface LinkedRunsPort {
   /** What the root of this run may still give away: its limit, less what is spent and what its children may still spend. */
   left(r: Pick<Tx, 'prepare'>, runId: string): number;
   /** News for whoever works in the thread of that run; when nobody does, for a run of its own. */
-  tell(t: Tx, runId: string, input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' }>): void;
+  tell(
+    t: Tx,
+    runId: string,
+    input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' | 'mac_job' }>,
+  ): void;
   /** The call that waited for this run goes on without it: its end comes as an input. */
   answerLater(t: Tx, runId: string): void;
   /** In the caller's transaction: the run and all below it start nothing more. `EngineControl.cancel` has to follow. */
@@ -502,6 +508,8 @@ export interface RunPlanner {
 /** As what a run in legs waits with `needs: limit`. `provider`: no model answers now, and it goes on by itself. */
 export type HoldReason = 'budget' | 'deadline' | 'no_progress' | 'paused' | 'mandate';
 export const PROVIDER = 'provider';
+/** Why a run ended that has waited for a model for as long as it may. */
+export const NO_MODEL = 'no_model';
 /** The way of a run in legs from one leg to the next, for its worker. Each part stands after a crash. */
 export interface Legs {
   /** The leg that is over while the next one is not open. Null: the present one goes on. */
@@ -522,6 +530,8 @@ export type InputEvent =
   | { kind: 'child'; runId: string; state: RunState }
   /** A task that this run or one before it in the thread handed on has ended. */
   | { kind: 'task'; taskId: string }
+  /** Something that a run of this thread had left running in the bot's own Mac has ended (L60c). */
+  | { kind: 'mac_job'; jobId: string; restart?: true }
   /** A word of the run above to its child. */
   | { kind: 'peer'; messageId: string }
   | { kind: 'decision'; actionId: string; result: string }

@@ -230,8 +230,11 @@ private let makers: [String: [String]] = {
     #expect(mutation.body["version"] == .integer(1))
 
     let pieces = RuleText.pieces(rule)
-    #expect(pieces.first == .words("When") && pieces.last == .words("."))
-    #expect(pieces.count == 7)
+    #expect(
+      pieces == [
+        .words("When"), .pill(rule.spans[1], 1), .words(", turn"), .pill(rule.spans[4], 4),
+        .pill(rule.spans[6], 6), .words("."),
+      ])
     #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
     let span = rule.spans[4]
     let other = try #require(span.choices?.last)
@@ -597,7 +600,7 @@ private let makers: [String: [String]] = {
     }
     #expect(titles([.lookAgain, .notThere]) == ["Look again", "It is not there"])
     #expect(titles([.lookAgain, .notDone]) == ["Look again", "It was not done"])
-    #expect(titles([.iKnowThem, .ack]) == ["I know them", "OK"])
+    #expect(titles([.iKnowThem, .ack]) == ["I know them", "Got it"])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
@@ -793,6 +796,15 @@ private let makers: [String: [String]] = {
     for body in [Samples.files(chosen: "1-1"), Samples.files(isEmpty: true)] {
       #expect(FilesModule.actions(try card(body), CardStatus()).isEmpty)
     }
+  }
+
+  @Test func aMacThatFellAsleepCanBeWaitedForOrStopped() throws {
+    var model = try card(Samples.files(isEmpty: true))
+    model.looked = [LookedPlace(label: "Desk", mac: "desk", state: .timedOut, found: 0)]
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["look_when_on"])
+    model.looked[0].waiting = true
+    #expect(FilesModule.actions(model, CardStatus()).map(\.id) == ["none"])
+    #expect(FilesModule.silent(model).first?.contains("reconnects") == true)
   }
 
   @Test func theDraftAndWhomItGoesToStandWithTheFiles() throws {

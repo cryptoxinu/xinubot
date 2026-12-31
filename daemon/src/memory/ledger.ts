@@ -25,7 +25,7 @@ import {
   spoken,
 } from './predicates.ts';
 import { lineOf, tie, untie } from './rivals.ts';
-import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
+import { HIDDEN, SAID_SHORT, between, isShort, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
 /** The value of a key that the owner said is no longer so. */
@@ -184,7 +184,8 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    const rivals = owner && clean.validTo === undefined && clean.alone !== true ? this.#rivals(t, clean) : [];
+    const mayDispute = owner && clean.validTo === undefined && clean.alone !== true;
+    const rivals = mayDispute ? this.#rivals(t, clean) : [];
     let there =
       (owner ? null : this.#counts(t, this.#sides(t, clean), clean)) ??
       this.inForce(t, clean) ??
@@ -229,6 +230,7 @@ export class Ledger {
     }
     if (owner) {
       if (clean.validTo === undefined && this.#isKept(t, there, clean)) {
+        if (mayDispute && there !== null && !rivals.some((x) => x.id === there?.id)) rivals.push(there);
         there = this.#ending(t, clean);
         clean = { ...clean, predicate: this.#freeKey(t, clean) };
       }
@@ -250,6 +252,26 @@ export class Ledger {
     if (clean.direct === true && against === null)
       return { status: 'applied', id: this.#insert(t, clean, null) };
     return this.#propose(t, clean, against);
+  }
+
+  /**
+   * The owner has said a thing of which this row says more, and the row is not their own word: its dose is that of an
+   * import. It stays as it is, and what they said is kept behind it, to hold by itself where the row goes with what had
+   * brought it.
+   */
+  sayShort(t: Tx, id: string, f: NewFact): void {
+    const [there, clean] = [this.read(t, id), this.#cleaned(t, f)];
+    if (there === null || isTombstoned(t, clean, clean.saidAt ?? clean.validFrom))
+      throw new XinuError('conflict', 'the owner had this forgotten');
+    const short = this.#insert(t, clean, Math.max(clean.validFrom, there.validFrom), id);
+    this.audit(t, { op: SAID_SHORT, target: short, after: id, origin: 'owner', runId: f.runId });
+  }
+  /** What the owner has said so of this row until now. */
+  saidShort(r: Reader, id: string): Fact[] {
+    return r
+      .prepare(`SELECT f.* FROM facts f WHERE f.superseded_by = ? AND ${isShort('f')} ORDER BY f.n`)
+      .all([id])
+      .map(factOf);
   }
 
   /**
@@ -348,7 +370,10 @@ export class Ledger {
     const row = f.instead === undefined ? null : this.read(r, f.instead);
     return row !== null && row.validTo === null && isOneMatter(row, f) ? row : null;
   }
-  /** Whether what stands under the key of a new fact says something else and was not named by it. */
+  /**
+   * Whether what stands under the key of a new fact says something else and was not named by it. What is not the owner's own
+   * gives way to their word, but not a dose: there only their tap changes a row.
+   */
   #isKept(r: Reader, there: Fact | null, f: NewFact): boolean {
     return (
       there !== null &&
@@ -411,10 +436,10 @@ export class Ledger {
   matching(r: Reader, f: NewFact): Fact | null {
     return this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f);
   }
-  /** Whether this is among what holds of its key, also as one of two values that nobody has settled. */
-  isKnown(r: Reader, f: NewFact): boolean {
+  /** The row that says this already, among all that holds of its key: also one of two values that nobody has settled. */
+  known(r: Reader, f: NewFact): Fact | null {
     const there = this.matching(r, f);
-    return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value);
+    return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value) ? there : null;
   }
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
   against(r: Reader, f: NewFact): Fact | null {

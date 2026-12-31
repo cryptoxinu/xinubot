@@ -269,8 +269,15 @@ export class Intake {
     return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };
   }
 
-  /** One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. */
-  async takeTyped(input: Omit<TakeInput, 'blocks'>, typed: Typed): Promise<Taken> {
+  /**
+   * One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. `isNew`: it is an item
+   * of its own, whatever the vault holds already.
+   */
+  async takeTyped(
+    input: Omit<TakeInput, 'blocks'>,
+    typed: Typed,
+    { isNew = false }: { isNew?: boolean } = {},
+  ): Promise<Taken> {
     const texts = typed.fields.map((f) => f.value);
     const fields = typed.fields.map((f, block) => ({
       ...{ name: f.name, secret: isSecretField(typed.kind, f.name) },
@@ -281,7 +288,7 @@ export class Intake {
     // The site is read as it would be in a message, from words that hold no value.
     const words = [...texts.map(() => ''), typed.site ?? ''];
     const blocks = words.map((text): MessageBlock => ({ type: 'text', text, inputKind: 'typed' }));
-    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group]);
+    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group], { isFile: isNew });
     const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
     return {
       threadId: input.thread,

@@ -24,7 +24,7 @@ public enum Asked: Sendable, Equatable {
            xinu-install list
            xinu-install stop <number> | start <number>
            xinu-install limits <number> [--disk-gb <n>] [--peak-mb <n>] [--runs <n>]
-           xinu-install place <number> <Xinu Host.app> | place --back <number>
+           xinu-install place <number> </path/to/Xinu-Host.dmg> | place --back <number>
            xinu-install remove [--discard] <number>
     """
 
@@ -462,11 +462,20 @@ public final class Command {
       "  memory now \(seen.map { String($0.memoryMB) } ?? "?") MB, at its peak \(seen.map { String($0.peakMB) } ?? "?") of \(record.limits.peakMB) MB, stops in the last day \(seen.map { String($0.stops.count) } ?? "?")"
     )
     talk.say("  last copy left this Mac \(status?.carriedAt.map(Self.time) ?? "?")")
+    if let ready = status?.ready, ready.version != status?.appVersion, !isMismatch(record) {
+      talk.say("  ready for \(ready.version), SHA-256 \(ready.digest)")
+    }
     let journal = Journal.read(paths, n)
     if journal?.isBack == true, journal?.isSettled != true {
       talk.say("  a way back was begun and is not finished. Run `place --back \(n)` again")
-    } else if journal?.step == .placed {
-      talk.say("  a new version was put in place and has not said that it runs")
+    } else if let journal, journal.isBack != true,
+      journal.step == .placed || (journal.step == .stopped && placed(n) == journal.to)
+    {
+      if status?.state != .running || status?.appVersion != journal.to
+        || (status?.at ?? 0) < journal.at
+      {
+        talk.say("  a new version was put in place and has not said that it runs")
+      }
     }
   }
 }

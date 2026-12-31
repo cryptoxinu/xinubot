@@ -55,13 +55,8 @@ const words = new Registry<string, string>('words of a hold');
 export const registerHoldWords = (cause: string, text: string): void => words.add(cause, text);
 const WORDS: Readonly<Record<string, string>> = {
   owner: 'You paused it.',
-  budget: 'It reached its budget twice.',
   restore: 'Xinu Bot was restored from a backup. Start it again to let it run.',
-  unread: 'Its last three results were not opened. It goes on once you open one.',
-  failures: 'It failed ten times in a row.',
   mandate: 'The mandate that it works under does not count any more.',
-  check_failed: 'Its check failed, and so did the repair.',
-  model: 'The model that was chosen for it is gone.',
   device: 'A device that was never yours made or changed it. Start it again only if you want it.',
   [DEVICE_REMOVED]: 'The device that it was for was removed.',
   'account:': 'One of its connections does not work or is paused.',
@@ -115,15 +110,7 @@ export const LOOP = 'house_loop';
 const OF_THE_HOUSE: readonly string[] = ['house_away', 'house_no_answer'];
 
 /** Causes that end by nothing but the owner's word. */
-export const WAITS_FOR_OWNER: readonly string[] = [
-  'budget',
-  'failures',
-  'restore',
-  'check_failed',
-  'model',
-  'device',
-  LOOP,
-];
+export const WAITS_FOR_OWNER: readonly string[] = ['restore', 'device', LOOP];
 /** Those that stand until the owner starts them, and whose card they have put away. */
 export const waitingForOwner = (r: Reader): Stored[] =>
   automationsWhere(r, "enabled = 1 AND holds <> '[]'").filter((s) => {

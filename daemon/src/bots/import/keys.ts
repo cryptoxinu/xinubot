@@ -59,6 +59,11 @@ export class Keys {
     ]);
   }
 
+  /** How a conversation began that is known by where it stood. A purge writes that down as well. */
+  putBegins(t: Tx, key: string, begins: readonly string[]): void {
+    t.prepare('UPDATE import_items SET said_begins = ? WHERE key = ?').run([JSON.stringify(begins), key]);
+  }
+
   put(t: Tx, key: string, proposalId: string | null): void {
     t.prepare(
       `INSERT INTO import_items (key, import_id, proposal_id, created_at) VALUES (?, ?, ?, ?)

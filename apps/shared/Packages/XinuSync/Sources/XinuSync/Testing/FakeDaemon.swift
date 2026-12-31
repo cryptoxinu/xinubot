@@ -987,6 +987,7 @@
         return try await answerInTry(method, named.copy, named.path, body, device)
       }
       let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
+      try checkPlugIn(method, path, fields)
       if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
@@ -1187,6 +1188,10 @@
         taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
       case ("GET", "vault", _): return try json(vault(words, asked, device))
+      case ("GET", "secrets", 3) where words[1] == "once":
+        guard let card = cards.first(where: { $0.id == words[2] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        return try json(SecretOnceAnswer(page: "https://sign-in.example/page"))
       case ("GET", _, _):
         guard
           let page = try page(
@@ -1554,6 +1559,16 @@
         }
         if let words = request.words, let chip { say(words, chip, device, request.clientOpId) }
         return try json(answer)
+      case ("secrets", _) where words[1] == "once" && words.count == 3:
+        guard let card = cards.first(where: { $0.id == words[2] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        update(card.id) {
+          if case .secretForm(var form) = $0.body {
+            form.given = true
+            $0.body = .secretForm(form)
+          }
+        }
+        resolve(card.id, by: device)
       case ("devices", "drop-approval"):
         let request = try read(DropApprovalRequest.self, body)
         guard words[1] == device, policy.keyId(of: device) == request.keyId else {

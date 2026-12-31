@@ -155,6 +155,15 @@
         itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
         why: "For the gate at the cabin.", bot: "poppy", outside: true))
 
+    /// Claude Code waits in the bot's own Mac for the code of its page.
+    public static func onceForm(given: Bool? = nil) -> CardRecord.Body {
+      .secretForm(
+        SecretFormCard(
+          itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
+          why: "To sign Claude Code in to your plan, in the bot's own Mac.", bot: "poppy",
+          once: "Claude", given: given))
+    }
+
     public static let table = CardRecord.Body.table(
       TableCard(
         title: "Three places to stay",
@@ -1285,7 +1294,7 @@
         ]
       case .secretForm:
         return [
-          Self.secretForm, Self.outsideForm,
+          Self.secretForm, Self.outsideForm, Self.onceForm(), Self.onceForm(given: true),
           .secretForm(SecretFormCard(itemKind: .note, fields: [], why: "")),
           .secretForm(
             SecretFormCard(

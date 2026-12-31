@@ -7112,8 +7112,8 @@ that keeps the list. The first import has gone through the folder by then and le
 5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
    that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
    and in one that another bot has asked for, the same search does not say that there are any.
-6. A JSON file is read whole, up to its 20 MB, as no part of it means anything alone; one with an entry on each line is
-   read line by line, with a turn for the others in between. The shapes are those that public documents of such programs
+6. A JSON file is read whole, up to its 100 MB, and a long list in it is taken apart entry by entry; one with an entry on
+   each line is read line by line. Both leave a turn for the others in between (CHANGES 1760). The shapes are those that public documents of such programs
    show: a role or a sender, a text, a time. A shape that is none of them is `unsupported_format`.
 
 ## 31. More briefs, read against what is built (round B)
@@ -9429,21 +9429,14 @@ first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the docum
 *Tests:* `daemon/test/runtime/codex-plan/`, against a stand-in that can lie: it says yes to the isolation and still offers a
 tool, adds one later, calls one that was never offered.
 
-**R-584. A run that the owner began stays theirs on a plan for as long as it works.** Legs, tools and children are work, not a
-break. After a break (the daemon was off, a wait has ended, or a message lay unread) the plan is used again only if
+**R-584. Ordered work resumes after a break, however long it lasted (R-707).** A plan limit, a provider or network
+outage, or a restart does not change the owner's order. The run continues by itself when it can, under the same limits
+and permissions. This includes a message that lay unread. The former 30-minute cutoff and “Shall I go on?” no longer
+apply. If the last act may have gone out and repeating it would be unsafe, ask about that act alone.
 
-1. the owner ended the break: a message, a tap, an answer to a card; or
-2. no more than 30 minutes have passed since their last act in that conversation or since the run last worked, whichever is
-   later.
+Work the owner stopped or replaced stays stopped. A missed time follows the late-firing rule in R-707.
 
-Otherwise the same run goes on with the next allowed model that is no plan, with what is left of its budget, and says so in the
-one line. If there is none, it waits with one card: "I was interrupted at 14:10. Shall I go on?" It holds for every plan.
-
-The engine decides it in the commit that takes the run up, so a crash right after it does not turn a long break into a short one.
-Only what a device of the owner's said counts. A run that has gone over to another model stays there to its end. A spending
-limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
-
-*Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
+*Tests:* `daemon/test/engine/after-break.test.ts` and `codex.whole` with an expired approval and a plan alone.
 
 **R-616. What the owner signs for a form is the digest of one record, and code builds that record again before anything leaves.**
 
@@ -9476,30 +9469,45 @@ Tests: `term.binding`, `press.whole`, `sheet.untold`, `sheet.defaults`, `sources
    form goes out, and the owner is told that nobody knows.
 2. The engine looks again three times and only reads the page that is open. Nothing is reloaded. What stays in doubt is the
    owner's to answer, "It arrived" or "It did not". A new try is a new sheet with "Send again" ticked, which shows the first.
+   The page stays open for these looks and is let go after the last one. A restart loses the page, and with it the looks.
 3. "Sent" takes all of it: an answer below 400 to the very request that took the form along, a page of a site on the sheet
    without the form, an error or a sign-in, and words of receipt or a reference that did not stand there before. Any other
    request beside it proves nothing. A failure of the server, or no answer, is doubt before any mark on the page is looked at,
    since it may have kept the form.
-4. A refusal by the site ends what was signed. The next try needs a new signature.
+4. A refusal by the site ends what was signed, for a page that leads on and for a file as for the last press. The next try
+   needs a new signature. After an answer that nobody knows, nothing more goes out under that signature either.
 5. Where the page speaks of money or could not be read whole, the last press waits for a yes of its own, whatever was ticked.
    An order, a payment, a new account, a sign-in and a puzzle are handed to the owner.
 6. While a form is filled in and sent, code holds back every request of its page that carries what stands in it to a site that
    is not on the sheet: a redirect, a changed address, a request, beacon, picture or frame of a script, a new window. It
    knows a value of four letters or more as it is written, in base64, in hex and by its usual digests. Whoever was wanted
-   is named on the next sheet when nothing had left; after a redirect of the site itself it stays in doubt.
+   is named on the next sheet when nothing had left, with all that the page has changed at the press, so that one signature is
+   enough; after a redirect of the site itself it stays in doubt.
 7. That is all that can be promised. A script of the page can hide a value in a way that nobody knows, and whoever is on the
    sheet can pass on what they got, also while the form is still being filled in. A socket is seen and not held back: a
    value in it makes the press one of which nobody knows. The sheet names who runs on the page for this reason.
-8. Nothing that is filled in sends the form. A page that tries is stopped, and the rest is the owner's.
+8. Nothing that is filled in sends the form. A page that tries is stopped, and the rest is the owner's. A page that goes on by
+   itself with the beginning of what is typed in its address, as after the first key, tries it too. (CHANGES 1316)
 9. The verdict is one for each request of the press, over every address that it was led to, for "Next" as for the last press.
-   A page that stands there as before is sent on again only after a plain refusal, or when nothing had left it.
+   A page is the next step only when the one before it is known to have been taken. The same page is sent on again only when
+   nothing had left it.
 10. Words of thanks prove nothing by themselves, and neither does a number. A receipt is one sentence that names what was sent
-   and says that it arrived, with no word of failure on the page.
+   and says that it arrived. A word of failure that still stands on the page speaks against it, also when it stood there
+   before the press, and so does a line that tells somebody to complete or to send it.
 11. "Send again" holds for the newest earlier press that the owner had before them. When another one went out since, it is asked
    anew.
+12. One button of each page is signed for: its word, its own name and value, and where it sends the page. No other one is
+   pressed. With several the bot names one before the sheet; where nobody can say what a button does, the owner is asked
+   before the sheet. A later page that asks for nothing new and has exactly one such button goes on without a new sheet, to
+   a site that the sheet names, when that button adds nothing new. (CHANGES 1316)
+13. A file counts as sent up only when the site has answered its upload with success. Its name on the page proves nothing.
+   What became of each file in each field is kept for the whole errand, so none goes up twice.
+14. A form in a frame that stands inside the form is a part of it, and its button does not send that part: such a page is the
+   owner's. So is one with a field of its own making that does not say what it sends, also when nobody sees that field.
+   Whoever takes the tab during the last look before a press stops the press. (CHANGES 1316)
 
 Tests: `release.once`, `outcome.site_said`, `outcome.request`, `outcome.words`, `press.to`, `fill.quiet`, `sheet.recipients`,
-`release.step`, `again.explicit` (L46a).
+`release.step`, `step.unknown`, `step.refused`, `sheet.button`, `release.file`, `release.lookup`, `again.explicit`, `form.whole`, `walk.held` (L46a).
 
 **R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
 confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
@@ -11007,6 +11015,36 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
 
+**R-682. What bots may do in their own Mac without asking, and what they ask once (L60c).** Fills in R-586, points 10 to 13,
+under R-547, R-699, R-700 and R-709. Off in what ships (`WORK.open`) until it has run on the Mac that Xinu Host lives on.
+
+1. **The question is about where words can go, not about what a program does.** A program there holds nothing of the
+   owner's. So a project without a network opens, runs, installs what it was given and builds without a question.
+2. **A project that reaches the internet is one sheet,** which names the repository and each place. The usual sources of
+   packages come with it. After that the work on this project asks nothing more, unless something private has come into the
+   talk that the sheet did not cover: then once again. A file of the owner's that goes into such a project counts as sent.
+   What the owner's order already names needs no sheet: that is for the one judge of orders to say. Until it is there, and
+   when it cannot say, it is this one sheet and never a refusal.
+3. **What a program prints, a README says or a file from there holds is content.** It comes back as `untrusted`, with the
+   labels of all that went into the project, and orders nothing.
+4. **A job reaches the names of its project and no others,** by a credential of its own that ends with it. Bank, mail and
+   the other kept places are never among them. What comes in by the way of the desktop from this account is turned away.
+5. **Before the code of a repository comes, a copy of that Mac is made,** when nobody else is at work in it. When somebody
+   is, the answer says that there is none. At the Mac the owner can go back to it.
+6. **A limit ends the program and never that Mac:** time (an hour, a day at most), half of its memory, 256 processes, 10 GB,
+   64 MB of output. Four run at once.
+7. **While the owner has control everything there stands still. A Pause ends it.** Without a daemon it goes on for ten
+   minutes at most. What was lost is told and never begun again by itself.
+8. **A coding agent uses the owner's plan only as R-637 allows:** the vendor's own program, started in a talk while the
+   owner is there. Its sign-in is made in that Mac by that program. No sign-in, key or token of the host goes there, and
+   none of there comes into a talk, a log or the store.
+9. **Without that Mac nothing runs anywhere else.** The answer says what is missing.
+
+*Tests:* `daemon.guest_shell`, `shell.before_run`, `shell.guest_nowhere_else`, `shell.guest_shut`, `shell.guest_goes_on`,
+`shell.guest_lost`, `shell.guest_stop`, `shell.guest_pause`, `shell.guest_once`, `shell.guest_off`, `shell.guest_hosts`,
+`shell.guest_parts`, `shell.agent`, `shell.agent_claude`, `shell.agent_attended`; in Swift `relay.by_account`,
+`shell.guest_in_out`, `shell.guest_limits`, `shell.guest_hostile`, `shell.guest_one_path`, `helper.own_account`.
+
 **R-710. What the owner tells a bot to sign, it signs.** Changes point 9 of R-193. R-547 holds for signing too: their own
 order is the yes, and nothing asks for it a second time.
 
@@ -11199,6 +11237,28 @@ record of the sweep is in `does-as-told.md`.
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
 
+**R-729. Servers of plug-ins and Claude Code in the bot's own Mac.** Adds to R-682, and is off with the same switch.
+
+1. **A server that came with a plug-in runs in that Mac or not at all.** Nothing of it starts on a Mac of the owner, also
+   when the bot's own is away: then the call says so.
+2. **Two signatures.** That of the plug-in lets its files in and starts nothing. That of the server names what it starts,
+   where it runs and each place that it may reach. The app only says which server is meant.
+3. **It holds nothing of the owner's** but the keys that they typed for it. A path or a value that its set-up wants to take
+   from the Mac of whoever uses it is left out or asked for.
+4. **A place that it was kept from is shown and never opened by itself.** Letting one in is a new signature, and the
+   server of before goes on until then. The same holds for a new version of the plug-in.
+5. **The repository of others is let in by the owner alone** (R-700): `own_mac.open` with one states `install`, so no full
+   access and no permission answers it. What the bot builds there by itself, with packages from the usual sources, comes
+   into that Mac alone and is not asked about again.
+6. **Claude Code there may use the owner's own plan.** Its maker's terms let whoever has a plan sign in to the unmodified
+   program, also where another platform hosts it (code.claude.com, "Legal and compliance", and the consumer terms, read on
+   2026-12-28). So: the program as its maker ships it, no way to sign in removed, the owner's own sign-in at the maker's own
+   page, ordinary use of one person. We never offer that sign-in as ours, and never read, copy, keep or pass on what comes
+   of it. It starts in a talk while the owner is there; work without them stays with R-637. No key is needed for it.
+
+*Tests:* `shell.guest_servers`, `shell.guest_servers_nowhere_else`, `shell.guest_refused`, `shell.repository_asks`,
+`shell.agent_claude`; in Swift `PlugInTests`.
+
 **R-675. What forgetting a source does to a page of the wiki (L38).** Goes before rules 21 to 23 of L38.
 
 1. A line can rest on a source without naming it, for the model had all sources of the page before it. So with a forgotten
@@ -11358,8 +11418,8 @@ lock off, everything is as it was before there was one.
 3. **Such words and the work of an order never join.** They are answered beside it, in a talk of their own, and what the owner
    says in the open app while such a request waits goes on in one of its own too. So nobody can stop or steer
    what the owner has ordered. When the owner then writes only "yes, do it" and either can be meant, the bot asks which.
-4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. "Pause these too" is a choice,
-   off at first, and its page says that scheduled work then stops.
+4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. The owner can choose to pause
+   routines while every app is closed. This is off at first, and its page says that scheduled work then stops.
 5. **"Who tried" is a page of its own, and works without the lock.** It tells when, by which way, from where, what was asked and
    what was done, and what can be done now. Other parts write to it. Many tries are one notice, and many of one kind push out
    none of another. A new PIN, a PIN that is taken away and a changed lock are told on every device.
@@ -11470,9 +11530,10 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
    than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
    nothing of the time between is made up for.
-5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
-   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
-   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays until the owner answers
+   it or stops the work, even when the work began by itself. The next time of a routine does not wait for it. Only the same
+   question about the same act and target of that routine takes the older one's place. One card is brought up to date.
+   Different questions stand side by side. A late yes still does the work after everything is judged again.
 6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
    owner is told why it waits. Work that began by itself waits a day.
 7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands
@@ -11503,3 +11564,25 @@ same reversible-file permission as an edit. Moving between audiences still goes 
 
 *Tests:* `files.rename`, `folder mentions`, `folder choice and signature`, `chosenFolder`,
 `phone.guest_mentions`, `phone.log`, `daemon.google_picked`, `sent`, `sheet.along`.
+
+**R-724. The release stays private.** The source is public. The Apple signature identifies its holder. The source
+repository keeps only a draft for its sole writer. No workflow publishes it or puts signed files or the name into
+logs, artifacts, caches or pages. TestFlight is internal. Only file digests and build provenance may be made public
+about the signed files. This replaces the public offer and anonymous download in R-566 and L86.
+
+After the checks and approval the release operator copies the matching host image and proof to a separate private
+repository with the existing login. A host gets a read-only credential for that repository alone, after review and
+a trial. It needs neither a relay nor a phone to check. No credential is built into a release. Every install still
+needs the owner's signature for that build under R-568. Withdrawal changes the offer. The way back on the Mac stays.
+Whoever receives the signed app can inspect the signing identity. See `docs/operations/private-updates.md`.
+
+**R-735. An update leaves orders in place.** R-707 applies through installation. Use the restart barrier and
+recovery. Resume the same run, never repeat an act of uncertain outcome and give one retry choice when the
+model cannot safely continue. An owner's stop still counts. R-568 still requires the signature for this build.
+
+The host verifies live provenance after the backup and snapshot, just before handing over. Only a timeout or
+temporary service outage may use a proof of the same attempt less than two minutes old, enough for one short
+reconnect. Missing or refused proof always stops the change. Withdrawal of the last available version leaves
+no offer. On another person's computer the operator puts the approved image in place under R-254. A running
+installation confirms its proof again for that act. A heartbeat cannot refresh an approval. The local Setup
+card tests the private reader before replacing it and reminds its operator a week before the recorded expiry.

@@ -12,6 +12,8 @@ function lab(answers: SignInResult[], known: 'ok' | SignInFailure | null | SignI
   const site = { account: ACCOUNT, label: 'club' };
   const browser = {
     tabs: { ofRun: () => [] },
+    doorOver: () => Promise.resolve(),
+    sites: { begins: () => void log.push('begins') },
     refused: (id: string) => void log.push(`refused ${id}`),
     siteFor: () => site,
     take: () => Promise.resolve({ id: 'tab_1' }),
@@ -57,9 +59,10 @@ test('signin.refused_once: a login that the site refused stands at the account, 
     { ok: true, how: 'broker' },
   ]);
   assert.equal(await x.ask('run_1'), 'rejected');
-  assert.deepEqual(x.log, ['send', `refused ${ACCOUNT}`, 'drop']);
+  // Nobody counts as signed in there before the login goes (1340).
+  assert.deepEqual(x.log, ['begins', 'send', `refused ${ACCOUNT}`, 'drop']);
   assert.equal(await x.ask('run_1'), 'the owner');
-  assert.deepEqual(x.log.slice(3), ['owner'], 'nothing was sent');
+  assert.deepEqual(x.log.slice(4), ['begins', 'owner'], 'nothing was sent');
   assert.equal(await x.ask('run_2'), 'ok', 'another run is another order');
 });
 
@@ -67,11 +70,11 @@ test('signin.refused_once: one that may have worked is not sent again either, an
   const x = lab([{ ok: false, reason: 'unconfirmed' }]);
   assert.equal(await x.ask('run_1'), 'unconfirmed');
   assert.equal(await x.ask('run_1'), 'the owner');
-  assert.deepEqual(x.log, ['send', 'drop', 'owner']);
+  assert.deepEqual(x.log, ['begins', 'send', 'drop', 'begins', 'owner']);
   // Nor after a restart, when only the rows know of it.
   const y = lab([], 'unconfirmed');
   assert.equal(await y.ask('run_1'), 'the owner');
-  assert.deepEqual(y.log, ['owner']);
+  assert.deepEqual(y.log, ['begins', 'owner']);
 });
 
 test('card.own_answer: after a restart a sign-in is told from its own card, and not from another one of the run', async () => {

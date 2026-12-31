@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { EarlierCopy, JsonObject, SendTarget } from '@xinu/proto';
+import { UNKNOWN_TEXT, forOrder, pressOf } from '../connectors/x/claims.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { placesUnder } from '../engine/send-keys.ts';
 import type { Row } from '../store/index.ts';
-import { type SendKeys, handleOf, recipientsOf, sendTargetOf } from './case.ts';
+import { type Case, type SendKeys, handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import type { StoredFacts } from './types.ts';
 
 export const DUPLICATE_WINDOW_MS = 24 * 60 * 60_000;
@@ -25,6 +26,8 @@ export interface SendId extends SendKeys {
   actionId: string | null;
   /** To whom. Null where the stored key alone can say it: after a purge, and through a desktop application. */
   send: SendTarget | null;
+  /** Since when a draft says what it says. Without it no post in other words counts. */
+  writtenAt?: number;
 }
 
 /**
@@ -83,7 +86,77 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
       ? []
       : [{ id: String(row['id']), state: String(row['state']), at: Number(row['at']), rule }];
   });
-  return withinOneYes([...sent, ...fromOlderData(r, s, { places, named: sent.map((c) => c.id) })]);
+  const older = fromOlderData(r, s, { places, named: sent.map((c) => c.id) });
+  return withinOneYes([...sent, ...older, ...inOtherWords(r, s)]);
+}
+
+/** On X the same order in other words counts even while another bot is sending it. */
+function inOtherWords(r: Reader, { send, intentId, textDigest, writtenAt, actionId }: SendId): Copy[] {
+  if (send?.channel !== 'x' || writtenAt === undefined) return [];
+  if (send.replyTo !== undefined || send.edits !== undefined || send.byHand !== undefined) return [];
+  return xCopies(r, intentId, actionId, writtenAt, textDigest);
+}
+
+/** A browser action has no send target. Its one approval still names any earlier X press or send. */
+export function pressCopies(r: Reader, intentId: string | undefined, actionId?: string): Copy[] {
+  return withinOneYes(xCopies(r, intentId ?? '', actionId ?? null));
+}
+
+function xCopies(
+  r: Reader,
+  intentId: string,
+  actionId: string | null,
+  writtenAt?: number,
+  textDigest?: string,
+): Copy[] {
+  const copies = new Map<string, Copy>();
+  // One press, one earlier copy, even for a thread.
+  for (const h of forOrder(r, intentId, writtenAt)) {
+    const id = pressOf(h.ref);
+    if (id === actionId || h.textDigest === textDigest) continue;
+    const state = h.state === 'claimed' ? 'dispatched' : h.state === 'ended' ? 'confirmed' : 'unconfirmed';
+    if (!copies.has(id) || h.state !== 'ended')
+      copies.set(id, { id, state, at: h.at, rule: h.state === 'ended' ? 'dup.recent' : 'dup.unresolved' });
+  }
+  return [...copies.values()];
+}
+
+/** The reader can judge a further post only after distinct, confirmed posts of this same work.
+ * Never let that reading answer another duplicate on the card, a live claim or a retry of the same text. */
+export function previousPosts({ t, a, run, send, keys }: Case, earlier: readonly string[]): string[] {
+  if (earlier.length === 0 || a.intentId === undefined) return [];
+  const texts =
+    a.xPosts ??
+    (send?.channel === 'x' &&
+    send.edits === undefined &&
+    send.replyTo === undefined &&
+    send.byHand === undefined &&
+    keys !== null
+      ? [keys.textDigest]
+      : []);
+  if (texts.length === 0 || texts.includes(UNKNOWN_TEXT)) return [];
+  const posts = forOrder(t, a.intentId, a.writtenAt);
+  const ids = new Set<string>();
+  for (const h of posts) {
+    if (
+      h.state !== 'ended' ||
+      h.from === 'handoff' ||
+      h.textDigest === UNKNOWN_TEXT ||
+      texts.includes(h.textDigest)
+    )
+      return [];
+    ids.add(pressOf(h.ref));
+  }
+  // The approval names one press. The order counts every post of a thread sent by that press.
+  const named = new Set(earlier.map(pressOf));
+  if (ids.size !== named.size || ![...named].every((id) => ids.has(id))) return [];
+  const row = t
+    .prepare(
+      `SELECT count(*) AS n FROM actions a JOIN runs r ON r.id = a.run_id
+       WHERE a.id IN (SELECT value FROM json_each(?)) AND a.state = 'confirmed' AND r.root_id = ?`,
+    )
+    .get([JSON.stringify([...ids]), run.rootId]);
+  return row?.['n'] === ids.size ? posts.map((h) => h.ref).sort() : [];
 }
 
 const saysSame = (s: SendId, ...digests: unknown[]): boolean =>

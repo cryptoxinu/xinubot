@@ -44,6 +44,8 @@ public typealias TaskId = String
 
 public typealias TaskRunId = String
 
+public typealias OfferId = String
+
 public typealias ErrandId = String
 
 public typealias WishId = String
@@ -255,6 +257,10 @@ public struct ExportState: Codable, Sendable, Equatable {
 public typealias DocEditId = String
 
 public typealias FileJobId = String
+
+public typealias DeskProjectId = String
+
+public typealias DeskJobId = String
 
 public typealias DocId = String
 

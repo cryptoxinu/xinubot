@@ -10,6 +10,10 @@ public enum LinkPort {
   /// In the guest: its helper, for what the view and the one folder ask. Any program there could listen in its place, so
   /// nobody connects before the helper has said at `helper` that it does, and shows the `DeskValue` of that (`InsideHello`).
   public static let desk: UInt32 = 3130
+  /// In the guest: the helper of its second account, for the work of bots (L60c). It shows a `WorkValue`.
+  public static let work: UInt32 = 3131
+  /// At the host: the way out for that work. Each program brings a credential of its own.
+  public static let relayWork: UInt32 = 3132
 }
 
 /// The one page that the daemon's proxy answers itself. The helper asks for it through the way that all programs of the guest

@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { OLD_SOURCE, isSourceOf } from '../../connections/registry.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { HEALTH } from '../../tools/labels.ts';
@@ -11,8 +12,11 @@ import { type Digest, type RowPlace, refsWhere } from './rows.ts';
  */
 
 /** The labels name the account itself or something in it: `acc_…`, `acc_…/<conversation>`. */
-const NAMES = `EXISTS (SELECT 1 FROM json_each(x.labels, '$.privateSources') s, json_each(?1) a
-  WHERE substr(s.value, 1, length(a.value)) = a.value)`;
+const isNamed = (labels: string): string =>
+  `EXISTS (SELECT 1 FROM json_each(${labels}, '$.privateSources') s, json_each(?1) a
+  WHERE substr(s.value, 1, length(a.value)) = a.value
+    OR substr(s.value, 1, length(a.value) + ${String(OLD_SOURCE.length)}) = '${OLD_SOURCE}' || a.value)`;
+const NAMES = isNamed('x.labels');
 /** What the owner wrote down themselves stays theirs. */
 const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
 /** Runs in which a model had something from there before it, also those whose steps a night has taken since. */
@@ -35,8 +39,7 @@ export const CAME: Readonly<Record<string, string>> = {
   // A row goes with its last value. What the owner took from a proposal had come from there all the same.
   record_history: NAMES,
   records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
-    AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
-      WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
+    AND NOT ${isNamed('h.labels')}))`,
   // What was said there of somebody's try.
   owner_attempts: `x.id IN (SELECT attempt_id FROM noted_tries WHERE account_id IN (SELECT value FROM json_each(?1)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
@@ -54,6 +57,8 @@ export const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
+  // What a bot had run in its own Mac.
+  ...{ desk_projects: NAMES, desk_jobs: NAMES },
   ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
   // A document goes as a whole, with the version that says where it came from.
   ...{ doc_versions: NAMES, documents: `x.id IN (SELECT x.doc_id FROM doc_versions x WHERE ${NAMES})` },
@@ -82,6 +87,10 @@ export const CAME: Readonly<Record<string, string>> = {
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
   // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
   task_runs: `x.run_id IN ${READ}`,
+  task_offers: `(${of('account')} OR x.run_id IN ${READ})`,
+  // When the site of the account was looked at. Its address is written there without a "www.".
+  site_pace: `x.origin IN (SELECT replace(origin_url, '://www.', '://') FROM accounts
+    WHERE kind = 'site' AND id IN (SELECT value FROM json_each(?1)))`,
   // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
   memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
     WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,
@@ -99,7 +108,7 @@ const FROM_ELSEWHERE = `SELECT sha256 FROM file_refs UNION ${UPLOADED}
 /** Nothing in these chats came from there any more. The next session begins without it and says anew what it holds. */
 export function letGoOfThreads(t: Tx, accounts: readonly string[]): void {
   if (accounts.length === 0) return;
-  const mine = (source: string): boolean => accounts.some((id) => source.startsWith(id));
+  const mine = (source: string): boolean => accounts.some((id) => isSourceOf(source, id));
   const put = t.prepare('UPDATE threads SET labels = ?, taint_sources = ? WHERE id = ?');
   for (const row of t.prepare(`SELECT * FROM threads x WHERE ${NAMES}`).all([JSON.stringify(accounts)])) {
     const labels = JSON.parse(String(row['labels'])) as Labels;

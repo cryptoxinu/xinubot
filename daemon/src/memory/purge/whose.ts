@@ -187,6 +187,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     // A version has the same audience as its document, even when the owner made it.
     'dvr:': (x, key) => x.other(taken(key).source),
     fjb_: ofThread('SELECT thread_id FROM file_jobs WHERE id = ?'),
+    dpr_: ofThread('SELECT thread_id FROM desk_projects WHERE id = ?'),
+    djb_: ofThread('SELECT thread_id FROM desk_jobs WHERE id = ?'),
     pic_: belongs('SELECT thread_id, run_id FROM picture_refs WHERE id = ?', {
       ...{ thread_id: 'threadId', run_id: 'runId' },
     }),
@@ -209,6 +211,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       ...{ root_run_id: 'runId', thread_id: 'threadId' },
     }),
     trn_: ofRun('SELECT run_id FROM task_runs WHERE id = ?'),
+    ofr_: ofRun('SELECT run_id FROM task_offers WHERE id = ?'),
+    'spc:': ofRun('SELECT run_id FROM site_pace WHERE rowid = ?', 'key'),
     'tgt:': belongs(
       "SELECT message_id FROM taught WHERE message_id || ':' || from_at = ?",
       { message_id: 'messageId' },

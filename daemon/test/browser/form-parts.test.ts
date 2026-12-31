@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Request } from 'playwright-core';
+import { type WholeAt, chosenOf } from '../../src/browser/page/forms.ts';
+import * as requests from '../../src/browser/page/requests.ts';
+
+const [SITE, OTHER] = ['https://www.example.com', 'https://shop.example.net'];
+const whole = (origin: string, place: string, shown: number, more: Partial<WholeAt> = {}): WholeAt => ({
+  ...{ origin, place, shown, isForeign: origin !== SITE, within: [] },
+  ...{ isSearch: false, hasButton: true, unread: 0, carries: [] },
+  ...more,
+});
+const MINE = { origin: SITE, place: '/0' };
+
+test('form.whole: a form in a frame inside the form is a part of it, whichever of the two asks more', () => {
+  for (const shown of [1, 9]) {
+    const { doubt, parts, has } = chosenOf([
+      whole(SITE, '/0', 5),
+      whole(OTHER, '/0', shown, { within: [MINE] }),
+    ]);
+    assert.deepEqual([doubt, parts.length, has(OTHER, '/0'), has(SITE, '/0')], ['other_site', 2, true, true]);
+  }
+  const own = chosenOf([whole(SITE, '/0', 5), whole(SITE, '/3', 1, { within: [MINE] })]);
+  assert.deepEqual([own.doubt, own.parts.length], ['two_forms', 2]);
+});
+
+test('form.whole: a form in a frame beside the form, or one that nobody sees in it, is another matter', () => {
+  for (const other of [whole(OTHER, '/0', 1), whole(OTHER, '/0', 0, { within: [MINE] })]) {
+    const { doubt, parts, has } = chosenOf([whole(SITE, '/0', 5), other]);
+    assert.deepEqual([doubt, parts.length, has(OTHER, '/0')], [undefined, 1, false]);
+  }
+});
+
+test('fill.quiet: a page that goes on with each key that is typed tells what is typed', () => {
+  const { tells } = requests;
+  const typed = new Set(['Robin Lark']);
+  const at = `${SITE}/apply?step=1`;
+  for (const url of ['/send?n=R', '/send?n=Rob', '/send?n=Robin+Lark', '/for/Robin%20L'])
+    assert.equal(tells(`${SITE}${url}`, typed, at), true, url);
+  for (const url of ['/apply?step=1', '/apply?step=2', '/help', '/send?n='])
+    assert.equal(tells(`${SITE}${url}`, typed, at), false, url);
+  // What the address of the page says already is nothing new.
+  assert.equal(tells(`${SITE}/R/two`, typed, `${SITE}/R/one`), false);
+});
+
+const FORM: requests.Sending = {
+  ...{ isReal: true, method: 'post', action: `${SITE}/send` },
+  ...{ values: ['Robin Lark', 'I like birds'], all: ['Robin Lark', 'I like birds'] },
+};
+const BODY = 'n=Robin+Lark&why=I+like+birds';
+const sent = (body: string, status: number | null, url = `${SITE}/send`): requests.PressRequest => {
+  const request = {
+    ...{ url: () => url, method: () => 'POST', postData: () => body },
+    isNavigationRequest: () => false,
+  } as unknown as Request;
+  return { request, hops: [{ request, status }], kind: 'form', isOwn: true, status, isOver: true };
+};
+
+test('press.once: the same form is known again in both of the ways in which a page sends one', () => {
+  const inParts = (line: string, why = 'I like birds'): string =>
+    [`n"\r\n\r\nRobin Lark`, `why"\r\n\r\n${why}`]
+      .map((x) => `--${line}\r\nContent-Disposition: form-data; name="${x}\r\n`)
+      .join('') + `--${line}--\r\n`;
+  const of = (body: string, url = `${SITE}/send`): string =>
+    requests.contentOf({ url, method: 'POST', body });
+  assert.equal(
+    of(inParts('----one')),
+    of(inParts('----two')),
+    'the line between the parts is made up each time',
+  );
+  assert.equal(of(inParts('----one')), of(BODY));
+  assert.notEqual(of(inParts('----one')), of(inParts('----one', 'I like trees')));
+  assert.notEqual(of(BODY), of(BODY, `${SITE}/check`));
+  assert.equal(of('{"n":"Robin Lark"}'), of('{"n":"Robin Lark"}', `${SITE}/send#top`));
+  assert.notEqual(of('{"n":"Robin Lark"}'), of('{"n":"Robin Lark","at":2}'));
+});
+
+test('press.once: a form that went to one address twice has no answer that anybody can tell', () => {
+  const { answerTo, isRepeated, withoutHeld } = requests;
+  const twice = [sent(BODY, 200), sent(`${BODY}&at=2`, 200)];
+  assert.equal(answerTo(FORM, twice), null, 'two submissions cannot prove a single outcome');
+  assert.equal(isRepeated(FORM, twice), true);
+  // One that was held back has not been there, and says nothing about the one that was.
+  const [first, again] = [sent(BODY, 200), sent(BODY, null)];
+  const left = withoutHeld([first, again], [{ url: `${SITE}/send`, method: 'POST', body: BODY }]);
+  assert.deepEqual(left, [first]);
+  assert.deepEqual(answerTo(FORM, left), { status: 200, method: 'POST' });
+  assert.deepEqual(withoutHeld([first], [{ url: `${SITE}/send`, method: 'POST' }]), [first]);
+  // Looked at under one address and sent to another is one sending.
+  assert.equal(isRepeated(FORM, [sent(BODY, 200, `${SITE}/check`), sent(BODY, 200)]), false);
+});

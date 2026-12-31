@@ -170,7 +170,8 @@ export function mountScheduler(o: RouteParts): void {
   mount<RouteInput<AutomationStateRequest>, Json>('POST /automations/{bot}/{slug}/state', {
     handle(t, { params, body }, c) {
       const s = seenBy(t, body, named(t, params, c));
-      if (body.state === 'pause') holds.add(t, s, 'owner');
+      if (body.state === 'ask_first') versions.askFirst(t, s);
+      else if (body.state === 'pause') holds.add(t, s, 'owner');
       else versions.disable(t, s, 'disabled');
       return ok({ bot: s.bot, slug: s.slug, state: body.state });
     },

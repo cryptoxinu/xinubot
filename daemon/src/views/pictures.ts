@@ -56,10 +56,11 @@ export async function picturesFor(
 
 /** The files that a stored view holds. */
 export const filesOf = (view: View): string[] => [
-  ...new Set(
-    view.blocks.flatMap((b) => [
+  ...new Set([
+    ...(view.sketch?.flatMap((item) => item.picture ?? []) ?? []),
+    ...view.blocks.flatMap((b) => [
       ...(b.type === 'media' ? b.pictures.map((x) => x.blob) : []),
       ...(b.type === 'list' ? b.rows.flatMap((r) => r.picture ?? []) : []),
     ]),
-  ),
+  ]),
 ];

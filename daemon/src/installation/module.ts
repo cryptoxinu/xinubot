@@ -111,6 +111,7 @@ function mountAll(h: Host, place: InstallationService, relay: Relay): void {
       requireHosted(place);
       if (signed?.kind !== 'release') throw unsigned();
       if (retireIn(t) !== null) throw new XinuError('conflict', LEAVES.text, { reason: LEAVES.reason });
+      h.port('updates').forOperator(t, signed);
       acceptReady(t, signed, h.clock.now());
       place.changed(t);
       const { authority } = body;

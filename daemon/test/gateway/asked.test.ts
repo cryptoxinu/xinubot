@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { askToGoOn, onAfterBreak } from '../../src/engine/after-break.ts';
+import { onAfterBreak } from '../../src/engine/after-break.ts';
 import { registerSpaceGate } from '../../src/engine/registry.ts';
 import { XinuError } from '../../src/errors.ts';
 import { onQuestion, putQuestion } from '../../src/gateway/asked.ts';
 import { registeringAs } from '../../src/registry.ts';
-import { questionsOf } from '../support/asked.ts';
+import { oldBreakCard, questionsOf } from '../support/asked.ts';
 import { captureLab } from '../support/capture-lab.ts';
 import { atWork, engineStart } from '../support/engine-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -138,7 +138,7 @@ test('asked.after_break: whether to go on is asked for as long as that work is t
   registeringAs('test', onAfterBreak);
   const q = questionsOf(() => x.store);
   const w = await atWork(x);
-  x.tx((tx) => askToGoOn(tx, w.run, 'at 14:10'));
+  x.tx((tx) => oldBreakCard(tx, w.run));
   assert.deepEqual(q.upkeep(), ['open']);
   await w.end();
   q.answer('Go on');
@@ -148,7 +148,7 @@ test('asked.after_break: whether to go on is asked for as long as that work is t
   );
 
   const other = await atWork(x);
-  x.tx((tx) => askToGoOn(tx, other.run, 'at 14:10'));
+  x.tx((tx) => oldBreakCard(tx, other.run));
   await other.end();
   assert.deepEqual(q.upkeep(), ['resolved', 'superseded']);
 });

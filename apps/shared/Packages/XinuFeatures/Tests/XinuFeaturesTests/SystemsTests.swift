@@ -25,7 +25,7 @@ import XinuSync
     host.answers["/systems"] = try JSONEncoder().encode(all)
     for system in all.systems {
       host.answers["/systems/\(system.place)"] = try JSONEncoder().encode(
-        SystemAnswer(system: system, runs: Samples.systemRuns()))
+        SystemAnswer(system: system, runs: Samples.systemRuns(for: system.steps.first)))
     }
   }
 
@@ -51,6 +51,29 @@ import XinuSync
     let failing = try #require(model.system("poppy", "morning-prices"))
     #expect(SystemWords.state(failing) == "Failing")
     #expect(SystemWords.line(failing, now: .now).hasPrefix("The last 3 runs failed"))
+  }
+
+  @Test func aRunBetweenReadsChangesTheStatusAndTheMarksTogether() async throws {
+    let model = await loaded("poppy")
+    var recovered = try #require(model.system("poppy", "morning-prices"))
+    #expect(recovered.health == .failing)
+    recovered.health = .ok
+    recovered.healthWords = nil
+    recovered.steps[0].failures = 0
+    recovered.steps[0].lastResult = .nothing
+    recovered.steps[0].line = "Ran at 7:00, nothing to tell"
+    host.answers["/systems/\(recovered.place)"] = try JSONEncoder().encode(
+      SystemAnswer(system: recovered, runs: Samples.systemRuns()))
+    await model.loadRuns(recovered.bot, recovered.slug)
+    let page = try #require(model.page(recovered.bot, recovered.slug))
+    #expect(page.system == recovered)
+    #expect(page.runs.first?.result == .nothing)
+    await model.load()
+    let refreshed = try #require(model.page(recovered.bot, recovered.slug))
+    #expect(refreshed.system.health == .failing && refreshed.runs.isEmpty)
+    await model.loadRuns(recovered.bot, recovered.slug)
+    host.purges += 1
+    #expect(model.page(recovered.bot, recovered.slug) == nil)
   }
 
   /// Three words for three things: one waits for the owner, one was paused, and one is off.
@@ -182,7 +205,13 @@ import XinuSync
   func thePageOfOne(_ slug: Slug) async throws {
     let model = await loaded("poppy")
     await model.loadRuns("poppy", slug)
-    try #require(model.runs["poppy/\(slug)"]?.count == 24)
+    let page = try #require(model.page("poppy", slug))
+    try #require(page.runs.count == 24)
+    if slug == "morning-prices" {
+      #expect(page.system.steps.first?.lastResult == .failed)
+      #expect(page.runs.prefix(while: { $0.result == .failed }).count == 3)
+      #expect(page.runs.filter { $0.result == .failed }.count == 3)
+    }
     try pictures("system-\(slug)", SystemPageView(model, slug))
   }
 

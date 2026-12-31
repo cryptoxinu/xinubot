@@ -133,19 +133,27 @@ export class Asking {
     });
   }
 
-  /** Those that wait on a path or below it, with the file that each came from, and by what its folder is known. */
-  waitingOn(r: Reader, target: string): { id: string; source: string | null; from: string | null }[] {
+  /** Those that wait on a path or below it, with the file and the import that each came from, and its assistant. */
+  waitingOn(
+    r: Reader,
+    target: string,
+  ): { id: string; source: string | null; from: string | null; by: string | null }[] {
     const textOr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
     return r
       .prepare(
-        `SELECT id, source ->> '$.path' AS path, source ->> '$.from' AS folder FROM proposals
+        `SELECT id, source ->> '$.path' AS path, source ->> '$.from' AS assistant, source ->> '$.importId' AS by
+         FROM proposals
          WHERE state = 'open' AND target = ?1
          UNION ALL
-         SELECT id, source ->> '$.path', source ->> '$.from' FROM proposals WHERE state = 'open'
+         SELECT id, source ->> '$.path', source ->> '$.from', source ->> '$.importId' FROM proposals
+         WHERE state = 'open'
            AND target >= ?1 || '/' AND target < ?1 || '0' ORDER BY id`,
       )
       .all([target])
-      .map((x) => ({ id: String(x['id']), source: textOr(x['path']), from: textOr(x['folder']) }));
+      .map((x) => ({
+        ...{ id: String(x['id']), source: textOr(x['path']) },
+        ...{ from: textOr(x['assistant']), by: textOr(x['by']) },
+      }));
   }
 }
 

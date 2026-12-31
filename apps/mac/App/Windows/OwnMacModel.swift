@@ -32,7 +32,7 @@ final class OwnMacModel {
     var make: @MainActor (_ space: String, _ kept: KeptPlace) async throws -> MakingEnd
     var making: @MainActor () async -> MakingView?
     var stopMaking: @MainActor () async -> Void
-    var reset: @MainActor () async throws -> Void
+    var reset: @MainActor (_ copy: CopyName) async throws -> Void
     var delete: @MainActor () async throws -> Void
     var details: @MainActor () async -> MachineDetails? = { nil }
     var retry: @MainActor () async -> Void = {}
@@ -204,10 +204,10 @@ final class OwnMacModel {
   }
   private func shutDown() async { await wish { try await self.parts.shutDown() } }
 
-  func reset() async {
+  func reset(to copy: CopyName = .setup) async {
     await wish {
-      guard try await self.parts.confirm(.resetMac) else { return }
-      try await self.parts.reset()
+      guard try await self.parts.confirm(copy == .setup ? .resetMac : .rewindMac) else { return }
+      try await self.parts.reset(copy)
       try await self.parts.changed()
     }
   }
@@ -303,7 +303,7 @@ extension OwnMacModel.Parts {
         }
       },
       making: { await machine.making }, stopMaking: { await machine.stopMaking() },
-      reset: { try await machine.goBack() }, delete: { try await machine.delete() },
+      reset: { try await machine.goBack(to: $0) }, delete: { try await machine.delete() },
       details: { await machine.details }, retry: { await machine.lookForImage(retry: true) })
   }
 }

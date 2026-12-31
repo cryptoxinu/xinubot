@@ -315,6 +315,17 @@ struct TransportTests {
     await #expect(throws: TransportError.closed(4401)) { try await socket.receive() }
   }
 
+  /// Without the guard the first write ends the program that runs the tests.
+  @Test("a caller that hung up before it was taken is an error of the write and nothing more")
+  func goneBefore() async throws {
+    var ends: [Int32] = [0, 0]
+    try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+    close(ends[1])
+    let stream = SocketStream(ends[0])
+    await #expect(throws: LinkError.cut) { try await stream.write(Data("late".utf8)) }
+    stream.abort(.cut)
+  }
+
   @Test("whoever waits on a socket is told when it is closed")
   func closing() async throws {
     let host = try await host()

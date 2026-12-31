@@ -121,8 +121,9 @@ test('try.newer: only the release that is offered now is fetched', async (t) => 
 test('try.newer: a build that is not ours is never started, and the owner reads why', async (t) => {
   const { u, laid } = await offered(t);
   const { entry, shelf, check, d } = u;
-  const image = 'objects.githubusercontent.com/1.1.0/Xinu-Host.dmg';
-  const proof = `${image}.sigstore.json`;
+  const at = 'api.github.com/repos/example/xinubot-updates/contents/mac-v1.1.0/Xinu-Host.dmg';
+  const image = `${at}.0?ref=main`;
+  const proof = `${at}.sigstore.json?ref=main`;
   const good = shelf.proof(entry);
   const cases: { fault: TryStatus['fault']; lies: () => void; refuses?: string }[] = [
     { fault: 'not_reached', lies: () => shelf.web.set(proof, { status: 503 }) },

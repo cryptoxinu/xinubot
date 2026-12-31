@@ -36,7 +36,9 @@ test('missed.rules: the window, by itself and as it is given', () => {
   const first = firstOf(trigger, 'UTC', at('2027-01-10T00:00:00Z'));
   const a = automation({ trigger, missed: 'run_once' });
   assert.ok(decide(a, first, 'UTC', first.at + 12 * HOUR).run);
-  assert.equal(decide(a, first, 'UTC', first.at + 12 * HOUR + 1).run, undefined);
+  assert.equal(decide(a, first, 'UTC', first.at + 24 * HOUR - 1).run?.at, first.at, 'up to its next time');
+  const card = automation({ trigger, missed: 'run_once', brief: true });
+  assert.equal(decide(card, first, 'UTC', first.at + 12 * HOUR + 1).run, undefined, 'a morning card is not');
   const narrow = automation({ trigger: { ...cron, window: 30 }, missed: 'run_once' });
   assert.ok(decide(narrow, first, 'UTC', first.at + HOUR / 2).run);
   assert.equal(decide(narrow, first, 'UTC', first.at + HOUR).run, undefined);

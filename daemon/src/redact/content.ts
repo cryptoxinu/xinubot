@@ -45,6 +45,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'period',
     'proposedBy',
     'said',
+    'sends',
     'shown',
     'topic',
   ],
@@ -110,7 +111,19 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['grantId', 'handoffId', 'icon', 'id', 'key', 'keyId', 'kind', 'language', 'letter', 'lines', 'lint'],
   ...['machine', 'marks', 'mediaType', 'membersDigest', 'messageId', 'model', 'nodeId', 'nonce', 'of'],
   ...['operation', 'origin', 'pick', 'privateSources', 'profile', 'provider', 'range', 'readAt', 'ref'],
-  ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
+  ...[
+    'refs',
+    'resource',
+    'runId',
+    'scope',
+    'section',
+    'selection',
+    'sha256',
+    'sig',
+    'signedBy',
+    'site',
+    'sort',
+  ],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   ...['choices', 'chosen', 'entity', 'reworded', 'taken'],
   // The registered name of the part of the daemon that composes a view again.
@@ -128,6 +141,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['accounts', 'folders'],
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
+  // Of a form that signs a coding agent in: the company at whose page that is.
+  'once',
   // The numbers of posts on X, and the action before one in a series.
   ...['edits', 'follows', 'like', 'postId'],
   // Of a call to a business: its ids, and the name of a time zone.
