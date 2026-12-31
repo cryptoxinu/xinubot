@@ -1,15 +1,15 @@
 import { canonicalJson } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
-import { isOnSheet, isSeenAlong, keptAlong } from './along.ts';
+import { isOnSheet, isSeenAlong, keptAlong, nameIn } from './along.ts';
 import { isEmptyValue } from './canonical.ts';
-import { keptOf } from './map.ts';
+import { goesBy, keptOf } from './map.ts';
 import { knownLine } from './meaning.ts';
 import type { ErrandParts } from './parts.ts';
 import { type SourceParts, valueOf } from './sources.ts';
 import type { ErrandTabs, Look } from './tab.ts';
-import type { Errand, KeptField, KeptPage, PageMap, Plan, PlanLine } from './types.ts';
+import type { Button, Errand, ErrandRecord, KeptField, KeptPage, PageMap, Plan, PlanLine } from './types.ts';
 import { MOST_PAGES } from './types.ts';
-import { RANK, keptOn } from './verify.ts';
+import { RANK, buttonOn, keptOn } from './verify.ts';
 
 const ends = (m: PageMap): boolean =>
   m.controls.some((c) => c.class === 'final' || c.class === 'order') &&
@@ -55,6 +55,20 @@ export const isSamePage = (
   return ids(a) === ids(b);
 };
 
+/** The button says its value too, and not only its name. */
+const saysValue = (sends: string): boolean => nameIn(sends) !== sends;
+const buttonsIn = (record: ErrandRecord) => record.carries?.buttons ?? [];
+/** The plan with this button as one of its page, and as the one that is pressed there. */
+export function withButton(plan: Plan, page: number, b: Button, o: { isPressed: boolean }): Plan {
+  const last = keptOn(plan, page).at(-1);
+  const put = (k: KeptPage): KeptPage => {
+    if (k !== last) return k;
+    const buttons = [...k.buttons.filter((x) => x.id !== b.id), b];
+    return { ...k, buttons, ...(o.isPressed ? { button: b, ...goesBy(k, b) } : {}) };
+  };
+  return { ...plan, pages: plan.pages.map(put), more: plan.more.map(put) };
+}
+
 /**
  * The lines for a page that nobody had read when the sheet was signed (rule 14). Null: it asks for something new, so the
  * owner sees it first.
@@ -72,7 +86,12 @@ export function coveredLines(p: SourceParts, e: Errand, page: KeptPage): PlanLin
     return null;
   // Nothing is sent along that the owner has not read, and a page that they have seen goes nowhere else without them.
   if (!isOnSheet(page, record.carries?.names ?? [])) return null;
-  if (page.isPart === true && page.to.length > 0) return null;
+  if (page.isPart === true && page.to.length + page.buttons.length > 0) return null;
+  // Its one button is known, and adds nothing but what the sheet says of another one already.
+  if (page.button === undefined && page.buttons.length > 0) return null;
+  const { sends } = page.button ?? {};
+  if (sends !== undefined && !(saysValue(sends) && buttonsIn(record).some((b) => b.sends === sends)))
+    return null;
   const lines: PlanLine[] = [];
   const files = [...record.later.files];
   for (const f of page.fields) {
@@ -140,6 +159,20 @@ const asks = (f: KeptField): string =>
     (f.options ?? []).map((o) => [o.value, o.text]),
   ]);
 /**
+ * Another button would be pressed than the one that was read. One that is only away for now is no other one: a page can
+ * close it until everything is filled in, and it is not pressed as long as it is away.
+ */
+function isOtherButton(
+  kept: readonly KeptPage[],
+  now: { button: Button | undefined; buttons: readonly Button[] },
+): boolean {
+  const was = buttonOn(kept)?.id;
+  if (now.button !== undefined) return now.button.id !== was;
+  if (now.buttons.some((b) => b.id === was)) return false;
+  const known = new Set(kept.flatMap((k) => k.buttons.map((b) => b.id)));
+  return now.buttons.some((b) => !known.has(b.id));
+}
+/**
  * What has come up on the page at which the form stands since it was read: an answer can bring further questions. Null:
  * nothing has. `new`: the owner has to see it first.
  */
@@ -151,7 +184,7 @@ export function withNew(
   values: readonly string[],
 ): { plan: Plan; is: 'covered' | 'new'; fields: string[] } | null {
   const kept = keptOn(e.plan, map.page);
-  const now = keptOf(map);
+  const { button, buttons, ...now } = keptOf(map);
   const isThere = (of: (k: KeptPage) => readonly string[], x: string): boolean =>
     kept.some((k) => of(k).includes(x));
   const fields = now.fields.flatMap((f): KeptField[] => {
@@ -160,8 +193,11 @@ export function withNew(
     // What stands in it is known by now, and belongs on no page that is kept.
     return asks(was) === asks(f) ? [] : [{ ...f, value: was.value }];
   });
+  const isOther = isOtherButton(kept, { button, buttons });
   const page: KeptPage = {
     ...now,
+    buttons: isOther ? buttons : [],
+    ...(isOther && button !== undefined ? { button } : {}),
     held: [],
     ...keptAlong(map.along.filter((a) => !isSeenAlong(a, kept, values))),
     ...{ isPart: true, fields },
@@ -170,8 +206,8 @@ export function withNew(
   const saysMore = now.money.count > 0 && !kept.some((k) => k.money.digest === now.money.digest);
   const reaches = now.receives.some((o) => !(e.record?.receives ?? []).includes(o));
   const binds = RANK[now.obligation] > RANK[e.record?.obligation ?? 'none'];
-  if (page.fields.length + page.names.length + page.to.length === 0 && !saysMore && !reaches && !binds)
-    return null;
+  const count = page.fields.length + page.names.length + page.to.length + page.buttons.length;
+  if (count === 0 && !saysMore && !reaches && !binds) return null;
   return {
     ...taken(p, e, { page, at: e.plan.at, isWhole: e.plan.isWhole }),
     fields: page.fields.map((f) => f.id),

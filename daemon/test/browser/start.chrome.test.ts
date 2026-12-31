@@ -73,6 +73,40 @@ test(
 );
 
 test(
+  'chrome.keeps_sign_in: a sign-in without a date of its end is there after a rest, and no page of the last time',
+  { skip },
+  async (t) => {
+    const x = await chromeLab(t);
+    x.web.set('/in', {
+      headers: { 'content-type': 'text/html', 'set-cookie': 'member=alex; Path=/; Secure' },
+      body: page('In', 'Welcome'),
+    });
+    x.web.set('/', (_n, q) => ({ body: page('Shop', String(q.headers['cookie'] ?? 'nobody')) }));
+    const c = await x.start();
+    await (await c.profile.newPage()).goto(x.web.url('shop.example.com', '/in'));
+    await c.close();
+    const asked = x.web.asked.length;
+
+    const again = await x.start();
+    const tab = await again.profile.newPage();
+    await tab.goto(x.web.url('shop.example.com', '/'));
+    assert.match(await tab.innerText('body'), /member=alex/);
+    assert.deepEqual(
+      [
+        again.profile.pages().map((p) => new URL(p.url()).pathname),
+        x.web.asked.slice(asked).some((q) => q.path === '/in'),
+      ],
+      [['blank', '/'], false],
+    );
+    // A page without an account sees nothing of it, now as before.
+    const empty = await (await again.publicFor('run_1')).newPage();
+    await empty.goto(x.web.url('shop.example.com', '/'));
+    assert.match(await empty.innerText('body'), /nobody/);
+    await again.close();
+  },
+);
+
+test(
   'a Mac that does not say which processes there are is asked again, and none is left',
   { skip },
   async (t) => {
@@ -143,6 +177,33 @@ test('chrome.start_ends: a Mac that never says which processes there are holds n
   await withDeadline(systemClock, 5000, running.close(), () => new Error('the close waits for the Mac'));
   await asked;
 });
+
+test(
+  'lifecycle.shutdown: a page that never rests and a Mac that is silent leave no process of a real Chrome',
+  { skip },
+  async (t) => {
+    let isSilent = false;
+    const x = await chromeLab(t, {
+      system: {
+        processesOf: (...asked) =>
+          isSilent ? new Promise(() => undefined) : macBrowserSystem.processesOf(...asked),
+      },
+    });
+    const { running } = runningOn(x, systemClock);
+    const chrome = await running.need('work');
+    const busy = await chrome.profile.newPage();
+    await busy.evaluate("addEventListener('beforeunload', (e) => e.preventDefault())");
+    void busy.evaluate('for (;;);').catch(() => undefined);
+    const profile = join(x.folder, 'work');
+    assert.ok((await macBrowserSystem.processesOf(profile)).length > 2);
+    isSilent = true;
+    const began = systemClock.elapsed();
+    await running.stop(systemClock.now() + 900);
+    assert.ok(systemClock.elapsed() - began < 900);
+    assert.deepEqual(await macBrowserSystem.processesOf(profile), []);
+    assert.deepEqual(readdirSync(x.parts.records), []);
+  },
+);
 
 test(
   'chrome.late_start: a look that comes back late does nothing to the next Chrome',

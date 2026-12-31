@@ -9,8 +9,10 @@ const KEEP_MS = 30 * 24 * 60 * 60_000;
 /**
  * `last`: the last of its day that speaks before the cap. The push says so. `less`: the owner has said so (L91a). `learned`:
  * those alike were hardly ever of use. `first`: the first days, in which little is told (L91b).
+ * `gathered`: one notice speaks for it and for the others like it.
  */
-type Reason = 'exempt' | 'ceiling' | 'brief' | 'quiet' | 'cap' | 'last' | 'less' | 'learned' | 'first';
+type Reason =
+  'exempt' | 'ceiling' | 'brief' | 'quiet' | 'cap' | 'last' | 'less' | 'learned' | 'first' | 'gathered';
 export interface Decision {
   item: AttentionItem;
   asked: AttentionChannel;
@@ -23,8 +25,8 @@ export interface Kept {
   channel: AttentionChannel;
   reason: Reason | null;
 }
-/** What counts towards the cap: it spoke, and nobody waited for it. */
-const SPOKE = "channel IN ('notify', 'urgent') AND ifnull(reason, '') <> 'exempt'";
+/** What counts towards the cap: it spoke, and nobody waited for it. What the night kept back for its end was waited for. */
+const SPOKE = "channel IN ('notify', 'urgent') AND ifnull(reason, '') NOT IN ('exempt', 'quiet')";
 
 /**
  * Every decision, one row each, with ids and codes and no word of what it is about. Whoever asks stands in a transaction
@@ -71,7 +73,8 @@ export class Decisions {
       )
       .get([day.from, day.to]);
     const here = this.#waiting.filter(
-      (d) => (d.channel === 'notify' || d.channel === 'urgent') && d.reason !== 'exempt',
+      (d) =>
+        (d.channel === 'notify' || d.channel === 'urgent') && d.reason !== 'exempt' && d.reason !== 'quiet',
     );
     return Number(row?.['n']) + here.length;
   }

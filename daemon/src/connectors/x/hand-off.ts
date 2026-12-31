@@ -96,6 +96,7 @@ export function xHandoff(p: HandoffParts): HandoffWay {
   };
   const like = (h: HandedOver) => ({
     ...likeOf(xIn(h.target), h.d.intentId, h.textDigest),
+    writtenAt: h.d.editedAt,
     versions: (h.d.context.shown?.['versions'] as string[] | undefined) ?? [],
   });
   return {

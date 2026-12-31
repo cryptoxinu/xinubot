@@ -102,7 +102,10 @@ export function connectionsModule(o: {
       h.provide('openServices', new OpenServices(parts));
       if (SITES.open) {
         h.provide('siteConnections', new SiteAccounts(parts));
-        registerConnectionSource('site', siteSource);
+        registerConnectionSource(
+          'site',
+          siteSource(() => h.optional('signInBrowser')),
+        );
       }
       mountAccounts({ connections: () => port, store });
       pauses.register();

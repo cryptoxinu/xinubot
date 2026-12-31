@@ -99,7 +99,7 @@ export async function readChannels(
     p.slack.channelList(x, a.text, limit, underOf(p, x, ctx)),
   );
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
   const all = got.flatMap(({ account, value }) => value.items.map((x) => ({ account: account.id, ...x })));
   return answer(
     {
@@ -172,7 +172,7 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
   );
   for (const u of unread) p.refused().refuse(ctx.runId, u.account.id, a.query, whyOf(p, u.account, u.error));
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
   const found = got
     .flatMap((x) => x.value.items)
     .sort((x, y) => y.at - x.at)
@@ -298,7 +298,7 @@ function ended(p: SlackToolParts, u: Unread, ctx: ToolContext, question: string)
     u.error instanceof XinuError &&
     ['not_found', 'policy_blocked', 'invalid_argument'].includes(u.error.code);
   if (!isAnswer) p.refused().refuse(ctx.runId, u.account.id, question, whyOf(p, u.account, u.error));
-  return notGiven(p, u, ctx);
+  return notGiven(p, u);
 }
 /** The sign-in that the run waited for has come, or not. */
 export const afterSignIn = (by: string): ToolResult =>

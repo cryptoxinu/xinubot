@@ -107,6 +107,10 @@ export interface Tool {
    * its session is over; the payload of an action that a card showed stays, as it is what the owner approved.
    */
   forgets?: readonly string[];
+  /** Fields of the target that each look makes anew: they say nothing of what the owner is asked about. */
+  varies?: readonly string[];
+  /** The field of the target that says which thing it is. A second card for the same thing says what is different. */
+  knownBy?: string;
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /**
@@ -190,6 +194,14 @@ export type ToolWait =
    */
   | { needs: OnCard; card: string; shown?: string; expiresAt: number }
   | { needs: 'sign_in'; card: string; accountId?: never; expiresAt: number }
+  /** A lookup can wait on several places at once. Any one of their cards ends this wait. */
+  | {
+      needs: 'sign_in' | 'challenge';
+      cards: readonly string[];
+      card?: never;
+      accountId?: never;
+      expiresAt: number;
+    }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.

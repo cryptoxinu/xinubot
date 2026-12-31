@@ -7,7 +7,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** A firing that is late by no more than this came on time: the timer sleeps for a minute at most. */
 const ON_TIME_MS = 2 * MINUTE;
-const LONGEST_WINDOW_MS = 12 * HOUR;
+/** A morning card of yesterday is of no use at night. */
+const BRIEF_WINDOW_MS = 12 * HOUR;
 const ONCE_WINDOW_MS = DAY;
 /** Rule 51. */
 export const REMINDER_LATE_MS = 30 * DAY;
@@ -85,12 +86,13 @@ export interface Missed {
   next: Firing | null;
 }
 
-/** How late the newest may be. `after`: the firing that follows it. */
+/** How late the newest may be. `after`: the firing that follows it, up to which it is made up for (R-707). */
 function windowOf(a: Automation, newest: Firing, after: Firing | null): number {
   if (a.job?.runner === 'reminder') return a.trigger.kind === 'once' ? REMINDER_LATE_MS : Infinity;
   if (a.trigger.kind === 'once') return ONCE_WINDOW_MS;
   if (a.trigger.kind === 'cron' && a.trigger.window !== undefined) return a.trigger.window * MINUTE;
-  return Math.min(LONGEST_WINDOW_MS, after === null ? Infinity : after.at - newest.at);
+  const gap = after === null ? Infinity : after.at - newest.at;
+  return a.brief === true ? Math.min(BRIEF_WINDOW_MS, gap) : gap;
 }
 
 /** What becomes of every firing up to now: at most one is run (rule 13). */

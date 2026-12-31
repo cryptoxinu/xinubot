@@ -8,16 +8,20 @@ import { registerLinks } from '../web/address-record.ts';
 import { validateFilesCard } from '@xinu/proto/validators';
 import { cloudSources } from './cloud-source.ts';
 import { Finder } from './finder.ts';
+import { furtherSources } from './further.ts';
 import { Hands } from './hand.ts';
 import { folderSources } from './folder-source.ts';
 import { documentsSaying, indexSource } from './index-source.ts';
 import { mailSources } from './mail-source.ts';
+import { macSources } from './mac.ts';
+import { MacWaits } from './mac-waits.ts';
 import { Picks } from './picks.ts';
 import { registerFileSource } from './sources.ts';
 
 /** Finds a file of the owner over a list of places (L47, R-180). It has no timer, no watcher and no index of its own. */
 export function findModule(): DaemonModule {
   let hands: Hands | null = null;
+  let waiting: MacWaits | undefined;
   return {
     name: 'find',
     core: false,
@@ -46,6 +50,7 @@ export function findModule(): DaemonModule {
       const cloud = { cloud: () => h.port('cloudFiles'), isOn: isOn('cloudFiles', 'cloud-files') };
       registerFileSource('mail', (a) => mailSources({ store, blobs, room, ...mail }, a));
       registerFileSource('cloud', (a) => cloudSources({ store, room, ...cloud }, a));
+      registerFileSource('mac', (a) => [...macSources(h, a), ...furtherSources(h, a)]);
       const picks = new Picks({ clock, newId: idMaker(clock) });
       const finder = new Finder({
         ...{ clock, store },
@@ -54,9 +59,12 @@ export function findModule(): DaemonModule {
         refused: (a, account, question, why) =>
           h.optional('refusedSearches')?.refuse(a.runId, account, question, why),
       });
+      const macs = new MacWaits(h, picks, finder);
+      macs.wire();
+      waiting = macs;
       const drafts = () => h.optional('drafts');
       const mine = new Hands({
-        ...{ clock, store, picks, drafts },
+        ...{ clock, store, picks, drafts, macs },
         askerOf(runId) {
           const { threadId, bot, space, askedBy } = contextOf(runId);
           return { runId, threadId, bot, space, askedBy };
@@ -74,6 +82,7 @@ export function findModule(): DaemonModule {
             contextOf,
             picks: () => picks,
             hands: () => mine,
+            macs,
             drafts,
           }),
         ),
@@ -85,8 +94,12 @@ export function findModule(): DaemonModule {
     work() {
       // Once, for a tap whose file was on its way when the daemon ended.
       hands?.resume();
+      waiting?.schedule();
       return Promise.resolve();
     },
-    stop: () => hands?.stop() ?? Promise.resolve(),
+    stop: () => {
+      waiting?.stop();
+      return hands?.stop() ?? Promise.resolve();
+    },
   };
 }

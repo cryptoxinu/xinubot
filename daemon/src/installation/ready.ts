@@ -15,6 +15,7 @@ const AWAY_MS = 30 * 60_000;
 /** What became of the build that the owner agreed to last (R-254). */
 interface Ready extends NonNullable<InstallationView['ready']> {
   digest: string;
+  commit?: string;
   at?: number;
 }
 type Release = Extract<OwnerBody, { kind: 'release' }>;
@@ -30,7 +31,46 @@ const put = (t: Tx, ready: Ready, now: number): void =>
 export function acceptReady(t: Tx, said: Release, now: number): void {
   if (readyIn(t)?.state === 'saving')
     throw new XinuError('conflict', 'a version is being made ready now', { reason: 'busy' });
-  put(t, { version: said.version, digest: said.digest, state: 'saving' }, now);
+  put(t, { version: said.version, digest: said.digest, commit: said.commit, state: 'saving' }, now);
+}
+
+/** An inconclusive read blocks placement, never consumes another signature. */
+function unavailable(e: unknown): boolean {
+  return !['approval_mismatch', 'withdrawn', 'wrong_digest', 'no_provenance', 'no_copy'].includes(whyOf(e));
+}
+
+/** Repeat the live check when the operator asks to place. A late answer cannot revive a superseded approval. */
+export async function checkedReady(h: Host, digest: string, changed: (t: Tx) => void): Promise<boolean> {
+  const ready = h.store.readTx(readyIn);
+  if (ready?.state !== 'ready' || ready.digest !== digest) return false;
+  const same = (r: Reader): boolean => {
+    const now = readyIn(r);
+    return now?.state === 'ready' && now.digest === digest && now.at === ready.at;
+  };
+  try {
+    await h.port('updates').confirmForOperator(ready, true);
+  } catch (e) {
+    h.log.error('installation.check', e, { version: ready.version });
+    h.store.tx((t) => {
+      if (!same(t)) return;
+      if (unavailable(e)) {
+        if (ready.reason === 'not_reached') return;
+        putMeta(t, KEY, JSON.stringify({ ...ready, reason: 'not_reached' }), h.clock.now());
+      } else put(t, { ...ready, state: 'failed', reason: whyOf(e) }, h.clock.now());
+      changed(t);
+    });
+    return false;
+  }
+  return h.store.tx((t) => {
+    if (!same(t)) return false;
+    if (ready.reason !== undefined) {
+      const confirmed = { ...ready };
+      delete confirmed.reason;
+      putMeta(t, KEY, JSON.stringify(confirmed), h.clock.now());
+      changed(t);
+    }
+    return true;
+  });
 }
 
 /** A start finds what the last process did not end. The owner agrees once more. */
@@ -60,10 +100,21 @@ export async function makeReady(
   const { version, digest } = said;
   const end = (state: 'ready' | 'failed', reason?: string): void =>
     store.tx((t) =>
-      put(t, { version, digest, state, ...(reason === undefined ? {} : { reason }) }, clock.now()),
+      put(
+        t,
+        { version, digest, commit: said.commit, state, ...(reason === undefined ? {} : { reason }) },
+        clock.now(),
+      ),
     );
   try {
     await h.port('helper').call('system.update.agree', { authority });
+    try {
+      await h.port('updates').confirmForOperator(said, false);
+    } catch (e) {
+      if (!unavailable(e)) throw e;
+      // The signature is valid. Finish the local backup, then wait for the live check in report().
+      log.error('installation.waiting', e, { version });
+    }
     await h.port('engine').pause('update', clock.now() + AWAY_MS);
     try {
       await answered(h);
@@ -74,6 +125,7 @@ export async function makeReady(
     } finally {
       await h.port('engine').resume('update');
     }
+    // report() checks the offer and snapshot again before it may name this build.
     end('ready');
   } catch (e) {
     const reason = whyOf(e);

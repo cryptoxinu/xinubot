@@ -551,3 +551,10 @@ test('in a workflow, whose log is public, a failure says its kind and no word of
   const local = place(t, { names: LOCAL, xcodebuild: 'echo "error: Phone paper is old"; exit 65' }).run([]);
   assert.match(local.stderr, /error: <profile> is old/);
 });
+
+test('the store export is restricted to internal testers', (t) => {
+  const p = place(t, { names: LOCAL });
+  const done = p.run(['app-store-connect', join(p.dir, 'out')], { CI: 'true' }, 'archive.sh');
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(p.read('export.plist'), /<key>testFlightInternalTestingOnly<\/key><true\/>/);
+});

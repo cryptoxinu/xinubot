@@ -13,8 +13,10 @@ extension DraftCard {
 
 /// What the card says of a post in words of the app.
 enum XWords {
-  /// "212 of 280", as X counts.
-  static func length(_ post: XPostView) -> String { "\(post.length) of \(post.limit)" }
+  /// "212 of 280", as X counts. An account that pays may post longer, so above it only the length is said.
+  static func length(_ post: XPostView) -> String {
+    isTooLong(post) ? "\(post.length) characters" : "\(post.length) of \(post.limit)"
+  }
   static func isTooLong(_ post: XPostView) -> Bool { post.length > post.limit }
 
   /// What became of one post. Nil while it only waits and nothing of its series has gone.
@@ -73,7 +75,10 @@ struct DraftOnXView: View {
       }
       Text(verbatim: XWords.length(post)).font(Letters.small).monospacedDigit()
         .foregroundStyle(XWords.isTooLong(post) ? Tint.danger : Tint.text2)
-        .accessibilityLabel(Text("\(post.length) of \(post.limit) signs"))
+        .accessibilityLabel(
+          Text(
+            verbatim: XWords.isTooLong(post)
+              ? XWords.length(post) : "\(XWords.length(post)) characters"))
       ForEach(Array(post.links.enumerated()), id: \.offset) { _, link in
         NoteLine(symbol: "link", text: Text(MarkedText.attributed(XWords.leads(link))))
       }

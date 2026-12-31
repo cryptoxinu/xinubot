@@ -51,6 +51,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type OfferId = string;
+
 export type ErrandId = string;
 
 export type WishId = string;
@@ -909,6 +911,49 @@ export interface FixedNote {
   text?: string;
 }
 
+export interface PageScript {
+  name: string;
+  text: string;
+}
+
+export interface PageField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "date" | "unknown";
+  max?: number;
+}
+
+export interface PageLink {
+  name: string;
+  label: string;
+  url: string;
+}
+
+export interface FreeBundle {
+  files: PageScript[];
+  fields?: PageField[];
+  links?: PageLink[];
+  digest: Sha256;
+}
+
+export interface FreeCall {
+  op: "get" | "set" | "act" | "size" | "field" | "link" | "unknown";
+  name?: string;
+  values?: JsonObject;
+  height?: number;
+}
+
+export interface SketchItem {
+  id: BlockId;
+  kind: "box" | "circle" | "formula" | "picture" | "bar" | "unknown";
+  label: string;
+  x: number;
+  y: number;
+  size?: number;
+  picture?: Sha256;
+  to?: BlockId;
+}
+
 /** What a bot shows: typed data that the apps draw (R-401). */
 export interface View {
   v: 1;
@@ -924,6 +969,8 @@ export interface View {
   ready?: string;
   simple?: boolean;
   fixed?: FixedNote[];
+  free?: FreeBundle;
+  sketch?: SketchItem[];
 }
 
 /** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
@@ -2064,6 +2111,16 @@ export interface PlaceAsked {
   until: Millis;
 }
 
+/** A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent. */
+export interface MacFileRequest {
+  askId: string;
+  selection: string;
+  space: string;
+  what: "find" | "check" | "send" | "unknown";
+  words?: string[];
+  ref?: string;
+}
+
 /** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
 export interface NotesAsked {
   askId: string;
@@ -2901,6 +2958,12 @@ export interface ErrandFromTerms {
   field: string;
 }
 
+/** The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is. */
+export interface ErrandFromNewPassword {
+  kind: "new_password";
+  field: string;
+}
+
 /** value: of the option, not its text. bot: a bot chose it. */
 export interface ErrandFromOption {
   kind: "option";
@@ -2927,7 +2990,7 @@ export interface ErrandFromKnown {
   kind: "known";
 }
 
-export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown | UnknownMember;
+export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromNewPassword | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown | UnknownMember;
 
 export type ErrandFieldKind = "text" | "long_text" | "email" | "phone" | "url" | "number" | "date" | "choice" | "multi_choice" | "check" | "file" | "password" | "code" | "unknown";
 
@@ -2936,7 +2999,7 @@ export type ErrandObligation = "none" | "unknown" | "payment";
 
 export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed" | "unknown";
 
-/** Written before any page was read. message or card: where the owner named the address. */
+/** Written before any page was read. message or card: where the owner ordered it. */
 export interface ErrandInstruction {
   errandId: ErrandId;
   site: string;
@@ -3008,10 +3071,19 @@ export interface ErrandAgain {
   ticked: boolean;
 }
 
-/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. */
+/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page. */
 export interface ErrandCarries {
   to: string[];
   names: string[];
+  buttons?: ErrandButton[];
+}
+
+/** The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself. */
+export interface ErrandButton {
+  page: number;
+  label: string;
+  to?: string;
+  sends?: string;
 }
 
 /** What the pages say of money. said: the first lines, as they stand there. digest: of all of them. */
@@ -3262,7 +3334,10 @@ export interface FileCandidate {
 
 export interface LookedPlace {
   label: string;
-  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space" | "unknown";
+  mac?: DeviceId;
+  seenAt?: Millis;
+  waiting?: boolean;
+  state: "searched" | "offline" | "not_allowed_yet" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space" | "unknown";
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
@@ -3734,6 +3809,26 @@ export interface FoundNote {
   locked?: boolean;
   shared?: boolean;
   excerpt?: string;
+}
+
+export interface MacFileMatch {
+  ref: string;
+  name: string;
+  size: number;
+  modified: Millis;
+  version: string;
+  mediaType: string;
+  inText: boolean;
+  notDownloaded?: boolean;
+}
+
+export interface MacFileAnswer {
+  askId: string;
+  matches?: MacFileMatch[];
+  namesOnly?: boolean;
+  cut?: boolean;
+  blob?: Sha256;
+  reason?: "off" | "changed" | "failed" | "unknown";
 }
 
 /** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
@@ -5841,7 +5936,7 @@ export interface SystemStepAnswer {
 
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
-  state: "pause" | "disable" | "unknown";
+  state: "pause" | "disable" | "ask_first" | "unknown";
   seen?: AutomationSeen;
 }
 
@@ -5945,6 +6040,12 @@ export interface AutomationView {
   waiting?: AutomationSheet;
   again?: AutomationSheet;
   hooks?: HookView[];
+  acts?: AutomationAct[];
+}
+
+export interface AutomationAct {
+  words: string;
+  asks: boolean;
 }
 
 export interface HookView {
@@ -9792,6 +9893,7 @@ export type LiveFrame =
   | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
   | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
+  | (LiveFields & { type: "files.request"; payload: MacFileRequest })
   | (LiveFields & { type: 'unknown'; raw: JsonObject });
 
 export type CardRecord =
@@ -9846,6 +9948,7 @@ export interface ReceivedTypes {
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
   "TaskRunId": TaskRunId;
+  "OfferId": OfferId;
   "ErrandId": ErrandId;
   "WishId": WishId;
   "RecordId": RecordId;
@@ -10092,6 +10195,12 @@ export interface ReceivedTypes {
   "Action": Action;
   "Source": Source;
   "FixedNote": FixedNote;
+  "PageScript": PageScript;
+  "PageField": PageField;
+  "PageLink": PageLink;
+  "FreeBundle": FreeBundle;
+  "FreeCall": FreeCall;
+  "SketchItem": SketchItem;
   "View": View;
   "KeptView": KeptView;
   "ViewPlaces": ViewPlaces;
@@ -10248,6 +10357,7 @@ export interface ReceivedTypes {
   "HouseNow": HouseNow;
   "HouseFrame": HouseFrame;
   "PlaceAsked": PlaceAsked;
+  "MacFileRequest": MacFileRequest;
   "NotesAsked": NotesAsked;
   "HousePartNow": HousePartNow;
   "ComputerChanged": ComputerChanged;
@@ -10351,6 +10461,7 @@ export interface ReceivedTypes {
   "ErrandFromOwner": ErrandFromOwner;
   "ErrandFromDraft": ErrandFromDraft;
   "ErrandFromTerms": ErrandFromTerms;
+  "ErrandFromNewPassword": ErrandFromNewPassword;
   "ErrandFromOption": ErrandFromOption;
   "ErrandFromDefault": ErrandFromDefault;
   "ErrandFromBlank": ErrandFromBlank;
@@ -10370,6 +10481,7 @@ export interface ReceivedTypes {
   "ErrandChange": ErrandChange;
   "ErrandAgain": ErrandAgain;
   "ErrandCarries": ErrandCarries;
+  "ErrandButton": ErrandButton;
   "ErrandMoney": ErrandMoney;
   "ErrandRecord": ErrandRecord;
   "ErrandChoice": ErrandChoice;
@@ -10465,6 +10577,8 @@ export interface ReceivedTypes {
   "NotesAccount": NotesAccount;
   "NotesFolder": NotesFolder;
   "FoundNote": FoundNote;
+  "MacFileMatch": MacFileMatch;
+  "MacFileAnswer": MacFileAnswer;
   "NotesAnswer": NotesAnswer;
   "LedgerRequest": LedgerRequest;
   "LedgerAnswer": LedgerAnswer;
@@ -10766,6 +10880,7 @@ export interface ReceivedTypes {
   "AutomationSheet": AutomationSheet;
   "AutomationLast": AutomationLast;
   "AutomationView": AutomationView;
+  "AutomationAct": AutomationAct;
   "HookView": HookView;
   "HookKey": HookKey;
   "AutomationsAnswer": AutomationsAnswer;

@@ -72,6 +72,10 @@ const CLOSED: readonly string[] = [
     'POST /models/doors/{id}',
     'POST /models/sign-ins/{id}',
     'DELETE /models/sign-ins/{id}',
+    // The copy drops the owner's signed plan permissions and daily usage (R-569).
+    'GET /models/leaves',
+    'PUT /models/leaves',
+    'POST /models/leaves/less',
     'POST /vault/items/{id}/put-back',
     'POST /vault/items/{id}/use',
     'POST /vault/items/{id}/edge',
@@ -97,6 +101,7 @@ const CLOSED: readonly string[] = [
     // Where the phone is, what Notes on a Mac says, and the cards of pages that the web tools have read.
     'POST /place/answers',
     'POST /notes/answers',
+    'POST /files/answers',
     'GET /messages/{id}/links',
     'POST /secrets/{name}',
     'POST /accounts/{id}/stage',
@@ -122,6 +127,7 @@ const CLOSED: readonly string[] = [
     'POST /backup/test',
     'POST /messages/{id}/second-opinion',
     'POST /cards/{id}/notify',
+    'GET /folders',
     'POST /folders/{id}/close',
     'POST /limits/raise',
     'POST /imports',

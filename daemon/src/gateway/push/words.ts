@@ -1,6 +1,6 @@
 import type { BotRecord, CardRecord, MessageBlock, NoticedKind } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { ownerStopped } from '../../engine/links.ts';
+import { beganAll, ownerStopped } from '../../engine/links.ts';
 import { findOfCard } from '../../finders/rows.ts';
 import { areWorthHearing } from '../../finders/together.ts';
 import { NOTIFY } from '../../finders/worth.ts';
@@ -9,6 +9,7 @@ import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
 import { WHO_WRITES, askedAs } from '../asked.ts';
 import type { Visibility } from '../private.ts';
+import { HOLDS_UP } from './gate.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 import { WHILE_CLOSED } from '../../policy/closed-app.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
@@ -142,6 +143,7 @@ export function messageOf(
     if (row === undefined || row['state'] !== 'open') return null;
     const card = cardRecord(row);
     if (!visible.card(card)) return null;
+    if (card.kind === 'files' && !card.body.candidates.length) return null;
     const { title, body, ...face } = ofCard(card, botOf(r, card, find));
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {
@@ -168,7 +170,9 @@ export function messageOf(
     const said = typeof blocks === 'string' ? firstText(JSON.parse(blocks) as MessageBlock[]) : '';
     const bot = find(String(row['bot']));
     const succeeded = row['state'] === 'succeeded';
-    const whatElse = succeeded ? 'It is done.' : 'It stopped before it was done.';
+    const whatElse = succeeded
+      ? (shownBy(r, id, visible) ?? 'It is done.')
+      : 'It stopped before it was done.';
     return {
       ...{
         kind: called || row['source'] === 'owner' ? 'answer' : 'result',
@@ -204,6 +208,17 @@ export function messageOf(
         ? `“${name}” can now use Xinu Bot. If this was not you, open the app and remove it.`
         : `“${name}” was removed and can no longer use Xinu Bot.`,
   };
+}
+
+/** Work that began by itself says what it found on a card, and nothing beside it. */
+function shownBy(r: Reader, runId: string, visible: Visibility): string | null {
+  const row = r
+    .prepare(
+      "SELECT * FROM cards WHERE run_id = ? AND kind IN ('text', 'digest') AND state = 'open' ORDER BY rowid DESC LIMIT 1",
+    )
+    .get([runId]);
+  const card = row === undefined ? null : cardRecord(row);
+  return card !== null && visible.card(card) ? ofCard(card, undefined).body : null;
 }
 
 function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefined {
@@ -251,7 +266,9 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
   const run =
     card.runId === undefined
       ? undefined
-      : r.prepare('SELECT source, state, state_reason AS reason FROM runs WHERE id = ?').get([card.runId]);
+      : r
+          .prepare('SELECT source, root_id, state, state_reason AS reason FROM runs WHERE id = ?')
+          .get([card.runId]);
   // Code says what an automation found on a card without a run. A reminder and a notice are more than that.
   const isResult =
     card.runId === undefined &&
@@ -280,7 +297,13 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
     ...(isWorthHearing(r, card) ? { isWorthIt: true } : {}),
-    // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.
-    asked: card.kind === 'approval' || run?.['source'] === 'owner',
+    // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it, and a
+    // question also when a helper asks it for their order.
+    asked:
+      card.kind === 'approval' ||
+      run?.['source'] === 'owner' ||
+      (run !== undefined &&
+        HOLDS_UP.has(kind) &&
+        beganAll(r, { rootId: String(run['root_id']) }).source === 'owner'),
   };
 }

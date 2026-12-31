@@ -32,6 +32,12 @@ export class Website {
     for (let n = 0; n < 2; n += 1) gate.before({ ...at, actionId });
     return actionId;
   }
+  /** What is asked of X itself before "Post" is pressed. */
+  async look(text: string, url = COMPOSE): Promise<void> {
+    const [run] = this.#d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1');
+    const at = { runId: String(run?.['id']), tab: 'look', url, isHarmless: false };
+    await this.gate().look?.({ ...at, actionId: 'look', control: 'Post', fields: [text] });
+  }
   /** What the page showed after it. */
   after(actionId: string, done: Partial<ActResult> = {}, outline = ''): unknown {
     const at = { outcome: 'done', url: COMPOSE, title: 'X', ...done } as const;

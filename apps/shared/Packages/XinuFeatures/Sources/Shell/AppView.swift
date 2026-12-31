@@ -366,6 +366,7 @@ struct WorkspaceView: View {
     .environment(kept)
     .modifier(ShowLayer(workspace: workspace))
     .environment(\.codeScanner, scanner)
+    .environment(\.fileStage, stage)
     .environment(
       \.avatarPictures,
       AvatarPictures(isLive: workspace.link.isLive) { [workspace, noticeFaces, roster] digest in

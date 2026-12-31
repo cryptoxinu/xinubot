@@ -257,6 +257,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /place/answers': 'write',
   'POST /today/device': 'write',
   'POST /notes/answers': 'write',
+  'POST /files/answers': 'write',
   'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',
   'POST /secrets/stage/{stageId}/{field}': 'write',

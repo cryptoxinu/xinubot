@@ -135,13 +135,13 @@ test('background.silent: a run that nobody watches says nothing, and ends with n
   assert.equal(x.messages(thread).filter((m) => m.role === 'bot').length, 0);
   assert.equal(x.deltas.length, 0);
 
-  // One that fails is silent as well.
+  // One that no model answers is silent as well.
   x.script.add(
     { events: [{ error: { code: 'provider_error' } }] },
     { events: [{ error: { code: 'provider_error' } }] },
   );
-  const broken = await x.unattended(thread, 'Look once more.');
-  assert.equal(x.run(broken).state, 'failed');
+  const waits = await x.unattended(thread, 'Look once more.');
+  assert.deepEqual([x.run(waits).state, x.run(waits).waitRef], ['needs_owner', 'provider']);
   assert.equal(x.messages(thread).filter((m) => m.role !== 'system' || !/^Look/.test(m.text)).length, 0);
 });
 

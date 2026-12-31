@@ -33,6 +33,7 @@ export function pushModule(o: { apple?: PushOptions } = {}): DaemonModule {
       sender = new Sender({ host: () => h, gate, apns });
       activities = new Activities({ host: () => h, apns });
       mountSocket('/notices', sender.macs);
+      h.extend('macFileLine', (line) => line.notices(sender.macs));
       h.provide('push', sender);
       h.provide('notify', sender);
       h.provide('attention', gate);

@@ -120,6 +120,19 @@ public struct RunFolder: Sendable {
     return lstat(file.path(percentEncoded: false), &info) != 0 && errno == ENOENT
   }
 
+  func replaceReader(with token: String?) throws {
+    var info = stat()
+    guard lstat(folder.path(percentEncoded: false), &info) == 0, info.st_uid == getuid(),
+      info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o077 == 0
+    else { throw POSIXError(.EACCES) }
+    let file = folder.appending(path: "update-reader")
+    if let token {
+      try write(Data(token.utf8), to: file)
+    } else if unlink(file.path(percentEncoded: false)) != 0 && errno != ENOENT {
+      throw Self.failure()
+    }
+  }
+
   /// The file of the lock of the one that writes here, made as the daemon makes it.
   func lockFile() throws -> String {
     try make(folder)

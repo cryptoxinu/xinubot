@@ -22,8 +22,13 @@ struct SetupWindow: View {
         Text(
           "Use this account for Xinu Bot only, and leave it logged in behind the lock. It does not have to be the one "
             + "at the screen. After a restart of this Mac somebody has to log it in here again. An update "
-            + "needs an administrator, so Xinu Bot can never replace itself."
+            + "needs a working private connection and your approval."
         )
+      }
+      if let source = Bundle.main.object(forInfoDictionaryKey: "XinuRepository") as? String,
+        !source.isEmpty
+      {
+        PrivateUpdates(source: source)
       }
     }
     .formStyle(.grouped)

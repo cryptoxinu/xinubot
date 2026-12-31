@@ -69,6 +69,22 @@ import XinuSync
     #expect(host.sentNow.map { $0.body["seen"] } == [seen, seen, seen])
   }
 
+  @Test func theOwnerTakesBackWhatItDoesWithoutAQuestion() async throws {
+    let host = HarnessHost()
+    try show([Samples.report()], on: host)
+    let model = RoutinesModel(bot: nil, stage: Stage(host: host, catalog: Catalog(registrations)))
+    await model.load()
+    let report = try #require(model.routine("poppy", "report"))
+    #expect(
+      RoutineWords.acts(report.acts ?? []) == [
+        "Each time, without asking you: Write to dana@firm.example from Work",
+        "Asks you each time: Write to kim@other.example from Work",
+      ])
+    await model.askFirst(report)
+    #expect(host.sentNow.map(\.route) == ["POST /automations/poppy/report/state"])
+    #expect(host.sentNow.map { $0.body["state"] } == [.string("ask_first")])
+  }
+
   /// One that was made anew has the same numbers, and one that was changed by hand can have them too.
   @Test func theTagGoesAlongWhereTheMacGaveOne() async throws {
     let (host, _, model) = try await opened()

@@ -111,6 +111,7 @@ struct RoutinePage: View {
     }
     RoutineHolds(view: view, model: list)
     RoutineFacts(view: view, now: list.now)
+    RoutineActs(view: view, model: list)
     RoutineSaid(view: view, model: list)
     ActRow {
       WordButton("\(RoutineWords.sayIt)", .ink, id: "routine.say") {

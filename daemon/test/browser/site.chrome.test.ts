@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { SiteChoice } from '../../src/browser/new-site.ts';
+import { setAutomationGate } from '../../src/engine/registry.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
@@ -9,6 +11,9 @@ import { type AtWork, until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.org';
+
+/** The account that a run signs in with, when nobody has to be asked. */
+const chosen = (c: SiteChoice): string | null => (c !== null && 'account' in c ? c.account : null);
 
 /** A site that shows somebody's own things to whoever has its cookie. */
 describe('a site where the owner is signed in', { skip: noChrome }, () => {
@@ -21,7 +26,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
   });
   before(async () => {
-    x = await browserLab(ends);
+    // This lab has no automations, so nothing says what their runs may do. Only the browser's own rule is asked here.
+    x = await browserLab(ends, { wire: () => setAutomationGate(() => null) });
     x.web.set(`${HOST}/me`, () => ({
       headers: { 'content-type': 'text/html', 'set-cookie': 'member=1; Path=/; Secure' },
       body: who === null ? '<form><input type=password></form>' : `<p id=who>${who}</p>`,
@@ -45,7 +51,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.match(mine.outline, /heading "member=1"/);
     const c = await x.act(w, mine.facts, { kind: 'click', ref: refIn(mine.outline, 'link', 'Prices') });
     assert.match(outlineOf(c), /Members pay 80 francs/);
-    assert.deepEqual([c.labels?.private, c.labels?.privateSources], [true, [`account:${account}`]]);
+    assert.deepEqual([c.labels?.private, c.labels?.privateSources], [true, [account]]);
     // One tab is all there is without a list of ad hosts, and a run does not wait for itself.
     const full = await x.b(w, 'open', { url });
     refusedWith(full, 'lease_limit', /close one/);
@@ -166,7 +172,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       told
         .map((e) => JSON.parse(String(e['payload'])) as { accountId: string })
         .filter((e) => e.accountId === account),
-      [{ accountId: account, rev: 1 }],
+      // Made by naming it, and once more when its page opens: nobody counts as signed in there from then on.
+      [1, 2].map((rev) => ({ accountId: account, rev })),
     );
     // The owner signs in on the page and says that this is their account: the site shows no name to go by.
     const { tab } = said(c) as { tab: string };
@@ -175,15 +182,22 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.match(outlineOf(await x.b(w, 'open', { url: `${site}/`, account, tab })), /Prices/);
     await x.b(w, 'close', { tab });
 
-    // Now somebody is signed in, so to name it to another bot is not enough, and a list that the owner signed wins.
+    // Somebody is signed in for the first bot. Another one to which it is named hears nothing of that and gets one of its own.
     const elsewhere = x.p.thread();
     x.p.say(elsewhere, `And you, look at ${site} too`);
     const other = await x.p.atWork({ thread: elsewhere, bot: 'second' });
-    refusedWith(await signIn(other, { site }), 'policy_blocked', /may not use/);
+    const own = await signIn(other, { site });
+    assert.equal(own.wait?.needs, 'sign_in', words(own));
+    assert.doesNotMatch(words(own), new RegExp(account));
     await other.end();
+    const [, theirs, ...rest] = rows();
+    assert.ok(theirs !== undefined && rest.length === 0);
+    assert.deepEqual([theirs['state'], theirs['label']], ['needs_sign_in', HOST]);
+    assert.equal(rows()[0]?.['state'], 'ok', 'the first one stays signed in');
+    // A list that the owner signed wins.
     x.p.item('thing_setting', `browser.account.${account}`, []);
     refusedWith(await x.b(w, 'open', { url: `${site}/`, account }), 'policy_blocked', /may not use/);
-    assert.equal(rows().length, 1);
+    assert.equal(rows().length, 2);
     await w.end();
   });
 
@@ -204,7 +218,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       });
     const ensure = async (runOf: Record<string, string> = {}): Promise<string | null> => {
       const w = await x.p.atWork(runOf);
-      const id = x.browser.ensureSite(SPACE, site, { runId: w.run.id });
+      const id = chosen(x.browser.chooseSite(SPACE, site, { runId: w.run.id }));
       await w.end();
       return id;
     };
@@ -217,7 +231,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.match(id ?? '', /^acc_/);
     assert.equal(await ensure(), id);
     const w = await x.p.atWork();
-    assert.throws(() => x.browser.ensureSite('other', site, { runId: w.run.id }), /another space/);
+    assert.throws(() => x.browser.chooseSite('other', site, { runId: w.run.id }), /another space/);
     await w.end();
   });
 
@@ -498,7 +512,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.p.say(typed, `Read https://${HOST}/ for me`, cli);
     const byProgram = await x.p.atWork({ thread: typed });
     refusedWith(await read(byProgram), 'policy_blocked', /a command line had a word/);
-    assert.equal(x.browser.ensureSite(SPACE, 'https://forum.example.org', { runId: byProgram.run.id }), null);
+    assert.equal(x.browser.chooseSite(SPACE, 'https://forum.example.org', { runId: byProgram.run.id }), null);
     await byProgram.end();
     // Nor is a device that somebody let in, until the owner has called it theirs.
     const other = x.p.device('other', { kind: 'phone' });
@@ -509,7 +523,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     x.p.say(heard, `Read https://${HOST}/ for me`, other);
     const byOther = await x.p.atWork({ thread: heard });
     refusedWith(await read(byOther), 'policy_blocked', /has not called theirs/);
-    assert.equal(x.browser.ensureSite(SPACE, 'https://forum.example.org', { runId: byOther.run.id }), null);
+    assert.equal(x.browser.chooseSite(SPACE, 'https://forum.example.org', { runId: byOther.run.id }), null);
     await byOther.end();
     const shown = x.p.thread();
     x.p.say(shown, `Use https://${HOST}/`);
@@ -534,7 +548,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       ...{ bot: 'second', thread: x.p.thread('work', 'second') },
       ...{ parent_id: from.run.id, root_id: from.run.id },
     });
-    assert.equal(x.browser.ensureSite(SPACE, `https://${HOST}`, { runId: given.run.id }), account);
+    assert.equal(x.browser.chooseSite(SPACE, `https://${HOST}`, { runId: given.run.id }), null);
     refusedWith(await read(given), 'policy_blocked', /may not use/);
     await given.end();
     await from.end();
@@ -560,9 +574,16 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.match(String(told()[0]?.['blocks']), /You said no to .* write “Use .*” and sign in once/);
     const after = await x.p.atWork({ thread });
     refusedWith(await read(after), 'policy_blocked', /may not use/);
-    assert.equal(x.browser.ensureSite(SPACE, `https://${HOST}`, { runId: after.run.id }), account);
+    assert.equal(x.browser.chooseSite(SPACE, `https://${HOST}`, { runId: after.run.id }), null);
     refusedWith(await read(after), 'policy_blocked', /may not use/);
     await after.end();
+    // When they take it back it is the same account, and they sign in once.
+    const back = x.p.thread();
+    x.p.say(back, `Use https://${HOST} again`);
+    const again = await x.p.atWork({ thread: back });
+    assert.equal(chosen(x.browser.chooseSite(SPACE, `https://${HOST}`, { runId: again.run.id })), account);
+    refusedWith(await read(again), 'needs_sign_in', /nobody is signed in/);
+    await again.end();
   });
 
   test('signin.by_site: a talk in which the owner forbids a site connects none, nor does a run of its own', async () => {
@@ -574,7 +595,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       const w = await (source === 'automation'
         ? automated(thread)
         : x.p.atWork({ thread, ...(source === undefined ? {} : { source }) }));
-      const id = x.browser.ensureSite(SPACE, site, { runId: w.run.id });
+      const id = chosen(x.browser.chooseSite(SPACE, site, { runId: w.run.id }));
       await w.end();
       return id;
     };

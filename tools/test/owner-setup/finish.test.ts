@@ -178,3 +178,12 @@ test('owner-setup.finish: trials of another build, or of no release, are not han
   assert.throws(() => finish(x.outside, TAG), /does not name both apps/);
   assert.deepEqual(x.sent, []);
 });
+
+test('owner-setup.finish: extra personal notes stay on the Mac', async (t) => {
+  const x = await draft(t);
+  finish(x.outside, TAG);
+  fill(x.file);
+  writeFileSync(x.file, JSON.stringify({ ...read(x.file), note: 'private' }));
+  assert.throws(() => finish(x.outside, TAG), /original sheet/);
+  assert.deepEqual(x.sent, []);
+});

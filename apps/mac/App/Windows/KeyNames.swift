@@ -36,6 +36,7 @@ struct KeyNames: Equatable {
     return switch SecretName(name) {
     case .push: SecretForm.Kind.push.rawValue
     case .backup: "Key of the backups"
+    case .errands: "Key of the web forms"
     case .hook: "Door for webhooks from \(parts[1])"
     case .site: labels["site.\(parts[1])"].map { "Sign-in at \($0)" }
     case .provider where parts.count == 2:
