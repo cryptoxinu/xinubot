@@ -9,6 +9,7 @@ import type {
 } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 import { namesOn } from './along.ts';
 import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
@@ -225,7 +226,7 @@ function instructionOf(e: Errand, by: NonNullable<Errand['by']>): ErrandRecord['
 
 const pressed = ({ page, label, to, sends }: ErrandButton): string =>
   [
-    `“${label}” on page ${page}`,
+    `“${insideQuotes(label)}” on page ${page}`,
     ...(to === undefined ? [] : [`to ${to}`]),
     ...(sends === undefined ? [] : [`adding ${sends}`]),
   ].join(', ');

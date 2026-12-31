@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// A program of a plug-in that gives the bots tools. It runs in the bot’s own Mac and is a connection as any other: it is

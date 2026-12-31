@@ -8914,6 +8914,26 @@ export interface NearStartParams {
   mark: Base64Url32;
 }
 
+/** One connection for a ready program. The word belongs to one start and the increasing id to one request. The deadline is in milliseconds since the epoch. */
+export interface NearConnectParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+  address: string;
+  interface: string;
+  by: number;
+}
+
+export interface NearConnected {
+  state: "connected" | "ways_unknown" | "router" | "this_mac" | "not_home" | "no_answer" | "unknown";
+}
+
+export interface NearFinishParams {
+  slot: number;
+  word: Base64Url32;
+  id: number;
+}
+
 export interface NearStopParams {
   slot: number;
 }
@@ -11281,6 +11301,9 @@ export interface ReceivedTypes {
   "NetworkSeen": NetworkSeen;
   "HouseStartParams": HouseStartParams;
   "NearStartParams": NearStartParams;
+  "NearConnectParams": NearConnectParams;
+  "NearConnected": NearConnected;
+  "NearFinishParams": NearFinishParams;
   "NearStopParams": NearStopParams;
   "AlarmDevicesParams": AlarmDevicesParams;
   "LinkAdmitParams": LinkAdmitParams;

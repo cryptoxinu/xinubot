@@ -54,6 +54,6 @@ import XinuProtocol
     #expect(ProposedTaskWords.needsExactText(task), "a program is read as it is")
     let failed = ProposedProgram(path: "a.sh", trial: .ended, exitCode: 3)
     #expect(
-      String(localized: ProposedTaskWords.trial(failed)) == "It ended with an error in a trial")
+      String(localized: ProposedTaskWords.trial(failed)) == "which ended with an error in a trial")
   }
 }

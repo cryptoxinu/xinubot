@@ -27,8 +27,11 @@ import { botOf } from '../home-paths.ts';
 import type { HomeRepo } from '../home-repo.ts';
 import { newFrom } from '../new-bot.ts';
 import type { Proposal, ProposalQueue } from '../proposals.ts';
+import { isSpace } from '../names.ts';
+import { frontOf, withFront } from '../front-matter.ts';
 import { skillFront } from '../skill-front.ts';
-import { ODD_NOTE, hasOddCharacters } from './convert/memory.ts';
+import { Beside } from './beside.ts';
+import { ODD_NOTE, hasOddCharacters, selectorNotes } from './convert/memory.ts';
 import { ORDER_NOTE, readsAsOrder } from './orders.ts';
 import { type Imports, folderGone } from './registry.ts';
 import type { ChatSum, ImportReport, ReportItem } from './types.ts';
@@ -64,11 +67,12 @@ export class ImportLists {
     const items = this.#items(r, id);
     const known = items.filter((i) => i.as === 'fact' || i.as === 'note');
     const last = this.#lastOfEach(r, known);
+    const beside = new Beside(r, { queue: this.#o.queue, home: this.#o.home, bodyOf });
     const lines: ImportedLine[] = [];
     let next = Number(q.after ?? 0);
     for (; next < known.length && lines.length < LINES; next++) {
       const asked = this.#asked(r, known[next]);
-      if (asked?.p.state === 'open') lines.push(this.#line(r, asked, last));
+      if (asked?.p.state === 'open') lines.push(this.#line(r, asked, last, beside));
     }
     const isFirst = q.after === undefined;
     const chats = isFirst ? this.#chats(r, id) : null;
@@ -171,14 +175,13 @@ export class ImportLists {
     /** The owner has had them purged, also while they were still coming in. */
     isGone: boolean;
   } {
-    const {
-      chats,
-      chatsBy,
-      chatsGone: isGone = false,
-    } = this.#o.imports.read(r, id).report as Partial<ImportReport> & {
+    const { chats, chatsBy, chatsGone, chatsClosed } = this.#o.imports.read(r, id)
+      .report as Partial<ImportReport> & {
       chatsBy?: string;
       chatsGone?: boolean;
+      chatsClosed?: boolean;
     };
+    const isGone = chatsGone === true || chatsClosed === true;
     if (chats === undefined) return { by: null, isGone };
     if (chatsBy === undefined) return { read: chats, by: null, isGone };
     const { state, report } = this.#o.imports.read(r, chatsBy);
@@ -265,11 +268,18 @@ export class ImportLists {
     return of;
   }
 
-  #line(r: Reader, { item, p }: Asked, last: ReadonlyMap<string, { last: string; n: number }>): ImportedLine {
+  /** `beside`: only for the list. What the owner has ticked in it is kept. */
+  #line(
+    r: Reader,
+    { item, p }: Asked,
+    last: ReadonlyMap<string, { last: string; n: number }>,
+    beside?: Beside,
+  ): ImportedLine {
     const bot = /^(?:bots|profiles|agents)\/([^/]+)\//i.exec(item.source)?.[1];
     // The one tap keeps nothing that the owner could not have seen in the list.
     const why = (text: string, isCut: boolean): string[] => [
       ...(hasOddCharacters(text) || item.notes.includes(ODD_NOTE) ? [ODD_NOTE] : []),
+      ...selectorNotes(text),
       ...(isCut ? [CUT_NOTE] : []),
       ...(readsAsOrder(text) ? [ORDER_NOTE] : []),
     ];
@@ -282,7 +292,13 @@ export class ImportLists {
       const sensitive = (p.source as JsonObject | null)?.['sensitive'] === true;
       const text = bodyOf(filesIn(p)[0]?.text ?? '');
       const isCut = text.length > MOST_CHARS;
-      const against = why(text, isCut);
+      const other = beside?.of(p) ?? null;
+      const against = [
+        ...why(text, isCut),
+        // Its name stands above the note, where a bot reads it too.
+        ...(namesIn(item.source).some(readsAsOrder) ? [ORDER_NOTE] : []),
+        ...(other === null ? [] : [other]),
+      ];
       return {
         ...{ ...about(against), kind: 'note', text: cut(text), ticked: !sensitive && against.length === 0 },
         ...(isCut ? { isCut: true } : {}),
@@ -353,13 +369,27 @@ function personOf({ item, p }: Asked): ImportedWork {
 const textOr = (v: unknown, or: string): string => (typeof v === 'string' && v.trim() !== '' ? v.trim() : or);
 const cut = (text: string): string =>
   text.length <= MOST_CHARS ? text : text.slice(0, MOST_CHARS).replace(/[\uD800-\uDBFF]$/, '');
-/** What an import writes above a note. */
-const OURS = new Set(['space', 'imported_from', 'date']);
-/** Without the lines above it that code has written. Where the old assistant had some of its own, they are shown too. */
+/** The names in a path, as somebody reads them. */
+const namesIn = (path: string): string[] =>
+  path.split('/').map((name) => name.replace(/\.[a-z]+$/i, '').replaceAll(/[-_]+/g, ' '));
+
+/** What an import writes above a note, and what may stand there. Whatever else stands there is of the old assistant. */
+const OURS: Readonly<Record<string, (said: unknown) => boolean>> = {
+  space: (said) => typeof said === 'string' && isSpace(said),
+  imported_from: (said) => typeof said === 'string',
+  date: (said) => typeof said === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(said),
+};
+/**
+ * Without the lines above it, if they are to the letter what code writes there. Where the old assistant had some of its
+ * own, as a date that is none or a remark beside one, all of them are shown.
+ */
 const bodyOf = (text: string): string => {
   try {
-    const { front = {}, body = text } = skillFront(text) ?? {};
-    return (Object.keys(front).every((k) => OURS.has(k)) ? body : text).trim();
+    const front = Object.entries(frontOf(text));
+    if (front.length === 0 || !front.every(([key, said]) => Object.hasOwn(OURS, key) && OURS[key]?.(said)))
+      return text.trim();
+    const above = front.reduce((all, [key, said]) => withFront(all, [key], String(said)), '');
+    return (text.startsWith(above) ? text.slice(above.length) : text).trim();
   } catch (e) {
     if (e instanceof NotPlain) return text.trim();
     throw e;

@@ -7,7 +7,9 @@ import { Registry } from '../../registry.ts';
 import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { fillArchives, settleArchives } from './archives.ts';
+import { closeArchives, fillArchives, settleArchives } from './archives.ts';
+import { recoverReports } from './chats/earlier-reports.ts';
+import { forgetNames } from './chats/names.ts';
 import { type Handed, forgetInput, putInput } from './handed.ts';
 import { dropParts, savedOf, withParts } from './parts.ts';
 
@@ -171,13 +173,29 @@ export class Imports implements Importers {
     // An id without its prefix is a ULID.
     const id = `imp_${this.#o.newId('prp').slice('prp_'.length)}`;
     t.prepare(
-      `INSERT INTO imports (id, kind, state, source_blob, report, created_at, archive)
-       VALUES (?, ?, 'reading', ?, '{}', ?, ?)`,
+      `INSERT INTO imports (id, kind, state, source_blob, report, created_at, archive, came_from)
+       VALUES (?1, ?2, 'reading', ?3, '{}', ?4, ?5, ?5)`,
     ).run([id, kind, sha256, this.#o.clock.now(), importer.archiveOf?.(input) ?? null]);
     prepared?.write(t, id);
     return id;
   }
   read(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: Json } {
+    const found = this.#stored(r, id);
+    if (found.kind !== 'folder') return found;
+    // Keep the purge marks in storage. The list and the report need only the words they describe.
+    const { card, earlierKeys, ...report } = found.report;
+    void [card, earlierKeys];
+    const items = report['items'];
+    if (Array.isArray(items))
+      report['items'] = items.map((item) => {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+        const { talks, of, chats, ...line } = item;
+        void [talks, of, chats];
+        return line;
+      });
+    return { ...found, report };
+  }
+  #stored(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: JsonObject } {
     // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
     const row = r
       .prepare(
@@ -206,10 +224,8 @@ export class Imports implements Importers {
   }
   /** Writes more into the report of one that is over. */
   note(t: Tx, id: string, more: JsonObject): void {
-    const { report } = this.read(t, id);
-    t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
-      ...[JSON.stringify({ ...(report as JsonObject), ...more }), id],
-    ]);
+    const { report } = this.#stored(t, id);
+    t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify({ ...report, ...more }), id]);
     dropParts(t, id);
   }
 
@@ -231,6 +247,7 @@ export class Imports implements Importers {
     const { store, blobs, log } = this.#o;
     try {
       store().tx((t) => {
+        if (recoverReports(t, blobs())) forgetNames(t, blobs());
         fillArchives(t, blobs());
         settleArchives(t, blobs());
       });
@@ -260,20 +277,19 @@ export class Imports implements Importers {
   tidy(kind: ImportKind): void {
     if (importers.get(kind)?.readOnce !== true) return;
     const { store, clock, blobs } = this.#o;
+    const sweepBefore = clock.now() - SWEEP_AGE_MS;
     const old = store().readTx((r) =>
       r
         .prepare(
           `SELECT id FROM imports WHERE kind = ? AND state <> 'reading' AND created_at <= ?
              AND (source_blob IS NOT NULL OR archive IS NOT NULL)`,
         )
-        .all([kind, clock.now() - SWEEP_AGE_MS]),
+        .all([kind, sweepBefore]),
     );
     store().tx((t) => {
-      for (const { id } of old) {
-        forgetInput(t, blobs(), String(id));
-        // The file itself has gone with the uploads of that day.
-        t.prepare('UPDATE imports SET archive = NULL WHERE id = ?').run([String(id)]);
-      }
+      const ids = old.map(({ id }) => String(id));
+      for (const id of ids) forgetInput(t, blobs(), id);
+      closeArchives(t, ids);
       settleArchives(t, blobs());
     });
   }

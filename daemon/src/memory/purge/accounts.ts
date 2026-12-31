@@ -129,14 +129,15 @@ function changesBy(
 }
 
 const FRONT = /^---\n[\s\S]*?\n?---(?:\n|$)/;
-const linesIn = (path: string, text: string | null): string[] =>
+/** The lines of a file that say something. */
+export const linesIn = (path: string, text: string | null): string[] =>
   (isOfSkill(path) ? wordsOfSkill(text ?? '') : (text ?? '').replace(FRONT, '').split('\n')).filter(
     (line) => plain(line).length >= LEAST,
   );
 /** A bot without one begins as any other, so it stays when all of it goes. */
 const isSoul = (path: string): boolean => /^bots\/[^/]+\/SOUL\.md$/u.test(path);
 /** What stands behind the name of a field, as it stands in other places too. */
-const valueOf = (line: string): string =>
+export const valueOf = (line: string): string =>
   line
     .replace(/^\s*[\w-]+:\s+/u, '')
     .trim()
@@ -230,7 +231,12 @@ export async function writtenBy(
   const gone = units.filter((u) => u.whole);
   return {
     ...{ hits: [...hits.values()], undo },
-    taskRuns: read((r) => runsOfTasks(r, gone)),
+    taskRuns: read((r) =>
+      runsOfTasks(
+        r,
+        gone.flatMap((u) => u.ids),
+      ),
+    ),
     copied: {
       texts: [...texts],
       skills: skills.map(({ folder, name }) => ({
@@ -241,8 +247,8 @@ export async function writtenBy(
   };
 }
 const namedAs = (u: Undone): string => `The whole task ${u.at.slice(u.at.lastIndexOf('/') + 1)}`;
-const runsOfTasks = (r: Reader, tasks: readonly Undone[]): string[] =>
+export const runsOfTasks = (r: Reader, tasks: readonly string[]): string[] =>
   r
     .prepare('SELECT id FROM task_runs WHERE task IN (SELECT value FROM json_each(?)) ORDER BY id')
-    .all([JSON.stringify(tasks.flatMap((u) => u.ids))])
+    .all([JSON.stringify(tasks)])
     .map((x) => String(x['id']));

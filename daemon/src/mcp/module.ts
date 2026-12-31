@@ -39,6 +39,8 @@ export interface McpOptions {
   ca?: string;
   /** Only a test gives it: what stands in the place of the services that this build knows. */
   directory?: unknown;
+  /** Whether servers of plug-ins run in the bot's own Mac. With that switch off, no part has the port for it. */
+  ownMac: boolean;
 }
 
 /** Servers of the Model Context Protocol: added by the owner, signed by the owner, and looked up only when needed. */
@@ -60,7 +62,8 @@ export function mcpModule(o: McpOptions): DaemonModule {
     ],
     wants: [
       ...(['connections', 'workspace', 'guardedDialer', 'egressProxy', 'folders'] as const),
-      ...(['plugInServers', 'macServers'] as const),
+      'plugInServers' as const,
+      ...(o.ownMac ? (['macServers'] as const) : []),
     ],
     wire(h) {
       const { clock } = h;

@@ -1,3 +1,4 @@
+import type { NearConnectParams, NearConnected } from '@xinu/proto';
 import type { Duplex } from 'node:stream';
 import type { Ability, Value } from './model.ts';
 import type { Candidate, Described, PairProof, Paired, Reach, State } from '@xinu/proto/house';
@@ -35,12 +36,17 @@ export interface HelperPort {
 }
 export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
 /** What else Xinu Host starts: `xinu-near`, one process for each device at home that a connector of a bot speaks to (R-631). */
+export interface NearChannel extends Channel {
+  /** Absent on simulated channels. Only the daemon may ask for a connection for this start. */
+  connect?: (target: Omit<NearConnectParams, 'slot' | 'word'>) => Promise<NearConnected['state']>;
+  finish?: (id: number) => Promise<void>;
+}
 export interface NearSide {
   /**
    * Ends what ran in this place first. The process reaches this port and no other. `mark`: the network for which it is
    * asked. In another one it does not start, and it ends when the server gets into another one.
    */
-  start(slot: number, port: number, mark: string): Promise<Channel>;
+  start(slot: number, port: number, mark: string): Promise<NearChannel>;
   /** Also when nothing runs there. */
   stop(slot: number): Promise<void>;
 }

@@ -53,7 +53,10 @@ struct AddServices: View {
       isTyping = false
       open(.service(service.id))
     } label: {
-      ListRow(Text(verbatim: service.name).exactly(), line: line(service)) {
+      ListRow(
+        Text(verbatim: service.name).exactly(),
+        line: ConnectionWords.line(service).map { Text(verbatim: $0) }, isBeside: true
+      ) {
         VaultFace(service: service.name)
       } end: {
         if service.available {
@@ -65,13 +68,6 @@ struct AddServices: View {
     .buttonStyle(RowStyle())
     .accessibilityHint(service.available ? "Says what it may read" : "Says why it cannot be added")
     .accessibilityIdentifier("service.\(service.id)")
-  }
-
-  private func line(_ service: ServiceView) -> Text? {
-    let words =
-      service.parts.map { ConnectionWords.list($0.map(\.name)) } ?? service.note
-      ?? service.can.map { ConnectionWords.things($0.reads) }
-    return words.map { Text(verbatim: $0.prefix(1).uppercased() + $0.dropFirst()) }
   }
 }
 

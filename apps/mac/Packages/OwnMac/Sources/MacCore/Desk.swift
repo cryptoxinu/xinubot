@@ -190,7 +190,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
   public static let longest = 8 * 1024 * 1024
   static let mostNames = 100
   static let nameLength = 1000
-  static let mostFiles = 1000
+  public static let mostFiles = 1000
   static let fileNameLength = 1024
 
   case done
