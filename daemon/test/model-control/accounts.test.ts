@@ -30,7 +30,7 @@ import {
   useFirst,
 } from '../support/plan-accounts.ts';
 import { answers, callsTool, resultOk, say } from '../support/plan-daemon.ts';
-import { accountId } from '../support/sign-in.ts';
+import { type SignIn, accountId } from '../support/sign-in.ts';
 import { notMe, pairAtHost, posting, told } from '../support/strangers.ts';
 import { fixed, main, says, second } from '../support/two-models.ts';
 import { fakeTool } from '../support/tool-start.ts';
@@ -49,8 +49,11 @@ const picked = (d: PlanAccounts, profile?: string): string => {
   const got = d.store.readTx((r) => pool(d).pick(r, ref, d.policy));
   return 'ref' in got ? (got.ref.profile ?? '') : got.no.why;
 };
-const resolved = async (d: PlanAccounts): Promise<JsonObject> =>
-  (await d.phone.call('GET', '/models/choice?role=talk&scope=everyone'))['resolved'] as JsonObject;
+/** Which model would answer everywhere now, and the sentence that says why. */
+const resolved = async (d: PlanAccounts): Promise<{ outcome: string; why: string; now?: unknown }> => {
+  const answer = await d.phone.call('GET', '/models/choice?role=talk&scope=everyone');
+  return (answer as unknown as { resolved: { outcome: string; why: string; now?: unknown } }).resolved;
+};
 /** A talk of its own with one message, until its run rests. */
 async function asks(d: PlanAccounts, text = 'Hello'): Promise<{ run: string; state: string; said: string }> {
   const run = await sends(d, await d.thread(), text);
@@ -58,10 +61,14 @@ async function asks(d: PlanAccounts, text = 'Hello'): Promise<{ run: string; sta
   return { run, state, said: saidIn(d, run).join('\n') };
 }
 /** A paid key that no bot has been given, with the same model. */
-const KEY = {
-  ...{ id: 'K', label: 'A paid key', slug: 'keyed', wire: 'openai_compatible', model: 'main' },
-  ...{ role: 'writing' },
-} as const;
+const KEY: Omit<SignIn, 'baseUrl' | 'keyName'> = {
+  id: 'K',
+  label: 'A paid key',
+  slug: 'keyed',
+  wire: 'openai_compatible',
+  model: 'main',
+  role: 'writing',
+};
 
 test('accounts.automatic: at a limit the same message goes on with the other account, and the first one comes back at its reset', async (t) => {
   const d = await planAccounts(t, {
@@ -99,7 +106,7 @@ test('accounts.manual: without the word of the owner nothing moves, and with one
   assert.deepEqual(d.asked(), [PERSONAL], 'the other account has not been asked');
   const { outcome, why } = await resolved(d);
   assert.equal(outcome, 'exhausted');
-  assert.match(String(why), /Claude Backup still has room: put it first under your models\.$/);
+  assert.match(why, /Claude Backup still has room: put it first under your models\.$/);
 
   await useFirst(d, BACKUP);
   await until('what waited has gone on', () => stateOf(d, run) === 'succeeded', 20_000);
@@ -235,7 +242,7 @@ test('accounts.never_paid: with every plan at its limit no key is asked, and the
   assert.equal(d.script.seen.length, 0, 'nothing was paid');
   const ALL = /All Claude accounts have hit their limit\. Claude Backup is back first, /;
   assert.match(toldIn(d, run), ALL);
-  assert.match(String((await resolved(d))['why']), ALL);
+  assert.match((await resolved(d)).why, ALL);
   const got = d.store.readTx((r) => pool(d).pick(r, main, d.policy));
   assert.ok('no' in got);
   assert.equal(got.no.earliest?.id, BACKUP);
@@ -247,7 +254,7 @@ test('accounts.never_paid: with every plan at its limit no key is asked, and the
 });
 
 test('accounts.key_in_list: a key goes on after the plans only where the owner has put it there', async (t) => {
-  const behind = { ...KEY, model: 'second', slug: 'other', role: 'primary' as const };
+  const behind: typeof KEY = { ...KEY, model: 'second', slug: 'other', role: 'primary' };
   const d = await planAccounts(
     t,
     { [PERSONAL]: [limited()], [BACKUP]: [limited()] },
@@ -344,8 +351,10 @@ test('accounts.apart: each account has a folder of its own, and taking one away 
   await d.phone.change('DELETE', `/models/sign-ins/${BACKUP}`, {});
   await until('its folder is gone', () => !existsSync(d.folderOf(BACKUP)), 20_000);
   assert.ok(existsSync(join(d.folderOf(PERSONAL), 'who')), 'the other keeps its login');
-  const meta = d.rows("SELECT key FROM meta WHERE key LIKE '%' || ?", BACKUP).map((r) => r['key']);
-  assert.ok(!meta.some((key) => /account|known/.test(String(key))), meta.join(', '));
+  // The note that it is leaving outlasts the folder, so that a daemon that stops in between goes on with it.
+  const kept = ['plan_account', 'plan_leaving', 'claude_known'].map((name) => `${name}:${BACKUP}`);
+  const left = (): number => d.rows('SELECT key FROM meta WHERE key IN (?, ?, ?)', ...kept).length;
+  await until('nothing is kept of who was signed in there', () => left() === 0, 20_000);
   await until('it is gone from the list', () => Object.keys(states(d)).length === 1, 20_000);
   assert.deepEqual(states(d), { 'Claude Personal': 'available' });
   // What was put first and is gone stands in nobody's way.
