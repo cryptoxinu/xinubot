@@ -25,9 +25,14 @@ final class BotUITests: DemoCase {
     see("bot.edit.back")
     tap("header.back")
     tap("roster.search")
-    // The list gives way to the search with a movement, and the keyboard comes.
+    // What is archived stands below all the other bots, and there the keyboard takes the touch. Its name brings it up.
+    let field = see("roster.search.text")
+    field.tap()
+    field.typeText("Mara")
+    isGone("bot.press")
     comesToRest("archived.mara.back")
     tap("archived.mara.back")
     isGone("archived.mara")
+    see("bot.mara")
   }
 }

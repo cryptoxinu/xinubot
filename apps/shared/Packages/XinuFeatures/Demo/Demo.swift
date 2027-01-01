@@ -237,6 +237,15 @@
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       if other != nil { return }
+      for mac in [daemon, otherMac] {
+        Task { [weak mac] in
+          while true {
+            try? await Task.sleep(for: FakeDaemon.pingsEvery)
+            guard let mac else { return }
+            await mac.ping()
+          }
+        }
+      }
       // First the usual ones: a scene can have some of its own.
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }

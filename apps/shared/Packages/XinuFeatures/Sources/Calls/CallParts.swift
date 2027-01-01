@@ -171,7 +171,7 @@ struct CallFoot: View {
         symbol: "mic.slash",
         text: Text(
           "Xinu Bot may not use the microphone. Allow it in Settings, or let your phone ring."))
-      HStack(spacing: Space.l) {
+      ActRow {
         WordButton("Open Settings", .ink, id: "call.settings") { act(.settings) }
         WordButton("Ring my phone", .ink, id: "call.ring") { act(.ring) }
       }

@@ -165,7 +165,8 @@ extension Trait where Self == ConditionTrait {
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
   private func expectAlike(
-    _ name: String, _ size: DynamicTypeSize, _ step: ScanStep, hasPhoto: Bool = false
+    _ name: String, _ size: DynamicTypeSize, _ step: ScanStep, hasPhoto: Bool = false,
+    hasSwitch: Bool = false
   ) {
     let view = VStack(alignment: .leading, spacing: 0) {
       ScanView(
@@ -174,15 +175,16 @@ extension Trait where Self == ConditionTrait {
     }
     .padding(Space.page)
     let problems = LookPicture.check(
-      view, "vault-scan-\(name)-\(size == .large ? "usual" : "largest")", size: size)
+      view, "vault-scan-\(name)-\(size == .large ? "usual" : "largest")", size: size,
+      hasMenu: hasSwitch)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
   @Test(arguments: Self.sizes) func pictures(size: DynamicTypeSize) {
-    expectAlike("read", size, .read(lines: 4))
+    expectAlike("read", size, .read(lines: 4), hasSwitch: true)
     expectAlike("nothing", size, .nothing)
-    expectAlike("read-photo", size, .read(lines: 4), hasPhoto: true)
-    expectAlike("nothing-photo", size, .nothing, hasPhoto: true)
+    expectAlike("read-photo", size, .read(lines: 4), hasPhoto: true, hasSwitch: true)
+    expectAlike("nothing-photo", size, .nothing, hasPhoto: true, hasSwitch: true)
     expectAlike("kept", size, .kept(.here(chip(.card)), isChecked: true))
     expectAlike("note", size, .kept(.here(chip(.note)), isChecked: false))
     let shared = HandedOverView(

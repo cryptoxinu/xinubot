@@ -184,7 +184,10 @@ export class ScriptedDevice {
       );
       req.on('error', (e) => {
         // Alone it says neither what was asked nor whether the connection had carried a request before.
+        const was = e.message;
         e.message += ` (${method} ${path}${req.reusedSocket ? ', on a connection that was open' : ''})`;
+        // Whoever prints an error shows its stack, and that still has the words of before.
+        if (e.stack !== undefined) e.stack = e.stack.replace(was, () => e.message);
         reject(e);
       });
       req.on('timeout', () => req.destroy(new Error('no answer')));

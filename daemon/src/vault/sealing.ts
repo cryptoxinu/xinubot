@@ -352,8 +352,10 @@ function outlineOf(
     ...(g.isDoubtful === true ? { doubtful: true } : {}),
     ...(g.edge === undefined ? {} : { edge: g.edge }),
   };
+  // A code has the site that the owner typed beside it in a form. For one in a message none is guessed.
+  const typedSite = g.kind === 'code' && g.by === 'owner' ? g.site : undefined;
   const site =
-    g.kind === 'login' || g.kind === 'membership' ? (g.site ?? siteFor(g.title, sites)) : undefined;
+    g.kind === 'login' || g.kind === 'membership' ? (g.site ?? siteFor(g.title, sites)) : typedSite;
   return {
     ...{ kind: g.kind, hint, plain: plainFields },
     title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),

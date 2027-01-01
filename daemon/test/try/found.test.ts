@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import type { JsonObject } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { TryFolder } from '../../src/try/folder.ts';
@@ -17,6 +18,8 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
  */
 
 const GB = 1024 ** 3;
+/** So long at most a copy takes to get half-way. On GitHub's Mac the copy of the database alone takes ten seconds and more. */
+const HALF_MS = 60_000;
 
 for (const [what, change] of [
   [
@@ -93,7 +96,12 @@ async function halfMade(
   const d = await wholeDaemon(t, () => says('Yes.'), { tries: { ...TRIES, free } });
   await d.ask(await d.thread(), 'We say marigoldfield at the harbour.');
   await d.phone.change('POST', '/try', { model: false });
-  await until('it is half made', () => looks === at);
+  for (const end = performance.now() + HALF_MS; looks < at; await setTimeout(20)) {
+    const now = await tryStatus(d.phone);
+    // One that has come to nothing says why at once, and is not waited for.
+    if (looks < at && (now.state !== 'making' || performance.now() > end))
+      assert.fail(`look ${looks} of ${at}: ${JSON.stringify(now)}\n${d.lines.slice(-10).join('')}`);
+  }
   return { d, goesOn: () => resolve(undefined), told: () => looks };
 }
 

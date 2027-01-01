@@ -206,6 +206,8 @@ final class AccessibilityUITests: DemoCase {
       start("talks", ["XINU_FACTS": "0"])
       open("poppy")
       comesToRest("composer.beside")
+      // The talk goes to its end by itself, a moment after it opened.
+      comesToRest("card.question")
       let (last, pill) = (see("card.question").frame, element("composer.beside").frame)
       XCTAssertLessThanOrEqual(last.maxY, pill.minY, "\(name): the pill lies over the last words")
       picture("talk-above-the-pill-\(name)")

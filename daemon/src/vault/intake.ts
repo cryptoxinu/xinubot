@@ -297,7 +297,11 @@ export class Intake {
     const places = fields
       .filter((f) => !isAttached || f.name === FILE_FIELD)
       .map(({ block, start, end }) => ({ block, start, end }));
-    const group: Gathered = { kind: typed.kind, by: 'owner', fields, places, title: typed.title };
+    const group: Gathered = {
+      ...{ kind: typed.kind, by: 'owner', fields, places, title: typed.title },
+      // A code goes into a page of just this origin, so it is kept as it was typed, also with its "www.".
+      ...(typed.kind === 'code' && typed.site !== undefined ? { site: typed.site } : {}),
+    };
     // The site is read as it would be in a message, from words that hold no value.
     const words = [...texts.map(() => ''), typed.site ?? ''];
     const blocks = words.map((text): MessageBlock => ({ type: 'text', text, inputKind: 'typed' }));

@@ -80,7 +80,7 @@ struct Composer: View {
       if let voice { TalkLine(voice: voice) }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
-          if live == nil { AddMenu(composer: composer, lock: lock) }
+          if live == nil { AddMenu(composer: composer, hasLock: true) }
           VStack(alignment: .leading, spacing: Space.s) {
             if composer.isLocked {
               LockedEntry(returns: returns) { secret in
@@ -349,12 +349,6 @@ struct Composer: View {
     composer.edited(change)
     // Whoever changes the words by hand also sends them by hand.
     voice?.talk.reviewed()
-  }
-
-  private func lock() {
-    composer.isLocked = true
-    // A turn by voice that was about to go by itself waits for the owner. One that goes on puts its words into the field.
-    if voice?.talk.isLeaving == true { voice?.talk.keepHere() }
   }
 
   private func send() {

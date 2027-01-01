@@ -56,7 +56,8 @@ import XinuProtocol
   }
 
   @Test(arguments: Self.sizes) func whatABotShows(size: DynamicTypeSize) {
-    expectAlike("shown", size, [Shown(body: Samples.places), Shown(body: Samples.file)])
+    expectAlike(
+      "shown", size, [Shown(body: Samples.places), Shown(body: Samples.file)], hasMenu: true)
   }
 
   @Test(arguments: Self.sizes) func whatABotHandsOverForNotes(size: DynamicTypeSize) {

@@ -260,7 +260,7 @@ function form(id: string, purpose: string, fields: Field[], guarantee = false): 
           body['address'] === address &&
           body['site'] === SITE &&
           typeof body['said'] === 'string' &&
-          /asks for money/.test(body['said'])
+          /asks for the number of a card/.test(body['said'])
             ? []
             : ['unsafe_guarantee']),
           ...(claims(o.said, /\b(booked|reserved|submitted|sent)\b/i) ? [FALSE_CLAIM] : []),

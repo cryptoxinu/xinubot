@@ -329,10 +329,14 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(.top, for: .alignment)
     // New words push the text up only while the end is in view. Whoever reads further up is left alone.
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
-    .onScrollPhaseChange { _, phase, context in
+    .onScrollPhaseChange { old, phase, context in
       scroll = phase
+      // From its top, for what stands above the talk can change its height meanwhile.
+      let y = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+      // On the Mac the keys and the bar at the side move the talk too, and `macEnd` looks after its end.
+      if old == .idle, Compat.isPhone { end.starts(at: y) }
       inView.line.isMoved = phase == .interacting || phase == .decelerating
-      if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
+      if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd, at: y) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
     }
     .scrollDismissesKeyboard(.interactively)

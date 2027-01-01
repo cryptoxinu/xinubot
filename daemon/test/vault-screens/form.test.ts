@@ -210,6 +210,26 @@ test('form.left_out: a secret that stands in an open place too is left out there
     assert.deepEqual(finds(value, places(x)), [], value);
 });
 
+test('form.code_site: a code is kept for the site that was typed beside it, and for none without one', async (t) => {
+  const x = await wholeDaemon(t, [NOTED]);
+  const { phone } = x;
+  await phone.sync();
+  await vaultOwner(phone, x.mac.vault).setUp();
+  const placesOf = async (title: string, more: JsonObject = {}): Promise<unknown> => {
+    const { chip } = await phone.change('POST', '/secrets/vault', {
+      item: {
+        ...{ space: 'personal', kind: 'code', title, ...more },
+        fields: [{ name: 'code', value: `heron-${title}-4417` }],
+      },
+    });
+    const [row] = x.rows('SELECT places FROM vault_items WHERE id = ?', (chip as { item: string }).item);
+    return JSON.parse(String(row?.['places']));
+  };
+  for (const origin of ['https://rental.example', 'https://www.rental.example'])
+    assert.deepEqual(await placesOf(new URL(origin).host, { site: origin }), [{ kind: 'site', origin }]);
+  assert.deepEqual(await placesOf('Alarm'), []);
+});
+
 test('form.removed: a removed item leaves neither its name nor its user name behind, and a repeat says so', async (t) => {
   const x = await wholeDaemon(t, [askSecret({ kind: 'login', why: 'To sign in.' }), NOTED]);
   const { phone } = x;

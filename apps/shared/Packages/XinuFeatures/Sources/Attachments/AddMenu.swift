@@ -7,9 +7,11 @@ import XinuCompat
 /// The plus of the composer: every way to add something to a message.
 struct AddMenu: View {
   let composer: ComposerState
-  /// Opens the field for something secret, where there is one.
-  var lock: (() -> Void)?
+  /// Whether there is a field for something secret. Not an act that is handed in: no two of those are the same, so the
+  /// system would make an open menu anew with every change of the field, and could lose the touch on it.
+  var hasLock = false
   @Environment(\.attachmentSources) private var sources
+  @Environment(\.voice) private var voice
   @State private var picksPhotos = false
   @State private var picksFiles = false
   @State private var photos: [PhotosPickerItem] = []
@@ -33,7 +35,7 @@ struct AddMenu: View {
         }
       }
       Button("Files", systemImage: "paperclip") { picksFiles = true }
-      if let lock, composer.takesSecrets {
+      if hasLock, composer.takesSecrets {
         Divider()
         Button("Something secret", systemImage: "lock", action: lock)
           .disabled(!composer.workspace.link.isLive)
@@ -66,6 +68,12 @@ struct AddMenu: View {
         take(items)
       }
     }
+  }
+
+  private func lock() {
+    composer.isLocked = true
+    // A turn by voice that was about to go by itself waits for the owner. One that goes on puts its words into the field.
+    if voice?.talk.isLeaving == true { voice?.talk.keepHere() }
   }
 
   private func take(_ items: [PickedItem]) {

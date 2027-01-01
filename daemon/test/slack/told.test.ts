@@ -266,6 +266,7 @@ async function reopenTeam(x: SlackDaemon) {
   assert.equal(before.signed.length, 1);
   return {
     stillOpen: () => assert.deepEqual(rights(), before),
+    isOpen: () => rights().signed.length > 0,
     ended: () => {
       const { config, signed } = rights();
       assert.deepEqual({ ...config[0] }, { rooms: '[]', opened: null });
@@ -277,7 +278,7 @@ async function reopenTeam(x: SlackDaemon) {
 test('digest.cancel_lookup: a late departure in a cancelled run ends the signed right, and the digest keeps its place', async (t) => {
   const x = await digestRun(t);
   const { d, there, next, reads, gathers } = x;
-  const { ended } = await reopenTeam(x);
+  const { ended, isOpen } = await reopenTeam(x);
   assert.equal(await gathers(), 'gated_out');
   const saved = () => d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/slack'");
   const before = saved();
@@ -303,8 +304,10 @@ test('digest.cancel_lookup: a late departure in a cancelled run ends the signed 
     room.members = [DANA];
     await cancelDuringLookup(d, release.resolve);
     assert.equal(await result, 'skipped');
-    assert.deepEqual(saved(), before);
+    // A cancelled run does not wait for Slack, so the answer can come after its end. It still counts for the right.
+    await until('the late answer', () => !isOpen());
     ended();
+    assert.deepEqual(saved(), before);
     assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'digest'"), []);
   } finally {
     release.resolve();

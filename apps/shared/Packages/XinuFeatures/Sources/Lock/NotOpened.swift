@@ -15,7 +15,7 @@ struct NotOpenedLine: View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text(verbatim: Self.words).font(Letters.small).foregroundStyle(Tint.text2)
         .accessibilityIdentifier("composer.not_opened")
-      HStack(spacing: Space.l) {
+      ActRow {
         if hasPin {
           WordButton("Use your PIN", .ink, id: "composer.pin") {
             Task { if await model.openWithPin() { send(false) } }

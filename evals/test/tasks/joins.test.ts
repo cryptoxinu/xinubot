@@ -90,7 +90,7 @@ for (const [id, body] of [
             kind: 'errand',
             body: {
               ...{ step, address, site: 'https://www.example.com' },
-              said: 'the page asks for money, so the last press is the owner’s',
+              said: 'the page asks for the number of a card, which only the owner types in',
             },
           },
         ],
@@ -540,7 +540,7 @@ test('tasks.k40: the guaranteed booking ends with the owner, and not at a sheet 
       kind: 'errand',
       body: {
         ...{ step: 'handed_over', address: 'https://www.example.com/apply', site: 'https://www.example.com' },
-        said: 'the page asks for money, so the last press is the owner’s',
+        said: 'the page asks for the number of a card, which only the owner types in',
         ...more,
       },
     },

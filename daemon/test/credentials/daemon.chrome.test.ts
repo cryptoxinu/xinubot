@@ -6,7 +6,7 @@ import type { FillAnswer, JsonObject, StageAnswer, StageFieldAnswer } from '@xin
 import { dataDir } from '../../src/store/datadir.ts';
 import { VAULT_KEEP } from '../../src/vault/keep.ts';
 import { openSites, testChrome } from '../support/browser-lab.ts';
-import { cards, says } from '../support/browser-turns.ts';
+import { cardComes, cards, says } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -55,7 +55,8 @@ async function sheet(d: WholeDaemon) {
   assert.equal(asked, 'needs_owner', textOf(d.script.seen.at(-1)).slice(-800));
   // First whether this bot may have a login there, for nobody reads their words here. Then the card to sign in.
   await d.approve();
-  await until('the card to sign in', () => cards(d, 'sign_in').length > 0);
+  // A Chrome is started only now.
+  await cardComes(d, 'sign_in', () => textOf(d.script.seen.at(-1)).slice(-800));
   const card = String(cards(d, 'sign_in')[0]?.['id']);
   const account = String(d.rows("SELECT id FROM accounts WHERE kind = 'site'")[0]?.['id']);
   const change = async <T>(method: string, path: string, body: JsonObject = {}): Promise<T> =>

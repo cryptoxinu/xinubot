@@ -344,6 +344,8 @@ import XinuSync
       } source: { _ in
       }
     }
+    // A menu of several lines is measured too low before it stands in its window, so the largest letters get a height.
+    .frame(height: size.isAccessibilitySize ? 2400 : nil, alignment: .top)
     expectAlike("wiki-pages", size, view, hasMenu: true)
   }
 

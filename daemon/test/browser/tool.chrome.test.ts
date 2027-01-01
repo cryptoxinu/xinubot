@@ -8,6 +8,7 @@ import { xPressGate } from '../../src/connectors/x/browser.ts';
 import { Claims } from '../../src/connectors/x/claims.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
+import type { OwnerRead } from '../../src/policy/owner-reader.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import {
@@ -40,9 +41,14 @@ const watch: PressGate = {
 
 describe('the tool browser', { skip: noChrome }, () => {
   let x: BrowserLab;
+  /** What the model reads of an order in the words of the owner. Null: it cannot say, and then a guarded act asks them. */
+  let read: OwnerRead = null;
   const ends = new Ends();
   after(() => ends.run());
-  afterEach(() => x.clear());
+  afterEach(() => {
+    read = null;
+    return x.clear();
+  });
   before(async () => {
     // As modules do it: a gate is taken only while the daemon is wired.
     const wire = (): void => {
@@ -55,7 +61,7 @@ describe('the tool browser', { skip: noChrome }, () => {
       });
       registerPressGate('x', gate);
     };
-    x = await browserLab(ends, { wire });
+    x = await browserLab(ends, { wire, readOwner: () => Promise.resolve(read) });
   });
   const at = (path: string): string => `https://${HOST}${path}`;
 
@@ -417,6 +423,8 @@ describe('the tool browser', { skip: noChrome }, () => {
   });
 
   test('orders, signatures and a change of a password are refused, and a new account and a hidden trick ask', async () => {
+    // Nobody has ordered any of it.
+    read = 'not';
     x.web.set('/cart', {
       body: `<title>Cart</title><form method=post action="/paid"><button>Buy now</button></form>
       <form method=post action="/signed"><button>Sign the contract</button></form>
@@ -448,6 +456,8 @@ describe('the tool browser', { skip: noChrome }, () => {
   });
 
   test('nav.blocked: control sites, private hosts and other schemes, by address, link and script', async () => {
+    // The owner has ordered none of them.
+    read = 'not';
     x.web.set('/links', {
       body: `<title>Links</title><a href="https://github.com/settings/keys">Keys</a><a href="file:///etc/hosts">Hosts</a>
       <a href="https://127.0.0.1/admin">Router</a><button aria-expanded=false onclick="location.href='https://github.com/settings/keys'">Menu</button>`,

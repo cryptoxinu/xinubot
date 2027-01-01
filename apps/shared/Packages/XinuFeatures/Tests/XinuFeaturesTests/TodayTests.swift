@@ -299,7 +299,8 @@ import XinuSync
       DayRow(id: "held", title: "2 things were held back today", open: {}) { Tile("moon") }
     }
     let problems = LookPicture.check(
-      page.padding(.vertical, Space.l), "today-\(size == .large ? "usual" : "largest")", size: size)
+      page.padding(.vertical, Space.l), "today-\(size == .large ? "usual" : "largest")", size: size,
+      hasMenu: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }

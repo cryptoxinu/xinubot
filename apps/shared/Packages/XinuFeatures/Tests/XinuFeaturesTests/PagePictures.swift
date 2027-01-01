@@ -98,7 +98,7 @@ import XinuSync
       let talk = try #require(scene.roster.entry("poppy")?.toOpen)
       // As tall as the talk: the soft edge under the header, where words of a longer one go, is in no picture.
       await expectAlike(
-        "chat", size, height: size.isAccessibilitySize ? 1700 : 852, scene.page(.thread(talk.id)))
+        "chat", size, height: size.isAccessibilitySize ? 2400 : 852, scene.page(.thread(talk.id)))
     }
   }
 
@@ -114,7 +114,9 @@ import XinuSync
     try await at {
       let scene = try await Scene(.scene("mac.work"))
       defer { scene.end() }
-      await expectAlike("you", size, height: 1800, scene.page(.you))
+      // The phone has more cards, and the last of them is the phone itself.
+      await expectAlike(
+        "you", size, height: Size.target == Size.touch ? 1920 : 1800, scene.page(.you))
     }
   }
 

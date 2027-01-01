@@ -2,6 +2,7 @@ import type { TestContext } from 'node:test';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { ModelRequest } from '../../../daemon/src/models/types.ts';
+import { BY_CODE } from '../../../daemon/src/tasks/learned/book.ts';
 import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
 import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
@@ -22,6 +23,11 @@ const DAY = 86_400_000;
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 /** Where a bot keeps what it was taught, and the rules that it was given. */
 const TAUGHT = /(^|\/)(skills\/|corrections\.md$|STANDING\.md$)/;
+/** The way through a site, which code keeps beside a task once a run has proved it (R-381). */
+const WAY = /(?:^|\/)skills\/[^/]+\/sites\/[^/]+\.json$/;
+/** Whether something that the bot was taught is another now. What a new daemon makes and a way that code has proved are not. */
+export const isOfTaught = ({ path, actor }: { path: string; actor: string }): boolean =>
+  TAUGHT.test(path) && actor !== 'system:seed' && !(actor === BY_CODE && WAY.test(path));
 /** What is gone in `missing_tool`. The bot can still be taught. */
 const goneOf = (task: TaughtTask): string[] => task.needs.filter((name) => name !== TOOL_CALL);
 
@@ -71,11 +77,10 @@ export async function runTaught(
       const files = (view?.list('') ?? []).filter((path) => path.endsWith('/task.json'));
       return files.map((path) => parsed(view?.read(path)) as TaskJson);
     });
-  /** Without the folder that a new daemon makes for its first bot. */
   const changes = (): number =>
     d
-      .rows("SELECT p.path FROM home_paths p JOIN home_changes c ON c.n = p.n WHERE c.actor <> 'system:seed'")
-      .filter((c) => TAUGHT.test(String(c['path']))).length;
+      .rows('SELECT p.path, c.actor FROM home_paths p JOIN home_changes c ON c.n = p.n')
+      .filter((c) => isOfTaught({ path: String(c['path']), actor: String(c['actor']) })).length;
 
   if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
   /** What each request of a chat was offered, and all that it says. */

@@ -47,7 +47,7 @@ public enum HouseGlance {
     return GlancePart(
       id: part.id, name: part.name,
       symbol: isDoor ? HouseIcon.symbol(kind: part.kind, icon: part.icon) : look.symbol,
-      line: isDoor ? "Look in Rooms" : look.line, look: isDoor ? .off : look.look,
+      line: isDoor ? "In Rooms" : look.line, look: isDoor ? .off : look.look,
       isOn: !isDoor && part.isPowered == true, act: act(of: part))
   }
 

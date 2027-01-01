@@ -596,6 +596,17 @@
       listeners = [:]
     }
 
+    /// So often the real one says on each open line that it is there.
+    public static let pingsEvery: Duration = .seconds(15)
+
+    /// Says so once. A line on which nothing comes for 45 seconds is dead to the app, which then connects anew.
+    public func ping() {
+      let text = #"{"type":"ping","at":\#(now().millis)}"#
+      for line in Array(sockets.values) + Array(listeners.values) where !line.isClosed {
+        line.push(text)
+      }
+    }
+
     /// So many lines are open on which notices go.
     public var listening: Int { listeners.values.count { !$0.isClosed } }
 

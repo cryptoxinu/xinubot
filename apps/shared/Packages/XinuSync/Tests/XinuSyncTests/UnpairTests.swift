@@ -54,6 +54,22 @@ import XinuProtocol
     #expect(!device.client.wasRevoked)
   }
 
+  /// A line breaks off and is there again a moment later. That is no reason to go without a word.
+  @Test func itAsksAlsoWhileTheConnectionComesBack() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.enrol(other: "dev_new", name: "Kitchen iPhone")
+    await daemon.set { $0.inQuestion = ["dev_new"] }
+    await daemon.turn { $0.holds = "/hello" }
+    await daemon.cut()
+    try await eventually("it connects anew") { workspace.link == .connecting }
+    let leaving = Task { await device.client.leave() }
+    await daemon.letGo()
+    #expect(await leaving.value.map(\.id) == ["dev_new"])
+    #expect(!isUnpaired(device.client))
+    #expect(await daemon.devices["dev_1"] != nil)
+  }
+
   /// Before it goes the owner hears how many things in the vault nobody could see after that (R-691).
   @Test func itCountsWhatOnlyItCanSeeBeforeItGoes() async throws {
     let device = try await Device(daemon, id: "dev_1", clock: ContinuousClock())

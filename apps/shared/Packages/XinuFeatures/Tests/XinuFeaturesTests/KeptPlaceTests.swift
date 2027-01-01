@@ -244,6 +244,23 @@ import Testing
     }
   }
 
+  /// The key Home comes without a finger. The list then shifts a little off the top, and that is no move undone.
+  @Test(arguments: [false, true]) func theKeyHomeIsNotTakenForAMoveUndone(isToldOf: Bool) {
+    let still = StillTalk(y: 500)
+    let line = KeptPlace(still)
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, page: 0)
+    _ = line.looked(page: 0, grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
+    #expect(line.looked(page: 1, grew: 4000, room: 700, inset: 0, isHeld: true) { [:] })
+    #expect(still.y == 4500)
+    still.y = 8
+    if isToldOf {
+      #expect(!line.looked(page: 1, grew: 0, room: 700, inset: 0, isHeld: true) { [:] })
+    }
+    #expect(line.missing() == nil)
+    line.heard("read", .init(top: 4592, bottom: 4792, at: 4600, page: 1))
+    #expect(still.y == 8)
+  }
+
   @Test func atTheEndTheEndIsHeldByOthers() {
     let talk = talk()
     talk.isHeld = false

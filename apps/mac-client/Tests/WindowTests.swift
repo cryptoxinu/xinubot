@@ -459,8 +459,13 @@ final class TestWindow {
     // the scroll and require it to stay put, still twelve steps away, for the full 300 ms.
     var departure: (top: CGFloat, since: ContinuousClock.Instant)?
     var stays = false
+    // Where the talk lay at each look. Without it nobody could tell a talk that is pulled back from one that drifts.
+    let start = ContinuousClock.now
+    var looks: [String] = []
     for _ in 0..<120 {
       let top = talk.contentView.bounds.minY
+      let time = Int((ContinuousClock.now - start) / .milliseconds(1))
+      looks.append("\(time) ms: \(Int(top)) of \(Int(talk.documentView?.frame.height ?? 0))")
       if !awayFromEnd() {
         departure = nil
         talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - step)))
@@ -475,7 +480,9 @@ final class TestWindow {
       }
       try await app.settle(.milliseconds(16))
     }
-    try #require(stays && awayFromEnd(), "the talk never lets go of its end")
+    try #require(
+      stays && awayFromEnd(),
+      "the talk never lets go of its end: \(looks.joined(separator: ", "))")
   }
 
   /// Scrolls up until older words came in a few times. At each look the words have gone as far as the scroll, or have

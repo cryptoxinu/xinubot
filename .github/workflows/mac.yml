@@ -164,6 +164,9 @@ jobs:
       # The simulator is not started ahead: beside it the build took 17 minutes instead of 3 (Dec 25).
       - id: tests
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          TEST_RUNNER_XINU_PICTURES: ${{ runner.temp }}/pictures
+          TEST_RUNNER_XINU_PICTURES_ALL: ${{ env.ALL_PICTURES }}
         run: |
           set -o pipefail
           only="$(node tools/src/phone-tests.ts "$PART")"
@@ -172,10 +175,18 @@ jobs:
           node tools/src/stalls.ts "$said" "$RUNNER_TEMP/stalls" & watcher=$!
           trap 'kill "$watcher" || true' EXIT
           # shellcheck disable=SC2086
-          xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
-            -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE" \
-            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/phone.xcresult" \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee "$said"
+          run_phone() {
+            rm -rf "$RUNNER_TEMP/phone.xcresult"
+            xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
+              -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE" \
+              -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/phone.xcresult" \
+              CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee "$said"
+          }
+          if ! run_phone && grep -qE "Simulator device failed to launch|The test runner crashed while preparing to run tests" "$said"; then
+            echo "::warning::iOS Simulator runner crashed before tests started; retrying once"
+            : > "$said"
+            run_phone
+          fi
           rm -rf "$RUNNER_TEMP/stalls"
           xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/phone.xcresult" > "$RUNNER_TEMP/phone.json"
           node tools/src/phone-tests.ts "$PART" "$RUNNER_TEMP/phone.json"

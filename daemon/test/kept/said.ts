@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { type RawFile, readRaw } from '../../../proto/src/schema.ts';
+import { lookedExport } from '../support/phone-export.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
@@ -144,7 +145,11 @@ export async function whatIsSaid(w: World): Promise<Said[]> {
   const said: Said[] = [];
   for (const route of TYPED.filter((x) => UNASKED[x] === undefined)) {
     for (const path of pathsOf(route, known)) {
-      const body = await w.d.phone.call('GET', path);
+      // The one answer that may take longer than a request lasts.
+      const body =
+        route === 'GET /exports/preview'
+          ? ((await lookedExport(w.d.phone, 'personal')) as unknown as JsonObject)
+          : await w.d.phone.call('GET', path);
       said.push({ route, body });
       const { events } = body;
       if (Array.isArray(events)) said.push(...events.map((event) => ({ event: event as JsonObject })));

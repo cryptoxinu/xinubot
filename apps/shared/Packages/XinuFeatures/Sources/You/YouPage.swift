@@ -57,7 +57,7 @@ struct YouPage: View {
             go(.surface(RoutinesSurface.route()))
           }
           PageCard(
-            "clock", "Your hours", line: "What morning and evening mean for reminders",
+            "clock", "Your hours", line: "What morning and evening mean",
             id: "you.day_hours"
           ) { go(.surface(SurfaceRoute(surface: DayHoursSurface.id))) }
           PageCard(

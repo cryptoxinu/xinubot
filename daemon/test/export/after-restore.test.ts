@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { ExportPreview } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { openExport } from '../../src/export/open.ts';
 import { everythingIn, filesIn, newExportKey } from '../support/export-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { onEnd } from '../support/on-end.ts';
-import { askExport, fetchExport, madeExport } from '../support/phone-export.ts';
+import { askExport, fetchExport, lookedExport, madeExport } from '../support/phone-export.ts';
 import type { Refused } from '../support/scripted-client.ts';
 import { onNewMac, pairAgain, resume, usedDaemon } from '../support/used-daemon.ts';
 
@@ -45,7 +44,7 @@ test('export.after_restore: on a new Mac the open one has ended, and none is mad
   await resume(phone);
   // The first set of this Mac may take long, or have no disk to go to. Nobody waits for it.
   assert.ok(d.host.port('restoreSteps').owesSet());
-  const look = (await phone.call('GET', '/exports/preview?space=personal')) as unknown as ExportPreview;
+  const look = await lookedExport(phone, 'personal');
   const id = await askExport(phone, 'personal', own.recipient, look.recovery);
   first.resolve();
   assert.equal((await madeExport(phone, id)).state, 'ready');

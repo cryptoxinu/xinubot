@@ -31,7 +31,8 @@
 
     /// Says what differs. Empty when all is well. A view that `hasField` is drawn in a window, for without one the
     /// system puts a bar in the place of a field for text, and a sign for "no entry" in that of a
-    /// `Picker`. So is one that `hasMenu` on the phone, which leaves the words of a menu out.
+    /// `Picker`. So is one that `hasMenu` on the phone, which leaves the words of a menu out and
+    /// has that sign for a switch too.
     public static func check(
       _ view: some View, _ name: String, width: CGFloat? = 393, size: DynamicTypeSize = .large,
       hasField: Bool = false, hasMenu: Bool = false, beside file: String = #filePath

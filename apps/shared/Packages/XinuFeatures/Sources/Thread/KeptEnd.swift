@@ -6,6 +6,8 @@ struct KeptEnd: Equatable {
   private(set) var follows: Bool
   /// The app moves the talk to its end. What comes in meanwhile puts the end further down, which nobody asked for.
   private var isOnTheWay = false
+  /// Where the talk lay when the movement began that goes on now, counted from its top.
+  private var start: CGFloat?
 
   /// `follows`: not for whoever comes back to an older row.
   init(follows: Bool = true) { self.follows = follows }
@@ -16,10 +18,15 @@ struct KeptEnd: Equatable {
   /// The owner moved the talk.
   mutating func moved(isAtEnd: Bool) { (follows, isOnTheWay) = (isAtEnd, false) }
 
-  /// Whether the talk has to move on, for the end is not where it was when the move began.
-  mutating func rests(isAtEnd: Bool) -> Bool {
-    defer { isOnTheWay = false }
-    if isOnTheWay { return !isAtEnd }
+  /// A movement begins, whoever makes it.
+  mutating func starts(at y: CGFloat) { start = y }
+
+  /// Whether the talk has to move on, for the end is not where it was when the move began. A jump to the top goes up. A
+  /// talk that only grew below did not, and nobody has left its end.
+  mutating func rests(isAtEnd: Bool, at y: CGFloat) -> Bool {
+    defer { (isOnTheWay, start) = (false, nil) }
+    let hasGoneUp = start.map { y < $0 - 1 } ?? true
+    if isOnTheWay || follows && !hasGoneUp { return !isAtEnd }
     follows = isAtEnd
     return false
   }

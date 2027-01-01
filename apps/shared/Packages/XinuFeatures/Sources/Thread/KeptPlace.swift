@@ -57,7 +57,9 @@ import CoreGraphics
   private var repairs = 0
   /// The talk is under a finger that goes, or runs on from that. Once the page is in its place this is a scroll like any
   /// other, and whoever set the talk right then would take the reader's steps back.
-  var isMoved = false
+  var isMoved = false { didSet { if isMoved { wasSwung = true } } }
+  /// A finger has moved the talk since it was last let go. Without one there is no swing that could undo a move.
+  private var wasSwung = false
 
   init(_ scroller: any TalkScroller) { self.scroller = scroller }
 
@@ -66,6 +68,7 @@ import CoreGraphics
     (before, since) = ([:], [:])
     (isDue, isTold, isHolding, waits, isSought) = (false, false, false, false, false)
     (hasNews, rest, coming) = (false, 0, nil)
+    wasSwung = isMoved
   }
 
   /// The page is in its place. What the rows said last is how they lie now.
@@ -199,11 +202,11 @@ import CoreGraphics
 
   /// While a swing runs on, the system can set the talk by its own count, which knows nothing of the move for the page.
   /// Then the talk lies where it lay without that move, and the reader would be a whole page further up. True when the
-  /// move was made once more. At the very top it was the reader who went there.
+  /// move was made once more. At the very top it was the reader who went there, and so it was wherever no finger has
+  /// moved the talk: after the key Home the list measures the rows up there and can shift a little off the top.
   private func movesAgain() -> Bool {
-    guard isHolding, !isMoving, hasLeft, again < Self.most, scroller.y + inset >= 1 else {
-      return false
-    }
+    guard wasSwung, isHolding, !isMoving, hasLeft, again < Self.most, scroller.y + inset >= 1
+    else { return false }
     let step = scroller.y - start - (moved - taken)
     guard abs(step) < room else { return false }
     again += 1

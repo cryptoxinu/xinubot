@@ -17,6 +17,15 @@ final class TryOutUITests: DemoCase {
     picture("\(name)-open")
   }
 
+  /// The way out is on the page behind "You". A swipe over the cards may only move them, so the sheet is pulled down at
+  /// its band, which does not scroll.
+  private func closeYou() {
+    let band = see("you").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+      .withOffset(CGVector(dx: 0, dy: -20))
+    band.press(forDuration: 0.05, thenDragTo: band.withOffset(CGVector(dx: 0, dy: 600)))
+    isGone("you")
+  }
+
   func testItIsMarkedAndTheWayBackLeadsToThePage() {
     opens("tryout")
     tap("roster.you")
@@ -30,7 +39,8 @@ final class TryOutUITests: DemoCase {
     for id in ["you.export", "you.computers", "you.connections", "you.mac"] {
       XCTAssertFalse(element(id).exists, id)
     }
-    for _ in 0..<6 where !element("tryout.leave").isHittable { app.swipeDown() }
+    closeYou()
+    comesToRest("tryout.leave")
     tap("tryout.leave")
     isGone("tryout.band")
     see("update.tryout.step")

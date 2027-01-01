@@ -750,10 +750,12 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     let gear = TalkGear(
       input: FakeSpeechInput(), output: voices, voices: voices, audio: audio, microphone: audio,
       openSettings: {})
+    // The largest letters need more room. Without it the value scrolls, and no picture shows what scrolls.
+    let height = Size.emptyLift * (size.isAccessibilitySize ? 4 : 3)
     expectAlike(
       "read-aloud", size,
       ShownValues(shown: shown, item: item, now: Self.now, speaks: true)
-        .frame(height: Size.emptyLift * 3).environment(\.talkGear, gear).defaultAppStorage(store))
+        .frame(height: height).environment(\.talkGear, gear).defaultAppStorage(store))
   }
 
   /// Five hundred items are found at once and drawn as they come into sight.

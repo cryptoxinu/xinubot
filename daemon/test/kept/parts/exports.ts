@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { bech32 } from '@scure/base';
-import type { ExportPreview } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { askExport, madeExport } from '../../support/phone-export.ts';
+import { askExport, lookedExport, madeExport } from '../../support/phone-export.ts';
 import type { Part } from '../part.ts';
 
 // The row keeps the public recipient. Use the X25519 base point only for this unopened test export.
@@ -13,7 +12,7 @@ export const savedExport: Part = {
   ...{ name: 'exports', letter: 'b' },
   async put({ d: { phone } }) {
     const space = 'personal';
-    const look = (await phone.call('GET', `/exports/preview?space=${space}`)) as unknown as ExportPreview;
+    const look = await lookedExport(phone, space);
     const id = await askExport(phone, space, FAKE_RECIPIENT, look.recovery);
     const ready = await madeExport(phone, id);
     assert.equal(ready.state, 'ready', ready.why);

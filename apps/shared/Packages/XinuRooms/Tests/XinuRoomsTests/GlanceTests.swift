@@ -32,7 +32,7 @@ import XinuProtocol
   @Test func aDoorIsNamedAndNothingIsSaidOfIt() throws {
     for name in ["Front door", "Garage door"] {
       let door = try #require(parts().first { $0.name == name })
-      #expect(door.line == "Look in Rooms" && !door.isOn && door.look == .off)
+      #expect(door.line == "In Rooms" && !door.isOn && door.look == .off)
       #expect(door.act == (name == "Front door" ? .locks : .none))
     }
     #expect(parts().first { $0.name == "Heating" }?.act == GlancePart.Act.none)

@@ -156,9 +156,10 @@ class DemoCase: XCTestCase {
 
   func isGone(_ id: String, _ line: UInt = #line) {
     let left = element(id)
-    XCTAssertTrue(
-      !left.exists || left.waitForNonExistence(timeout: Self.patience), "\(id) is still there",
-      line: line)
+    let isGone = !left.exists || left.waitForNonExistence(timeout: Self.patience)
+    // What lies over it, or what the app says of it, for whoever reads the log.
+    if !isGone { print(app.debugDescription) }
+    XCTAssertTrue(isGone, "\(id) is still there", line: line)
   }
 
   /// Opens the signing sheet of the card in front.

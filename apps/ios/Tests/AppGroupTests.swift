@@ -179,7 +179,7 @@ import XinuSigning
     #expect(files() == ["house.json"])
     let shown = try #require(desk.shownHouse)
     let door = try #require(shown.parts.first { $0.name == "Front door" })
-    #expect(door.line == "Look in Rooms" && door.act == .locks && door.state == .off)
+    #expect(door.line == "In Rooms" && door.act == .locks && door.state == .off)
     let bytes = try Data(contentsOf: root.appending(path: "house.json"))
     #expect(!String(decoding: bytes, as: UTF8.self).localizedCaseInsensitiveContains("locked"))
     #expect(shown.parts.first { $0.name == "Big lamp" }?.isOn == true)

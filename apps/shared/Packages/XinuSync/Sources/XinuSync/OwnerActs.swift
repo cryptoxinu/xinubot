@@ -70,15 +70,16 @@ extension Workspace {
     try know(id)
   }
 
-  /// This device ends here. `about` is what the owner says of those that they are still asked about.
+  /// This device ends here. `about` is what the owner says of those that they are still asked about. A connection that is
+  /// just coming back is waited for, and one that does not come back soon is not.
   func leave(about: [WhoseDevice]) async throws {
     let said: [JSONValue] = about.map {
       .object(["deviceId": .string($0.deviceId), "is": .string($0.is.rawValue)])
     }
-    try await now(
+    _ = try await engine.now(
       Mutation(
         kind: .other, route: "POST /devices/\(deviceId)/revoke",
-        body: said.isEmpty ? [:] : ["about": .array(said)]))
+        body: said.isEmpty ? [:] : ["about": .array(said)]), waits: true)
   }
 
   /// The devices that came since this one looked last and that the owner said nothing about yet.

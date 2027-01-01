@@ -1250,7 +1250,7 @@ public final class Client {
   /// Gives the devices that only this one could still be asked about (R-541). Then nothing has happened yet, and the
   /// next call says of them what the owner said.
   public func leave(about: [WhoseDevice] = []) async -> [OpenDevice] {
-    if case .open(let workspace) = phase, workspace.link.isLive {
+    if case .open(let workspace) = phase, workspace.link.isLive || workspace.link == .connecting {
       isLeaving = true
       do { try await workspace.leave(about: about) } catch DaemonError.refused(let body) {
         isLeaving = false

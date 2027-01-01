@@ -3,12 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { ExportPreview, ExportState, Json, JsonObject } from '@xinu/proto';
+import type { ExportState, Json, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { deriveBundle, writeKey } from '../../src/backup/recovery-key.ts';
 import { openExport } from '../../src/export/open.ts';
 import { everythingIn, filesIn, leftOutOf, newExportKey } from '../support/export-lab.ts';
 import { until } from '../support/model-lab.ts';
+import { lookedExport } from '../support/phone-export.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { tempRoot, typed } from '../support/temp-store.ts';
 import { rested, says } from '../support/used-daemon.ts';
@@ -23,8 +24,7 @@ test('export.drill: an upgraded recovery key is available without another backup
   const key = await deriveBundle(randomBytes(32));
   const legacy = JSON.stringify({ ...key, exportPub: undefined });
   const d = await wholeDaemon(t, [], { spaces: ['personal'], backup: { root: disk, key: legacy } });
-  const preview = async () =>
-    (await d.phone.call('GET', '/exports/preview?space=personal')) as unknown as ExportPreview;
+  const preview = () => lookedExport(d.phone, 'personal');
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   await d.host.port('backupService').idle();
   assert.equal((await preview()).recovery, undefined);
@@ -77,7 +77,7 @@ test('export.contents: the owner takes one space along, through the routes, and 
   await rested(d);
   await d.host.port('backupService').idle();
 
-  const look = (await phone.call('GET', '/exports/preview?space=personal')) as unknown as ExportPreview;
+  const look = await lookedExport(phone, 'personal');
   assert.equal(look.recovery, key.exportPub, 'the second lock comes with the recovery key');
   const own = await newExportKey();
   const recipients = { key: own.recipient, recovery: look.recovery ?? '' };
