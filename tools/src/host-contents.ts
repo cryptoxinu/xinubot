@@ -32,6 +32,15 @@ export interface Parts {
   licences: Readonly<Record<string, string>>;
 }
 
+/** What the packages that both apps link bring along: what GRDB says of privacy, and the frame of `FreePage`. */
+export const PACKAGE_FILES = [
+  'Contents/Resources/GRDB_GRDB.bundle/Contents/Info.plist',
+  'Contents/Resources/GRDB_GRDB.bundle/Contents/Resources/PrivacyInfo.xcprivacy',
+  'Contents/Resources/XinuPlatform_XinuCompat.bundle/Contents/Info.plist',
+  'Contents/Resources/XinuPlatform_XinuCompat.bundle/Contents/Resources/Free/frame.html',
+  'Contents/Resources/XinuPlatform_XinuCompat.bundle/Contents/Resources/Free/frame.js',
+];
+
 /** What the app holds beside the daemon. A signature adds its own files. */
 const APP_FILES = [
   'Contents/Info.plist',
@@ -50,6 +59,7 @@ const APP_FILES = [
   // The icon, as Xcode writes it: in the catalog, and as a file of its own.
   'Contents/Resources/AppIcon.icns',
   'Contents/Resources/Assets.car',
+  ...PACKAGE_FILES,
   // The scripts of the disk from which the bot's Mac installs its helper.
   'Contents/Resources/GuestKit/Install.command',
   'Contents/Resources/GuestKit/install.sh',

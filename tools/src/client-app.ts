@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Identity, filled, names, putKeys, readIdentity, releaseEntry, run } from './host-app.ts';
-import { SIGNED_FILES } from './host-contents.ts';
+import { PACKAGE_FILES, SIGNED_FILES } from './host-contents.ts';
 import { ROOT, isMain } from './lib.ts';
 
 /**
@@ -31,6 +31,7 @@ export const PROGRAM = 'Contents/MacOS/Xinu Bot';
 export const CLIENT_FILES = [
   ...['Contents/Info.plist', PROGRAM, 'Contents/PkgInfo'],
   ...['Contents/Resources/AppIcon.icns', 'Contents/Resources/Assets.car'],
+  ...PACKAGE_FILES,
   ...SIGNED_FILES,
 ];
 const KNOWN = ['Info.plist', 'MacOS', 'PkgInfo', 'Resources'];

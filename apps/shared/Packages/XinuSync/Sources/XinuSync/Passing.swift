@@ -27,14 +27,14 @@ extension Client {
 
   /// Returns false when it waits on the shelf. Throws when it could neither be sent nor kept.
   func pass(
-    _ mutation: Mutation, _ id: UUID, _ isKept: @escaping @MainActor () -> Void
+    _ mutation: Mutation, _ id: UUID, at time: Date, _ isKept: @escaping @MainActor () -> Void
   ) async throws -> Bool {
     guard let identity = try identities.identity(), identity.isBound, let shelf = platform.shelf
     else { throw KeyVaultError.noKeys }
     // First on the disk, then on its way: the system can end the app at any moment.
     let name = id.uuidString.lowercased()
     let words = try JSONEncoder().encode(
-      Shelved(daemonPub: identity.daemonPub, at: now().millis, mutation: mutation))
+      Shelved(daemonPub: identity.daemonPub, at: time.millis, mutation: mutation))
     // A full disk is no reason not to send it.
     let isShelved = (try? shelf.put(words, as: name)) != nil
     if isShelved { isKept() }

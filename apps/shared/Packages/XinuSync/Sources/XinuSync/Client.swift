@@ -547,9 +547,11 @@ public final class Client {
     isKept: @escaping @MainActor () -> Void = {}
   ) async throws -> Workspace.Outcome {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
-    let mutation = marked(mutation.said(at: now()), by: way)
+    // One moment for the words and for the row that keeps them: what this device does meanwhile counts from the row.
+    let time = now()
+    let mutation = marked(mutation.said(at: time), by: way)
     if let workspace = present {
-      return try await carry(mutation, id, way, over: workspace, isKept)
+      return try await carry(mutation, id, way, at: time, over: workspace, isKept)
     }
     var (wasRevoked, isInOutbox, outcome) = (false, false, Workspace.Outcome.waits)
     let stands: @MainActor () -> Void = {
@@ -559,24 +561,25 @@ public final class Client {
     do {
       try await alone {
         if let workspace = self.present {
-          outcome = try await self.carry(mutation, id, way, over: workspace, stands)
+          outcome = try await self.carry(
+            mutation, id, way, at: time, over: workspace, stands)
         } else {
           (wasRevoked, outcome) = try await self.carryQuietly(
-            mutation, id, stands)
+            mutation, id, at: time, stands)
         }
       }
     } catch  where platform.shelf != nil && !isInOutbox {
-      return try await pass(mutation, id, isKept) ? .arrived : .waits
+      return try await pass(mutation, id, at: time, isKept) ? .arrived : .waits
     }
     if wasRevoked { await wipe(revoked: true) }
     return outcome
   }
 
   private func carry(
-    _ mutation: Mutation, _ id: UUID, _ way: OutsideWay, over workspace: Workspace,
+    _ mutation: Mutation, _ id: UUID, _ way: OutsideWay, at time: Date, over workspace: Workspace,
     _ isKept: @MainActor () -> Void
   ) async throws -> Workspace.Outcome {
-    try await workspace.keep(mutation, as: id)
+    try await workspace.keep(mutation, as: id, at: time)
     isKept()
     guard isUnseen || resting === workspace else {
       // In front of the owner the app itself shows what waits. Someone who looks at the Watch does not see that.
@@ -608,11 +611,11 @@ public final class Client {
 
   /// Also returns whether the daemon ended this pairing meanwhile.
   private func carryQuietly(
-    _ mutation: Mutation, _ id: UUID, _ isKept: @escaping @MainActor () -> Void
+    _ mutation: Mutation, _ id: UUID, at time: Date, _ isKept: @escaping @MainActor () -> Void
   ) async throws -> (wasRevoked: Bool, outcome: Workspace.Outcome) {
     var outcome = Workspace.Outcome.waits
     let wasRevoked = try await quietly { workspace in
-      try await workspace.keep(mutation, as: id)
+      try await workspace.keep(mutation, as: id, at: time)
       isKept()
       await workspace.open(isInFront: false)
       outcome = await workspace.outcome(of: id, within: Self.sendLimit)

@@ -74,6 +74,14 @@ function lab(t: TestContext, o: { program?: string } = {}) {
       join(app, 'Contents/Resources/GuestKit', name),
       readFileSync(join(ROOT, 'apps/mac/GuestKit', name), 'utf8'),
     );
+  for (const name of [
+    ...['GRDB_GRDB.bundle/Contents/Info.plist', 'GRDB_GRDB.bundle/Contents/Resources/PrivacyInfo.xcprivacy'],
+    'XinuPlatform_XinuCompat.bundle/Contents/Info.plist',
+    ...['frame.html', 'frame.js'].map(
+      (file) => `XinuPlatform_XinuCompat.bundle/Contents/Resources/Free/${file}`,
+    ),
+  ])
+    write(join(app, 'Contents/Resources', name), '');
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
   for (const name of [
     ...['Xinu Host', 'xinu-docs', 'xinu-guest', 'xinu-link', 'xinu-media', 'xinu-place', 'xinu-stop'],
