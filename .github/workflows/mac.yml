@@ -182,8 +182,9 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/phone.xcresult" \
               CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee "$said"
           }
-          if ! run_phone; then
-            rc=$?
+          rc=0
+          run_phone || rc=$?
+          if (( rc != 0 )); then
             if grep -qE "Simulator device failed to launch|The test runner crashed while preparing to run tests" "$said"; then
               echo "::warning::iOS Simulator runner crashed before tests started; retrying once"
               : > "$said"
