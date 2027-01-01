@@ -143,9 +143,10 @@ export class TokenAddress {
   }
 
   /** `last`: the refresh token in force, which some services answer with a new one and others leave as it is. */
-  async renew(c: Client, q: OAuthRequest, last: Tokens): Promise<Tokens> {
+  async renew(c: Client, q: OAuthRequest, last: Tokens, signal?: AbortSignal): Promise<Tokens> {
     if (last.refresh === undefined) throw new ConnectionError('expired');
-    const said = await this.#post(c, q, { grant_type: 'refresh_token', refresh_token: last.refresh });
+    const form = { grant_type: 'refresh_token', refresh_token: last.refresh };
+    const said = await this.#post(c, q, form, signal);
     if ('error' in said) throw new ConnectionError(first(ENDS, said.error) ?? refusalOf(said.error));
     const { scope = last.scope, id = last.id, refresh = last.refresh, ...rest } = said.tokens;
     return {
@@ -168,6 +169,7 @@ export class TokenAddress {
     c: Client,
     q: OAuthRequest,
     form: Record<string, string>,
+    signal?: AbortSignal,
   ): Promise<{ tokens: Tokens } | { error: string }> {
     const at = this.#clock.now();
     const { status, body } = await this.#ask({
@@ -177,6 +179,7 @@ export class TokenAddress {
         ...(c.secret === undefined ? {} : { client_secret: c.secret }),
         ...(q.resource === undefined ? {} : { resource: q.resource }),
       },
+      ...(signal === undefined ? {} : { signal }),
     });
     const error = errorIn(status, body);
     if (error !== null) return { error };

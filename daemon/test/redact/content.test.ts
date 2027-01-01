@@ -116,7 +116,7 @@ const STEP: Record<keyof StoredStep, Place> = {
 };
 const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
   ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
-  ...{ name: 'form', operation: 'form', args: 'content', left: 'form', asked: 'form', made: 'record' },
+  ...{ name: 'form', operation: 'form', args: 'content', left: 'content', asked: 'form', made: 'record' },
   inputStarted: 'number',
 };
 const RESULT: Record<keyof StoredResult, Place> = {
@@ -152,17 +152,16 @@ test('content.steps: the same for what a run keeps of its steps', () => {
   assert.deepEqual(seen(RESULT, result), said(RESULT));
 });
 
-test('content.left: beside the words of a call only the names of what its tool forgets stay, and all below is read', () => {
+test('content.left: all of it is read, also beside the words of a call and the name of its operation', () => {
   const visitor = { text: () => 'GONE', key: (s: string) => s };
   const nested = { id: 'x_1', text: 'The code of the shed', name: 'The shed' };
   const read = { id: 'x_1', text: 'GONE', name: 'GONE' };
   const call = { name: 'post', operation: 'send', args: {} };
   assert.deepEqual(inContent({ ...call, left: ['code', nested, [nested]] }, visitor), {
     ...call,
-    left: ['code', read, [read]],
+    left: ['GONE', read, [read]],
   });
   assert.deepEqual(inContent({ ...call, left: nested }, visitor), { ...call, left: read });
-  // What a program answers can have both fields too, and is no call.
   assert.deepEqual(inContent({ args: {}, left: nested }, visitor), { args: {}, left: read });
   assert.deepEqual(inContent({ args: {}, left: ['The code'] }, visitor), { args: {}, left: ['GONE'] });
   assert.deepEqual(inContent({ args: {}, left: 'The code' }, visitor), { args: {}, left: 'GONE' });
@@ -174,11 +173,18 @@ test('content.left: a value that the vault withholds does not stay in a result t
     threads: ['thr_a'],
     swaps: [{ words: '4471', standIn: '[vault: Shed]', item: 'itm_1' }],
   });
-  const result: Json = { args: {}, operation: 'read', left: [{ text: 'use 4471', name: 'shed 4471' }] };
+  const said = { text: 'use 4471', name: 'shed 4471' };
+  const result: Json = { args: {}, operation: 'read', left: ['4471', 'the code is 4471', said] };
   assert.deepEqual(redactor.withoutWithheld(result, { thread: 'thr_a' }), {
     ...{ args: {}, operation: 'read' },
-    left: [{ text: 'use [vault: Shed]', name: 'shed [vault: Shed]' }],
+    left: [
+      ...['[vault: Shed]', 'the code is [vault: Shed]'],
+      { text: 'use [vault: Shed]', name: 'shed [vault: Shed]' },
+    ],
   });
+  // The names of what a tool forgets are read as well, and none of them is such a value.
+  const call = { name: 'post', operation: 'send', args: { n: 1 }, left: ['text', 'code'] };
+  assert.deepEqual(redactor.withoutWithheld(call, { thread: 'thr_a' }), call);
 });
 
 test('content.house: the descriptions of a proposed rule are read but its version stays', () => {

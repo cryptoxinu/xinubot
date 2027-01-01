@@ -6,6 +6,7 @@ import { ConnectionError } from '../../src/connections/oauth.ts';
 import type { Parts } from '../../src/connections/parts.ts';
 import { descriptorNamed } from '../../src/connections/registry.ts';
 import type { Access } from '../../src/connections/renewal.ts';
+import { changeRow } from '../../src/connections/rows.ts';
 import type { ConnectionReason, Credentials } from '../../src/connections/types.ts';
 import { connectionsStart } from '../support/connections-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
@@ -35,14 +36,15 @@ async function watched(t: TestContext) {
   const access = {
     credentials: () => Promise.resolve(key),
     isRenewable: () => Promise.resolve(false),
-  } as unknown as Access;
+    renew: () => Promise.resolve(),
+  };
   const parts = {
     ...{ clock, log: () => log },
     store: () => (store.isOpen ? x.f.store : assert.fail('the store is closed')),
     ...{ signals: () => null, holds: () => null },
   } as unknown as Parts;
-  const health = new Health(parts, access, calls);
-  return { x, id, descriptor, clock, logged, calls, health, store };
+  const health = new Health(parts, access as unknown as Access, calls);
+  return { x, id, descriptor, clock, logged, calls, health, store, access };
 }
 type Watched = Awaited<ReturnType<typeof watched>>;
 
@@ -88,6 +90,67 @@ for (const [by, end] of [
     await atLastTry(w);
     const before = w.x.row(w.id);
     end(w);
+    await settle();
+    assert.equal(w.x.row(w.id)['state'], 'ok');
+    assert.deepEqual(w.x.row(w.id), before);
+    assert.equal(openCards(w), 0);
+    assert.deepEqual(w.clock.due, []);
+    assert.deepEqual(w.logged, []);
+  });
+
+for (const [what, begin] of [
+  ['a look', ({ health, id }: Watched): Promise<void> => assert.rejects(health.look(id), { code: 'paused' })],
+  [
+    'a report',
+    ({ health, id }: Watched): Promise<void> => {
+      health.report(id, 'expired');
+      return Promise.resolve();
+    },
+  ],
+] as const)
+  test(`health.stop: ${what} that learns only after the stop that the access is renewable renews nothing`, async (t) => {
+    const w = await watched(t);
+    const answer = Promise.withResolvers<boolean>();
+    let [asked, renewed] = [0, 0];
+    w.descriptor.health = () => Promise.resolve('expired');
+    w.access.isRenewable = () => {
+      asked += 1;
+      return answer.promise;
+    };
+    w.access.renew = () => {
+      renewed += 1;
+      return Promise.resolve();
+    };
+    const begun = begin(w);
+    await settle();
+    assert.equal(asked, 1);
+    w.health.stop();
+    w.calls.end();
+    answer.resolve(true);
+    await begun;
+    await settle();
+    assert.equal(renewed, 0);
+    assert.deepEqual(w.logged, []);
+  });
+
+// The request itself is not ended here, as when the answer and what the owner does come at the same time.
+for (const [what, meanwhile] of [
+  [
+    'a pause',
+    ({ x, id }: Watched): Promise<unknown> => x.route('POST /accounts/{id}/pause', { params: { id } }),
+  ],
+  [
+    'a new sign-in',
+    ({ x, id }: Watched): Promise<unknown> =>
+      Promise.resolve(x.tx((tx) => changeRow(tx, x.clock, id, { ends: true }))),
+  ],
+] as const)
+  test(`health.late: a last try that fails after ${what} never marks the account as one that needs a sign-in`, async (t) => {
+    const w = await watched(t);
+    const { fails } = await atLastTry(w);
+    await meanwhile(w);
+    const before = w.x.row(w.id);
+    fails();
     await settle();
     assert.equal(w.x.row(w.id)['state'], 'ok');
     assert.deepEqual(w.x.row(w.id), before);

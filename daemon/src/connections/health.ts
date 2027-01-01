@@ -17,6 +17,7 @@ import {
   partRows,
   rootOf,
   rowOf,
+  type Stamp,
   stampOf,
   stateOf,
   stillHolds,
@@ -91,7 +92,9 @@ export class Health {
     );
   }
   async #refused(id: string, reason: ConnectionReason, slot: number | undefined): Promise<void> {
-    if (!(await this.#access.isRenewable(id))) {
+    const isRenewable = await this.#access.isRenewable(id);
+    if (this.#stopped) return;
+    if (!isRenewable) {
       if (slot === undefined || this.#isOld(id, slot)) return this.#lookOnce(id);
       return this.#met(id, reason);
     }
@@ -164,13 +167,19 @@ export class Health {
   #plan(id: string, n: number): void {
     const ms = AGAIN_MS[Math.min(n, AGAIN_MS.length - 1)] ?? MINUTE;
     const timer = this.#p.clock.setTimer(ms, () => {
-      this.look(id).then(
-        (reason) => {
+      this.#look(id).then(
+        ({ reason, stamp }) => {
           if (this.#stopped) return;
-          // Whatever it was, it is known now; `look` has written it.
+          // Whatever it was, it is known now; `#look` has written it.
           if (reason === null || !mayPass(reason)) return void this.#tries.delete(id);
-          if (n + 1 === TRIES) this.#p.store().tx((t) => this.lost(t, id, reason));
-          this.#plan(id, n + 1);
+          const isStill = this.#p.store().tx((t) => {
+            if (!this.#isStill(t, id, stamp)) return false;
+            if (n + 1 === TRIES) this.lost(t, id, reason);
+            return true;
+          });
+          if (isStill) this.#plan(id, n + 1);
+          // Since a new sign-in there can be tries of its own.
+          else if (this.#tries.get(id)?.timer === timer) this.#tries.delete(id);
         },
         (e: unknown) => {
           this.#tries.delete(id);
@@ -180,6 +189,13 @@ export class Health {
     });
     this.#tries.set(id, { n, timer });
   }
+  /** Whether what was asked with this stamp is still of the account as it is: not paused, going or signed in again. */
+  #isStill(t: Tx, id: string, stamp: Stamp): boolean {
+    const a = findRow(t, id);
+    if (a === null) return false;
+    const isOff = [a, rootOf(t, a)].some((x) => x.paused || x.state === 'removing');
+    return !isOff && stillHolds(t, stamp);
+  }
 
   /**
    * Asks the service how one account is, and writes what it says. The answer is null when all is well. A pause, a
@@ -187,13 +203,18 @@ export class Health {
    * ended, also by a stop of the daemon: then nothing is written, as the service has not failed to answer.
    */
   async look(id: string): Promise<ConnectionReason | null> {
+    return (await this.#look(id)).reason;
+  }
+  /** `stamp`: of the rows that the answer is about. */
+  async #look(id: string): Promise<{ reason: ConnectionReason | null; stamp: Stamp }> {
     const p = this.#p;
     const [a, root] = p.store().readTx((r) => {
       const row = rowOf(r, id);
       return [row, rootOf(r, row)] as const;
     });
-    if (a.paused || root.paused || a.state === 'removing' || root.state === 'removing') return null;
     const stamp = stampOf(a.id === root.id ? [a] : [a, root]);
+    if (a.paused || root.paused || a.state === 'removing' || root.state === 'removing')
+      return { reason: null, stamp };
     const met = await this.#calls.run([a.id, root.id], async (s) => {
       const said = await this.#ask(a, root, s);
       if (s.aborted) throw new Ended();
@@ -204,7 +225,7 @@ export class Health {
       const holds = p.store().readTx((r) => stillHolds(r, stamp));
       if (holds && mayPass(met.reason)) this.#again(id);
       else if (holds) p.store().tx((t) => this.lost(t, id, met.reason ?? 'expired'));
-      return met.reason;
+      return { reason: met.reason, stamp };
     }
     const back = p.store().tx((t) => {
       if (!stillHolds(t, stamp)) return [];
@@ -220,7 +241,7 @@ export class Health {
       return this.working(t, root.id);
     });
     this.catchUp(back);
-    return null;
+    return { reason: null, stamp };
   }
 
   async #ask(
@@ -230,12 +251,16 @@ export class Health {
   ): Promise<{ reason: ConnectionReason | null; shown?: string }> {
     const credentials = (): Promise<Credentials> =>
       credentialsFor(signal, () => this.#access.credentials(a.id, true));
+    const isRenewable = async (): Promise<boolean> =>
+      !signal.aborted && (await this.#access.isRenewable(root.id));
     try {
       const d = suiteOf(stateOf(a).service) === undefined ? await descriptorOf(a) : null;
       const asks = d === null ? null : beginning(d, a);
       const c = await credentials();
       let reason = await this.#healthOf(a, root, { c, asks }, signal);
-      if (reason === 'expired' && !signal.aborted && (await this.#access.isRenewable(root.id))) {
+      if (reason === 'expired' && (await isRenewable())) {
+        // The stop can have come while the Keychain was asked.
+        if (signal.aborted) throw new Ended();
         await this.#access.renew(root.id);
         reason = await this.#healthOf(a, root, { c: await credentials(), asks }, signal);
       }

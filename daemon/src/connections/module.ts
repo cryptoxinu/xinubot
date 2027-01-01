@@ -163,6 +163,7 @@ export function connectionsModule(o: {
       made?.health.stop();
       made?.removals.stop();
       made?.calls.end();
+      made?.access.stop();
       return made?.flow.attempts.stop() ?? Promise.resolve();
     },
   };
