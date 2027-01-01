@@ -140,6 +140,7 @@ test('content.steps: the same for what a run keeps of its steps', () => {
     name: 'post',
     operation: 'send',
     args: { text: 'x', op: 'send' },
+    left: ['code'],
     callId: 'c',
     inputStarted: true,
     late: 'over',
@@ -159,6 +160,23 @@ test('content.house: the descriptions of a proposed rule are read but its versio
     overlaps: ['GONE'],
     version: 3,
   });
+});
+
+test('content.call: what a caller says and what is left to settle are read, and ids and names of tools stay', () => {
+  const visitor = { text: () => 'GONE', key: (s: string) => s };
+  const card = {
+    caller: { kind: 'call', maybe: 'The plumber', wants: 'The code of the shed' },
+    agreed: [{ what: 'Friday at nine', signed: 'Any day this week' }],
+    left: ['Who pays for the part'],
+  };
+  assert.deepEqual(inContent(card, visitor), {
+    caller: { kind: 'call', maybe: 'GONE', wants: 'GONE' },
+    agreed: [{ what: 'GONE', signed: 'GONE' }],
+    left: ['GONE'],
+  });
+  const undo = { kind: 'undo', promise: 'prm_1' };
+  assert.deepEqual(inContent(undo, visitor), undo);
+  assert.deepEqual(inContent({ wants: ['web'] }, visitor), { wants: ['web'] });
 });
 
 test('content.x: a picture description is read while its origin stays', () => {

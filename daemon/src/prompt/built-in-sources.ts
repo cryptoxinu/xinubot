@@ -160,7 +160,12 @@ export function builtInSources(d: Deps): PromptSources {
 
   /** What one owner gives of a part. Of the volatile ones, none can keep a turn waiting. */
   const ask = async (part: keyof PromptSources, o: ReturnType<typeof given>[number], a: unknown[]) => {
-    if (!d.isOn(o.module)) return {};
+    if (!d.isOn(o.module)) {
+      // Nobody is asked in the name of a bot that nobody knows: without its models there is no turn.
+      if (o.fields.includes('model'))
+        throw new Error(`${o.module} is off, and with it the models of each bot`);
+      return {};
+    }
     const asked = Promise.resolve(o.fn(...(a as never[])) as Record<string, unknown>);
     if (part !== 'volatile') return asked;
     return withDeadline(d.clock, RECALL_MS, asked, () => new XinuError('timeout', 'it took too long'));

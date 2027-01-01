@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { onMac } from '../../../tools/src/skips.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { XinuError } from '../../src/errors.ts';
 import { applyEdits, diffOf } from '../../src/tools/files/edit.ts';
@@ -403,7 +404,7 @@ test('move.stopped: a copy to another disk that is stopped while it is read back
 
 test(
   'move.may_not_go: a file that nobody may delete stays where it is, and no copy of it is left on the other disk',
-  { skip: process.platform !== 'darwin' && 'the rules of access are those of macOS' },
+  { skip: process.platform !== 'darwin' && onMac('the rules of access are those of macOS') },
   async (t) => {
     const root = ownerRoot(t);
     const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];

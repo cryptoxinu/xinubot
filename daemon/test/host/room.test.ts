@@ -113,6 +113,7 @@ test('disk.first_words: without room for the homes of the bots the owner hears o
   assert.match(said.join(), /because the disk of the Mac that Xinu Bot runs on is nearly full/);
   assert.doesNotMatch(said.join(), /the model did not answer/);
   assert.equal(d.rows('SELECT state_reason FROM runs')[0]?.['state_reason'], 'disk_low');
+  assert.equal(d.script.seen.length, 0, 'nobody is asked in the name of a bot that is not there');
 });
 
 test('disk.makes_room: under the last mark too it clears before it tells, and again when it gets worse, at most once an hour', async (t) => {

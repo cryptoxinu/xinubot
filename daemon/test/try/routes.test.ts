@@ -185,6 +185,10 @@ const CLOSED: readonly string[] = [
     'DELETE /try',
     'DELETE /update/aside/{id}',
     'POST /bots/{slug}/shipped/{version}/undo',
+    // A bot goes to somebody else from the real installation, and one from a stranger comes in only there, by a signature.
+    'GET /bots/{slug}/share',
+    'POST /shared-bots/preview',
+    'POST /shared-bots',
   ],
   // The house and the computers.
   ...[

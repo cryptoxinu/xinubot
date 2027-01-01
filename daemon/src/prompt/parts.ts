@@ -44,7 +44,7 @@ export const givenParts = new Registry<`${Part}.${string}`, GivenPart>('prompt p
 
 /**
  * Replaces a part of the built-in prompt sources, or the fields named, in `wire` only. A field has one owner: a second
- * one stops the start. The part of a module that is off gives an empty text.
+ * one stops the start. The part of a module that is off gives an empty text, and without the models of a bot there is no turn.
  */
 export function promptPart<K extends Part>(
   k: K,

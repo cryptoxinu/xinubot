@@ -84,7 +84,8 @@ struct SharedBotDetails: View {
       }
       ForEach(Array(bot.skills.enumerated()), id: \.offset) { _, skill in
         NewBotPassage(
-          title: "Skill, off at first: \(skill.name)", text: skill.text, id: "shared_bot.skill")
+          title: "\(TaskWords.learnt), off at first: \(skill.name)", text: skill.text,
+          id: "shared_bot.skill")
       }
       ForEach(Array(bot.routines.enumerated()), id: \.offset) { _, routine in
         NewBotPassage(

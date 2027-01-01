@@ -57,6 +57,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
   'within',
   // Of a call to a business: whom, what is said and agreed to there, and where the owner is reached.
   ...['asks', 'business', 'callback', 'mayAgree', 'number', 'opening', 'ordered', 'page', 'tells'],
+  // Behind a call: the line of the sheet that allowed what was agreed, what is left to settle, and whose number it may be.
+  ...['signed', 'left', 'maybe'],
   // The page where a login is typed in, the folder of a command, what a rule offers, and an account by its own name.
   ...['loginUrl', 'cwd', 'offer', 'sourceName'],
   // Behind a result: where a task stands, with the name that it has from the owner's words.
@@ -68,6 +70,8 @@ export const WHOLE: ReadonlySet<string> = new Set([
   ...['args', 'cells', 'claims', 'fields', 'notes', 'query', 'target', 'task.body', 'values'],
   // Elsewhere `from` is a number or a kind.
   ...['changes.from', 'mail.from'],
+  // What somebody who calls wants, in their words. Elsewhere `wants` holds the names of tools.
+  'caller.wants',
 ]);
 /** What holds a record together: kinds, states, times, digests, names of rows, models and machines. */
 export const FORM: ReadonlySet<string> = new Set([
@@ -145,8 +149,8 @@ export const FORM: ReadonlySet<string> = new Set([
   'once',
   // The numbers of posts on X, and the action before one in a series.
   ...['edits', 'follows', 'like', 'postId'],
-  // Of a call to a business: its ids, and the name of a time zone.
-  ...['accountId', 'actionId', 'zone'],
+  // Of a call: its ids, that of a promise made in it, and the name of a time zone.
+  ...['accountId', 'actionId', 'promise', 'zone'],
   // Of a look at a camera: its id, and what it shows and lets hear. That is base64, goes to one device and is kept nowhere.
   ...['look', 'picture', 'sound'],
   // Of what the vault gives out: made by a key, as `sig` is.
@@ -193,6 +197,8 @@ export function inContent(value: Json, visitor: Visitor, whole: Whole = null): J
     const ours = 'args' in v ? ['name'] : 'output' in v ? ['reason', 'aside'] : [];
     const out = Object.fromEntries(
       Object.entries(v).map(([key, inner]): [string, Json] => {
+        // Beside the words of a call it names those that its tool forgets. Elsewhere it is what a call left to settle.
+        if (key === 'left' && whole === null && 'args' in v) return [key, inner];
         if (typeof inner === 'string' && (NAMES_A_KIND.has(key) || ours.includes(key))) return [key, inner];
         // On a find, lines are notes for a meeting. Elsewhere they can be a count or a signed preview.
         const meetingNotes = key === 'lines' && 'findId' in v;

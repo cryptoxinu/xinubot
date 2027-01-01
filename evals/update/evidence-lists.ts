@@ -104,6 +104,7 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
     'NSRemovableVolumesUsageDescription',
   ],
   client: [
+    'NSAudioCaptureUsageDescription',
     'NSLocalNetworkUsageDescription',
     'NSMicrophoneUsageDescription',
     'NSRemindersFullAccessUsageDescription',

@@ -93,8 +93,8 @@ test('restart.prepare: only the signature of the owner stops everything, and no 
   await assert.rejects(prepare(d, d.phone.own({ kind: 'resume' })), { code: 'approval_mismatch' });
   const cli = await d.device('cli').pair(d.host.port('pairing').begin().qr);
   await assert.rejects(prepare(d, signedRestart(d, soon), cli), { code: 'policy_blocked' });
-  // A node is not even let in.
-  await assert.rejects(d.device('node').pair(d.host.port('pairing').begin().qr), { code: 'unsupported' });
+  // A further Mac is not even let in by a code. It comes by its own offer, which the owner signs.
+  await assert.rejects(d.device('node').pair(d.host.port('pairing').begin().qr), { code: 'policy_blocked' });
   // A phone whose clock is wrong, or a time that nobody would wait for.
   for (const at of [Date.now() - MINUTE, Date.now() + 3 * HOUR])
     await assert.rejects(prepare(d, signedRestart(d, at)), { code: 'invalid_argument' });
