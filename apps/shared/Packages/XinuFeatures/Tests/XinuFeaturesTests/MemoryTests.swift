@@ -181,6 +181,10 @@ import XinuSync
       return
     }
     #expect(surface == "purge" && parameters["refs"] == "imp_1")
+    // The sheet asks what goes with it, and names no space.
+    let list = try JSONDecoder().decode(
+      PurgeList.self, from: await model.workspace.read(PurgeList.path(["imp_1"])))
+    #expect(list.items.map(\.ref) == ["imp_1"])
     await demo.daemon.turn { $0.memory.imports = [] }
     await model.read()
     #expect(model.imports.isEmpty)

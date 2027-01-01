@@ -98,6 +98,12 @@ final class AccessibilityUITests: DemoCase {
       case .textClipped where Self.addresses.contains(element.label): return true
       // An address is what it is.
       case .sufficientElementDescription where Self.addresses.contains(element.label): return true
+      // The bots at the edges of the first page are hidden from VoiceOver. The audit finds their drawings all the same,
+      // and there they stand in no button that has a name.
+      case .sufficientElementDescription
+      where screen == "welcome" && element.elementType == .other && element.label.isEmpty
+        && element.identifier.isEmpty:
+        return true
       case .dynamicType where small != nil:
         small?(named)
         return true

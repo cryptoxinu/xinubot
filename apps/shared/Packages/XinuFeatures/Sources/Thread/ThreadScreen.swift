@@ -398,8 +398,8 @@ public struct ThreadScreen: View {
     Task {
       for _ in 0..<6 {
         try? await Task.sleep(for: .milliseconds(100))
-        guard let row = inView.line.missing() else { return }
-        reader.scrollTo(row, anchor: .top)
+        guard inView.line.waits else { return }
+        if let row = inView.line.missing() { reader.scrollTo(row, anchor: .top) }
       }
       inView.line.letGo()
     }

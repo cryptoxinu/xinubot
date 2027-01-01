@@ -179,6 +179,8 @@
 
   extension FakeDaemon {
     func known(_ query: (String) -> String?) throws -> Data {
+      // What goes with a purge is asked for without a space, and the daemon answers it before it looks for one.
+      if query("places") != nil { return try json(memory.going(query("refs") ?? "")) }
       guard query("space") != nil else { throw refusal(.invalidArgument) }
       if let chat = query("chat") {
         guard let talk = memory.earlier.first(where: { $0["ref"] == .string(chat) }) else {
@@ -186,7 +188,6 @@
         }
         return try json(talk)
       }
-      if query("places") != nil { return try json(memory.going(query("refs") ?? "")) }
       return try json(memory.page(query))
     }
 
