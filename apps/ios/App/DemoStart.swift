@@ -30,6 +30,8 @@
     let busyTouches: Int
     /// The microphone hears these words. Without them there is no button to talk.
     let hears: String?
+    /// So many seconds an answer in "Needs you" can be taken back. Nil: as long as in the app.
+    let undo: Int?
     /// Something was shared from another app and waits.
     let hasShared: Bool
 
@@ -46,7 +48,7 @@
         opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1",
         picks: environment["XINU_PICKS"].flatMap(Int.init) ?? 3,
         busyTouches: environment["XINU_BUSY"].flatMap(Int.init) ?? 0,
-        hears: environment["XINU_HEARS"],
+        hears: environment["XINU_HEARS"], undo: environment["XINU_UNDO"].flatMap(Int.init),
         hasShared: environment["XINU_SHARED"] == "1")
     }()
   }
@@ -70,6 +72,9 @@
           )
           .environment(\.avatarsHoldStill, start.isStill)
           .environment(\.talkGear, demo.gear(hearing: start.hears))
+          .transformEnvironment(\.inboxUndo) { time in
+            if let undo = start.undo { time = .seconds(undo) }
+          }
           .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) {
             if start.showsFacts { DemoFacts(demo, looksForSound: start.hears != nil) }

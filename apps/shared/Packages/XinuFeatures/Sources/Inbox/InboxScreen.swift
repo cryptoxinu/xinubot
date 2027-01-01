@@ -16,6 +16,11 @@ struct InboxDismissal {
   }
 }
 
+extension EnvironmentValues {
+  /// So long an answer in "Needs you" can be taken back before it goes out. Only the demo asks for another time.
+  @Entry public var inboxUndo: Duration = .seconds(5)
+}
+
 /// Everything that waits for the owner, across all bots, the soonest first.
 struct InboxScreen: View {
   let model: RosterModel
@@ -27,7 +32,7 @@ struct InboxScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var textSize
-  private static let undo: Duration = .seconds(5)
+  @Environment(\.inboxUndo) private var undo
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -320,8 +325,8 @@ struct InboxScreen: View {
 
   private func pass(_ card: CardRecord, _ action: CardAction) {
     passed[card.id]?.timer.cancel()
-    let timer = Task {
-      try? await Task.sleep(for: Self.undo)
+    let timer = Task { [undo] in
+      try? await Task.sleep(for: undo)
       if !Task.isCancelled { send(card.id) }
     }
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
