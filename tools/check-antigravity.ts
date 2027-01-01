@@ -57,6 +57,7 @@ const refusing: EgressProxy = {
     return Promise.resolve({ id: 'check', host: '127.0.0.1', port, username: 'check', password: 'check' });
   },
   revoke: () => undefined,
+  deviceAt: () => Promise.resolve(null),
 };
 
 function walled(dataDir: string, platform: string, pins: Pins): StartProgram {

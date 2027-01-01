@@ -324,12 +324,13 @@ test('antigravity.whole: what was half said or done is not begun again by anothe
 });
 
 /** The plan is the only model that may answer. */
-const pauseNext = (d: Lab): void =>
+function pauseNext(d: Lab): void {
   d.store.tx((tx) =>
     tx
       .prepare("UPDATE accounts SET paused = 1 WHERE json_extract(config, '$.provider.slug') = 'other'")
       .run(),
   );
+}
 
 test('antigravity.whole: with no other model the owner reads why, and not that a limit is reached', async (t) => {
   const d = await ready(t, { plays: [hanging((a) => a.die())] });

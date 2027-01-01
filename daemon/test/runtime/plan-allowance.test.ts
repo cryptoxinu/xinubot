@@ -1,4 +1,4 @@
-import { planLanes } from '../../src/runtime/runtimes.ts';
+import { type PlanLane, planLanes } from '../../src/runtime/runtimes.ts';
 /**
  * R-718, through the whole daemon: the owner allows work in the background to use a plan with one signature, sees what of
  * it is used, and takes it back with a tap. When the turns of a day are used up the next model goes on, and without one
@@ -600,15 +600,24 @@ test('allowance.notice_queued: a queued run keeps its place ahead of Today', asy
   const { d, account } = await withPlan(t);
   await allow(d, account, 6);
   const threadId = await d.thread();
-  d.store.tx((tx) => {
-    tx.prepare(
-      `INSERT INTO runs (id,root_id,thread_id,bot,space,source,mode,attended,state,model,lane,budget_micro,spent_micro,generation,created_at)
-      VALUES ('waiting','waiting',?,'primary','personal','automation','ask',0,'queued','','runtime',0,0,0,?)`,
-    ).run([threadId, d.host.clock.now()]);
-  });
+  const now = d.host.clock.now();
+  const put = (name: string, state: string, lease: number | null): void => {
+    const id = `run_${name.padEnd(26, '0')}`;
+    d.store.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO runs (id,root_id,thread_id,bot,space,source,mode,attended,state,model,lane,budget_micro,spent_micro,generation,lease_until,created_at)
+          VALUES (?1,?1,?2,'primary','personal','automation','ask',0,?3,'','runtime',0,0,0,?4,?5)`,
+        )
+        .run([id, threadId, state, lease, now]),
+    );
+  };
+  // One at work in the same thread keeps the other waiting for the whole test.
+  put('block', 'running', now + HOUR);
+  put('waiting', 'queued', null);
   assert.equal(await askToday(d, threadId), null);
   assert.equal(d.probe.sessions.length, 0);
-  assert.equal(d.rows('SELECT id FROM runs WHERE thread_id=?', threadId).length, 1);
+  assert.equal(d.rows('SELECT id FROM runs WHERE thread_id=?', threadId).length, 2);
 });
 
 test('allowance.today: signed, tool-free and limited to a fifth, with no effect on foreign work', async (t) => {
@@ -692,7 +701,7 @@ test('allowance.notice_next: a refusal before send leaves the next ordinary mode
   const lane = planLanes.get('claude');
   assert.ok(typeof lane?.notice === 'function');
   let tried = false;
-  t.mock.method(lane, 'notice', () => {
+  t.mock.method(lane as Required<PlanLane>, 'notice', () => {
     tried = true;
     return Promise.resolve(null);
   });
