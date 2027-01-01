@@ -105,6 +105,7 @@ export async function make(p: CallParts, o: Order, signal?: AbortSignal): Promis
     const request: Request = {
       ...{ ...wish, ordered: o.ordered, facts: factsOf(wish.page) },
       ...(before === undefined ? {} : { before }),
+      heard: newestWord(t, of.threadId),
     };
     const c = insertCall(
       t,
@@ -126,11 +127,18 @@ export const openFor = (r: Reader, runId: string, w: Wish): Call | undefined =>
 
 /** So long after the owner's words a call still goes by them, once what it waited for is there. */
 const ORDER_HOLDS_MS = 60 * 60_000;
-/** The owner has said something in this chat since the call was put up. Whether they still mean it, only they know. */
-const hasSpokenSince = (r: Reader, c: Call): boolean =>
-  r
-    .prepare("SELECT 1 FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at > ? LIMIT 1")
-    .get([c.threadId, c.createdAt]) !== undefined;
+const newestWord = (r: Reader, threadId: string): number =>
+  Number(
+    r
+      .prepare("SELECT ifnull(max(n), 0) AS n FROM messages WHERE thread_id = ? AND role = 'owner'")
+      .get([threadId])?.['n'] ?? 0,
+  );
+/**
+ * The owner has said something in this chat since the call was put up. Whether they still mean it, only they know. It goes by
+ * the number of a message, as the clock can be put back. Where nobody knows it, they sign.
+ */
+const hasSpokenSince = (r: Reader, { request, threadId }: Call): boolean =>
+  request?.heard === undefined || newestWord(r, threadId) > request.heard;
 
 /**
  * Goes on with every call that waited for the number at which the owner is reached. `goes` dials what they had ordered whole

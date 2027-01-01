@@ -67,9 +67,10 @@ test('origin.triggers: a kind that does not say who fires it is fired by others,
 const SRC = join(import.meta.dirname, '../../src');
 /**
  * Runs that are over as they are made, and so nobody's: what a device that is nobody's wrote, an edit by code, and
- * the one that carries what noticing costs.
+ * the ones that carry what noticing or a phone call costs.
  */
 const OVER: Readonly<Record<string, RegExp>> = {
+  'calls/talk/lines.ts': /INSERT INTO runs[^`]*'succeeded'/,
   'engine/disowned.ts': /INSERT INTO runs[^`]*'cancelled'/,
   'finders/judge.ts': /INSERT INTO runs[^`]*'succeeded'/,
   'sheet-links/writer.ts': /INSERT INTO runs[^`]*'succeeded'/,

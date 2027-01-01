@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { runsBehindKey } from '../../src/connectors/calendar/trigger.ts';
 import { handleFrom } from '../../src/memory/people.ts';
+import { LATE_MS } from '../../src/tools/calendar/change.ts';
 import { noteSpent } from '../../src/tools/calendar/number.ts';
 import {
   DANA,
@@ -33,6 +34,14 @@ const invites = (p: ServiceName): JsonObject => (p === 'dav' ? gym : { ...gym, a
 const mailsFor = (p: ServiceName): string[] => (p === 'dav' ? [] : [`invited ${DANA}`]);
 const actionOf = (s: Side, id: string) => s.x.action(id);
 const markOf = (s: Side, id: string): unknown => s.x.action(id).target['mark'];
+/**
+ * So much later that the owner is told that it still cannot be confirmed. The look goes over a socket, and no time passes
+ * while it is on its way: on a busy machine it would run into its time limit, and the next one is only ten minutes later.
+ */
+async function toldLate({ x }: Side, id: string): Promise<void> {
+  await x.clock.jump(LATE_MS + 1000);
+  await until('the late look', () => cardOf(x, id).text.includes('Looked last: '));
+}
 const madeOf = (s: Side): number => s.writes().filter((w) => w.status >= 200 && w.status < 300).length;
 
 test('calendar.became, a later look restores the controls of an acknowledged outcome just once', async (t) => {
@@ -70,7 +79,7 @@ for (const order of [
       const c = await done(x, first, 'create', invites(p));
       const { id } = x.actionOf(c);
       await first.end();
-      await tooLate(x);
+      await toldLate(s, id);
       // Nothing of it is there, and time alone is no proof.
       const card = cardOf(x, id);
       assert.deepEqual([actionOf(s, id).state, card.state, s.count('Gym')], ['unconfirmed', 'open', 0]);
@@ -229,7 +238,7 @@ each(
     s.holds();
     const { id } = x.actionOf(await done(x, first, 'create', invites(p)));
     await first.end();
-    await tooLate(x);
+    await toldLate(s, id);
     x.press(cardOf(x, id).id, 'not_there');
     assert.deepEqual([actionOf(s, id).state, actionOf(s, id).stateReason], ['failed', 'owner']);
     assert.equal(cardOf(x, id).state, 'resolved');

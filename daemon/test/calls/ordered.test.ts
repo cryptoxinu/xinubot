@@ -124,3 +124,27 @@ test('call.ordered_then_spoken: whoever has said something since signs, as nobod
   assert.equal(x.read.length, 0);
   dialled(x, 0);
 });
+
+test('call.ordered_clock_back: what they have said since counts as well after the clock was put back', async (t) => {
+  const x = await lab(t, true, false);
+  const thread = await x.d.thread();
+  await x.orders({ thread, by: said(x.app) });
+  const card = await x.shows('number');
+  await x.hears(thread);
+  // As it stands there when the clock was an hour behind by then.
+  const { changes } = x.d.store.tx((tx) =>
+    tx
+      .prepare(
+        `UPDATE messages SET created_at = created_at - 3600000
+         WHERE n = (SELECT max(n) FROM messages WHERE thread_id = ? AND role = 'owner')`,
+      )
+      .run([thread]),
+  );
+  assert.equal(Number(changes), 1);
+  await x.answer(card, { kind: 'number', ...OWNER });
+  await until('the code', () => x.line.codes.length === 1);
+  await x.answer(card, { kind: 'code', code: x.line.codes[0]?.code ?? '' });
+  await x.shows('sheet', card.id);
+  assert.equal(x.read.length, 0);
+  dialled(x, 0);
+});
