@@ -31,6 +31,9 @@ export function switchMode(r: Reader): SwitchMode {
 
 /** Why a second plan is not asked at a company that allows one (R-714). */
 export const ONE_PLAN_ALONE = 'its company allows one plan, and no move between two';
+/** Why a plan does not take over from another one: both have one login, or nobody knows that they have two. */
+export const SAME_ACCOUNT = 'it is the same account';
+export const MAYBE_SAME_ACCOUNT = 'nobody knows whether it is another account';
 
 /**
  * Whether two sign-ins draw on one limit. Where the owner did not name the limits of both, those of one provider do: two
@@ -69,12 +72,12 @@ export function switchPolicy(
     if (isOnePlan(from, to))
       return {
         policy: 'not_allowed',
-        reason: why === 'limit' ? 'it is the same account, whose limit is reached' : 'it is the same account',
+        reason: why === 'limit' ? 'it is the same account, whose limit is reached' : SAME_ACCOUNT,
       };
     if (mode === 'automatic')
       return areTwoLogins(from, to)
         ? { policy: 'automatic' }
-        : { policy: 'not_allowed', reason: 'nobody knows whether it is another account' };
+        : { policy: 'not_allowed', reason: MAYBE_SAME_ACCOUNT };
     return why === 'limit'
       ? {
           policy: 'not_allowed',

@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { EXTRA_USE_OPEN, NOT_IN_PLAN } from '../models/plan-door.ts';
+import { MAYBE_SAME_ACCOUNT, SAME_ACCOUNT } from '../models/switch-policy.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
 import { sameModel as sameRef } from '../runtime/context.ts';
 import type { From, Role } from './types.ts';
@@ -60,11 +61,18 @@ export const reasonOf = (s: Pick<Skipped, 'why' | 'detail'>): string =>
     ? `is ${NOT_IN_PLAN}`
     : s.detail === EXTRA_USE_OPEN
       ? s.detail
-      : s.why === 'unsupported' && s.detail.includes('pictures')
-        ? 'cannot see pictures'
-        : s.why === 'unsupported' && s.detail.includes('program of its vendor')
-          ? 'cannot be used in this kind of work'
-          : REASONS[s.why];
+      : (ACCOUNTS[s.detail] ?? reasonBy(s));
+/** Why a plan does not take over from another one of its company that cannot answer. */
+const ACCOUNTS: Readonly<Record<string, string>> = {
+  [SAME_ACCOUNT]: 'is the same account as one that cannot answer',
+  [MAYBE_SAME_ACCOUNT]: 'may be the same account as one that cannot answer',
+};
+const reasonBy = (s: Pick<Skipped, 'why' | 'detail'>): string =>
+  s.why === 'unsupported' && s.detail.includes('pictures')
+    ? 'cannot see pictures'
+    : s.why === 'unsupported' && s.detail.includes('program of its vendor')
+      ? 'cannot be used in this kind of work'
+      : REASONS[s.why];
 
 /** `at 14:05`, with the day when it is another one. */
 export const timeWords = (at: number, now: number, zone: string): string =>

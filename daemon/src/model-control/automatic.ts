@@ -14,6 +14,11 @@ export interface Candidate {
   price: PerMillion | null;
   /** Why no request would be sent there now, and until when. Null: one would. */
   out: Out | null;
+  /**
+   * A plan that may not take over from another one of its company, which is out: it may be the same account (R-148). It is
+   * never asked, also when nobody else is left. It stands here so that the owner can be told why.
+   */
+  isBarred?: true;
 }
 export type Out = Pick<Skipped, 'why' | 'detail' | 'until'>;
 export type WorkKind = 'talk' | 'part' | 'background' | 'write_out' | 'automation';
@@ -185,11 +190,13 @@ const askedOf = (all: readonly Candidate[], vendor: string | undefined): readonl
 };
 
 /**
- * Which models answer, in order, and why (R-563). It looks at nothing but what it is given, and asks no model. `all`
+ * Which models answer, in order, and why (R-563). It looks at nothing but what it is given, and asks no model. `given`
  * holds only what Automatic may take, the preferred of a strength first; `first`: the company that the owner puts first.
  */
-export function decide(f: Facts, all: readonly Candidate[], first: string | null): Decision | null {
+export function decide(f: Facts, given: readonly Candidate[], first: string | null): Decision | null {
   const ask = wanted(f);
+  // Not even as the last one: who asks the chain again later does not see the account that it stood behind.
+  const all = given.filter((c) => c.isBarred !== true);
   const allowed = forPart(f, all);
   const cheap = f.isCareful
     ? forPart(

@@ -3,10 +3,11 @@ import { leftToday } from '../engine/budget.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ofTree, spent } from '../engine/usage.ts';
+import { givesTo } from '../models/entry.ts';
 import type { KnownKind, ModelFacts } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
 import { endOf, planDoors, roomNow } from '../models/plan-door.ts';
-import { type SwitchReason, switchPolicy } from '../models/switch-policy.ts';
+import { switchPolicy } from '../models/switch-policy.ts';
 import type { ContextPolicy, ModelControl, ModelRef, ProfileState } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import { itemsInForce, runLimit } from '../policy/signed-items.ts';
@@ -16,6 +17,7 @@ import { contextPolicy } from '../runtime/provider-check.ts';
 import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { accountsBefore } from './accounts-before.ts';
 import { type Ask, NOTHING_SAID, askOf } from './ask.ts';
 import { type Candidate, type Facts, type Out, type WorkKind, weaker } from './automatic.ts';
 import { type Bounds, type Today, familyId, readBounds, todayOf } from './bounds.ts';
@@ -190,38 +192,52 @@ export function candidatesOf(
     const out = control.choices([k.ref], policy)[0]?.skipped ?? door;
     return NEVER.has(out?.why ?? '') ? [] : [{ k, out }];
   });
+  const ends = control.profiles();
+  const endAt = (ref: ModelRef): ProfileState | undefined => ends.find((p) => p.profile === ref.profile);
   // Another key of a limit that is reached would go around it.
   const held = open.filter((x) => x.out !== null).map((x) => x.k.ref);
   const free = open.filter((x) => x.out === null).map((x) => x.k.ref);
   const barred = control.choices([...held, ...free], policy).filter((c) => c.skipped?.why === 'limit');
-  const ends = control.profiles();
-  const plansOut = (...whys: Out['why'][]): ProfileState[] =>
-    open.flatMap(({ k, out }) =>
-      k.isPlan && out !== null && whys.includes(out.why)
-        ? ends.filter((p) => p.profile === k.ref.profile)
-        : [],
-    );
-  const fullPlans = plansOut('quota');
-  // One that is out for another reason is followed by its like only where the owner lets Xinu Bot switch by itself, and
-  // then by the same rule. With Manual the order of the owner stands.
-  const awayPlans = bounds.switching === 'automatic' ? plansOut('auth', 'cooling') : [];
-  const goesAround = (ref: ModelRef): Out | null => {
-    const to = ends.find((p) => p.profile === ref.profile);
+  const fullPlans = open.flatMap(({ k, out }) =>
+    k.isPlan && out?.why === 'quota' ? (endAt(k.ref) ?? []) : [],
+  );
+  /** What the limit of another sign-in says of this one. Of two plans of one company `accountsBefore` says it. */
+  const limitOf = ({ ref }: KnownKind): Out | null => {
+    const to = endAt(ref);
     if (to === undefined) return null;
-    const mayFollow = (p: ProfileState, why: SwitchReason): boolean =>
-      switchPolicy(endOf(p), endOf(to), why, bounds.switching).policy === 'automatic';
-    if (fullPlans.some((p) => !mayFollow(p, 'limit')))
-      return { why: 'limit', detail: 'it draws on a limit that is reached' };
-    return awayPlans.some((p) => p.profile !== to.profile && !mayFollow(p, 'unavailable'))
-      ? { why: 'policy', detail: 'nobody knows that it is another account than the one that is out' }
+    const isOfOne = (p: ProfileState | undefined): boolean =>
+      to.runtime !== undefined && p?.runtime === to.runtime;
+    const found = barred.find((c) => sameRef(c.ref, ref));
+    const others = held.filter((x) => !isOfOne(endAt(x)));
+    const no =
+      found === undefined || to.runtime === undefined
+        ? found
+        : control.choices([...others, ref], policy).at(-1);
+    if (no?.skipped?.why === 'limit') return no.skipped;
+    return fullPlans.some(
+      (p) =>
+        !isOfOne(p) && switchPolicy(endOf(p), endOf(to), 'limit', bounds.switching).policy !== 'automatic',
+    )
+      ? { why: 'limit', detail: 'it draws on a limit that is reached' }
       : null;
   };
+  const entries = itemsInForce(r, 'provider_entry').filter((i) => i.key.startsWith(`${space}/`));
   const since = new Map(
-    itemsInForce(r, 'provider_entry')
-      .filter((i) => i.key.startsWith(`${space}/`))
+    entries
       .toSorted((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
       .map((i, n) => [i.key.slice(space.length + 1), n]),
   );
+  const whyNot = accountsBefore({
+    ...{ control, policy, bounds, now: o.now },
+    place: (p) => since.get(p.provider) ?? since.size,
+    isOfSpace: (p) =>
+      entries.some(
+        (i) =>
+          i.key === `${space}/${p.provider}` &&
+          (space === 'personal' || i.trust === 'in_force') &&
+          givesTo(i.value, space, p.profile),
+      ),
+  });
   const sinceOf = (k: KnownKind): number => since.get(k.ref.provider) ?? since.size;
   const isFirst = ({ ref, isPlan }: KnownKind): boolean =>
     isPlan && Object.values(bounds.firstPlans).some((f) => f.account === ref.profile);
@@ -249,10 +265,14 @@ export function candidatesOf(
       k.family === null ||
       order.findIndex(({ k: x }) => x.ref.profile === k.ref.profile && x.family === k.family) === i,
   );
-  return newest.map(({ k, out }): Candidate => ({
-    ...{ ref: k.ref, vendor: k.vendor.id, strength: k.strength ?? 'top', isPlan: k.isPlan, price: k.price },
-    out: out ?? barred.find((c) => sameRef(c.ref, k.ref))?.skipped ?? goesAround(k.ref),
-  }));
+  return newest.map(({ k, out }): Candidate => {
+    const no = k.isPlan ? whyNot(k.ref) : null;
+    return {
+      ...{ ref: k.ref, vendor: k.vendor.id, strength: k.strength ?? 'top', isPlan: k.isPlan, price: k.price },
+      out: out ?? no ?? limitOf(k),
+      ...(no === null ? {} : { isBarred: true as const }),
+    };
+  });
 }
 /** What does not pass by itself, or is no model to talk with. */
 const NEVER: ReadonlySet<string> = new Set(['policy', 'paused', 'model', 'price', 'unsupported']);

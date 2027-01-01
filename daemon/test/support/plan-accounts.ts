@@ -37,9 +37,9 @@ const SLUGS: Readonly<Record<string, string>> = {
   ...{ [PERSONAL]: 'fake', [BACKUP]: 'claude-backup', [SPARE]: 'claude-spare' },
 };
 export const slugOf = (account: string): string => SLUGS[account] ?? '';
-const asKey = (id: string): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
+const asKey = (id: string, model: string): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
   ...{ id, label: LABELS[accountId(id)] ?? '', slug: slugOf(accountId(id)), wire: 'openai' },
-  ...{ model: 'main', role: 'primary' },
+  ...{ model, role: 'primary' },
 });
 
 /** The program says that the limit of the account is reached, and when it is full again. */
@@ -62,6 +62,9 @@ export interface PlanAccounts extends WholeDaemon {
   folderOf(account: string): string;
   /** The account is at its limit until then. */
   fills(account: string, until: number): void;
+  /** The company does not accept its sign-in any more, and then it does again. */
+  loses(account: string): void;
+  finds(account: string): void;
   /** What an ordinary talk in the space Personal holds. */
   policy: ContextPolicy;
 }
@@ -70,14 +73,14 @@ export interface PlanAccounts extends WholeDaemon {
 export function allows(
   d: WholeDaemon,
   account: string,
-  o: { mayUse?: boolean; overage?: boolean } = {},
+  o: { mayUse?: boolean; overage?: boolean; model?: string } = {},
 ): void {
-  const { mayUse = true, overage = false } = o;
+  const { mayUse = true, overage = false, model = 'main' } = o;
   const slug = slugOf(account);
   const [entry] = d.rows('SELECT created_at FROM policy_items WHERE key = ?', `personal/${slug}`);
   const value: JsonObject = {
     ...{ slug, kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
-    ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [account]: mayUse } },
+    ...{ models: [{ model, role: 'primary' }], profiles: { [account]: mayUse } },
     billing: { plan: true, overage, account },
   };
   // The entry that was signed first names the model that answers first, so signing it anew keeps its place.
@@ -99,9 +102,11 @@ export async function planAccounts(
     tools?: Tool[];
     /** The one program account behind every folder: the owner signed in twice with the same one. */
     isOne?: true;
+    /** The one model of each plan. Automatic takes only one of a family that it knows. */
+    model?: string;
   } = {},
 ): Promise<PlanAccounts> {
-  const { accounts = [PERSONAL, BACKUP], keys = [], native = [], tools } = o;
+  const { accounts = [PERSONAL, BACKUP], keys = [], native = [], tools, model: id = 'main' } = o;
   const turn = new Map<string, number>();
   const whoIs = (account: string) => ({
     email: o.isOne === true ? 'owner@example.test' : `${slugOf(account)}@example.test`,
@@ -121,7 +126,7 @@ export async function planAccounts(
   let logins = '';
   const more = accounts.filter((id) => id !== PERSONAL);
   const d = await wholeDaemon(t, native, {
-    signIns: [...more.map((id) => asKey(id === BACKUP ? 'B' : 'C')), ...keys],
+    signIns: [...more.map((account) => asKey(account === BACKUP ? 'B' : 'C', id)), ...keys],
     ...(tools === undefined ? {} : { tools }),
     swap: (m, root) => {
       if (m.name !== 'claude-plan') return m;
@@ -133,7 +138,7 @@ export async function planAccounts(
       });
     },
   });
-  const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] };
+  const model = { id, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] };
   for (const account of accounts) {
     const provider = { slug: slugOf(account), kind: 'plan_login', runtime: 'claude', models: [model] };
     d.store.tx((tx) => {
@@ -142,18 +147,21 @@ export async function planAccounts(
         ...[LABELS[account] ?? '', JSON.stringify({ provider }), account],
       ]);
     });
-    allows(d, account);
+    allows(d, account, { model: id });
   }
   await d.host.need('bots');
   const holds = planHolds({
     ...{ breakers: new Breakers(() => d.store, d.host.clock), store: () => d.store },
     ...{ clock: d.host.clock, runtime: 'claude' },
   });
+  const at = (account: string) => ({ provider: slugOf(account), profile: account });
   return {
     ...{ ...d, probe, policy: contextPolicy(NONE, 'personal') },
     asked: () => probe.sessions.map((s) => accountOf(s.opts)),
     folderOf: (account) => join(logins, account),
-    fills: (account, until) => holds.limit({ provider: slugOf(account), profile: account }, until),
+    fills: (account, until) => holds.limit(at(account), until),
+    loses: (account) => holds.signInLost(at(account), 'refused'),
+    finds: (account) => void holds.signInOk(at(account)),
   };
 }
 

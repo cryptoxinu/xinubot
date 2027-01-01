@@ -13,6 +13,7 @@ import type {
 import { EXTRA_USE_OPEN } from '../models/plan-door.ts';
 import type { Clock } from '../ports.ts';
 import { isLeftToAutomatic, modelsSetUp } from '../prompt/built-in-sources.ts';
+import { firstInUse } from '../runtime/alone-chain.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import { seesPictures } from '../models/control.ts';
@@ -73,18 +74,28 @@ export interface ResolverParts {
 interface Written {
   refs: ModelRef[];
   by?: ByAutomatic;
+  /** Why Automatic leaves out the last one that there would be. Then `refs` is empty. */
+  none?: string;
 }
 /** What the owner named for this message alone. `refused`: the name of one that this space may not use. */
 type Named = { ref: ModelRef } | { refused: string } | null;
 
-/** Why a model cannot be used now behind all the others: a limit that one of them has reached is not gone around. */
+/**
+ * Why a model cannot be used now among all the others: a limit that one of them has reached is not gone around, and an
+ * account does not take over from one before it that may be the same.
+ */
 export function behind(
   control: ModelControl,
   others: readonly ModelRef[],
   ref: ModelRef,
   policy: ContextPolicy,
 ): Skipped | undefined {
-  return control.choices([...others.filter((x) => !sameRef(x, ref)), ref], policy).at(-1)?.skipped;
+  const last = (before: readonly ModelRef[]): Skipped | undefined =>
+    control.choices([...before.filter((x) => !sameRef(x, ref)), ref], policy).at(-1)?.skipped;
+  const no = last(others);
+  const at = others.findIndex((x) => sameRef(x, ref));
+  // It takes over from nobody who stands behind it, unless that is out because of a limit.
+  return no?.why === 'policy' && at >= 0 ? last(others.slice(0, at)) : no;
 }
 
 /** The one place that says which model, through which sign-in, and why (R-148). */
@@ -204,12 +215,8 @@ export class Resolver {
     if (control === null) return [...refs];
     const stateOf = (ref: ModelRef): ProfileState | undefined =>
       profiles.find((p) => p.provider === ref.provider && p.profile === ref.profile);
-    /** The first that this space may use; with none, the first at all, so that its refusal is told. */
-    const named = (ref: ModelRef): ModelRef => {
-      if (ref.profile !== undefined) return ref;
-      const inUse = control.choices([ref], policy).filter((c) => c.skipped?.why !== 'paused');
-      return (inUse.find((c) => c.skipped?.why !== 'policy') ?? inUse[0])?.ref ?? ref;
-    };
+    const named = (ref: ModelRef): ModelRef =>
+      ref.profile === undefined ? (firstInUse(control.choices([ref], policy)) ?? ref) : ref;
     if (mode === 'fixed') return unique(refs.map(named));
     const all = unique(
       refs.flatMap((ref) => {
@@ -246,7 +253,12 @@ export class Resolver {
         ? candidates
         : candidates.filter((c) => c.vendor === first?.vendor.id && !isDearer(c.price, first.price));
     const made = decide(facts, pool, bounds.askFirst);
-    if (made === null) return null;
+    if (made === null) {
+      const barred = pool.find((c) => c.isBarred === true);
+      if (barred?.out == null) return null;
+      const name = shownName(known, barred.ref, signInNames(r));
+      return { refs: [], none: `${name} ${reasonOf(barred.out)}. Put it first under your models to use it.` };
+    }
     const named = w.runId === undefined || role !== 'talk' ? null : this.#named(r, w);
     const refused = named !== null && 'refused' in named ? { refused: named.refused } : {};
     const now = this.#o.clock.now();
@@ -282,7 +294,7 @@ export class Resolver {
     const head: Written | null = isAutomatic
       ? this.#automatic(r, role, w)
       : { refs: this.#written(r, first, { policy, w, profiles }) };
-    if (head === null) return this.#noneLeft(first, what);
+    if (head === null || head.none !== undefined) return this.#noneLeft(first, what, head?.none);
     const { refs: chosen, by } = head;
     // Behind Automatic nobody stands: it has looked at all that there is. Behind a choice it fills what is left to it.
     const wider = (isAutomatic ? [] : layers.slice(1)).map((l) =>
@@ -335,14 +347,14 @@ export class Resolver {
   }
 
   /** Nothing is left that Automatic may take, or nothing was there. */
-  #noneLeft({ from, role, choice }: Layer, what: string): Resolved {
+  #noneLeft({ from, role, choice }: Layer, what: string, because = ''): Resolved {
     const isEmpty = (this.#o.facts()?.all() ?? []).length === 0;
     return {
       ...{ outcome: isEmpty ? 'none' : 'not_allowed', chain: [], chosen: [], skipped: [] },
       ...{ from, role, mode: choice.mode },
       why: isEmpty
         ? `No model is set up for ${what}.`
-        : `Automatic may take none of the models here for ${what}.`,
+        : `Automatic may take none of the models here for ${what}. ${because}`.trimEnd(),
     };
   }
   #nameOf(ref: ModelRef): string {

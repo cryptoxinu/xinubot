@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { ErrorBody, JsonObject } from '@xinu/proto';
+import { behind } from '../../src/model-control/resolver.ts';
+import type { ModelRef } from '../../src/models/types.ts';
 import { forgetAccount, rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { readRun } from '../../src/engine/rows.ts';
@@ -33,6 +35,7 @@ import {
 import { type Step, answers, callsTool, resultOk, say } from '../support/plan-daemon.ts';
 import { type SignIn, accountId } from '../support/sign-in.ts';
 import { notMe, pairAtHost, posting, told } from '../support/strangers.ts';
+import { leftToAutomatic } from '../support/three-models.ts';
 import { fixed, main, says, second } from '../support/two-models.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
@@ -386,35 +389,159 @@ test('accounts.stays: what has acted at the second account does not go back to t
   assert.equal(desk.ran.length, MANY);
 });
 
+/** Who its program says is signed in at an account. */
+type Login = { email?: string; organization: string };
+const isAt = (d: PlanAccounts, account: string, who: Login): void =>
+  d.store.tx((tx) => rememberAccount(tx, account, who, d.host.clock.now()));
+const named = (account: string): Login => ({
+  email: `${slugOf(account)}@example.test`,
+  organization: 'Acme',
+});
+/** Its program names the organisation alone, and no address. */
+const UNNAMED: Login = { organization: 'Acme' };
+const pauses = (d: PlanAccounts, account: string, is: number): void =>
+  d.store.tx((tx) => void tx.prepare('UPDATE accounts SET paused = ? WHERE id = ?').run([is, account]));
+
 test('accounts.unknown: nobody takes over by themselves while it is not known that they are somebody else', async (t) => {
   const d = await planAccounts(t, { [PERSONAL]: [answers('P.')] });
   await switching(d, 'automatic');
-  const isAt = (account: string, who: { email?: string; organization: string }): void =>
-    d.store.tx((tx) => rememberAccount(tx, account, who, d.host.clock.now()));
-  const named = (account: string) => ({ email: `${slugOf(account)}@example.test`, organization: 'Acme' });
-  // Its program names the organisation alone, and no address.
-  const unnamed = { organization: 'Acme' };
-  const paused = (is: number): void =>
-    d.store.tx((tx) => void tx.prepare('UPDATE accounts SET paused = ? WHERE id = ?').run([is, PERSONAL]));
   /** Asked with the first account named, and that one cannot answer. `nobody`: what is said then. */
   const check = (when: string, nobody: string): void => {
     assert.equal(picked(d, PERSONAL), BACKUP, `${when}, two logins that are known`);
-    isAt(BACKUP, unnamed);
+    isAt(d, BACKUP, UNNAMED);
     assert.equal(picked(d, PERSONAL), nobody, `${when}, who is at the next one is not known`);
-    isAt(BACKUP, named(PERSONAL));
+    isAt(d, BACKUP, named(PERSONAL));
     assert.equal(picked(d, PERSONAL), nobody, `${when}, the same login twice`);
-    isAt(BACKUP, named(BACKUP));
-    isAt(PERSONAL, unnamed);
+    isAt(d, BACKUP, named(BACKUP));
+    isAt(d, PERSONAL, UNNAMED);
     assert.equal(picked(d, PERSONAL), nobody, `${when}, who was at the first one is not known`);
-    isAt(PERSONAL, named(PERSONAL));
+    isAt(d, PERSONAL, named(PERSONAL));
     assert.equal(picked(d, PERSONAL), BACKUP, `${when}, both are known again`);
   };
-  paused(1);
+  pauses(d, PERSONAL, 1);
   check('out of reach', 'unusable');
-  paused(0);
+  pauses(d, PERSONAL, 0);
   d.fills(PERSONAL, d.host.clock.now() + HOUR);
   check('at its limit', 'limit');
   assert.deepEqual(d.asked(), []);
+});
+
+const SONNET = 'claude-sonnet-5-6';
+const at = (account: string): ModelRef => ({ provider: slugOf(account), model: SONNET, profile: account });
+/** Two accounts, the first one put first, with switching and the model of a talk both left to Xinu Bot. */
+async function allAutomatic(t: TestContext) {
+  const steps = { [PERSONAL]: [answers('From Personal.')], [BACKUP]: [answers('From Backup.')] };
+  const d = await planAccounts(t, steps, { model: SONNET });
+  await useFirst(d, PERSONAL);
+  await switching(d, 'automatic');
+  const threadId = await leftToAutomatic(d, null);
+  /** What the picker and the resolver make of it: who answers now, who else may be asked, and the sentence for the owner. */
+  const found = () => {
+    const { now, chain, why, mode } = d.host
+      .port('modelChoice')
+      .resolve('talk', { space: 'personal', threadId });
+    assert.equal(mode, 'automatic');
+    return { now: now?.profile ?? null, chain: chain.map((ref) => ref.profile), why };
+  };
+  /** What the chain itself says of a list of both, whoever wrote that. */
+  const listed = (): string | null => {
+    const both = d.host.port('modelControl').choices([at(PERSONAL), at(BACKUP)], d.policy);
+    return both.find((c) => c.skipped === undefined)?.ref.profile ?? null;
+  };
+  const answerTo = async (text: string): Promise<string> => {
+    const run = await sends(d, threadId, text);
+    await d.settled(run);
+    return saidIn(d, run).join('\n');
+  };
+  return { d, found, listed, answerTo };
+}
+
+test('accounts.left_to_automatic: with the model left to Automatic too, an account that may be the same one is in no chain', async (t) => {
+  const { d, found, listed } = await allAutomatic(t);
+  assert.equal(found().now, PERSONAL);
+  const nobody = (when: string): void => {
+    const { now, chain } = found();
+    assert.equal(now, null, when);
+    assert.ok(!chain.includes(BACKUP), `${when}: nor does it stand in the chain`);
+    assert.equal(listed(), null, `${when}: nor does a chain with both lead there`);
+  };
+  const check = (when: string): void => {
+    assert.deepEqual([found().now, listed()], [BACKUP, BACKUP], `${when}, two logins that are known`);
+    isAt(d, BACKUP, UNNAMED);
+    nobody(`${when}, who is at the next one is not known`);
+    isAt(d, BACKUP, named(PERSONAL));
+    nobody(`${when}, the same login twice`);
+    isAt(d, BACKUP, named(BACKUP));
+    isAt(d, PERSONAL, UNNAMED);
+    nobody(`${when}, who was at the first one is not known`);
+    isAt(d, PERSONAL, named(PERSONAL));
+    assert.equal(found().now, BACKUP, `${when}, both are known again`);
+  };
+  pauses(d, PERSONAL, 1);
+  check('paused');
+  // Two sign-ins with one login are one account with Manual as well.
+  isAt(d, BACKUP, named(PERSONAL));
+  await switching(d, 'manual');
+  nobody('Manual, paused, the same login twice');
+  await switching(d, 'automatic');
+  isAt(d, BACKUP, named(BACKUP));
+  pauses(d, PERSONAL, 0);
+
+  d.loses(PERSONAL);
+  check('its sign-in is refused');
+  d.finds(PERSONAL);
+  assert.equal(found().now, PERSONAL);
+
+  // The one that is out stands behind the other one, so the other one takes over from nobody.
+  const control = d.host.port('modelControl');
+  const why = (order: ModelRef[]) => behind(control, order, at(PERSONAL), d.policy)?.why;
+  isAt(d, BACKUP, UNNAMED);
+  d.loses(BACKUP);
+  assert.equal(why([at(PERSONAL), at(BACKUP)]), undefined);
+  assert.equal(why([at(BACKUP), at(PERSONAL)]), 'policy');
+  d.finds(BACKUP);
+  isAt(d, BACKUP, named(BACKUP));
+
+  d.fills(PERSONAL, d.host.clock.now() + HOUR);
+  check('at its limit');
+  assert.deepEqual(d.asked(), []);
+});
+
+test('accounts.left_signed_out: a first account that is paused or signed out is still the one that another is compared with', async (t) => {
+  const { d, found, listed, answerTo } = await allAutomatic(t);
+  isAt(d, BACKUP, UNNAMED);
+  pauses(d, PERSONAL, 1);
+  assert.notEqual(await answerTo('Hello'), 'From Backup.');
+  pauses(d, PERSONAL, 0);
+  // With the login its name goes too, so nobody can say any more that the other one is somebody else.
+  isAt(d, BACKUP, named(BACKUP));
+  d.store.tx((tx) => forgetAccount(tx, PERSONAL));
+  assert.equal(states(d)['Claude Personal'], 'signed_out');
+  assert.notEqual(await answerTo('Hello again'), 'From Backup.');
+  assert.ok(!d.asked().includes(BACKUP), 'its program was never started');
+  assert.equal(listed(), null);
+  const { now, chain, why } = found();
+  assert.deepEqual([now, chain], [null, []]);
+  assert.match(why, /Claude Backup\) may be the same account as one that cannot answer\. Put it first/);
+
+  // The word of the owner settles it.
+  await useFirst(d, BACKUP);
+  assert.equal(found().now, BACKUP);
+  assert.match(await answerTo('And now?'), /From Backup\./);
+});
+
+test('accounts.left_outage: when the first account cannot be reached a message goes on only with one that is known as another', async (t) => {
+  const { d, answerTo } = await allAutomatic(t);
+  const backup = (): number => d.asked().filter((account) => account === BACKUP).length;
+  d.loses(PERSONAL);
+  assert.equal(await answerTo('One'), 'From Backup.');
+  assert.equal(backup(), 1);
+  for (const who of [named(PERSONAL), UNNAMED]) {
+    d.loses(PERSONAL);
+    isAt(d, BACKUP, who);
+    assert.doesNotMatch(await answerTo('Once more'), /From Backup\./);
+    assert.equal(backup(), 1, 'it was not asked again');
+  }
 });
 
 test('accounts.leave: work that nobody attends takes the other account only with a leave for that one (R-637)', async (t) => {

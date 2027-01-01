@@ -198,17 +198,36 @@ export class Chain {
     return null;
   }
 
-  /** The chain with every profile written out. */
+  /**
+   * Why this entry may not take over from those that are out for another reason than a limit: paused, signed out, without
+   * the word on its bill, or with a vendor that is away. The same login twice is one account then as well, and what is not
+   * known to be another one is none where the owner lets Xinu Bot switch by itself (R-148).
+   */
+  #isNoOther(away: readonly Profile[], { ref, profile }: Open<Profile>): Skipped | null {
+    if (away.length === 0) return null;
+    const [to, mode] = [endOf(profile), this.#o.switching()];
+    for (const from of away) {
+      const { policy, reason = '' } = switchPolicy(endOf(from), to, 'unavailable', mode);
+      if (policy === 'not_allowed') return { ref, why: 'policy', detail: reason };
+    }
+    return null;
+  }
+
+  /** The chain with every profile written out. None of it goes around a limit, or to an account that may be the same. */
   choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[] {
     const all = this.#o.profiles.read().profiles;
     const limited: Limited[] = [];
+    const away: Profile[] = [];
     return chain.flatMap((c) => {
       const own = all.filter((p) => c.profile === undefined && p.provider === c.provider);
       const refs = own.length === 0 ? [c] : own.map((p) => ({ ...c, profile: p.profile }));
       return refs.map((asked): Choice => {
         const seen = this.look(asked, policy);
-        const skipped = 'why' in seen ? seen : this.barred(limited, seen);
+        const isOut = 'why' in seen;
+        const skipped = isOut ? seen : (this.barred(limited, seen) ?? this.#isNoOther(away, seen));
         limited.push(...this.limited([seen.ref]));
+        const from = isOut && isAway(seen) ? this.#o.profiles.find(seen.ref) : null;
+        if (from !== null) away.push(from);
         return { ref: seen.ref, ...(skipped === null ? {} : { skipped }) };
       });
     });
@@ -304,6 +323,9 @@ export class Chain {
   }
 }
 
+/** Whether the whole sign-in is out, and not one model of it, and not because the space may not use it. */
+const isAway = ({ why, detail }: Skipped): boolean =>
+  ['paused', 'auth', 'cooling'].includes(why) || detail === EXTRA_USE_OPEN;
 const nameOf = (r: ModelRef): string => (r.profile === undefined ? r.provider : `${r.provider}/${r.profile}`);
 const ORDER: readonly Skipped['why'][] = [
   'quota',
