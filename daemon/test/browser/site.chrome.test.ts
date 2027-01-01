@@ -8,8 +8,9 @@ import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '.
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import type { Called } from '../../src/tools/types.ts';
-import type { AtWork } from '../support/engine-start.ts';
+import { type AtWork, type EngineTest, atWork } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
+import { joins } from '../support/joins.ts';
 
 const HOST = 'shop.example.org';
 
@@ -155,7 +156,11 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.equal(refused.wait?.needs, 'approval', words(refused));
     assert.deepEqual(rows(), [], 'nothing is there before the answer');
     await x.answer(unnamed, refused, 'deny');
-    refusedWith(await signIn(unnamed, { site: 'https://localhost' }), 'policy_blocked', /private_address/);
+    refusedWith(
+      await signIn(unnamed, { site: 'https://localhost' }),
+      'policy_blocked',
+      /inside a private network/,
+    );
     refusedWith(await signIn(unnamed, { site: 'http://shop.example.org' }), 'invalid_argument', /https/);
     refusedWith(await signIn(unnamed, {}), 'invalid_argument', /either/);
     assert.deepEqual([rows().length, x.p.cards('sign_in').filter((k) => k.state === 'open').length], [0, 0]);
@@ -548,17 +553,23 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const shown = x.p.thread();
     x.p.say(shown, `Use https://${HOST}/`);
     await (await x.p.atWork({ thread: shown })).end();
-    x.p.tx((t) =>
-      t.acceptViewTap({
-        ...{ deviceId: x.p.phone.deviceId, clientOpId: 'tap1', threadId: shown, untrusted: true },
-        block: {
-          ...{ type: 'view_action', view: 'vw_01JZ0000000000000000000009', rev: 1, action: 'send' },
-          ...{ label: 'Prices', device: x.p.phone.deviceId, ask: 'Read the prices', about: '', values: {} },
-        },
-      }),
-    );
-    const tapped = await x.p.atWork({ thread: shown });
+    // The tap alone begins it: a word of the owner beside it would be heard.
+    const tapped = await atWork(x.p as unknown as EngineTest, () => {
+      x.p.tx((t) =>
+        t.acceptViewTap({
+          ...{ deviceId: x.p.phone.deviceId, clientOpId: 'tap1', threadId: shown, untrusted: true },
+          block: {
+            ...{ type: 'view_action', view: 'vw_01JZ0000000000000000000009', rev: 1, action: 'send' },
+            ...{ label: 'Prices', device: x.p.phone.deviceId, ask: 'Read the prices', about: '', values: {} },
+          },
+        }),
+      );
+      x.p.port('engine').notify(shown);
+    });
     refusedWith(await read(tapped), 'policy_blocked', /may not use/);
+    // What they write in it themself brings them the question of the list, and lets nobody in by itself.
+    joins(x.p, tapped.run, 'Go on');
+    refusedWith(await read(tapped), 'policy_blocked', /has not said yet/);
     await tapped.end();
 
     // A bot that was only given a task gets no place on the list.
@@ -601,7 +612,9 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const site = 'https://forum.example.org';
     const thread = x.p.thread();
     await (await x.p.atWork({ thread, words: `Use ${site}` })).end();
-    for (const w of [await automated(thread), await x.p.atWork({ thread, itself: 'system' })]) {
+    // One after the other: whatever comes into a talk where a run is at work joins that run.
+    for (const begins of [() => automated(thread), () => x.p.atWork({ thread, itself: 'system' })]) {
+      const w = await begins();
       assert.equal(x.browser.chooseSite(SPACE, site, { runId: w.run.id }), null, w.run.source);
       await w.end();
     }

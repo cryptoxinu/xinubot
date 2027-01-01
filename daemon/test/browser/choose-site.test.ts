@@ -171,6 +171,26 @@ test('choose.new: an account that the owner added and gave to nobody is taken, o
   assert.equal(rows().length, 2);
 });
 
+test('choose.written: where nobody has judged the order, a login at a new site takes its name in the words of the owner', async (t) => {
+  const { x, rows } = await lab(t);
+  const asked = async (text: string): Promise<SiteChoice> => {
+    const w = await x.p.atWork({ words: text });
+    const choice = x.browser.chooseSite(SPACE, SITE, { runId: w.run.id, written: true });
+    await w.end();
+    return choice;
+  };
+  assert.equal(await asked('Fill in the form of the club for me'), null);
+  assert.deepEqual(rows(), []);
+  const made = await asked(`Fill in the form at ${SITE}/join for me`);
+  assert.ok(made !== null && 'account' in made);
+  // One that is there already is used, whatever they call the site.
+  assert.deepEqual(await asked('Fill in the form of the club for me'), made);
+  assert.deepEqual(
+    rows().map((a) => a.id),
+    [made.account],
+  );
+});
+
 test('choose.address: the account keeps the address as it was asked for', async (t) => {
   const { x, asks } = await lab(t);
   const made = await asks(`Order it at https://www.${HOST}`, {}, `https://www.${HOST}`);

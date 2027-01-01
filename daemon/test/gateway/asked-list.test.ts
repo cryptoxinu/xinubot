@@ -12,6 +12,7 @@ const BY_CODE: Record<string, [module: string, file: string]> = {
   capture_where: ['capture', 'capture/talk.ts'],
   draft_figure: ['voices', 'voices/figures.ts'],
   mandate_choice: ['policy', 'policy/mandates/binding.ts'],
+  errand_say: ['errands', 'errands/chat-cards.ts'],
   memory: ['memory', 'memory/pass/apply.ts'],
   money_pair: ['money', 'money/pairs.ts'],
   reminder_form: ['scheduler', 'tools/schedule/index.ts'],
@@ -24,6 +25,7 @@ const BY_CODE: Record<string, [module: string, file: string]> = {
   way_split: ['ways', 'ways/asking.ts'],
   way_talk: ['ways', 'ways/asking.ts'],
   who_writes: ['voices', 'voices/who-asks.ts'],
+  who_writes_chat: ['errands', 'errands/chat-cards.ts'],
 };
 /** Where a run asks and waits: `forAnswer` says how long, and the run ends with its question. */
 const BY_RUNS = [

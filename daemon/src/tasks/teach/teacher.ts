@@ -14,7 +14,6 @@ import {
   addressedTo,
   type Doubt,
   type KnownRule,
-  type KnownTask,
   type ReadStatement,
   readMessage,
   sentencesIn,
@@ -24,13 +23,14 @@ import { mayTakeBack } from '../route/taking-back.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { bare, isDoubtful } from '../route/sure.ts';
 import { holdsTask, sentencesAsked } from './asked.ts';
-import { isEvident } from './evident.ts';
+import { type About, isEvident } from './evident.ts';
 import { leftOver, saysNothingElse } from './items.ts';
 import { MAX_OWN } from '../../skills/library.ts';
 import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wish, known } from './keep.ts';
 import { isAskedFirst } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
+import { justTaught } from './last.ts';
 import { type Proposal, missedBy } from './proposal.ts';
 import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
 import { type Did, wentWell } from './from-run.ts';
@@ -427,11 +427,13 @@ export class Teacher {
         const { tasks } = this.#p.keep.around(r, w);
         holdsTask(ask, tasks);
         const taken = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
-        const todo = read.said.flatMap((s) =>
-          meantIn(s, read.statements, taken, ask, tasks.map(known)).map((x): Placed =>
-            s.announced === 'sure' ? { ...x, asks: true } : x,
-          ),
-        );
+        const todo = read.said.flatMap((s) => {
+          const id = justTaught(r, w.threadId, w.bot, s.messageId);
+          const taught = tasks.find((t) => t.id === id)?.name;
+          return meantIn(s, read.statements, taken, ask, { tasks: tasks.map(known), taught }).map(
+            (x): Placed => (s.announced === 'sure' ? { ...x, asks: true } : x),
+          );
+        });
         return { said: read.said, todo, device: deviceOf(r, ask.messageIds.at(-1) ?? '') };
       });
       const at = { ...w, deviceId: seen.device ?? w.deviceId };
@@ -564,7 +566,9 @@ export class Teacher {
         delete placed.task;
         const now = task === undefined ? placed : { ...placed, task };
         // Another reading has agreed with the doubt of code. What the owner's words do not say is still asked.
-        return x.isTapped || isClear(now, said, tasks.map(known), s?.task) ? now : { ...now, asks: true };
+        return x.isTapped || isClear(now, said, { tasks: tasks.map(known), read: s?.task })
+          ? now
+          : { ...now, asks: true };
       });
       return { w: of.some((x) => x.isTapped) ? { ...w, tapped: true as const } : w, said, todo };
     });
@@ -735,19 +739,13 @@ const SO_MANY = `I could not keep that: this bot has ${MAX_OWN} skills already. 
  * Whether the words of a teaching need no tap. Code was sure of them, or they say themselves that they teach, what it is
  * for and that it lasts. What takes something away is looked at where that is done, and so is a value of the vault.
  */
-const isClear = (
-  x: Placed,
-  said: readonly Said[],
-  tasks: readonly KnownTask[],
-  read: string | undefined,
-): boolean =>
+const isClear = (x: Placed, said: readonly Said[], around: Omit<About, 'message'>): boolean =>
   x.sure ||
   x.act !== undefined ||
   x.gives !== undefined ||
   isEvident(wordsAt(said, x), x, {
     message: said.find((s) => s.messageId === x.messageId)?.words ?? '',
-    tasks,
-    read,
+    ...around,
   });
 
 /** What the model means in one message. What code was sure of stays as code read it. */
@@ -756,7 +754,7 @@ function meantIn(
   statements: readonly Placed[],
   known: readonly TaughtRow[],
   { as, task, sentence, change }: TeachAsk,
-  tasks: readonly KnownTask[],
+  { tasks, taught }: Pick<About, 'tasks' | 'taught'>,
 ): Placed[] {
   const all = sentencesAsked(s.words, sentence);
   // A text for somebody else teaches nothing, whoever says that it does. What only may be one, the model decides.
@@ -802,7 +800,8 @@ function meantIn(
   };
   // An errand reads like a rule of the task that was spoken of last, or like one of the bot: "Call the garage and ask if
   // the van is done.", "Keep the answer short." Whatever the call says that it is, only the owner's words make it one.
-  const asked = (x: Placed, was?: string): Placed => (isClear(x, [s], tasks, was) ? x : { ...x, asks: true });
+  const asked = (x: Placed, was?: string): Placed =>
+    isClear(x, [s], { tasks, read: was, taught }) ? x : { ...x, asks: true };
   if (ours.length > 0) return ours.map((x) => asked(read(x), x.home === 'task_rule' ? x.task : undefined));
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.

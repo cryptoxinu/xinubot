@@ -6,6 +6,7 @@ import { type About, classOf, obligationOf } from './controls.ts';
 import { isOneTime, keptAlong, sealed, shownAlong } from './along.ts';
 import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
+import { limitOf } from './file-limit.ts';
 import type { Button, Classed, Control, Field, KeptPage, PageMap } from './types.ts';
 import { MOST_BUTTONS, MOST_FIELDS } from './types.ts';
 import { isNoChoice, isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
@@ -105,7 +106,10 @@ function refusalOf(
   return undefined;
 }
 
-function fieldOf({ field: f, group }: Asked, o: { formDigest: string; page: number }): Field {
+function fieldOf(
+  { field: f, group }: Asked,
+  o: { formDigest: string; page: number; facts: FormFacts },
+): Field {
   const isGroup = f.group !== undefined;
   const label = cut(isGroup && (f.legend ?? '') !== '' ? (f.legend ?? '') : f.label, 2000);
   const kind = isGroup ? 'choice' : kindOf(f);
@@ -119,6 +123,7 @@ function fieldOf({ field: f, group }: Asked, o: { formDigest: string; page: numb
   const error = group.map((g) => g.error).find((e) => e !== undefined);
   const refused = refusalOf(group, options ?? []);
   const invalid = group.map((g) => g.invalid).find((e) => e !== undefined);
+  const maxBytes = limitOf(f, o.facts);
   const now = f.isFilled === true ? FILLED : f.value;
   const value = isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : now;
   // "Please choose" on a list that the page draws is no choice, and stands there as its text.
@@ -135,6 +140,7 @@ function fieldOf({ field: f, group }: Asked, o: { formDigest: string; page: numb
     ...(f.maxLength === undefined ? {} : { maxChars: f.maxLength }),
     ...(pattern === undefined ? {} : { pattern }),
     ...(f.accept === undefined ? {} : { accept: f.accept }),
+    ...(maxBytes === undefined ? {} : { maxBytes }),
     // A box that must be ticked to go on agrees to something. Any other may bring mail, and is cleared.
     ...(isConsent
       ? { consent: required && !isOptInLabel(label) ? ('terms' as const) : ('opt_in' as const) }
@@ -215,6 +221,8 @@ export function mapOf(
     page: number;
     classed: readonly Classed[];
     chosen: readonly string[];
+    /** The form stands before the window of a chat, so whatever sends it only leads there. */
+    isChat?: boolean;
   },
 ): PageMap {
   const open = facts.fields.filter((f) => f.isOff !== true);
@@ -224,7 +232,7 @@ export function mapOf(
   const page = step?.at ?? o.page;
   const questions = questionsOf(seen);
   const read = withoutTwins(
-    questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formDigest: o.formDigest, page })),
+    questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formDigest: o.formDigest, page, facts })),
   );
   const wants = wantsOf(facts, read, step);
   const makesAccount = wants === 'account';
@@ -241,6 +249,8 @@ export function mapOf(
   const known = Object.fromEntries(said.map((c) => [c.word, c.is]));
   // A box to tick is a question of the page and no button that leads on.
   const asked = new Set(facts.fields.map((f) => f.ref));
+  const leads = (is: ReturnType<typeof classOf>): ReturnType<typeof classOf> =>
+    o.isChat === true && is.class !== 'order' ? { class: 'step', why: 'it leads on to the chat' } : is;
   const controls = facts.controls
     .filter((c) => !asked.has(c.ref) && (c.submits || c.class !== 'read'))
     .map((c): Control => {
@@ -249,7 +259,7 @@ export function mapOf(
       const what = canonicalJson([page, plainLabel(c.name), to, sends?.name ?? '', value]);
       return {
         ...{ ref: c.ref, id: `b${digestOfWords(o.key, what).slice(0, 16)}`, label: cut(c.name, 500) },
-        ...{ ...classOf(c, { obligation, step, known, makesAccount }), submits: c.submits },
+        ...{ ...leads(classOf(c, { obligation, step, known, makesAccount })), submits: c.submits },
         ...(c.to === undefined ? {} : { to: c.to }),
         ...(sends === undefined ? {} : { sends: shownAlong(sends) }),
       };
@@ -314,7 +324,7 @@ function forSecrets(facts: FormFacts, fields: readonly Field[], secrets: readonl
   return joins || asksWho || wantsAccount(facts.text) ? 'account' : 'password';
 }
 
-const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>
+export const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>
   Object.fromEntries(Object.entries(from).filter(([k]) => !keys.includes(k as K))) as Omit<T, K>;
 
 /** What of a page stays for the sheet: no reference to it, for those hold for one look only. */

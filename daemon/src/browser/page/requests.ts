@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Request } from 'playwright-core';
+import { type Named, fieldsIn, isCaseName, stepsIn } from '../case-names.ts';
 import type { Sent } from '../types.ts';
 import type { Going } from './guard.ts';
 
@@ -57,7 +58,7 @@ function fateOf({ hops }: PressRequest): 'taken' | 'refused' | 'unsure' {
   return status >= 400 && status < 500 && !OPEN.has(status) ? 'refused' : 'unsure';
 }
 
-const placeOf = (address: string): string => {
+export const addressIn = (address: string): string => {
   const url = URL.parse(address);
   return url === null ? address : `${url.origin}${url.pathname}`;
 };
@@ -87,7 +88,7 @@ export function answerTo(
 export function isRepeated(form: Sending, sent: readonly PressRequest[]): boolean {
   const to = sent
     .filter((s) => s.isOwn && s.kind !== 'other' && isOfForm(s.request, form))
-    .map((s) => placeOf(s.request.url()));
+    .map((s) => addressIn(s.request.url()));
   return new Set(to).size < to.length;
 }
 
@@ -111,14 +112,19 @@ export function contentOf({ url, method, body = '' }: Asked): string {
   const pairs = partsOf(body) ?? (isPairs ? [...new URLSearchParams(body)] : null);
   return digest('sha256', JSON.stringify([method, url.replace(/#.*$/s, ''), pairs ?? body]), 'hex');
 }
+/** Whether it is this one. What it says is compared only where that is known. */
+export const isRequest = (q: Request, { url, method, body }: Asked): boolean =>
+  q.url() === url && q.method() === method && (body === undefined || q.postData() === body);
+/** One that was held back. `isNew`: the one that has left was another one. */
+export type Held = Asked & { isNew?: boolean };
 /** Without those that were held back, of which the site has nothing: the last ones to that address. */
-export function withoutHeld(sent: readonly PressRequest[], held: readonly Asked[]): PressRequest[] {
+export function withoutHeld(sent: readonly PressRequest[], held: readonly Held[]): PressRequest[] {
   const left = [...sent];
   for (const h of held) {
-    const isIt = (s: PressRequest): boolean => s.request.url() === h.url && s.request.method() === h.method;
+    const isIt = (s: PressRequest): boolean => isRequest(s.request, h);
     const at = left.findLastIndex(isIt);
     // The first one has left.
-    if (at > left.findIndex(isIt)) left.splice(at, 1);
+    if (at > left.findIndex(isIt) || (h.isNew === true && at !== -1)) left.splice(at, 1);
   }
   return left;
 }
@@ -153,8 +159,8 @@ const decoded = (s: string): string => {
     return s;
   }
 };
-/** All that is said in a body, whichever of the usual ways it is written in. */
-function wordsIn(url: string, body: string | undefined): string {
+/** Each piece that is said in a body, whichever of the usual ways it is written in. */
+function saidIn(url: string, body: string | undefined): string[] {
   const said = [decoded(url)];
   const query = URL.parse(url)?.searchParams;
   if (query !== undefined) said.push(...query.values());
@@ -169,8 +175,9 @@ function wordsIn(url: string, body: string | undefined): string {
       // It is written in another way.
     }
   }
-  return flat(said.join('\n'));
+  return said;
 }
+const wordsIn = (url: string, body: string | undefined): string => flat(saidIn(url, body).join('\n'));
 
 /** Whether this request took the form along: as Chrome sends it, or as a script does that sends what stands in it. */
 export function isOfForm(q: Request, form: Sending): boolean {
@@ -237,6 +244,11 @@ const piecesOf = (url: string): string[] => {
     .map(flat)
     .filter((v) => v !== '');
 };
+/** Whether one of these values stands in it as a whole: one that is too short to be looked for would be found by chance. */
+export function saysWhole(url: string, body: string | undefined, values: ReadonlySet<string>): boolean {
+  const parts = (partsOf(body ?? '') ?? []).map(([, value]) => value);
+  return [...piecesOf(url), ...saidIn(url, body), ...parts].some((x) => values.has(flat(x)));
+}
 /**
  * Whether an address has one of these values in it, or the beginning of one: a page that goes on by itself does so with
  * each key that is typed. What stands in the address of the page already says nothing.
@@ -245,3 +257,54 @@ export function tells(url: string, values: ReadonlySet<string>, from: string): b
   const known = new Set(piecesOf(from));
   return piecesOf(url).some((x) => !known.has(x) && [...values].some((v) => v.startsWith(x)));
 }
+
+/** The same thing by its name alone: `{ conversation: { id } }` names a conversation. */
+const BARE = /^(?:id|key|no|nr|number|uuid|ref|token)$/i;
+/** The names and values that a body has, as a form or as a script writes them. */
+function namedInBody(body: string): Named[] {
+  const parts = partsOf(body);
+  if (parts !== null) return parts;
+  if (/^[^\s{}[\]"<>=&]+=[^\s{}[\]"<>]*$/.test(body)) return [...new URLSearchParams(body)];
+  const found: Named[] = [];
+  const open: [string, unknown][] = [];
+  try {
+    const said: unknown = JSON.parse(body);
+    open.push(['', said]);
+  } catch {
+    // Plain words have no names in them.
+    return [];
+  }
+  for (const [name, x] of open) {
+    if (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean')
+      found.push([name, String(x)]);
+    else if (Array.isArray(x)) for (const y of x as unknown[]) open.push([name, y]);
+    else if (typeof x === 'object' && x !== null)
+      for (const [k, y] of Object.entries(x)) open.push([BARE.test(k) ? `${name}-${k}` : k, y]);
+  }
+  return found;
+}
+/** The version of an interface, as in `/api/v2/desk`. */
+const VERSION = /^v\d+(?:\.\d+)*$/i;
+/**
+ * Every case that a request names, by the one rule for what fits and for what does not. Whatever stands under the name of a
+ * case counts, however short it is. Of a path each step with a number in it does as well, whatever stands before it, for
+ * `/desk/20417` names a case too; a word there is none, as in `/chat/send`.
+ */
+function casesOf({ url, body = '' }: Pick<Asked, 'url' | 'body'>): string[] {
+  const fields = [...fieldsIn(url), ...namedInBody(body)].filter(
+    ([name, value]) => isCaseName(name) && value.trim() !== '',
+  );
+  const steps = stepsIn(url).filter(
+    ([name, value]) => /\d/.test(value) && (isCaseName(name) || !VERSION.test(value)),
+  );
+  return [...fields, ...steps].map(([, value]) => value);
+}
+/** Whether a request names a case that is none of these. */
+export const namesOther = (r: Pick<Asked, 'url' | 'body'>, cases: readonly string[]): boolean =>
+  casesOf(r).some((x) => !cases.includes(x));
+/**
+ * Whether a message goes to one of these cases, and to no other: its address or its body says so. What the page shows proves
+ * nothing of where it sends.
+ */
+export const goesToCase = (r: Pick<Asked, 'url' | 'body'>, cases: readonly string[]): boolean =>
+  casesOf(r).length > 0 && !namesOther(r, cases);

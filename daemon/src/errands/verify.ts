@@ -2,7 +2,9 @@ import type { Json } from '@xinu/proto';
 import { Quoted, XinuError } from '../errors.ts';
 import { isSeenAlong } from './along.ts';
 import { compare, isEmptyValue, type Now } from './canonical.ts';
+import { sizeInWords } from './file-limit.ts';
 import { untold } from './map.ts';
+import { insisted } from './sources.ts';
 import type { LineRow } from './store.ts';
 import type { FileGiven } from './tab.ts';
 import type { Button, ErrandRecord, Errand, Field, KeptField, KeptPage, PageMap, Plan } from './types.ts';
@@ -95,6 +97,20 @@ function requireSameWords(f: Field, was: KeptField): void {
 }
 
 /**
+ * The page can take less now than it did when the owner signed. A file over that does not go to it, unless the owner has
+ * read this very limit and wants it there all the same.
+ */
+export function requireFits(
+  map: PageMap,
+  o: { plan: Pick<Plan, 'insists'>; field: string; sha256: string; bytes: number },
+): void {
+  const { maxBytes } = map.fields.find((x) => x.id === o.field) ?? {};
+  if (maxBytes === undefined || o.bytes <= maxBytes) return;
+  if (o.plan.insists?.includes(insisted(o.field, o.sha256, maxBytes)) === true) return;
+  stop(`the page takes at most ${sizeInWords(maxBytes)} for this file now, so the owner sees that first`);
+}
+
+/**
  * The last look before something goes out, with nothing given to the page yet (rules 10, 17 and 20). The whole page as it
  * would go out is held against the sheet: whom it goes to, what the page sends along, what it says of money, every field
  * with its words and what stands in it, and the control. Whatever is on the page and not on the sheet stops it.
@@ -115,7 +131,6 @@ export function requireAsSigned(
   const { map, record } = o;
   requireSamePlace(e, record, map);
   if (map.wants === 'card') stop('the page now asks for a card, which only the owner can give');
-  if (map.puzzle !== 'none') stop('the page has a check that only the owner can do');
   const hidden = untold(map);
   if (hidden !== null) stopNaming(hidden);
   const control = map.controls.find((c) => c.ref === o.ref);
@@ -150,6 +165,10 @@ export function requireAsSigned(
       stopNaming(`the field ${quoted(f.label)} does not hold what is on the sheet`);
     // A page that has taken a file at once empties its field, and says the name beside it.
     const isTaken = f.kind === 'file' && o.given(f.id)?.is === 'up';
+    // One that lies in its field leaves by this very press, also when the site had it before.
+    const l = o.lines.find((x) => x.field === f.id);
+    if (l?.source.kind === 'file' && !(isTaken && isEmptyValue(f.kind, f.value)))
+      requireFits(map, { plan: e.plan, field: f.id, sha256: l.value, bytes: l.source.bytes });
     if (f.required && isEmptyValue(f.kind, f.value) && !isTaken)
       stopNaming(`the page wants something in ${quoted(f.label)}`);
     if (f.invalid !== undefined && !isEmptyValue(f.kind, f.value))
@@ -158,4 +177,12 @@ export function requireAsSigned(
   const gone = o.lines.find((l) => l.page === map.page && !map.fields.some((f) => f.id === l.field));
   if (gone !== undefined && gone.value !== '')
     stopNaming(`the field ${quoted(gone.label)} is not on the page any more`);
+  // Last, for whoever is given the page then finds all the rest of it as it was signed.
+  if (map.puzzle !== 'none')
+    throw new XinuError('approval_mismatch', 'the page has a check that only the owner can do', {
+      puzzle: map.puzzle,
+    });
 }
+/** Nothing but a check for a person, which stands there now, has kept the page from going out: it is the owner's. */
+export const isPuzzleLeft = (e: unknown): boolean =>
+  e instanceof XinuError && e.details?.['puzzle'] !== undefined;

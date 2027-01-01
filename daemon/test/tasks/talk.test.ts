@@ -352,6 +352,27 @@ test('a limit that can be read two ways says that nothing checks it, and one tap
   assert.deepEqual(lines(), []);
 });
 
+test('one thing more goes into the task that was taught right before it, and is asked about after something else', async (t) => {
+  const more = proposal({
+    ...{ title: 'Rental car', when: 'Whenever I ask for a rental car' },
+    sources: [place('Kestrel')],
+  });
+  const { d, thread, bot, tell } = await talk(t, {
+    writes: (said) => (said.includes('Kestrel') ? more : writes(said)),
+  });
+  await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  bot.decides = (words) => (words.startsWith('Rates at') ? { as: 'task', task: 'rental-car' } : null);
+  await tell('Rates at Kestrel too.');
+  assert.equal(d.question(thread), null);
+  assert.ok(places(d).includes('Kestrel'), places(d).join());
+
+  const before = d.task('rental-car');
+  await tell('What is the capital of Peru?');
+  await tell('Rates at Mallard too.');
+  assert.ok(d.question(thread), 'by now it can be of anything');
+  assert.deepEqual(d.task('rental-car'), before);
+});
+
 test('all my bots can do this moves the task once and keeps the space it came from', async (t) => {
   const { d, tell } = await talk(t);
   await tell('Whenever I ask for a rental car, check Hertz and Sixt.');

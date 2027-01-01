@@ -239,6 +239,10 @@ export class Sites {
     return there !== undefined;
   }
 
+  /** Throws where this build has no sites to sign in to, whatever rows an earlier one has left. */
+  requireThere(): void {
+    this.#connections();
+  }
   /**
    * Why no bot may be at this address; null when it may. `ordered`: the site whose control page the owner has let this tab
    * open with a sheet (R-711). `home`: the one device at home that this tab is for (R-732). What they closed to bots

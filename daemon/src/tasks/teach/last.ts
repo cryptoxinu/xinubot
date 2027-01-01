@@ -97,15 +97,21 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
   };
 }
 
-/** Sharing gives other bots a capability. Only the immediately preceding exchange can supply "this". */
-export function justDiscussed(r: Reader, threadId: string, bot: string, messageId: string): string | null {
+/** The run that has answered what the owner said right before this message. */
+function runBefore(r: Reader, threadId: string, messageId: string): string | null {
   const prior = r
     .prepare(
       `SELECT run_id FROM messages WHERE thread_id=?1 AND role='owner'
       AND n < (SELECT n FROM messages WHERE thread_id=?1 AND id=?2) ORDER BY n DESC LIMIT 1`,
     )
     .get([threadId, messageId])?.['run_id'];
-  if (typeof prior !== 'string') return null;
+  return typeof prior === 'string' ? prior : null;
+}
+
+/** Sharing gives other bots a capability. Only the immediately preceding exchange can supply "this". */
+export function justDiscussed(r: Reader, threadId: string, bot: string, messageId: string): string | null {
+  const prior = runBefore(r, threadId, messageId);
+  if (prior === null) return null;
   const tasks = r
     .prepare(
       `SELECT task FROM task_runs WHERE run_id=?1 AND bot=?2
@@ -113,6 +119,26 @@ export function justDiscussed(r: Reader, threadId: string, bot: string, messageI
      WHERE m.run_id=?1 AND m.role='bot' AND b.value ->> 'type'='receipt'`,
     )
     .all([prior, bot]);
+  const task = tasks[0]?.['task'];
+  return tasks.length === 1 && typeof task === 'string' ? task : null;
+}
+
+/**
+ * The one task that the answer right before this message has learnt or changed: "Fares on Farefinch too." goes on with it.
+ * Once the task has run, the same words can be of what is on the screen, so then there is none.
+ */
+export function justTaught(r: Reader, threadId: string, bot: string, messageId: string): string | null {
+  const prior = runBefore(r, threadId, messageId);
+  if (prior === null) return null;
+  const ran = r.prepare('SELECT 1 FROM task_runs WHERE run_id=?1 AND bot=?2').get([prior, bot]);
+  if (ran !== undefined) return null;
+  const tasks = r
+    .prepare(
+      `SELECT DISTINCT b.value ->> 'task' AS task FROM messages m, json_each(m.blocks) b
+       WHERE m.run_id=?1 AND m.role='bot' AND b.value ->> 'type'='receipt'
+         AND b.value ->> 'change' IN ('learnt', 'changed')`,
+    )
+    .all([prior]);
   const task = tasks[0]?.['task'];
   return tasks.length === 1 && typeof task === 'string' ? task : null;
 }

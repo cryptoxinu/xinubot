@@ -96,6 +96,16 @@ const IS_TO_STAY = cue.any(
 );
 const A_RULE = cue.any('rules?|regeln?|reglas?|règles?');
 
+/** "Fares on Farefinch too.", "also the trains": one thing more. "Too slow" is none. */
+const ADDS = /^(?:and )?also \p{L}|,? (?:too|as well)$/u;
+/** "Then one pick.": what comes after it. */
+const COMES_AFTER = /^(?:and )?(?:then|after that|afterwards|finally|at the end),? \p{L}/u;
+/** What is to be done, what is so and what somebody is or wants: with any of these it can be an errand or a remark. */
+const SAYS_MORE = [
+  ...[cue.DO, cue.STARTS_DO, cue.DO_SOMETHING, cue.TOLD, cue.WANTS_HAVE, cue.WANTS_SHOWN],
+  ...[cue.IS_SO, cue.OF_THE_WORLD, cue.NEGATED, cue.SCHEDULE, cue.MANNER],
+];
+
 const plainOf = (words: string): string => spokenPlainly(words).replace(new RegExp(OF_NO_RULE, 'gu'), ' ');
 const lasts = (plain: string): boolean =>
   (LASTING.test(plain) || NO_MORE.test(plain)) && !THIS_ONCE.test(plain);
@@ -139,13 +149,32 @@ function makesTask(words: string, plain: string): boolean {
   return cue.WANTING.test(said) && !forOnce(said);
 }
 
+/**
+ * Whether the whole message only adds to what was taught right before it. It has no word of doing, so it is no errand, and
+ * there is nothing else that it could add to.
+ */
+function goesOnWith(message: string): boolean {
+  const said = sentencesOf(message)
+    .filter((s) => !isSmallTalk(s.text))
+    .map((s) => ({ text: s.text, plain: plainOf(s.text) }));
+  const isMore = ({ text, plain }: (typeof said)[number]): boolean =>
+    (ADDS.test(plain) || COMES_AFTER.test(plain)) &&
+    !text.includes('?') &&
+    !THIS_ONCE.test(plain) &&
+    !forOnce(plain) &&
+    !SAYS_MORE.some((c) => c.test(plain));
+  return said.some((s) => ADDS.test(s.plain)) && said.every(isMore);
+}
+
 /** What is known beside the words. */
-interface About {
+export interface About {
   /** The whole message: "Change Van hire: ..." says of which task all of it is. */
   message: string;
   tasks: readonly KnownTask[];
   /** The task for which code itself took the words. */
   read?: string | undefined;
+  /** The task that the answer right before this message has learnt or changed. */
+  taught?: string | undefined;
 }
 /** Whether the owner's words alone say that they teach this, and for good. */
 export function isEvident(words: string, to: { home: Home; task?: string }, o: About): boolean {
@@ -153,13 +182,14 @@ export function isEvident(words: string, to: { home: Home; task?: string }, o: A
     .filter((s) => !isSmallTalk(s.text))
     .map((s) => ({ text: s.text, plain: plainOf(s.text) }));
   if (said.length === 0) return false;
+  const isMore = to.task !== undefined && to.task === o.taught && to.task === o.read && goesOnWith(o.message);
   switch (to.home) {
     case 'task':
-      return said.some((s) => makesTask(s.text, s.plain));
+      return isMore || said.some((s) => makesTask(s.text, s.plain));
     case 'task_rule': {
       const { task } = to;
       if (task === undefined || addressedTo(o.message, o.tasks)?.task === task) return true;
-      return said.every((s) => changesTask(s.plain, task, o));
+      return isMore || said.every((s) => changesTask(s.plain, task, o));
     }
     case 'bot_rule':
       return said.every((s) => lasts(s.plain) || isOfTheAnswers(s.plain));

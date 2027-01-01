@@ -48,9 +48,11 @@
     }
 
     /// The permission as the daemon draws it for this record.
-    public func errandOffer(_ record: ErrandRecord, sends: Bool = true) -> MandateOffer {
+    public func errandOffer(
+      _ record: ErrandRecord, sends: Bool = true, writes: Bool = false
+    ) -> MandateOffer {
       let digest = (try? canonicalJson(record)).map { sha256Hex($0) } ?? ""
-      let operations = ["fill", "operate"] + (sends ? ["submit"] : [])
+      let operations = ["fill", "operate"] + (sends ? ["submit"] : []) + (writes ? ["say"] : [])
       return sheet(
         operations.map { operation in
           var term = grant(

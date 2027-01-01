@@ -6,6 +6,7 @@ import { isBegunByOwner, isFromOwner } from '../policy/steps.ts';
 import type { Tx } from '../store/index.ts';
 import { keepsLogin } from '../vault/items.ts';
 import { listOf, namedTo } from './sites.ts';
+import { isWrittenIn } from './their-sites.ts';
 import { labelsIn } from './which-account.ts';
 
 const MOST_MESSAGES = 1000;
@@ -18,6 +19,8 @@ export interface NewSite {
   runId: string;
   /** The owner wants an account beside those that there are. The bot says so, for it has read their words. */
   another?: boolean;
+  /** Nobody has judged whether they want a login there: a new one is made only where they wrote the site for this work. */
+  written?: true;
 }
 /** An account by the name that the owner knows it by. */
 export interface NamedAccount {
@@ -100,13 +103,14 @@ export function loginToEnd(r: Reader, q: NewSite): SiteChoice {
  * this bot may not use nothing is said, also not that there are any.
  *
  * Where there is none a connection is made, and so is a further one when the bot says that they want `another` (R-498).
- * Whether they do is judged before this, by whoever calls it: see `doorTo`. It gives nobody a session: that begins when the
+ * Whether they do is judged before this, by whoever calls it: see `doorTo` and `written`. It gives nobody a session: that begins when the
  * owner signs in.
  */
 export function chooseSite(t: Tx, q: NewSite, add: (t: Tx, namedTo: string[]) => string): SiteChoice {
   const { door, all, mine, order } = find(t, q);
   const { bot, rootId, threadId } = readRun(t, q.runId);
   if (door === 'closed') return null;
+  if (door === 'new' && q.written === true && !isWrittenIn(order, q.origin)) return null;
   if (mine.length > 0) {
     if (door === 'new') return { account: add(t, [bot]) };
     const asked = q.another === true ? numberOf(t, order.at(-1)) : null;

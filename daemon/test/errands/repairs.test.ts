@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { XinuError } from '../../src/errors.ts';
 import { canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
 import {
   asksFor,
@@ -398,6 +399,92 @@ test('outcome.taken_back: a model makes no receipt where the page has none', asy
   assert.equal(formState(d, id), 'unconfirmed');
   assert.doesNotMatch(JSON.stringify(d.server.calls()), /<page_after>/, 'nobody was asked');
 });
+
+test('fill.stale: a field that the page was too quick for is tried once more by a new look', async (t) => {
+  let isQuick = true;
+  const d = await dayOf(
+    t,
+    {
+      ...after(THANKS),
+      moves: ({ kind }) => {
+        if (kind !== 'type' || !isQuick) return;
+        isQuick = false;
+        throw new XinuError('stale_reference', 'the page has changed since then: take a new snapshot');
+      },
+    },
+    SENDS,
+  );
+  const id = await goesTo(d, ['accepted', 'interrupted'], { 'Full name': 'Robin Lark' });
+  assert.deepEqual([formState(d, id), d.forms.sent.length, isQuick], ['accepted', 1, false], story(d));
+});
+
+test('press.check: a check for people that comes back at the last moment is the owner’s, with the page filled in', async (t) => {
+  const first = { text: FREE, fields: [NAME], isSolved: true };
+  const d = await dayOf(
+    t,
+    {
+      ...{ pages: [first, THANKED], press: () => ({ page: 1, status: 200 }) },
+      moves: ({ kind }) => void (first.isSolved = kind !== 'click'),
+    },
+    SENDS,
+  );
+  const id = await goesTo(d, ['handed_over', 'accepted'], { 'Full name': 'Robin Lark' });
+  await isOver(d, 'succeeded');
+  const [row] = d.rows('SELECT state, step, press_id FROM errands WHERE id = ?', id);
+  assert.deepEqual({ ...row }, { state: 'handed_over', step: 'puzzle', press_id: null }, story(d));
+  assert.match(outcomeIn(d, id), /only you can do.*“Send application”/);
+  assert.deepEqual([d.forms.sent, releases(d)], [[], ['fill done']]);
+});
+
+test('limit.now: a file is not given to a page that takes less at the last moment than the owner has read', async (t) => {
+  const field = { ref: 'e6', label: 'Deck', type: 'file', maxSize: '10 MB' };
+  const site = deck(() => ({ is: 'taken', status: 200 }));
+  const d = await dayOf(
+    t,
+    {
+      ...{ ...site, pages: [{ text: FREE, fields: [field] }, THANKED] },
+      moves: ({ kind }) => void (field.maxSize = kind === 'upload' ? '10 B' : field.maxSize),
+    },
+    [open, ...gives('a.pdf'), goes('ask'), ends, ends],
+  );
+  await asksWithFiles(d, ['a.pdf']);
+  const id = await signsNext(d, 1);
+  const isAsked = (): boolean =>
+    d.rows("SELECT 1 FROM errands WHERE id = ? AND state = 'waiting_owner' AND step = 'more'", id).length ===
+    1;
+  await until('the sheet with the new limit', isAsked).catch(() =>
+    assert.fail(`given ${d.forms.files.length} times\n${story(d)}`),
+  );
+  const { gaps, offer } = formCard(d, d.talk).body;
+  assert.match(gaps.find((g) => g.label === 'Deck')?.why ?? '', /at most/);
+  assert.deepEqual([d.forms.files, offer], [[], undefined]);
+});
+
+for (const [what, later, state, sent, upload] of [
+  ['less', '10 B', 'interrupted', 0, { is: 'nothing' }],
+  ['the same', '10 MB', 'accepted', 1, { is: 'nothing' }],
+  // The site has it already, and it lies in its field still, so it leaves once more.
+  ['less for one that the site has', '10 B', 'interrupted', 0, { is: 'taken', status: 200 }],
+] as const)
+  test(`limit.press: a file that leaves with the form is held against the limit at the press, which is ${what} now`, async (t) => {
+    const field = { ref: 'e6', label: 'Deck', type: 'file', maxSize: '10 MB' };
+    const site = deck(() => upload);
+    const d = await dayOf(
+      t,
+      {
+        ...{ ...site, pages: [{ text: FREE, fields: [field] }, THANKED] },
+        moves: ({ kind }) => void (field.maxSize = kind === 'click' ? later : field.maxSize),
+      },
+      [open, ...gives('a.pdf'), press('submit'), ends, ends],
+    );
+    await asksWithFiles(d, ['a.pdf']);
+    const id = await signsNext(d, 1);
+    const isEnd = (): boolean => ['interrupted', 'accepted'].includes(formState(d, id));
+    await until('the end of the form', isEnd).catch(() => assert.fail(story(d)));
+    assert.deepEqual([field.maxSize, d.forms.files.length], [later, 1], 'the file never stood in its field');
+    assert.deepEqual([formState(d, id), d.forms.sent.length], [state, sent], story(d));
+    await until('the run is over', () => d.rows("SELECT 1 FROM runs WHERE state = 'succeeded'").length > 0);
+  });
 
 test('fill.read_back: a form is not sent with a number that the page has rounded', async (t) => {
   // As a script does that counts with it: the last digit is another one.

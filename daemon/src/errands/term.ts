@@ -5,6 +5,7 @@ import type { Tx } from '../store/index.ts';
 import type { ErrandParts } from './parts.ts';
 import { TOOL } from './parts.ts';
 import { digestOfRecord } from './sheet.ts';
+import { CHAT } from './talk.ts';
 import type { Errand } from './types.ts';
 
 /**
@@ -24,6 +25,8 @@ export function termsFor(record: ErrandRecord): TermDraft[] {
     term('fill', 0),
     term('operate', 0),
     ...(record.releases.steps > 0 ? [term('step', 0)] : []),
+    // The messages of a chat are worded while it goes on, by what this record says (R-547).
+    ...(record.instruction.purpose.startsWith(CHAT) ? [term('say', 0)] : []),
     // Where nobody can say what the form binds them to, the owner sees its last press, whatever they ticked (rule 6).
     ...(record.releases.submit && record.obligation === 'none' ? [term('submit', 1)] : []),
   ];

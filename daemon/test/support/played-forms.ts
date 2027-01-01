@@ -51,17 +51,40 @@ export interface PlayedPage {
     label: string;
     type?: string;
     token?: string;
+    /** How large a file its page says that it takes. */
+    maxSize?: string;
     shows?: (typed: string) => string;
   }[];
   controls?: FormFacts['controls'];
+  /** Which document it is, when the site begins another one in its place. */
+  visit?: string;
+  /** Whom it talks to through a line that stays open. */
+  lines?: string[];
+  /** The pieces that it is made of. */
+  places?: string[] | undefined;
+  /** The number of its case. Empty: it names none. */
+  case?: string | undefined;
+  /** A check for people beside its fields. */
+  isSolved?: boolean | undefined;
+  /** Nobody can read what it sends. */
+  isUntold?: boolean | undefined;
+  /** It wanted to send the message to another case. */
+  isAstray?: boolean | undefined;
 }
 export interface PlayedSite {
   pages: readonly PlayedPage[];
   /**
    * Which page the press of this control leads to, and how the site answered it. Without a status nobody saw an answer.
-   * `wanted`: whom the page wanted to send it to instead. It was not let, and the site got nothing.
+   * `wanted`: whom the page wanted to send it to instead. It was not let, and the site got nothing. `clears`: its fields
+   * are empty after it, as that of a chat is.
    */
-  press(ref: string, page: number): { page: number; status?: number; wanted?: readonly string[] };
+  press(
+    ref: string,
+    page: number,
+    typed: readonly string[],
+  ): { page: number; status?: number; wanted?: readonly string[]; clears?: true };
+  /** What the page does by itself between the last look and this act. What it throws has kept the act from the page. */
+  moves?(act: BrowserAct): void;
   /** What becomes of each file, by how many there were before it. */
   upload?(n: number): Sent;
 }
@@ -127,19 +150,21 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
           ? { pressed: 'held', strayed: URL.parse(answer[0] ?? '')?.host ?? '', wanted: [...answer] }
           : { pressed: 'seen', lastRequest: { status: answer, method: 'POST' } };
   const madeUp = (p: Page, site: PlayedSite): FormFacts => {
-    const { text, ...page } = site.pages[p.at] ?? { text: '' };
+    const page: PlayedPage = site.pages[p.at] ?? { text: '' };
+    const { text } = page;
     const controls = page.controls ?? [sends(SEND, 'Send application', '/sent')];
     const fields = (
       page.fields ?? [
         { ref: NAME, label: 'Full name' },
         { ref: WHY, label: 'Why do you write?' },
       ]
-    ).map(({ ref, label, type = 'text', token, shows = (x: string) => x }) => {
+    ).map(({ ref, label, type = 'text', token, maxSize, shows = (x: string) => x }) => {
       const now = shows(p.typed.get(ref) ?? '');
       const isSecret = type === 'password';
       return {
         ...{ ...field(ref, label, label, isSecret ? '' : now), inputType: type },
         ...(token === undefined ? {} : { token }),
+        ...(maxSize === undefined ? {} : { maxSize }),
         ...(isSecret && now !== '' ? { isFilled: true as const } : {}),
       };
     });
@@ -155,6 +180,17 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
       payment: paymentFacts({ texts: [text], fields: page.cardFields ?? 0, frames: 0, unreadable: 0 }),
       ...{ money: moneyLines([text]), ...pressedIn(p) },
+      visit: page.visit ?? p.lease.id,
+      places: [
+        { n: `@ data-case ${page.case ?? '20417'}`, text: '', holds: true as const },
+        ...(page.places ?? ['1.1/0']).map((n) => ({ n, text: '' })),
+      ].slice(page.places?.length === 0 ? 1 : 0),
+      ...(page.lines === undefined ? {} : { lines: [...page.lines] }),
+      ...(page.isSolved === undefined
+        ? {}
+        : { challenge: { kind: 'embedded' as const, solved: page.isSolved } }),
+      ...(page.isUntold === true ? { isUntold: true as const } : {}),
+      ...(page.isAstray === true ? { isAstray: true as const } : {}),
     };
   };
   const factsOf = (p: Page): FormFacts => {
@@ -201,11 +237,11 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       files.push({ ref: act.ref, sha256: act.files[0] ?? '' });
       return { sent: site?.upload?.(files.length - 1) ?? { is: 'nothing' } };
     } else if (act.kind === 'click' && (act.ref === SEND || site !== undefined)) {
-      const led = site?.press(act.ref, p.at);
+      const led = site?.press(act.ref, p.at, [...p.typed.values()]);
       if (led?.wanted === undefined) sent.push({ url: p.url, values: [...p.typed.values()], ref: act.ref });
       if (led === undefined) p.isSent = true;
       else {
-        if (led.page !== p.at) p.typed = new Map();
+        if (led.page !== p.at || led.clears === true) p.typed = new Map();
         Object.assign(p, { at: led.page, answer: led.wanted ?? led.status ?? 'unseen' });
       }
     } else throw new Error(`nobody plays ${act.kind}`);
@@ -245,6 +281,7 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         // As the real one: before the act, and when the pointer is there. A no proves that the page was given nothing.
         try {
           for (let i = 0; i < 2; i++) {
+            if (i === 1) sites[p.url]?.moves?.(act);
             const controls = sites[p.url]?.pages[p.at]?.controls;
             const kind = act.kind === 'click' ? controls?.find((c) => c.ref === act.ref)?.class : undefined;
             if ((kind === 'order' || kind === 'sign') && o.orders !== true)
