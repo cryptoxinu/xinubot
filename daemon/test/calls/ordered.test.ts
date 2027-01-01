@@ -10,6 +10,8 @@ import { ASKS_TWICE, type Office, ORDER, OWNER, dialled, office } from './suppor
 // R-697, R-703, R-708: a call that the owner orders whole in their open app is dialled without a sheet. A model reads their
 // words, and here it is a script that says yes to whatever it is asked, or no: what is proven is what the code holds.
 
+/** Five of them: less than an open app may rest. */
+const MINUTES = 5 * 60_000;
 const textOf = (seen: Seen): string => seen.blocks.map((b) => b.text ?? '').join('\n');
 
 interface Lab extends Office {
@@ -128,19 +130,19 @@ test('call.ordered_then_spoken: whoever has said something since signs, as nobod
 test('call.ordered_clock_back: what they have said since counts as well after the clock was put back', async (t) => {
   const x = await lab(t, true, false);
   const thread = await x.d.thread();
+  // No request may be older than the daemon.
+  x.d.setClock(MINUTES);
   await x.orders({ thread, by: said(x.app) });
   const card = await x.shows('number');
+  x.d.setClock(-MINUTES);
   await x.hears(thread);
-  // As it stands there when the clock was an hour behind by then.
-  const { changes } = x.d.store.tx((tx) =>
-    tx
-      .prepare(
-        `UPDATE messages SET created_at = created_at - 3600000
-         WHERE n = (SELECT max(n) FROM messages WHERE thread_id = ? AND role = 'owner')`,
-      )
-      .run([thread]),
+  x.d.setClock(MINUTES);
+  const [at] = x.d.rows(
+    `SELECT (SELECT created_at FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC LIMIT 1) AS spoken,
+       (SELECT created_at FROM calls) AS put_up`,
+    thread,
   );
-  assert.equal(Number(changes), 1);
+  assert.ok(Number(at?.['spoken']) < Number(at?.['put_up']), 'the clock was not put back');
   await x.answer(card, { kind: 'number', ...OWNER });
   await until('the code', () => x.line.codes.length === 1);
   await x.answer(card, { kind: 'code', code: x.line.codes[0]?.code ?? '' });

@@ -205,6 +205,8 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
   const overBySelf = (c: Held): void => {
     if (c.seconds >= c.mostSeconds) [c.seconds, c.isOver] = [c.mostSeconds, true];
   };
+  /** The test is over. Nobody can tell this line any more that a call has ended or that an app has gone. */
+  let isShut = false;
   /** Whoever waits for something to happen. */
   const waiters = new Set<() => void>();
   const wake = (): void => {
@@ -341,7 +343,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
         });
         return ok(lastEar);
       case 'soundNext':
-        while (ear !== undefined && !ear.isClosed && !ear.call.isOver) {
+        while (!isShut && ear !== undefined && !ear.isClosed && !ear.call.isOver) {
           const piece = ear.pieces.shift();
           if (piece !== undefined) return ok(piece);
           await something();
@@ -425,6 +427,8 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
   t.after(
     () =>
       new Promise<void>((resolve) => {
+        isShut = true;
+        wake();
         server.close(() => resolve());
         server.closeAllConnections();
       }),
