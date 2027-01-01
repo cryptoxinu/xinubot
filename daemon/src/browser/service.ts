@@ -557,10 +557,12 @@ export class Browser implements BrowserService {
   /**
    * Until `work` is over this tab reaches `origin` alone: its page goes nowhere else, whoever leads it, and nothing that a
    * script of it sends does. `work` does not begin where that cannot be had, nor where somebody is signed in: what a site
-   * keeps at work beside its pages is not stopped there, since those pages may need it.
+   * keeps at work beside its pages is not stopped there, since those pages may need it. Nor does it beside another page of
+   * the site in this run, and none opens there before it is over.
    */
   async within<T>(o: OpenTab, origin: string, work: () => Promise<T>): Promise<T> {
-    if (o.as !== 'public') throw new XinuError('policy_blocked', NO_WAY_SIGNED_IN);
+    this.#codes.requireAloneOnWay(o, origin);
+    // Nothing is waited for in between, so from here on no other tab of the run begins to open the site.
     o.within = origin;
     try {
       await this.#in(o, (page) => page.keepWithin(origin));
@@ -652,6 +654,8 @@ export class Browser implements BrowserService {
           await order.check(now, page);
           // The owner can have taken over while it was looked at.
           this.#requireUntaken(o);
+          // What another tab had asked for before the way began can have come only now.
+          if (o.within !== null) this.#codes.requireAloneOnWay(o, o.within);
         };
         // Whatever says no here says it before the page was given anything, and its error carries that proof.
         const paths = await check()
@@ -684,6 +688,10 @@ export class Browser implements BrowserService {
     this.#codes.add(o, origin);
     o.codeAt = origin;
     await page.keepTo(origin);
+  }
+  /** Whether `within` could begin at this origin now, as far as other tabs are concerned. */
+  isAloneAt(o: OpenTab, origin: string): boolean {
+    return this.#codes.isAloneOnWay(o, origin);
   }
   /** Before the owner is asked for a code: throws while no code could be typed there. */
   requireAlone(o: OpenTab, origin: string): void {
@@ -1346,7 +1354,6 @@ export class Browser implements BrowserService {
   }
 }
 const NO_PICTURE = 'no picture is made of it: read the page with `snapshot`';
-const NO_WAY_SIGNED_IN = 'somebody is signed in here, so code goes no learned way';
 const NOT_THE_WAY = 'it is another site than the one at which this way was proved';
 /** What only looks, or moves the page, sends nothing that stands in it. */
 const MOVES: ReadonlySet<BrowserAct['kind']> = new Set(['scroll', 'hover']);

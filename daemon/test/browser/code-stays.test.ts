@@ -578,6 +578,7 @@ test('code-alone: what shares cookies, storage or an opener with the tab counts,
     n += 1;
     return {
       ...{ id: `tab_${n}`, group: `tab_${n}`, runId: 'run_1', as: 'public', chrome: SPACE, codeAt: null },
+      within: null,
       ...{ page: v === null ? null : view(v), above: [], ...more },
     } as unknown as OpenTab;
   };
@@ -685,6 +686,61 @@ test('learned.within: where somebody is signed in code goes no learned way, and 
   await d.w.end();
 });
 
+test('learned.peers: code goes no way beside another page of the site, and while it goes one no other tab opens there', async (t) => {
+  const d = await lab(t);
+  const near = await d.tabAt(`${SITE}/help`);
+  const goes = (): Promise<void> => Promise.resolve(void d.log.push('goes'));
+  assert.equal(d.browser.isAloneAt(d.o, SITE), false);
+  await assert.rejects(d.browser.within(d.o, SITE, goes), codeIs('policy_blocked'));
+  assert.deepEqual([d.log, d.o.within], [[], null], 'the way was begun');
+
+  near.state.url = `${OTHER}/`;
+  assert.equal(d.browser.isAloneAt(d.o, SITE), true);
+  await d.browser.within(d.o, SITE, async () => {
+    for (const url of [`${SITE}/help`, 'https://help.shop.example.com/'])
+      await assert.rejects(d.browser.visit(near.o, url), codeIs('policy_blocked'), url);
+    await d.browser.visit(near.o, `${OTHER}/more`);
+    await d.carries(press);
+    // What the other tab had asked for before is there only now.
+    near.state.url = `${SITE}/late`;
+    await assert.rejects(d.carries(press), codeIs('policy_blocked'));
+  });
+  assert.equal(d.log.filter((x) => x === 'click').length, 1, 'it was pressed beside the other page');
+  await d.browser.visit(near.o, `${SITE}/again`);
+  assert.deepEqual(near.log, [`opens ${OTHER}/more`, `opens ${SITE}/again`]);
+  await d.w.end();
+});
+
+test('learned.peers: what shares cookies, storage or an opener counts, unless it is kept to the very origin of the way', () => {
+  let n = 0;
+  const tab = (
+    url: string,
+    { keptTo = null, ...more }: { keptTo?: string | null; [more: string]: unknown },
+  ) => {
+    n += 1;
+    return {
+      ...{ id: `tab_${n}`, group: `tab_${n}`, runId: 'run_1', as: 'public', chrome: SPACE, codeAt: null },
+      ...{ page: { url, frameUrls: [], keptTo }, above: [], within: null, ...more },
+    } as unknown as OpenTab;
+  };
+  const own = tab(`${SITE}/tents`, {});
+  const HELP = 'https://help.shop.example.com';
+  const CASES: [string, boolean, OpenTab][] = [
+    ['the same site', false, tab(`${SITE}/help`, {})],
+    ['another host of the site', false, tab(`${HELP}/`, {})],
+    ['one that is kept to another host of the site', false, tab(`${HELP}/`, { keptTo: HELP })],
+    ['one without a page that will be there again', false, tab('', { page: null, codeAt: HELP })],
+    ['the page that opened it', false, tab(`${OTHER}/`, { group: own.group })],
+    ['one that is kept to the same origin', true, tab(`${SITE}/help`, { keptTo: SITE })],
+    ['another site', true, tab(`${OTHER}/`, {})],
+    ['the same site in another run', true, tab(`${SITE}/help`, { runId: 'run_2' })],
+  ];
+  for (const [what, isAlone, other] of CASES)
+    assert.equal(new CodeSites(() => [own, other]).isAloneOnWay(own, SITE), isAlone, what);
+  const held = tab(`${SITE}/tents`, { above: [{ url: `${SITE}/window`, frameUrls: [], keptTo: null }] });
+  assert.equal(new CodeSites(() => [held]).isAloneOnWay(held, SITE), false, 'a window above the page itself');
+});
+
 test('learned.within: a redirect of the site itself is asked about like any other address', async () => {
   const x = await guarded((url) => (url.origin === SITE ? null : 'it is another site'));
   const led = { ...doc(), redirectedRequestId: 'r0' };
@@ -738,7 +794,12 @@ test('learned.within: parts of another site leave the page before it is filled i
 });
 
 test('code-signed-in: no code is typed where somebody is signed in, for what the site keeps of it outlasts the run', () => {
-  const at = { page: { url: `${SITE}/tents`, frameUrls: [], keptTo: null }, above: [], codeAt: null };
+  const at = {
+    page: { url: `${SITE}/tents`, frameUrls: [], keptTo: null },
+    above: [],
+    codeAt: null,
+    within: null,
+  };
   const tab = (more: object): OpenTab =>
     ({ ...at, id: 'tab_1', group: 'tab_1', runId: 'run_1', ...more }) as unknown as OpenTab;
   const own = tab({ as: { account: 'acc_1' }, chrome: 'work/acc_1' });

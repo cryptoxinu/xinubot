@@ -53,6 +53,8 @@ interface Page {
   outline?: string[];
   frames?: { ref: string; origin: string }[];
   steps?: LearnedStep[];
+  /** Another page of the site is open in the same run. */
+  isBeside?: true;
 }
 /** Goes the way, which was proved at `SITE`. */
 function goes({ at = SITE, results = at, ...o }: Page) {
@@ -77,6 +79,7 @@ function goes({ at = SITE, results = at, ...o }: Page) {
   });
   const browser = {
     tabs: { view: (tab: OpenTab) => ({ ...tab, url }) },
+    isAloneAt: () => o.isBeside !== true,
     within: (_: unknown, origin: string, work: () => Promise<unknown>) => {
       within.push(origin);
       return work();
@@ -238,7 +241,10 @@ test('learned.live_fields: what a page puts into a field while the pointer comes
 });
 
 /** What code does by itself at the place, whose steps are known, with the page that is played here. */
-function alone(page: Page, { isVoid, tab = GUEST }: { isVoid: boolean; tab?: OpenTab }) {
+function alone(
+  page: Page,
+  { isVoid, tab = GUEST, isShown }: { isVoid: boolean; tab?: OpenTab; isShown?: true },
+) {
   const x = goes(page);
   const kept: Way[] = [];
   const known = {
@@ -246,7 +252,8 @@ function alone(page: Page, { isVoid, tab = GUEST }: { isVoid: boolean; tab?: Ope
     ...{ origin: SITE, steps: STEPS },
   } as const;
   const steps = {
-    ...{ proved: () => known, usable: () => known, mayLearn: () => true, isVoid: () => isVoid },
+    ...{ usable: () => (isShown === true ? null : known), shown: () => known },
+    ...{ proved: () => known, mayLearn: () => true, isVoid: () => isVoid },
     keep: (_: unknown, __: AtSite, way: Way) => void kept.push(way),
   } as unknown as SiteSteps;
   const inputs = [
@@ -303,4 +310,14 @@ test('learned.guest_only: where somebody is signed in code neither goes a way no
   assert.deepEqual([x.visited, x.did], [[], []], 'the page was touched');
   await x.prove();
   assert.deepEqual([x.visited, x.did, x.kept], [[], [], []], 'the page was touched');
+});
+
+test('learned.peers: beside another page of the site code goes no way and proves none, and its steps stay good', async () => {
+  const KNOWN: { isShown?: true }[] = [{}, { isShown: true }];
+  for (const how of KNOWN) {
+    const x = alone({ isBeside: true }, { isVoid: true, ...how });
+    assert.equal(await x.take().catch(() => 'it has tried'), null);
+    await x.prove();
+    assert.deepEqual([x.visited, x.did, x.kept], [[], [], []], 'the page was touched');
+  }
 });

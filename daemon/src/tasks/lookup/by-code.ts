@@ -84,6 +84,8 @@ export class ByCode {
     const learned = store().readTx((r) => steps.usable(r, at));
     if (w.isTaken === true) return null;
     if (learned === null) return this.#leads(w, at, tab, ctx, isAtFront);
+    // Another page of the site is open in this run. That says nothing of the steps, so they stay good.
+    if (!browser().isAloneAt(tab, at.source.origin)) return null;
     w.isTaken = true;
     const { signal } = ctx;
     const front = `${at.source.origin}/`;
@@ -120,7 +122,7 @@ export class ByCode {
   ): Promise<Taken | null> {
     const { store, steps, browser } = this.#p;
     const shown = store().readTx((r) => steps.shown(r, at));
-    if (shown === null) return null;
+    if (shown === null || !browser().isAloneAt(tab, at.source.origin)) return null;
     w.isTaken = true;
     const { signal } = ctx;
     const front = `${at.source.origin}/`;
@@ -177,7 +179,7 @@ export class ByCode {
         rows: offersOf(r, now.row.runId).filter((o) => o.source === w.source.id),
       };
     });
-    if (!may) return;
+    if (!may || !browser().isAloneAt(tab, origin)) return;
     const late = new AbortController();
     const timer = clock.setTimer(PROOF_MS, () => {
       late.abort(new XinuError('timeout', 'the steps took too long'));
