@@ -14,12 +14,12 @@ import type { FetchPage } from '../tools/web/fetch-tool.ts';
 import type { Trackers } from '../trackers/module.ts';
 import { plainAddress } from '../web/address-record.ts';
 import { type AskParts, type Answers, Asker, MOST_ROUNDS, readAsks } from './asks.ts';
-import { EMPTY, type Ledger, bookForStep, bookView, post } from './book.ts';
+import { EMPTY, type Ledger, bookForStep, bookOf, bookView, post } from './book.ts';
 import { onDisk } from './disk.ts';
 import { KeyWanted, MovedAway, StepFailed } from './failed.ts';
 import type { MadeFile } from './files.ts';
 import { type GatherParts, type Gathered, gather } from './gather.ts';
-import { keptOf, markKept } from './kept.ts';
+import { keptOf, markBook, markKept } from './kept.ts';
 import type { SystemKeys } from './keys.ts';
 import {
   type BookPlan,
@@ -470,10 +470,13 @@ export class StepJob {
           putRows(t, trackers(), rows, from);
           putFiles(t, p.blobs(), done, labels);
           const { book } = v.draft.system;
-          if (posted !== null && book !== undefined) putPosted(t, s, book, posted, p.clock.now());
+          const isTheirs = readsTheirs(reachOf(v.draft)) || kept.isTheirs;
+          if (posted !== null && book !== undefined && posted.orders.length + posted.entries.length > 0) {
+            putPosted(t, s, book, posted, p.clock.now());
+            markBook(t, s, bookOf(book), { labels, isTheirs }, p.clock.now());
+          }
           // The scheduler saves the state in this same transaction.
-          if (posted !== null || r.state !== undefined)
-            markKept(t, s, step.name, { labels, isTheirs: readsTheirs(reachOf(v.draft)) }, p.clock.now());
+          if (r.state !== undefined) markKept(t, s, step.name, { labels, isTheirs }, p.clock.now());
           putPages(t, o.id);
         },
       });

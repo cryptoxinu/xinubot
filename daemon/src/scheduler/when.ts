@@ -1,6 +1,16 @@
 import { XinuError } from '../errors.ts';
 import { MOST_EXCEPT, type TimeTrigger, requireZone } from './automation.ts';
-import { type CronMore, type Due, type StepOf, cronAfter, nextCron, parseCron, wallAt } from './cron.ts';
+import {
+  type CronMore,
+  type Due,
+  FARTHEST_MS,
+  type StepOf,
+  cronAfter,
+  hasFixedHours,
+  nextCron,
+  parseCron,
+  wallAt,
+} from './cron.ts';
 
 /** When a reminder is due, as the app or a bot says it. */
 export interface WhenAsked {
@@ -63,7 +73,8 @@ export function whenOf(asked: WhenAsked, owner: string, now: number): When {
     if (except.length > 0) wrong('only something that repeats leaves days out', 'except');
     return { trigger: onceOf(asked.at, tz, zone, now), ...(tz === 'owner' ? {} : { zone }) };
   }
-  const { expr, from, nth, each, last, count } = cronOf(every.trim(), asked.at?.trim(), zone);
+  const rule = cronOf(every.trim(), asked.at?.trim(), zone);
+  const { expr, from, nth, each, last } = rule;
   parseCron(expr);
   const named = nth === undefined ? {} : { nth };
   const days = daysOf(except, Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(zone));
@@ -72,31 +83,51 @@ export function whenOf(asked: WhenAsked, owner: string, now: number): When {
     ...(each === undefined ? {} : { step: { ...each, from: firstOn(expr, zone, from ?? now, named) } }),
   };
   const trigger: TimeTrigger = {
-    ...{ kind: 'cron', expr, tz, ...more },
+    ...{
+      kind: 'cron',
+      expr,
+      tz,
+      ...more,
+      ...lastOf(rule, inReach(cronAfter(expr, zone, from ?? now, more))),
+    },
     ...(days.length === 0 ? {} : { except: days }),
   };
   const end = until ?? last;
-  const ends = [
-    ...(end === undefined ? [] : [endOf(end, zone)]),
-    ...(count === undefined ? [] : endAfter(count, cronAfter(expr, zone, from ?? now, more), zone)),
-  ];
   return {
     ...{ trigger, ...(from === undefined ? {} : { from }) },
-    ...(ends.length === 0 ? {} : { expiresAt: Math.min(...ends) }),
+    ...(end === undefined ? {} : { expiresAt: endOf(end, zone) }),
   };
 }
-/**
- * Once it has come so often: the end of that day, or the next time where that comes sooner. A day that is left out counts as
- * one of them, as the standard has it. Nothing for a rule that never comes so often.
- */
-function endAfter(count: number, times: Iterable<Due>, zone: string): number[] {
-  let n = 0;
-  let over: number | null = null;
-  for (const { at, wall } of times) {
-    if (over !== null) return [Math.min(over, at)];
-    if (++n === count) over = endOf(wall.slice(0, 10), zone);
+/** What a rule that counts ends with. One that the clock would lose sight of after its first time is refused, counted or not. */
+function lastOf({ expr, each, count }: Ruled, times: Generator<Due>): Pick<CronMore, 'last'> {
+  if (count !== undefined) return { last: countedTo(count, times, expr) };
+  if (each !== undefined && [...times.take(2)].length < 2) return notBuilt('so many years between two times');
+  return {};
+}
+/** Those that the clock finds one after the other. What lies further ahead would never come, and nobody would be told. */
+function* inReach(times: Iterable<Due>): Generator<Due> {
+  let before: number | null = null;
+  for (const due of times) {
+    if (before !== null && due.at - before > FARTHEST_MS) return;
+    before = due.at;
+    yield due;
   }
-  return over === null ? [] : [over];
+}
+/**
+ * The day on which it has come so often, or that very time where another one follows on the same day. A day that is left out
+ * counts as one of them, as the standard has it. It is a day of the clock on the wall, which goes with an owner who travels.
+ */
+function countedTo(count: number, times: Iterable<Due>, expr: string): string {
+  if (!hasFixedHours(expr)) return notBuilt('COUNT with every hour of a day');
+  let n = 0;
+  let last = '';
+  for (const { wall } of times) {
+    if (n === count) return wall.slice(0, 10) === last.slice(0, 10) ? last : last.slice(0, 10);
+    n += 1;
+    last = wall;
+  }
+  if (n === 0) return wrong('that time never comes', 'every');
+  return n === count ? last.slice(0, 10) : notBuilt(`COUNT=${count} with so many years between two times`);
 }
 /** The day of the first time, from which every second or third one is counted. */
 function firstOn(expr: string, zone: string, after: number, more: CronMore): string {

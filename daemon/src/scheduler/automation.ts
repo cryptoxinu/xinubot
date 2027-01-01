@@ -176,8 +176,9 @@ const TRIGGERS: Readonly<Record<TriggerKind, JSONSchema>> = {
         ...{ type: 'array', minItems: 1, maxItems: MOST_EXCEPT },
         items: { type: 'string', pattern: `^${DAY}(/${DAY})?$`, maxLength: 21 },
       },
+      last: { type: 'string', pattern: `^${DAY}(T\\d\\d:\\d\\d)?$`, maxLength: 16 },
     },
-    ...['window', 'nth', 'step', 'except'],
+    ...['window', 'nth', 'step', 'except', 'last'],
   ),
   once: only({ kind: text(20), at: int(0), wall: text(16) }, 'wall'),
   webhook: only({ kind: text(20), hook: slug }),
@@ -336,6 +337,8 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
     if (t.nth?.includes(0) === true) refuse('the first of a month is 1 and the last is -1', `${field}.nth`);
     if (t.step !== undefined) requireDays(t.step.from, `${field}.step`);
     for (const x of t.except ?? []) requireDays(x, `${field}.except`);
+    if (t.last !== undefined) requireDays(t.last.slice(0, 10), `${field}.last`);
+    if (t.last !== undefined && t.last.length > 10) requireWall(t.last, `${field}.last`);
   } else if (t.kind === 'once') {
     if (t.wall !== undefined) requireWall(t.wall);
   } else if (t.kind === 'group') {
@@ -363,13 +366,13 @@ function requireDays(text: string, field: string): void {
   }
   refuse(`"${text}" is no day such as 2027-01-22, and no first and last day`, field);
 }
-function requireWall(wall: string): void {
+function requireWall(wall: string, field = 'trigger.wall'): void {
   try {
     if (Temporal.PlainDateTime.from(wall).toString({ smallestUnit: 'minute' }) === wall) return;
   } catch {
     // It is refused below.
   }
-  refuse(`"${wall}" is no local time such as 2027-01-19T09:00`, 'trigger.wall');
+  refuse(`"${wall}" is no local time such as 2027-01-19T09:00`, field);
 }
 export function requireZone(tz: string): void {
   if (tz === 'owner') return;
@@ -381,6 +384,9 @@ export function requireZone(tz: string): void {
 }
 
 const WORK = ['prompt', 'script', 'job', 'task'] as const;
+/** Anything but a reminder ends by `expiresAt`, which its sheet shows and which switches it off. */
+const hasLast = (t: Trigger): boolean =>
+  t.kind === 'group' ? t.any.some(hasLast) : t.kind === 'cron' && t.last !== undefined;
 
 /** Registered sources that bring what strangers write. It stands here, as a signed file is judged where none is registered. */
 const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github', 'linear', 'sentry']);
@@ -412,6 +418,8 @@ export function readAutomation(v: unknown): Automation {
   if (WORK.filter((k) => a[k] !== undefined).length !== 1)
     refuse('an automation has exactly one of prompt, script, job and task', 'automation');
   checkTrigger(a.trigger, 'trigger');
+  if (hasLast(a.trigger) && a.job?.runner !== 'reminder')
+    refuse('only a reminder has its last day in its trigger', 'trigger.last');
   if (runsWithoutTools(a.trigger)) {
     // Until a dedicated reader can prove which firing it serves, even a tool named github is outside.
     if (a.tools.length > 0) refuse('Issue and check notices cannot use tools', 'tools');

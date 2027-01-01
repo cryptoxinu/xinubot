@@ -5,6 +5,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** Far enough for the 29th of February over a century that has none. */
 const LONGEST_SEARCH = 366 * 9;
+/** Two times that lie no further apart than this are found one after the other, in whatever zone the search goes on. */
+export const FARTHEST_MS = (LONGEST_SEARCH - 4) * DAY;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -35,6 +37,11 @@ export interface CronMore {
   step?: Step;
   /** Days on which it does not come: `2027-01-22`, or the first and the last of several, `2027-01-18/2027-01-24`. */
   except?: string[];
+  /**
+   * The last day on which it comes, `2027-01-20`, or the last time of it, `2027-01-20T12:00`. By the clock on the wall, so that
+   * an owner who travels loses none of them.
+   */
+  last?: string;
   /** Hours at which it comes too, on the same days. Of what its job is asked for (`timesOf`), and never of a file. */
   also?: readonly number[];
 }
@@ -204,13 +211,16 @@ function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due
 export function* cronAfter(expr: string, zone: string, after: number, more: CronMore = {}): Generator<Due> {
   const c = withHours(parseCron(expr), more.also);
   let last = after;
+  const end = more.last === undefined ? null : Temporal.PlainDate.from(more.last.slice(0, 10));
   let date = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(zone).toPlainDate();
   // A zone that leaves out a whole day moves that day's times to the next.
   date = date.subtract({ days: 1 });
   for (let without = 0; without < LONGEST_SEARCH; without++, date = date.add({ days: 1 })) {
+    if (end !== null && Temporal.PlainDate.compare(date, end) > 0) return;
     if (!comesOn(c, date, more)) continue;
     for (const due of onDate(c, date, zone)) {
       if (due.at <= last) continue;
+      if (more.last !== undefined && due.wall.slice(0, more.last.length) > more.last) return;
       last = due.at;
       without = 0;
       yield due;
@@ -249,6 +259,12 @@ export function nextCron(expr: string, zone: string, after: number, more: CronMo
 export const wallAt = (wall: string, zone: string): number =>
   instants(wall, zone, 'fixed')[0] ??
   Temporal.PlainDateTime.from(wall).toZonedDateTime(zone).epochMilliseconds;
+
+/** When the last day of a rule is over in this zone, or the minute of its last time. */
+export const lastMoment = (last: string, zone: string): number =>
+  last.length > 10
+    ? wallAt(last, zone) + MINUTE
+    : Temporal.PlainDate.from(last).add({ days: 1 }).toZonedDateTime(zone).epochMilliseconds;
 
 /** The shortest time between two firings, on clocks that never change. Infinity for one that fires once at most. */
 export function closest(expr: string, more: CronMore = {}): number {

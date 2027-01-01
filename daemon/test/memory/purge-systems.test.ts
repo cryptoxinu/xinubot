@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { markBook } from '../../src/systems/kept.ts';
+import { dropRows } from '../../src/systems/rows.ts';
 import { HEALTH } from '../../src/tools/labels.ts';
 import { CANARY, columnsWith } from '../support/canary.ts';
 import { says } from '../support/loop-lab.ts';
@@ -17,11 +19,19 @@ interface Lab {
   /** As the step of a system saves it. `sources`: null for an automation that is none, which has no labels. */
   saves(slug: string, state: string, sources: string[] | null): void;
   order(slug: string): void;
+  /** As a run that wrote in that book marks it. Without this it is a book from before books had labels of their own. */
+  wrote(slug: string, sources: string[]): void;
   /** What is left: `<automation>:<stream>`. */
   left(): string[];
   orders(): string[];
+  /** The systems whose book has labels of its own. */
+  marked(): string[];
   purge(...refs: string[]): Promise<void>;
 }
+const keptOf = (sources: string[]) => ({
+  labels: { ...NO_LABELS, private: sources.length > 0, privateSources: sources },
+  isTheirs: sources.length > 0,
+});
 async function lab(t: TestContext): Promise<Lab> {
   const x = await memoryStart(t);
   const all = (sql: string): string[] =>
@@ -41,9 +51,7 @@ async function lab(t: TestContext): Promise<Lab> {
           ).run([`aut:primary/${slug}`, stream, JSON.stringify(position), x.clock.now()]);
         });
       put('state', { last: state });
-      if (sources === null) return;
-      const labels = { ...NO_LABELS, private: sources.length > 0, privateSources: sources };
-      put('state_labels', { labels, isTheirs: sources.length > 0 });
+      if (sources !== null) put('state_labels', keptOf(sources));
     },
     order(slug) {
       x.tx((tx) => {
@@ -54,10 +62,17 @@ async function lab(t: TestContext): Promise<Lab> {
         ).run([slug]);
       });
     },
+    wrote: (slug, sources) =>
+      x.tx((tx) => markBook(tx, { bot: 'primary', slug }, 'paper', keptOf(sources), x.clock.now())),
     left: () =>
       all(
         `SELECT substr(account_id, 13) || ':' || stream AS name FROM cursors
            WHERE account_id GLOB 'aut:*' AND stream IN ('state', 'state_labels') ORDER BY 1`,
+      ),
+    marked: () =>
+      all(
+        `SELECT substr(account_id, 17, length(account_id) - 17) AS name FROM cursors
+           WHERE stream = 'book_labels:paper' ORDER BY 1`,
       ),
     orders: () => all('SELECT slug AS name FROM system_orders ORDER BY 1'),
     async purge(...refs) {
@@ -123,4 +138,59 @@ test('purge.systems: whoever names the labels alone takes the state with them', 
   y.saves('sys-notes-read', 'something else', [OTHER]);
   await y.purge('cur:aut:primary/sys-firms-read:state_labels');
   assert.deepEqual(y.left(), pair('sys-notes-read'));
+});
+
+test('purge.systems: what a step saves after one purge goes with the next, though it stands where the other stood', async (t) => {
+  const y = await lab(t);
+  for (const source of [ACCOUNT, OTHER, ACCOUNT]) {
+    y.saves('sys-bills-read', CANARY, [source]);
+    y.order('bills');
+    y.wrote('bills', [source]);
+    await y.purge(`from:${source}`);
+    assert.deepEqual([y.left(), y.orders(), y.marked()], [[], [], []], source);
+    assert.deepEqual(columnsWith(y.x), []);
+  }
+});
+
+test('purge.systems: a book stays that was made before its system read there, and one that was made of it goes', async (t) => {
+  const y = await lab(t);
+  for (const [slug, sources] of [
+    ['clean', []],
+    ['mixed', [OTHER, ACCOUNT]],
+  ] as const) {
+    y.order(slug);
+    y.wrote(slug, [...sources]);
+    y.saves(`sys-${slug}-read`, CANARY, [ACCOUNT]);
+  }
+  await y.purge(`from:${ACCOUNT}`);
+  assert.deepEqual(y.left(), []);
+  assert.deepEqual([y.orders(), y.marked()], [['clean'], ['clean']]);
+});
+
+test('purge.systems: whoever names the labels alone takes the book that has no others, and none is left without', async (t) => {
+  const y = await lab(t);
+  for (const slug of ['old', 'own', 'named']) {
+    y.saves(`sys-${slug}-read`, 'something', [OTHER]);
+    y.order(slug);
+    if (slug !== 'old') y.wrote(slug, [OTHER]);
+  }
+  await y.purge(
+    ...['cur:aut:primary/sys-old-read:state_labels', 'cur:aut:primary/sys-own-read:state_labels'],
+    'cur:aut:primary/sys-named-:book_labels:paper',
+  );
+  assert.deepEqual(y.left(), pair('sys-named-read'));
+  assert.deepEqual([y.orders(), y.marked()], [['own'], ['own']]);
+  // What stays can still be found by its source.
+  await y.purge(`from:${OTHER}`);
+  assert.deepEqual([y.left(), y.orders(), y.marked()], [[], [], []]);
+});
+
+test('purge.systems: a system that is let go takes the labels of its own books along, and of no other', async (t) => {
+  const y = await lab(t);
+  for (const slug of ['paper', 'paper-two']) {
+    y.order(slug);
+    y.wrote(slug, [OTHER]);
+  }
+  y.x.tx((tx) => dropRows(tx, { bot: 'primary', slug: 'paper' }));
+  assert.deepEqual([y.orders(), y.marked()], [['paper-two'], ['paper-two']]);
 });

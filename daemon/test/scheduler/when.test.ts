@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isOwnWish } from '../../src/scheduler/own-words.ts';
+import { wallAt } from '../../src/scheduler/cron.ts';
 import { nextFiring } from '../../src/scheduler/missed.ts';
 import { whenWords } from '../../src/scheduler/words.ts';
 import { type WhenAsked, snoozeUntil, whenOf } from '../../src/scheduler/when.ts';
@@ -120,17 +121,40 @@ test('when.rules: each second or third time, counted weekdays and days left out,
   assert.deepEqual(others, ['2027-01-19', '2027-02-02']);
 });
 
-test('when.count: it ends with its last day, or before the next time of that day, and never after the end that was named', () => {
-  const ends = (asked: WhenAsked): number | undefined => when(asked).expiresAt;
+test('when.count: it ends with its last day on the clock, or with the last time where that day has more, and never after the end that was named', () => {
+  const ends = (asked: WhenAsked): [string | undefined, number | undefined] => {
+    const { trigger, expiresAt } = when(asked);
+    return [trigger.kind === 'cron' ? trigger.last : undefined, expiresAt];
+  };
   const midnight = NINE + 15 * HOUR;
-  assert.equal(ends({ every: 'FREQ=DAILY;COUNT=2', at: '09:00' }), midnight + 2 * DAY);
+  assert.deepEqual(ends({ every: 'FREQ=DAILY;COUNT=2', at: '09:00' }), ['2027-01-20', undefined]);
   // The first day that is given is the first of them.
-  assert.equal(ends({ every: 'FREQ=DAILY;COUNT=2', at: '2027-01-25T09:00' }), midnight + 8 * DAY);
+  assert.deepEqual(ends({ every: 'FREQ=DAILY;COUNT=2', at: '2027-01-25T09:00' }), ['2027-01-26', undefined]);
   // At noon today and at eight tomorrow: the third would be at noon.
-  assert.equal(ends({ every: 'FREQ=DAILY;BYHOUR=8,12;COUNT=2' }), NINE + DAY + 3 * HOUR);
+  const twice = { every: 'FREQ=DAILY;BYHOUR=8,12;COUNT=2' };
+  assert.deepEqual(ends(twice), ['2027-01-19T08:00', undefined]);
   const both = { every: 'FREQ=DAILY;COUNT=9', at: '09:00' };
-  assert.equal(ends({ ...both, until: '2027-01-20' }), midnight + 2 * DAY);
-  assert.equal(ends({ ...both, until: '2027-03-01' }), midnight + 9 * DAY);
+  assert.deepEqual(ends({ ...both, until: '2027-01-20' }), ['2027-01-27', midnight + 2 * DAY]);
+  assert.deepEqual(ends({ ...both, until: '2027-03-01' }), ['2027-01-27', midnight + 42 * DAY]);
+  // Nine years apart are still found one after the other.
+  const sparse = { every: 'FREQ=YEARLY;INTERVAL=9;COUNT=2', at: '2027-03-05T09:00' };
+  assert.deepEqual(ends(sparse), ['2036-03-05', undefined]);
+  // The owner reads where it ends.
+  assert.match(whenWords(when(both).trigger, ZONE), /, until 27 January 2027$/);
+  assert.match(whenWords(when(twice).trigger, ZONE), /, until 19 January 2027 at 08:00$/);
+});
+
+test('when.count: whoever has gone west or east since has the same times on the clock, and none after the last', () => {
+  const { trigger } = whenOf({ every: 'FREQ=DAILY;COUNT=2', at: '23:00' }, 'America/New_York', NINE);
+  for (const zone of ['America/New_York', 'America/Los_Angeles', 'Asia/Tokyo']) {
+    const walls: string[] = [];
+    let next = nextFiring(trigger, zone, wallAt('2027-01-18T12:00', zone));
+    while (next !== null && walls.length < 5) {
+      walls.push(next.key);
+      next = nextFiring(trigger, zone, next.at);
+    }
+    assert.deepEqual(walls, ['l:2027-01-18T23:00', 'l:2027-01-19T23:00'], zone);
+  }
 });
 
 test('when.refused: what it may not mean is said with its field', () => {
@@ -145,6 +169,9 @@ test('when.refused: what it may not mean is said with its field', () => {
     [{ every: 'FREQ=MONTHLY;BYDAY=1MO,2TU', at: '09:00' }, 'unsupported', /each counted by itself/],
     [{ every: 'FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13', at: '09:00' }, 'unsupported', /certain day/],
     [{ every: 'FREQ=DAILY;COUNT=367', at: '09:00' }, 'unsupported', /COUNT/],
+    // The clock looks nine years ahead. The second of these would never come.
+    [{ every: 'FREQ=YEARLY;INTERVAL=10;COUNT=2', at: '2027-03-05T09:00' }, 'unsupported', /COUNT=2 .*years/],
+    [{ every: 'FREQ=YEARLY;INTERVAL=10', at: '2027-03-05T09:00' }, 'unsupported', /years between/],
     [{ every: 'FREQ=DAILY;COUNT=0', at: '09:00' }, 'invalid_argument', /no number of times/],
     [{ every: 'FREQ=DAILY;COUNT=3;UNTIL=20270201', at: '09:00' }, 'invalid_argument', /not both/],
     [{ every: 'FREQ=YEARLY;BYWEEKNO=3', at: '09:00' }, 'unsupported', /BYWEEKNO/],
@@ -157,6 +184,9 @@ test('when.refused: what it may not mean is said with its field', () => {
   ];
   for (const [asked, code, message] of refused)
     assert.throws(() => when(asked), { code, message }, JSON.stringify(asked));
+  assert.throws(() => when({ every: 'FREQ=YEARLY;INTERVAL=10;COUNT=2', at: '2027-03-05T09:00' }), {
+    details: { reason: 'not_built' },
+  });
 });
 
 test('when.snooze', () => {

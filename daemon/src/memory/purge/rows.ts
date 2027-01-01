@@ -20,6 +20,7 @@ import { FACTS_ASKED_BY, GOES_WITH_IMPORT } from '../../bots/import/brought.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
+import { LABELS_OF_BOOKS, LABELS_OF_STATES, holdsLabels } from '../../systems/book-labels.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
@@ -60,7 +61,15 @@ export interface RowPlace {
   shows?: string;
   title?: string;
   remove: string | ((t: Tx, keys: string[], tombstoneId: string, rows: Row[]) => void);
+  /** That call deletes the rows themselves. Of a statement that is read in it, see `leavesNone`. */
+  deletes?: true;
 }
+/**
+ * Whether nothing stays of a row that a purge takes. One that is there under a ref of an earlier purge is another one then, such
+ * as what the same step has saved since. Of the other places an empty row stays, which is not taken again.
+ */
+export const leavesNone = (p: RowPlace): boolean =>
+  p.deletes === true || (typeof p.remove === 'string' && /^\s*DELETE\b/.test(p.remove));
 
 /** What the calls of other lanes do for their own rows. */
 export interface Others {
@@ -94,11 +103,6 @@ const TOLD_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} UNION ${ALSO})
 const ROWS = `(SELECT value FROM json_each(?1) UNION
   SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})`;
 const ABOUT = `EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN ${REFS})`;
-/** Whether a row of `cursors` is of a step of this system: `sys-a-b` is a step of `a`, and `sys-a-b-c` one of `a-b`. */
-export const isStepOf = (account: string, system: string): string => {
-  const start = `'aut:' || ${system}.bot || '/sys-' || ${system}.slug || '-`;
-  return `(${account} GLOB ${start}*' AND ${account} NOT GLOB ${start}*-*')`;
-};
 const own =
   (table: OwnTable) =>
   (t: Tx, keys: string[], tombstoneId: string): void =>
@@ -569,24 +573,21 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },
     ...{ key: "x.account_id || ':' || x.stream", at: 'x.created_at' },
-    // The labels of what a step of a system saved say whose it is, by the names of its sources. Without them that state would
-    // pass for nobody's.
-    unsought: "x.stream = 'state_labels'",
+    // The labels of what a step of a system saved, and of its book on paper, say whose it is, by the names of its sources.
+    // Without them it would pass for nobody's.
+    unsought: holdsLabels('x'),
     // What the button of a card needs goes with the card. No labels go without their state, and they go with it unless a book
-    // on paper still stands on them.
+    // on paper has no others.
     goes: `SELECT 'cur:' || account_id || ':' || stream AS ref FROM cursors
              WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}
            UNION SELECT 'cur:' || account_id || ':state' FROM cursors
              WHERE stream = 'state' AND 'cur:' || account_id || ':state_labels' IN ${REFS}
-           UNION SELECT 'cur:' || c.account_id || ':state_labels' FROM cursors c
-             WHERE c.stream = 'state_labels' AND 'cur:' || c.account_id || ':state' IN ${REFS}
-               AND NOT EXISTS (SELECT 1 FROM system_orders o WHERE ${isStepOf('c.account_id', 'o')})
-               AND NOT EXISTS (SELECT 1 FROM system_marks m WHERE ${isStepOf('c.account_id', 'm')})`,
+           UNION ${LABELS_OF_STATES} UNION ${LABELS_OF_BOOKS}`,
     remove: "DELETE FROM cursors WHERE account_id || ':' || stream = :key",
   },
   {
     ...{ name: 'cache.blob', table: 'cache', kind: 'copy', ids: 'cch:', at: 'x.fetched_at' },
-    ...{ key: (row, digest) => digest(String(row['key'])), blobs: ['blob'] },
+    ...{ key: (row, digest) => digest(String(row['key'])), blobs: ['blob'], deletes: true },
     remove: (t, _, __, rows) =>
       rows.forEach((r) => t.prepare('DELETE FROM cache WHERE key = ?').run([String(r['key'])])),
   },

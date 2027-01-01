@@ -2,7 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { type OwnMessage as Theirs, theirMessages } from '../memory/pass/own-messages.ts';
 import type { TimeTrigger } from './automation.ts';
 import { type CronMore, parseCron, wallAt } from './cron.ts';
-import { zoneOf } from './missed.ts';
+import { endsAt, zoneOf } from './missed.ts';
 import type { When } from './when.ts';
 import { placeOf } from './words.ts';
 
@@ -61,11 +61,13 @@ const OFTEN =
 const local = (at: number, zone: string): Temporal.ZonedDateTime =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
 
-function saysWhen(m: OwnMessage, { trigger: t, expiresAt, zone: named }: When, owner: string): boolean {
+function saysWhen(m: OwnMessage, when: When, owner: string): boolean {
+  const { trigger: t, zone: named } = when;
   const said = m.text.normalize('NFKC').toLowerCase();
   const zone = named ?? zoneOf(t, owner);
   if (zone !== owner && !said.includes(placeOf(zone).toLowerCase())) return false;
-  if (expiresAt !== undefined && !saysDay(said, local(expiresAt - 1, zone), local(m.at, zone))) return false;
+  const ends = endsAt(when, owner);
+  if (ends !== undefined && !saysDay(said, local(ends - 1, zone), local(m.at, zone))) return false;
   return t.kind === 'cron' ? saysOften(said, t) : saysOnce(said, t, m.at, zone);
 }
 

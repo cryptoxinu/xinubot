@@ -16,7 +16,7 @@ import {
 } from './automation.ts';
 import type { AlarmDesk } from './alarms.ts';
 import { type Holds, holdWords, inForce } from './holds.ts';
-import { nextFiring, zoneOf } from './missed.ts';
+import { endsAt, nextFiring, zoneOf } from './missed.ts';
 import { chainOf, nagsAfter, rootOf } from './nags.ts';
 import { fire, move, setNext, settleAhead, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
@@ -147,6 +147,11 @@ function withExcept(from: Cron, days: readonly string[]): Cron {
   const trigger = { ...from };
   delete trigger.except;
   return days.length === 0 ? trigger : { ...trigger, except: [...days] };
+}
+function withoutLast(from: TimeTrigger): TimeTrigger {
+  const trigger = { ...from };
+  if (trigger.kind === 'cron') delete trigger.last;
+  return trigger;
 }
 const withoutDays = (t: TimeTrigger): TimeTrigger => (t.kind === 'cron' ? withExcept(t, []) : t);
 /** With these days left out, too. Those that are over on the day `today` are dropped. */
@@ -444,7 +449,7 @@ export class Reminders {
         const nextAt = this.nextAt(r, s);
         const tz = a.trigger.kind === 'cron' ? a.trigger.tz : 'owner';
         const more = [
-          ...extrasWords(params, a.expiresAt, ownerZone(r)),
+          ...extrasWords(params, endsAt(a, ownerZone(r)), ownerZone(r)),
           ...this.#alarmWords(r, s, nextAt),
         ].join(' ');
         const held = s.holds.map((h) => holdWords(h.cause)).join(' ');
@@ -595,8 +600,9 @@ export class Reminders {
     const isMoved = asked.at !== undefined || asked.every !== undefined || trigger !== undefined;
     if (!isMoved && (asked.tz !== undefined || asked.until !== undefined)) refuse('say when, too', 'at');
     const old = a.trigger as TimeTrigger;
+    const clock = trigger ?? (days === undefined ? old : leavingOut(withoutDays(old), days));
     const same: When = {
-      trigger: trigger ?? (days === undefined ? old : leavingOut(withoutDays(old), days)),
+      trigger: without.includes('last') ? withoutLast(clock) : clock,
       ...(a.expiresAt === undefined || without.includes('last') ? {} : { expiresAt: a.expiresAt }),
     };
     const isNew = asked.at !== undefined || asked.every !== undefined;

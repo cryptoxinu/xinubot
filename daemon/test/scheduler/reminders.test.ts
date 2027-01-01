@@ -93,6 +93,22 @@ test('remind.zone: five zones west and back, once for each local day', async (t)
   assert.equal(cards()[1]?.dueAt, NINE + DAY + HOUR);
 });
 
+test('remind.count: of two that were counted in New York the second comes in Los Angeles too, and no third', async (t) => {
+  const { lab, b, make, cards } = await start(t, { zone: 'America/New_York' });
+  // It is three in the morning there.
+  const made = make({ text: 'Stretch', when: { every: 'FREQ=DAILY;COUNT=2', at: '23:00' } });
+  assert.match(made.line, /, until 19 January 2027\./);
+  await lab.pass(20 * HOUR, HOUR);
+  assert.equal(cards().length, 1);
+  b.tx((x) => x.prepare("UPDATE devices SET time_zone = 'America/Los_Angeles' WHERE kind = 'phone'").run());
+  await lab.pass(4 * DAY, HOUR);
+  assert.deepEqual(
+    cards().map((c) => c.dueAt - NINE),
+    [20 * HOUR, DAY + 23 * HOUR],
+  );
+  assert.equal(lab.stored(made.slug).nextDueAt, null);
+});
+
 test('remind.snooze: each snooze is one new firing, however often it is tapped and whatever is killed', async (t) => {
   const { lab, b, make, act, cards, deviceId } = await start(t);
   const made = make();
