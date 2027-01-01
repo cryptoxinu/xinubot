@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { LeaseLost } from '../../src/engine/types.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
+import { LOCK } from '../../src/unlock/open.ts';
 import {
   type BrowserLab,
   type Facts,
@@ -18,20 +20,29 @@ import { page } from '../support/fixture-web.ts';
 const HOST = 'shop.example.com';
 const SITE = `https://${HOST}`;
 
+// Whether the owner's words send a bot to a site is read by a model, and only from words of an open app (R-713).
+LOCK.open = true;
+const OPEN = 'session:ses_of_the_phone';
+const WISH = `Search ${SITE} for a tent`;
+/** Plays that model and tells the truth: this wish orders a look on this site, and nothing else is ordered here. */
+const readOwner: ReadOwner = ({ said, target, place }) => {
+  const wish = said.findLast((m) => m.text === WISH);
+  const isIt = target['class'] === 'lookup' && target['origin'] === SITE;
+  if (wish === undefined || !isIt) return Promise.resolve('not');
+  const places = place === undefined ? [] : [place.name];
+  return Promise.resolve({ message: wish.id, receivers: [], places });
+};
+
 describe('an errand on pages of real Chrome', { skip: noChrome }, () => {
   let x: BrowserLab;
   const ends = new Ends();
   after(() => ends.run());
   afterEach(() => x.clear());
   before(async () => {
-    x = await browserLab(ends);
+    x = await browserLab(ends, { readOwner });
   });
-  /** A run in a talk where the owner has said this. */
-  const asked = async (text: string): Promise<AtWork> => {
-    const thread = x.p.thread();
-    x.p.say(thread, text);
-    return x.p.atWork({ thread });
-  };
+  /** A run that the owner began with these words in their open app. */
+  const asked = (text: string): Promise<AtWork> => x.p.atWork({ words: text, proof: OPEN });
   const at = async (w: AtWork, path: string, body: string): Promise<{ facts: Facts; outline: string }> => {
     x.web.set(path, { body: `<title>Tents</title>${body}` });
     return x.open(w, `${SITE}${path}`);
@@ -44,7 +55,7 @@ describe('an errand on pages of real Chrome', { skip: noChrome }, () => {
   };
 
   test('errand.twins: what looks like a search and does more has a card of its own', async () => {
-    const w = await asked(`Search ${SITE} for a tent`);
+    const w = await asked(WISH);
     x.web.set('/got', { body: page('Thanks', 'Done') });
     const twins: [string, string, string][] = [
       [
@@ -87,7 +98,7 @@ describe('an errand on pages of real Chrome', { skip: noChrome }, () => {
   });
 
   test('errand.twins: a result page that asks where the owner lives gets no answer without a question', async () => {
-    const w = await asked(`Search ${SITE} for a tent`);
+    const w = await asked(WISH);
     const o = await at(
       w,
       '/where',
@@ -125,7 +136,7 @@ describe('an errand on pages of real Chrome', { skip: noChrome }, () => {
 
   test('errand.unclear: nobody knows what came of a search, and the task goes on with a look at the page', async () => {
     const busy = 'const e=performance.now()+17000;while(performance.now()<e);';
-    const w = await asked(`Search ${SITE} for a tent`);
+    const w = await asked(WISH);
     const o = await at(
       w,
       '/busy',
@@ -171,7 +182,7 @@ describe('an errand on pages of real Chrome', { skip: noChrome }, () => {
   test('refusal.after_press: a site that refuses what was pressed gets no "done", and a search goes on elsewhere', async () => {
     const no = { status: 429, body: page('Slow down', 'Later') };
     x.web.set('/no-search', no);
-    const w = await asked(`Search ${SITE} for a tent`);
+    const w = await asked(WISH);
     const o = await at(w, '/tents', SEARCH.replace('/found', '/no-search'));
     const c = await press(w, o, 'Search');
     assert.match(words(c), /answered 429.*another source/);
@@ -198,7 +209,7 @@ describe('an errand on pages of real Chrome', { skip: noChrome }, () => {
   });
 
   test('a rule against programs is a text of the page: it ends nothing', async () => {
-    const w = await asked(`Search ${SITE} for a tent`);
+    const w = await asked(WISH);
     const o = await at(w, '/rule', `<p>Automated access and AI agents are forbidden.</p>${SEARCH}`);
     assert.equal(said(await press(w, o, 'Search'))['outcome'], 'navigated');
     await w.end();

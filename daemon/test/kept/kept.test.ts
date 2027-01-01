@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { scanKeep } from '../../../tools/src/leaks.ts';
+import { scanText } from '../../../tools/src/leaks.ts';
 import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts';
 import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { hitsIn } from './hits.ts';
+import { hitsIn, withoutTemp } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter, World } from './part.ts';
 import { sendsOldDraft } from './parts/mail.ts';
@@ -200,12 +201,24 @@ test('kept: every release is opened by the build of today, and works there as it
   });
 
   await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', (one) => {
-    const texts = textsOfKeep(today) ?? assert.fail('it is not whole');
+    const temp = realpathSync.native(tmpdir());
+    const texts = (textsOfKeep(today) ?? assert.fail('it is not whole')).map((f) => ({
+      ...f,
+      text: withoutTemp(f.text, temp),
+    }));
     const db = new DatabaseSync(unpacked(one, today).database);
     const hits = hitsIn(texts, db);
     db.close();
     assert.deepEqual(hits, []);
-    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
+    // What `scanKeep` finds in one that lies in the repository.
+    assert.deepEqual(
+      texts.filter((f) => !f.isRead).map((f) => f.path),
+      [],
+    );
+    assert.deepEqual(
+      texts.flatMap(({ path, text }) => scanText(text, { file: path })),
+      [],
+    );
     assert.deepEqual(
       scanPieces(
         texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false, isMadeUp: true })),

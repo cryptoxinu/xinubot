@@ -101,13 +101,17 @@ test(
     );
     assert.equal(d.rows('SELECT id FROM actions').length, 0);
 
-    // A new rule: its row goes, and no site hears of it. This chat has read pages from outside, so what the model reads into
-    // the words takes one tap (R-373).
+    // A new rule: its row goes, and no site hears of it. This chat has read pages from outside, and a clear order of the
+    // owner still holds at once, with its Undo (R-709).
     const before = d.web.asked.length;
     assert.equal((await d.asks(thread, 'Always skip basic economy.')).state, 'succeeded');
-    const card = d.question(thread) ?? assert.fail('no question about the rule');
-    assert.match(card.prompt, /"Always skip basic economy"/);
-    await d.phone.answer(card.id, { option: card.options[0] ?? '' });
+    const changed = d.said(thread);
+    assert.equal(changed.text, 'Done. No basic economy from now on.');
+    assert.deepEqual(
+      changed.receipts.map((r) => [r.change, r.title, typeof r.version]),
+      [['changed', 'Trip search', 'string']],
+    );
+    assert.equal(d.question(thread), null);
     await until('the row is gone', () => !d.table(first.run).includes('Basic economy'));
     assert.equal(d.web.asked.length, before);
     assert.ok(d.table(first.run).includes('241 EUR'));

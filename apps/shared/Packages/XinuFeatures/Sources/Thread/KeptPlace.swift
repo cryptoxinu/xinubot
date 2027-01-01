@@ -45,6 +45,9 @@ import CoreGraphics
   private var isMoving = false
   /// What the scroll did not take of the last move.
   private var rest: CGFloat = 0
+  /// What the scroll took of the move for the page, and how often that was made again.
+  private var taken: CGFloat = 0
+  private var again = 0
   /// A row lies elsewhere in the talk than at the last look.
   private var hasNews = false
   /// The rows stand where they stood before the page.
@@ -80,6 +83,7 @@ import CoreGraphics
   /// From here on the rows that were in view are held where they stood.
   private func begin() {
     (isDue, isTold, hasLanded, repairs) = (false, false, false, 0)
+    (taken, again) = (0, 0)
     // One that is still held goes on from where it began: both places are of the same moment.
     if !isHolding {
       (isHolding, start) = (true, coming?.y ?? scroller.y)
@@ -148,6 +152,7 @@ import CoreGraphics
       move(by: from + grew - scroller.y, from: from)
       return isFirst && waits
     }
+    if movesAgain() { return false }
     if waits {
       if abs(rest) >= 1 { move(by: rest) }
       return false
@@ -171,9 +176,9 @@ import CoreGraphics
   }
 
   /// The row to look for, when the guess was off by more than a window and none was drawn where the talk went. Nil when
-  /// one was, or when the reader has gone elsewhere since.
+  /// one was, when the talk has only now gone there, or when the reader has gone elsewhere since.
   func missing() -> String? {
-    guard waits else { return nil }
+    guard waits, !movesAgain() else { return nil }
     guard !hasLeft else {
       letGo()
       return nil
@@ -192,8 +197,29 @@ import CoreGraphics
   /// The key Home, or a tap at the top of the phone. Nothing that is laid out anew moves the talk by a whole window.
   private var hasLeft: Bool { !isSought && abs(scroller.y - start - moved) >= room }
 
+  /// While a swing runs on, the system can set the talk by its own count, which knows nothing of the move for the page.
+  /// Then the talk lies where it lay without that move, and the reader would be a whole page further up. True when the
+  /// move was made once more. At the very top it was the reader who went there.
+  private func movesAgain() -> Bool {
+    guard isHolding, !isMoving, hasLeft, again < Self.most, scroller.y + inset >= 1 else {
+      return false
+    }
+    let step = scroller.y - start - (moved - taken)
+    guard abs(step) < room else { return false }
+    again += 1
+    // What the reader went meanwhile stays theirs.
+    start += step
+    moved -= taken
+    move(by: taken)
+    return true
+  }
+
   private func catchUp() {
-    if isHolding, hasLeft { return letGo() }
+    // In the middle of a move the talk is already there, and the move is not counted yet.
+    if isHolding, !isMoving, hasLeft {
+      if !movesAgain() { letGo() }
+      return
+    }
     hasNews = false
     let owed = owed
     guard !isMoving else { return }
@@ -216,6 +242,7 @@ import CoreGraphics
     scroller.move(by: way)
     isMoving = false
     moved += scroller.y - y
+    if abs(scroller.y - y) >= room { taken = scroller.y - y }
     // Where the talk ends, it takes nothing more.
     rest = abs(scroller.y - y) < 0.5 ? 0 : way - (scroller.y - y)
   }

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -44,7 +44,7 @@ export interface FixtureWeb {
   url(host: string, path: string): string;
   /** `/path` for every host, `host/path` for one, or `host` or `host/*` for whatever else is asked for there. */
   set(path: string, b: Behaviour): void;
-  /** Who takes the sockets of this host. */
+  /** Who takes the sockets of this host. Where nobody does, one is answered as any other request is. */
   onSocket(host: string, fn: (ws: WebSocket, path: string, headers: IncomingHttpHeaders) => void): void;
   hits(path?: string): number;
   asked: Asked[];
@@ -160,7 +160,10 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
   const statuses = new WeakMap<Asked, number>();
   const sockets = new Set<Socket>();
 
-  const server = createServer({ key, cert }, (req, res) => {
+  const talks = new Map<string, Parameters<FixtureWeb['onSocket']>[1]>();
+  const talkOf = (req: IncomingMessage) => talks.get((req.headers.host ?? '').replace(/:\d+$/, ''));
+  const shouldUpgradeCallback = (req: IncomingMessage): boolean => talkOf(req) !== undefined;
+  const server = createServer({ key, cert, shouldUpgradeCallback }, (req, res) => {
     const parts: Buffer[] = [];
     req.on('data', (d: Buffer) => parts.push(d));
     req.on('end', () => {
@@ -185,10 +188,9 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
       });
     });
   });
-  const talks = new Map<string, Parameters<FixtureWeb['onSocket']>[1]>();
   const upgrades = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket: Socket, head: Buffer) => {
-    const fn = talks.get((req.headers.host ?? '').replace(/:\d+$/, ''));
+    const fn = talkOf(req);
     if (fn === undefined) return void socket.destroy();
     upgrades.handleUpgrade(req, socket, head, (ws) => {
       ws.on('error', () => undefined);

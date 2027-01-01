@@ -83,8 +83,10 @@ final class NewBotUITests: DemoCase {
     newBot()
     tap("new_bot.research")
     let name = see("maker.name")
-    name.tap()
+    // A touch on a word puts the cursor at the nearer end of it. Right of the word that is always behind it.
+    name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
     name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Poppy")
+    XCTAssertEqual(name.value as? String, "Poppy")
     tap("maker.make")
     see("maker.other_name")
     picture("new-bot-name-in-use")

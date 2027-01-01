@@ -206,6 +206,30 @@ import Testing
     #expect(still.y == 0)
   }
 
+  /// In the middle of a swing the system can write back where the talk lay, as if it had never been moved for the page.
+  /// The talk says so, or nobody does and it is seen when the row is looked for.
+  @Test(arguments: [false, true]) func aMoveThatTheSystemTakesBackIsMadeAgain(isToldOf: Bool) {
+    let still = StillTalk(y: 500)
+    let line = KeptPlace(still)
+    line.isMoved = true
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, page: 0)
+    _ = line.looked(page: 0, grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
+    #expect(line.looked(page: 1, grew: 4000, room: 700, inset: 0, isHeld: true) { [:] })
+    #expect(still.y == 4500)
+    // The swing has gone on by 60 since.
+    still.y = 440
+    if isToldOf {
+      #expect(!line.looked(page: 1, grew: 0, room: 700, inset: 0, isHeld: true) { [:] })
+    } else {
+      #expect(line.missing() == nil)
+    }
+    #expect(still.y == 4440)
+    // The row stands where the swing has brought it, and nothing of that is taken back.
+    line.heard("read", .init(top: 160, bottom: 360, at: 4600, page: 1))
+    #expect(still.y == 4440)
+    #expect(line.missing() == nil)
+  }
+
   /// The key Home, or a tap at the top of the phone, in the frame after a page came in.
   @Test func whoeverGoesToTheTopStaysThere() {
     for seed in 1...12 {

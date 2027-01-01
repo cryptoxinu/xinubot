@@ -216,6 +216,7 @@ Run these when their part has changed since the last release. The three long dae
 | The relay reads nothing, with the real app on the other side | `sh relay/test/sealed.sh` | It needs a Mac with Swift |
 | The real setup script creates users and volumes | `XINU_HOME_REAL=yes node --test tools/test/install/home-real.test.ts` | Only on a disposable GitHub-hosted Mac |
 | A picture is read by the careful reader | `swift test` in `apps/mac/Packages/Docs` | No virtual Mac has that reader |
+| The words on a photo of a card or passport are read | `swift test --filter ScanTests` in `apps/shared/Packages/XinuFeatures` | No virtual Mac has that reader |
 | How long the parts of a page take to draw | `XINU_MEASURE_KIT=1 swift test` in `apps/shared/Packages/XinuKit` | A borrowed Mac says nothing about speed |
 
 ## Never
