@@ -287,6 +287,38 @@ test('share_scrub: what is private goes by its form, and the same text stays the
     [`Open ${['C:', 'Users', 'example', 'plan.md'].join('/')}`, 'Open (left out)'],
     [`See https://example.org/a, ${at('data', 'plan')}`, 'See https://example.org/a, (left out)'],
     [`https://example.org/?file=${at('run', 'user', '1000')}`, 'https://example.org/?file=(left out)'],
+    [`Open "${at('Project Files', 'plan.pdf')}" now`, 'Open "(left out)" now'],
+    [`Open '${at('Project Files', "Ann's trips, all", 'plan.pdf')}' now`, "Open '(left out)' now"],
+    [`Open “${at('My Project Files', 'plan')}” now`, 'Open “(left out)” now'],
+    [
+      `https://example.com/?file=${at('projects', 'customer', 'plan.pdf')}`,
+      'https://example.com/?file=(left out)',
+    ],
+    [
+      `https://example.com/a/b?x=1&path=${at('projects', 'plan')} now`,
+      'https://example.com/a/b?x=1&path=(left out) now',
+    ],
+    [
+      `https://example.com/?file=${at('projects', 'My trips', 'plan.pdf')}`,
+      'https://example.com/?file=(left out)',
+    ],
+    [
+      `https://example.com/?file=${encodeURIComponent(at('projects', 'plan.pdf'))}`,
+      'https://example.com/?file=(left out)',
+    ],
+    [
+      `https://example.com/?file=${encodeURIComponent(`file://${at('projects')}`)}`,
+      'https://example.com/?file=(left out)',
+    ],
+    [
+      `https://example.com/?u=${encodeURIComponent(`https://example.org/?file=${at('projects', 'plan')}`)}`,
+      'https://example.com/?u=https%3A%2F%2Fexample.org%2F%3Ffile%3D(left out)',
+    ],
+    // Nothing tells this one from a folder, so it goes too.
+    [
+      '[The fares](https://example.org/a/b?next=/d/e#/f/g)',
+      '[The fares](https://example.org/a/b?next=(left out))',
+    ],
     ['Ask example@example.org', 'Ask (left out)'],
     ['Ask @example_name', 'Ask (left out)'],
     [`Call ${['+49', '30', '1234-5678'].join(' ')} now`, 'Call (left out) now'],
@@ -308,7 +340,10 @@ test('share_scrub: what is private goes by its form, and the same text stays the
     'https://example.org/run/user/guide and http://example.org/mnt/disk/a.html',
     'https://example.org/{from}/{to}/fares/today',
     'https://example.org/wiki/Fare_(trip)/more/words',
-    '[The fares](https://example.org/a/b/c?next=/d/e#/f/g), and/or he/she/they, 24/7, /flights',
+    '[The fares](https://example.org/a/b/c?next=/d#/f/g), and/or he/she/they, 24/7, /flights',
+    'https://example.org/a/b?route=lon/par/rom&u=https://example.org/c/d&v=https%3A%2F%2Fexample.org%2Fe%2Ff',
+    'https://example.org/a?next=/home&from=/fares&u=https://example.org/c/d',
+    'Say "/flights and /hotels" or \'/fares\', and read "https://example.org/a/b c/d".',
   ]) {
     const scrub = new Scrub();
     assert.equal(scrub.text(text), text);

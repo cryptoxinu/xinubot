@@ -42,6 +42,33 @@ const ANY_PATH = new RegExp(
   'giu',
 );
 const PAGE = /^https?:/i;
+/**
+ * A path in quotes goes up to the quote that ends it, or to the end of its line, whatever stands in its names, a blank in the
+ * first of them too. A slash behind a blank begins another word, so "/flights and /hotels" is no path.
+ */
+const quoted = (open: string, close: string): string => {
+  const within = String.raw`(?:[^\n${close}]|(?<=\p{L})${close}(?=\p{L}))`;
+  return String.raw`(?<=(?<![\p{L}\p{N}])${open})\/${within}*[^\s/${close}]\/+[^\s/${close}]${within}*`;
+};
+const QUOTED_PATH = new RegExp(
+  [
+    ...[quoted('"', '"'), quoted("'", "'"), quoted('`', '`')],
+    ...[quoted('“', '”'), quoted('‘', '’'), quoted('„', '“'), quoted('«', '»')],
+  ].join('|'),
+  'gu',
+);
+/** A slash, as it stands in the address of a page too, where it can be written as a number, and that more than once. */
+const SLASH = String.raw`(?:[/\\]|%(?:25)*(?:2F|5C))`;
+/** The first folder of a value: it ends where the next value begins, as in `?next=/home&from=/fares`. */
+const FIRST = String.raw`(?:[^\s/"'\x60<>|,;)\]}?&#]|&(?![^\s=&/]{0,60}=))`;
+/**
+ * A path that the address of a page is asked with, as in `?file=`. The names of the page itself stay. Nothing tells a folder
+ * of the owner from a part of the page here, so a value goes as soon as it has two names, each behind a slash.
+ */
+const ASKED_PATH = new RegExp(
+  String.raw`(?<=[?&#]\S{0,2000}(?:=|%(?:25)*3D))(?:(?:(?:file|smb|afp|nfs|cifs|[a-z])(?::|%(?:25)*3A)|(?:~|%(?:25)*7E)[\w.-]{0,40})${SLASH}+|${SLASH}+${FIRST}{1,255}?${SLASH}+)${NAME}${REST}`,
+  'giu',
+);
 /** Places where whoever has the address has the file, the calendar or the chat. */
 const PRIVATE_LINK =
   /\bhttps?:\/\/(?:[^\s/"'<>)\]]{0,200}\.)?(?:(?:docs|drive|sheets|calendar|photos|meet)\.google\.com|(?:dropbox|icloud|sharepoint|notion|airtable|trello)\.com|notion\.so|1drv\.ms|onedrive\.live\.com|hooks\.slack\.com|discord(?:app)?\.com\/api\/(?:v\d{1,2}\/)?webhooks|zoom\.us)[^\s"'<>)\]]*/giu;
@@ -57,7 +84,9 @@ const KINDS: readonly [Private, RegExp][] = [
   ['secret', PLACEHOLDERS],
   ['vault', STAND_INS],
   ['private_link', PRIVATE_LINK],
+  ['path', QUOTED_PATH],
   ['path', PATH],
+  ['path', ASKED_PATH],
   ['path', ANY_PATH],
   ['id', ID],
   ['address', AT_HOME],
