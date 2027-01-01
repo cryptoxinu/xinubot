@@ -567,8 +567,9 @@ export class Browser implements BrowserService {
     o.within = origin;
     try {
       await this.#in(o, async (page) => {
-        this.#codes.requireNoStray(o, await page.others(), origin);
         await page.keepWithin(origin);
+        // Only now, since a window that the page has opened meanwhile can still be there.
+        this.#codes.requireNoStray(o, await page.others(), origin);
       });
       return await work();
     } finally {
@@ -691,8 +692,9 @@ export class Browser implements BrowserService {
     // Nothing is waited for in between, so from the one to the other no page of the site comes.
     this.#codes.add(o, origin);
     o.codeAt = origin;
-    this.#codes.requireNoStray(o, await page.others());
     await page.keepTo(origin);
+    // Only now, since a window that the page has opened meanwhile can still be there.
+    this.#codes.requireNoStray(o, await page.others());
   }
   /** Whether `within` could begin at this origin now, as far as other tabs are concerned. */
   isAloneAt(o: OpenTab, origin: string): boolean {

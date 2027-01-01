@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserContext, Page } from 'playwright-core';
+import { ChromePages, type ChromePagesParts } from '../../src/browser/chrome-pages.ts';
 import { contextWithoutWorkers, hasNoWorkers } from '../../src/browser/chrome/no-workers.ts';
 import type { BrowserAct } from '../../src/browser/classify.ts';
 import { CodeSites } from '../../src/browser/code-sites.ts';
@@ -16,7 +18,7 @@ import type { VaultUsePort } from '../../src/vault/use/port.ts';
 import { putAdList } from '../support/browser-lab.ts';
 import { filesWith } from '../support/computer-lab.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
-import { FakeClock } from '../support/fake-clock.ts';
+import { FakeClock, settle } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { SPACE, webLab } from '../support/web-lab.ts';
 import { control, form } from './controls.ts';
@@ -324,6 +326,8 @@ const stateOf = (url: string) => ({
   ...{ keptTo: null as string | null, name: `page at ${url}` },
   /** What Chrome has beside the page, and when the page is gone once it is closed. */
   ...{ others: [] as string[], gone: Promise.resolve() },
+  /** What the page opens while it is being kept. */
+  opens: [] as string[],
 });
 /** A page that only writes down what is done in it. */
 function played(state: Played, log: string[]): PageView {
@@ -349,12 +353,14 @@ function played(state: Played, log: string[]): PageView {
     judgedNow: () => Promise.resolve(state.now),
     keepTo: (origin: string) => {
       log.push(`kept to ${origin}`);
+      state.others.push(...state.opens);
       if (!state.keeps) return Promise.reject(new Error('it goes on'));
       state.keptTo = origin;
       return Promise.resolve();
     },
     keepWithin: (origin: string) => {
       log.push(`kept within ${origin}`);
+      state.others.push(...state.opens);
       return state.keeps ? Promise.resolve() : Promise.reject(new Error('it goes on'));
     },
     letOut: () => notes('let out', undefined),
@@ -636,6 +642,76 @@ test('code-alone: a page that only Chrome knows of stops a code and a way as wel
   await d.gives();
   assert.equal(d.log.at(-1), 'type');
   await d.w.end();
+});
+
+test('code-alone: a window that the page opens while it is being kept is seen before anything is put in', async (t) => {
+  const d = await lab(t);
+  d.state.opens = ['a window'];
+  const put = async (work: Promise<unknown>): Promise<string[]> => {
+    await work.catch((e: unknown) => assert.ok(codeIs('policy_blocked')(e), String(e)));
+    return d.log.splice(0).filter((x) => x === 'goes' || x === 'type');
+  };
+  const goes = (): Promise<void> => Promise.resolve(void d.log.push('goes'));
+  assert.deepEqual(await put(d.browser.within(d.o, SITE, goes)), [], 'the way was begun');
+  d.state.others = [];
+  assert.deepEqual(await put(d.gives()), [], 'the code was typed');
+  [d.state.others, d.state.opens] = [[], []];
+  assert.deepEqual(await put(d.gives()), ['type']);
+  await d.w.end();
+});
+
+test('code-alone: from when a code is to come the page opens no window, also before the page is kept', async () => {
+  const hears = new Map<string, (e: unknown) => void>();
+  const [answers, adopted, closed] = [[] as string[], [] as string[], [] as string[]];
+  const window = { targetId: 'window', type: 'page', browserContextId: 'run', openerId: 'top' };
+  const browser = {
+    on: (name: string, does: (e: unknown) => void) => void hears.set(name, does),
+    send: (method: string) => {
+      if (/^Fetch\.(continue|fail)Request$/.test(method)) answers.push(method.slice(6));
+      return Promise.resolve({ targetInfos: [OWN, window] });
+    },
+  };
+  const sessionOf = (targetInfo: { targetId: string }) => ({
+    ...{ on: () => undefined, detach: () => Promise.resolve() },
+    send: () => Promise.resolve({ frameTree: { frame: { id: targetInfo.targetId } }, targetInfo }),
+  });
+  const page = new EventEmitter();
+  const context = Object.assign(new EventEmitter(), {
+    newPage: () => Promise.resolve(page),
+    newCDPSession: (of: unknown) => Promise.resolve(sessionOf(of === page ? OWN : window)),
+  });
+  Object.assign(page, { context: () => context, isClosed: () => false });
+  const chrome = {
+    whileOpen: (work: Promise<unknown>) => work,
+    publicFor: () => Promise.resolve(context),
+    profile: { browser: () => ({ newBrowserCDPSession: () => Promise.resolve(browser) }) },
+  };
+  const pages = new ChromePages({
+    ...{ clock: new FakeClock(), chromeOf: () => SPACE, why: () => null, born: () => undefined },
+    running: { chrome, need: () => Promise.resolve(chrome) },
+    adopt: (from: OpenTab) => Promise.resolve(adopted.push(from.id) > 0),
+  } as unknown as ChromePagesParts);
+  const o = {
+    ...{ id: 'tab_1', runId: 'run_1', as: 'public', hold: null, page: null as PageView | null },
+    ...{ within: null, codeAt: null as string | null },
+  };
+  o.page = await pages.make(o as unknown as OpenTab, () => true);
+  /** What becomes of the address of a window, and of the window itself. */
+  const opens = async (): Promise<string[]> => {
+    const its = { requestId: 'r1', frameId: 'window', request: { url: `${SITE}/window` } };
+    hears.get('Fetch.requestPaused')?.(its);
+    const made = Object.assign(new EventEmitter(), {
+      ...{ context: () => context, opener: () => Promise.resolve(page), isClosed: () => false },
+      close: () => Promise.resolve(void closed.push('closed')),
+    });
+    context.emit('page', made);
+    await settle();
+    return [answers, adopted, closed].flatMap((all) => all.splice(0));
+  };
+  assert.deepEqual(await opens(), ['continueRequest', 'tab_1'], 'a tab without a code is left alone');
+  o.codeAt = SITE;
+  assert.deepEqual([o.page.keptTo, o.page.refuseWindow()], [null, false], 'the page is kept already');
+  assert.deepEqual(await opens(), ['failRequest', 'closed']);
 });
 
 test('code-alone: the page of a tab that was just closed is waited for until it is gone', async (t) => {

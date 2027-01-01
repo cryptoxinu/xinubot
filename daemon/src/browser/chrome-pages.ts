@@ -296,8 +296,9 @@ async function namesOf(
     return null;
   }
 }
-/** A form is filled in there, a code stands there, or code goes a learned way. */
-const staysAlone = (o: OpenTab): boolean => o.within !== null || o.page?.refuseWindow() === true;
+/** A form is filled in there, code goes a learned way, or a code stands there or is just to come, before the page is kept. */
+const staysAlone = (o: OpenTab): boolean =>
+  o.within !== null || o.page?.refuseWindow() === true || o.codeAt !== null;
 const ownerOf = (runId: string | null): string => runId ?? 'owner';
 const gone = (e: unknown): unknown =>
   e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser opens no tab now');
