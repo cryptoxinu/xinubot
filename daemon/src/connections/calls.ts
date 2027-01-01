@@ -15,6 +15,7 @@ export class Calls {
   readonly #running = new Map<string, Set<Call>>();
   readonly #stops = new Map<string, Promise<void>>();
   readonly #log: () => Logger;
+  #isOver = false;
 
   constructor(log: () => Logger) {
     this.#log = log;
@@ -23,6 +24,7 @@ export class Calls {
   /** `ids`: the account and its suite. */
   run<T>(ids: readonly string[], fn: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const end = new AbortController();
+    if (this.#isOver) end.abort();
     const all = signal === undefined ? end.signal : AbortSignal.any([end.signal, signal]);
     const work = Promise.try(() => fn(all));
     const call: Call = { end, over: work.catch(() => undefined) };
@@ -36,6 +38,15 @@ export class Calls {
     };
     void call.over.then(done);
     return work;
+  }
+
+  /**
+   * At a stop of the daemon: ends everything of every account, and what begins later is ended already. Else a read whose line
+   * is cut by the stop would ask again on a new one. Nobody waits for the end here: what hangs must not hold up the stop.
+   */
+  end(): void {
+    this.#isOver = true;
+    for (const calls of this.#running.values()) for (const c of calls) c.end.abort();
   }
 
   /** Ends everything of this account, then does `more`. Whoever asks meanwhile waits for the same end. */
