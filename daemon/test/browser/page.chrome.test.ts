@@ -36,8 +36,8 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     return t;
   }
   /** In the empty context of a run, the only place in which a page is kept to one site. */
-  const guestTab = async (path: string, body: string): Promise<Tab> =>
-    tab(path, body, undefined, true, await chrome.publicFor('run_1'));
+  const guestTab = async (path: string, body: string, run = 'run_1'): Promise<Tab> =>
+    tab(path, body, undefined, true, await chrome.publicFor(run));
   const refOf = (t: Tab, role: string, name: string): string => {
     const [one, ...more] = t.locate({ role, name });
     assert.ok(one !== undefined && more.length === 0, `${role} ${name}: ${more.length + 1}`);
@@ -682,19 +682,29 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.equal(x.web.hits('www.example.org/leak'), 0);
   });
 
-  test('code-stays: no worker that pages share begins where a page can be kept, and where one can no page is kept', async () => {
+  test('code-stays: no worker of a site begins where a page can be kept, and beside one that pages share none is', async () => {
     x.web.set('/worker.js', { type: 'text/javascript', body: 'addEventListener("fetch", () => undefined);' });
     const begins = `(async () => {
       const at = { scope: '/shares' };
       await ServiceWorkerContainer.prototype.register.call(navigator.serviceWorker, '/worker.js', at);
       await navigator.serviceWorker.register('/worker.js', at);
-      return [(await navigator.serviceWorker.getRegistrations()).length, typeof SharedWorker];
+      return (await navigator.serviceWorker.getRegistrations()).length;
     })()`;
     const guest = await guestTab('/shares', '<title>Shares</title><p>Rates</p>');
-    assert.deepEqual(await guest.page.evaluate(begins), [0, 'undefined']);
+    assert.equal(await guest.page.evaluate(begins), 0);
     await guest.keepTo(`https://${HOST}`);
+    x.web.set('/shared.js', {
+      type: 'text/javascript',
+      body: 'onconnect = (e) => e.ports[0].postMessage(1);',
+    });
+    const shares = await guestTab('/shared', '<title>Shared</title><p>Rates</p>', 'run_2');
+    await shares.page.evaluate(
+      `new Promise((ok) => { (window.w = new SharedWorker('/shared.js')).port.onmessage = () => ok(1); })`,
+    );
+    await assert.rejects(shares.keepTo(`https://${HOST}`), codeIs('policy_blocked'));
+    await chrome.endPublic('run_2');
     const own = await tab('/shares');
-    assert.deepEqual(await own.page.evaluate(begins), [1, 'function']);
+    assert.equal(await own.page.evaluate(begins), 1);
     await assert.rejects(own.keepTo(`https://${HOST}`), codeIs('policy_blocked'));
     await own.page.evaluate(
       'navigator.serviceWorker.getRegistrations().then((all) => Promise.all(all.map((r) => r.unregister())))',

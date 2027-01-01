@@ -29,6 +29,7 @@ import {
   moneyLines,
   paymentFacts,
 } from '../classify.ts';
+import { hasSharedWorker } from '../chrome/no-workers.ts';
 import type { FormAsks, PageFacts } from '../lookup.ts';
 import { commitsIn, isPlaceToLook, kindOf, sumsIn } from '../lookup-words.ts';
 import { bindsIn, placeOf, stakesIn } from '../dialog-words.ts';
@@ -489,6 +490,8 @@ export class Tab {
         if (this.page.workers().includes(worker)) await worker.waitForEvent('close', { timeout: TELL_MS });
       }),
     );
+    // After all of it has its policy, by which it begins no new one.
+    if (await hasSharedWorker(this.page, this.#guard.frame)) throw new XinuError('policy_blocked', NOT_KEPT);
   }
   /** It wanted to open another window, which nobody can watch. */
   refuseWindow(): boolean {

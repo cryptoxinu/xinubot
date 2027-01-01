@@ -243,8 +243,8 @@ export class Chrome {
 
   /**
    * The pages of a run on public sites: no cookie of the profile, and none of another run (rule 38). Those of a device at
-   * home have a way out of their own that leads there alone, so no page of the web is ever beside them (R-732). Nothing
-   * in them outlives its page, so what a guard allows a page is all that leaves.
+   * home have a way out of their own that leads there alone, so no page of the web is ever beside them (R-732). No
+   * service worker begins in them, for no guard of a page would be asked about what it sends.
    */
   publicFor(runId: string, home?: HomeDevice): Promise<BrowserContext> {
     const key = home === undefined ? runId : `${runId} ${home.host} ${home.address}:${home.port}`;

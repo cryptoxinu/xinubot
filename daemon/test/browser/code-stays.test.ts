@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserContext, Page } from 'playwright-core';
-import { NO_SHARED, contextWithoutWorkers, hasNoWorkers } from '../../src/browser/chrome/no-workers.ts';
+import { contextWithoutWorkers, hasNoWorkers } from '../../src/browser/chrome/no-workers.ts';
 import type { BrowserAct } from '../../src/browser/classify.ts';
 import { CodeSites } from '../../src/browser/code-sites.ts';
 import { browserModule } from '../../src/browser/module.ts';
@@ -34,12 +34,26 @@ interface Place {
   there?: object[];
   /** What this Chrome does not know. */
   fails?: string;
+  /** Everything that Chrome has open. */
+  targets?: object[];
 }
+/** What Chrome says of the page itself. */
+const OWN = { targetId: 'top', type: 'page', browserContextId: 'run' };
 /** Where a page stands: nothing that several pages share can begin there, unless the test says otherwise. */
-async function placeOf(cdp: object, { isOpen, there = [] }: Place = {}): Promise<BrowserContext> {
+async function placeOf(
+  cdp: object,
+  { isOpen, there = [], targets = [OWN] }: Place = {},
+): Promise<BrowserContext> {
+  const asks = {
+    send: (method: string) => {
+      assert.equal(method, 'Target.getTargets');
+      return Promise.resolve({ targetInfos: targets });
+    },
+    detach: () => Promise.resolve(),
+  };
   const made = {
-    ...{ newCDPSession: () => Promise.resolve(cdp), addInitScript: () => Promise.resolve() },
-    serviceWorkers: () => there,
+    ...{ newCDPSession: () => Promise.resolve(cdp), serviceWorkers: () => there },
+    browser: () => ({ newBrowserCDPSession: () => Promise.resolve(asks) }),
   } as unknown as BrowserContext;
   return isOpen === true
     ? made
@@ -146,11 +160,8 @@ test('code-stays: each later document of the page is told so before its scripts 
 const SHUTS = ['keepTo', 'keepWithin'] as const;
 
 test('code-stays: a place without workers of a site is made as one, and no other place counts as one', async () => {
-  const [made, scripts]: [object[], unknown[]] = [[], []];
-  const context = {
-    addInitScript: (script: unknown) => Promise.resolve(void scripts.push(script)),
-    serviceWorkers: () => [],
-  } as unknown as BrowserContext;
+  const made: object[] = [];
+  const context = { serviceWorkers: () => [] } as unknown as BrowserContext;
   const browser = {
     newContext: (o?: object) => {
       made.push(o ?? {});
@@ -159,18 +170,8 @@ test('code-stays: a place without workers of a site is made as one, and no other
   };
   assert.equal(hasNoWorkers(context), false, 'nobody has said so yet');
   assert.equal(await contextWithoutWorkers(browser, { acceptDownloads: true }), context);
-  assert.deepEqual([made, scripts], [[{ acceptDownloads: true, serviceWorkers: 'block' }], [NO_SHARED]]);
+  assert.deepEqual(made, [{ acceptDownloads: true, serviceWorkers: 'block' }]);
   assert.equal(hasNoWorkers(context), true);
-
-  // One in which the script could not be put is closed and counts as nothing.
-  let isClosed = false;
-  const half = {
-    addInitScript: () => Promise.reject(new Error('it is gone')),
-    close: () => Promise.resolve(void (isClosed = true)),
-    serviceWorkers: () => [],
-  } as unknown as BrowserContext;
-  await assert.rejects(contextWithoutWorkers({ newContext: () => Promise.resolve(half) }, {}), /it is gone/);
-  assert.deepEqual([isClosed, hasNoWorkers(half)], [true, false]);
 });
 
 test('code-stays: where a worker of the site can begin, or one is there, no page is kept, so no code comes and no way is gone', async () => {
@@ -205,7 +206,7 @@ test('code-stays: Chrome is told to ask no worker of the site for a page that is
 });
 
 /** A page with these parts beside itself, each by the origin that it says it has. */
-async function parted(...parts: string[]) {
+async function partedAt(place: Place, ...parts: string[]) {
   const did: string[] = [];
   const hears = new Map<string, (e: unknown) => void>();
   const partOf = (its: string) => ({
@@ -233,7 +234,7 @@ async function parted(...parts: string[]) {
       return Promise.resolve({ frameTree: { frame: { id: 'top' } } });
     },
   };
-  const context = await placeOf(cdp);
+  const context = await placeOf(cdp, place);
   const page = {
     context: () => context,
     on: (name: string, does: (e: unknown) => void) => void hears.set(name, does),
@@ -248,6 +249,26 @@ async function parted(...parts: string[]) {
   const line = (url: string) => hears.get('websocket')?.({ url: () => url, on: () => undefined });
   return { tab, did, line };
 }
+const parted = (...parts: string[]) => partedAt({}, ...parts);
+
+test('code-stays: while a worker that pages share is at work beside the page, it is not kept and gets nothing', async () => {
+  const shared = (more: object) => ({ targetId: 'w1', type: 'shared_worker', ...more });
+  const REFUSED: [string, object[]][] = [
+    ['one in this run', [OWN, shared({ browserContextId: 'run' })]],
+    ['one of which nobody says where it is', [OWN, shared({})]],
+    ['a page that Chrome does not name', []],
+  ];
+  for (const [what, targets] of REFUSED)
+    for (const shuts of SHUTS) {
+      const x = await partedAt({ targets });
+      await assert.rejects(x.tab[shuts](SITE), codeIs('policy_blocked'), `${shuts}: ${what}`);
+      assert.equal(x.tab.keptTo, null, what);
+      assert.equal(x.did.at(-1), 'worker ended', 'it was asked before all of the page had its policy');
+    }
+  const beside = await partedAt({ targets: [OWN, shared({ browserContextId: 'another run' })] });
+  await beside.tab.keepTo(SITE);
+  assert.equal(beside.tab.keptTo, SITE);
+});
 
 test('code-stays: parts of another site leave the page before the code comes, as do workers, and no line stays open', async () => {
   const x = await parted(SITE, OTHER, 'null');
