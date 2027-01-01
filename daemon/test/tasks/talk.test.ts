@@ -382,7 +382,7 @@ async function oneMoreAfter(
   t: TestContext,
   between: (x: { d: TeachDay; thread: string }) => Promise<(() => void) | undefined> | undefined,
 ) {
-  let meanwhile: (() => void) | undefined;
+  const writer: { meanwhile: (() => void) | undefined } = { meanwhile: undefined };
   const more = proposal({
     ...{ title: 'Rental car', when: 'Whenever I ask for a rental car' },
     sources: [place('Kestrel')],
@@ -390,14 +390,14 @@ async function oneMoreAfter(
   const { d, thread, bot, tell } = await talk(t, {
     writes: (said) => {
       if (!said.includes('Kestrel')) return writes(said);
-      meanwhile?.();
+      writer.meanwhile?.();
       return more;
     },
   });
   await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
   const before = d.task('rental-car');
   assert.ok(before);
-  meanwhile = await between({ d, thread });
+  writer.meanwhile = await between({ d, thread });
   assert.equal(d.question(thread), null);
   bot.decides = (words) => (words.startsWith('Rates at') ? { as: 'task', task: 'rental-car' } : null);
   await tell('Rates at Kestrel too.');

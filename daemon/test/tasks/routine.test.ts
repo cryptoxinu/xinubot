@@ -172,16 +172,26 @@ test('a routine that does another task by now has still done the one before', as
   await y.app.on(ofTask('watch', watch));
   const oats = { id: `tsk-${'2'.repeat(26)}`, name: 'oats', title: 'Oat prices' };
   y.teach(task({ ...oats, when: 'Whenever I ask for oats' }));
+  // Its card comes into this very chat, and after the receipt it would be an answer of its own. So it waits there before.
+  await y.app.put(ofTask('watch', undefined, { task: { name: 'oats', inputs: {}, watch } }));
+  const { waiting } = await y.app.one('watch');
+  assert.ok(waiting);
+  const cards = () =>
+    y.d.rows("SELECT id, kind FROM cards WHERE thread_id = ? AND kind <> 'notice'", y.thread);
+  const before = cards();
   const taught = await justLearnt(y);
   assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(y.d));
 
-  await y.app.put(ofTask('watch', undefined, { task: { name: 'oats', inputs: {}, watch } }));
-  const { waiting } = await y.app.one('watch');
-  if (waiting !== undefined) await y.app.enable(waiting.ref);
+  await y.app.enable(waiting.ref);
   const [now] = y.d.rows(
     "SELECT position FROM cursors WHERE account_id = 'aut:primary/watch' AND stream = 'task'",
   );
   assert.ok(String(now?.['position']).startsWith(oats.id), 'it does the other one from now on');
+  assert.deepEqual(
+    [cards(), y.d.rows('SELECT id FROM task_runs')],
+    [before, []],
+    'only the firing can say so',
+  );
   assert.equal(taught(), null);
 });
 
