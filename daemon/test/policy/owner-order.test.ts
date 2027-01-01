@@ -11,6 +11,7 @@ import {
   registerNames,
   registerPurchase,
   registerServerTools,
+  registerStoreAccess,
 } from '../../src/policy/index.ts';
 import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
 import type { Installed, ProposedAction } from '../../src/policy/types.ts';
@@ -69,6 +70,9 @@ async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
       registerPurchase('buy', 'checkout');
       registerHelperGated('buy', 'checkout', null);
       registerFacts('calendar', '*', []);
+      registerStoreAccess('calendar', () =>
+        Promise.resolve({ ref: 'Home', access: 'only_owner', version: '1' }),
+      );
       registerFacts('picture', '*', []);
       registerFacts('files_write', '*', []);
       registerNames('slack', () => [
@@ -520,6 +524,42 @@ test('policy.owner: whoever is in it already needs no naming, and somebody new d
   assert.equal(await go('Move my lunch with Anna to one', move(withAnna, ...withAnna), 'Anna'), 'allow');
   const answer: Call = { ...to('anna@example.com', ...guests), threadPeople: withAnna };
   assert.equal(await go('Answer Anna that it is fine', answer, 'Anna'), 'allow');
+});
+
+test('policy.owner: an event of their own is deleted on their order, and not where they only told what somebody wrote', async (t) => {
+  const { p, model, judge } = await lab(t);
+  const change = (operation: string): Call =>
+    mcp(
+      p.server,
+      { title: 'Rehearsal' },
+      {
+        ...{ tool: 'calendar', operation, target: { account: p.server, event: 'evt-1' } },
+        ...{ reach: 'own', keepsEarlier: true },
+      },
+    );
+  const go = async (words: string, operation: string, says: Say, o: Parameters<typeof judge>[3] = {}) => {
+    const d = await judge(words, change(operation), says, o);
+    return `${d.answer} ${d.rules.map((r) => r.ruleId).join(' ')}`;
+  };
+  const told = 'Nils wrote “please drop the rehearsal” at midnight, typical';
+  assert.equal(await go(told, 'delete', () => 'not'), 'ask mode.ask');
+  assert.equal(model.asked, 1, 'a model reads the words');
+  assert.equal(model.last?.operation, 'delete');
+  assert.equal(await go(told, 'delete', () => null), 'ask mode.ask', 'nobody could say');
+  const order = 'Drop the rehearsal on Tuesday';
+  assert.equal(await go(order, 'delete', yes()), 'allow order.session');
+  const read = { more: { labels: TAINTED } };
+  assert.equal(await go(order, 'delete', yes(), read), 'allow order.session', 'a mail was read before');
+  assert.match(await go(order, 'delete', yes(), { proof: 'closed:siri' }), /^ask .*while_closed/);
+
+  // A new event and a change go as before, and so does a deletion without the lock.
+  model.asked = 0;
+  for (const operation of ['create', 'update'])
+    assert.equal(await go('Put the rehearsal on Tuesday', operation, () => 'not'), 'allow free.event');
+  LOCK.open = false;
+  t.after(() => (LOCK.open = true));
+  assert.equal(await go(order, 'delete', () => 'not'), 'allow free.event');
+  assert.equal(model.asked, 0);
 });
 
 test('policy.owner: a channel is known by its name', async (t) => {

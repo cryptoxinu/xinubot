@@ -29,6 +29,15 @@ const comesBack = (a: ProposedAction): boolean => a.keepsEarlier === true && nam
 /** The owner is there, or has signed a sheet that names the place, and it is one of the few that go unasked (R-608). */
 const isOneOfFew = (c: Case): boolean => (c.run.attended || c.run.mandate !== undefined) && isOfFew(c);
 const EVENT: Item = { item: 'event', holds: comesBack, now: isOneOfFew };
+/**
+ * With the lock on, an event goes only on the owner's order, which a model reads: they can have told no more than what
+ * somebody wrote (R-608, point 12). Work of a mandate goes by the sheet that they signed, as before (R-703, point 7). The row
+ * stays, so that it is still read who sees the calendar.
+ */
+const GONE_EVENT: Item = {
+  ...EVENT,
+  now: (c) => (c.run.mandate !== undefined || !requiresProof(c.t)) && isOneOfFew(c),
+};
 /** A file at a service, by an account that the owner has let edit. The tool names it only then. */
 const isOnline = ({ target }: ProposedAction): boolean => target['online'] === true;
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
@@ -49,7 +58,7 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['bear.change', { item: 'note', holds: comesBack }],
   ['calendar.create', EVENT],
   ['calendar.update', EVENT],
-  ['calendar.delete', EVENT],
+  ['calendar.delete', GONE_EVENT],
   ['reminders.create', { item: 'reminder' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
