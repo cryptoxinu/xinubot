@@ -46,25 +46,31 @@ extension EnvironmentValues {
 struct FollowLine: View {
   let run: RunStatus
   let thread: ThreadRecord?
+  /// So many seconds of work are a while.
+  var long: TimeInterval = 20
   @Environment(\.runFollower) private var follower
   @State private var isLong = false
-  private static let long: TimeInterval = 20
 
   var body: some View {
     if let follower, let thread {
-      Group {
-        if follower.isFollowing(run.id) {
-          FootButton("Stop following", id: "run.unfollow") { Task { await follower.stop(run.id) } }
-        } else if isLong {
-          FootButton("Follow on the Lock Screen", id: "run.follow") {
-            let one = FollowedRun(run: run.id, thread: thread.id, state: run.state)
-            Task { await follower.follow(one) }
+      // Not a `Group`: with nothing in it yet there would be no view to hold the task that lets the button come.
+      VStack(alignment: .leading, spacing: 0) {
+        Group {
+          if follower.isFollowing(run.id) {
+            FootButton("Stop following", id: "run.unfollow") {
+              Task { await follower.stop(run.id) }
+            }
+          } else if isLong {
+            FootButton("Follow on the Lock Screen", id: "run.follow") {
+              let one = FollowedRun(run: run.id, thread: thread.id, state: run.state)
+              Task { await follower.follow(one) }
+            }
           }
         }
+        .padding(.top, Space.s)
       }
-      .padding(.top, Space.s)
       .task(id: run.id) {
-        let left = Self.long - Date().timeIntervalSince(Date(millis: run.startedAt))
+        let left = long - Date().timeIntervalSince(Date(millis: run.startedAt))
         isLong = left <= 0
         guard !isLong, (try? await Task.sleep(for: .seconds(left))) != nil else { return }
         isLong = true

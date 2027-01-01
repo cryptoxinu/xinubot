@@ -46,6 +46,7 @@ public struct ThreadScreen: View {
   @Environment(\.ownFind) private var ownFind
   @Environment(KeptViewsModel.self) private var keptViews: KeptViewsModel?
   @State private var dropped: [URL] = []
+  @State private var textOrders = TextOrderMessages()
   /// The talk that is being saved as a file.
   @State private var saving: ThreadId?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -111,7 +112,9 @@ public struct ThreadScreen: View {
         VStack(spacing: Space.s) {
           if let line = stage.done { DoneBanner(stage: stage, line: line) }
           if let orders = workspace.textSigning, !isBlocked {
-            TextOrderReminder(orders: orders, stage: stage, thread: model.id, workspace: workspace)
+            TextOrderReminder(
+              orders: orders, found: textOrders, stage: stage, thread: model.id,
+              workspace: workspace)
           }
           if isBlocked {
             Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
@@ -127,6 +130,11 @@ public struct ThreadScreen: View {
             ) { toEnd() }
           }
         }
+        .modifier(
+          FindsTextOrders(
+            orders: isBlocked ? nil : workspace.textSigning, stage: stage, thread: model.id,
+            workspace: workspace, found: $textOrders)
+        )
         .background { fade }
       }
       .background(Tint.canvas)

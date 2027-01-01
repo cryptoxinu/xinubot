@@ -740,6 +740,62 @@ import XinuVerify
   }
 
   #if os(macOS)
+    /// At first the talk shows nothing of the order. It has to look for it all the same.
+    @Test func aWaitingOrderIsToldInTheTalkThatAskedForIt() async throws {
+      let it = try await scene()
+      let time = it.workspace.now().millis
+      let message = await it.demo.daemon.id("msg")
+      let talks = [Samples().thread, await it.demo.daemon.id("thr")]
+      for id in talks {
+        await it.demo.daemon.add(
+          thread: ThreadRecord(
+            id: id, bot: "poppy", space: "personal", title: "Studio", sessionNo: 1,
+            labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
+            createdAt: time))
+      }
+      await it.demo.daemon.add(
+        message: MessageRecord(
+          id: message, threadId: talks[0], role: .owner, source: .owner,
+          blocks: [.text(TextBlock(text: "Text the studio that we open at ten."))],
+          clientOpId: UUID().uuidString.lowercased(), origin: .owner, createdAt: time))
+      try await eventually("the message and the other talk are here") {
+        let isThere = try await it.workspace.store.thread(talks[1], limit: 1).thread != nil
+        return try await it.workspace.store.talks(of: [message]).found == [talks[0]] && isThere
+      }
+      let to = TextWorkDestination(
+        account: "Messages", binding: 1, chat: "studio", participants: ["studio@example.org"],
+        group: false)
+      let order = TextWorkOrder(
+        orderId: "once", workId: "opening", revision: 1, messageId: message,
+        workDigest: sha256Hex("plan"), scope: .once, bot: "poppy", space: "personal",
+        account: to.account, binding: to.binding, chat: to.chat, participants: to.participants,
+        group: to.group, purpose: "Text the studio that we open at ten.", perRun: 1, perDay: 1,
+        issuedAt: time, expiresAt: time + 3_600_000, epoch: 1, deviceId: it.workspace.deviceId,
+        destinations: [to], timeZone: "America/New_York", total: 1)
+      let card = TextWorkCard(ordered: true, order: order, state: .pending)
+      await it.demo.daemon.turn {
+        $0.beside = { _, path, _ in
+          guard path == "/text-orders" else { return nil }
+          return try JSONEncoder().encode(TextWorkList(orders: [card]))
+        }
+      }
+      it.workspace.textOrders.signingEnabled = true
+      try await it.workspace.refreshTextOrders()
+      try #require(it.workspace.textOrders.needsReview(card))
+
+      let face = BotFace(slug: "poppy", name: "Poppy")
+      let pages = talks.map { talk in
+        PageWindow(
+          ThreadScreen(
+            talk, bot: face, state: .idle, threads: [], stage: it.stage, workspace: it.workspace,
+            openThread: { _ in }, openBot: {}))
+      }
+      try await eventually("its own talk offers the signature") {
+        pages[0].find("text_order.review") != nil
+      }
+      #expect(pages[1].find("text_order.review") == nil)
+    }
+
     @Test func aShortAttemptNeedsNoButton() {
       let page = PageWindow(AttemptWords(words: "One\nTwo\nThree\nFour"), width: 300)
       #expect(page.find("attempts.request") != nil)

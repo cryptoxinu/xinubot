@@ -105,6 +105,27 @@ import XinuStore
       #expect(!requests.contains { $0.path.hasSuffix("/decision") || $0.path.hasSuffix("/answer") })
     }
 
+    /// The line is empty until the work has taken a while. It has to come then, with nothing else on the page changing.
+    @Test func workThatTakesAWhileCanBeFollowed() async throws {
+      let (demo, workspace) = try await open()
+      let thread = try #require(await demo.daemon.threads.first { $0.archivedAt == nil })
+      let id = await demo.daemon.id("run")
+      await demo.daemon.run(id, .running, in: thread.id)
+      try await eventually("the run is here") {
+        try await workspace.store.thread(thread.id, limit: 1).run?.id == id
+      }
+      let run = try #require(try await workspace.store.thread(thread.id, limit: 1).run)
+      let follower = RunFollower(isFollowing: { _ in false }, follow: { _ in }, stop: { _ in })
+      func page(_ long: TimeInterval) -> PageWindow {
+        PageWindow(
+          FollowLine(run: run, thread: thread, long: long).environment(\.runFollower, follower))
+      }
+      let short = page(3_600)
+      let long = page(0)
+      try await eventually("the button comes") { long.find("run.follow") != nil }
+      #expect(short.find("run.follow") == nil)
+    }
+
     /// Drive the same destination that onOpenURL sets, including a cold roster after unlock.
     @Test func onlyTheFollowedRunsCardOpensAfterUnlock() async throws {
       let (demo, _) = try await open()

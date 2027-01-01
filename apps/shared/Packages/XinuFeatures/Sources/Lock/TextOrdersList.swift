@@ -61,53 +61,71 @@ struct TextOrderReview: View {
   }
 }
 
+/// The messages of one talk that ordered texts which still wait for the owner.
+struct TextOrderMessages {
+  var thread: ThreadId?
+  var messages: Set<MessageId> = []
+}
+
 struct TextOrderReminder: View {
   let orders: TextOrders
+  let found: TextOrderMessages
   let stage: Stage
   let thread: ThreadId
   let workspace: Workspace
-  @State private var conversation: ThreadId?
-  @State private var messages: Set<MessageId> = []
 
   var body: some View {
-    let waiting = orders.cards.filter { orders.needsReview($0) }
-    Group {
-      if conversation == thread,
-        let card = waiting.first(where: { messages.contains($0.order.messageId) })
-      {
-        Banner(Text(verbatim: orders.explanation(card))) {
-          TextOrderReview(card: card, stage: stage)
-        }
-        .padding(.horizontal, Space.composer)
-      } else if orders.couldNotRead && workspace.link.isLive {
-        Banner(Text("Your Mac couldn’t show the latest text orders.")) {
-          WordButton("Check again", .ink, id: "text_order.check") {
-            Task {
-              do { try await workspace.refreshTextOrders() } catch {
-                stage.problem = Words.problem(error)
-              }
+    if found.thread == thread,
+      let card = orders.waiting.first(where: { found.messages.contains($0.order.messageId) })
+    {
+      Banner(Text(verbatim: orders.explanation(card))) {
+        TextOrderReview(card: card, stage: stage)
+      }
+      .padding(.horizontal, Space.composer)
+    } else if orders.couldNotRead && workspace.link.isLive {
+      Banner(Text("Your Mac couldn’t show the latest text orders.")) {
+        WordButton("Check again", .ink, id: "text_order.check") {
+          Task {
+            do { try await workspace.refreshTextOrders() } catch {
+              stage.problem = Words.problem(error)
             }
           }
         }
-        .padding(.horizontal, Space.composer)
       }
+      .padding(.horizontal, Space.composer)
     }
-    .task(id: [thread] + waiting.map(\.order.messageId)) {
-      var found: Set<MessageId> = []
+  }
+}
+
+/// Looks for what `TextOrderReminder` shows. It belongs on a view that is always there: the reminder is nothing until
+/// this has found something, and a task on nothing never starts.
+struct FindsTextOrders: ViewModifier {
+  let orders: TextOrders?
+  let stage: Stage
+  let thread: ThreadId
+  let workspace: Workspace
+  @Binding var found: TextOrderMessages
+
+  func body(content: Content) -> some View {
+    let waiting = orders?.waiting.map(\.order.messageId) ?? []
+    content.task(id: [thread] + waiting) {
+      guard !waiting.isEmpty else { return }
+      var messages: Set<MessageId> = []
       do {
-        for card in waiting {
-          let id = card.order.messageId
-          if try await workspace.store.talks(of: [id]).found.contains(thread) { found.insert(id) }
+        for id in waiting {
+          let talks = try await workspace.store.talks(of: [id]).found
+          if talks.contains(thread) { messages.insert(id) }
         }
         try Task.checkCancellation()
-        conversation = thread
-        messages = found
+        found = TextOrderMessages(thread: thread, messages: messages)
       } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
     }
   }
 }
 
 extension TextOrders {
+  fileprivate var waiting: [TextWorkCard] { cards.filter { needsReview($0) } }
+
   fileprivate func explanation(_ card: TextWorkCard) -> String {
     if interrupted.contains(card.order.orderId) {
       return "Your Mac didn’t confirm this text order. Review it to finish."
