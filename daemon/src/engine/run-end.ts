@@ -7,6 +7,7 @@ import { endLegs } from './go-on.ts';
 import { putNotice } from './health.ts';
 import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
 import { dropPlanWait } from './plan-busy.ts';
+import { dropPlansAsked } from './plans-asked.ts';
 import { writeOrigin } from './origin.ts';
 import {
   byOwner,
@@ -139,6 +140,9 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     dropPlanWait(t, run.id);
   });
   tried(() => {
+    dropPlansAsked(t, run.id);
+  });
+  tried(() => {
     endLegs(e, t, run, ended);
   });
   tried(() => {
@@ -246,6 +250,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   if (unread) queueNext(e, t, run.threadId);
   dropWordWaits(t, ended.id);
   dropPlanWait(t, ended.id);
+  dropPlansAsked(t, ended.id);
   endLegs(e, t, run, ended);
   tellAbove(e, t, ended);
   linkHooks()?.ended(t, ended);

@@ -3,6 +3,7 @@ import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
 import { isBelow } from '../engine/links.ts';
 import { PLAN_BUSY, PLAN_QUOTA, quotaRetry } from '../engine/plan-busy.ts';
+import { notePlanAsked } from '../engine/plans-asked.ts';
 import { findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
@@ -288,6 +289,11 @@ export class Worker implements RunWorker {
         const asked = way?.ref ?? talk.chain[0];
         if (on === 'runtime' && asked !== undefined && this.#p.passesOver?.(run, asked, talk.chain) === true)
           return Promise.resolve({ fellBack: turnedDown([asked]) });
+        // Before its program is started: one that never becomes ready has been asked too, and who comes next is compared
+        // with it (R-148).
+        const { provider, profile } = asked ?? {};
+        if (on === 'runtime' && provider !== undefined && profile !== undefined)
+          ctx.commit((t) => notePlanAsked(t, run.id, { provider, profile, at: clock.now() }));
         return this.#driveLane(ctx, screen, on, { ...shared, ...o, talk, way, fallback: on === 'runtime' });
       };
       let first = await drive(lane, { history, begins: tail?.runId === run.id });

@@ -1,3 +1,4 @@
+import { type Asked, plansAsked } from '../engine/plans-asked.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { ModelRef, PlanRuntime } from '../models/types.ts';
 import { unique } from './context.ts';
@@ -9,18 +10,14 @@ import { unique } from './context.ts';
 export const hasActed = (r: Reader, runId: string): boolean =>
   r.prepare("SELECT 1 FROM steps WHERE run_id = ? AND kind = 'tool' LIMIT 1").get([runId]) !== undefined;
 
-/** A sign-in that a run has asked for its own answer. */
-export interface Asked {
-  provider: string;
-  profile: string;
-  at: number;
-}
 /**
- * The sign-ins that this run has asked, the last one first: every turn has its row before its prompt goes out. Only its
- * own turns count, which belong to a session. A question beside them can go to another account and moves nothing.
+ * The accounts that this run has asked, the last one first. The worker notes each before its program is started, and every
+ * turn there has its row, which says when it was last asked. Only its own turns count, which belong to a session: a
+ * question beside them can go to another account and moves nothing. What only has a row is from before there were notes.
  */
-export const askedBy = (r: Reader, runId: string): Asked[] =>
-  r
+export function askedBy(r: Reader, runId: string): Asked[] {
+  const noted = plansAsked(r, runId);
+  const turns = r
     .prepare(
       `SELECT x.provider, x.profile, x.created_at FROM reservations x JOIN steps s ON s.id = x.step_id
        WHERE x.run_id = ? AND x.profile IS NOT NULL AND s.session_id IS NOT NULL ORDER BY x.rowid DESC`,
@@ -30,6 +27,12 @@ export const askedBy = (r: Reader, runId: string): Asked[] =>
       ...{ provider: String(x['provider']), profile: String(x['profile']) },
       at: Number(x['created_at']),
     }));
+  const isSame = (a: Asked, b: Asked): boolean => a.provider === b.provider && a.profile === b.profile;
+  return [
+    ...noted.map((x) => ({ ...x, at: Math.max(x.at, turns.find((y) => isSame(x, y))?.at ?? 0) })),
+    ...turns.filter((y) => !noted.some((x) => isSame(x, y))),
+  ];
+}
 
 interface Parts {
   runtimeOf: (ref: ModelRef) => PlanRuntime | null;

@@ -21,6 +21,7 @@ import {
   PERSONAL,
   type PlanAccounts,
   SPARE,
+  accountOf,
   accountsPage,
   allows,
   limitFrames,
@@ -590,14 +591,24 @@ test('accounts.left_all_full: with Manual and nobody put first, two accounts at 
 
 /**
  * Hard work, with the model left to Automatic: only the second account has the strong model, so that one is asked first,
- * and it is at its limit. The run rests then, or the first account has answered.
+ * and it is at its limit, or with `hangs` its program does not become ready the first time. The run rests then, or the
+ * first account has answered.
  */
-async function strongerSecond(t: TestContext, mode: 'manual' | 'automatic', o: { isOne?: true } = {}) {
+async function strongerSecond(
+  t: TestContext,
+  mode: 'manual' | 'automatic',
+  { hangs = false, ...o }: { isOne?: true; hangs?: boolean } = {},
+) {
   const steps = {
     [PERSONAL]: [answers('From Personal.')],
-    [BACKUP]: [limited(HOUR), answers('From Backup.')],
+    [BACKUP]: [...(hangs ? [] : [limited(HOUR)]), answers('From Backup.')],
   };
-  const d = await planAccounts(t, steps, { ...o, model: { [PERSONAL]: SONNET, [BACKUP]: OPUS } });
+  const d = await planAccounts(t, steps, {
+    ...{ ...o, model: { [PERSONAL]: SONNET, [BACKUP]: OPUS } },
+    ...(hangs ? { startupMs: 2_000 } : {}),
+  });
+  const isFirstStart = (account: string): boolean => d.asked().filter((a) => a === account).length === 1;
+  if (hangs) d.probe.hangsAt = (opts) => accountOf(opts) === BACKUP && isFirstStart(BACKUP);
   standsSecond(d, BACKUP);
   await switching(d, mode);
   const threadId = await leftToAutomatic(d, null);
@@ -618,9 +629,16 @@ const STAYS = [
   { what: 'with one login twice', mode: 'automatic', isOne: true },
   { what: 'with a login that nobody knows', mode: 'automatic', isUnnamed: true },
 ] as const;
-for (const { what, mode, ...as } of STAYS)
-  test(`accounts.left_stronger: the second account was asked first and is at its limit; ${what} the run waits for it`, async (t) => {
-    const { d, begins, next } = await strongerSecond(t, mode, 'isOne' in as ? { isOne: true } : {});
+const ENDS = [
+  { name: 'left_stronger', how: 'is at its limit', hangs: false },
+  { name: 'left_hung', how: 'its program does not become ready', hangs: true },
+] as const;
+for (const { what, mode, name, how, hangs, ...as } of ENDS.flatMap((e) => STAYS.map((s) => ({ ...e, ...s }))))
+  test(`accounts.${name}: the second account was asked first and ${how}; ${what} the run waits for it`, async (t) => {
+    const { d, begins, next } = await strongerSecond(t, mode, {
+      hangs,
+      ...('isOne' in as ? { isOne: true } : {}),
+    });
     if ('isUnnamed' in as) isAt(d, PERSONAL, UNNAMED);
     // What the owner had put first before the run has no say in what may follow the one that it has asked.
     await useFirst(d, PERSONAL);
@@ -635,6 +653,11 @@ for (const { what, mode, ...as } of STAYS)
     await until('the second account has gone on', () => stateOf(d, run) === 'succeeded', 20_000);
     assert.deepEqual(d.asked(), [BACKUP, BACKUP]);
     assert.deepEqual(saidIn(d, run), ['From Backup.']);
+    assert.deepEqual(
+      d.rows("SELECT key FROM meta WHERE key GLOB 'plans_asked:*'"),
+      [],
+      'the note went with the run',
+    );
   });
 
 test('accounts.left_stronger_moves: to another login that is known the run goes on, with Automatic', async (t) => {
@@ -649,13 +672,13 @@ test('accounts.left_stronger_tap: only what the owner puts first after the limit
   const { d, begins, next } = await strongerSecond(t, 'manual');
   const { run } = await begins();
   assert.ok(waitsForLimit(d, run));
-  // A question beside the turn was answered by the first account. That is no turn of the run there.
+  // A question beside the turn is answered by the first account, and later than the tap. That is no turn of the run.
   d.store.tx((tx) =>
     tx
       .prepare(
         `INSERT INTO reservations (id, run_id, step_id, attempt, limits, amount_micro, price_version, provider, model,
            profile, state, created_at)
-         SELECT 'rsv_beside', run_id, 'quiet:beside', 0, '[]', 0, 0, ?, model, ?, 'released', created_at + 1
+         SELECT 'rsv_beside', run_id, 'quiet:beside', 0, '[]', 0, 0, ?, model, ?, 'released', created_at + 120000
          FROM reservations WHERE run_id = ? LIMIT 1`,
       )
       .run([slugOf(PERSONAL), PERSONAL, run]),

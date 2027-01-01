@@ -10,6 +10,7 @@ import { LEASE_MS } from './lease.ts';
 import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sweepPlanWaits } from './plan-busy.ts';
+import { sweepPlansAsked } from './plans-asked.ts';
 import { sentByEngine } from './registry.ts';
 import {
   PARKED,
@@ -53,6 +54,7 @@ export function recover(e: Engine, t: Tx): Recovered {
   const crashedOnPlan = new Set(reconcilePlanTurns(t));
   // An owner-first wait mark whose run has ended or is gone will never wake again, so it goes here too (R-637 point 5).
   sweepPlanWaits(t);
+  sweepPlansAsked(t);
 
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {

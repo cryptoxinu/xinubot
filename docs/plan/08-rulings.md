@@ -1511,7 +1511,7 @@ the owner turns it on. Nobody hops to a profile that shares the same allowance, 
   reads why. A plan is compared only with those that are asked before it, so the first one is compared with none. When all
   of them are at their limits it stays, and the run waits for its time of reset. What a run has asked already stands before
   what it has not, wherever the order has it: when its model led to the second plan first, the first plan may take over only
-  by this rule too. What the owner puts first after that stands before all of them.
+  by this rule too. A plan counts as asked before its program is started, also when that never becomes ready. What the owner puts first after that stands before all of them.
 - **What neither setting lifts:** the next plan must be allowed by signature for that space, which on the computer of
   another person means the person's own (R-248). It must carry the signed word that nothing is paid beside it. It is never a
   key that is paid by use: that stands in the owner's list or is not asked. It is signed in, not paused, and its program is

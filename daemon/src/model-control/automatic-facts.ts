@@ -1,5 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import { leftToday } from '../engine/budget.ts';
+import type { Asked } from '../engine/plans-asked.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ofTree, spent } from '../engine/usage.ts';
@@ -14,7 +15,7 @@ import { itemsInForce, runLimit } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import { type SaidTo, saidTo } from '../runtime/input.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
-import { type Asked, askedBy } from '../runtime/same-account.ts';
+import { askedBy } from '../runtime/same-account.ts';
 import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';

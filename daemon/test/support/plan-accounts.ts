@@ -104,9 +104,18 @@ export async function planAccounts(
     isOne?: true;
     /** The one model of each plan, or that of each account. Automatic takes only one of a family that it knows. */
     model?: string | Readonly<Record<string, string>>;
+    /** So long a program may take until it is there. */
+    startupMs?: number;
   } = {},
 ): Promise<PlanAccounts> {
-  const { accounts = [PERSONAL, BACKUP], keys = [], native = [], tools, model: given = 'main' } = o;
+  const {
+    accounts = [PERSONAL, BACKUP],
+    keys = [],
+    native = [],
+    tools,
+    model: given = 'main',
+    startupMs,
+  } = o;
   const modelAt = (account: string): string =>
     typeof given === 'string' ? given : (given[account] ?? 'main');
   const turn = new Map<string, number>();
@@ -139,6 +148,7 @@ export async function planAccounts(
       return claudePlanModule({
         ...{ transport: probe, loginRoot: logins, executable: claudeProgram(dirname(root)) },
         workDir: (thread) => join(root, 'claude', 'work', thread),
+        ...(startupMs === undefined ? {} : { startupMs }),
       });
     },
   });
