@@ -34,7 +34,7 @@ struct VaultFileView: View {
         VStack(spacing: Space.s) {
           ForEach(Array(pages.enumerated()), id: \.offset) { number, page in
             Image(decorative: page, scale: 1).resizable().scaledToFit()
-              .clipShape(.rect(cornerRadius: Corner.tileSmall))
+              .clipped(to: .tileSmall)
               .keptOutOfPictures()
               .accessibilityElement(children: .ignore)
               .accessibilityLabel(Text(verbatim: Self.said(number, of: pages.count)))
