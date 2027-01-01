@@ -338,7 +338,8 @@ test('session_search.near: the messages beside one are read from it on, however 
   const { value } = await call(x, thread, 'session_search', 'around', middle);
   assert.deepEqual(texts(value['messages'], 'text'), ['Quokka 1', 'Numbat 2', 'Quokka 2', 'Numbat 3']);
 
-  const beside = asked.filter((sql) => /ORDER BY m\.n/.test(sql));
+  // Those that read on from a message. Which of the few that they gave are open to the run is asked by their ids.
+  const beside = asked.filter((sql) => /m\.n [<>] \?[^]*ORDER BY m\.n/.test(sql));
   assert.equal(beside.length, 2);
   for (const sql of beside) {
     const plan = readTx((r) => r.prepare(`EXPLAIN QUERY PLAN ${sql}`).all());

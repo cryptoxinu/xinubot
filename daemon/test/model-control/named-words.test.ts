@@ -4,6 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { asBefore } from '../../src/model-control/named.ts';
 import type { KnownKind } from '../../src/models/facts.ts';
 import { findRun } from '../../src/engine/rows.ts';
+import { givenTo, wasGiven } from '../../src/model-control/chosen-at.ts';
 import { registerCodeWork } from '../../src/runtime/code-work.ts';
 import { noteDecline } from '../../src/runtime/declined.ts';
 import { entriesFromRows } from '../../src/runtime/input.ts';
@@ -413,6 +414,40 @@ test('named.again: an order for an agent goes to the very model that it went to 
   d.script.check();
 });
 
+/** The owner takes back what they chose last for this talk. */
+async function takesBack(d: WholeDaemon, threadId: string): Promise<void> {
+  const [last] = d.rows(
+    "SELECT id FROM model_changes WHERE scope_id = ? AND state = 'applied' ORDER BY rowid DESC",
+    threadId,
+  );
+  await d.phone.change('POST', '/models/everyone/undo', { id: String(last?.['id']) });
+}
+test('named.given: a model that was chosen after a refusal counts also once it is taken back, and one from before never does', async (t) => {
+  const d = await threeModels(t, [by('main')]);
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, BOAT, 'succeeded');
+  const order = d.store.readTx((r) => findRun(r, lastRun(d, id)));
+  assert.ok(order);
+  const given = () => d.store.readTx((r) => [givenTo(r, order)?.model ?? null, wasGiven(r, order)]);
+  await choosesFor(d, id, fixed(PLAIN));
+  d.later(10);
+  d.store.tx((tx) => {
+    noteDecline(tx, order.id, { declined: 'provider', ref: main, at: d.host.clock.now() });
+  });
+  assert.deepEqual(given(), [null, false]);
+  d.later(10);
+  await takesBack(d, id);
+  assert.deepEqual(given(), [null, false], 'chosen before the refusal, and only taken back after it');
+
+  await choosesFor(d, id, fixed(PLAIN));
+  assert.deepEqual(given(), ['plain-1', true]);
+  d.later(10);
+  await takesBack(d, id);
+  assert.deepEqual(given(), [null, true], 'nobody has the order now, and its first name opens nothing');
+  d.script.check();
+});
+
 const LOOKS: Turn['events'] = [
   { stall_ms: 1_000 },
   { tool_call: { name: 'tool_search', args: { op: 'search', query: 'boats' } } },
@@ -420,10 +455,11 @@ const LOOKS: Turn['events'] = [
 ];
 const ITS_OTHER = { profile: accountId('') };
 // The one that the owner taps on is of the agent that the words of the order name, so those words alone would let it go on.
-for (const [what, only, isLeft, goesOn] of [
-  ['the bot is given another agent while it is at work, it is asked nothing more', ITS_OTHER, false, false],
-  ['the talk is left to Automatic beside that, it is asked nothing more either', ITS_OTHER, true, false],
-  ['the bot is given the agent that it is of, it goes on', { profile: ITS_ID }, false, true],
+for (const [what, only, beside, goesOn] of [
+  ['the bot is given another agent while it is at work, it is asked nothing more', ITS_OTHER, null, false],
+  ['the talk is left to Automatic beside that, it is asked nothing more either', ITS_OTHER, 'left', false],
+  ['the tap is taken back beside that, it is asked nothing more either', ITS_OTHER, 'undone', false],
+  ['the bot is given the agent that it is of, it goes on', { profile: ITS_ID }, null, true],
 ] as const)
   test(`named.given: when a turned-down order was given to another model and ${what}`, async (t) => {
     const modelClock = new FakeClock();
@@ -445,7 +481,11 @@ for (const [what, only, isLeft, goesOn] of [
     assert.equal(choices.mayWork(run, of(other)), true);
 
     await keep(d, only);
-    if (isLeft) {
+    if (beside === 'undone') {
+      d.later(10);
+      await takesBack(d, id);
+    }
+    if (beside === 'left') {
       d.later(10);
       const choice = { refs: [], mode: 'automatic' };
       await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });

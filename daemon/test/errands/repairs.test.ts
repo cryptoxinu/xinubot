@@ -25,7 +25,7 @@ import {
   playedForms,
   sends,
 } from '../support/played-forms.ts';
-import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { type Seen, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { finds } from '../support/spellings.ts';
 import { purges } from '../support/strangers.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -246,19 +246,27 @@ test('errand.purge: a forgotten form is known again at its address, also when th
   );
 });
 
-/** The owner sends these files with the words that ask for the form. Gives their digests. */
-async function asksWithFiles(d: Day, names: readonly string[]): Promise<string[]> {
-  const all = names.map((name) => ({ name, bytes: new TextEncoder().encode(`%PDF-1.4 ${name}`) }));
+/** The owner sends these files with these words. */
+async function sendsWith(
+  d: Day,
+  text: string,
+  all: readonly { name: string; bytes: Uint8Array }[],
+): Promise<JsonObject> {
   for (const { bytes } of all)
     await d.phone.raw('POST', '/blobs', bytes, { headers: { 'content-type': 'application/pdf' } });
   const blocks = [
-    { type: 'text', text: asksFor(AT), inputKind: 'typed' },
+    { type: 'text', text, inputKind: 'typed' },
     ...all.map(({ name, bytes }) => ({
       ...{ type: 'attachment', blob: sha256Hex(bytes), name, mediaType: 'application/pdf' },
       ...{ size: bytes.length, inputKind: 'attached' },
     })),
   ] as unknown as JsonObject[];
-  await d.phone.change('POST', `/threads/${d.talk}/messages`, { blocks });
+  return d.phone.change('POST', `/threads/${d.talk}/messages`, { blocks });
+}
+/** The same with the words that ask for the form. Gives the digests of the files. */
+async function asksWithFiles(d: Day, names: readonly string[]): Promise<string[]> {
+  const all = names.map((name) => ({ name, bytes: new TextEncoder().encode(`%PDF-1.4 ${name}`) }));
+  await sendsWith(d, asksFor(AT), all);
   return all.map(({ bytes }) => sha256Hex(bytes));
 }
 const deck = (upload: NonNullable<PlayedSite['upload']>): PlayedSite => ({
@@ -266,14 +274,14 @@ const deck = (upload: NonNullable<PlayedSite['upload']>): PlayedSite => ({
   ...{ press: () => ({ page: 1, status: 200 }), upload },
 });
 const digestOf = (name: string): string => sha256Hex(new TextEncoder().encode(`%PDF-1.4 ${name}`));
-/** The bot puts this file on the sheet, asks for the signature and gives it to the page. */
-const gives = (name: string): Do[] => [
+/** The bot puts this file into the first field that it was shown. */
+const plans = (file: string): Do =>
   goes('plan', (seen) => {
     const field = /"id":"(f[0-9a-f]{20})"/.exec(JSON.stringify(seen.blocks).replaceAll('\\', ''))?.[1];
-    return { lines: [{ field: field ?? assert.fail('no field was shown'), file: digestOf(name) }] };
-  }),
-  ...[goes('ask'), goes('fill')],
-];
+    return { lines: [{ field: field ?? assert.fail('no field was shown'), file }] };
+  });
+/** It puts this file on the sheet, asks for the signature and gives it to the page. */
+const gives = (name: string): Do[] => [plans(digestOf(name)), ...[goes('ask'), goes('fill')]];
 /** Signs the sheet with this number, with "Send it" ticked, as soon as it is there. */
 async function signsNext(d: Day, n: number): Promise<string> {
   const sheets = (): Record<string, unknown>[] =>
@@ -321,6 +329,44 @@ test('release.file: a file that went up goes up once, also when another one was 
   await until('the run is over', () => d.rows("SELECT 1 FROM runs WHERE state = 'succeeded'").length > 0);
   assert.deepEqual(given(), [a, b], story(d));
 });
+
+// The page takes less than this file has, so that a plan with it says how large it is.
+for (const [what, isNamed] of [
+  ['for another model that never answered is not here, and nothing is said of it', true],
+  ['for nobody alone is looked at as ever', false],
+] as const)
+  test(`named.errand: in the plan of a form a file that came with words ${what}`, async (t) => {
+    const bytes = new TextEncoder().encode('%PDF-1.4 '.padEnd(4096, 'x'));
+    const file = sha256Hex(bytes);
+    const breaks: Do = () => ({ events: [{ error: { code: 'provider_error', status: 400 } }] });
+    const field = { ref: 'e6', label: 'Deck', type: 'file', maxSize: '1KB' };
+    const site: PlayedSite = { pages: [{ text: FREE, fields: [field] }], press: () => ({ page: 0 }) };
+    const d = await dayOf(t, site, [
+      breaks,
+      open,
+      plans(file),
+      goes('plan', () => ({ files: [file] })),
+      ends,
+    ]);
+    d.script.script.answer = nothingToKeep;
+    const sent = await sendsWith(d, 'Keep this deck.', [{ name: 'deck.pdf', bytes }]);
+    const [runId, messageId] = [sent['runId'] as string, sent['messageId'] as string];
+    assert.equal(await d.settled(runId), 'failed', story(d));
+    if (isNamed)
+      d.store.tx((tx) =>
+        tx.prepare('UPDATE runs SET named = ? WHERE id = ?').run([JSON.stringify([messageId]), runId]),
+      );
+    await d.ask(d.talk, asksFor(AT));
+    const told = JSON.stringify(d.script.seen.map((s) => s.blocks));
+    for (const [said, isSaid] of [
+      [/this file is not here any more/, isNamed],
+      [/there is no such file here/, isNamed],
+      [/this file is 4 KB and the page takes at most 1 KB/, !isNamed],
+    ] as const)
+      assert.equal(said.test(told), isSaid, `${String(said)}\n${told.slice(-3000)}`);
+    const [errand] = d.rows('SELECT plan FROM errands');
+    assert.equal(String(errand?.['plan']).includes(file), !isNamed, 'what the plan has of it');
+  });
 
 const SENDS: Do[] = [open, goes('ask'), goes('fill'), press('submit'), ends, ends];
 const after = (text: string, before = FREE): PlayedSite => ({

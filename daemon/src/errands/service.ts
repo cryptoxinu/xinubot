@@ -6,6 +6,7 @@ import type { BrowserAct, TabLease } from '../browser/types.ts';
 import { XinuError, withMore } from '../errors.ts';
 import { LOOKS } from '../engine/reconcile.ts';
 import type { Action } from '../engine/types.ts';
+import { isReserved } from '../tools/files/attachments.ts';
 import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { requireGoing } from '../tools/limits.ts';
 import { nameOfFile } from './files.ts';
@@ -296,7 +297,10 @@ export class Errands {
       const told = facts.map(({ label, ...a }) => ({ field: factOf(label), ...a }));
       if (told.length > 0) e = { ...e, plan: withFacts(e.plan, facts) };
       const lines = [...given, ...told];
-      const parts = sourcesIn(p, t, e);
+      // What came with words for another model is not here for this run, and it is told nothing of it (R-736).
+      const at = { runId: e.runId, threadId: e.threadId };
+      const isHidden = (sha256: string): boolean => isReserved(t, sha256, at);
+      const parts = { ...sourcesIn(p, t, e), isHidden };
       const fields = new Map(fieldsOf(e.plan).map((x) => [x.field.id, x.field]));
       const mine = new Map(e.plan.lines.map((l) => [l.field, l]));
       const problems: JsonObject[] = [];
@@ -318,7 +322,7 @@ export class Errands {
         else if (line !== null) mine.set(a.field, line);
       }
       const named = files?.map((sha256) => {
-        if (fileIn(t, e.space, sha256) === null)
+        if (isHidden(sha256) || fileIn(t, e.space, sha256) === null)
           throw new XinuError('not_found', 'there is no such file here');
         return { name: nameOfFile(t, e.threadId, sha256), sha256 };
       });

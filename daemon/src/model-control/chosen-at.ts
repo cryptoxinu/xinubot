@@ -44,13 +44,23 @@ const oneOf = (choice: Selection | null): ModelRef | null =>
  * take a choice away, names nobody who is to have those words. Of several that were chosen the first is the one. Null: none
  * was chosen since.
  */
-export const givenTo = (r: Reader, order: Order): ModelRef | null => oneOf(choicesSince(r, order)[0] ?? null);
-/** Whether they have chosen one at all since, also when the talk was left to Automatic again after that. */
+export const givenTo = (r: Reader, order: Order): ModelRef | null =>
+  oneOf(choicesSince(r, order).find((c) => !c.isUndone)?.choice ?? null);
+/**
+ * Whether they have chosen one at all since, also when the talk was left to Automatic again after that or the tap was taken
+ * back: the order has been with that one, so whom it had named before opens nothing any more.
+ */
 export const wasGiven = (r: Reader, order: Order): boolean =>
-  choicesSince(r, order).some((choice) => oneOf(choice) !== null);
+  choicesSince(r, order).some(({ choice }) => oneOf(choice) !== null);
 
-/** What was chosen for this talk since its order was turned down, the newest first. Null: a choice was taken away. */
-function choicesSince(r: Reader, { rootId, threadId }: Order): (Selection | null)[] {
+/**
+ * What was chosen for this talk since its order was turned down, the newest first. Null: a choice was taken away. Each counts
+ * from when it was made, as one that is taken back later has the time of that in `updated_at`.
+ */
+function choicesSince(
+  r: Reader,
+  { rootId, threadId }: Order,
+): { choice: Selection | null; isUndone: boolean }[] {
   const declines = r
     .prepare(`SELECT id FROM runs WHERE id IN ${runsOfOrder('?1')}`)
     .all([rootId])
@@ -58,12 +68,15 @@ function choicesSince(r: Reader, { rootId, threadId }: Order): (Selection | null
   if (declines.length === 0) return [];
   return r
     .prepare(
-      `SELECT asked FROM model_changes
-       WHERE state = 'applied' AND scope_kind = 'thread' AND scope_id = ? AND role = 'talk' AND updated_at >= ?
-       ORDER BY updated_at DESC, rowid DESC`,
+      `SELECT asked, state FROM model_changes
+       WHERE state <> 'shown' AND scope_kind = 'thread' AND scope_id = ? AND role = 'talk' AND created_at >= ?
+       ORDER BY created_at DESC, rowid DESC`,
     )
     .all([threadId, Math.max(...declines)])
-    .map((x) => (JSON.parse(String(x['asked'])) as { choice?: Selection | null }).choice ?? null);
+    .map((x) => ({
+      choice: (JSON.parse(String(x['asked'])) as { choice?: Selection | null }).choice ?? null,
+      isUndone: x['state'] === 'undone',
+    }));
 }
 
 /**

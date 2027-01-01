@@ -17,6 +17,8 @@ export interface SourceParts {
   key: () => string;
   /** `field digest`: files that the owner wants there although the site may not take them. */
   insists?: readonly string[];
+  /** Of a file that a bot names: whether it is not to know that there is one. To it the file is then not here (R-736). */
+  isHidden?: (sha256: string) => boolean;
 }
 /** What a source comes to at this moment. `why`: it does not go into this field, in words for the owner. */
 export type Value =
@@ -120,9 +122,10 @@ export function fileIn(
 /** How a plan notes that the owner wants this very file in this very field, over the limit that they have read there. */
 export const insisted = (field: string, sha256: string, maxBytes: number): string =>
   `${field} ${sha256} ${maxBytes}`;
+const NOT_HERE: Value = { why: 'this file is not here any more' };
 function fileFor(p: SourceParts, f: KeptField, { name, sha256 }: { name: string; sha256: string }): Value {
   const file = fileIn(p.r, p.space, sha256);
-  if (file === null) return { why: 'this file is not here any more' };
+  if (file === null) return NOT_HERE;
   if (f.kind !== 'file') return { why: 'the page wants no file here' };
   if (file.bytes > MOST_FILE_BYTES) return { why: 'this file is over 50 MB' };
   if (
@@ -203,7 +206,8 @@ function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
     case 'figure':
       return fromAnswer(p, f, s);
     case 'file':
-      return fileFor(p, f, s);
+      // Before anything is said of its size or its kind.
+      return p.isHidden?.(s.sha256) === true ? NOT_HERE : fileFor(p, f, s);
     case 'owner':
     case 'draft': {
       if (digestOfWords(p.key(), text) !== s.digest)
