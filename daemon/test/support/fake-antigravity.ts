@@ -69,6 +69,8 @@ export interface FakeOptions {
   /** Its answer to the test of ours. */
   look?: Play;
   plays?: Play[];
+  /** Happens as a talk starts, before anything is said to it. */
+  starting?: () => void;
   /** Where the folders of the sign-ins lie. Without it whoever talks is signed in, and nobody can sign in. */
   logins?: string;
   /** The page that it names. */
@@ -158,6 +160,7 @@ export class FakeAntigravity {
     this.starts += 1;
     if (purpose.kind !== 'talk' || door === null) return Promise.resolve(this.#errand(purpose.kind, account));
     this.models.push(purpose.model);
+    this.o.starting?.();
     const folder = join(this.#root, `start-${this.starts}`);
     mkdirSync(join(folder, 'conversations'), { recursive: true });
     const db = openDatabase(join(folder, 'conversations', `${TALK}.db`), { waitMs: 0 });

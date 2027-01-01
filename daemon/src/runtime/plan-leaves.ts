@@ -495,6 +495,19 @@ export class PlanLeaves {
    * leave can never carry a turn it did not grant.
    */
   send(turnId: string, account: string): SendResult {
+    return this.#mayLeave(turnId, account, false);
+  }
+
+  /**
+   * The same question once more for a turn with the mark, whose first request was a test of the program without a word of
+   * the owner: may the words themselves follow? It changes nothing. After a no they stay here, and the turn is used.
+   */
+  goesOn(turnId: string, account: string): SendResult {
+    return this.#mayLeave(turnId, account, true);
+  }
+
+  /** What `send` and `goesOn` ask. A turn with the mark is not given back by any no (`#release`). */
+  #mayLeave(turnId: string, account: string, isMarked: boolean): SendResult {
     return this.#store().tx((t) => {
       const turn = t
         .prepare(
@@ -504,7 +517,8 @@ export class PlanLeaves {
         .get([turnId]);
       if (turn === undefined) return { refused: 'no_leave' };
       // Only reserved -> sending sends; every other state (marked already, settled, given back) permits none.
-      if (String(turn['state']) !== 'held' || turn['marked'] !== null) return { refused: 'already' };
+      if (String(turn['state']) !== 'held' || (turn['marked'] !== null) !== isMarked)
+        return { refused: 'already' };
       if (String(turn['acc']) !== account) {
         this.#release(t, turnId);
         return { refused: 'account_changed' };
@@ -540,9 +554,10 @@ export class PlanLeaves {
         this.#release(t, turnId);
         return { refused: 'share_used' };
       }
-      t.prepare(
-        "UPDATE plan_turns SET marked_at = ? WHERE id = ? AND state = 'held' AND marked_at IS NULL",
-      ).run([this.#clock.now(), turnId]);
+      if (!isMarked)
+        t.prepare(
+          "UPDATE plan_turns SET marked_at = ? WHERE id = ? AND state = 'held' AND marked_at IS NULL",
+        ).run([this.#clock.now(), turnId]);
       return { ok: true };
     });
   }

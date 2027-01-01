@@ -11896,7 +11896,8 @@ one holds.
 2. **Without a window and not over ACP** (`docs/plan/spike-results/E2.md`): it is documented, and its own record says what was really offered.
 3. **The doubt of R-638, point 5, is met at each start.** Before a word of the owner goes in, the program is asked once with
    a sentence of ours, and its record of that request must name our tools and nothing else. It is read again after each
-   turn. One list that is not ours, or one act of its own, and the plan is off until its files are installed again.
+   turn, also one that failed. One list that is not ours, or one act of its own, and the plan is off until its files are
+   installed again, and nobody is given the answer of that turn as a good one.
 4. **The sign-in is the maker's own for a machine without a browser.** The app shows Google's page, and the owner puts its
    code into the same sheet. Only a page at `accounts.google.com` is shown. The code is kept nowhere. Whether somebody is
    signed in is what the program itself answers, also after signing out. It does not say who it is, so whoever signs in
@@ -11907,7 +11908,9 @@ one holds.
    the turn ends as with the other plans, for nothing may be done twice. Without a next model the owner reads which of
    these it was, and the order waits for the plan (R-707). After an empty answer or a refused request the run ends, as
    asking again would bring the same. Three minutes without a sign of life count as a hang, and 30 seconds of nothing but errors as a limit.
-7. **The owner first:** R-637 holds as it is, leaves and the wait for a queued message of the owner's included.
+7. **The owner first:** R-637 holds as it is, leaves and the wait for a queued message of the owner's included. The
+   sentence of point 3 uses the plan as well, so the look and the mark of R-637, point 6, come before it. Code looks once
+   more before the prompt itself: after a no the prompt stays here, and the turn counts as used.
 8. **One switch, `ANTIGRAVITY.open`, off.** While it is off there is no door in the picker and nothing is fetched. It goes on
    when the owner has signed in for real once, and one talk with a tool has run with the list of point 3.
 

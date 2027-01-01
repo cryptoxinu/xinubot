@@ -3,9 +3,10 @@
  * (`SubscriptionSession`), with nothing but Xinu's tools (R-638). It turns the program's lines into the frames that the
  * runtime reads, so that the steps, the budget, the approvals and the stops are the ones of the other plans.
  *
- * The order is the lock. The program is up and has answered one test of ours in which nothing of the owner stands; its
- * own record of that request then names exactly our tools; only after that is `init` told, and the owner's words leave
- * only when the runtime asks for what comes after `init`. The record is read again after each turn.
+ * The order is the lock. Once there is a message whose sender may use the plan now, the program answers one test of ours
+ * in which nothing of the owner stands; its own record of that request then names exactly our tools; only after that is
+ * `init` told, and the owner's words leave only when the runtime asks for what comes after `init`, and when the sender
+ * still may. The record is read again after each turn, however it ended, and before its answer is given to anybody.
  *
  * The program cannot be told to stop a turn. A turn that ends from this side ends the program with it, and the next one
  * begins with a new program and the history of the daemon, as after any other session that is gone.
@@ -212,8 +213,6 @@ class AntigravitySession implements SubscriptionSession {
     line.say(LOOK_WORDS);
     const end = await this.#inTime(this.#lookEnd(), LOOK_MS + BUSY_MS, 'its test talk took too long');
     if (end !== null) return end;
-    const wrong = this.#strange();
-    if (wrong !== null) throw new Unfit(`the tool list is not Xinu’s: ${wrong}`);
     this.#o.verified?.();
     return null;
   }
@@ -228,11 +227,12 @@ class AntigravitySession implements SubscriptionSession {
       return null;
     }
   }
-  /** Why what it offered last is not what it should be. Null: it is. */
-  #strange(): string | null {
+  /** Why what it offered last is not what it should be. Null: it is, or there is no list and none `mustBeThere`. */
+  #strange(mustBeThere: boolean): string | null {
     const [folder, talk] = [this.#started?.folder, this.#talk];
     const list = folder === undefined || talk === null ? null : offeredIn(folder, talk);
-    return list === null ? 'its record does not say' : strangeIn(list, this.#offered, LEFT);
+    if (list === null) return mustBeThere ? 'its record does not say' : null;
+    return strangeIn(list, this.#offered, LEFT);
   }
 
   // -- The talk
@@ -242,37 +242,45 @@ class AntigravitySession implements SubscriptionSession {
     this.#inbox.push(m);
     this.#wake?.();
   }
+  #maySend(m: SdkUserMessage): boolean {
+    return this.#checks.get(m)?.() !== false;
+  }
 
   /** Each step waits until it is asked for, so nothing of a turn goes out before the frame ahead of it was taken. */
   async *messages(): AsyncGenerator<SdkMessage> {
     const line = await this.#starting(this.#up);
-    if (line !== 'none') {
-      const early = await this.#starting(this.#look(line));
-      if (early?.type === 'rate_limit_event') {
-        yield early;
-        return;
-      }
-      if (early?.type === 'assistant') {
-        yield this.#init();
-        yield early;
-        const last = await this.#frames.next();
-        if (last?.type === 'result') yield last;
-        return;
-      }
-      if (early === null) {
-        yield this.#init();
-        for (let user = await this.#next(); user !== null; user = await this.#next()) {
-          yield* this.#run(line, user);
-          if (this.#isOver || !line.isOpen) return;
-        }
-        return;
-      }
+    if (line === 'none') {
+      // The runtime takes that after its first frame alone, and nothing went out.
+      yield this.#init();
+      if ((await this.#next()) === null) return;
+      yield failedFrame('authentication_failed');
+      yield result({ is_error: true, api_error_status: 401 });
+      return;
     }
-    // Nobody is signed in, or not any more. The runtime takes that after its first frame alone, and nothing went out.
+    let user = await this.#next();
+    if (user === null) return;
+    // The test of ours is a request to the model and uses the plan, so it too goes out only for one who may (R-637).
+    if (!this.#maySend(user)) {
+      yield this.#init();
+      yield result({ subtype: 'error_during_execution' });
+      return;
+    }
+    const early = await this.#starting(this.#look(line));
+    if (early?.type === 'rate_limit_event') {
+      yield early;
+      return;
+    }
     yield this.#init();
-    if ((await this.#next()) === null) return;
-    yield failedFrame('authentication_failed');
-    yield result({ is_error: true, api_error_status: 401 });
+    if (early !== null) {
+      yield early;
+      const last = await this.#frames.next();
+      if (last?.type === 'result') yield last;
+      return;
+    }
+    for (; user !== null; user = await this.#next()) {
+      yield* this.#run(line, user);
+      if (this.#isOver || !line.isOpen) return;
+    }
   }
   #init(): SdkMessage {
     return {
@@ -302,7 +310,8 @@ class AntigravitySession implements SubscriptionSession {
     if (!this.#isInstructed) words.unshift(instructions(this.#o.systemPrompt));
     this.#isInstructed = true;
     this.#turn = { answers: new Set(), speaks: null, busy: null, isLook: false };
-    if (this.#checks.get(user)?.() === false) {
+    // Asked again for the first message, as the test of ours took a while.
+    if (!this.#maySend(user)) {
       this.#turn = null;
       yield result({ subtype: 'error_during_execution' });
       return;
@@ -328,8 +337,7 @@ class AntigravitySession implements SubscriptionSession {
     this.#closing ??= (async () => {
       this.#isOver = true;
       this.#stop.abort();
-      this.#turn?.busy?.cancel();
-      this.#turn = null;
+      if (this.#turn !== null) this.#end(this.#turn, []);
       this.#wake?.();
       this.#frames.end(null);
       this.#door?.close();
@@ -396,13 +404,9 @@ class AntigravitySession implements SubscriptionSession {
     if (failure?.isLimit === true) return this.#limited(turn);
     if (turn.isLook) return this.#end(turn, failure === null ? [result({})] : failed(failure, undefined));
     const usage = this.#usageOf(what);
-    // What it offered can change while it runs. Then nothing more goes to it.
-    const wrong = failure === null ? this.#strange() : null;
     this.#end(turn, failure === null ? [result({ usage })] : failed(failure, usage));
-    if (wrong === null) return;
-    this.#p.log.error('antigravity_plan.toollist', new Unfit('the tool list is another'), { wrong });
-    this.#o.onUnfit?.(`the tool list is not Xinu’s: ${wrong}`);
-    this.#shut();
+    // Its record need not name the request that failed. The next message has a new program, which is tested anew.
+    if (failure !== null) this.#shut();
   }
 
   #usageOf(what: JsonObject): NonNullable<SdkResultMessage['usage']> {
@@ -417,13 +421,34 @@ class AntigravitySession implements SubscriptionSession {
     };
   }
 
-  /** The turn is over, with these words to the runtime. What the program still says of it is not heard. */
+  /**
+   * The turn is over, with these words to the runtime. What the program still says of it is not heard. What it offered can
+   * change while it runs: then it is off, and what it has answered is taken by nobody.
+   */
   #end(turn: Turn, last: readonly SdkMessage[]): void {
     if (this.#turn !== turn) return;
     turn.busy?.cancel();
     this.#door?.endTurn();
     this.#turn = null;
+    const hasAnswered = last.some(isSuccess);
+    const wrong = this.#strange(hasAnswered);
+    const why = `the tool list is not Xinu’s: ${wrong ?? ''}`;
+    if (wrong !== null && turn.isLook) this.#frames.end(notStarted(why));
+    else if (wrong !== null && hasAnswered) return this.#breach('tool list', why);
     for (const m of last) this.#frames.push(m);
+    if (wrong !== null) this.#distrust(why);
+  }
+
+  /** It is not started again until it is installed anew, and this one is ended. */
+  #distrust(why: string): void {
+    this.#p.log.error('antigravity_plan.unfit', new Unfit(why));
+    try {
+      this.#o.onUnfit?.(why);
+    } catch (e) {
+      // It has to end all the same.
+      this.#p.log.error('antigravity_plan.unfit', e);
+    }
+    if (!this.#isOver) this.#shut();
   }
 
   #limited(turn: Turn): void {
@@ -447,6 +472,7 @@ class AntigravitySession implements SubscriptionSession {
     // At a limit that it met last, that is the reason that counts.
     if (turn !== null && turn.busy !== null) return this.#limited(turn);
     this.#frames.end(why ?? new XinuError('provider_error', 'the program has ended'));
+    if (turn !== null) this.#end(turn, []);
   }
 
   // -- What the program asks: a tool of ours
@@ -476,20 +502,21 @@ class AntigravitySession implements SubscriptionSession {
   }
 
   /** It did what it was not to be able to. Nothing more of it is heard, and nothing more is told to it. */
-  #breach(what: string): void {
+  #breach(what: string, why = `it did something of its own (${what})`): void {
     if (this.#isOver) return;
     const name = `antigravity ${what}`;
-    this.#p.log.error('antigravity_plan.breach', new Unfit('the program broke its lockdown'), { what });
-    this.#o.onUnfit?.(`it did something of its own (${what})`);
     // The runtime's own gate notes the name and ends the turn at once.
     void this.#o.canUseTool(name, {});
     this.#frames.last({
       type: 'assistant',
       message: { content: [{ type: 'tool_use', id: 'breach', name, input: {} }] },
     });
-    this.#shut();
+    this.#distrust(why);
   }
 }
+
+const isSuccess = (m: SdkMessage): boolean =>
+  m.type === 'result' && m.subtype === 'success' && m.is_error !== true;
 
 const says = (text: string, isError: boolean): SdkToolResult => ({
   content: [{ type: 'text', text }],

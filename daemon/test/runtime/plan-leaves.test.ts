@@ -246,6 +246,24 @@ test('plan-leaves.send_once: the mark is the one transition; a second call sends
   assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: true }], 'still the one sent turn');
 });
 
+test('plan-leaves.goes_on: what follows the first request is asked about anew, and a no gives no turn back', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const id = run(s, { automation: 'morning' });
+  const res = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in res);
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { refused: 'already' }, 'it stands in for no mark');
+  assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: false }]);
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { ok: true });
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { ok: true });
+  pl.end('acc', 'owner');
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { refused: 'no_leave' });
+  assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: true }], 'the turn is not given back');
+  pl.settle(res.turn.id);
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { refused: 'already' });
+});
+
 test('plan-leaves.reserve_used: the identity of a sent turn grants no second reservation', (t) => {
   const s = tempStore(t);
   const pl = planLeaves(s);

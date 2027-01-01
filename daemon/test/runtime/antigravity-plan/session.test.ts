@@ -160,11 +160,66 @@ test('antigravity.lock: a tool that comes later ends the talk before the next wo
     plays: [(a) => (a.offer(['mcp_xinu_desk', 'mcp_xinu_lamp', 'search_web']), a.answer('Done.'))],
   });
   x.session.push(words(SECRET));
-  assert.equal(saidIn(await x.turn()), 'Done.');
+  const all = await x.turn();
+  // The runtime's own gate ends the turn on this, as on any act of the program's own. It hears of no good end.
+  assert.ok(!all.some((m) => m.type === 'result'));
+  assert.equal(all.at(-1)?.type, 'assistant');
+  assert.match(x.asked.at(-1) ?? '', /^antigravity /);
+  assert.equal(x.unfit.length, 1);
   assert.match(x.unfit[0] ?? '', /search_web/);
   x.session.push(words('more'));
   assert.deepEqual(await x.turn(), []);
   assert.equal(x.program.heard.length, 2);
+});
+
+const OTHER_LIST = ['mcp_xinu_desk', 'mcp_xinu_lamp', 'search_web'];
+
+test('antigravity.lock: a turn that fails with another tool list ends the plan too', async (t) => {
+  for (const status of [503, 429, 401]) {
+    const x = lab(t, {
+      plays: [(a) => (a.offer(OTHER_LIST), a.answer('Half'), a.end('ERROR', `Error ${String(status)}`))],
+    });
+    x.session.push(words(SECRET));
+    assert.equal(lastOf(await x.turn()).api_error_status, status, 'it is told as what it was');
+    assert.equal(x.unfit.length, 1);
+    assert.match(x.unfit[0] ?? '', /search_web/);
+    x.session.push(words('more'));
+    assert.deepEqual(await x.turn(), []);
+    assert.equal(x.program.heard.length, 2);
+  }
+  // With our list a failure says nothing against the program.
+  const x = lab(t, { plays: [(a) => (a.answer('Half'), a.end('ERROR', 'Error 503'))] });
+  x.session.push(words(SECRET));
+  assert.equal(lastOf(await x.turn()).api_error_status, 503);
+  assert.deepEqual(x.unfit, []);
+});
+
+test('antigravity.lock: a turn that is cut off with another tool list ends the plan too', async (t) => {
+  const gone = lab(t, { plays: [hanging((a) => (a.offer(OTHER_LIST), a.answer('Half'), a.die()))] });
+  gone.session.push(words(SECRET));
+  await assert.rejects(gone.turn(), /has ended/);
+  assert.match(gone.unfit.join(), /search_web/);
+  for (const how of ['interrupt', 'close'] as const) {
+    const answered = Promise.withResolvers<void>();
+    const x = lab(t, {
+      plays: [hanging((a) => (a.offer(OTHER_LIST), a.answer('Half'), answered.resolve()))],
+    });
+    x.session.push(words(SECRET));
+    const turn = x.turn();
+    await answered.promise;
+    await x.session[how]();
+    await turn;
+    assert.equal(x.unfit.length, 1, how);
+    assert.match(x.unfit[0] ?? '', /search_web/);
+  }
+});
+
+test('antigravity.lock: a test of ours that fails with another tool list ends the plan too', async (t) => {
+  const x = lab(t, { look: (a) => (a.offer(OTHER_LIST), a.answer('no'), a.end('ERROR', 'Error 503')) });
+  x.session.push(words(SECRET));
+  await assert.rejects(x.turn(), isHeldStart);
+  assert.equal(x.unfit.length, 1);
+  assert.match(x.unfit[0] ?? '', /search_web/);
 });
 
 test('antigravity.lock: what the program does by itself ends the talk at once', async (t) => {
@@ -301,16 +356,28 @@ test('antigravity.errors: only the status in the sentence counts', () => {
   assert.deepEqual(failureOf(null), { status: null, isLimit: false });
 });
 
-test('antigravity.session: a withdrawal during the tool check keeps the message here', async (t) => {
+test('antigravity.session: a withdrawal before the tool check leaves the model unasked', async (t) => {
   const x = lab(t, { plays: [(a) => a.answer('unexpected')] });
-  let checked = false;
+  let asked = 0;
   x.session.push(words(SECRET), () => {
-    checked = true;
-    assert.equal(x.program.heard.length, 1);
+    asked += 1;
     return false;
   });
-  await x.turn();
-  assert.ok(checked);
+  assert.equal(lastOf(await x.turn()).subtype, 'error_during_execution');
+  assert.equal(asked, 1);
+  assert.equal(x.program.starts, 1, 'the program was up');
+  assert.deepEqual(x.program.heard, [], 'not even the test of ours went out');
+});
+
+test('antigravity.session: a withdrawal during the tool check keeps the message here', async (t) => {
+  const x = lab(t, { plays: [(a) => a.answer('unexpected')] });
+  const heardBy: number[] = [];
+  x.session.push(words(SECRET), () => {
+    heardBy.push(x.program.heard.length);
+    return heardBy.length === 1;
+  });
+  assert.equal(lastOf(await x.turn()).subtype, 'error_during_execution');
+  assert.deepEqual(heardBy, [0, 1], 'asked before the test of ours, and before the words');
   assert.equal(x.program.heard.length, 1);
 });
 

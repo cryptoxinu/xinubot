@@ -1043,12 +1043,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (!decision.ok) return { type: 'done', reason: 'error', error: refusal(decision) };
     // The durable mark, right before the prompt leaves (R-637 point 6): it looks once more and only then may the prompt
     // go out. A leave taken back, narrowed below what is used, or a sign-in that is another account by now sends nothing.
+    // A program that is tested first asks twice; its test has used the turn, which is not given back then.
     if (this.#planTurn !== null) {
-      const marked = this.#deps.planLeaves?.send(this.#planTurn.id, this.#here().plan.profile) ?? {
+      const [leaves, { id }, { profile }] = [this.#deps.planLeaves, this.#planTurn, this.#here().plan];
+      const marked = (this.#planSent ? leaves?.goesOn(id, profile) : leaves?.send(id, profile)) ?? {
         ok: true,
       };
       if ('refused' in marked) {
-        if (marked.refused === 'waits') this.#deps.planLeaves?.release(this.#planTurn.id);
+        if (this.#planSent) leaves?.settle(id);
+        else if (marked.refused === 'waits') leaves?.release(id);
         this.#planTurn = null;
         return this.#noTurn(ctx, marked.refused);
       }

@@ -17,6 +17,7 @@ import { readRun } from '../../../src/engine/rows.ts';
 import { NOT_HERE } from '../../../src/installation/payer.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
 import { ANTIGRAVITY_PINS, antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
+import { LEFT } from '../../../src/runtime/antigravity-plan/settings.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
 import { type Lab, MODEL, PLAN_SAID, lab, signIn, stateOf } from '../../support/antigravity-lab.ts';
@@ -24,7 +25,7 @@ import { automationApp } from '../../support/automation-app.ts';
 import { WHY, automation } from '../../support/automations.ts';
 import { NEXT, SECOND, act, send } from '../../support/codex-lab.ts';
 import { until } from '../../support/engine-start.ts';
-import { type FakeOptions, GOOD_CODE, PAGE, hanging } from '../../support/fake-antigravity.ts';
+import { type FakeOptions, GOOD_CODE, PAGE, type Play, hanging } from '../../support/fake-antigravity.ts';
 import { waitsForModel } from '../../support/model-away.ts';
 import { doors } from '../../support/three-models.ts';
 import { wholeDaemon } from '../../support/whole-daemon.ts';
@@ -411,11 +412,10 @@ const marked = (d: Lab): unknown =>
   )[0]?.['n'];
 const routineRun = (d: Lab): Record<string, unknown> | undefined =>
   d.rows('SELECT state, wait_ref FROM runs WHERE automation IS NOT NULL ORDER BY created_at DESC LIMIT 1')[0];
+const leavesOf = (d: Lab): PlanLeaves => new PlanLeaves({ store: () => d.store, clock: d.host.clock });
 /** A plan with a leave for whatever begins by itself, and a routine that is started. */
 async function routine(d: Lab): Promise<void> {
-  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
-    ...{ account: d.account, work: 'all', turnsPerDay: 10 },
-  });
+  leavesOf(d).grant({ account: d.account, work: 'all', turnsPerDay: 10 });
   const app = automationApp(d.phone);
   await app.on(automation({ slug: 'shop', prompt: WORDS, why: WHY }));
   await app.run('shop');
@@ -429,10 +429,8 @@ test('antigravity.leave: with a leave a routine reaches the plan, and one turn i
   assert.equal(marked(d), 1);
 });
 
-test('antigravity.leave: the owner’s own message goes first, also while it only waits (R-637)', async (t) => {
-  const d = await ready(t);
-  await d.host.need('scheduler');
-  const thread = await d.thread();
+/** A message of the owner that waits in this thread, as long as the test takes. */
+function queueOwners(d: Lab, thread: string): void {
   const now = d.host.clock.now();
   const put = (id: string, source: string, state: string, lease: number | null): void => {
     d.store.tx((tx) =>
@@ -451,6 +449,12 @@ test('antigravity.leave: the owner’s own message goes first, also while it onl
   // One at work in the same thread keeps the message of the owner waiting for the whole test.
   put(`run_${'block'.padEnd(26, '0')}`, 'bot', 'running', now + 3_600_000);
   put(`run_${'ownerq'.padEnd(26, '0')}`, 'owner', 'queued', null);
+}
+
+test('antigravity.leave: the owner’s own message goes first, also while it only waits (R-637)', async (t) => {
+  const d = await ready(t);
+  await d.host.need('scheduler');
+  queueOwners(d, await d.thread());
   await routine(d);
   await until(
     'the routine waits or has reached the plan',
@@ -460,6 +464,76 @@ test('antigravity.leave: the owner’s own message goes first, also while it onl
   assert.ok(!heard(d, WORDS));
   assert.equal(marked(d), 0);
 });
+
+const turns = (d: Lab): unknown[] =>
+  d.rows('SELECT state FROM plan_turns WHERE account_id = ?', d.account).map((r) => r['state']);
+/** A question of ours without any tool, under a leave for all of the owner's work. Null: the plan gave no answer. */
+async function notice(d: Lab): Promise<string | null> {
+  leavesOf(d).grant({ account: d.account, work: 'all', turnsPerDay: 20 });
+  const said = await d.host.port('noticeOnPlan')({
+    ...{ space: 'personal', bot: 'primary', threadId: await d.thread() },
+    ...{ system: 'Sort what you are given.', body: WORDS },
+    ...{ signal: new AbortController().signal, ms: 60_000 },
+  });
+  return said ?? null;
+}
+// R-637, points 6 and 11. Each comes when the turn is reserved already.
+const STOPPERS: [string, (d: Lab, thread: string) => void][] = [
+  ['a leave taken back', (d) => leavesOf(d).end(d.account, 'owner')],
+  ['a message of the owner that comes', queueOwners],
+];
+for (const [what, stops] of STOPPERS) {
+  test(`antigravity.leave: ${what} while the program starts leaves the model unasked`, async (t) => {
+    let comes = (): void => undefined;
+    const d = await ready(t, { starting: () => comes() });
+    const thread = await d.thread();
+    comes = () => stops(d, thread);
+    assert.equal(await notice(d), null);
+    assert.equal(talks(d), 1, 'the program was up');
+    assert.deepEqual(d.google.heard, [], 'not even the test of ours went out');
+    assert.equal(marked(d), 0);
+    assert.deepEqual(turns(d), ['released']);
+  });
+
+  test(`antigravity.leave: ${what} during the test of ours keeps the words here, and the turn is used`, async (t) => {
+    let comes = (): void => undefined;
+    const d = await ready(t, { look: (a) => (comes(), a.use(10, 5), a.answer('ready')) });
+    const thread = await d.thread();
+    comes = () => stops(d, thread);
+    assert.equal(await notice(d), null);
+    assert.equal(d.google.heard.length, 1, 'the test of ours was a request');
+    assert.ok(!heard(d, WORDS));
+    assert.deepEqual(turns(d), ['used']);
+  });
+}
+
+test('antigravity.leave: a routine whose leave goes during the test of ours has used its turn', async (t) => {
+  let comes = (): void => undefined;
+  const d = await ready(t, { look: (a) => (comes(), a.answer('ready')) });
+  comes = () => leavesOf(d).end(d.account, 'owner');
+  await d.host.need('scheduler');
+  await routine(d);
+  await until('the turn is over', () => turns(d).length > 0 && !turns(d).includes('held'));
+  assert.deepEqual(turns(d), ['used']);
+  assert.equal(d.google.heard.length, 1);
+  assert.ok(!heard(d, WORDS));
+});
+
+const ENDS: [string, Play][] = [
+  ['a good answer', () => undefined],
+  ['a failed one', (a) => a.end('ERROR', 'Error 503')],
+];
+for (const [what, ends] of ENDS)
+  test(`antigravity.lock: ${what} under another tool list is no answer to a question without tools`, async (t) => {
+    const d = await ready(t, {
+      plays: [(a) => (a.offer([...LEFT, 'search_web']), a.answer('Sorted.'), ends(a))],
+    });
+    assert.equal(await notice(d), null);
+    assert.ok(heard(d, WORDS), 'it was asked');
+    assert.deepEqual(turns(d), ['used']);
+    const door = planDoors.get('antigravity')?.program();
+    assert.ok(door?.step === 'failed' && /search_web/.test(door.reason ?? ''), JSON.stringify(door));
+  });
 
 test('antigravity.whole: an unreadable first model list does not offer the API models', async (t) => {
   const d = await lab(t, { models: 'unknown format' });

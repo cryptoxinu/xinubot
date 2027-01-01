@@ -197,7 +197,7 @@ export function planQuestions(
             ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
             policy,
             mark: () => {
-              if (signal.aborted || marked || !available()) return false;
+              if (signal.aborted || !available()) return false;
               // The thread may have acquired another label while the program started.
               const current = policyOf();
               const choice = control.choices([ref], current)[0];
@@ -220,6 +220,8 @@ export function planQuestions(
                 )
                   return false;
               }
+              // A test of the program went out on the first yes, so the turn stays used whatever is said now.
+              if (marked) return id === undefined || 'ok' in leaves.goesOn(id, account);
               marked = id === undefined ? owner : 'ok' in leaves.send(id, account);
               return marked;
             },
