@@ -3,7 +3,6 @@ import { noticeThread } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { threadRecord } from '../../store/thread-record.ts';
-import { goesOnThere } from '../../voices/reply-to.ts';
 import type { Draft } from './drafts.ts';
 import type { MandateParts } from './parts.ts';
 import { findMandate } from './rows.ts';
@@ -76,8 +75,6 @@ export function openTalkFor(
     `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, private_to, created_at)
      VALUES (?, ?, ?, 'Notices', 1, ?, '[]', ?, ?)`,
   ).run([id, m.bot, m.space, JSON.stringify(labels), m.privateTo, p.clock.now()]);
-  // It goes on from no other talk: it is there for what the owner hears of a mandate and signs of it.
-  goesOnThere(t, id, null, p.clock.now());
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
   t.append({ type: 'thread.created', threadId: id, payload: { thread } });
   return id;

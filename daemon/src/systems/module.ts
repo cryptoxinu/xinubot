@@ -69,10 +69,10 @@ export function systemsModule(o: {
   return {
     name: 'systems',
     core: false,
-    requires: ['homeRepo', 'toolRegistry', 'blobs', 'redactor', 'secretSource', 'secretCarrier'],
+    requires: ['homeRepo', 'toolRegistry', 'blobs', 'redactor', 'secretSource', 'secretCarrier', 'helper'],
     wants: [
       ...(['ownJobs', 'triggerHost', 'fire', 'trackers', 'mail', 'ownPlaces', 'systemHttp'] as const),
-      ...(['packageFetcher', 'fetchPage', 'pauseSwitch', 'helper'] as const),
+      ...(['packageFetcher', 'fetchPage'] as const),
     ],
     wire(h) {
       const p = {

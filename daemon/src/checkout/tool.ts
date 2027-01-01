@@ -264,7 +264,7 @@ export function buyTool(p: BuyParts): Tool {
   return {
     name: TOOL,
     description:
-      'Pay at a shop with a card that the owner keeps in the vault; you never see it. Fill the cart and the address with `browser` first, up to the last page, where the card is asked for and the button orders. Then call this with that `tab`: it reads the bill, types the card and presses the button once. The owner sees the sum before, unless their order and the limits of their card cover it. After "nobody knows" never pay again: tell the owner.',
+      'Pay at a shop with a card that the owner keeps in the vault; you never see it. Fill the cart and the address with `browser` first, up to the last page, where the card is asked for and the button orders. Then call this with that `tab`: it reads the bill, types the card and presses the button once. The owner sees the sum before, unless their order and the limits of their card cover it. After "nobody knows" it may be paid already: tell the owner, and pay again only when they say so.',
     localSummary: 'Pay at a shop with a card that the owner keeps in the vault.',
     load: 'deferred',
     isOffered: p.isOpen,
