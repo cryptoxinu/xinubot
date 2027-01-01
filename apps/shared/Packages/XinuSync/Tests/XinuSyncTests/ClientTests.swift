@@ -209,7 +209,8 @@ private func newClient(
   /// covered, and nothing comes from the Mac, until they have proved it.
   @Test(arguments: [[SessionEvent.sleep], [.sleep, .locked], [.locked]])
   func aCallOpensNothingToWhoeverUnlocksThePhone(away: [SessionEvent]) async throws {
-    let device = try await Device(FakeDaemon(), id: "dev_1")
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
     let (client, session) = (device.client, device.session)
     let workspace = try await device.open()
     try await eventually("it is linked") { workspace.link.isLive }
@@ -217,7 +218,11 @@ private func newClient(
     session.set(opens: false)
     let before = session.questions.withLock { $0 }
     for event in away { await client.take(event) }
-    #expect(client.isHeld && client.isCovered && !workspace.link.isLive)
+    #expect(client.isHeld && client.isCovered)
+    // The sync itself has ended by now. `link` is what the screen was told of it, and that comes a moment later.
+    #expect(await !workspace.engine.isLive, "the sync stands still")
+    try await eventually("the screen hears of it") { !workspace.link.isLive }
+    let greetings = await daemon.greetings
 
     await client.take(.active)
     #expect(session.questions.withLock { $0 } == before + 1, "it asks by itself, and once")
@@ -226,6 +231,8 @@ private func newClient(
     for event in [SessionEvent.input, .seen, .inactive, .active, .wake] { await client.take(event) }
     await client.unlock()
     #expect(client.isHeld && client.isCovered && !workspace.link.isLive)
+    #expect(await !workspace.engine.isLive)
+    #expect(await daemon.greetings == greetings, "nobody has turned to the Mac meanwhile")
     #expect(workspace.isOnTheLine, "the call goes on all the same")
 
     session.set(opens: true)
@@ -299,10 +306,12 @@ private func newClient(
     let device = try await Device(
       FakeDaemon(), id: "dev_1", clock: StoppedClock(), locks: .mac)
     let workspace = try await device.open()
+    try await eventually("it is linked") { workspace.link.isLive }
     workspace.line(isOn: true)
     await device.client.take(.locked)
     await device.client.take(.wake)
-    #expect(device.client.isHeld && device.client.isCovered && !workspace.link.isLive)
+    #expect(device.client.isHeld && device.client.isCovered)
+    #expect(await !workspace.engine.isLive, "the sync stands still")
     await device.client.take(.input)
     #expect(!device.client.isHeld && !device.client.isCovered && !device.client.isLocked)
     workspace.line(isOn: false)
