@@ -60,6 +60,8 @@ export class FakeSession implements SubscriptionSession {
   readonly pushed: SdkUserMessage[] = [];
   interrupts = 0;
   closed = false;
+  /** What a test has it do when the turn is over for the runtime. The SDK has no such thing. */
+  cutOff?: () => void;
   /** The paths this session wrote to disk when `persistToDisk` is on, so a test can check they are cleaned up (LN-10). */
   readonly wrote: string[] = [];
 

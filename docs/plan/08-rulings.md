@@ -10203,8 +10203,8 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
    (R-584).
 10. **Revocation holds from the next prompt,** by point 6. A turn already at the company ends, and its answer is kept. The
     leave ends by itself when the sign-in is removed or becomes another account.
-11. **The owner comes first.** One turn by a leave at a time for each sign-in; it waits while a message of the owner is
-    answered. The children of that very answer do not wait for it.
+11. **The owner comes first.** One turn by a leave at a time for each sign-in, from its reservation on; it waits while a
+    message of the owner is answered. The children of that very answer do not wait for it.
 12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits (how:
     R-718). Never a
     second plan of the same company (R-148), never paid credits or overage.
@@ -11897,7 +11897,8 @@ one holds.
 3. **The doubt of R-638, point 5, is met at each start.** Before a word of the owner goes in, the program is asked once with
    a sentence of ours, and its record of that request must name our tools and nothing else. It is read again after each
    turn, also one that failed. One list that is not ours, or one act of its own, and the plan is off until its files are
-   installed again, and nobody is given the answer of that turn as a good one.
+   installed again. Nobody is given the answer of that turn as a good one: what was shown of it goes from the screen, and
+   no message keeps it.
 4. **The sign-in is the maker's own for a machine without a browser.** The app shows Google's page, and the owner puts its
    code into the same sheet. Only a page at `accounts.google.com` is shown. The code is kept nowhere. Whether somebody is
    signed in is what the program itself answers, also after signing out. It does not say who it is, so whoever signs in

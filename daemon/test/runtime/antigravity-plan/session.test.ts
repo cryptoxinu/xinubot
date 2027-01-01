@@ -177,7 +177,7 @@ const OTHER_LIST = ['mcp_xinu_desk', 'mcp_xinu_lamp', 'search_web'];
 test('antigravity.lock: a turn that fails with another tool list ends the plan too', async (t) => {
   for (const status of [503, 429, 401]) {
     const x = lab(t, {
-      plays: [(a) => (a.offer(OTHER_LIST), a.answer('Half'), a.end('ERROR', `Error ${String(status)}`))],
+      plays: [(a) => (a.offer(OTHER_LIST), a.answer(''), a.end('ERROR', `Error ${String(status)}`))],
     });
     x.session.push(words(SECRET));
     assert.equal(lastOf(await x.turn()).api_error_status, status, 'it is told as what it was');
@@ -187,6 +187,16 @@ test('antigravity.lock: a turn that fails with another tool list ends the plan t
     assert.deepEqual(await x.turn(), []);
     assert.equal(x.program.heard.length, 2);
   }
+  // When something was said, the runtime has to take it back, so it hears of a breach and not of a failure.
+  const spoke = lab(t, {
+    plays: [(a) => (a.offer(OTHER_LIST), a.answer('Half'), a.end('ERROR', 'Error 503'))],
+  });
+  spoke.session.push(words(SECRET));
+  const all = await spoke.turn();
+  assert.ok(!all.some((m) => m.type === 'result'));
+  assert.equal(all.at(-1)?.type, 'assistant');
+  assert.match(spoke.asked.at(-1) ?? '', /^antigravity /);
+  assert.equal(spoke.unfit.length, 1);
   // With our list a failure says nothing against the program.
   const x = lab(t, { plays: [(a) => (a.answer('Half'), a.end('ERROR', 'Error 503'))] });
   x.session.push(words(SECRET));
@@ -199,7 +209,7 @@ test('antigravity.lock: a turn that is cut off with another tool list ends the p
   gone.session.push(words(SECRET));
   await assert.rejects(gone.turn(), /has ended/);
   assert.match(gone.unfit.join(), /search_web/);
-  for (const how of ['interrupt', 'close'] as const) {
+  for (const how of ['interrupt', 'close', 'cutOff'] as const) {
     const answered = Promise.withResolvers<void>();
     const x = lab(t, {
       plays: [hanging((a) => (a.offer(OTHER_LIST), a.answer('Half'), answered.resolve()))],
@@ -207,7 +217,7 @@ test('antigravity.lock: a turn that is cut off with another tool list ends the p
     x.session.push(words(SECRET));
     const turn = x.turn();
     await answered.promise;
-    await x.session[how]();
+    await x.session[how]?.();
     await turn;
     assert.equal(x.unfit.length, 1, how);
     assert.match(x.unfit[0] ?? '', /search_web/);

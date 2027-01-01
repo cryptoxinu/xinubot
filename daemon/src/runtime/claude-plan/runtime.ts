@@ -1743,7 +1743,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   /** End the turn with this error and mark the session broken, so the read loop closes the child at once. */
   #breakNow(error: ErrorBody): void {
     this.#broken = true;
-    this.#queue.push({ type: 'done', reason: 'error', error });
+    // A turn that was stopped ends as stopped, whatever is found as it stops.
+    if (!this.#cancelled) this.#queue.push({ type: 'done', reason: 'error', error });
   }
 
   /**
@@ -1756,7 +1757,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const code = e.error?.code;
     if (code === undefined || !UNANSWERED.has(code)) return null;
     // It did what it must not be able to. That is told as what it is.
-    if (this.#toollistBroken || this.#bypass !== null) return null;
+    if (this.#hasBroken()) return null;
     const { plan } = this.#here();
     const program = this.#deps.names?.program ?? 'Claude';
     if (code === 'provider_auth')
@@ -1807,8 +1808,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         ref: wait.ref,
         expiresAt: wait.expiresAt,
       };
-    if (this.#toollistBroken || this.#bypass !== null)
-      return { type: 'done', reason: 'error', error: finalBody(BROKE_LOCKDOWN) };
+    if (this.#hasBroken()) return { type: 'done', reason: 'error', error: finalBody(BROKE_LOCKDOWN) };
     if (this.#privateWithheld) {
       // Name the real reason (LN-20): a private result held from a training provider, or a result a contributing
       // space does not allow this provider to see at all.
@@ -1981,6 +1981,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         turn.cost = e.costMicro;
       }
       if (e.type === 'done' || e.type === 'waiting') {
+        yield* this.#withdrawn(turn);
         // Before a clean finish, ask the executor whether a call still waits for the owner, as the native lane does at
         // the end of a turn (LN-13): if the owner wrote while a yes was still awaited, the action stays open and the
         // run waits for the yes again rather than ending and withdrawing it.
@@ -2032,6 +2033,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       yield e;
     }
+    yield* this.#withdrawn(turn);
     // The stream ended with no terminal frame while a tool waited for the owner: the child was force-closed after the
     // grace window (LN-18, ruling 7). End as waiting, not failed, so the approval card stands and the run waits for the
     // owner — rather than failing the turn and withdrawing the card.
@@ -2073,6 +2075,20 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (!turn.curtain.isDown()) return;
     turn.said = '';
     yield { type: 'restart' };
+  }
+
+  /**
+   * What was said in a turn that broke the lockdown goes from the screen, and no message and no step keeps it: nobody
+   * knows what it was made of. However the turn ended, the program is looked at before that is decided.
+   */
+  *#withdrawn(turn: Turn): Generator<RuntimeEvent> {
+    this.#session?.cutOff?.();
+    if (!this.#hasBroken()) return;
+    [turn.said, turn.last, turn.curtain] = ['', '', new Curtain()];
+    yield { type: 'restart' };
+  }
+  #hasBroken(): boolean {
+    return this.#toollistBroken || this.#bypass !== null;
   }
 
   /** What the model said to the order in the end, as the native lane has it in a step of its own. */

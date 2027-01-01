@@ -13,13 +13,16 @@ import { judgeBy } from '../../../src/finders/judge.ts';
 import { callParts } from '../../../src/tasks/teach/call-parts.ts';
 import { keptRows } from '../../../src/runtime/plan-kept.ts';
 import type { JsonObject, ModelLeavesAnswer } from '@xinu/proto';
+import { writeOrigin } from '../../../src/engine/origin.ts';
 import { readRun } from '../../../src/engine/rows.ts';
+import { idMaker } from '../../../src/ids.ts';
 import { NOT_HERE } from '../../../src/installation/payer.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
 import { ANTIGRAVITY_PINS, antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
 import { LEFT } from '../../../src/runtime/antigravity-plan/settings.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
+import { NONE } from '../../../src/tools/labels.ts';
 import { type Lab, MODEL, PLAN_SAID, lab, signIn, stateOf } from '../../support/antigravity-lab.ts';
 import { automationApp } from '../../support/automation-app.ts';
 import { WHY, automation } from '../../support/automations.ts';
@@ -517,6 +520,128 @@ test('antigravity.leave: a routine whose leave goes during the test of ours has 
   assert.deepEqual(turns(d), ['used']);
   assert.equal(d.google.heard.length, 1);
   assert.ok(!heard(d, WORDS));
+});
+
+/** A run at work that nobody attends, and a question within it that needs no tool. */
+async function asksWithin(d: Lab): Promise<() => Promise<string | null | undefined>> {
+  const [runId, threadId] = [idMaker(d.host.clock)('run'), await d.thread()];
+  d.store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane,
+         budget_micro, spent_micro, generation, created_at)
+       VALUES (?1, ?1, ?2, 'primary', 'personal', 'automation', 'ask', 0, 'queued', '', 'runtime', 0, 0, 0, ?3)`,
+    ).run([runId, threadId, d.host.clock.now()]);
+    writeOrigin(tx, runId, 'schedule');
+    tx.prepare("UPDATE runs SET state = 'running' WHERE id = ?").run([runId]);
+  });
+  return () =>
+    d.host.port('askOnPlan')({
+      ...{ space: 'personal', bot: 'primary', threadId, runId },
+      ...{ system: 'Read the city.', body: 'Paris', labels: { ...NONE, spaces: ['personal'] } },
+      chain: [{ provider: 'fake', model: MODEL, profile: d.account }],
+      output: { type: 'object', required: ['city'], properties: { city: { type: 'string' } } },
+      ...{ signal: new AbortController().signal, ms: 60_000, maxOutputTokens: 100 },
+    });
+}
+
+test('antigravity.leave: while the program of one run starts, a second run on the sign-in starts none', async (t) => {
+  let comes = (): void => undefined;
+  const d = await ready(t, { starting: () => comes(), plays: [(a) => a.answer('{"city":"Paris"}')] });
+  leavesOf(d).grant({ account: d.account, work: 'all', turnsPerDay: 10 });
+  const [one, two] = [await asksWithin(d), await asksWithin(d)];
+  const second: Promise<string | null | undefined>[] = [];
+  // The first has reserved its turn by now, and has not sent anything.
+  comes = () => {
+    comes = () => undefined;
+    assert.deepEqual([turns(d), marked(d)], [['held'], 0]);
+    second.push(two());
+  };
+  assert.equal(await one(), '{"city":"Paris"}');
+  assert.deepEqual(await Promise.all(second), [null]);
+  assert.equal(talks(d), 1);
+  assert.equal(d.google.heard.length, 2, 'one test of ours and one question');
+  assert.deepEqual(turns(d), ['used']);
+});
+
+test('antigravity.leave: of two routines at once one is asked, and the other waits without a test of its own', async (t) => {
+  const go = Promise.withResolvers<void>();
+  const d = await ready(t, {
+    look: async (a) => {
+      await go.promise;
+      a.answer('ready');
+    },
+  });
+  await d.host.need('scheduler');
+  await routine(d);
+  const app = automationApp(d.phone);
+  await app.on(automation({ slug: 'bank', prompt: 'Look at the bank.', why: WHY }));
+  await app.run('bank');
+  const waiting = () =>
+    d.rows("SELECT id FROM runs WHERE automation IS NOT NULL AND wait_ref = 'plan_busy'").length;
+  await until('one is asked and the other waits', () => d.google.heard.length > 0 && waiting() === 1);
+  assert.equal(d.google.heard.length, 1);
+  assert.deepEqual(turns(d), ['held']);
+  go.resolve();
+  await until('the first has its answer', () => turns(d)[0] === 'used');
+});
+
+const HALF = 'The lamp is green, as the web says.';
+/** What the owner has of a run: what came on the screen, how often that was taken back, and what the bot has written. */
+function screenOf(d: Lab, t: TestContext) {
+  const [shown, taken]: [string[], string[]] = [[], []];
+  const deltas = d.host.port('deltas');
+  t.mock.method(deltas, 'push', (x: { text: string }) => void shown.push(x.text));
+  t.mock.method(deltas, 'restart', (x: { messageId: string }) => void taken.push(x.messageId));
+  return { shown, taken };
+}
+/** What the plan said came on the screen and went again, and is kept nowhere: in no message, and in no block that was told. */
+function nothingKept(d: Lab, { shown, taken }: ReturnType<typeof screenOf>): void {
+  assert.ok(shown.join('').includes(HALF), 'it came on the screen');
+  assert.ok(taken.length > 0, 'and was taken back');
+  const green = "'The lamp is green') > 0";
+  assert.deepEqual(d.rows(`SELECT blocks FROM messages WHERE instr(blocks, ${green}`), []);
+  assert.deepEqual(d.rows(`SELECT payload FROM events WHERE instr(payload, ${green}`), []);
+  const door = planDoors.get('antigravity')?.program();
+  assert.ok(door?.step === 'failed' && /search_web/.test(door.reason ?? ''), JSON.stringify(door));
+}
+/** It says something, uses a tool of ours, so that the words have long arrived, and ends so. */
+const speaks =
+  (ends: Play): Play =>
+  async (a) => {
+    a.offer([...LEFT, 'mcp_xinu_desk', 'search_web']);
+    a.answer(HALF);
+    await a.call('desk', { operation: 'read', args: {} });
+    await ends(a);
+  };
+
+const TALKS: [string, Play][] = [
+  ['answers', (a) => a.answer('Done.')],
+  ['fails', (a) => a.end('ERROR', 'Error 503')],
+];
+for (const [what, ends] of TALKS)
+  test(`antigravity.lock: a talk that ${what} under another tool list leaves no message of the bot`, async (t) => {
+    const d = await ready(t, { plays: [speaks(ends)] });
+    const screen = screenOf(d, t);
+    const { run, state } = await send(d, 'What colour is the lamp?');
+    assert.equal(state, 'failed', why(d));
+    assert.equal(d.desk.ran.length, 1);
+    nothingKept(d, screen);
+    assert.deepEqual(d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run), []);
+    const told = d.rows("SELECT blocks FROM messages WHERE role = 'system' AND run_id = ?", run);
+    assert.equal(told.length, 1, 'the owner reads that it came to nothing');
+  });
+
+test('antigravity.lock: a talk that is cut off by a sign-out is looked at before its words are kept', async (t) => {
+  const spoke = Promise.withResolvers<void>();
+  const d = await ready(t, { plays: [hanging(speaks(() => spoke.resolve()))] });
+  const screen = screenOf(d, t);
+  const run = wordOf((await d.phone.send(await d.thread(), 'What colour is the lamp?'))['runId']);
+  await spoke.promise;
+  // The program is off by then, and is not started to tell Google either. That is said, and is not what is tested here.
+  await act(d, d.account, 'sign_out').catch(() => undefined);
+  const state = () => d.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state'];
+  await until('the turn is over', () => state() !== 'running' && state() !== 'queued');
+  nothingKept(d, screen);
 });
 
 const ENDS: [string, Play][] = [

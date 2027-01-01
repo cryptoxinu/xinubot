@@ -333,6 +333,11 @@ class AntigravitySession implements SubscriptionSession {
     return this.close();
   }
 
+  cutOff(): void {
+    const turn = this.#turn;
+    if (turn !== null && !turn.isLook) this.#end(turn, []);
+  }
+
   close(): Promise<void> {
     this.#closing ??= (async () => {
       this.#isOver = true;
@@ -423,7 +428,8 @@ class AntigravitySession implements SubscriptionSession {
 
   /**
    * The turn is over, with these words to the runtime. What the program still says of it is not heard. What it offered can
-   * change while it runs: then it is off, and what it has answered is taken by nobody.
+   * change while it runs: then it is off, and when it has said anything in the turn, that is a breach, for which the
+   * runtime takes back what was shown. A failure without a word stays what it was, so that the next model may answer.
    */
   #end(turn: Turn, last: readonly SdkMessage[]): void {
     if (this.#turn !== turn) return;
@@ -434,7 +440,7 @@ class AntigravitySession implements SubscriptionSession {
     const wrong = this.#strange(hasAnswered);
     const why = `the tool list is not Xinu’s: ${wrong ?? ''}`;
     if (wrong !== null && turn.isLook) this.#frames.end(notStarted(why));
-    else if (wrong !== null && hasAnswered) return this.#breach('tool list', why);
+    else if (wrong !== null && (hasAnswered || turn.speaks !== null)) return this.#breakOff('tool list', why);
     for (const m of last) this.#frames.push(m);
     if (wrong !== null) this.#distrust(why);
   }
@@ -502,8 +508,10 @@ class AntigravitySession implements SubscriptionSession {
   }
 
   /** It did what it was not to be able to. Nothing more of it is heard, and nothing more is told to it. */
-  #breach(what: string, why = `it did something of its own (${what})`): void {
-    if (this.#isOver) return;
+  #breach(what: string): void {
+    if (!this.#isOver) this.#breakOff(what, `it did something of its own (${what})`);
+  }
+  #breakOff(what: string, why: string): void {
     const name = `antigravity ${what}`;
     // The runtime's own gate notes the name and ends the turn at once.
     void this.#o.canUseTool(name, {});

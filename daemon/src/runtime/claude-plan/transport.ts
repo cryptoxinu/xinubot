@@ -237,6 +237,11 @@ export interface SubscriptionSession {
   /** The early readiness check (account, models), resolved before the first message goes out (LN-2). */
   initializationResult(): Promise<SdkInitResult>;
   interrupt(): Promise<void>;
+  /**
+   * The turn is over for the runtime, which is about to keep its words. A program that can only be checked after a turn is
+   * checked now, if it was not yet, and what is wrong goes to `canUseTool` before this returns.
+   */
+  cutOff?(): void;
   close(): Promise<void>;
 }
 export interface SubscriptionTransport {
