@@ -133,11 +133,12 @@ function bench(t: TestContext, set: Set) {
     /** So many tokens stood in the last answer of this talk. */
     holds: (tokens: number): void =>
       s.store.tx((tx) => {
-        const by = { provider: 'plan', model: 'plan-strong', profile: 'plan', work: 'strong' };
-        tx.prepare(
-          `INSERT INTO messages (id, thread_id, role, source, blocks, run_id, origin, created_at, answered_by)
-           VALUES (?, ?, 'bot', 'bot', '[]', ?, 'agent', ?, ?)`,
-        ).run([s.newId('msg'), threadId, runId, s.clock.now(), JSON.stringify(by)]);
+        const by = { provider: 'plan', model: 'plan-strong', profile: 'plan' };
+        tx.putMessage({
+          ...{ threadId, runId, role: 'bot', source: 'bot', origin: 'agent' },
+          blocks: [{ type: 'text', text: 'All of it stands here.' }],
+          answeredBy: { ...by, name: 'plan-strong', work: 'strong' },
+        });
         const step = s.newId('stp');
         tx.prepare(
           `INSERT INTO steps (id, run_id, n, kind, labels, status, started_at, created_at, session_id)
