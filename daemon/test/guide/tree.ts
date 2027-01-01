@@ -17,6 +17,11 @@ import { ROOT } from '../../../tools/src/lib.ts';
 import { filesOfTest } from '../../../tools/src/guide.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
+/**
+ * For the check of types, in megabytes. By itself Node takes about 4 GB on GitHub's Linux, but 2 GB on its Mac with less
+ * memory, and there the files of a route with all that they use had no room.
+ */
+const TYPES_HEAP_MB = 4096;
 /** What no check of a recipe reads. */
 const LEFT_OUT = /^(?:apps|docs|spikes|\.github)\//;
 const BUT = [
@@ -109,7 +114,10 @@ export function copyTree(t: TestContext): Tree {
     types(files) {
       const config = { extends: '../tsconfig.base.json', files: files.map((f) => `../${f}`) };
       put('daemon/tsconfig.guide.json', JSON.stringify(config));
-      return run(root, ['node_modules/typescript/bin/tsc', '-p', 'daemon/tsconfig.guide.json']);
+      return run(root, [
+        `--max-old-space-size=${TYPES_HEAP_MB}`,
+        ...['node_modules/typescript/bin/tsc', '-p', 'daemon/tsconfig.guide.json'],
+      ]);
     },
     script(name) {
       const scripts = (folder: string): Record<string, string> =>

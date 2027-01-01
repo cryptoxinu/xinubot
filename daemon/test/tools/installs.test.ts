@@ -72,9 +72,12 @@ test('installs.again: the same bytes need no second yes, and whatever is new doe
     await x.answer(w, c, 'deny');
     await w.end();
   };
+  // In a folder of its own: on a Mac the job really runs, and an install brings all that the list of its folder names.
+  const other = await x.p.atWork({ mode: 'ask' });
+  await x.had(other, 'npm install right@1.0.0', 'pip');
+  await other.end();
   const w = await x.p.atWork({ mode: 'ask' });
   await x.had(w, 'npm install left@1.0.0');
-  await x.had(w, 'npm install right@1.0.0', 'pip');
   // What an install prints counts as text from outside, so the next command of that talk asks, whatever it brings.
   const here = await x.run(w, 'npm install left@1.0.0');
   const rules = ruleIds(x.actionOf(here).decision);
