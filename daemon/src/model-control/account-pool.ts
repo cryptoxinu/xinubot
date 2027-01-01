@@ -444,10 +444,15 @@ export class AccountPool implements AccountPoolPort {
     const put = runtime === null ? undefined : group.find((a) => a.id === firstPlans[runtime]?.account);
     const first = put ?? one;
     if (first === undefined || USABLE.has(first.status)) return first?.id;
-    const mayMove = runtime === null || this.#takesOver(switching, runtime);
-    const free = group.filter((a) => USABLE.has(a.status));
-    const most = free.toSorted((a, b) => (b.leftPct ?? 0) - (a.leftPct ?? 0))[0];
-    return (mayMove ? most : undefined)?.id ?? first.id;
+    const free = group
+      .filter((a) => USABLE.has(a.status))
+      .toSorted((a, b) => (b.leftPct ?? 0) - (a.leftPct ?? 0));
+    if (runtime === null) return free[0]?.id ?? first.id;
+    // The page names nobody who would not take over.
+    const profiles = this.#o.control()?.profiles() ?? [];
+    const own = profiles.filter((p) => p.profile === first.id);
+    const others = free.flatMap((a) => profiles.filter((p) => p.profile === a.id).map((p) => ({ p })));
+    return (own.length === 0 ? [] : this.#takingOver(switching, own, others))[0]?.p.profile ?? first.id;
   }
 
   #doorOf = (p: ProfileState): PlanDoor | undefined =>
