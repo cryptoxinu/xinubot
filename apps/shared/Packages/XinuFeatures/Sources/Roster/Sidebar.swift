@@ -272,7 +272,7 @@ struct Sidebar: View {
       if let meetings { MeetingBar(desk: meetings) { desk.go(.thread($0)) } }
       KeyBanner(workspace: model.workspace)
       if let earlier = model.workspace.earlier { EarlierMacBanner(earlier: earlier) }
-      LeftOverBanner(workspace: model.workspace) { desk.go(to: .leftOver) }
+      LeftOverBanner(count: model.leftOver) { desk.go(to: .leftOver) }
       AlarmBanner(workspace: model.workspace) { desk.go(to: $0) }
     }
   }

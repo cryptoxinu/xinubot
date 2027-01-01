@@ -105,11 +105,11 @@ struct LeftOverPage: View {
   }
 }
 
-/// Leads there from the list of bots, for as long as something is left.
+/// Leads there from the list of bots, for as long as something is left. The list counts: while nothing is left there is no
+/// view here, and a task on it would never begin.
 struct LeftOverBanner: View {
-  let workspace: Workspace
+  let count: Int
   let open: () -> Void
-  @State private var count = 0
 
   var body: some View {
     Group {
@@ -121,7 +121,6 @@ struct LeftOverBanner: View {
       }
     }
     .animation(Motion.calm(Motion.settle), value: count)
-    .task { for await left in workspace.store.observeLeftOvers() { count = left.count } }
   }
 
   static func words(_ count: Int) -> LocalizedStringKey {

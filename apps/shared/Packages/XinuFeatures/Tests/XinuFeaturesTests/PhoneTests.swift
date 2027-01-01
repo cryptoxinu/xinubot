@@ -136,6 +136,21 @@ import XinuVerify
     }
   }
 
+  /// The banner over the list needs the number before there is anything to show.
+  @Test func whatTheBackupLacksIsCountedForTheList() async throws {
+    let (_, workspace) = try await open(.empty)
+    let (roster, end) = follow(workspace)
+    defer { end() }
+    try await eventually("the list is here") { roster.isKnown }
+    #expect(roster.leftOver == 0)
+    let gone = "thr_01JZ0000000000000000000099"
+    await workspace.ownerState.type(
+      UnsentText(text: "canary draft", ranges: [], attachments: []), in: gone)
+    try await eventually("its talk is not there") { roster.leftOver == 1 }
+    await workspace.ownerState.type(UnsentText(text: "", ranges: [], attachments: []), in: gone)
+    try await eventually("nothing is left") { roster.leftOver == 0 }
+  }
+
   // MARK: What ran out
 
   private func ended(_ body: CardRecord.Body, _ id: CardId, _ state: CardState = .expired)

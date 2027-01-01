@@ -81,7 +81,7 @@ public struct RosterScreen: View {
         LinkBanner(workspace: model.workspace, stage: stage)
         KeyBanner(workspace: model.workspace)
         if let earlier = model.workspace.earlier { EarlierMacBanner(earlier: earlier) }
-        LeftOverBanner(workspace: model.workspace) { go(.leftOver) }
+        LeftOverBanner(count: model.leftOver) { go(.leftOver) }
         AlarmBanner(workspace: model.workspace, go: go)
       }
       .padding(.bottom, Space.tight)

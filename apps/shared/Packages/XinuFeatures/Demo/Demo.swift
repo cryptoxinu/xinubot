@@ -192,8 +192,8 @@
           device, signPub: signer.publicKey, approvePub: approval.publicKey,
           secret: base64url(vault.continuitySecret(keys)))
         var identity = Identity(
-          // A Mac that is a client has no other way to the bots.
-          place: biometry == .touchID ? .link(FakeDaemon.place) : .name("mac.example.net"),
+          // A device has no other way to the bots. Only a development daemon has a name.
+          place: .link(FakeDaemon.place),
           daemonPub: pinned, deviceId: device, epoch: 1, keys: keys,
           hostSignPub: daemon.hostSignPub)
         identity.gaveSecret = true

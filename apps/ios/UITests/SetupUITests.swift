@@ -212,7 +212,8 @@ final class SetupUITests: DemoCase {
   private func whose(_ name: String) {
     start("talks", trouble: "whose")
     tap("roster.you")
-    tap("you.device")
+    // At the largest letters it is one of the last cards below each other, and not made before it comes near.
+    reach("you.device")
     unpair()
     picture(name)
   }
@@ -260,7 +261,7 @@ final class SetupUITests: DemoCase {
     tap("header.back")
     tap("roster.you")
     picture("largest-you")
-    tap("you.models")
+    reach("you.models")
     see("models.month")
     picture("largest-models")
   }

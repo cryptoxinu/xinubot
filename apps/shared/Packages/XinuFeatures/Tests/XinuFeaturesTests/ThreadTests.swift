@@ -331,6 +331,32 @@ func open(
     }
   }
 
+  /// A snapshot names no card that is over. A talk that holds nothing else asks for it when it is opened.
+  @Test func aTalkWithoutAMessageBringsTheCardThatRanOut() async throws {
+    let (demo, workspace) = try await open()
+    await workspace.pauseSync()
+    var samples = Samples()
+    samples.thread = await demo.daemon.id("thr")
+    let card = await demo.daemon.id("crd")
+    await demo.daemon.add(
+      thread: ThreadRecord(
+        id: samples.thread, bot: "scout", space: "personal", title: "Permits", sessionNo: 1,
+        labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
+        createdAt: Date().millis))
+    await demo.daemon.add(
+      card: samples.card(samples.approval(expiresIn: -29), id: card, state: .expired))
+    await demo.daemon.turn { $0.oldest = $0.log.last!.seq + 1 }
+    await workspace.resumeSync()
+    let model = ThreadModel(samples.thread, workspace: workspace)
+    let task = running(model)
+    defer { task.cancel() }
+    try await eventually("the screen asks for it") { model.lacksEarlier }
+    #expect(model.content.cards.isEmpty)
+    await model.bringEarlier()
+    try await eventually("it came") { model.content.cards.map(\.id) == [card] }
+    #expect(!model.lacksEarlier)
+  }
+
   /// Under the lock the words belong to what is secret. Neither Return, nor a turn by voice, nor another thread takes them
   /// away from it.
   @Test func underTheLockTheWordsGoWithTheSecretAlone() async throws {

@@ -269,7 +269,14 @@ public final class ThreadModel {
   }
 
   /// Whether it is worth asking the Mac for what was said before.
-  var lacksEarlier: Bool { earlier == .coming || earlier == .failed }
+  var lacksEarlier: Bool { earlier == .coming || earlier == .failed || lacksCards }
+
+  /// A snapshot brings the messages and the cards that are open. In a talk without a message nothing else asks for its
+  /// events, and it would look empty although a card in it ran out.
+  private var lacksCards: Bool {
+    isLoaded && content.thread != nil && content.all.isEmpty && content.older != nil
+      && workspace.link.isLive
+  }
 
   /// Nobody has to pull for it: without it the thread seems to begin with nothing.
   func bringEarlier() async {

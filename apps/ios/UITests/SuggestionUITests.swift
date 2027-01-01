@@ -23,7 +23,7 @@ final class SuggestionUITests: DemoCase {
     let talk = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Permits")).firstMatch
     XCTAssertTrue(comes(talk), "the talk about the permits")
     talk.tap()
-    see("composer.text")
+    see("card.approval")
     tap("header.back")
     isGone("composer.text")
     tap("header.back")

@@ -29,7 +29,7 @@ final class ShelfUITests: DemoCase {
     goDown(to: Self.menu)
     tap(Self.menu)
     tap("thread.menu")
-    tap("talk.sleep")
+    tapInMenu("Let it sleep…")
     see("sleep.day")
     picture("sleep")
     tap("sleep.7")
@@ -37,7 +37,7 @@ final class ShelfUITests: DemoCase {
     see("thread.asleep")
     picture("asleep")
     tap("thread.menu")
-    tap("talk.wake")
+    tapInMenu("Wake it")
     isGone("thread.asleep")
   }
 

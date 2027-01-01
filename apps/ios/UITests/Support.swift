@@ -75,6 +75,13 @@ class DemoCase: XCTestCase {
     tap(id, line)
   }
 
+  /// By its words: what stands in a section of a menu comes without its identifier.
+  func tapInMenu(_ words: String, _ line: UInt = #line) {
+    let item = app.buttons[words].firstMatch
+    XCTAssertTrue(comes(item), "no “\(words)”", line: line)
+    item.tap()
+  }
+
   /// Further down on a long page, where nothing is made before it comes near.
   func goDown(to id: String, _ line: UInt = #line) {
     // The page itself is there first, or the first look would be at an empty one.

@@ -66,6 +66,8 @@ public final class RosterModel {
   /// The list came from the Mac at least once, so when it is empty there are no bots.
   public var isKnown: Bool { content.isRead }
   public private(set) var threads: [ThreadId: ThreadSummary] = [:]
+  /// How many things the owner wrote in talks that the backup did not have.
+  public private(set) var leftOver = 0
   /// Another device changed the list at the same moment.
   public var lostChange = false
   private var content = RosterContent()
@@ -93,6 +95,9 @@ public final class RosterModel {
       group.addTask {
         for await content in self.workspace.store.observeRoster() { await self.take(content) }
       }
+      group.addTask {
+        for await left in self.workspace.store.observeLeftOvers() { await self.count(left) }
+      }
       group.addTask { await self.today.follow() }
       group.addTask {
         for await key in await self.workspace.ownerState.lost where key == .roster {
@@ -103,6 +108,7 @@ public final class RosterModel {
   }
 
   private func lose() { lostChange = true }
+  private func count(_ left: [LeftOver]) { leftOver = left.count }
 
   func take(_ new: RosterContent) {
     noteEnds(from: content, to: new)

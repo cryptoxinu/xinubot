@@ -23,13 +23,19 @@ final class RulesUITests: DemoCase {
 
   func testTheAmountsOfTheDaysStandInNumbersToo() {
     start("talks", ["XINU_OPEN": "models"])
-    tap("models.numbers")
+    see("models.numbers")
+    // It lies at the lower edge of the screen, where a touch belongs to the system.
+    app.swipeUp()
+    reach("models.numbers")
     see("models.days")
     picture("models-days")
   }
 
   func testTheLogIsSearched() {
     start("talks", ["XINU_OPEN": "mac"])
+    // What the Mac says of itself comes in above the cards and moves them down.
+    see("mac.parts")
+    comesToRest("mac.log")
     tap("mac.log")
     see("log.entry")
     tap("log.words")
