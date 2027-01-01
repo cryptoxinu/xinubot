@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CallsView } from '@xinu/proto';
+import { callsModule } from '../../src/calls/module.ts';
 import { openOf } from '../../src/store/index.ts';
 import { plays } from '../kept/talk.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
@@ -415,6 +416,42 @@ test('answer.build_off: a signed line still calls but a pending calendar undo st
   await assert.rejects(
     d.phone.change('POST', '/calls/answering/offer', { minutes: 5, monthMicro: 100_000_000 }),
   );
+});
+
+test('answer.undo_stopped: an undo that a stop cuts off asks nothing more, and the next start goes on with it', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  x.line.thinks = () => ({
+    ...{ say: 'Good.', ends: true },
+    promise: { kind: 'appointment', what: 'A visit', slot: 1 },
+  });
+  x.line.they('The first one, please.');
+  const [promise] = (await x.over()).promises ?? [];
+  assert.equal(promise?.state, 'made');
+  const stand = (): number => x.calendars.book(sam).entries.filter((e) => !e.gone).length;
+  assert.equal(stand(), 1);
+  // The calendar is out of order, so a read is asked again after a while.
+  const from = x.calendars.asked.length;
+  x.calendars.refuse({ status: 503 }, { times: 100 });
+  await x.answer(x.card(), { kind: 'undo', promise: promise.id });
+  await until('the calendar is asked', () => x.calendars.asked.length > from);
+  await x.d.stop();
+  const states = (d: typeof x.d): unknown[] =>
+    d.rows('SELECT state FROM call_promises').map((r) => r['state']);
+  assert.deepEqual([states(x.d), stand()], [['undoing'], 1]);
+
+  x.calendars.refusals.length = 0;
+  const next = await wholeDaemon(t, plays({}), {
+    ...{ web: x.web, phone: x.line.phone, rules: mayConnect },
+    swap: (m) => (m.name === 'calls' ? callsModule({ phone: x.line.phone, answering: true }) : m),
+    again: { root: x.d.root, secrets: Object.fromEntries(x.d.mac.secrets) },
+  });
+  assert.equal(await next.host.need('calls'), 'ready');
+  await until('it is taken back', () => states(next)[0] === 'undone');
+  assert.equal(stand(), 0);
 });
 
 test('answer.write_failed: if the deadline cannot be saved, nobody answers or keeps the money', async (t) => {

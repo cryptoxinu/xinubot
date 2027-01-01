@@ -177,7 +177,8 @@ export class Answers implements AnsweredCalls {
     this.#stop.abort();
     this.#wake.abort();
     for (const l of this.#live.values()) l.talk?.stop();
-    await Promise.allSettled([this.#listening, ...[...this.#live.values()].map((l) => l.done)]);
+    const lives = [...this.#live.values()].map((l) => l.done);
+    await Promise.allSettled([this.#listening, this.#o.keeper.stop(), ...lives]);
   }
   hangUpAll(): void {
     for (const live of this.#live.values()) breakOff(live, 'paused');

@@ -209,6 +209,7 @@ for (const how of ['set', 'repeated'] as const)
     assert.equal(x.line.now().said.filter((s) => s.includes(first)).length, before);
     assert.ok(!lines().some((l) => l.includes(words)), 'nor is it written that it was said');
     assert.ok(promises(x).some((p) => p['kind'] === 'call_back' && p['state'] === 'open'));
+    await until('it is taken back', () => x.now().promises?.[0]?.state === 'undone');
   });
 
 test('caller.undone_speaking: whoever hears just now that it is set is told otherwise, and the call ends as it was to', async (t) => {

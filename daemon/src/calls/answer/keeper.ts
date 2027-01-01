@@ -67,6 +67,9 @@ export class Keeper {
   readonly #changed: (callId: string) => void;
   /** Of each account, the last one who looks at its times and writes. Two callers never see the same time free. */
   readonly #turns = new Map<string, Promise<unknown>>();
+  /** What is being looked up or taken back just now. */
+  readonly #settling = new Set<Promise<void>>();
+  readonly #stop = new AbortController();
 
   constructor(p: CallParts, o: { calendar: () => Calendar | null; changed: (callId: string) => void }) {
     this.#p = p;
@@ -321,7 +324,22 @@ export class Keeper {
     for (const p of this.#p.store().readTx((r: Reader) => unsettled(r))) await this.settle(p.id);
   }
   async settle(id: string): Promise<void> {
-    if (!this.#p.canAnswer) return;
+    const mine = this.#settle(id);
+    this.#settling.add(mine);
+    try {
+      await mine;
+    } finally {
+      this.#settling.delete(mine);
+    }
+  }
+  /** Nothing is asked of a calendar any more. What has no end yet stays as it is, and the next start goes on with it. */
+  async stop(): Promise<void> {
+    this.#stop.abort();
+    await Promise.allSettled(this.#settling);
+  }
+  async #settle(id: string): Promise<void> {
+    const { signal } = this.#stop;
+    if (!this.#p.canAnswer || signal.aborted) return;
     const p = this.#p.store().readTx((r) => findPromise(r, id));
     if (
       p === null ||
@@ -337,6 +355,8 @@ export class Keeper {
         : await (p.state === 'making' ? this.#look(at, p, p.event) : this.#takeBack(at, p, p.event)).catch(
             () => null,
           );
+    // Cut off by a stop is no answer of the calendar.
+    if (to === null && signal.aborted) return;
     this.#p.store().tx((t) => setPromise(t, id, [p.state], to ?? { state: 'unsure' }));
     this.#changed(p.callId);
   }
@@ -346,19 +366,17 @@ export class Keeper {
     p: Promised,
     event: Kept,
   ): Promise<{ state: Promised['state']; event?: Kept }> {
+    const { signal } = this.#stop;
     if (p.kind === 'move') {
-      const now = await calendar.now(account, event.calendarId, { id: event.eventId ?? '' });
+      const now = await calendar.now(account, event.calendarId, { id: event.eventId ?? '' }, { signal });
       if (now.is !== 'there') return { state: 'unsure' };
       if (now.event.startUtc === event.start)
         return { state: 'made', event: { ...event, version: now.event.version } };
       return { state: now.event.version === event.version ? 'undone' : 'unsure' };
     }
     const made = await calendar.made(
-      account,
-      event.calendarId,
-      draftOf(event, null),
-      p.id,
-      p.createdAt - DAY_MS,
+      ...([account, event.calendarId, draftOf(event, null), p.id, p.createdAt - DAY_MS] as const),
+      { signal },
     );
     if (made.is === 'there')
       return { state: 'made', event: { ...event, eventId: made.event.id, version: made.event.version } };
@@ -370,20 +388,22 @@ export class Keeper {
     p: Promised,
     event: Kept,
   ): Promise<{ state: Promised['state'] }> {
-    const now = await calendar.now(account, event.calendarId, { id: event.eventId ?? '' });
+    const { signal } = this.#stop;
+    const now = await calendar.now(account, event.calendarId, { id: event.eventId ?? '' }, { signal });
     if (p.kind === 'appointment') {
       if (isNowhere(now)) return { state: 'undone' };
       if (now.is !== 'there') return { state: 'unsure' };
       if (now.isMoved || now.event.version !== event.version) return { state: 'stays' };
       const at = { id: now.event.id, version: now.event.version };
-      const gone = await calendar.remove(account, event.calendarId, at);
+      const gone = await calendar.remove(account, event.calendarId, at, { signal });
       return { state: gone.isSeen ? 'undone' : 'unsure' };
     }
     if (now.is !== 'there' || event.before === undefined) return { state: 'stays' };
     if (now.event.startUtc === event.before.start) return { state: 'undone' };
     if (now.isMoved || now.event.version !== event.version) return { state: 'stays' };
     const at = { id: now.event.id, version: now.event.version };
-    const back = await calendar.update(account, event.calendarId, at, timesOf(event, event.before));
+    const was = timesOf(event, event.before);
+    const back = await calendar.update(account, event.calendarId, at, was, { signal });
     return { state: back.isSeen ? 'undone' : 'unsure' };
   }
 }
