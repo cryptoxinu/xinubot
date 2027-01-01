@@ -1,4 +1,5 @@
 import Foundation
+import XinuCompat
 import XinuProtocol
 
 /// A link that holds a whole bot. Only its form is looked at here: what it holds is read by the Mac, and nothing is added
@@ -100,12 +101,11 @@ public enum SharedBotFile {
   /// The phone gives the app a copy of its own of a file that is opened with it, and never removes that. On the Mac it is
   /// the file itself, which stays.
   private static func removeCopy(_ url: URL) {
-    #if os(iOS)
-      let inbox = URL.documentsDirectory.appending(path: "Inbox").resolvingSymlinksInPath()
-      let folder = url.resolvingSymlinksInPath().deletingLastPathComponent()
-      guard folder.pathComponents == inbox.pathComponents else { return }
-      try? FileManager.default.removeItem(at: url)
-    #endif
+    guard Compat.isPhone else { return }
+    let inbox = URL.documentsDirectory.appending(path: "Inbox").resolvingSymlinksInPath()
+    let folder = url.resolvingSymlinksInPath().deletingLastPathComponent()
+    guard folder.pathComponents == inbox.pathComponents else { return }
+    try? FileManager.default.removeItem(at: url)
   }
 }
 

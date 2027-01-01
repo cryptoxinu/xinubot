@@ -244,5 +244,5 @@ export function blueprintJson(b: Blueprint): JsonObject {
   const isThere = (v: unknown): boolean =>
     v !== undefined && v !== '' && !(typeof v === 'object' && v !== null && Object.keys(v).length === 0);
   const routines = b.routines.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => isThere(v))));
-  return Object.fromEntries(Object.entries({ ...b, routines }).filter(([, v]) => isThere(v))) as JsonObject;
+  return Object.fromEntries(Object.entries({ ...b, routines }).filter(([, v]) => isThere(v)));
 }

@@ -4,6 +4,7 @@ import type { Tx } from '../../store/index.ts';
 import { MAX_NAME, isLine } from '../bot-file.ts';
 import { queueRecipe } from '../bot-proposals.ts';
 import type { Home } from '../home-repo.ts';
+import { lookOf } from '../look.ts';
 import { isSpace } from '../names.ts';
 import { type Makers, type NewBot, requireNew } from '../new-bot.ts';
 import { freeSlug } from '../own-bot.ts';
@@ -48,11 +49,13 @@ function made(
 ): { bot: NewBot; skipped: Skipped[] } {
   const { slug, name, spaces } = o;
   const [space = ''] = spaces;
+  // The same for what it does not say as in the preview, whatever it is called here.
+  const { shape, colour } = lookOf(bot.name, bot.look);
   return folderOf(
     {
       ...{ schemaVersion: 1, exportedAt: o.now, plugins: [], gettingStarted: '', tools: bot.tools },
       profile: {
-        ...{ name, soul: bot.soul, look: { ...bot.look } },
+        ...{ name, soul: bot.soul, look: { shape, colour } },
         ...(bot.role === '' ? {} : { role: bot.role }),
       },
       memory: { core: '', notes: startersNote(bot.starters) },
@@ -139,9 +142,10 @@ export function askForShared(
   if (wished !== undefined && !isLine(wished, MAX_NAME)) wrong('name', 'is no name');
   if (spaces.length === 0 || !spaces.every(isSpace) || new Set(spaces).size < spaces.length)
     wrong('spaces', 'are work, personal');
-  for (const { id, source } of o.queue.open(t, 'recipe'))
-    if (source.import === 'shared' && (source as { deviceId?: unknown }).deviceId === deviceId)
-      o.queue.lapse(t, id);
+  for (const { id, source } of o.queue.open(t, 'recipe')) {
+    const from = source as { import?: unknown; deviceId?: unknown } | null;
+    if (from?.import === 'shared' && from.deviceId === deviceId) o.queue.lapse(t, id);
+  }
 
   const ask = (called: string): { slug: string } & ReturnType<typeof made> => {
     const slug = freeSlug(t, o, called);

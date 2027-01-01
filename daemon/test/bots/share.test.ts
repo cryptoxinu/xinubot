@@ -7,6 +7,7 @@ import type {
   NewBotAnswer,
   SharedBotPreviewAnswer,
 } from '@xinu/proto';
+import { readBlueprint } from '../../src/bots/share/blueprint.ts';
 import { LINK, WEB_LINKS, readShared, shared, unpack } from '../../src/bots/share/link.ts';
 import { shareOf, shownOf } from '../../src/bots/share/out.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
@@ -282,6 +283,16 @@ test('share.hostile: a bot from a stranger gets no right, no account and no mode
   const made = b.read((r) => b.port('roster').find(r, slug));
   assert.deepEqual([slug, made?.rights.mode, made?.file?.model.fallback], ['mallory', 'ask', []]);
   assert.equal(count(b, 'SELECT count(*) AS n FROM grants'), grants);
+});
+
+test('share.look: a bot that does not say how it looks looks as in the preview, under another name too', async (t) => {
+  const b = await botsStart(t);
+  const { bot } = readBlueprint({ v: 1, name: 'Airfare Searcher', soul: SOUL });
+  const { link = '' } = shared(bot);
+  const { look } = (await preview(b, link)).bot;
+  const { slug, proposal } = await add(b, link, { name: 'Flights' });
+  await b.accept(proposal.id);
+  assert.deepEqual(b.read((r) => b.port('roster').find(r, slug))?.file?.look, look);
 });
 
 test('share.names: a taken name gets a number when nobody chose it, and one that was chosen is refused', async (t) => {
