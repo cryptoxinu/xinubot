@@ -291,11 +291,12 @@ test('efficient.eyes: a model that was chosen for pictures looks for one that se
 });
 
 test('efficient.eyes: one that sees nothing itself, or that only its own program uses, looks for nobody', async (t) => {
-  const own = kind('blind', 'middle');
-  const plan = bench(t, { known: [...blindOnes('plan'), own], eyes: own });
+  // Of the same plan, so that the small one would be taken if the other one counted as its eyes.
+  const own = kind('plan', 'strong');
+  const plan = bench(t, { known: [...blindOnes('plan').slice(0, 2), own], eyes: own });
   assert.equal(names(plan.own())[0], 'plan-small');
   await sendsPicture(plan);
-  assert.deepEqual(names(plan.own()), ['blind-middle'], 'it answers itself');
+  assert.deepEqual(names(plan.own()), ['plan-strong'], 'it answers itself');
 
   const none = kind('key', 'middle', { capabilities: [] });
   const x = bench(t, { known: [...blindOnes('plan'), none], eyes: none });
