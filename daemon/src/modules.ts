@@ -77,6 +77,7 @@ import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { antigravityPlanModule } from './runtime/antigravity-plan/index.ts';
 import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { triesModule } from './tries/module.ts';
@@ -216,6 +217,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
     // OpenAI's models on the owner's ChatGPT plan (L32), in the same lane.
     ...(o.waits === undefined ? [{ module: codexPlanModule({ folder: o.dir.root }) }] : []),
+    // Google's models on the owner's Google plan (R-714), in the same lane. Its switch is off, and then it brings nothing.
+    ...(o.waits === undefined ? [{ module: antigravityPlanModule({ folder: o.dir.root }) }] : []),
     { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
     // What the owner has said of how a work is done, which holds without the part that learns it.
     { module: taskRulesModule() },

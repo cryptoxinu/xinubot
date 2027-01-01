@@ -226,7 +226,10 @@ export interface SdkUserMessage {
 
 export interface SubscriptionSession {
   messages(): AsyncIterable<SdkMessage>;
-  push(m: SdkUserMessage): void;
+  /** Buffered programs check at the actual write, after any startup conversation. */
+  readonly gatesSend?: true;
+  readonly singleTurn?: true;
+  push(m: SdkUserMessage, beforeSend?: () => boolean): void;
   /** The early readiness check (account, models), resolved before the first message goes out (LN-2). */
   initializationResult(): Promise<SdkInitResult>;
   interrupt(): Promise<void>;

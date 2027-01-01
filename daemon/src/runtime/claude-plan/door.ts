@@ -1,3 +1,4 @@
+import { endPlanLeavesIn } from '../plan-leaves.ts';
 /** The Claude plan at the owner's page of the sign-ins (R-563, R-579). */
 import { noteSignIn } from '../../installation/payer.ts';
 import type { PlanDoor } from '../../models/plan-door.ts';
@@ -79,6 +80,10 @@ export function signedInAs(
     // Whoever came in at the page and is not named can be anybody. Only one who was there all the time is the same.
     const isSame = who.email === undefined ? wasThere : before?.email === digested(t, who).email;
     const isOther = before !== null && !isSame && !(wasThere && before.email === undefined);
+    // A billing statement may rely on an uninterrupted login. Background access also
+    // requires positive evidence of the same account when a sign-in is restored.
+    if (before === null || who.email === undefined || !isSame)
+      endPlanLeavesIn(t, { account: profile, now, by: 'sign_in' });
     if (isOther) lapseBilling(t, profile, now);
     signedInAgain(t, profile);
     // Another account has another bill, also when it came in at the program itself.

@@ -2,15 +2,16 @@
  * A stand-in for Google's own program (Antigravity CLI 1.6.4, driven without a window), which speaks its lines over two
  * pipes in this process, notes each request in a database as the real one does, and calls our tools over HTTP. No program
  * is started, nobody is signed in and nothing leaves the machine. It can lie in every way that the lock has to notice.
+ * What it says of a sign-in is what the real one says with nobody at the page; a code that fits is a guess of ours.
  * What it says is what the real one said on 2026-12-28 (`docs/plan/spike-results/E2.md`).
  */
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { JsonObject } from '@xinu/proto';
 import type { StartProgram } from '../../src/runtime/antigravity-plan/session.ts';
-import { AGENT, LEFT, offeredName } from '../../src/runtime/antigravity-plan/settings.ts';
+import { AGENT, LEFT, type Purpose, offeredName } from '../../src/runtime/antigravity-plan/settings.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import type { JobResult } from '../../src/tools/shell/runner.ts';
 
@@ -47,7 +48,7 @@ export interface Act {
   /** One request to the model, with its answer in pieces. */
   answer(...pieces: string[]): void;
   /** Uses a tool of ours as the program does. Null: no answer came. */
-  call(tool: string, args: JsonObject): Promise<JsonObject | null>;
+  call(tool: string, args: JsonObject, id?: number): Promise<JsonObject | null>;
   step(what: JsonObject): void;
   /** An error that the program keeps to itself, before it asks again. */
   error(): void;
@@ -68,23 +69,95 @@ export interface FakeOptions {
   /** Its answer to the test of ours. */
   look?: Play;
   plays?: Play[];
+  /** Where the folders of the sign-ins lie. Without it whoever talks is signed in, and nobody can sign in. */
+  logins?: string;
+  /** The page that it names. */
+  page?: string;
+  /** What it lists. */
+  models?: string;
+  /** It cannot take its sign-in away. */
+  keeps?: true;
 }
+export const PAGE = 'https://accounts.google.com/o/oauth2/auth?client_id=made-up&response_type=code';
+export const GOOD_CODE = '4/0-the-code-of-a-test';
+const MODELS = [
+  ['gemini-main-high', 'Gemini Main (High)'],
+  ['gemini-main-low', 'Gemini Main (Low)'],
+  ['claude-other-medium', 'Of Another Maker (Medium)'],
+]
+  .map((line) => line.join('\t'))
+  .join('\n');
 
 export class FakeAntigravity {
   /** Everything that was said to it, in its order. */
   readonly heard: string[] = [];
   starts = 0;
   ends = 0;
-  readonly #o: FakeOptions;
+  /** What each start was for. */
+  readonly purposes: Purpose['kind'][] = [];
+  /** The model of each talk, as the program calls it. */
+  readonly models: string[] = [];
+  readonly o: FakeOptions;
   readonly #root: string;
 
   constructor(root: string, o: FakeOptions = {}) {
-    [this.#root, this.#o] = [root, o];
+    [this.#root, this.o] = [root, o];
   }
 
-  readonly start: StartProgram = ({ purpose, door }) => {
-    if (purpose.kind !== 'talk' || door === null) throw new Error('the stand-in only talks');
+  /** The file in which this one keeps its sign-in. Of the real one no name is known. */
+  #login = (account: string): string => join(this.o.logins ?? this.#root, account, 'a-sign-in');
+  #isIn = (account: string): boolean =>
+    this.o.isSignedIn !== false && (this.o.logins === undefined || existsSync(this.#login(account)));
+
+  /** A start that is no talk: it says its lines and goes, or waits for a code. */
+  #errand(kind: Purpose['kind'], account: string): Awaited<ReturnType<StartProgram>> {
+    const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()];
+    const exited = Promise.withResolvers<JobResult>();
+    const over = (exitCode: number | null): void => {
+      stdout.end();
+      const how = exitCode === null ? { status: 'killed' as const } : { status: 'exited' as const, exitCode };
+      exited.resolve({ ...how, output: '', durationMs: 0, used: { memoryBytes: 0, cpuMs: 0 } });
+    };
+    const file = this.#login(account);
+    mkdirSync(join(file, '..'), { recursive: true });
+    const isIn = this.#isIn(account);
+    setImmediate(() => {
+      if (kind === 'status') {
+        if (!isIn) stderr.write('Error: not signed in\n');
+        over(isIn ? 0 : 1);
+      } else if (kind === 'models') {
+        stdout.write(isIn ? `Fetching available models...\n${this.o.models ?? MODELS}\n` : '');
+        over(isIn ? 0 : 1);
+      } else if (kind === 'sign_out') {
+        if (this.o.keeps !== true) rmSync(file, { force: true });
+        // It says so on every Mac, where the keychain is closed to it.
+        stderr.write('Error: failed to remove saved credentials\n');
+        over(1);
+      } else {
+        stdout.write('Open this URL in a browser to sign in with Google:\n\n');
+        stdout.write(`  ${this.o.page ?? PAGE}\n\nPaste the authorization code and press Enter:\n`);
+        createInterface({ input: stdin }).on('line', (code) => {
+          if (code === GOOD_CODE) writeFileSync(file, 'made up');
+          else stderr.write('Error: token exchange failed\n');
+          over(code === GOOD_CODE ? 0 : 1);
+        });
+      }
+    });
+    return {
+      ...{ child: { stdin, stdout, stderr, exited: exited.promise }, folder: this.#root },
+      end: () => {
+        this.ends += 1;
+        over(null);
+        return Promise.resolve();
+      },
+    };
+  }
+
+  readonly start: StartProgram = ({ account, purpose, door }) => {
+    this.purposes.push(purpose.kind);
     this.starts += 1;
+    if (purpose.kind !== 'talk' || door === null) return Promise.resolve(this.#errand(purpose.kind, account));
+    this.models.push(purpose.model);
     const folder = join(this.#root, `start-${this.starts}`);
     mkdirSync(join(folder, 'conversations'), { recursive: true });
     const db = openDatabase(join(folder, 'conversations', `${TALK}.db`), { waitMs: 0 });
@@ -102,7 +175,7 @@ export class FakeAntigravity {
     const tell = (m: JsonObject): void => {
       if (isUp) stdout.write(`${JSON.stringify(m)}\n`);
     };
-    const offered = [...door.tools.map(offeredName), ...LEFT, ...(this.#o.extra ?? [])];
+    const offered = [...door.tools.map(offeredName), ...LEFT, ...(this.o.extra ?? [])];
     let [offers, at, total, turns]: [readonly string[] | null, number, number[], number] = [
       offered,
       0,
@@ -116,7 +189,7 @@ export class FakeAntigravity {
       });
     const run = async (words: string): Promise<void> => {
       let isEnded = false;
-      const play = turns === 0 ? (this.#o.look ?? ready) : this.#o.plays?.[turns - 1];
+      const play = turns === 0 ? (this.o.look ?? ready) : this.o.plays?.[turns - 1];
       turns += 1;
       step({ step_type: 'user_input' });
       const act: Act = {
@@ -132,7 +205,7 @@ export class FakeAntigravity {
             }),
           );
         },
-        call: async (name, args) => {
+        call: async (name, args, id) => {
           const here = at++;
           const say = (state: string): void =>
             step({ step_index: here, step_type: 'tool', tool_name: offeredName(name), state });
@@ -141,7 +214,7 @@ export class FakeAntigravity {
             method: 'POST',
             headers: { authorization: `Bearer ${door.secret}`, 'content-type': 'application/json' },
             body: JSON.stringify({
-              ...{ jsonrpc: '2.0', id: 1, method: 'tools/call' },
+              ...{ jsonrpc: '2.0', id: id ?? here, method: 'tools/call' },
               params: { name, arguments: args },
             }),
           }).catch(() => null);
@@ -178,7 +251,7 @@ export class FakeAntigravity {
       this.heard.push(content);
       void run(content);
     });
-    if (this.#o.isSignedIn === false) {
+    if (!this.#isIn(account)) {
       stderr.write('error: authentication required. Run the program to log in, then retry.\n');
       setImmediate(die);
     } else
@@ -187,7 +260,7 @@ export class FakeAntigravity {
         conversation_id: TALK,
         init: {
           ...{ cwd: '/w', tools: ['run_command'], permission_mode: 'request-review' },
-          ...{ agent: AGENT, model: purpose.model, ...this.#o.init },
+          ...{ agent: AGENT, model: purpose.model, ...this.o.init },
         },
       });
     return Promise.resolve({

@@ -512,3 +512,23 @@ test('plan-leaves.would_wait: to ask whether a run would wait begins no wait and
   assert.ok(pl.waitForPlan(asks, ['acc']));
   assert.equal(left(), 2, 'the wait itself is written, and the owner is told');
 });
+
+test('plan-leaves.today_share: four of twenty and a smaller allowance before send', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const reserve = (n: number) =>
+    pl.reserve({ runId: run(s), stepId: 'today:' + String(n), attempt: 0, account: 'acc', attended: false });
+  for (let i = 0; i < 4; i++) {
+    const hold = reserve(i);
+    assert.ok('turn' in hold);
+    assert.deepEqual(pl.send(hold.turn.id, 'acc'), { ok: true });
+    pl.settle(hold.turn.id);
+  }
+  assert.ok('refused' in reserve(4));
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 25 });
+  const last = reserve(5);
+  assert.ok('turn' in last);
+  s.store.tx((tx) => pl.narrowIn(tx, { account: 'acc', work: 'all', turnsPerDay: 20 }));
+  assert.deepEqual(pl.send(last.turn.id, 'acc'), { refused: 'waits' });
+});

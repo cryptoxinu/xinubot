@@ -38,6 +38,7 @@ struct HealthLine: Identifiable, Equatable {
   private static let names = [
     "store": "What your bots remember", "helper": "Xinu Host", "host": "Xinu Host",
     "models": "The models", "model-control": "Which model answers", "agent-loop": "Your bots",
+    "codex-plan": "Your ChatGPT plan", "antigravity-plan": "Your Google plan",
     "claude-plan": "Your Claude plan", "bots": "Your bots’ homes", "core-tools": "Their tools",
     "core-shell": "Commands on your Mac", "skills": "What they learned", "web": "Reading the web",
     "policy": "Your rules", "engine": "Their work", "views": "What they draw for you",

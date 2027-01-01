@@ -588,3 +588,13 @@ test('codex.whole: the door says where the sign-in stands, and signing out ends 
   assert.equal(door.signIn(d.account).step, 'signed_out');
   assert.match((await send(d, 'Hello')).said, /From your next model/);
 });
+
+test('codex.first_empty: a missing first list keeps the built-in choices and tells Health', async (t) => {
+  const d = await lab(t, { models: [] });
+  const r = await signIn(d);
+  assert.equal(r.state, 'works', JSON.stringify(r));
+  assert.match(JSON.stringify(await d.phone.call('GET', '/health')), /built-in list/);
+  const answer = await send(d, 'Is the program answering?');
+  assert.equal(answer.state, 'succeeded');
+  assert.ok(d.codex.heard.includes('Is the program answering?'));
+});

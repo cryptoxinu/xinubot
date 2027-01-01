@@ -13,6 +13,11 @@ export function callParts(h: Host, role: 'talk' | 'background'): WriterParts {
   return {
     ...{ clock: h.clock, log: () => h.log, redactor: () => h.port('redactor') },
     ...{ client: () => h.port('modelClient'), allowed: () => h.port('allowedChain') },
-    ...{ budget: () => h.port('budget'), chain: (of) => chain(role, of) },
+    budget: () => h.port('budget'),
+    chain: async (of) => {
+      const pick = h.optional('pickModels');
+      return pick === null ? chain(role, of) : (await pick(role, of)).chain;
+    },
+    plan: (q) => h.optional('askOnPlan')?.(q) ?? Promise.resolve(undefined),
   };
 }

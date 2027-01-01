@@ -1,3 +1,4 @@
+import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -262,4 +263,18 @@ test('claude_sign_in.out: a sign-out counts once its program has said so, and un
   assert.equal(askedOf(x.root).length, asked + 1, 'there is nothing left to end');
   await x.door.start(ID);
   assert.deepEqual(x.door.signIn(ID), WAITS, 'and the next one can sign in');
+});
+
+test('claude.restore_grant: with no login files only the same owner keeps the grant', async (t) => {
+  for (const email of ['other@example.test', 'owner@example.test']) {
+    const x = lab(t);
+    x.store.tx((t) => rememberAccount(t, ID, { email }, 0));
+    const leaves = new PlanLeaves({ store: () => x.store, clock: x.clock, isHosted: () => false });
+    leaves.grant({ account: ID, work: 'all', turnsPerDay: 20 });
+    x.store.tx((tx) => tx.prepare("UPDATE accounts SET state='needs_sign_in'").run([]));
+    await x.door.start(ID);
+    await code(x, GOOD_CODE);
+    const live = x.store.readTx((r) => r.prepare('SELECT id FROM plan_leaves WHERE ended_at IS NULL').all());
+    assert.equal(live.length, email === 'owner@example.test' ? 1 : 0, email);
+  }
 });

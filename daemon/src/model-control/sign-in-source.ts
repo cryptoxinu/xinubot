@@ -1,7 +1,7 @@
 import type { Account, ConnectionDescriptor, ConnectionSource } from '../connections/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
-import { type PlanDoor, planDoors } from '../models/plan-door.ts';
+import { type PlanDoor, planCleanup, planDoors } from '../models/plan-door.ts';
 import type { Store } from '../store/index.ts';
 import { given, rowOf, rowsOf } from './sign-ins.ts';
 
@@ -30,7 +30,14 @@ export function signInSource(o: {
   async function forget(a: Account): Promise<void> {
     const { id } = a;
     const row = rowIn(a);
-    if (row.runtime !== null) return doorOf(a)?.forget(id);
+    if (row.runtime !== null) {
+      const door = doorOf(a);
+      if (door !== undefined) return door.forget(id);
+      const cleanup = planCleanup.get(row.runtime);
+      if (cleanup === undefined)
+        throw new XinuError('unsupported', 'the local sign-in cannot be removed yet');
+      return cleanup(id);
+    }
     if (row.auth !== 'api_key') return;
     const isShared = o.store().readTx((r) => rowsOf(r).some((x) => x.id !== id && x.keyName === row.keyName));
     if (!isShared) await o.helper().call('system.secret_delete', { name: row.keyName });

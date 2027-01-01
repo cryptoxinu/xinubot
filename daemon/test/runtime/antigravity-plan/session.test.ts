@@ -52,6 +52,7 @@ function lab(
       ...{
         account: 'acc_1',
         model: 'gemini-test',
+        variant: 'gemini-test-high',
         systemPrompt: 'You are Xinu.',
         maxTurns: more.maxTurns ?? 5,
       },
@@ -288,6 +289,7 @@ test('antigravity.session: a program that goes in the middle of a turn is an err
 });
 
 test('antigravity.errors: only the status in the sentence counts', () => {
+  assert.equal(failureOf('Error 403, Status: PERMISSION_DENIED').error, 'invalid_request');
   assert.deepEqual(failureOf('x: Error 429, Message: Quota'), {
     status: 429,
     error: 'rate_limit',
@@ -297,4 +299,43 @@ test('antigravity.errors: only the status in the sentence counts', () => {
   assert.equal(failureOf('Error 503, Message').error, 'overloaded');
   assert.deepEqual(failureOf('the model said Error'), { status: null, isLimit: false });
   assert.deepEqual(failureOf(null), { status: null, isLimit: false });
+});
+
+test('antigravity.session: a withdrawal during the tool check keeps the message here', async (t) => {
+  const x = lab(t, { plays: [(a) => a.answer('unexpected')] });
+  let checked = false;
+  x.session.push(words(SECRET), () => {
+    checked = true;
+    assert.equal(x.program.heard.length, 1);
+    return false;
+  });
+  await x.turn();
+  assert.ok(checked);
+  assert.equal(x.program.heard.length, 1);
+});
+
+test('antigravity.session: two deliveries of one tool request have one outcome', async (t) => {
+  const x = lab(t, {
+    plays: [
+      async (a) => {
+        const calls = await Promise.all([a.call('desk', {}, 21), a.call('desk', {}, 21)]);
+        a.answer(JSON.stringify(calls));
+      },
+    ],
+  });
+  x.session.push(words(SECRET));
+  const answers = JSON.parse(saidIn(await x.turn())) as unknown[];
+  assert.ok(answers[0]);
+  assert.deepEqual(answers[0], answers[1]);
+  assert.equal(x.ran.length, 1);
+});
+
+test('antigravity.session: a failed tool check keeps the service error', async (t) => {
+  for (const status of [400, 404, 503]) {
+    const x = lab(t, { look: (a) => a.end('ERROR', 'Error ' + String(status)) });
+    x.session.push(words(SECRET));
+    const frames = await x.turn();
+    assert.equal(lastOf(frames).api_error_status, status);
+    assert.equal(x.program.heard.length, 1);
+  }
 });

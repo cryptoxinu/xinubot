@@ -91,6 +91,7 @@ const said = (text: string) => ({ content: [{ type: 'text' as const, text }] });
 async function door(t: TestContext, use: UseTool) {
   const tools = [{ name: 'desk', description: 'Looks at the desk.', inputSchema: { type: 'object' } }];
   const d = await ToolDoor.open(tools, use);
+  d.beginTurn();
   t.after(() => d.close());
   /** Its status and its answer; null when the connection ended without one. */
   const ask = (body: string, headers: Record<string, string> = {}, path = '/mcp') =>
@@ -110,12 +111,12 @@ async function door(t: TestContext, use: UseTool) {
     });
   const call = (method: string, params: JsonObject = {}, headers?: Record<string, string>) =>
     ask(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), headers);
-  return { ask, call };
+  return { ask, call, next: () => d.beginTurn(), end: () => d.endTurn() };
 }
 
 test('antigravity.lock: the door to our tools opens for the secret of its start alone', async (t) => {
   const used: string[] = [];
-  const { ask, call } = await door(t, (name) => {
+  const { ask, call, next, end } = await door(t, (name) => {
     used.push(name);
     return Promise.resolve(said('it is tidy'));
   });
@@ -129,7 +130,19 @@ test('antigravity.lock: the door to our tools opens for the secret of its start 
   assert.match((await call('resources/list'))?.text ?? '', /nothing but tools/);
   assert.match((await call('tools/call', desk))?.text ?? '', /it is tidy/);
   assert.match((await call('tools/call', { name: 'desk', arguments: 'all' }))?.text ?? '', /-32602/);
+  // Same request within a turn, different arguments under the same id, then no active turn.
+  assert.match((await call('tools/call', desk))?.text ?? '', /it is tidy/);
+  assert.match(
+    (await call('tools/call', { name: 'desk', arguments: { other: true } }))?.text ?? '',
+    /-32600/,
+  );
+  end();
+  assert.match((await call('tools/call', desk))?.text ?? '', /-32600/);
   assert.deepEqual(used, ['desk']);
+  // The program may number its calls from one again on the next turn.
+  next();
+  assert.match((await call('tools/call', desk))?.text ?? '', /it is tidy/);
+  assert.deepEqual(used, ['desk', 'desk']);
 });
 
 test('antigravity.lock: a call of a turn that is over gets no answer, so the model is not asked again', async (t) => {

@@ -222,6 +222,7 @@ export function endPlanLeavesIn(
       clauses.push(`${col} = ?`);
       where.push(val);
     }
+  if (o.work === 'all' && o.mandateId === undefined) clauses.push('mandate_id IS NULL');
   const sql = clauses.join(' AND ');
   const accounts = [
     ...new Set(

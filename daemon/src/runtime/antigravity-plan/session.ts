@@ -57,12 +57,15 @@ export interface SessionOptions {
   /** The id of the sign-in, whose folder the program works with. */
   account: string;
   model: string;
+  /** What the program calls that model, together with how hard it is to think (`models.ts`). */
+  variant: string;
   systemPrompt: string;
   tools: readonly SdkTool[];
   canUseTool: CanUseTool;
   /** So often may the model be asked in one turn. */
   maxTurns: number;
   /** Told when the program is not to be trusted with any talk, and why. */
+  verified?: () => void;
   onUnfit?: (why: string) => void;
 }
 
@@ -103,6 +106,9 @@ class AntigravitySession implements SubscriptionSession {
   readonly #stop = new AbortController();
   readonly #tools: ReadonlyMap<string, SdkTool>;
   readonly #offered: ReadonlySet<string>;
+  readonly gatesSend = true;
+  readonly singleTurn = true;
+  readonly #checks = new WeakMap<SdkUserMessage, () => boolean>();
   readonly #inbox: SdkUserMessage[] = [];
   readonly #frames = new Frames();
   readonly #first = Promise.withResolvers<JsonObject | null>();
@@ -131,14 +137,14 @@ class AntigravitySession implements SubscriptionSession {
   // -- Before the first word of the owner
 
   async #begin(): Promise<TalkLine | 'none'> {
-    const { account, model, tools } = this.#o;
+    const { account, variant, tools } = this.#o;
     const door = await ToolDoor.open(tools, (name, args) => this.#call(name, args));
     this.#door = door;
     const { signal } = this.#stop;
     signal.throwIfAborted();
     const { url, port, secret } = door;
     const started = await this.#p.start({
-      ...{ account, purpose: { kind: 'talk', model }, signal },
+      ...{ account, purpose: { kind: 'talk', model: variant }, signal },
       door: { url, port, secret, tools: [...this.#tools.keys()] },
     });
     this.#started = started;
@@ -162,7 +168,7 @@ class AntigravitySession implements SubscriptionSession {
       throw notStarted('the program ended before its first line');
     }
     const { conversation_id: talk, agent } = init;
-    if (init['model'] !== model) throw new Unfit(`it took the model ${wordOf(init['model'])}`);
+    if (init['model'] !== variant) throw new Unfit(`it took the model ${wordOf(init['model'])}`);
     if (agent !== 'xinu') throw new Unfit(`it took the agent ${wordOf(agent)}`);
     if (typeof talk !== 'string') throw new Unfit('it did not name its talk');
     this.#talk = talk;
@@ -208,6 +214,7 @@ class AntigravitySession implements SubscriptionSession {
     if (end !== null) return end;
     const wrong = this.#strange();
     if (wrong !== null) throw new Unfit(`the tool list is not Xinu’s: ${wrong}`);
+    this.#o.verified?.();
     return null;
   }
   /** Null: it went well. Else what the runtime is to hear in the place of `init`. */
@@ -230,7 +237,8 @@ class AntigravitySession implements SubscriptionSession {
 
   // -- The talk
 
-  push(m: SdkUserMessage): void {
+  push(m: SdkUserMessage, beforeSend?: () => boolean): void {
+    if (beforeSend !== undefined) this.#checks.set(m, beforeSend);
     this.#inbox.push(m);
     this.#wake?.();
   }
@@ -242,6 +250,13 @@ class AntigravitySession implements SubscriptionSession {
       const early = await this.#starting(this.#look(line));
       if (early?.type === 'rate_limit_event') {
         yield early;
+        return;
+      }
+      if (early?.type === 'assistant') {
+        yield this.#init();
+        yield early;
+        const last = await this.#frames.next();
+        if (last?.type === 'result') yield last;
         return;
       }
       if (early === null) {
@@ -287,6 +302,12 @@ class AntigravitySession implements SubscriptionSession {
     if (!this.#isInstructed) words.unshift(instructions(this.#o.systemPrompt));
     this.#isInstructed = true;
     this.#turn = { answers: new Set(), speaks: null, busy: null, isLook: false };
+    if (this.#checks.get(user)?.() === false) {
+      this.#turn = null;
+      yield result({ subtype: 'error_during_execution' });
+      return;
+    }
+    this.#door?.beginTurn();
     line.say(words.join('\n\n'));
     for (;;) {
       const m = await this.#frames.next();
@@ -400,6 +421,7 @@ class AntigravitySession implements SubscriptionSession {
   #end(turn: Turn, last: readonly SdkMessage[]): void {
     if (this.#turn !== turn) return;
     turn.busy?.cancel();
+    this.#door?.endTurn();
     this.#turn = null;
     for (const m of last) this.#frames.push(m);
   }
@@ -443,6 +465,7 @@ class AntigravitySession implements SubscriptionSession {
     }
     try {
       const said = await this.#o.canUseTool(mcpName(name), args);
+      if (this.#turn !== turn) return null;
       const r = said.behavior === 'allow' ? await tool.handler(args) : says(said.message, true);
       return this.#turn === turn ? r : null;
     } catch (e) {

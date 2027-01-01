@@ -201,7 +201,16 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       h.extend('healthParts', (parts) =>
         parts.also(() =>
           unfit === null
-            ? []
+            ? signs.usingBuiltIns()
+              ? [
+                  {
+                    component: 'codex-plan',
+                    title: 'ChatGPT plan',
+                    state: 'degraded',
+                    detail: 'Using the built-in list until ChatGPT sends its models.',
+                  },
+                ]
+              : []
             : [
                 {
                   ...{ component: 'codex-plan', title: 'ChatGPT plan', state: 'degraded' },

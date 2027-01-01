@@ -17,6 +17,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import type { ErrorBody, Json, Labels } from '@xinu/proto';
 import { takesUp } from '../../engine/again.ts';
+import { bytesFor } from '../../prompt/estimate.ts';
 import { isOwnersTurn } from '../../engine/rows.ts';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { localWhen } from '../../engine/zone.ts';
@@ -97,6 +98,7 @@ import type {
   SdkMcpServerConfig,
   SdkMessage,
   SdkResultMessage,
+  SdkUserMessage,
   SubscriptionSession,
   SubscriptionTransport,
 } from './transport.ts';
@@ -232,6 +234,11 @@ export interface RuntimeDeps {
   idleMs?: number | undefined;
   /** Char budget for the handover record. Default 120k. */
   handoverMaxChars?: number | undefined;
+  /**
+   * A turn that fails before a word was shown or a tool was used goes to the owner's next model, as at a limit: the
+   * program hung or went, the sign-in is over, the vendor has no room. Absent: only a limit does that (R-714).
+   */
+  passesOnUnanswered?: true | undefined;
 }
 
 /** After an owner stop, how long to let the child stop on its own before closing it from here (N8, ruling 7). */
@@ -241,6 +248,10 @@ const IDLE_MS = 90_000;
 /** After any sign of a reached limit, how long to wait for the result frame before ending the turn as a limit (LN-33). */
 const LIMIT_WAIT_MS = 5_000;
 const BROKE_LOCKDOWN = 'the runtime broke its lockdown';
+/** What says of a turn only that no answer came. Another model may well have one. */
+const UNANSWERED: ReadonlySet<ErrorBody['code']> = new Set([
+  ...(['provider_auth', 'provider_capacity', 'provider_error', 'timeout'] as const),
+]);
 /** Below this, a reset time is read as seconds, not milliseconds — the SDK docs give no unit (LN-6). */
 const RESET_MS_FLOOR = 1_000_000_000_000;
 
@@ -432,7 +443,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     };
   }
 
-  /** A fresh one-turn classifier for Today. No history, tool executor, handover, steering or session reuse. */
+  /** A fresh, tool-free reading for Today or a question within a run. No history, tool executor, handover, steering or session reuse. */
   async notice(ref: ModelRef, turn: NoticeTurn): Promise<string | null> {
     const { provider, model } = ref;
     const profile = ref.profile ?? provider;
@@ -440,7 +451,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const allowed = (): boolean =>
       this.#deps.trains(profile) === 'no' &&
       admit(
-        { ownersTurn: false, provider, refs: [ref], policy: turn.policy, turn: { ok: true } },
+        { ownersTurn: turn.ownersTurn, provider, refs: [ref], policy: turn.policy, turn: { ok: true } },
         this.#deps.admit,
       ).ok;
     if (!allowed() || turn.signal.aborted) return null;
@@ -449,7 +460,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       profile,
       model,
       loginDir: this.#deps.loginDir(profile),
-      workDir: this.#deps.workDir(turn.runId),
+      workDir: this.#deps.workDir(turn.sessionId),
       systemPrompt: clean(turn.system),
     };
     const stop = new AbortController();
@@ -457,11 +468,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const signal = AbortSignal.any([turn.signal, stop.signal, this.#left.signal]);
     try {
       this.#over = this.#deps.begins?.(profile, () => this.#leave()) ?? null;
-      const checked = await this.#deps.checkInstalled?.();
-      if (checked?.ready === false || signal.aborted) return null;
       this.#plan = plan;
-      await mkdir(plan.loginDir, { recursive: true, mode: 0o700 });
-      await mkdir(plan.workDir, { recursive: true, mode: 0o700 });
+      await this.#prepare(plan);
       if (signal.aborted) return null;
       const expected = new Set<string>();
       const session = this.#opened(plan, {
@@ -473,13 +481,28 @@ export class ClaudePlanRuntime implements AgentRuntime {
       await this.#opening;
       const iterator = this.#iterator;
       const text = clean(turn.body);
-      if (iterator === null || signal.aborted || !allowed() || !turn.mark()) return null;
-      session.push({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } });
+      if (iterator === null || signal.aborted) return null;
+      const message: SdkUserMessage = {
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'text', text }] },
+      };
+      const beforeSend = (): boolean => {
+        if (!signal.aborted && allowed() && turn.mark()) return true;
+        stop.abort();
+        return false;
+      };
+      if (session.gatesSend === true) session.push(message, beforeSend);
+      else if (beforeSend()) session.push(message);
+      else return null;
+      if (signal.aborted) return null;
       const stopped = this.#untilStopped(signal);
       try {
         const init = await Promise.race([readInit(iterator, clock, this.#deps.startupMs), stopped.over]);
         const want = { expected, model, programVersion: this.#deps.programVersion };
         verifyInit(init, want, this.#deps.log);
+        const fits = (words: string): boolean =>
+          words.length <= 65_536 &&
+          (turn.maxOutputTokens === undefined || Buffer.byteLength(words) <= bytesFor(turn.maxOutputTokens));
         let answer = '';
         while (!signal.aborted) {
           const frame = await Promise.race([iterator.next(), stopped.over]);
@@ -490,28 +513,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
             else if ((m.tools?.length ?? 0) > 0) return null;
           } else if (m.type === 'rate_limit_event') {
             const info = m.rate_limit_info;
-            if (
-              info.overageEnabled === true ||
-              info.isUsingOverage === true ||
-              info.overageInUse === true ||
-              info.errorCode === 'credits_required'
-            ) {
-              this.#lapseBilling(profile, 'paid use was reported');
-              return null;
-            }
+            if (this.#paidUse(profile, info)) return null;
             if (info.status === 'rejected') {
-              this.#deps.reportLimit(
-                { provider, profile },
-                normalizeReset(info.resetsAt, this.#deps.clock.now()),
-              );
+              this.#holdLimit(profile, info.resetsAt);
               return null;
             }
           } else if (m.type === 'assistant') {
-            if (m.error === 'billing_error') this.#lapseBilling(profile, 'billing was refused');
+            this.#accountError(profile, m.error);
+            if (m.error === 'rate_limit') this.#holdLimit(profile);
             if (m.error !== undefined || m.message.content.some((b) => b.type === 'tool_use')) return null;
           } else if (m.type === 'stream_event') {
             answer += m.event.delta?.text ?? '';
-            if (answer.length > 65_536) return null;
+            if (!fits(answer)) return null;
           } else {
             turn.usage({
               ...mapUsage(m),
@@ -522,7 +535,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
               estimated: true,
               requestBytes: 0,
             });
-            if (m.api_error_status === 429) this.#deps.reportLimit({ provider, profile }, undefined);
+            if (m.api_error_status === 429) this.#holdLimit(profile);
+            if (m.api_error_status === 401 || m.api_error_status === 403)
+              this.#deps.reportSignInLost({ provider, profile }, 'The plan needs a new sign-in.');
             if (
               signal.aborted ||
               m.is_error === true ||
@@ -531,7 +546,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
             )
               return null;
             const result = answer || m.result || '';
-            return result.length > 0 && result.length <= 65_536 ? result : null;
+            if (turn.maxOutputTokens !== undefined && (m.usage?.output_tokens ?? 0) > turn.maxOutputTokens)
+              return null;
+            return result.length > 0 && fits(result) ? result : null;
           }
         }
         return null;
@@ -913,20 +930,38 @@ export class ClaudePlanRuntime implements AgentRuntime {
             ...{ open: this.#noted(open, isSeen), input: this.#noted(turn.step.input, isSeen) },
           },
         );
-        const held = this.#heldBack(ctx, signal);
-        if (held !== null) {
-          this.#close(turn, held.type === 'done' && held.reason === 'interrupted' ? 'done' : 'failed', null);
-          // It does not know what was not sent, so the next turn hands the conversation over anew.
+        const sent: { refused?: Terminal } = {};
+        const beforeSend = (): boolean => {
+          if (
+            this.#current !== turn ||
+            this.#session !== session ||
+            this.#cancelled ||
+            this.#left.signal.aborted
+          )
+            return false;
+          const held = this.#heldBack(ctx, signal);
+          if (held !== null) {
+            sent.refused = held;
+            this.#queue.push(held);
+            this.#queue.finish();
+            return false;
+          }
+          turn.shown = [...seen.keys()];
+          if (seen.size > 0) turn.instead = read.passed;
+          this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
+          return true;
+        };
+        if (session.gatesSend === true) session.push(message, beforeSend);
+        else if (beforeSend()) session.push(message);
+        else {
+          this.#close(turn, 'failed', null);
           await this.#closeSession();
-          yield held;
+          yield sent.refused ?? { type: 'done', reason: 'interrupted' };
           return;
         }
-        session.push(message);
-        turn.shown = [...seen.keys()];
-        if (seen.size > 0) turn.instead = read.passed;
-        this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
         if (fresh) {
-          const failed = await this.#becomeReady(signal);
+          const started = await this.#becomeReady(signal);
+          const failed: Terminal | null = sent.refused ?? started;
           if (failed !== null) {
             const stopped = failed.type === 'done' && failed.reason === 'interrupted';
             this.#close(turn, stopped ? 'done' : 'failed', null);
@@ -935,7 +970,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
           }
         }
         this.#armIdle();
+        let isUnanswered = true;
         for await (const e of this.#drain(turn, signal)) {
+          if (e.type === 'tool' || (e.type === 'text' && e.text !== '')) isUnanswered = false;
+          const passedOn = isUnanswered ? this.#passedOn(e) : null;
+          if (passedOn !== null) {
+            yield passedOn;
+            continue;
+          }
           // The owner reads in a line that the plan looked at what another model was meant to.
           if (e.type === 'done' && e.reason === 'end' && turn.instead !== null)
             yield { type: 'answered', ref: turn.ref, seen: true, passed: turn.instead };
@@ -1099,6 +1141,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     };
     if (
       this.#session !== null &&
+      this.#session.singleTurn !== true &&
       this.#alive &&
       this.#verified &&
       this.#identity !== null &&
@@ -1184,17 +1227,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
    */
   async #openSession(ctx: RunContext, signal: AbortSignal): Promise<void> {
     const { spec, plan } = this.#here();
-    // Before each child start, re-check the installed runtime tree is unchanged since the daemon's full check (LN-14):
-    // a vendor file changed or planted since then must never be started. A failure ends the turn with a plain reason.
-    const check = this.#deps.checkInstalled;
-    if (check !== undefined) {
-      const ready = await check();
-      if (!ready.ready) throw new XinuError('unsupported', ready.reason);
-    }
-    // Make both folders with mode 0700 before opening: the child's cwd must exist or the process will not start, and
-    // the login folder holds the sign-in. The work folder is removed again on close (LN-3, LN-10, LN-16).
-    await mkdir(plan.loginDir, { recursive: true, mode: 0o700 });
-    await mkdir(plan.workDir, { recursive: true, mode: 0o700 });
+    await this.#prepare(plan);
     const host = {
       run: () => ctx,
       executor: spec.tools,
@@ -1235,6 +1268,20 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (this.#left.signal.aborted) throw signedOut();
     const session = this.#opened(plan, { server, canUseTool: gate, maxTurns: this.#deps.maxTurns });
     await this.#initialize(plan, session, signal);
+  }
+
+  async #prepare(plan: PlanSpec): Promise<void> {
+    // Before each child start, re-check the installed runtime tree is unchanged since the daemon's full check (LN-14):
+    // a vendor file changed or planted since then must never be started. A failure ends the turn with a plain reason.
+    const check = this.#deps.checkInstalled;
+    if (check !== undefined) {
+      const ready = await check();
+      if (!ready.ready) throw new XinuError('unsupported', ready.reason);
+    }
+    // Make both folders with mode 0700 before opening: the child's cwd must exist or the process will not start, and
+    // the login folder holds the sign-in. The work folder is removed again on close (LN-3, LN-10, LN-16).
+    await mkdir(plan.loginDir, { recursive: true, mode: 0o700 });
+    await mkdir(plan.workDir, { recursive: true, mode: 0o700 });
   }
 
   async #initialize(plan: PlanSpec, session: SubscriptionSession, signal: AbortSignal): Promise<void> {
@@ -1400,6 +1447,43 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#openTools += 1;
     this.#clearIdle();
     this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary });
+  }
+
+  #accountError(profile: string, err: SdkAssistantMessage['error']): void {
+    if (err !== undefined && SIGN_IN_ERRORS.has(err)) {
+      this.#signInError ??= err;
+      this.#deps.reportSignInLost(
+        { provider: this.#deps.admit.subscriptionProvider, profile },
+        `the model reported ${err}`,
+      );
+    } else if (err === 'billing_error') {
+      this.#lapseBilling(profile, 'the model reported a billing error');
+    }
+  }
+  #paidUse(profile: string, info: LimitInfo): 'overage' | 'credits' | null {
+    if (info.isUsingOverage === true || info.overageInUse === true) {
+      this.#lapseBilling(profile, 'paid overage is already in use');
+      return 'overage';
+    }
+    if (info.errorCode === 'credits_required') {
+      this.#lapseBilling(profile, 'the plan needs bought credits to continue');
+      return 'credits';
+    }
+    if (info.overageEnabled === true) {
+      this.#lapseBilling(profile, 'paid overage was turned on');
+      return 'overage';
+    }
+    return null;
+  }
+
+  /** Report each limit once, even when the child exits just after its result. */
+  #holdLimit(profile: string, raw?: number): number | undefined {
+    const resets = normalizeReset(raw, this.#deps.clock.now());
+    if (!this.#limitReported) {
+      this.#limitReported = true;
+      this.#deps.reportLimit({ provider: this.#deps.admit.subscriptionProvider, profile }, resets);
+    }
+    return resets;
   }
 
   /**
@@ -1583,32 +1667,17 @@ export class ClaudePlanRuntime implements AgentRuntime {
       case 'rate_limit_event': {
         const info = msg.rate_limit_info;
         const { plan } = this.#here();
-        // Paid overage is already being spent — at any status, under either published name (LN-23). The plan could
-        // now spend real dollars, so end the turn and lapse the signed plan-only billing (next turn falls to L40).
-        if (info.isUsingOverage === true || info.overageInUse === true) {
-          this.#lapseBilling(plan.profile, 'paid overage is already in use');
-          this.#breakNow(
-            bodyOf('provider_not_allowed', 'paid overage is in use, so the plan could spend real dollars'),
-          );
-          return;
-        }
-        if (info.errorCode === 'credits_required') {
-          this.#creditsRequired = true;
-          this.#limit = info;
-          this.#lapseBilling(plan.profile, 'the plan needs bought credits to continue');
-          // The result frame usually follows at once; if it does not, end the turn as a limit after a short wait rather
-          // than hang until the idle deadline (LN-33). The timer is cleared the moment a result arrives.
-          this.#armLimitWait();
-        } else if (info.status === 'rejected') {
-          this.#limit = info;
-          this.#armLimitWait();
-        } else if (info.status === 'allowed_warning' && info.overageEnabled === true) {
-          // Paid overage was turned on mid-turn: the plan could now spend real dollars. End the turn and lapse the
-          // signed plan-only billing so the next turn uses the owner's next model (LN-4, LN-12).
-          this.#lapseBilling(plan.profile, 'paid overage was turned on');
+        const paid = this.#paidUse(plan.profile, info);
+        if (paid === 'overage') {
           this.#breakNow(
             bodyOf('provider_not_allowed', 'paid overage is on, so the plan could spend real dollars'),
           );
+          return;
+        }
+        if (paid === 'credits' || info.status === 'rejected') {
+          this.#creditsRequired = paid === 'credits';
+          this.#limit = info;
+          this.#armLimitWait();
         }
         return;
       }
@@ -1644,15 +1713,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #onAssistant(msg: SdkAssistantMessage): void {
     const { plan } = this.#here();
     const err = msg.error;
-    if (err !== undefined && SIGN_IN_ERRORS.has(err)) {
-      this.#signInError ??= err;
-      this.#deps.reportSignInLost(
-        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
-        `the model reported ${err}`,
-      );
-    } else if (err === 'billing_error') {
-      this.#lapseBilling(plan.profile, 'the model reported a billing error');
-    } else if (err === 'model_not_found') {
+    this.#accountError(plan.profile, err);
+    if (err === 'model_not_found') {
       this.#breakNow(this.#notInPlan());
     } else if (err === 'rate_limit') {
       // A rate-limit error carried on the frame is a reached limit, like a 429 or a "rejected" frame: the turn ends as a
@@ -1679,6 +1741,38 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #breakNow(error: ErrorBody): void {
     this.#broken = true;
     this.#queue.push({ type: 'done', reason: 'error', error });
+  }
+
+  /**
+   * The end of a turn of which nothing was shown and nothing was done, in the form of a limit, so that the next model
+   * answers now (R-714). Null: it stays as it is. A lost sign-in was reported already and has its card; after anything
+   * else the plan rests for a moment, or the next message would wait as long.
+   */
+  #passedOn(e: RuntimeEvent): RuntimeEvent | null {
+    if (this.#deps.passesOnUnanswered !== true || e.type !== 'done' || e.reason !== 'error') return null;
+    const code = e.error?.code;
+    if (code === undefined || !UNANSWERED.has(code)) return null;
+    // It did what it must not be able to. That is told as what it is.
+    if (this.#toollistBroken || this.#bypass !== null) return null;
+    const { plan } = this.#here();
+    const program = this.#deps.names?.program ?? 'Claude';
+    if (code === 'provider_auth')
+      return {
+        ...{ type: 'done', reason: 'error' },
+        error: bodyOf('provider_quota', `the sign-in at ${program} is no longer good`, { ownText: true }),
+      };
+    this.#deps.reportLimit(
+      { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+      undefined,
+    );
+    return {
+      ...{ type: 'done', reason: 'error' },
+      error: bodyOf('provider_quota', `the program of ${program} gave no answer; it is held briefly`, {
+        ownText: true,
+        // The next model may have an answer. This one is not asked again for the same (R-707).
+        ...(code === 'provider_error' && e.error?.retryable === false ? { isFinal: true } : {}),
+      }),
+    };
   }
 
   /** The vendor has no such model for this plan. The form is that of a limit, so that the next model answers now. */
@@ -1727,20 +1821,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // next model; only a bought-credits requirement is worded as such, the rest as a reached plan limit.
     const limited429 = r?.is_error === true && r.api_error_status === 429;
     if (this.#limitSeen() || limited429) {
-      const resets = normalizeReset(this.#limit?.resetsAt, this.#deps.clock.now());
-      // Hold the sign-in back at the L04 breaker until the reset, so the next message is not simply sent to a fresh
-      // child of a vendor that has already said no (N9, standing ruling: never a second sign-in of the same vendor).
       const { plan } = this.#here();
-      // Report the limit to the breaker at most once per turn: a terminal can be built twice (the result frame ends the
-      // turn, then the child exits and `#readLoop` ends it again), and a second report with no stated reset would double
-      // the hold at once (LN-44). The owner-facing sentence below is still built each time; only the breaker side is guarded.
-      if (!this.#limitReported) {
-        this.#limitReported = true;
-        this.#deps.reportLimit(
-          { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
-          resets,
-        );
-      }
+      const resets = this.#holdLimit(plan.profile, this.#limit?.resetsAt);
       // The reset time is shown to the owner, so it reads as a clock in their zone, not a UTC ISO stamp (LN-6).
       const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
       const when = resets === undefined ? '' : `; resets ${localWhen(resets, zone)}`;

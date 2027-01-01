@@ -1,3 +1,4 @@
+import { planLanes } from '../../src/runtime/runtimes.ts';
 /**
  * R-718, through the whole daemon: the owner allows work in the background to use a plan with one signature, sees what of
  * it is used, and takes it back with a tap. When the turns of a day are used up the next model goes on, and without one
@@ -142,7 +143,7 @@ test('allowance.signed: with one signature a routine runs on the Claude plan, an
   const [plan] = before.plans;
   assert.equal(plan?.account, account);
   assert.deepEqual(plan.leaves, [], 'nothing is allowed until the owner says so');
-  assert.match(plan.says, /Anthropic's terms/);
+  assert.equal(plan.says.split("Anthropic's terms").length, 2);
   assert.deepEqual(plan.fallbacks, [], 'no other model may take over');
   assert.deepEqual(
     before.routines
@@ -164,7 +165,7 @@ test('allowance.codex: the same for the ChatGPT plan', async (t) => {
   const d = await lab(t);
   await d.host.need('scheduler');
   await signIn(d);
-  assert.match((await leaves(d)).plans[0]?.says ?? '', /OpenAI advises a key/);
+  assert.equal((await leaves(d)).plans[0]?.says.split('OpenAI advises a key').length, 2);
   await allow(d, d.account, 20);
   const app = automationApp(d.phone);
   await app.on(automation({ slug: 'shop', prompt: 'Look at the shop.', why: WHY }));
@@ -595,6 +596,21 @@ test('allowance.health: a health label before or during startup keeps the prompt
   assert.equal(sent(d), 0);
 });
 
+test('allowance.notice_queued: a queued run keeps its place ahead of Today', async (t) => {
+  const { d, account } = await withPlan(t);
+  await allow(d, account, 6);
+  const threadId = await d.thread();
+  d.store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO runs (id,root_id,thread_id,bot,space,source,mode,attended,state,model,lane,budget_micro,spent_micro,generation,created_at)
+      VALUES ('waiting','waiting',?,'primary','personal','automation','ask',0,'queued','','runtime',0,0,0,?)`,
+    ).run([threadId, d.host.clock.now()]);
+  });
+  assert.equal(await askToday(d, threadId), null);
+  assert.equal(d.probe.sessions.length, 0);
+  assert.equal(d.rows('SELECT id FROM runs WHERE thread_id=?', threadId).length, 1);
+});
+
 test('allowance.today: signed, tool-free and limited to a fifth, with no effect on foreign work', async (t) => {
   const { d, account } = await withPlan(t);
   const threadId = await d.thread();
@@ -639,4 +655,79 @@ test('allowance.today: signed, tool-free and limited to a fifth, with no effect 
     20_000,
   );
   assert.equal(sent(d), 2);
+});
+
+test('allowance.notice_gate: a queued prompt is marked only when the adapter sends it', async (t) => {
+  const { d, account } = await withPlan(t);
+  await allow(d, account, 20);
+  const thread = await d.thread();
+  const open = d.probe.open.bind(d.probe);
+  let checked = false;
+  t.mock.method(d.probe, 'open', ((options) => {
+    const session = open(options);
+    Object.assign(session, { gatesSend: true });
+    const push = session.push.bind(session);
+    session.push = (message, gate) => {
+      d.store.tx((tx) => tx.prepare('UPDATE accounts SET paused=1 WHERE id=?').run([account]));
+      checked = gate !== undefined;
+      if (gate?.() === false) void session.close();
+      else push(message);
+    };
+    return session;
+  }) satisfies typeof open);
+  assert.equal(await askToday(d, thread), null);
+  assert.equal(checked, true);
+  assert.equal(sent(d), 0);
+  assert.deepEqual(d.probe.sessions[0]?.pushed, []);
+});
+test('allowance.notice_next: a refusal before send leaves the next ordinary model available', async (t) => {
+  const { d, account } = await withPlan(t, { signIns: [BEHIND], native: () => says('other', 'By key.') });
+  await allow(d, account, 20);
+  const choice = d.host.port('modelChoice');
+  const resolve = choice.resolve.bind(choice);
+  t.mock.method(choice, 'resolve', ((...args) => ({
+    ...resolve(...args),
+    chain: [main, second],
+  })) satisfies typeof resolve);
+  const lane = planLanes.get('claude');
+  assert.ok(typeof lane?.notice === 'function');
+  let tried = false;
+  t.mock.method(lane, 'notice', () => {
+    tried = true;
+    return Promise.resolve(null);
+  });
+  assert.equal(await askToday(d, await d.thread()), undefined);
+  assert.ok(tried);
+  assert.equal(sent(d), 0);
+});
+test('allowance.notice_error: an assistant limit holds the plan even without a result', async (t) => {
+  const { d, account } = await withPlan(t, {}, [
+    () => Promise.resolve([{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }]),
+  ]);
+  await allow(d, account, 20);
+  assert.equal(await askToday(d, await d.thread()), null);
+  assert.ok(planLanes.get('claude')?.planLimited(account) != null);
+  assert.equal(sent(d), 1);
+});
+test('allowance.notice_seconds: the breaker reads a vendor reset in seconds', async (t) => {
+  let reset = 0;
+  const { d, account } = await withPlan(t, {}, [
+    () =>
+      Promise.resolve([
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: reset } },
+      ]),
+  ]);
+  reset = Math.floor((d.host.clock.now() + HOUR) / 1000);
+  await allow(d, account, 20);
+  assert.equal(await askToday(d, await d.thread()), null);
+  assert.equal(planLanes.get('claude')?.planLimited(account), reset * 1000);
+});
+test('allowance.notice_paid: a billing error ends the grant', async (t) => {
+  const { d, account } = await withPlan(t, {}, [
+    () => Promise.resolve([{ type: 'assistant', message: { content: [] }, error: 'billing_error' }]),
+  ]);
+  await allow(d, account, 20);
+  assert.equal(await askToday(d, await d.thread()), null);
+  assert.deepEqual((await leaves(d)).plans[0]?.leaves, []);
+  assert.equal(sent(d), 1);
 });
