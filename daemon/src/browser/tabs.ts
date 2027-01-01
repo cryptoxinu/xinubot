@@ -446,6 +446,11 @@ export class Tabs {
     this.#closing.set(id, work);
     return work;
   }
+  /** When the pages of this run that are just closing are gone. A tab leaves the list before its page does. */
+  async closed(runId: string | null): Promise<void> {
+    const its = [...this.#closing].filter(([id]) => this.#ends.get(id)?.runId === runId);
+    await Promise.allSettled(its.map(([, work]) => work));
+  }
   async #close(o: OpenTab): Promise<void> {
     this.#p.ended(o);
     // Taken before anything is waited for: a page that comes meanwhile is no longer listed, and would stay open.

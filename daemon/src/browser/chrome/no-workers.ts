@@ -19,18 +19,23 @@ export async function contextWithoutWorkers(
 export const hasNoWorkers = (context: BrowserContext): boolean =>
   WITHOUT.has(context) && context.serviceWorkers().length === 0;
 
-/** Whether a shared worker is at work in the context of this page. `name`: what Chrome calls the page. */
-export async function hasSharedWorker(page: Page, name: string): Promise<boolean> {
+/** What Chrome has in the context of this page beside it. `name`: what Chrome calls the page. Null: nobody can say. */
+async function besideOf(page: Page, name: string): Promise<{ targetId: string; type: string }[] | null> {
   const browser = page.context().browser();
-  // Who cannot be asked has not said that there is none.
-  if (browser === null) return true;
+  if (browser === null) return null;
   const cdp = await browser.newBrowserCDPSession();
   try {
     const { targetInfos } = await cdp.send('Target.getTargets');
     const own = targetInfos.find((x) => x.targetId === name)?.browserContextId;
-    if (own === undefined) return true;
-    return targetInfos.some((x) => x.type === 'shared_worker' && (x.browserContextId ?? own) === own);
+    if (own === undefined) return null;
+    return targetInfos.filter((x) => x.targetId !== name && (x.browserContextId ?? own) === own);
   } finally {
     await cdp.detach().catch(() => undefined);
   }
 }
+/** Whether a shared worker is at work there. Who cannot be asked has not said that there is none. */
+export const hasSharedWorker = async (page: Page, name: string): Promise<boolean> =>
+  (await besideOf(page, name))?.some((x) => x.type === 'shared_worker') ?? true;
+/** The names of the other pages there, from the moment that Chrome has made one and until it is gone. */
+export const pagesBeside = async (page: Page, name: string): Promise<string[] | null> =>
+  (await besideOf(page, name))?.flatMap((x) => (x.type === 'page' ? [x.targetId] : [])) ?? null;

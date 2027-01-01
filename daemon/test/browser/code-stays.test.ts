@@ -270,6 +270,21 @@ test('code-stays: while a worker that pages share is at work beside the page, it
   assert.equal(beside.tab.keptTo, SITE);
 });
 
+test('code-alone: Chrome names every other page of the run, and where it cannot say nothing counts as alone', async () => {
+  const page = (targetId: string, more: object = { browserContextId: 'run' }) => ({
+    ...{ targetId, type: 'page' },
+    ...more,
+  });
+  const targets = [
+    ...[OWN, page('window'), page('elsewhere', { browserContextId: 'another run' }), page('unsaid', {})],
+    { targetId: 'part', type: 'iframe', browserContextId: 'run' },
+  ];
+  const x = await partedAt({ targets });
+  assert.deepEqual([x.tab.name, await x.tab.others()], ['top', ['window', 'unsaid']]);
+  const unnamed = await partedAt({ targets: [page('window')] });
+  await assert.rejects(unnamed.tab.others(), codeIs('policy_blocked'));
+});
+
 test('code-stays: parts of another site leave the page before the code comes, as do workers, and no line stays open', async () => {
   const x = await parted(SITE, OTHER, 'null');
   assert.deepEqual([x.tab.refuseWindow(), x.tab.keptTo], [false, null]);
@@ -306,7 +321,9 @@ const judged = (
 type Played = ReturnType<typeof stateOf>;
 const stateOf = (url: string) => ({
   ...{ now: judged(), keeps: true, url, title: 'Tents', outline: '' },
-  keptTo: null as string | null,
+  ...{ keptTo: null as string | null, name: `page at ${url}` },
+  /** What Chrome has beside the page, and when the page is gone once it is closed. */
+  ...{ others: [] as string[], gone: Promise.resolve() },
 });
 /** A page that only writes down what is done in it. */
 function played(state: Played, log: string[]): PageView {
@@ -315,7 +332,7 @@ function played(state: Played, log: string[]): PageView {
     return Promise.resolve(value);
   };
   return {
-    page: { isClosed: () => false, close: () => Promise.resolve(), bringToFront: () => Promise.resolve() },
+    page: { isClosed: () => false, close: () => state.gone, bringToFront: () => Promise.resolve() },
     get url() {
       return state.url;
     },
@@ -325,7 +342,8 @@ function played(state: Played, log: string[]): PageView {
     get keptTo() {
       return state.keptTo;
     },
-    ...{ challenge: null, mayAsk: false, frameUrls: [] },
+    ...{ challenge: null, mayAsk: false, frameUrls: [], name: state.name },
+    others: () => Promise.resolve([...state.others]),
     title: () => Promise.resolve(state.title),
     judged: () => state.now,
     judgedNow: () => Promise.resolve(state.now),
@@ -556,17 +574,90 @@ test('code-alone: no code is typed while another tab could take it along, and a 
     'the owner was asked for it',
   );
 
-  near.state.url = `${OTHER}/`;
+  await d.browser.drop(near.o);
   await d.gives();
   assert.equal(d.log.at(-1), 'type');
-  await d.browser.visit(near.o, `${SITE}/again`);
-  assert.deepEqual(near.log, [`kept to ${SITE}`, `opens ${SITE}/again`]);
-  await assert.rejects(d.browser.visit(near.o, `${OTHER}/`), codeIs('policy_blocked'));
+  const later = await d.tabAt(`${OTHER}/`);
+  await d.browser.visit(later.o, `${SITE}/again`);
+  assert.deepEqual(later.log, [`kept to ${SITE}`, `opens ${SITE}/again`]);
+  await assert.rejects(d.browser.visit(later.o, `${OTHER}/`), codeIs('policy_blocked'));
   // One that cannot be kept there does not open it.
   const loose = await d.tabAt(`${OTHER}/`);
   loose.state.keeps = false;
   await assert.rejects(d.browser.visit(loose.o, `${SITE}/again`));
   assert.deepEqual(loose.log, [`kept to ${SITE}`]);
+  await d.w.end();
+});
+
+test('code-alone: a page of another site can have asked for this one already, so beside it no code is typed and no way begins', async (t) => {
+  const d = await lab(t);
+  const near = await d.tabAt(`${OTHER}/`);
+  // It was let go when nothing spoke against it, and its answer comes as soon as something is put in here.
+  const isBeside = d.browser.isAloneAt(d.o, SITE);
+  const goes = async (): Promise<void> => {
+    near.state.url = `${SITE}/late`;
+    await d.carries({ kind: 'type', ref: 'e1', text: 'Lisbon', replace: true });
+  };
+  const way = await d.browser.within(d.o, SITE, goes).then(
+    () => 'gone',
+    (e: unknown) => codeIs('policy_blocked')(e),
+  );
+  assert.deepEqual([isBeside, way, near.state.url, d.log], [false, true, `${OTHER}/`, []], 'it was begun');
+  const code = await d.gives().then(
+    () => 'typed',
+    (e: unknown) => codeIs('policy_blocked')(e),
+  );
+  assert.deepEqual([code, d.log.includes('type'), d.o.codeAt], [true, false, null]);
+  await d.w.end();
+});
+
+test('code-alone: a page that only Chrome knows of stops a code and a way as well, and one that is kept there does not', async (t) => {
+  const d = await lab(t);
+  const near = await d.tabAt(`${SITE}/help`);
+  near.state.keptTo = SITE;
+  const goes = (): Promise<void> => Promise.resolve(void d.log.push('goes'));
+  d.state.others = [near.state.name];
+  await d.browser.within(d.o, SITE, goes);
+  assert.ok(d.log.splice(0).includes('goes'), 'it has not begun beside a page that is kept there');
+
+  d.state.others = [near.state.name, 'a window that has just come'];
+  const isRefused = (work: Promise<unknown>): Promise<boolean> =>
+    work.then(
+      () => false,
+      (e: unknown) => codeIs('policy_blocked')(e),
+    );
+  assert.equal(await isRefused(d.browser.within(d.o, SITE, goes)), true, 'the way was begun');
+  assert.equal(await isRefused(d.gives()), true, 'the code was typed');
+  assert.deepEqual(
+    d.log.filter((x) => x === 'goes' || x === 'type'),
+    [],
+  );
+  d.state.others = [near.state.name];
+  await d.gives();
+  assert.equal(d.log.at(-1), 'type');
+  await d.w.end();
+});
+
+test('code-alone: the page of a tab that was just closed is waited for until it is gone', async (t) => {
+  const d = await lab(t);
+  const near = await d.tabAt(`${OTHER}/`);
+  const gone = Promise.withResolvers<void>();
+  near.state.gone = gone.promise;
+  d.state.others = [near.state.name];
+  const dropped = d.browser.drop(near.o);
+  const way = d.browser
+    .within(d.o, SITE, () => Promise.resolve(void d.log.push('goes')))
+    .then(
+      () => 'gone',
+      () => 'refused',
+    );
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(d.log, [], 'it did not wait');
+  d.state.others = [];
+  gone.resolve();
+  await dropped;
+  assert.equal(await way, 'gone');
+  assert.ok(d.log.includes('goes'));
   await d.w.end();
 });
 
@@ -598,12 +689,12 @@ test('code-alone: what shares cookies, storage or an opener with the tab counts,
     ['another host of the site', tab({ url: 'https://help.shop.example.com/' })],
     ['a part of the site in another page', tab({ url: `${OTHER}/`, frameUrls: [`${SITE}/part`] })],
     ['a page that the site has made for itself', tab({ url: `blob:${SITE}/1` })],
-    ['the page that opened it', tab({ url: `${OTHER}/` }, { group: own.group })],
+    ['another site', tab({ url: `${OTHER}/` })],
+    ['the page that opened it, which comes anew', tab(null, { group: own.group })],
     ['a window over a kept page', tab({ ...at, keptTo: SITE }, { above: [view(at)] })],
   ];
   for (const [what, other] of TAKES) assert.equal(isRefused(other), true, what);
   const FREE: [string, OpenTab][] = [
-    ['another site', tab({ url: `${OTHER}/` })],
     ['the same site in another run', tab(at, { runId: 'run_2' })],
     ['the same site with an account', tab(at, { as: { account: 'acc_1' }, chrome: 'work/acc_1' })],
     ['one that is kept to its site as well', tab({ ...at, keptTo: SITE })],
@@ -694,20 +785,22 @@ test('learned.peers: code goes no way beside another page of the site, and while
   await assert.rejects(d.browser.within(d.o, SITE, goes), codeIs('policy_blocked'));
   assert.deepEqual([d.log, d.o.within], [[], null], 'the way was begun');
 
-  near.state.url = `${OTHER}/`;
+  await d.browser.drop(near.o);
   assert.equal(d.browser.isAloneAt(d.o, SITE), true);
-  await d.browser.within(d.o, SITE, async () => {
+  const later = await d.browser.within(d.o, SITE, async () => {
+    const other = await d.tabAt(`${OTHER}/`);
     for (const url of [`${SITE}/help`, 'https://help.shop.example.com/'])
-      await assert.rejects(d.browser.visit(near.o, url), codeIs('policy_blocked'), url);
-    await d.browser.visit(near.o, `${OTHER}/more`);
+      await assert.rejects(d.browser.visit(other.o, url), codeIs('policy_blocked'), url);
+    await d.browser.visit(other.o, `${OTHER}/more`);
     await d.carries(press);
-    // What the other tab had asked for before is there only now.
-    near.state.url = `${SITE}/late`;
+    // However it came there, nothing more is put in beside it.
+    other.state.url = `${SITE}/late`;
     await assert.rejects(d.carries(press), codeIs('policy_blocked'));
+    return other;
   });
   assert.equal(d.log.filter((x) => x === 'click').length, 1, 'it was pressed beside the other page');
-  await d.browser.visit(near.o, `${SITE}/again`);
-  assert.deepEqual(near.log, [`opens ${OTHER}/more`, `opens ${SITE}/again`]);
+  await d.browser.visit(later.o, `${SITE}/again`);
+  assert.deepEqual(later.log, [`opens ${OTHER}/more`, `opens ${SITE}/again`]);
   await d.w.end();
 });
 
@@ -732,7 +825,8 @@ test('learned.peers: what shares cookies, storage or an opener counts, unless it
     ['one without a page that will be there again', false, tab('', { page: null, codeAt: HELP })],
     ['the page that opened it', false, tab(`${OTHER}/`, { group: own.group })],
     ['one that is kept to the same origin', true, tab(`${SITE}/help`, { keptTo: SITE })],
-    ['another site', true, tab(`${OTHER}/`, {})],
+    ['another site, which can have asked for this one', false, tab(`${OTHER}/`, {})],
+    ['one that has no page yet', true, tab('', { page: null })],
     ['the same site in another run', true, tab(`${SITE}/help`, { runId: 'run_2' })],
   ];
   for (const [what, isAlone, other] of CASES)

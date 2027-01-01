@@ -558,14 +558,18 @@ export class Browser implements BrowserService {
    * Until `work` is over this tab reaches `origin` alone: its page goes nowhere else, whoever leads it, and nothing that a
    * script of it sends does. `work` does not begin where that cannot be had, nor where somebody is signed in: what a site
    * keeps at work beside its pages is not stopped there, since those pages may need it. Nor does it beside another page of
-   * the site in this run, and none opens there before it is over.
+   * this run, which could be on its way to the site, and none opens there before it is over.
    */
   async within<T>(o: OpenTab, origin: string, work: () => Promise<T>): Promise<T> {
+    await this.tabs.closed(o.runId);
     this.#codes.requireAloneOnWay(o, origin);
     // Nothing is waited for in between, so from here on no other tab of the run begins to open the site.
     o.within = origin;
     try {
-      await this.#in(o, (page) => page.keepWithin(origin));
+      await this.#in(o, async (page) => {
+        this.#codes.requireNoStray(o, await page.others(), origin);
+        await page.keepWithin(origin);
+      });
       return await work();
     } finally {
       o.within = null;
@@ -654,8 +658,7 @@ export class Browser implements BrowserService {
           await order.check(now, page);
           // The owner can have taken over while it was looked at.
           this.#requireUntaken(o);
-          // What another tab had asked for before the way began can have come only now.
-          if (o.within !== null) this.#codes.requireAloneOnWay(o, o.within);
+          if (o.within !== null) this.#codes.requireNoneThere(o, o.within);
         };
         // Whatever says no here says it before the page was given anything, and its error carries that proof.
         const paths = await check()
@@ -683,10 +686,12 @@ export class Browser implements BrowserService {
   /** Said of the tab first, so that a page which comes anew meanwhile is kept there too. */
   async #keepCodeIn(o: OpenTab, page: PageView, origin: string): Promise<void> {
     if (o.codeAt !== null && o.codeAt !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    await this.tabs.closed(o.runId);
     this.#codes.requireAlone(o, origin);
     // Nothing is waited for in between, so from the one to the other no page of the site comes.
     this.#codes.add(o, origin);
     o.codeAt = origin;
+    this.#codes.requireNoStray(o, await page.others());
     await page.keepTo(origin);
   }
   /** Whether `within` could begin at this origin now, as far as other tabs are concerned. */

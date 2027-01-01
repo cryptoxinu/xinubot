@@ -693,6 +693,10 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     const guest = await guestTab('/shares', '<title>Shares</title><p>Rates</p>');
     assert.equal(await guest.page.evaluate(begins), 0);
     await guest.keepTo(`https://${HOST}`);
+    const beside = await guestTab('/beside', '<title>Beside</title><p>Rates</p>');
+    assert.ok((await guest.others()).includes(beside.name), 'Chrome does not name the page beside it');
+    await beside.page.close();
+    assert.ok(!(await guest.others()).includes(beside.name), 'a page that is closed is still named');
     x.web.set('/shared.js', {
       type: 'text/javascript',
       body: 'onconnect = (e) => e.ports[0].postMessage(1);',

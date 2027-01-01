@@ -1,3 +1,4 @@
+import { NOT_ALONE } from '../../browser/code-sites.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { Snapshot } from '../../browser/types.ts';
@@ -39,6 +40,9 @@ const CHANGED = new Set([
 const isNoWay = (e: unknown): boolean =>
   e instanceof XinuError && (e.code === 'policy_blocked' || e.details?.['reason'] === CHANGED_PAGE);
 
+/** Another page was there, which says nothing of this one. */
+const isBeside = (e: XinuError): boolean => e.details?.['reason'] === NOT_ALONE;
+
 export interface ByCodeParts {
   clock: Clock;
   store: () => Store;
@@ -60,7 +64,7 @@ export type Taken =
   | { is: 'met'; page: Snapshot }
   /** Code has searched the way that the owner has shown, and what stands there now is for the model to read. */
   | { is: 'led'; page: Snapshot; note: string }
-  /** The page is another one than when the steps were learned, and stands at its front again. */
+  /** The page is another one than when the steps were learned, or code could not go them now. It stands at its front again. */
   | { is: 'changed'; page: Snapshot; note: string };
 
 const spentIn = (r: Reader, runId: string): number =>
@@ -84,7 +88,7 @@ export class ByCode {
     const learned = store().readTx((r) => steps.usable(r, at));
     if (w.isTaken === true) return null;
     if (learned === null) return this.#leads(w, at, tab, ctx, isAtFront);
-    // Another page of the site is open in this run. That says nothing of the steps, so they stay good.
+    // Another page is open in this run. That says nothing of the steps, so they stay good.
     if (!browser().isAloneAt(tab, at.source.origin)) return null;
     w.isTaken = true;
     const { signal } = ctx;
@@ -97,6 +101,11 @@ export class ByCode {
     } catch (e) {
       if (e instanceof Met) return { is: 'met', page: e.page };
       if (!(e instanceof XinuError) || !CHANGED.has(e.code) || signal.aborted) throw e;
+      if (isBeside(e)) {
+        w.used = [];
+        const note = 'Code could not go its steps here beside another page, so search and read it yourself.';
+        return { is: 'changed', note, page: await browser().visit(tab, front, { signal }) };
+      }
     }
     w.used = [];
     const isOften = store().tx((t) => {

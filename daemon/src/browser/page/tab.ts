@@ -29,7 +29,7 @@ import {
   moneyLines,
   paymentFacts,
 } from '../classify.ts';
-import { hasSharedWorker } from '../chrome/no-workers.ts';
+import { hasSharedWorker, pagesBeside } from '../chrome/no-workers.ts';
 import type { FormAsks, PageFacts } from '../lookup.ts';
 import { commitsIn, isPlaceToLook, kindOf, sumsIn } from '../lookup-words.ts';
 import { bindsIn, placeOf, stakesIn } from '../dialog-words.ts';
@@ -332,6 +332,19 @@ export class Tab {
   }
   get origin(): string {
     return originOf(this.page.url());
+  }
+  /** What Chrome calls this page. */
+  get name(): string {
+    return this.#guard.frame;
+  }
+  /** The same of every other page that shares cookies and storage with it, whether it is in a tab or not. */
+  async others(): Promise<string[]> {
+    const late = (): Error => new XinuError('policy_blocked', NOT_KEPT);
+    const asked = withDeadline(this.#p.clock, ACT_MS, pagesBeside(this.page, this.name), late);
+    const names = await asked.catch(() => null);
+    // Who cannot be asked has not said that there is none.
+    if (names === null) throw late();
+    return names;
   }
   /**
    * The answer to the very request that carried the form of the last press. A request carries it when most of what stood in

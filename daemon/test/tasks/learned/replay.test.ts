@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrowserAct } from '../../../src/browser/classify.ts';
+import { NOT_ALONE } from '../../../src/browser/code-sites.ts';
 import type { Judged } from '../../../src/browser/page/tab.ts';
 import type { Browser, Order } from '../../../src/browser/service.ts';
 import type { OpenTab, PageView } from '../../../src/browser/tabs.ts';
+import { XinuError } from '../../../src/errors.ts';
 import type { AtSite, SiteSteps, Way } from '../../../src/tasks/learned/book.ts';
 import { traceOf } from '../../../src/tasks/learned/build.ts';
 import { PageChanged, type Replayed, replay } from '../../../src/tasks/learned/replay.ts';
@@ -55,6 +57,8 @@ interface Page {
   steps?: LearnedStep[];
   /** Another page of the site is open in the same run. */
   isBeside?: true;
+  /** One is seen only when the way begins. */
+  hasStray?: true;
 }
 /** Goes the way, which was proved at `SITE`. */
 function goes({ at = SITE, results = at, ...o }: Page) {
@@ -82,7 +86,8 @@ function goes({ at = SITE, results = at, ...o }: Page) {
     isAloneAt: () => o.isBeside !== true,
     within: (_: unknown, origin: string, work: () => Promise<unknown>) => {
       within.push(origin);
-      return work();
+      if (o.hasStray !== true) return work();
+      return Promise.reject(new XinuError('policy_blocked', 'a page is going', { reason: NOT_ALONE }));
     },
     look: () => Promise.resolve(page()),
     visit: (_: unknown, to: string) => {
@@ -247,6 +252,7 @@ function alone(
 ) {
   const x = goes(page);
   const kept: Way[] = [];
+  const missed: AtSite[] = [];
   const known = {
     ...{ v: 1, version: 1, provedAt: '2027-01-10T08:00:00.000Z' },
     ...{ origin: SITE, steps: STEPS },
@@ -255,6 +261,7 @@ function alone(
     ...{ usable: () => (isShown === true ? null : known), shown: () => known },
     ...{ proved: () => known, mayLearn: () => true, isVoid: () => isVoid },
     keep: (_: unknown, __: AtSite, way: Way) => void kept.push(way),
+    ...{ missed: (_: unknown, its: AtSite) => void missed.push(its), needsLook: () => false },
   } as unknown as SiteSteps;
   const inputs = [
     { name: 'place', value: 'Lisbon' },
@@ -280,7 +287,7 @@ function alone(
   const { signal } = new AbortController();
   const ctx = { runId: 'run_1', signal, stopping: signal } as unknown as ToolContext;
   return {
-    ...{ did: x.did, visited: x.visited, kept },
+    ...{ did: x.did, visited: x.visited, kept, missed },
     take: () => code.take(w, { ...at, source } as unknown as AtSite, tab, ctx, false),
     async prove(): Promise<void> {
       await code.prove(w, tab, ctx);
@@ -320,4 +327,13 @@ test('learned.peers: beside another page of the site code goes no way and proves
     await x.prove();
     assert.deepEqual([x.visited, x.did, x.kept], [[], [], []], 'the page was touched');
   }
+});
+
+test('learned.peers: a page that is just coming or going says nothing of the steps, so they stay good and a model looks', async () => {
+  const x = alone({ hasStray: true }, { isVoid: false });
+  const taken = await x.take();
+  assert.deepEqual([taken?.is, x.did, x.missed], ['changed', [], []], 'the steps count as gone wrong');
+  const changed = alone({ leads: () => ({ form: WWW }) }, { isVoid: false });
+  await changed.take();
+  assert.equal(changed.missed.length, 1, 'a page that has changed does count');
 });
